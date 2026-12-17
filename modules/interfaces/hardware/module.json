@@ -18,58 +18,72 @@
           },
           "vendor": {
             "type": "string",
+            "default": "",
             "description": "System vendor"
           },
           "model": {
             "type": "string",
+            "default": "",
             "description": "Product name"
           },
           "product_version": {
             "type": "string",
+            "default": "",
             "description": "Product version"
           },
           "bios_version": {
             "type": "string",
+            "default": "",
             "description": "Firmware version"
           },
           "cpu_model": {
             "type": "string",
+            "default": "",
             "description": "Processor model name"
           },
           "cpu_cores": {
             "type": "int",
+            "default": 0,
             "description": "Physical cores"
           },
           "cpu_threads": {
             "type": "int",
+            "default": 0,
             "description": "Logical processors"
           },
           "cpu_max_mhz": {
             "type": "int",
+            "default": 0,
             "description": "Maximum frequency in MHz; 0 when unknown"
           },
           "memory_total_bytes": {
             "type": "int",
+            "default": 0,
             "description": "Installed memory"
           },
           "memory_available_bytes": {
             "type": "int",
+            "default": 0,
             "description": "Memory available to applications"
           },
           "swap_total_bytes": {
             "type": "int",
+            "default": 0,
             "description": "Swap size"
           },
           "swap_free_bytes": {
             "type": "int",
+            "default": 0,
             "description": "Free swap"
           },
           "gpus": {
             "type": "string[]",
+            "default": [],
             "description": "Graphics adapters"
           },
           "disks": {
             "type": "Disk[]",
+            "default": [],
             "description": "Mounted physical file systems"
           }
         },

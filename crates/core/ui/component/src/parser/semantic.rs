@@ -60,6 +60,7 @@ fn validate_rules(
                 }
             }
             Rule::Container(rule) => validate_rules(source, declarations, &rule.rules)?,
+            Rule::Context(rule) => validate_rules(source, declarations, &rule.rules)?,
             Rule::Keyframes(rule) => {
                 for stop in &rule.stops {
                     for declaration in &stop.declarations {

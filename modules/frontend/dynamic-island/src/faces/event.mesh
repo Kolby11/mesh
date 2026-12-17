@@ -1,0 +1,69 @@
+<template>
+    <row class="ev-event" role="status" aria-live="polite" aria-label={title .. ". " .. detail}>
+        <box class={kind == "notification" and "ev-event-badge ev-event-badge-accent" or "ev-event-badge"}>
+            <icon class="ev-event-glyph" name={icon} size="22" />
+        </box>
+        <column class="ev-event-copy">
+            <text class="ev-event-title">{title}</text>
+            <text class="ev-event-detail">{detail}</text>
+        </column>
+        {#if value >= 0}
+            <progress class="ev-event-level" value={math.round(value * 100)} max="100" aria-hidden="true" />
+        {/if}
+    </row>
+</template>
+
+<script lang="luau">
+kind = ""
+icon = "notifications"
+title = ""
+detail = ""
+value = -1
+</script>
+
+<style>
+    .ev-event {
+        width: 100%;
+        height: 100%;
+        padding: 0 18px 0 8px;
+        gap: 12px;
+        align-items: center;
+    }
+
+    .ev-event-badge {
+        width: 34px;
+        height: 34px;
+        flex-shrink: 0;
+        border-radius: 12px;
+        align-items: center;
+        justify-content: center;
+        background: var(--island-tile);
+        color: var(--island-text);
+    }
+
+    .ev-event-badge.ev-event-badge-accent { background: var(--island-accent); color: var(--island-on-accent); }
+    .ev-event-glyph { width: 22px; height: 22px; color: inherit; }
+
+    .ev-event-copy { flex-grow: 1; flex-shrink: 1; min-width: 0; gap: 0; justify-content: center; }
+
+    .ev-event-title {
+        height: auto;
+        font-size: 14px;
+        font-weight: 700;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        color: var(--island-text);
+    }
+
+    .ev-event-detail {
+        height: auto;
+        font-size: 11px;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        color: var(--island-text-muted);
+    }
+
+    .ev-event-level { width: 168px; height: 6px; flex-shrink: 0; }
+    .ev-event-level::track { background: var(--island-tile); border-radius: 3px; }
+    .ev-event-level::fill { background: var(--island-accent); border-radius: 3px; transition: width 160ms cubic-bezier(0.22, 1, 0.36, 1); }
+</style>

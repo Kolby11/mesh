@@ -1,11 +1,10 @@
 {
-  "theme.pinned": "Theme pinned to this shell",
-  "theme.shared": "Theme follows your shared preference",
-  "theme.pin": "Pin to this shell",
-  "theme.unpin": "Use for all shells",
-  "coverage.tuned": "tuned",
-  "coverage.defaults": "using defaults",
-  "coverage.independent": "independent",
-  "coverage.warnings": "compatibility warnings",
-  "coverage.unavailable": "Coverage unavailable"
+  "theme.pinned": "This shell keeps its own theme",
+  "theme.shared": "This theme is shared by all your shells",
+  "theme.pin": "Keep for this shell only",
+  "theme.unpin": "Use in all shells",
+  "theme.current": "Theme: {name}",
+  "coverage.summary": "Restyles {tuned} parts of this shell. {defaults} others use the standard look.",
+  "coverage.independent": "Parts with their own look: {count}.",
+  "coverage.warnings": "Parts that may look wrong: {count}."
 }

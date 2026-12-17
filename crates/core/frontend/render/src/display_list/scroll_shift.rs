@@ -6,6 +6,12 @@
 //! exactly. Only the exposed strips and the parts anchored to the viewport
 //! (owner border and corner bands, scrollbars, overlays painted above the
 //! scope) need replay. Anything else keeps the ordinary viewport repaint.
+//!
+//! The owner may composite as its own group (opacity or an alpha mask, spec
+//! 04 §12.4). Where its mask is fully opaque the composed pixels are again
+//! the content's, so they move exactly; the mask's partial bands stay with
+//! the viewport and are replayed like the other anchored parts, together
+//! with the rows their old pixels moved into.
 
 use smallvec::SmallVec;
 
@@ -148,6 +154,7 @@ pub(super) fn plan_scroll_shift(
     };
     let mut layer_depth = 0u32;
     let mut push_index = None;
+    let mut owner_group = false;
     let mut rims = Vec::new();
     let mut anchored = SmallVec::<[DamageRect; 8]>::new();
     for (index, command) in commands.iter().enumerate() {
@@ -158,6 +165,18 @@ pub(super) fn plan_scroll_shift(
                 }
                 push_index = Some(index);
                 break;
+            }
+            DisplayPaintCommandKind::PushCompositingLayer
+                if command.node.id == owner && layer_depth == 0 && !owner_group =>
+            {
+                anchored.extend(owner_group_varying_bands(
+                    &command.node,
+                    viewport,
+                    scroll_delta,
+                    axes,
+                )?);
+                owner_group = true;
+                continue;
             }
             DisplayPaintCommandKind::PushCompositingLayer
             | DisplayPaintCommandKind::PushFilterLayer => layer_depth += 1,
@@ -233,7 +252,7 @@ pub(super) fn plan_scroll_shift(
         let style = &command.node.style;
         let paints_edge = style.background_color.a > 0
             || !matches!(style.background_paint, BackgroundPaint::None)
-            || style.border_color.a > 0;
+            || style.border_color.paints(&style.border_width);
         if command.kind != DisplayPaintCommandKind::Node || !paints_edge {
             continue;
         }
@@ -268,6 +287,13 @@ pub(super) fn plan_scroll_shift(
         commands, push_index, owner, viewport, axes,
     ));
     for command in commands.iter().skip(pop_index + 1) {
+        if owner_group
+            && command.kind == DisplayPaintCommandKind::PopCompositingLayer
+            && command.node.id == owner
+        {
+            owner_group = false;
+            continue;
+        }
         let bounds = command_bounds(command);
         if !bounds.intersects(viewport) {
             continue;
@@ -299,7 +325,142 @@ pub(super) fn plan_scroll_shift(
     })
 }
 
+/// The viewport bands where the owner's own compositing group does not pass
+/// the content through unchanged, so moved pixels would carry the wrong mask:
+/// the partial edges of its `scroll-fade` (as long at each edge as before or
+/// after the scroll) and of an axis-aligned `mask-image` whose opaque part is
+/// one span. Only bands across a moving axis are needed; a mask constant along
+/// the motion moves with nothing. `None` when the group cannot shift at all.
+fn owner_group_varying_bands(
+    node: &DisplayPaintNode,
+    viewport: DamageRect,
+    scroll_delta: (f32, f32),
+    axes: MotionAxes,
+) -> Option<SmallVec<[DamageRect; 4]>> {
+    if node.style.mix_blend_mode != mesh_core_elements::style::BlendMode::Normal
+        || node.group_backdrop.is_some()
+        || node.requires_affine_paint()
+    {
+        return None;
+    }
+    let mut bands = SmallVec::new();
+    if !node.has_mask() {
+        return Some(bands);
+    }
+    let layout = node.layout;
+    let left = layout.x.floor().max(0.0);
+    let top = layout.y.floor().max(0.0);
+    let right = (layout.x + layout.width).ceil().max(0.0);
+    let bottom = (layout.y + layout.height).ceil().max(0.0);
+    // One pixel past each band covers device rounding and the gradient's
+    // anti-aliased end.
+    let mut push = |x0: f32, y0: f32, x1: f32, y1: f32| {
+        let (x0, y0) = ((x0.floor() - 1.0).max(left), (y0.floor() - 1.0).max(top));
+        let (x1, y1) = ((x1.ceil() + 1.0).min(right), (y1.ceil() + 1.0).min(bottom));
+        if x1 > x0 && y1 > y0 {
+            bands.extend(clip_rect(
+                DamageRect {
+                    x: x0 as u32,
+                    y: y0 as u32,
+                    width: (x1 - x0) as u32,
+                    height: (y1 - y0) as u32,
+                },
+                viewport,
+            ));
+        }
+    };
+    let (x, y) = (layout.x, layout.y);
+    let (end_x, end_y) = (layout.x + layout.width, layout.y + layout.height);
+    let fade = node.style.scroll_fade;
+    if fade > 0.0 {
+        let scroll = node.scrollbars;
+        // The fade at an edge grows with the distance scrolled past it; the
+        // band covers its extent at both offsets.
+        let edge = |now: f32, delta: f32, max: f32| {
+            let before = now - delta;
+            (
+                fade.min(now.max(before).max(0.0)),
+                fade.min((max - now).max(max - before).max(0.0)),
+            )
+        };
+        if axes.y {
+            let (start, end) = edge(scroll.scroll_y, scroll_delta.1, scroll.max_y);
+            if start > 0.0 {
+                push(x, y, end_x, y + start);
+            }
+            if end > 0.0 {
+                push(x, end_y - end, end_x, end_y);
+            }
+        }
+        if axes.x {
+            let (start, end) = edge(scroll.scroll_x, scroll_delta.0, scroll.max_x);
+            if start > 0.0 {
+                push(x, y, x + start, end_y);
+            }
+            if end > 0.0 {
+                push(end_x - end, y, end_x, end_y);
+            }
+        }
+    }
+    if let Some(image) = &node.style.mask_image {
+        let angle = image.angle_degrees.rem_euclid(360.0);
+        let vertical = angle == 0.0 || angle == 180.0;
+        if !vertical && angle != 90.0 && angle != 270.0 {
+            return None;
+        }
+        let length = if vertical {
+            layout.height
+        } else {
+            layout.width
+        };
+        let (start, end) = opaque_span(&image.resolved_stops(length))?;
+        let (start, end) = (start * length, end * length);
+        // Distances along the gradient line from its start edge.
+        let bands_along = [(f32::NEG_INFINITY, start), (end, f32::INFINITY)];
+        for (from, to) in bands_along {
+            let (from, to) = (from.max(0.0), to.min(length));
+            if to <= from {
+                continue;
+            }
+            if vertical && axes.y {
+                if angle == 180.0 {
+                    push(x, y + from, end_x, y + to);
+                } else {
+                    push(x, end_y - to, end_x, end_y - from);
+                }
+            } else if !vertical && axes.x {
+                if angle == 90.0 {
+                    push(x + from, y, x + to, end_y);
+                } else {
+                    push(end_x - to, y, end_x - from, end_y);
+                }
+            }
+        }
+    }
+    Some(bands)
+}
 
+/// The span of a mask gradient line, as fractions, where its alpha is exactly
+/// one; `None` unless the opaque stops are contiguous, so everything outside
+/// the span lies in one band at each end of the line.
+fn opaque_span(stops: &[(f32, f32)]) -> Option<(f32, f32)> {
+    let first = stops.iter().position(|(alpha, _)| *alpha >= 1.0)?;
+    let last = stops.iter().rposition(|(alpha, _)| *alpha >= 1.0)?;
+    if stops[first..=last].iter().any(|(alpha, _)| *alpha < 1.0) {
+        return None;
+    }
+    let start = if first == 0 {
+        f32::NEG_INFINITY
+    } else {
+        stops[first].1
+    };
+    let end = if last + 1 == stops.len() {
+        f32::INFINITY
+    } else {
+        stops[last].1
+    };
+    Some((start, end))
+}
 
 fn has_uniform_background(paint: &BackgroundPaint) -> bool {
     match paint {
@@ -348,6 +509,8 @@ fn beneath_varying_parts(
     if !style.additional_box_shadows.is_empty()
         || !style.outline.is_none()
         || !has_uniform_background(&style.background_paint)
+        || (style.background_paint != BackgroundPaint::None
+            && style.background_size != Default::default())
         || layout.x > viewport.x as f32
         || layout.y > viewport.y as f32
         || layout.x + layout.width < viewport.right() as f32
@@ -368,7 +531,7 @@ fn beneath_varying_parts(
     let bottom = (layout.y + layout.height).ceil().max(0.0) as u32;
     let band = |side: f32| (side.max(0.0).ceil() as u32).saturating_add(1);
     let border = style.border_width;
-    if style.border_color.a > 0 {
+    if style.border_color.paints(&border) {
         let width = right.saturating_sub(left);
         let height = bottom.saturating_sub(top);
         let mut push_band = |x: u32, y: u32, width: u32, height: u32| {

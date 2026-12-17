@@ -435,6 +435,7 @@ impl SurfaceConfig {
             role: match self.role {
                 SurfaceRole::Layer => SurfaceRoleKind::Layer,
                 SurfaceRole::Window => SurfaceRoleKind::Window,
+                SurfaceRole::Lock => SurfaceRoleKind::Lock,
             },
             promotable: true,
             visible: true,
@@ -547,7 +548,7 @@ pub(super) fn clamp_surface_config_to_output(
     // sized by the compositor, which may legitimately make it larger than one
     // output (or put it on a different one than the shell last saw); clamping
     // would fight the window manager.
-    if cfg.role == SurfaceRole::Window {
+    if cfg.role.is_compositor_sized() {
         return cfg;
     }
 
@@ -616,7 +617,19 @@ pub(super) fn resolved_surface_size(
     // Popups are sized by their positioner / compositor configure and windows
     // by their toplevel configure, not by the layer-shell edge-stretch rules —
     // report the configured size verbatim for both.
-    if entry.role.is_popup() || entry.role.is_window() {
+    // A window's configure names its geometry, which excludes the paint
+    // reserve around it; the buffer is that size plus the reserve.
+    if let WaylandRole::Window(role) = &entry.role {
+        let (width, height) = role
+            .compositor_size
+            .unwrap_or_else(|| entry.cfg.content_size());
+        let padding = entry.padding;
+        return (
+            width.saturating_add(padding.left + padding.right).max(1),
+            height.saturating_add(padding.top + padding.bottom).max(1),
+        );
+    }
+    if entry.role.is_popup() || entry.role.is_lock() {
         return (entry.width.max(1), entry.height.max(1));
     }
     resolved_surface_size_for_config(

@@ -11,7 +11,8 @@
         "@mesh/prose-page": ">=0.1.0",
         "@mesh/prose-shell": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
-        "@mesh/keybind-help": ">=0.1.0"
+        "@mesh/keybind-help": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0"
       }
     },
     "compose": {
@@ -35,6 +36,11 @@
           "module": "@mesh/keybind-help",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
         }
       },
       "settings": {
@@ -42,9 +48,14 @@
           "fonts": {
             "ui_family": "TeX Gyre Pagella"
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       },
       "providers": {
+        "mesh.device": "@mesh/device-info",
         "mesh.audio": "@mesh/pipewire-audio",
         "mesh.media": "@mesh/mpris-media",
         "mesh.weather": "@mesh/open-meteo-weather",
@@ -74,7 +85,8 @@
         "@mesh/hypridle-idle",
         "@mesh/nmcli-network-details",
         "@mesh/sysfs-hardware",
-        "@mesh/wpctl-audio-devices"
+        "@mesh/wpctl-audio-devices",
+        "@mesh/hyprland-config"
       ]
     }
   }

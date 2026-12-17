@@ -3,10 +3,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use mesh_core_elements::style::{
-    BackgroundPaint, BlendMode, Color, CornerShapes, Corners, Edges, FontStyle, Overflow,
-    TextAlign, TextDirection, TextOverflow, WhiteSpace,
+    BackgroundPaint, BlendMode, Color, CornerShapes, Corners, Edges, FontStyle, MaskImage,
+    Overflow, TextAlign, TextDirection, TextOverflow, WhiteSpace,
 };
-use mesh_core_elements::{AffineClip, AffineTransform, BoxShadow, Outline, VisualFilter};
+use mesh_core_elements::{
+    AffineClip, AffineTransform, BoxShadow, Outline, TextShadow, VisualFilter,
+};
 use mesh_core_elements::{LayoutRect, NodeId};
 
 use crate::fractional_scale::{DeviceRect, FractionalScale};
@@ -612,6 +614,21 @@ pub struct DisplayPaintNode {
 }
 
 impl DisplayPaintNode {
+    /// Whether `mask-image` or an active `scroll-fade` masks this node's
+    /// compositing group. A scroll fade with nothing to scroll masks nothing.
+    pub fn has_mask(&self) -> bool {
+        self.style.mask_image.is_some()
+            || (self.style.scroll_fade > 0.0
+                && (self.scrollbars.max_x > f32::EPSILON || self.scrollbars.max_y > f32::EPSILON))
+    }
+
+    /// Whether this node composites itself and its descendants as one group.
+    pub fn needs_compositing_group(&self) -> bool {
+        self.style.opacity < 1.0
+            || self.style.mix_blend_mode != BlendMode::Normal
+            || self.has_mask()
+    }
+
     /// Whether this node paints through the backend's affine matrix rather
     /// than into its axis-aligned `layout` box. Any transform beyond a pure
     /// translation qualifies, as does a rounded ancestor clip or one that is
@@ -714,7 +731,7 @@ impl DisplayPaintNode {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DisplayPaintStyle {
     pub ui_scale: f32,
     pub paint_parts:
@@ -722,8 +739,10 @@ pub struct DisplayPaintStyle {
     pub resource_revision: u64,
     pub background_color: Color,
     pub background_paint: BackgroundPaint,
+    pub background_size: mesh_core_elements::style::BackgroundSize,
+    pub background_repeat: mesh_core_elements::style::BackgroundRepeat,
     pub background_image_alpha: u8,
-    pub border_color: Color,
+    pub border_color: mesh_core_elements::style::BorderColors,
     pub border_width: Edges,
     pub border_radius: Corners,
     pub corner_shape: CornerShapes,
@@ -739,6 +758,7 @@ pub struct DisplayPaintStyle {
     pub line_height: f32,
     pub text_align: TextAlign,
     pub text_overflow: TextOverflow,
+    pub line_clamp: Option<u32>,
     pub text_direction: TextDirection,
     pub white_space: WhiteSpace,
     pub language: Arc<str>,
@@ -746,11 +766,15 @@ pub struct DisplayPaintStyle {
     pub opacity: f32,
     pub box_shadow: BoxShadow,
     pub additional_box_shadows: Vec<BoxShadow>,
+    /// The node's `text-shadow` layers when it paints text; empty otherwise.
+    pub text_shadows: Arc<[TextShadow]>,
     pub outline: Outline,
     pub filter: VisualFilter,
     pub material: Option<DisplayMaterial>,
     pub backdrop_filter: VisualFilter,
     pub mix_blend_mode: BlendMode,
+    pub mask_image: Option<Arc<MaskImage>>,
+    pub scroll_fade: f32,
     pub icon_fill: Option<f32>,
     pub icon_weight: Option<f32>,
     pub icon_grade: Option<f32>,
@@ -918,7 +942,7 @@ pub(super) fn optional_shared_str_eq(left: &Option<Arc<str>>, right: &Option<Arc
     }
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct DisplayScrollbars {
     pub max_x: f32,
     pub max_y: f32,

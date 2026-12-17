@@ -1223,6 +1223,8 @@ fn installed_module_graph_indexes_theme_icon_font_i18n_contributions() {
             default_mode: Some("dark".into()),
             mode_metadata: HashMap::new(),
             recommends: Default::default(),
+            extends: None,
+            context: None,
         }],
         ..MeshContributes::default()
     };

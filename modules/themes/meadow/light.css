@@ -1,0 +1,175 @@
+:root {
+  --color-selection-background: #2f6fd8;
+  --color-selection-foreground: #ffffff;
+  --effect-backdrop-blur-surface-radius: 0px;
+  --effect-backdrop-blur-popup-radius: 0px;
+  --effect-backdrop-blur-surface-background: #f1eedf;
+  --effect-backdrop-blur-popup-background: #ffffff;
+  --color-background: #f1eedf;
+  --color-on-background: #1c1c1c;
+  --color-border: #7f9ccb;
+  --color-border-muted: #c6d3ea;
+  --color-disabled: #aca899;
+  --color-on-disabled: #f1eedf;
+  --color-error: #c8361c;
+  --color-on-error: #ffffff;
+  --color-error-container: #fbd9d0;
+  --color-on-error-container: #5c1206;
+  --color-info: #2a62d8;
+  --color-on-info: #ffffff;
+  --color-info-container: #d6e6fb;
+  --color-on-info-container: #12357c;
+  --color-success: #2f8c2e;
+  --color-on-success: #ffffff;
+  --color-success-container: #d5efd2;
+  --color-on-success-container: #0f3d0f;
+  --color-warning: #c97a00;
+  --color-on-warning: #ffffff;
+  --color-warning-container: #fde9bd;
+  --color-on-warning-container: #5a3600;
+  --color-inverse-surface: #1f3f8a;
+  --color-inverse-on-surface: #ffffff;
+  --color-inverse-primary: #a9c6fb;
+  --color-link: #1c4fc0;
+  --color-on-link: #ffffff;
+  --color-on-surface: #1c1c1c;
+  --color-on-surface-variant: #4a4a44;
+  --color-outline: #7f9ccb;
+  --color-outline-variant: #c9c6b6;
+  --color-primary: #2a62d8;
+  --color-on-primary: #ffffff;
+  --color-primary-container: #cfe0fb;
+  --color-on-primary-container: #0f2f78;
+  --color-secondary: #2f8c2e;
+  --color-on-secondary: #ffffff;
+  --color-secondary-container: #dcefd8;
+  --color-on-secondary-container: #123f12;
+  --color-tertiary: #d98a12;
+  --color-on-tertiary: #ffffff;
+  --color-tertiary-container: #fde6bf;
+  --color-on-tertiary-container: #5a3600;
+  --color-scrim: #0a245a;
+  --color-shadow: #0a245a;
+  --color-surface: #f1eedf;
+  --color-surface-bright: #ffffff;
+  --color-surface-dim: #dedbc9;
+  --color-surface-container: #f7f5ea;
+  --color-surface-container-low: #faf9f1;
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-container-high: #ebe8d8;
+  --color-surface-container-highest: #e2dfcd;
+  --color-surface-tint: #2a62d8;
+  --color-surface-variant: #e6e3d2;
+  --radius-sm: 3;
+  --radius-md: 4;
+  --radius-lg: 6;
+  --radius-xl: 8;
+  --radius-2xl: 8;
+  --shape-corner-extra-small: 2;
+  --shape-corner-small: 3;
+  --shape-corner-medium: 4;
+  --shape-corner-large: 6;
+  --shape-corner-extra-large: 8;
+  --shadow-umbra-sm: 1px 1px 3px #0a245a40;
+  --shadow-umbra-md: 2px 3px 6px #0a245a4d;
+  --shadow-umbra-lg: 3px 5px 12px #0a245a59;
+  --shadow-colored-primary: 0 0 0 1px #2a62d840;
+  --animation-duration-fast: 60;
+  --animation-duration-short: 100;
+  --animation-duration-medium: 160;
+  --animation-duration-long: 240;
+  --animation-duration-extra-long: 320;
+  --typography-family: "DejaVu Sans";
+  --typography-family-brand: "DejaVu Sans";
+  --typography-family-plain: "DejaVu Sans";
+  --material-surface-control: linear-gradient(to bottom, #ffffff, #ebe8d8);
+  --material-surface-panel: linear-gradient(#f1eedf, #f1eedf);
+  --material-rim-inset: #7f9ccb;
+  --material-rim: #2a62d8;
+  --material-shadow-card: 3px 5px 12px #0a245a59;
+}
+
+button {
+  border-radius: 3;
+  border-width: 1;
+  border-color: #2f4f8f;
+  background: #ffffff;
+}
+
+button:hover {
+  border-color: #e8a61c;
+}
+
+input {
+  border-radius: 2;
+  border-color: #5a7cb5;
+  background: #ffffff;
+}
+
+tooltip {
+  background: #ffffe1;
+  color: #1c1c1c;
+  border: 1px solid #1c1c1c;
+  border-radius: 0;
+  box-shadow: 2px 2px 3px #0a245a59;
+  padding: 3px 7px;
+  font-size: 12px;
+}
+
+switch:checked::track { background-color: #2f8c2e; }
+progress::fill,
+meter::fill { background-color: #3aa838; }
+
+/* Shared windows take a saturated blue title surface with white lettering,
+   cream pages and small bevelled controls. */
+@module "@mesh/glass-material" {
+  :root {
+    --glass-text: #1c1c1c;
+    --glass-border-width: 1px;
+    --glass-radius-window: 8px;
+    --glass-radius-card: 4px;
+    --glass-radius-control: 3px;
+    --glass-radius-bar: 4px;
+    --glass-settings-surface: linear-gradient(#f1eedf, #f1eedf);
+    --glass-settings-toolbar: #2863d8;
+    --glass-settings-toolbar-image: linear-gradient(to bottom, #5a98f2 0%, #2f6fe0 10%, #2863d8 50%, #2259cc 100%);
+    --glass-settings-toolbar-text: #ffffff;
+    --glass-settings-toolbar-height: 36px;
+    --glass-settings-toolbar-control-size: 24px;
+    --glass-settings-sidebar: #d6e6fb;
+    --glass-settings-divider: #c9c6b6;
+    --glass-settings-rim: #2a62d8;
+    --glass-settings-selected: linear-gradient(#2f6fd8, #2f6fd8);
+    --glass-settings-selected-text: #ffffff;
+    --glass-settings-heading-weight: 700;
+    --glass-control-fill-selected: linear-gradient(#2f6fd8, #2f6fd8);
+    --glass-control-text-selected: #ffffff;
+    --glass-control-fill-primary: linear-gradient(to bottom, #5a98f2, #2259cc);
+    --glass-control-rim: #2f4f8f;
+    --glass-rim-control: #7f9ccb;
+    --glass-rim-hover: #e8a61c;
+    --glass-hover: #dfe9fb;
+    --glass-surface-focused: linear-gradient(#cfe0fb, #cfe0fb);
+    --glass-surface-active: linear-gradient(#2f6fd8, #2f6fd8);
+  }
+}
+
+@module "@mesh/glass-notifications" {
+  :root {
+    --toast-radius: 6px;
+  }
+}
+
+/* Window look (Hyprland, through @mesh/hyprland-config): a thick blue frame
+   with rounded top-style corners on the focused window, a paler frame on the
+   others, and a soft shadow. */
+:root {
+  --window-radius: 8px;
+  --window-border-width: 3px;
+  --window-gap-inner: 4px;
+  --window-gap-outer: 6px;
+  --window-border-active: #2a62d8;
+  --window-border-inactive: #8ea6d8;
+  --window-shadow: 3px 5px 12px #0a245a59;
+  --window-blur: 0px;
+}

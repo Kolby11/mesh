@@ -5,6 +5,8 @@ use full_moon::{
     node::Node,
 };
 
+const CURRIED_HANDLER: &str = "this event call returned a function, which is discarded: the call already runs on each event with the event's arguments appended, so take them as trailing parameters instead of returning a closure";
+
 pub(super) fn compile_handler(
     source: &str,
     span: SourceSpan,
@@ -60,7 +62,11 @@ pub(super) fn compile_handler(
                 )
             }
         };
-        format!("function(...)\nreturn {call}\nend")
+        // An event call's results are discarded, so a call that returns a
+        // function is a curried handler whose closure would never run.
+        format!(
+            "function(...)\nreturn (function(first, ...)\nif type(first) == \"function\" then error({CURRIED_HANDLER:?}) end\nreturn first, ...\nend)({call}\n)\nend"
+        )
     } else {
         format!("({source}\n)")
     };
@@ -88,6 +94,14 @@ mod tests {
             assert!(call_binding, "{source}");
             assert!(expression.source().contains("..."));
         }
+    }
+
+    #[test]
+    fn a_call_that_returns_a_function_is_reported() {
+        let source = "pick(item)";
+        let (expression, _) = compile_handler(source, SourceSpan::new(0, source.len())).unwrap();
+        assert!(expression.source().contains("pick(item, ...)"));
+        assert!(expression.source().contains("type(first) == \"function\""));
     }
 
     #[test]

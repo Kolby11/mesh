@@ -1,3 +1,4 @@
+mod child_spawn;
 mod command;
 mod dbus_call;
 mod dbus_serve;
@@ -40,3 +41,6 @@ mod tests;
 
 #[cfg(test)]
 mod tray_tests;
+
+#[cfg(test)]
+mod hyprland_config_tests;

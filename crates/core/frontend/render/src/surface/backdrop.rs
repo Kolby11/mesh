@@ -7,6 +7,11 @@
 mod lens_cache;
 mod live;
 mod rim_cache;
+
+/// Release lens tiles and rim masks that no recording still draws.
+pub(crate) fn release_unreferenced_glass_rasters() -> usize {
+    lens_cache::release_unreferenced() + rim_cache::release_unreferenced()
+}
 pub(super) use live::{RasterLens, live_lens_filter, raster_lens};
 
 use mesh_core_elements::VisualFilter;
@@ -92,21 +97,37 @@ struct PreparedKey {
 
 static SOURCE: LazyLock<Mutex<Option<Arc<BackdropSource>>>> = LazyLock::new(|| Mutex::new(None));
 
+/// A wallpaper decoded by [`prepare_backdrop_image`], not yet in use.
+pub struct PreparedBackdropImage {
+    path: Option<PathBuf>,
+    /// `None` when the file was already the current source.
+    source: Option<Arc<BackdropSource>>,
+}
+
 /// Load or clear the wallpaper used by refraction. Reapplying an unchanged
 /// file reuses its prepared images. A failed load preserves the current source.
 pub fn set_backdrop_image(path: Option<&Path>) -> Result<(), String> {
-    // Writers serialize settings changes while painters keep using the last
-    // committed image during decode and mipmap construction.
-    static UPDATES: Mutex<()> = Mutex::new(());
     let _update = UPDATES
         .lock()
         .map_err(|_| "backdrop update lock poisoned")?;
-    let current = || SOURCE.lock().map_err(|_| "backdrop source lock poisoned");
+    install(prepare_backdrop_image(path)?)
+}
+
+/// Writers serialize settings changes while painters keep using the last
+/// committed image during decode and mipmap construction.
+static UPDATES: Mutex<()> = Mutex::new(());
+
+/// Decode the wallpaper at `path` without making it current, so a caller can
+/// decode off the paint thread and switch to it later with
+/// [`install_backdrop_image`].
+pub fn prepare_backdrop_image(path: Option<&Path>) -> Result<PreparedBackdropImage, String> {
     let Some(path) = path else {
-        let old = current()?.take();
-        drop(old);
-        return Ok(());
+        return Ok(PreparedBackdropImage {
+            path: None,
+            source: None,
+        });
     };
+    let current = || SOURCE.lock().map_err(|_| "backdrop source lock poisoned");
     let mut file =
         std::fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let fingerprint = file
@@ -118,7 +139,10 @@ pub fn set_backdrop_image(path: Option<&Path>) -> Result<(), String> {
             .as_ref()
             .is_some_and(|source| source.path == path && source.fingerprint == fingerprint)
     {
-        return Ok(());
+        return Ok(PreparedBackdropImage {
+            path: Some(path.to_path_buf()),
+            source: None,
+        });
     }
     let format = image::ImageFormat::from_path(path)
         .map_err(|error| format!("{}: {error}", path.display()))?;
@@ -127,14 +151,38 @@ pub fn set_backdrop_image(path: Option<&Path>) -> Result<(), String> {
         .map_err(|error| format!("{}: {error}", path.display()))?;
     let pixels = SourcePixels::decode(Arc::from(encoded), format)
         .map_err(|error| format!("{}: {error}", path.display()))?;
-    let next = Arc::new(BackdropSource {
-        path: path.to_path_buf(),
-        fingerprint,
-        pixels,
-        prepared: Mutex::new(Vec::new()),
-        samples_as_premul: OnceLock::new(),
-    });
-    let old = current()?.replace(next);
+    Ok(PreparedBackdropImage {
+        path: Some(path.to_path_buf()),
+        source: Some(Arc::new(BackdropSource {
+            path: path.to_path_buf(),
+            fingerprint,
+            pixels,
+            prepared: Mutex::new(Vec::new()),
+            samples_as_premul: OnceLock::new(),
+        })),
+    })
+}
+
+/// Make a prepared wallpaper current. One prepared as unchanged is loaded
+/// again if the current source has since moved to another file.
+pub fn install_backdrop_image(prepared: PreparedBackdropImage) -> Result<(), String> {
+    let _update = UPDATES
+        .lock()
+        .map_err(|_| "backdrop update lock poisoned")?;
+    match (&prepared.path, &prepared.source) {
+        (Some(path), None) => install(prepare_backdrop_image(Some(path))?),
+        _ => install(prepared),
+    }
+}
+
+fn install(prepared: PreparedBackdropImage) -> Result<(), String> {
+    let mut current = SOURCE.lock().map_err(|_| "backdrop source lock poisoned")?;
+    let old = match (prepared.path, prepared.source) {
+        (None, _) => current.take(),
+        (Some(_), Some(source)) => current.replace(source),
+        (Some(_), None) => None,
+    };
+    drop(current);
     drop(old);
     Ok(())
 }
@@ -160,11 +208,18 @@ pub fn backdrop_pixel_bytes() -> Option<(usize, usize)> {
 /// directly. Prepared copies stay cached; one not yet built decodes the
 /// encoded file again. The shell calls this once startup and idle prewarm
 /// have settled, when every visible blur radius has its copy.
+///
+/// Also purges Skia's process-wide resource cache. Cover-fitting a larger
+/// wallpaper into a prepared copy builds mipmaps of the source there (a third
+/// of the source again, 12 MiB for 3840×2400), and Skia drops entries of a
+/// freed image only on its next cache access, which a settled shell may never
+/// make.
 pub fn release_backdrop_source_pixels() {
     let source = SOURCE.lock().ok().and_then(|source| source.clone());
     if let Some(source) = source {
         source.pixels.release();
     }
+    skia_safe::graphics::purge_resource_cache();
 }
 
 /// The wallpaper's pixels: decoded on demand from the file's bytes (~1 MiB

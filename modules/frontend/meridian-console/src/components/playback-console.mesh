@@ -1,22 +1,25 @@
 <template>
 <column class="module"><text class="label">{t("player")}</text><text class="track">{title}</text><row class="transport">
+    <button class="action" disabled={not ready} onclick={back} aria-label={t("previous")} title={t("previous")}>←</button>
     <button class="action" disabled={not ready} onclick={toggle} aria-label={t("toggle")}>{playing and "Ⅱ" or "▷"}</button>
-    <button class="action" disabled={not ready} onclick={skip} aria-label={t("next")}>→</button>
+    <button class="action" disabled={not ready} onclick={skip} aria-label={t("next")} title={t("next")}>→</button>
 </row></column>
 </template>
 <script>
 local t = import("mesh.i18n", "t")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 effect(function()
-    ready = media.available and (media.title or "") ~= ""
-    title = ready and media.title or t("silent")
-    playing = ready and media.state.state == "playing"
+    local track = media.now_playing()
+    ready = track.has_track
+    title = ready and track.title or t("silent")
+    playing = track.playing
 end)
-function toggle() if ready then media.play_pause() end end
+function toggle() if ready then media.toggle() end end
+function back() if ready then media.previous() end end
 function skip() if ready then media.next() end end
 </script>
 <style>
 .track { width: 100%; text-overflow: ellipsis; }
 .transport { gap: 4px; }
-.action { width: 52px; height: 40px; align-items: center; justify-content: center; border-radius: 20px; background: var(--color-tertiary); color: var(--color-on-tertiary); }
+.action { width: 36px; height: 40px; align-items: center; justify-content: center; border-radius: 20px; background: var(--color-tertiary); color: var(--color-on-tertiary); }
 </style>

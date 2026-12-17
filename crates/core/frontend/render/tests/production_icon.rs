@@ -18,7 +18,7 @@ fn material_bindings() -> IconPackBindings {
     let module_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../../../modules/icon-packs/material-symbols");
     let font_path = module_dir.join("assets/MaterialSymbolsRounded.ttf");
-    let font_bytes: Arc<[u8]> = std::fs::read(&font_path).unwrap().into();
+    let font_bytes = mesh_core_resources::SharedBytes::from(std::fs::read(&font_path).unwrap());
     let glyphs = HashMap::from([("volume_up".to_string(), 0xe050)]);
 
     IconPackBindings {
@@ -77,11 +77,8 @@ fn production_module_icon_path_renders_prepared_material_glyph() {
     .unwrap();
 
     let prepared = std::thread::spawn(|| {
-        mesh_core_icon::resolve_icon_for_module_on_worker(
-            "@mesh/navigation-bar",
-            "prepared-glyph.svg",
-            18,
-        )
+        mesh_core_icon::ModuleIconLookup::new("@mesh/navigation-bar")
+            .resolve_on_worker("prepared-glyph.svg", 18)
     })
     .join()
     .unwrap();
@@ -401,13 +398,16 @@ fn named_and_source_icons_preserve_colour_while_symbolic_files_inherit_tint() {
     let _guard = test_guard();
     let root = tempfile::tempdir().unwrap();
     install_theme(root.path(), "colour-policy-test", "#ff0000");
-    let regular = root.path().join("AsyncIconTest/scalable/colour-policy-test.svg");
+    let regular = root
+        .path()
+        .join("AsyncIconTest/scalable/colour-policy-test.svg");
     let symbolic = root
         .path()
         .join("AsyncIconTest/scalable/colour-policy-test-symbolic.svg");
     std::fs::copy(&regular, &symbolic).unwrap();
     for (source, name, expected) in [
-        (false, "colour-policy-test", [0, 0, 255, 255]),
+        // A named lookup prefers the theme's `-symbolic` variant (05 §6).
+        (false, "colour-policy-test", [0, 255, 0, 255]),
         (false, "colour-policy-test-symbolic", [0, 255, 0, 255]),
         (true, regular.to_str().unwrap(), [0, 0, 255, 255]),
         (true, symbolic.to_str().unwrap(), [0, 255, 0, 255]),

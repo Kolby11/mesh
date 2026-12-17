@@ -27,6 +27,10 @@ local reopen = false
 -- instead of starting `hyprctl` once per option.
 local request_socket = nil
 local dirty = false
+-- The Hyprland instance signature, looked up once (false when absent).
+-- hyprctl cannot reach a compositor without it, so outside Hyprland the
+-- provider neither polls nor spawns helpers.
+local session = nil
 
 local function shell_value(script)
     local result = mesh.exec("sh", { "-c", script })
@@ -34,8 +38,15 @@ local function shell_value(script)
     return value ~= "" and value or nil
 end
 
+local function hyprland_session()
+    if session == nil then
+        session = shell_value("printf '%s' \"$HYPRLAND_INSTANCE_SIGNATURE\"") or false
+    end
+    return session or nil
+end
+
 local function subscribe_events()
-    local sig = shell_value("printf '%s' \"$HYPRLAND_INSTANCE_SIGNATURE\"")
+    local sig = hyprland_session()
     if not sig then return nil end
     local dirs = {}
     local xdg = shell_value("printf '%s' \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\"")
@@ -53,6 +64,7 @@ local function subscribe_events()
 end
 
 local function settled_poll_ms()
+    if not hyprland_session() then return 0 end
     return event_stream and IDLE_POLL_MS or POLL_MS
 end
 
@@ -71,7 +83,7 @@ function on_stream_closed(self, program, _success, id)
     if event_stream ~= nil and id == event_stream.id then
         event_stream = nil
         dirty = false
-        mesh.service.set_poll_interval(POLL_MS)
+        mesh.service.set_poll_interval(settled_poll_ms())
     end
 end
 local cursor_size = 24
@@ -101,7 +113,10 @@ end
 local function eval_ok(code)
     local result = mesh.exec("hyprctl", { "eval", code })
     if not result.success or not (result.stdout or ""):find("ok", 1, true) then
-        log_warn("hyprctl eval failed: " .. (result.stderr or result.stdout or "unknown error"))
+        local detail = (result.stderr ~= nil and result.stderr ~= "" and result.stderr)
+            or (result.stdout ~= nil and result.stdout ~= "" and result.stdout)
+            or ("exit code " .. tostring(result.code))
+        log_warn("hyprctl eval failed: " .. detail)
         return false
     end
     return true
@@ -181,10 +196,17 @@ function on_demand(self, active)
     dirty = false
 end
 
+local RESTORED = { "pointer_speed", "natural_scroll", "tap_to_click", "disable_while_typing", "left_handed", "cursor_size" }
+
 function start(self)
     if mesh.service.has_consumers() then subscribe() end
     local saved = self.storage
     if saved.cursor_size ~= nil then cursor_size = clamp(math.floor(tonumber(saved.cursor_size) or 24), 16, 96) end
+    local restore = false
+    for _, key in RESTORED do
+        restore = restore or saved[key] ~= nil
+    end
+    if not (restore or mesh.service.has_consumers()) or not hyprland_session() then return end
     if saved.pointer_speed ~= nil then apply_speed(clamp(math.floor(tonumber(saved.pointer_speed) or 0), -10, 10)) end
     if saved.natural_scroll ~= nil then apply_natural(saved.natural_scroll == true) end
     if saved.tap_to_click ~= nil then apply_tap(saved.tap_to_click == true) end
@@ -195,6 +217,10 @@ function start(self)
 end
 
 function on_poll(self)
+    if not hyprland_session() then
+        mesh.service.set_poll_interval(0)
+        return
+    end
     if reopen then
         reopen = false
         subscribe()

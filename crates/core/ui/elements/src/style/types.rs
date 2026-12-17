@@ -27,6 +27,9 @@ pub struct StylePropertyMask {
     pub letter_spacing: bool,
     pub text_align: bool,
     pub text_direction: bool,
+    pub text_shadow: bool,
+    pub text_transform: bool,
+    pub font_feature_settings: bool,
 }
 
 impl StylePropertyMask {
@@ -49,6 +52,9 @@ impl StylePropertyMask {
             "letter-spacing" => self.letter_spacing = true,
             "text-align" => self.text_align = true,
             "direction" => self.text_direction = true,
+            "text-shadow" => self.text_shadow = true,
+            "text-transform" => self.text_transform = true,
+            "font-feature-settings" => self.font_feature_settings = true,
             _ => {}
         }
     }
@@ -64,6 +70,9 @@ impl StylePropertyMask {
             && (!self.letter_spacing || accumulated.letter_spacing)
             && (!self.text_align || accumulated.text_align)
             && (!self.text_direction || accumulated.text_direction)
+            && (!self.text_shadow || accumulated.text_shadow)
+            && (!self.text_transform || accumulated.text_transform)
+            && (!self.font_feature_settings || accumulated.font_feature_settings)
     }
 }
 
@@ -78,6 +87,9 @@ impl std::ops::BitOrAssign for StylePropertyMask {
         self.letter_spacing |= rhs.letter_spacing;
         self.text_align |= rhs.text_align;
         self.text_direction |= rhs.text_direction;
+        self.text_shadow |= rhs.text_shadow;
+        self.text_transform |= rhs.text_transform;
+        self.font_feature_settings |= rhs.font_feature_settings;
     }
 }
 
@@ -130,6 +142,26 @@ const STYLE_PROFILE_PROPERTIES: &[StyleProfileProperty] = &[
     },
     StyleProfileProperty {
         property: "border-color",
+        category: "border",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "border-top-color",
+        category: "border",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "border-right-color",
+        category: "border",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "border-bottom-color",
+        category: "border",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "border-left-color",
         category: "border",
         status: StyleProfileStatus::Implemented,
     },
@@ -434,12 +466,32 @@ const STYLE_PROFILE_PROPERTIES: &[StyleProfileProperty] = &[
         status: StyleProfileStatus::Implemented,
     },
     StyleProfileProperty {
+        property: "text-transform",
+        category: "font",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "font-feature-settings",
+        category: "font",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
         property: "text-align",
         category: "font",
         status: StyleProfileStatus::Implemented,
     },
     StyleProfileProperty {
         property: "text-overflow",
+        category: "font",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "line-clamp",
+        category: "font",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "-webkit-line-clamp",
         category: "font",
         status: StyleProfileStatus::Implemented,
     },
@@ -639,6 +691,11 @@ const STYLE_PROFILE_PROPERTIES: &[StyleProfileProperty] = &[
         status: StyleProfileStatus::Implemented,
     },
     StyleProfileProperty {
+        property: "text-shadow",
+        category: "shadow",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
         property: "outline",
         category: "outline",
         status: StyleProfileStatus::Implemented,
@@ -664,6 +721,31 @@ const STYLE_PROFILE_PROPERTIES: &[StyleProfileProperty] = &[
         status: StyleProfileStatus::Implemented,
     },
     StyleProfileProperty {
+        property: "scroll-margin",
+        category: "scroll",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "scroll-margin-top",
+        category: "scroll",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "scroll-margin-right",
+        category: "scroll",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "scroll-margin-bottom",
+        category: "scroll",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "scroll-margin-left",
+        category: "scroll",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
         property: "filter",
         category: "filter",
         status: StyleProfileStatus::Implemented,
@@ -679,12 +761,32 @@ const STYLE_PROFILE_PROPERTIES: &[StyleProfileProperty] = &[
         status: StyleProfileStatus::Implemented,
     },
     StyleProfileProperty {
+        property: "mask-image",
+        category: "compositing",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "scroll-fade",
+        category: "compositing",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
         property: "border-style",
         category: "border",
         status: StyleProfileStatus::DiagnosticOnly,
     },
     StyleProfileProperty {
         property: "background-image",
+        category: "image",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "background-size",
+        category: "image",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "background-repeat",
         category: "image",
         status: StyleProfileStatus::Implemented,
     },
@@ -916,6 +1018,9 @@ pub struct ComputedStyle {
     /// targeted restyles pass inherited variables without a separate side
     /// channel.
     pub custom_properties: CustomProperties,
+    /// The node's inherited context set (`orientation`, `edge`, `form`, …).
+    /// `@context` rules match against it and descendants inherit it.
+    pub context: mesh_core_theme::ContextSetId,
     /// Authored inherited properties that won the node's cascade.
     pub explicit_properties: StylePropertyMask,
     /// Inherited properties copied from the parent during this resolution.
@@ -933,7 +1038,11 @@ pub struct ComputedStyle {
     pub border_width: Edges,
     pub background_color: Color,
     pub background_paint: BackgroundPaint,
-    pub border_color: Color,
+    /// `background-size` of `background_paint`.
+    pub background_size: BackgroundSize,
+    /// `background-repeat` of `background_paint`.
+    pub background_repeat: BackgroundRepeat,
+    pub border_color: BorderColors,
     pub border_radius: Corners,
     pub corner_shape: CornerShapes,
     pub opacity: f32,
@@ -943,9 +1052,18 @@ pub struct ComputedStyle {
     /// Shadows after the first, in CSS front-to-back order.
     pub additional_box_shadows: Vec<BoxShadow>,
     pub outline: Outline,
+    /// `scroll-margin`: how far beyond the border box scrolling an element
+    /// into view keeps clear of the viewport edge.
+    pub scroll_margin: Edges,
     pub filter: VisualFilter,
     pub backdrop_filter: VisualFilter,
     pub mix_blend_mode: BlendMode,
+    /// `mask-image`: an alpha mask over the element's border box, applied to
+    /// the element and its descendants as one group (04 §12.4).
+    pub mask_image: Option<Arc<MaskImage>>,
+    /// `scroll-fade`: the length over which a scroll container fades its
+    /// edges, applied only at edges with content scrolled out of view.
+    pub scroll_fade: f32,
     pub transitions: Arc<[TransitionStyle]>,
     /// The independently authored transition longhand lists used to rebuild
     /// `transitions` while declarations are being applied. Keeping the source
@@ -963,9 +1081,19 @@ pub struct ComputedStyle {
     pub line_height: f32,
     pub font_style: FontStyle,
     pub letter_spacing: f32,
+    /// Case mapping applied to text before it is shaped and measured.
+    pub text_transform: TextTransform,
+    /// OpenType features as `tag` or `tag=value` entries separated by commas,
+    /// the form the `font-features` attribute takes. Empty for none.
+    pub font_feature_settings: Arc<str>,
     pub text_overflow: TextOverflow,
+    /// `line-clamp` / `-webkit-line-clamp`: wrapped text shows at most this
+    /// many lines and ends the last one in an ellipsis. `None` is `none`.
+    pub line_clamp: Option<u32>,
     pub white_space: WhiteSpace,
     pub text_direction: TextDirection,
+    /// `text-shadow` layers in CSS front-to-back order; inherited.
+    pub text_shadows: Arc<[TextShadow]>,
     pub display: Display,
     pub visibility: Visibility,
     /// `pointer-events`; `None` inherits the parent's value, as in CSS.
@@ -979,6 +1107,12 @@ pub struct ComputedStyle {
     pub gap: f32,
     pub row_gap: Option<f32>,
     pub column_gap: Option<f32>,
+    /// Gaps authored in `em`. `row_gap`/`column_gap` hold their pixel values
+    /// for the node's current `font_size`.
+    pub gap_em: GapEm,
+    /// Color properties authored as `currentColor`. Their fields hold `color`
+    /// as of the last [`ComputedStyle::resolve_current_color`].
+    pub current_color: CurrentColorUses,
     /// `width / height` the box keeps when only one axis is determined, so a
     /// square control can take its size from the container instead of pinning
     /// both axes. `None` is CSS `aspect-ratio: auto`.
@@ -1022,12 +1156,89 @@ pub struct ComputedStyle {
 }
 
 impl ComputedStyle {
+    /// The most lines a text node lays out: its `line-clamp`, or one line
+    /// for `text-overflow: ellipsis` without a clamp.
+    pub fn text_line_limit(&self) -> Option<u32> {
+        self.line_clamp
+            .or((self.text_overflow == TextOverflow::Ellipsis).then_some(1))
+    }
+
     /// Space this container's layout puts between consecutive children along
     /// its flex direction.
     pub fn main_axis_gap(&self) -> f32 {
         match self.direction {
             FlexDirection::Column => self.row_gap.unwrap_or(self.gap),
             FlexDirection::Row => self.column_gap.unwrap_or(self.gap),
+        }
+    }
+
+    /// Recompute `em` gaps from `font_size`. Anything that replaces the
+    /// font size after the cascade (inheritance, text scaling) calls this.
+    pub fn resolve_em_gaps(&mut self) {
+        if let Some(em) = self.gap_em.row {
+            self.row_gap = Some(em * self.font_size);
+        }
+        if let Some(em) = self.gap_em.column {
+            self.column_gap = Some(em * self.font_size);
+        }
+    }
+
+    /// Copy `color` into every property authored as `currentColor`. Anything
+    /// that replaces `color` after the cascade (inheritance, a transition
+    /// sample) calls this.
+    pub fn resolve_current_color(&mut self) {
+        let color = self.color;
+        if self
+            .text_shadows
+            .iter()
+            .any(|shadow| shadow.follows_color && shadow.color != color)
+        {
+            self.text_shadows = self
+                .text_shadows
+                .iter()
+                .map(|&shadow| {
+                    if shadow.follows_color {
+                        TextShadow { color, ..shadow }
+                    } else {
+                        shadow
+                    }
+                })
+                .collect();
+        }
+        let uses = self.current_color;
+        if uses == CurrentColorUses::default() {
+            return;
+        }
+        if uses.background {
+            self.background_color = self.color;
+        }
+        if uses.border_top {
+            self.border_color.top = self.color;
+        }
+        if uses.border_right {
+            self.border_color.right = self.color;
+        }
+        if uses.border_bottom {
+            self.border_color.bottom = self.color;
+        }
+        if uses.border_left {
+            self.border_color.left = self.color;
+        }
+        if uses.outline {
+            self.outline.color = self.color;
+        }
+        for_each_bit(uses.box_shadows, |layer| {
+            let shadow = if layer == 0 {
+                Some(&mut self.box_shadow)
+            } else {
+                self.additional_box_shadows.get_mut(layer - 1)
+            };
+            if let Some(shadow) = shadow {
+                shadow.color = color;
+            }
+        });
+        if uses.gradient_stops != 0 {
+            self.background_paint.set_stop_colors(uses.gradient_stops, color);
         }
     }
 
@@ -1038,10 +1249,13 @@ impl ComputedStyle {
     pub fn same_layout_inputs(&self, other: &Self) -> bool {
         let mut probe = other.clone();
         probe.custom_properties = self.custom_properties.clone();
+        probe.context = self.context;
         probe.explicit_properties = self.explicit_properties;
         probe.inherited_properties = self.inherited_properties;
         probe.background_color = self.background_color;
         probe.background_paint = self.background_paint.clone();
+        probe.background_size = self.background_size;
+        probe.background_repeat = self.background_repeat;
         probe.border_color = self.border_color;
         probe.border_radius = self.border_radius;
         probe.corner_shape = self.corner_shape;
@@ -1050,14 +1264,19 @@ impl ComputedStyle {
         probe.transform_origin = self.transform_origin;
         probe.box_shadow = self.box_shadow;
         probe.additional_box_shadows = self.additional_box_shadows.clone();
+        probe.text_shadows = self.text_shadows.clone();
         probe.outline = self.outline;
+        probe.scroll_margin = self.scroll_margin;
         probe.filter = self.filter.clone();
         probe.backdrop_filter = self.backdrop_filter.clone();
         probe.mix_blend_mode = self.mix_blend_mode;
+        probe.mask_image = self.mask_image.clone();
+        probe.scroll_fade = self.scroll_fade;
         probe.transitions = self.transitions.clone();
         probe.transition_longhands = self.transition_longhands.clone();
         probe.animations = self.animations.clone();
         probe.color = self.color;
+        probe.current_color = self.current_color;
         probe.z_index = self.z_index;
         probe.visibility = self.visibility;
         probe.tooltip_anchor = self.tooltip_anchor;
@@ -1082,6 +1301,7 @@ impl Default for ComputedStyle {
             ui_scale: 1.0,
             text_scale: 1.0,
             custom_properties: CustomProperties::default(),
+            context: mesh_core_theme::ContextSetId::DEFAULT,
             explicit_properties: StylePropertyMask::default(),
             inherited_properties: StylePropertyMask::default(),
             width: Dimension::Auto,
@@ -1096,7 +1316,9 @@ impl Default for ComputedStyle {
             border_width: Edges::zero(),
             background_color: Color::TRANSPARENT,
             background_paint: BackgroundPaint::None,
-            border_color: Color::TRANSPARENT,
+            background_size: BackgroundSize::default(),
+            background_repeat: BackgroundRepeat::default(),
+            border_color: BorderColors::all(Color::TRANSPARENT),
             border_radius: Corners::zero(),
             corner_shape: CornerShapes::default(),
             opacity: 1.0,
@@ -1105,9 +1327,12 @@ impl Default for ComputedStyle {
             box_shadow: BoxShadow::NONE,
             additional_box_shadows: Vec::new(),
             outline: Outline::NONE,
+            scroll_margin: Edges::zero(),
             filter: VisualFilter::NONE,
             backdrop_filter: VisualFilter::NONE,
             mix_blend_mode: BlendMode::Normal,
+            mask_image: None,
+            scroll_fade: 0.0,
             transitions: Arc::clone(&DEFAULT_TRANSITIONS),
             transition_longhands: None,
             animations: Arc::clone(&DEFAULT_ANIMATIONS),
@@ -1121,9 +1346,13 @@ impl Default for ComputedStyle {
             line_height: 1.4,
             font_style: FontStyle::Normal,
             letter_spacing: 0.0,
+            text_transform: TextTransform::None,
+            font_feature_settings: Arc::from(""),
             text_overflow: TextOverflow::Clip,
+            line_clamp: None,
             white_space: WhiteSpace::Normal,
             text_direction: TextDirection::Ltr,
+            text_shadows: TextShadow::empty_list(),
             display: Display::Flex,
             visibility: Visibility::Visible,
             pointer_events: None,
@@ -1135,6 +1364,8 @@ impl Default for ComputedStyle {
             gap: 0.0,
             row_gap: None,
             column_gap: None,
+            gap_em: GapEm::default(),
+            current_color: CurrentColorUses::default(),
             aspect_ratio: None,
             flex_grow: 0.0,
             flex_shrink: 1.0,
@@ -1157,6 +1388,41 @@ impl Default for ComputedStyle {
             animated_sample: false,
         }
     }
+}
+
+/// Which color properties follow the node's `color` (`currentColor`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CurrentColorUses {
+    /// `color` itself is `currentColor` or `inherit`: it takes the parent's
+    /// color even when an earlier rule set one.
+    pub color: bool,
+    pub background: bool,
+    pub border_top: bool,
+    pub border_right: bool,
+    pub border_bottom: bool,
+    pub border_left: bool,
+    pub outline: bool,
+    /// Bit `i` set: `box-shadow` layer `i` (0 is `box_shadow`, later layers
+    /// index `additional_box_shadows`). Layers past 64 never follow.
+    pub box_shadows: u64,
+    /// Bit `i` set: gradient stop `i` of `background_paint`. Stops past 64
+    /// never follow.
+    pub gradient_stops: u64,
+}
+
+fn for_each_bit(mask: u64, mut visit: impl FnMut(usize)) {
+    let mut rest = mask;
+    while rest != 0 {
+        visit(rest.trailing_zeros() as usize);
+        rest &= rest - 1;
+    }
+}
+
+/// Gap tracks authored as multiples of the font size (`gap: 0.5em`).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct GapEm {
+    pub row: Option<f32>,
+    pub column: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1201,6 +1467,65 @@ impl Edges {
 
     pub fn vertical(&self) -> f32 {
         self.top + self.bottom
+    }
+}
+
+/// The color of each border side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BorderColors {
+    pub top: Color,
+    pub right: Color,
+    pub bottom: Color,
+    pub left: Color,
+}
+
+impl BorderColors {
+    pub const fn all(color: Color) -> Self {
+        Self {
+            top: color,
+            right: color,
+            bottom: color,
+            left: color,
+        }
+    }
+
+    /// Sides in `top`, `right`, `bottom`, `left` order.
+    pub fn sides(self) -> [Color; 4] {
+        [self.top, self.right, self.bottom, self.left]
+    }
+
+    /// Whether any side with a positive width in `widths` has a visible
+    /// color.
+    pub fn paints(self, widths: &Edges) -> bool {
+        self.sized_sides(widths).any(|color| color.a > 0)
+    }
+
+    /// Whether every side that paints is fully opaque.
+    pub fn is_opaque(self, widths: &Edges) -> bool {
+        self.sized_sides(widths)
+            .all(|color| color.a == 0 || color.a == 255)
+    }
+
+    /// The one visible color shared by every side with a positive width, or
+    /// `None` when those sides differ or nothing paints.
+    pub fn uniform(self, widths: &Edges) -> Option<Color> {
+        let mut sized = self.sized_sides(widths);
+        let first = sized.next().filter(|color| color.a > 0)?;
+        sized.all(|color| color == first).then_some(first)
+    }
+
+    fn sized_sides(self, widths: &Edges) -> impl Iterator<Item = Color> {
+        self.sides()
+            .into_iter()
+            .zip([widths.top, widths.right, widths.bottom, widths.left])
+            .filter(|(_, width)| *width > 0.0)
+            .map(|(color, _)| color)
+    }
+}
+
+impl From<Color> for BorderColors {
+    fn from(color: Color) -> Self {
+        Self::all(color)
     }
 }
 
@@ -1401,6 +1726,7 @@ macro_rules! for_each_transition_property {
             margin,
             transform,
             box_shadow,
+            text_shadow,
             filter,
             backdrop_filter,
             font_size,
@@ -1438,6 +1764,7 @@ pub struct TransitionProperties {
     pub margin: bool,
     pub transform: bool,
     pub box_shadow: bool,
+    pub text_shadow: bool,
     pub filter: bool,
     pub backdrop_filter: bool,
     pub font_size: bool,
@@ -1486,6 +1813,7 @@ impl TransitionProperties {
             margin: true,
             transform: true,
             box_shadow: true,
+            text_shadow: true,
             filter: true,
             backdrop_filter: true,
             font_size: true,
@@ -1585,6 +1913,7 @@ impl TransitionProperties {
             "max-height" => properties.max_height = true,
             "transform" => properties.transform = true,
             "box-shadow" => properties.box_shadow = true,
+            "text-shadow" => properties.text_shadow = true,
             "filter" => properties.filter = true,
             "backdrop-filter" => properties.backdrop_filter = true,
             "font" => {
@@ -1704,6 +2033,10 @@ impl TransitionProperties {
         self.all || self.box_shadow
     }
 
+    pub fn animates_text_shadow(self) -> bool {
+        self.all || self.text_shadow
+    }
+
     pub fn animates_filter(self) -> bool {
         self.all || self.filter
     }
@@ -1795,6 +2128,7 @@ impl TransitionProperties {
             || self.background_color
             || self.border_color
             || self.color
+            || self.text_shadow
             || self.icon_fill
             || self.icon_weight
             || self.icon_grade
@@ -1885,6 +2219,50 @@ impl Default for BoxShadow {
     }
 }
 
+/// One `text-shadow` layer: a blurred copy of the glyphs drawn beneath them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextShadow {
+    pub offset_x: f32,
+    pub offset_y: f32,
+    pub blur_radius: f32,
+    pub color: Color,
+    /// Authored as `currentColor` (or with no color): `color` tracks the
+    /// node's own `color`, including when the shadow is inherited.
+    pub follows_color: bool,
+}
+
+impl TextShadow {
+    pub const NONE: Self = Self {
+        offset_x: 0.0,
+        offset_y: 0.0,
+        blur_radius: 0.0,
+        color: Color::TRANSPARENT,
+        follows_color: false,
+    };
+
+    /// The shared empty shadow list, so a style without shadows allocates none.
+    pub fn empty_list() -> Arc<[TextShadow]> {
+        static EMPTY: std::sync::LazyLock<Arc<[TextShadow]>> =
+            std::sync::LazyLock::new(|| Arc::from([]));
+        Arc::clone(&EMPTY)
+    }
+
+    pub fn paints(self) -> bool {
+        self.color.a > 0
+    }
+
+    /// How far past the glyphs' ink, in logical pixels, a blur of this
+    /// radius can reach. Bounds the Gaussian with sigma `0.58 * blur + 0.5`
+    /// that the painter uses for shadow blurs, to three sigma.
+    pub fn blur_extent(self) -> f32 {
+        if self.blur_radius > 0.0 {
+            self.blur_radius * 1.75 + 2.0
+        } else {
+            0.0
+        }
+    }
+}
+
 /// CSS `outline`: a solid ring `offset` outside the border box. It never
 /// affects layout and follows the border radius, grown by the offset.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1932,6 +2310,163 @@ pub enum BackgroundPaint {
     /// `to bottom` forms keep the dedicated variants above so existing
     /// themes keep their render path; everything else lowers here.
     Gradient(StyleGradient),
+}
+
+impl BackgroundPaint {
+    fn stop_colors_mut(&mut self) -> Vec<&mut Color> {
+        match self {
+            Self::None | Self::Image(_) => Vec::new(),
+            Self::LinearGradient(gradient) => vec![&mut gradient.from, &mut gradient.to],
+            Self::MultiStopLinearGradient(colors) => colors.iter_mut().collect(),
+            Self::Gradient(gradient) => gradient.stops.iter_mut().map(|stop| &mut stop.color).collect(),
+        }
+    }
+
+    fn set_stop_colors(&mut self, mask: u64, color: Color) {
+        let mut stops = self.stop_colors_mut();
+        for_each_bit(mask, |index| {
+            if let Some(stop) = stops.get_mut(index) {
+                **stop = color;
+            }
+        });
+    }
+}
+
+/// One axis of `background-size`.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum BackgroundLength {
+    #[default]
+    Auto,
+    Px(f32),
+    /// Percent of the background box along the same axis.
+    Percent(f32),
+}
+
+impl BackgroundLength {
+    fn from_css(token: &str) -> Option<Self> {
+        if token == "auto" {
+            return Some(Self::Auto);
+        }
+        let (number, make): (&str, fn(f32) -> Self) = match token.strip_suffix('%') {
+            Some(number) => (number, Self::Percent),
+            None => (token.strip_suffix("px").unwrap_or(token), Self::Px),
+        };
+        let value = number.trim().parse::<f32>().ok()?;
+        (value.is_finite() && value >= 0.0).then(|| make(value))
+    }
+}
+
+/// `background-size`. The initial `auto auto` draws an image at its own
+/// size and a gradient over the whole box.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BackgroundSize {
+    Explicit {
+        width: BackgroundLength,
+        height: BackgroundLength,
+    },
+    Cover,
+    Contain,
+}
+
+impl Default for BackgroundSize {
+    fn default() -> Self {
+        Self::Explicit {
+            width: BackgroundLength::Auto,
+            height: BackgroundLength::Auto,
+        }
+    }
+}
+
+impl BackgroundSize {
+    /// `cover | contain | <length-percentage | auto>{1,2}`; one value sets the
+    /// width and leaves the height `auto`. `None` for anything else.
+    pub fn from_css(value: &str) -> Option<Self> {
+        let tokens = value.split_whitespace().collect::<Vec<_>>();
+        match tokens.as_slice() {
+            ["cover"] => Some(Self::Cover),
+            ["contain"] => Some(Self::Contain),
+            [width] => Some(Self::Explicit {
+                width: BackgroundLength::from_css(width)?,
+                height: BackgroundLength::Auto,
+            }),
+            [width, height] => Some(Self::Explicit {
+                width: BackgroundLength::from_css(width)?,
+                height: BackgroundLength::from_css(height)?,
+            }),
+            _ => None,
+        }
+    }
+
+    pub(super) fn scale_lengths(&mut self, factor: f32) {
+        if let Self::Explicit { width, height } = self {
+            for length in [width, height] {
+                if let BackgroundLength::Px(px) = length {
+                    *px *= factor;
+                }
+            }
+        }
+    }
+}
+
+impl std::hash::Hash for BackgroundLength {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        match self {
+            Self::Auto => 0_u8.hash(state),
+            Self::Px(value) => (1_u8, value.to_bits()).hash(state),
+            Self::Percent(value) => (2_u8, value.to_bits()).hash(state),
+        }
+    }
+}
+
+impl std::hash::Hash for BackgroundSize {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        match self {
+            Self::Explicit { width, height } => (0_u8, width, height).hash(state),
+            Self::Cover => 1_u8.hash(state),
+            Self::Contain => 2_u8.hash(state),
+        }
+    }
+}
+
+/// How `background-repeat` fills one axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum BackgroundRepeatMode {
+    #[default]
+    Repeat,
+    NoRepeat,
+    /// Whole tiles only, the leftover space spread between them.
+    Space,
+    /// Tiles stretched or squeezed so a whole number fills the box.
+    Round,
+}
+
+/// `background-repeat` per axis; the initial value repeats on both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct BackgroundRepeat {
+    pub x: BackgroundRepeatMode,
+    pub y: BackgroundRepeatMode,
+}
+
+impl BackgroundRepeat {
+    /// `repeat-x | repeat-y | <mode>{1,2}`. `None` for anything else.
+    pub fn from_css(value: &str) -> Option<Self> {
+        let mode = |token: &str| match token {
+            "repeat" => Some(BackgroundRepeatMode::Repeat),
+            "no-repeat" => Some(BackgroundRepeatMode::NoRepeat),
+            "space" => Some(BackgroundRepeatMode::Space),
+            "round" => Some(BackgroundRepeatMode::Round),
+            _ => None,
+        };
+        let tokens = value.split_whitespace().collect::<Vec<_>>();
+        let (x, y) = match tokens.as_slice() {
+            ["repeat-x"] => (BackgroundRepeatMode::Repeat, BackgroundRepeatMode::NoRepeat),
+            ["repeat-y"] => (BackgroundRepeatMode::NoRepeat, BackgroundRepeatMode::Repeat),
+            [both] => (mode(both)?, mode(both)?),
+            [x, y] => (mode(x)?, mode(y)?),
+            _ => return None,
+        };
+        Some(Self { x, y })
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -2540,6 +3075,76 @@ pub enum FontStyle {
     Italic,
 }
 
+/// `text-transform`: the case mapping a text node's content takes before
+/// shaping, so it changes the measured width as well as the paint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum TextTransform {
+    #[default]
+    None,
+    Uppercase,
+    Lowercase,
+    Capitalize,
+}
+
+impl TextTransform {
+    pub fn parse(value: &str) -> Self {
+        match value.trim() {
+            "uppercase" => Self::Uppercase,
+            "lowercase" => Self::Lowercase,
+            "capitalize" => Self::Capitalize,
+            _ => Self::None,
+        }
+    }
+
+    /// The transformed text; borrowed when nothing changes.
+    pub fn apply<'a>(self, text: &'a str) -> std::borrow::Cow<'a, str> {
+        use std::borrow::Cow;
+        match self {
+            Self::None => Cow::Borrowed(text),
+            Self::Uppercase => Cow::Owned(text.to_uppercase()),
+            Self::Lowercase => Cow::Owned(text.to_lowercase()),
+            Self::Capitalize => {
+                let mut out = String::with_capacity(text.len());
+                let mut at_word_start = true;
+                for character in text.chars() {
+                    if at_word_start && character.is_alphanumeric() {
+                        out.extend(character.to_uppercase());
+                    } else {
+                        out.push(character);
+                    }
+                    at_word_start = !character.is_alphanumeric() && character != '\'';
+                }
+                Cow::Owned(out)
+            }
+        }
+    }
+}
+
+/// Lower a CSS `font-feature-settings` value (`"tnum"`, `"tnum", "zero" 0`,
+/// `normal`) to the `font-features` attribute form (`tnum,zero=0`).
+pub fn parse_font_feature_settings(value: &str) -> String {
+    let value = value.trim();
+    if value.is_empty() || value == "normal" {
+        return String::new();
+    }
+    value
+        .split(',')
+        .filter_map(|entry| {
+            let mut parts = entry.split_whitespace();
+            let tag = parts.next()?.trim_matches(|quote| quote == '"' || quote == '\'');
+            if tag.is_empty() {
+                return None;
+            }
+            Some(match parts.next() {
+                Some("on") | None => tag.to_owned(),
+                Some("off") => format!("{tag}=0"),
+                Some(setting) => format!("{tag}={setting}"),
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum TextDirection {
     #[default]
@@ -2596,6 +3201,107 @@ pub enum BlendMode {
     Normal,
     Multiply,
     Screen,
+}
+
+/// A `mask-image: linear-gradient(...)` value. Stop positions keep their
+/// authored percentage and length parts because a length resolves against
+/// the gradient line, whose size is known only at paint time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MaskImage {
+    /// CSS angle: `0deg` points up, increasing clockwise.
+    pub angle_degrees: f32,
+    pub stops: Vec<MaskStop>,
+}
+
+/// One mask stop. Only the colour's alpha masks; `position` is
+/// `fraction × line length + px`, or `None` when the stop is unpinned.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MaskStop {
+    pub color: Color,
+    pub position: Option<MaskStopPosition>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MaskStopPosition {
+    pub fraction: f32,
+    pub px: f32,
+}
+
+impl MaskImage {
+    /// The stops' alphas and positions as fractions of a gradient line
+    /// `line_length` long, with the CSS stop fix-up applied: an unpinned
+    /// first stop takes 0 and last takes 1, unpinned middles space evenly
+    /// between pinned neighbours, and a position below its predecessor's
+    /// takes the predecessor's. Positions may lie outside `[0, 1]`.
+    pub fn resolved_stops(&self, line_length: f32) -> Vec<(f32, f32)> {
+        let count = self.stops.len();
+        if count == 0 {
+            return Vec::new();
+        }
+        let length = line_length.max(f32::EPSILON);
+        let mut positions: Vec<Option<f32>> = self
+            .stops
+            .iter()
+            .map(|stop| {
+                stop.position
+                    .map(|position| position.fraction + position.px / length)
+            })
+            .collect();
+        positions[0] = Some(positions[0].unwrap_or(0.0));
+        if count > 1 {
+            positions[count - 1] = Some(positions[count - 1].unwrap_or(1.0));
+        }
+        let mut index = 1;
+        while index + 1 < count {
+            if positions[index].is_some() {
+                index += 1;
+                continue;
+            }
+            let start = index - 1;
+            let mut end = index;
+            while positions[end + 1].is_none() {
+                end += 1;
+            }
+            let from = positions[start].unwrap_or(0.0);
+            let to = positions[end + 1].unwrap_or(1.0);
+            let span = (end + 1 - start) as f32;
+            for (offset, position) in positions[index..=end].iter_mut().enumerate() {
+                *position = Some(from + (to - from) * ((offset + 1) as f32 / span));
+            }
+            index = end + 1;
+        }
+        let mut previous = f32::NEG_INFINITY;
+        self.stops
+            .iter()
+            .zip(positions)
+            .map(|(stop, position)| {
+                let position = position.unwrap_or(0.0).max(previous);
+                previous = position;
+                (f32::from(stop.color.a) / 255.0, position)
+            })
+            .collect()
+    }
+
+    pub(crate) fn scale_lengths(&mut self, factor: f32) {
+        for stop in &mut self.stops {
+            if let Some(position) = &mut stop.position {
+                position.px *= factor;
+            }
+        }
+    }
+}
+
+impl std::hash::Hash for MaskImage {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.angle_degrees.to_bits().hash(state);
+        self.stops.len().hash(state);
+        for stop in &self.stops {
+            stop.color.a.hash(state);
+            stop.position
+                .map(|position| (position.fraction.to_bits(), position.px.to_bits()))
+                .hash(state);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

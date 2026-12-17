@@ -96,7 +96,7 @@
                     {#for app in contents key={app.id}}
                         <button class="folio-entry" onclick={onLaunch(app.id)} title={t("contents.open", { name = app.name })} aria-label={t("contents.open", { name = app.name })}>
                             <text class="folio-entry-name">{app.name}</text>
-                            <text class="folio-entry-leader" aria-hidden="true">. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .</text>
+                            <text class="folio-entry-leader" aria-hidden="true">. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .</text>
                             <text class="folio-entry-page">{app.page}</text>
                         </button>
                     {/for}
@@ -126,6 +126,7 @@
 <script lang="luau">
 local Launcher = require("@mesh/app-launcher")
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 
 local function optional(name)
     local ok, service = pcall(require, name)
@@ -133,7 +134,7 @@ local function optional(name)
 end
 
 local apps = optional("mesh.apps")
-local media = optional("mesh.media")
+local media = require("@mesh/media/model")
 local notifications = optional("mesh.notifications")
 local weather = optional("mesh.weather")
 local device = optional("mesh.device")
@@ -168,15 +169,14 @@ quote_text = ""
 quote_attribution = ""
 progress_width = "0%"
 timecode_label = ""
-local now = os.time()
 
 contents = {}
 issue_number = ""
 colophon_label = ""
 
 effect(function()
-    local host = device and device.available and (device.hostname or "") or ""
-    colophon_label = string.upper(host ~= "" and t("colophon.host", { host = host }) or t("colophon.plain"))
+    local host = device and device.available and device.hostname or ""
+    colophon_label = mesh.locale.upper(host ~= "" and t("colophon.host", { host = host }) or t("colophon.plain"))
 end)
 letters = {}
 
@@ -191,35 +191,32 @@ art_caption = ""
 
 local function hhmm(stamp)
     if type(stamp) ~= "number" or stamp <= 0 then return nil end
-    local ok, text = pcall(os.date, "%H:%M", math.floor(stamp))
+    local ok, text = pcall(mesh.locale.format_time, math.floor(stamp))
     return ok and text or nil
 end
 
 effect(function()
-    weather_present = weather ~= nil and weather.available == true
+    weather_present = weather ~= nil and weather.available
     if not weather_present then return end
-    weather_temp = string.format("%d°", math.floor((weather.temperature or 0) + 0.5))
-    local condition = t("weather." .. (weather.condition or "clear"))
-    weather_condition = string.upper(string.sub(condition, 1, 1)) .. string.sub(condition, 2)
-    weather_place = t("weather.place", { place = weather.location or "" })
+    weather_temp = string.format("%d°", math.floor(weather.temperature + 0.5))
+    local condition = t("weather." .. weather.condition)
+    local split = utf8.offset(condition, 2) or (#condition + 1)
+    weather_condition = mesh.locale.upper(string.sub(condition, 1, split - 1)) .. string.sub(condition, split)
+    weather_place = t("weather.place", { place = weather.location })
     local parts = {}
     if weather.high and weather.low then
         parts[#parts + 1] = t("weather.range", { high = string.format("%d°", math.floor(weather.high + 0.5)), low = string.format("%d°", math.floor(weather.low + 0.5)) })
     end
     local sunset = hhmm(weather.sunset)
     if sunset then parts[#parts + 1] = t("weather.sunset", { time = sunset }) end
-    weather_detail = string.upper(table.concat(parts, "  ·  "))
+    weather_detail = mesh.locale.upper(table.concat(parts, "  ·  "))
 end)
-
-local function clock(seconds)
-    seconds = math.max(0, math.floor(seconds or 0))
-    return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
-end
 
 media_tick = 0
 effect(function()
     local _ = media_tick
-    media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
+    local track = media.now_playing()
+    media_present = track.has_track
     if not media_present then
         media_playing = false
         art_present = false
@@ -228,45 +225,35 @@ effect(function()
         quote_attribution = t("media.quiet_sign")
         return
     end
-    media_playing = media.state == "playing"
-    art_src = media.art_path or ""
+    media_playing = track.playing
+    art_src = track.art
     art_present = art_src ~= ""
-    art_caption = string.upper(media.player or "")
+    art_caption = mesh.locale.upper(track.player)
     media_kicker = media_playing and t("media.kicker_playing") or t("media.kicker_paused")
-    quote_text = media.title or ""
-    local artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
-    if (media.album or "") ~= "" then
-        quote_attribution = t("media.sign_album", { artist = artist, album = media.album })
+    quote_text = track.title
+    local artist = track.artist ~= "" and track.artist or track.player
+    if track.album ~= "" then
+        quote_attribution = t("media.sign_album", { artist = artist, album = track.album })
     else
         quote_attribution = t("media.sign", { artist = artist })
     end
-    local position = media.position or 0
-    if media_playing and (media.updated_at or 0) > 0 then
-        position += math.max(0, os.time() - media.updated_at)
-    end
-    local length = media.length or 0
+    local position, length = track.position, track.length
     if length > 0 then
-        position = math.min(position, length)
         progress_width = string.format("%.2f%%", position / length * 100)
-        timecode_label = clock(position) .. " / " .. clock(length)
+        timecode_label = media.duration(position) .. " / " .. media.duration(length)
     else
         progress_width = "0%"
-        timecode_label = clock(position)
+        timecode_label = media.duration(position)
     end
 end)
 
-task.spawn(function()
-    while true do
-        task.sleep(1000)
-        if media_playing then media_tick += 1 end
-    end
-end)
+task.every(1000, function() if media_playing then media_tick += 1 end end)
 
 effect(function()
     local list = {}
     if apps ~= nil then
-        local source = apps.apps or {}
-        if #source == 0 then source = apps.installed or {} end
+        local source = apps.apps
+        if #source == 0 then source = apps.installed end
         for index, app in source do
             if #list >= 7 then break end
             list[#list + 1] = { id = app.id, name = app.name or app.id, page = tostring(index * 4 + 2) }
@@ -277,8 +264,8 @@ end)
 
 effect(function()
     local list = {}
-    if notifications ~= nil and notifications.available == true then
-        for _, note in notifications.notifications or {} do
+    if notifications ~= nil and notifications.available then
+        for _, note in notifications.notifications do
             if #list >= 3 then break end
             local body = note.body or ""
             if #body > 140 then body = string.sub(body, 1, 137) .. "…" end
@@ -294,43 +281,32 @@ effect(function()
 end)
 
 local function tick()
-    now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        clock_label = string.format("%02d:%02d", parts.hour, parts.min)
-        local okDay, weekday = pcall(os.date, "%A", now)
-        weekday_label = okDay and weekday or ""
-        local okDate, date = pcall(os.date, "%d %B %Y", now)
-        date_label = okDate and date or ""
-        edition_label = parts.hour < 12 and t("masthead.morning") or parts.hour < 18 and t("masthead.afternoon") or t("masthead.late")
-        issue_label = t("issue.number", { volume = roman(parts.year - 2000), number = tostring(parts.yday) })
-        issue_number = tostring(parts.yday)
-    end
-    return ok and parts and parts.sec or 0
+    local time = clock_model.parts()
+    clock_label = time.time
+    weekday_label = time.weekday_name
+    date_label = time.dd .. " " .. time.month_name .. " " .. tostring(time.year)
+    edition_label = time.hour24 < 12 and t("masthead.morning") or time.hour24 < 18 and t("masthead.afternoon") or t("masthead.late")
+    issue_label = t("issue.number", { volume = roman(time.year - 2000), number = tostring(time.yearday) })
+    issue_number = tostring(time.yearday)
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
 function onLaunch(id)
     if apps then apps.activate(id) end
 end
 
 function onPlayPause()
-    if media and media.available then media.play_pause() end
+    media.toggle()
 end
 
 function onPrevious()
-    if media and media.available then media.previous() end
+    media.previous()
 end
 
 function onNext()
-    if media and media.available then media.next() end
+    media.next()
 end
 
 function onDismiss(id)

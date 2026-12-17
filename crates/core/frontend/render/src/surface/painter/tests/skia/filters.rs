@@ -2464,3 +2464,86 @@ fn glass_blurs_pixels_generated_by_a_transparent_material_node() {
         );
     }
 }
+
+fn shadowed_text(shadows: &[mesh_core_elements::TextShadow]) -> WidgetNode {
+    let mut root = WidgetNode::new("box");
+    root.id = 1;
+    root.layout = LayoutRect {
+        x: 0.0,
+        y: 0.0,
+        width: 120.0,
+        height: 100.0,
+    };
+    let mut text = WidgetNode::new("text");
+    text.id = 2;
+    text.layout = LayoutRect {
+        x: 10.0,
+        y: 10.0,
+        width: 50.0,
+        height: 30.0,
+    };
+    text.attributes
+        .insert(mesh_core_elements::Prop::Content, "HHH".into());
+    text.computed_style.color = Color::WHITE;
+    text.computed_style.font_size = 20.0;
+    text.computed_style.text_shadows = shadows.into();
+    root.children.push(text);
+    root
+}
+
+fn ink_in(
+    buffer: &PixelBuffer,
+    x: std::ops::Range<u32>,
+    y: std::ops::Range<u32>,
+    test: impl Fn(Color) -> bool,
+) -> usize {
+    x.flat_map(|x| y.clone().map(move |y| (x, y)))
+        .filter(|&(x, y)| test(pixel(buffer, x, y)))
+        .count()
+}
+
+#[test]
+fn text_shadow_paints_offset_copies_beneath_the_glyphs_and_past_the_box() {
+    let green = Color::from_hex("#00ff00").unwrap();
+    let red = Color::from_hex("#ff0000").unwrap();
+    let shadow = |offset_x, offset_y, blur_radius, color| mesh_core_elements::TextShadow {
+        offset_x,
+        offset_y,
+        blur_radius,
+        color,
+        follows_color: false,
+    };
+    let paint = |root: &WidgetNode| {
+        let mut buffer = PixelBuffer::new(120, 100);
+        FrontendRenderEngine::new().render_tree(root, &mut buffer, 1.0);
+        buffer
+    };
+    let is_green = |pixel: Color| pixel.g > 200 && pixel.r < 60 && pixel.b < 60;
+    let is_red = |pixel: Color| pixel.r > 30 && pixel.g < 30 && pixel.b < 30;
+
+    let plain = paint(&shadowed_text(&[]));
+    assert!(ink_in(&plain, 10..60, 10..40, |pixel| pixel.a > 0) > 20, "glyphs paint");
+    assert_eq!(ink_in(&plain, 0..120, 45..100, |pixel| pixel.a > 0), 0);
+
+    // Wholly outside the text box: the shadow is not clipped to it.
+    let sharp = paint(&shadowed_text(&[shadow(55.0, 50.0, 0.0, green)]));
+    let shadow_ink = ink_in(&sharp, 65..115, 60..90, is_green);
+    let glyph_ink = ink_in(&plain, 10..60, 10..40, |pixel| pixel.r > 200);
+    assert!(shadow_ink > 20, "{shadow_ink} shadow pixels");
+    assert!(shadow_ink.abs_diff(glyph_ink) * 5 <= glyph_ink, "{shadow_ink} vs {glyph_ink}");
+    let overlapped = paint(&shadowed_text(&[shadow(2.0, 2.0, 0.0, green)]));
+    let white = |pixel: Color| pixel.r > 200 && pixel.g > 200 && pixel.b > 200;
+    assert!(ink_in(&overlapped, 10..62, 10..42, white) > 10, "the glyphs stay on top");
+    assert!(ink_in(&overlapped, 10..62, 10..42, is_green) > 0);
+
+    let blurred = paint(&shadowed_text(&[
+        shadow(0.0, 50.0, 4.0, red),
+        shadow(55.0, 50.0, 0.0, green),
+    ]));
+    assert!(ink_in(&blurred, 65..115, 60..90, is_green) > 20);
+    let soft = ink_in(&blurred, 5..65, 55..95, |pixel| is_red(pixel) && pixel.a < 200);
+    assert!(soft > 20, "a blurred shadow has a soft edge: {soft}");
+
+    let transparent = paint(&shadowed_text(&[shadow(55.0, 50.0, 0.0, Color::TRANSPARENT)]));
+    assert_eq!(ink_in(&transparent, 0..120, 45..100, |pixel| pixel.a > 0), 0);
+}

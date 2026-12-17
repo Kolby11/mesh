@@ -8,6 +8,13 @@
     "entry": "src/main.mesh",
     "uses": {
       "modules": {
+        "@mesh/media": ">=0.1.0",
+        "@mesh/network": ">=0.1.0",
+        "@mesh/clock": ">=0.1.0",
+        "@mesh/bluetooth": ">=0.1.0",
+        "@mesh/power": ">=0.1.0",
+        "@mesh/brightness": ">=0.1.0",
+        "@mesh/audio": ">=0.1.0",
         "@mesh/profile-menu": ">=0.1.0"
       },
       "optionalInterfaces": {
@@ -105,7 +112,15 @@
           "locale": "sk",
           "path": "config/i18n/sk.json"
         }
-      ]
+      ],
+      "keybinds": {
+        "power.cancel": {
+          "label": { "t": "keybind.power_cancel.label", "fallback": "Cancel power action" },
+          "description": { "t": "keybind.power_cancel.description", "fallback": "Dismiss the sleep, restart or power off confirmation" },
+          "category": { "t": "keybind.category", "fallback": "Pocket" },
+          "trigger": { "kind": "shortcut", "key": "Escape" }
+        }
+      }
     }
   }
 }

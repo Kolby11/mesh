@@ -53,6 +53,17 @@ fn audio_event_registry() -> BackendEventRegistry {
 }
 
 #[test]
+fn backend_errors_name_the_entrypoint_file() {
+    let mut ctx = BackendScriptContext::new("@test/backend");
+    ctx.set_script_name("@test/backend/main.luau");
+    let error = ctx
+        .load_script("local ok = true\nerror(\"top level\")\n")
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("@test/backend/main.luau:2: top level"), "{error}");
+}
+
+#[test]
 fn loads_poll_interval_from_script() {
     let mut ctx = BackendScriptContext::new("@test/backend");
     assert_eq!(
@@ -1594,7 +1605,11 @@ fn bundled_hyprland_input_preserves_signed_pointer_speed_steps() {
         .load(
             r#"
 sensitivity = -0.5
+mesh.socket_stream = function() return nil end
 mesh.exec = function(program, args)
+    if program == "sh" then
+        return { success = true, stdout = "instance" }
+    end
     if program == "hyprctl" and args[2] == "input:sensitivity" then
         return { success = true, stdout = string.format('{"float":%f}', sensitivity) }
     end
@@ -1805,9 +1820,11 @@ mesh.exec = function(program, args)
     if args[2]:find("ls ", 1, true) then
         task.sleep(0)
         output = "viewer.desktop\neditor.desktop"
-    elseif args[2]:find("XDG_DATA_HOME", 1, true) then output = "/share" end
+    elseif args[2]:find("XDG_DATA_HOME", 1, true) then output = "/share"
+    elseif args[2]:find("HYPRLAND_INSTANCE_SIGNATURE", 1, true) then output = "instance" end
     return { success = true, stdout = output }
 end
+mesh.socket_stream = function() return nil end
 mesh.launch_app = function(id)
     last_action = "launch " .. id
     return { ok = true }
@@ -3352,6 +3369,151 @@ async fn typed_stream_events_expose_handle_identity_and_exit_status() {
     }
     assert!(exited, "typed stream exit event should arrive");
     ctx.shutdown_streams().await;
+}
+
+/// `(ppid, starttime)` of a live process, or `None` once it is gone.
+fn helper_process(pid: i32) -> Option<(i32, u64)> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let fields: Vec<&str> = stat[stat.rfind(')')? + 2..].split(' ').collect();
+    (fields[0] != "Z").then(|| (fields[1].parse().unwrap(), fields[19].parse().unwrap()))
+}
+
+/// Pids and start times of children of `parent` whose argv is exactly `argv`.
+fn helper_children(parent: u32, argv: &[&str]) -> Vec<(i32, u64)> {
+    let wanted = argv.iter().fold(Vec::new(), |mut cmdline, arg| {
+        cmdline.extend_from_slice(arg.as_bytes());
+        cmdline.push(0);
+        cmdline
+    });
+    std::fs::read_dir("/proc")
+        .unwrap()
+        .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse::<i32>().ok())
+        .filter_map(|pid| {
+            let (ppid, started) = helper_process(pid)?;
+            let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+            (ppid == parent as i32 && cmdline == wanted).then_some((pid, started))
+        })
+        .collect()
+}
+
+fn helper_alive(pid: i32, started: u64) -> bool {
+    helper_process(pid).is_some_and(|(_, current)| current == started)
+}
+
+fn sleep_stream_context(seconds: &str) -> BackendScriptContext {
+    let mut ctx = BackendScriptContext::new_with_capabilities(
+        "@test/helper-lifetime",
+        [format!("exec.argv:sleep:[\"{seconds}\"]")],
+    );
+    ctx.load_script(&format!(
+        "state = {{}}\nfunction start()\n  mesh.exec_stream(\"sleep\", {{ \"{seconds}\" }})\nend"
+    ))
+    .unwrap();
+    ctx.call_init().unwrap();
+    ctx
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stream_helpers_stop_on_provider_shutdown() {
+    let ctx = sleep_stream_context("997");
+    let helpers = helper_children(std::process::id(), &["sleep", "997"]);
+    assert_eq!(helpers.len(), 1, "one helper should be running");
+    ctx.shutdown_streams().await;
+    let (pid, started) = helpers[0];
+    assert!(!helper_alive(pid, started), "shutdown must reap the helper");
+}
+
+/// The shell side of `stream_helpers_die_with_a_killed_shell`: starts one
+/// helper through Luau and one from a thread that then exits, and waits to be
+/// killed.
+async fn helper_lifetime_child() {
+    let ctx = sleep_stream_context("1000");
+    let streams = ctx.stream_state();
+    let runtime = tokio::runtime::Handle::current();
+    std::thread::spawn(move || {
+        let _runtime = runtime.enter();
+        exec_stream::spawn_stream_with_launch_program(
+            &streams,
+            "sleep".into(),
+            vec!["1000".into()],
+            "sleep".into(),
+            "sleep".into(),
+            &exec::ExecLocale::Neutral,
+        )
+        .unwrap();
+    })
+    .join()
+    .unwrap();
+    println!("helper-lifetime-ready");
+    std::thread::sleep(std::time::Duration::from_secs(600));
+    drop(ctx);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stream_helpers_die_with_a_killed_shell() {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    if std::env::var_os("MESH_PRIVATE_HELPER_LIFETIME_CHILD").is_some() {
+        return helper_lifetime_child().await;
+    }
+    let mut shell = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "backend::tests::stream_helpers_die_with_a_killed_shell",
+            "--nocapture",
+        ])
+        .env("MESH_PRIVATE_HELPER_LIFETIME_CHILD", "1")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let ready = BufReader::new(shell.stdout.take().unwrap())
+        .lines()
+        .any(|line| line.is_ok_and(|line| line == "helper-lifetime-ready"));
+    let helpers = helper_children(shell.id(), &["sleep", "1000"]);
+    let cleanup = |helpers: &[(i32, u64)]| {
+        for &(pid, started) in helpers {
+            if helper_alive(pid, started) {
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+            }
+        }
+    };
+    if !ready || helpers.len() != 2 {
+        let _ = shell.kill();
+        let _ = shell.wait();
+        cleanup(&helpers);
+        panic!("expected two helpers once ready, found {helpers:?} (ready: {ready})");
+    }
+
+    // The helper whose spawning thread exited must still be running.
+    std::thread::sleep(Duration::from_millis(300));
+    let survived = helpers
+        .iter()
+        .all(|&(pid, started)| helper_alive(pid, started));
+
+    let killed = Instant::now();
+    shell.kill().unwrap();
+    shell.wait().unwrap();
+    let deadline = killed + Duration::from_secs(2);
+    while Instant::now() < deadline
+        && helpers
+            .iter()
+            .any(|&(pid, started)| helper_alive(pid, started))
+    {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let remaining: Vec<_> = helpers
+        .iter()
+        .copied()
+        .filter(|&(pid, started)| helper_alive(pid, started))
+        .collect();
+    cleanup(&remaining);
+    assert!(survived, "a helper died with the thread that spawned it");
+    assert!(
+        remaining.is_empty(),
+        "helpers {remaining:?} outlived the killed shell"
+    );
+    eprintln!("helpers gone {:?} after SIGKILL", killed.elapsed());
 }
 
 #[test]
@@ -5455,7 +5617,7 @@ fn bundled_mpris_publishes_playback_before_art_and_keeps_latest_track() {
     "#).exec().unwrap();
     let initial = ctx.call_init().unwrap().unwrap();
     assert_eq!(initial["title"], "First");
-    assert_eq!(initial["state"], "playing");
+    assert_eq!(initial["playback_state"], "playing");
     assert_eq!(initial["position"], 42.0);
     assert_eq!(initial["art_path"], "");
     assert_eq!(
@@ -5480,13 +5642,13 @@ fn bundled_mpris_publishes_playback_before_art_and_keeps_latest_track() {
         "Paused\tplayer.instance2\t200000000\t9000000\thttps://example.test/latest.png\tArtist\tAlbum\tLatest".into(),
     ]).unwrap().unwrap();
     assert_eq!(latest["title"], "Latest");
-    assert_eq!(latest["state"], "paused");
+    assert_eq!(latest["playback_state"], "paused");
     assert_eq!(latest["position"], 9.0);
     let run = ctx.run_due_tasks(std::time::Instant::now() + std::time::Duration::from_millis(10));
     assert!(run.errors.is_empty(), "{:?}", run.errors);
     let art = run.state.unwrap();
     assert_eq!(art["title"], "Latest");
-    assert_eq!(art["state"], "paused");
+    assert_eq!(art["playback_state"], "paused");
     assert_eq!(art["art_path"], "/cache/latest.png");
     assert_eq!(
         ctx.ensure_lua()
@@ -5503,7 +5665,7 @@ fn bundled_mpris_publishes_playback_before_art_and_keeps_latest_track() {
         .run_stream_batch("playerctl", &["Playing".into()])
         .unwrap()
         .unwrap();
-    assert_eq!(resumed["state"], "playing");
+    assert_eq!(resumed["playback_state"], "playing");
     let args = ctx.ensure_lua().unwrap().globals().get::<Table>("last_args").unwrap();
     assert_eq!(args.get::<String>(1).unwrap(), "--player");
     assert_eq!(args.get::<String>(2).unwrap(), "player.instance2");
@@ -5634,6 +5796,50 @@ fn bundled_demand_sources_close_and_reopen_without_accepting_stale_events() {
             assert_eq!(count("closes"), cycle * sources, "{directory}");
             previous = Some(stream);
         }
+        drop(ctx);
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[test]
+fn bundled_hyprland_providers_stay_idle_outside_hyprland() {
+    for directory in [
+        "hyprland-wm",
+        "hyprland-apps",
+        "hyprland-display",
+        "hyprland-input",
+        "hyprland-surface-geometry",
+    ] {
+        let root = temp_storage_root(directory);
+        let mut ctx = BackendScriptContext::new_with_storage_root(format!("@mesh/{directory}"), &root);
+        ctx.load_script(&bundled_backend_script(&format!(
+            "../../../../modules/backend/{directory}/src/main.luau"
+        )))
+        .unwrap();
+        ctx.ensure_lua()
+            .unwrap()
+            .load(
+                r#"
+            spawned = {}
+            mesh.socket_stream = function() return nil end
+            mesh.wayland_subscribe = function() return nil end
+            mesh.exec = function(program, args)
+                if program == "sh" then return { success = true, stdout = "" } end
+                -- hyprland-wm looks for an instance once when the variable is unset.
+                if args[1] == "instances" then return { success = true, stdout = "[]" } end
+                spawned[#spawned + 1] = program .. " " .. table.concat(args, " ")
+                return { success = false, stdout = "", stderr = "" }
+            end
+        "#,
+            )
+            .exec()
+            .unwrap();
+        ctx.call_init().unwrap();
+        assert!(!ctx.start_pending(), "{directory}");
+        ctx.run_poll().unwrap();
+        let spawned = ctx.ensure_lua().unwrap().globals().get::<Table>("spawned").unwrap();
+        assert_eq!(spawned.raw_len(), 0, "{directory} spawned {:?}", spawned.get::<String>(1));
+        assert_eq!(ctx.poll_interval_ms(), 0, "{directory}");
         drop(ctx);
         let _ = std::fs::remove_dir_all(root);
     }

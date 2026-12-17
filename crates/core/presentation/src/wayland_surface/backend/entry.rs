@@ -140,6 +140,16 @@ pub(in crate::wayland_surface) enum WaylandRole {
     Layer(LayerSurface),
     Window(WindowRole),
     Popup(PopupRole),
+    Lock(LockRole),
+}
+
+/// An `ext_session_lock_surface_v1` covering one output while the session is
+/// locked. The compositor configures it to the output size.
+pub(in crate::wayland_surface) struct LockRole {
+    pub(in crate::wayland_surface) surface:
+        smithay_client_toolkit::session_lock::SessionLockSurface,
+    pub(in crate::wayland_surface) output: wl_output::WlOutput,
+    pub(in crate::wayland_surface) compositor_size: Option<(u32, u32)>,
 }
 
 pub(in crate::wayland_surface) struct WindowRole {
@@ -217,6 +227,7 @@ impl WaylandRole {
             WaylandRole::Layer(layer) => layer.wl_surface(),
             WaylandRole::Window(role) => role.window.wl_surface(),
             WaylandRole::Popup(role) => role.popup.wl_surface(),
+            WaylandRole::Lock(role) => role.surface.wl_surface(),
         }
     }
 
@@ -252,6 +263,10 @@ impl WaylandRole {
 
     pub(super) fn is_window(&self) -> bool {
         matches!(self, WaylandRole::Window(_))
+    }
+
+    pub(super) fn is_lock(&self) -> bool {
+        matches!(self, WaylandRole::Lock(_))
     }
 }
 
@@ -308,6 +323,11 @@ pub(in crate::wayland_surface) struct SurfaceEntry {
     /// Accept no pointer input anywhere on the surface; see
     /// [`PopupConfig::input_passthrough`](crate::wayland_surface::PopupConfig).
     pub(in crate::wayland_surface) input_passthrough: bool,
+    /// The part of the content that takes pointer input, in content
+    /// coordinates, when the content restricts it (a pointer-transparent
+    /// root). Pushed by the shell before every present and intersected with
+    /// the content rect, so it cannot outlive the content that declared it.
+    pub(in crate::wayland_surface) pointer_input_rect: Option<DamageRect>,
     /// The input region last committed to the compositor, in surface-local
     /// logical coordinates. `Some(None)` means "whole-surface input has been
     /// committed"; the outer `None` means nothing has been committed yet, which
@@ -360,6 +380,7 @@ impl SurfaceEntry {
             pending_opaque_region: None,
             opaque_region_dirty: false,
             applied_input_region: None,
+            pointer_input_rect: None,
             outputs: crate::OutputMembership::default(),
         }
     }
@@ -507,6 +528,25 @@ impl SurfaceEntry {
         rect.width = rect.width.max(content_width.min(available_width));
         rect.height = rect.height.max(content_height.min(available_height));
         Some(rect)
+    }
+
+    /// The input region: the content region of `extent`, narrowed to the
+    /// pointer rect when the content declared one.
+    pub(in crate::wayland_surface) fn input_region_for_extent(
+        &self,
+        extent: (u32, u32),
+    ) -> Option<DamageRect> {
+        let content = self.content_input_region_for_extent(extent);
+        let Some(pointer) = self.pointer_input_rect else {
+            return content;
+        };
+        let content = content.unwrap_or(DamageRect {
+            x: 0,
+            y: 0,
+            width: extent.0,
+            height: extent.1,
+        });
+        Some(crate::restrict_to_pointer_rect(content, pointer))
     }
 
     pub(super) fn needs_reconfigure(
@@ -1068,5 +1108,36 @@ mod frame_callback_wait_tests {
         assert_eq!(frame_callback_wait(4), Duration::from_millis(800));
         assert_eq!(frame_callback_wait(5), Duration::from_millis(800));
         assert_eq!(frame_callback_wait(u32::MAX), Duration::from_millis(800));
+    }
+}
+
+#[cfg(test)]
+mod pointer_rect_tests {
+    use super::*;
+    use crate::restrict_to_pointer_rect;
+
+    fn rect(x: u32, y: u32, width: u32, height: u32) -> DamageRect {
+        DamageRect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn pointer_rect_narrows_the_content_rect_after_its_reserve() {
+        let content = rect(0, 20, 1920, 600);
+        assert_eq!(
+            restrict_to_pointer_rect(content, rect(660, 6, 600, 48)),
+            rect(660, 26, 600, 48)
+        );
+        assert_eq!(
+            restrict_to_pointer_rect(content, rect(1800, 580, 400, 400)),
+            rect(1800, 600, 120, 20),
+            "clipped to the content"
+        );
+        let empty = restrict_to_pointer_rect(content, rect(0, 0, 0, 0));
+        assert_eq!((empty.width, empty.height), (0, 0));
     }
 }

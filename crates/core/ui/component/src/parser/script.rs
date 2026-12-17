@@ -89,6 +89,7 @@ fn parse_script_impl(
             source: source.to_string(),
             metadata,
             span: SourceSpan::new(0, source.len()),
+            line: 1,
         },
     ))
 }
@@ -123,8 +124,12 @@ fn check_import_alias(
                 ComponentImportTarget::ComponentModule(_),
             )
             | (
-                ComponentImportTarget::ComponentModule(_),
+                ComponentImportTarget::ComponentModule(_) | ComponentImportTarget::ModulePath { .. },
                 ComponentImportTarget::ComponentLocal(_),
+            )
+            | (
+                ComponentImportTarget::ComponentLocal(_),
+                ComponentImportTarget::ModulePath { .. },
             ) => format!(
                 "import alias `{alias}` collides between local component and module component targets; imports share one namespace"
             ),
@@ -242,7 +247,13 @@ impl Visitor for ScriptVisitor {
                 self.invalid_require_span = Some(statement_span);
                 return;
             }
-            if let Some(target) = classify_import_target(&source) {
+            // Only a PascalCase name can be written as a tag, so every other
+            // `@scope/name/path` require stays the plain library load it is.
+            let target = classify_import_target(&source).filter(|target| {
+                !matches!(target, ComponentImportTarget::ModulePath { .. })
+                    || name_text.chars().next().is_some_and(char::is_uppercase)
+            });
+            if let Some(target) = target {
                 let target_span = first_string_span(arguments).unwrap_or(statement_span);
                 self.require_imports.push(RequireImport {
                     import: ComponentImport {
@@ -752,6 +763,33 @@ fn push_unique_pair(values: &mut Vec<(String, String)>, value: (String, String))
     }
 }
 
+pub(super) fn has_method_candidate(source: &str) -> bool {
+    // A comment can separate the method name from its colon.
+    source.split(':').skip(1).any(|suffix| {
+        let method = suffix.trim_start();
+        method.starts_with("on") || method.starts_with("subscribe") || method.starts_with("--")
+    })
+}
+
+pub(super) fn has_event_method(script: &str) -> bool {
+    if !has_method_candidate(script) {
+        return false;
+    }
+    let mut lexer = Lexer::new(script, LuaVersion::new());
+    let mut after_colon = false;
+    while let Some(result) = lexer.consume() {
+        // Leave error recovery to the same parser that produces the metadata.
+        let LexerResult::Ok(token) = result else {
+            return true;
+        };
+        if after_colon && matches!(identifier(&token), Some("on" | "subscribe")) {
+            return true;
+        }
+        after_colon = matches!(token.token_type(), TokenType::Symbol { symbol: Symbol::Colon });
+    }
+    false
+}
+
 fn interface_event_subscription(callee: &str) -> Option<(String, String)> {
     let (path, method) = callee.rsplit_once(':')?;
     let (alias, member) = path.split_once('.')?;
@@ -863,6 +901,17 @@ fn is_lua_keyword(value: &str) -> bool {
     )
 }
 
+/// Split `@scope/name/path` into the module id and the path below it.
+pub fn split_module_path(source: &str) -> Option<(&str, &str)> {
+    let body = source.strip_prefix('@')?;
+    let (scope, rest) = body.split_once('/')?;
+    let (name, path) = rest.split_once('/')?;
+    if scope.is_empty() || name.is_empty() || path.is_empty() || body.contains('@') {
+        return None;
+    }
+    Some((&source[..1 + scope.len() + 1 + name.len()], path))
+}
+
 fn classify_import_target(source: &str) -> Option<ComponentImportTarget> {
     if source.starts_with("./")
         || source.starts_with("../")
@@ -871,9 +920,14 @@ fn classify_import_target(source: &str) -> Option<ComponentImportTarget> {
     {
         return Some(ComponentImportTarget::ComponentLocal(source.to_string()));
     }
-    // `@scope/name/file` names a Luau library file, resolved at runtime.
     if source.starts_with("@mesh/") && !source["@mesh/".len()..].contains('/') {
         return Some(ComponentImportTarget::ComponentModule(source.to_string()));
+    }
+    if let Some((module, path)) = split_module_path(source) {
+        return Some(ComponentImportTarget::ModulePath {
+            module: module.to_string(),
+            path: path.to_string(),
+        });
     }
     if source.starts_with("mesh.") {
         let (interface, version) = source

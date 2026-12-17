@@ -3,7 +3,7 @@ use super::super::lookup::{lua_err, map_lua_error};
 use super::super::state::ServiceContextState;
 use super::super::{
     PublishedEvent, ScriptDiagnostic, ScriptDiagnosticCategory, ScriptError, ScriptInterfaceImport,
-    ScriptState,
+    ScriptOrigin, ScriptState,
 };
 use super::*;
 use crate::policy::RuntimePolicy;
@@ -82,6 +82,12 @@ pub struct ScriptContext {
     /// passes through `__newindex`. Handler sync then consumes the write log
     /// instead of re-reading every unchanged scalar.
     pub(super) reactive_scalar_globals: Option<Table>,
+    /// Compound globals moved out of `_ENV` while an effect runs, so its first
+    /// read by name passes through `__index`; that read moves the global back.
+    pub(super) observed_compound_globals: Option<Table>,
+    /// Lua array of the compound global names last moved for an effect, kept
+    /// with its Rust copy so unchanged sets are not re-interned per run.
+    pub(super) compound_global_names: Option<(Vec<String>, Table)>,
     pub(super) interface_catalog: Arc<ResolvedServiceCatalog>,
     pub(in crate::context) interface_bindings: HashMap<String, InterfaceResolution>,
     pub(super) shared_interface_bindings: Arc<Mutex<SharedInterfaceBindings>>,
@@ -159,10 +165,23 @@ pub struct ScriptContext {
     pub(super) prop_layers: Arc<Mutex<serde_json::Value>>,
     /// Pending `task.delay` / `task.spawn` work owned by this instance.
     pub(super) tasks: super::tasks::SharedTaskQueue,
+    /// The component file the script came from; `None` names the chunk by
+    /// module id with lines counted from the script's first line.
+    pub(super) origin: Option<Arc<ScriptOrigin>>,
+    /// The last chunk line that belongs to the authored script; later lines
+    /// hold the appended template-expression closures.
+    pub(super) script_end_line: usize,
     pub(super) effects: Arc<Mutex<super::effects::EffectQueue>>,
     pub(super) effect_revision: Arc<std::sync::atomic::AtomicU64>,
     pub(super) effect_member_reads: Arc<Mutex<Option<HashSet<String>>>>,
     pub(super) tracking_effect_members: Arc<AtomicBool>,
+    /// `computed(fn)` values, created with `_ENV`.
+    pub(super) computeds: Option<super::computed::Computeds>,
+    /// Globals that hold a computed and have been published as state.
+    pub(super) computed_global_names: HashSet<String>,
+    /// Computed failures found while publishing, reported by the next
+    /// [`Self::run_reactive_effects`].
+    pub(super) computed_errors: Vec<ScriptError>,
     pub(super) live_binding_generations: std::cell::RefCell<HashMap<String, u64>>,
     /// Typed `mesh.shell` effects waiting for the shell to drain them.
     pub(super) shell_effects: super::shell_api::ShellEffectQueue,
@@ -352,6 +371,8 @@ impl ScriptContext {
             callback_props: HashMap::new(),
             initial_callback_props: Default::default(),
             reactive_scalar_globals: None,
+            observed_compound_globals: None,
+            compound_global_names: None,
             interface_catalog: Arc::new(ResolvedServiceCatalog::default()),
             interface_bindings: HashMap::new(),
             shared_interface_bindings: Arc::new(Mutex::new(SharedInterfaceBindings::default())),
@@ -394,10 +415,15 @@ impl ScriptContext {
             localized_misses: Arc::new(Mutex::new(Vec::new())),
             prop_layers: Arc::new(Mutex::new(serde_json::Value::Null)),
             tasks: Arc::default(),
+            origin: None,
+            script_end_line: 0,
             effects: Arc::default(),
             effect_revision: Arc::default(),
             effect_member_reads: Arc::default(),
             tracking_effect_members: Arc::default(),
+            computeds: None,
+            computed_global_names: HashSet::new(),
+            computed_errors: Vec::new(),
             live_binding_generations: std::cell::RefCell::default(),
             shell_effects: super::shell_api::ShellEffectQueue::new(realm_policy.budget()),
             realm_policy,
@@ -474,14 +500,19 @@ impl ScriptContext {
         let meta = lua.create_table().map_err(lua_err)?;
         let reactive_scalar_globals = lua.create_table().map_err(lua_err)?;
         let reactive_scalar_reads = reactive_scalar_globals.clone();
+        let observed_compound_globals = lua.create_table().map_err(lua_err)?;
+        let observed_reads = observed_compound_globals.clone();
+        let observed_env = env.clone();
         let fallback_globals = lua.globals();
         let effect_member_reads = Arc::clone(&self.effect_member_reads);
         let tracking_effect_members = Arc::clone(&self.tracking_effect_members);
+        let computeds = self.new_computeds(&env, &observed_compound_globals);
+        let index_computeds = computeds.clone();
         meta.set(
             "__index",
             // The VM supplies the receiver, but we never inspect it. mlua's
             // bool conversion reads truthiness directly without pinning a table.
-            lua.create_function(move |_, (_, key): (bool, mlua::String)| {
+            lua.create_function(move |lua, (_, key): (bool, mlua::String)| {
                 let name = key.to_str()?;
                 if tracking_effect_members.load(Ordering::Acquire)
                     && let Some(reads) = effect_member_reads.lock().unwrap().as_mut()
@@ -490,11 +521,22 @@ impl ScriptContext {
                     reads.insert(name.to_owned());
                 }
                 let value = reactive_scalar_reads.raw_get::<LuaValue>(&key)?;
-                if matches!(value, LuaValue::Nil) {
-                    fallback_globals.get::<LuaValue>(&key)
-                } else {
-                    Ok(value)
+                if !matches!(value, LuaValue::Nil) {
+                    return Ok(value);
                 }
+                if let Some(id) = index_computeds.global(&name) {
+                    return index_computeds.read(lua, id);
+                }
+                if tracking_effect_members.load(Ordering::Acquire) {
+                    let value = observed_reads.raw_get::<LuaValue>(&key)?;
+                    if !matches!(value, LuaValue::Nil) {
+                        // The read is recorded; later reads in this run are raw.
+                        observed_reads.raw_set(&key, LuaValue::Nil)?;
+                        observed_env.raw_set(&key, &value)?;
+                        return Ok(value);
+                    }
+                }
+                fallback_globals.get::<LuaValue>(&key)
             })
             .map_err(lua_err)?,
         )
@@ -502,9 +544,19 @@ impl ScriptContext {
         let assigned_global_keys = Arc::clone(&self.assigned_global_keys);
         let pending_assigned_global_keys = Arc::clone(&self.pending_assigned_global_keys);
         let reactive_scalar_writes = reactive_scalar_globals.clone();
+        let observed_writes = observed_compound_globals.clone();
+        let tracking_effect_writes = Arc::clone(&self.tracking_effect_members);
+        let newindex_computeds = computeds.clone();
         meta.set(
             "__newindex",
             lua.create_function(move |_, (table, key, value): (Table, String, LuaValue)| {
+                if let Some(id) = newindex_computeds.handle_id(&value) {
+                    newindex_computeds.register_global(&key, id?)?;
+                    reactive_scalar_writes.raw_set(key.as_str(), LuaValue::Nil)?;
+                    return table.raw_set(key, LuaValue::Nil);
+                }
+                newindex_computeds.check_write(&key)?;
+                newindex_computeds.invalidate_member(&key);
                 if !key.starts_with("__") {
                     assigned_global_keys.lock().unwrap().insert(key.clone());
                     pending_assigned_global_keys.store(true, Ordering::Release);
@@ -515,6 +567,9 @@ impl ScriptContext {
                 ) {
                     reactive_scalar_writes.raw_set(key, value)
                 } else {
+                    if tracking_effect_writes.load(Ordering::Acquire) {
+                        observed_writes.raw_set(key.as_str(), LuaValue::Nil)?;
+                    }
                     table.raw_set(key, value)
                 }
             })
@@ -526,6 +581,8 @@ impl ScriptContext {
         self.vm = Some(vm);
         self.env_table = Some(env.clone());
         self.reactive_scalar_globals = Some(reactive_scalar_globals);
+        self.observed_compound_globals = Some(observed_compound_globals);
+        self.computeds = Some(computeds.clone());
 
         // Install the host API into the per-component env table.
         self.install_host_api(&env)?;
@@ -536,6 +593,7 @@ impl ScriptContext {
             .pairs::<String, LuaValue>()
             .filter_map(|result| result.ok().map(|(key, _)| key))
             .collect();
+        computeds.set_builtins(&self.builtin_globals);
         self.assigned_global_keys.lock().unwrap().clear();
         self.pending_assigned_global_keys
             .store(false, Ordering::Release);
@@ -554,6 +612,8 @@ impl ScriptContext {
         self.callback_props.clear();
         self.initial_callback_props.clear();
         self.clear_reactive_effects();
+        self.clear_computeds();
+        self.computeds = None;
         self.live_binding_generations.borrow_mut().clear();
         self.tasks.lock().unwrap().clear();
         self.cached_self_table = None;
@@ -571,6 +631,10 @@ impl ScriptContext {
         if let Some(globals) = self.reactive_scalar_globals.take() {
             let _ = globals.clear();
         }
+        if let Some(observed) = self.observed_compound_globals.take() {
+            let _ = observed.clear();
+        }
+        self.compound_global_names = None;
         self.builtin_globals.clear();
         self.user_global_keys.clear();
         self.user_global_key_set.clear();
@@ -586,6 +650,62 @@ impl ScriptContext {
         *self.template_expression_cache.lock().unwrap() = TemplateExpressionCache::default();
         self.clear_subscribed_interface_events();
         self.vm = None;
+    }
+
+    /// Name the script's chunk after its file and number its lines as file
+    /// lines, and locate template expressions, for the next component load.
+    pub fn set_script_origin(&mut self, origin: ScriptOrigin) {
+        self.origin = Some(Arc::new(origin));
+    }
+
+    fn chunk_name(&self) -> String {
+        match &self.origin {
+            Some(origin) => format!("@{}", origin.name),
+            None => self.module_id.clone(),
+        }
+    }
+
+    /// Prefix a failing template expression's error with the expression's
+    /// file position. Locations Luau reported inside the appended expression
+    /// closures mean nothing to the author: the first is dropped from the
+    /// message and traceback lines naming one are removed. Locations inside
+    /// the script, in a function the expression called, are kept.
+    pub(super) fn locate_template_expression_error(
+        &self,
+        expression: &str,
+        error: ScriptError,
+    ) -> ScriptError {
+        let (ScriptError::LuaError(message), Some(origin)) = (&error, &self.origin) else {
+            return error;
+        };
+        let chunk = format!("{}:", origin.name);
+        // The byte range of the first `<chunk>:<line>: ` naming an appended line.
+        let appended_location = |text: &str| {
+            text.match_indices(&chunk).find_map(|(at, _)| {
+                let rest = &text[at + chunk.len()..];
+                let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+                let line = rest[..digits].parse::<usize>().ok()?;
+                (line > self.script_end_line).then(|| {
+                    let colon = usize::from(rest[digits..].starts_with(':'));
+                    let space = usize::from(rest[digits + colon..].starts_with(' '));
+                    at..at + chunk.len() + digits + colon + space
+                })
+            })
+        };
+        let mut lines = message.lines();
+        let first = lines.next().unwrap_or_default();
+        let mut cleaned = match appended_location(first) {
+            Some(range) => format!("{}{}", &first[..range.start], &first[range.end..]),
+            None => first.to_owned(),
+        };
+        for line in lines.filter(|line| appended_location(line).is_none()) {
+            cleaned.push('\n');
+            cleaned.push_str(line);
+        }
+        ScriptError::LuaError(match origin.expression_positions.get(expression.trim()) {
+            Some((line, column)) => format!("{}:{line}:{column}: {cleaned}", origin.name),
+            None => cleaned,
+        })
     }
 
     /// Execute a script and seed reactive state from its top-level globals.
@@ -697,6 +817,7 @@ impl ScriptContext {
 
         self.restore_proxied_scalars_to_env().map_err(lua_err)?;
         self.clear_reactive_effects();
+        self.clear_computeds();
         self.live_binding_generations.borrow_mut().clear();
         self.interface_bindings.clear();
         self.user_global_keys.clear();
@@ -743,7 +864,7 @@ impl ScriptContext {
             None => self.lua().load(source),
         };
         chunk
-            .set_name(&self.module_id)
+            .set_name(self.chunk_name())
             .set_environment(self.env().clone())
             .exec()
             .map_err(map_lua_error)?;
@@ -796,10 +917,14 @@ impl ScriptContext {
     /// executing module code. Syntax errors remain the mount's responsibility.
     pub fn prepare_component_bytecode(
         source: &str,
+        first_line: usize,
         template_expressions: &[mesh_core_expression::SharedCompiledExpression],
     ) {
-        let combined =
-            component_source_with_compiled_template_expressions(source, template_expressions);
+        let combined = component_source_with_compiled_template_expressions(
+            source,
+            first_line,
+            template_expressions,
+        );
         let _ = crate::policy::cached_bytecode(&combined);
     }
 
@@ -809,8 +934,13 @@ impl ScriptContext {
         imports: &[ScriptInterfaceImport],
         template_expressions: &[mesh_core_expression::SharedCompiledExpression],
     ) -> Result<(), ScriptError> {
-        let source =
-            component_source_with_compiled_template_expressions(source, template_expressions);
+        let first_line = self.origin.as_ref().map_or(1, |origin| origin.first_line);
+        self.script_end_line = first_line + source.matches('\n').count();
+        let source = component_source_with_compiled_template_expressions(
+            source,
+            first_line,
+            template_expressions,
+        );
         self.load_script_with_interface_imports(&source, imports)?;
         let _budget = self.realm_policy.begin_callback();
         install_template_expressions(self.lua(), self.env(), template_expressions)

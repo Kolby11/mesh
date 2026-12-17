@@ -12,7 +12,7 @@
             <icon class="media-art-glyph" name="audio-x-generic" size="44" hidden={art ~= ""} />
         </box>
         <column class="media-body" class:media-body-stacked={layout(props.card_width, props.card_height).stacked} class:track-next-a={swipe == "next-a"} class:track-next-b={swipe == "next-b"} class:track-previous-a={swipe == "previous-a"} class:track-previous-b={swipe == "previous-b"}>
-            <text class="media-title" class:media-title-large={layout(props.card_width, props.card_height).large}>{title}</text>
+            <text class="media-title" class:media-title-large={layout(props.card_width, props.card_height).large} class:media-title-idle={not has_track}>{title}</text>
             <text class="media-artist">{artist}</text>
             <row class="media-progress">
                 <text class="media-time">{position_text}</text>
@@ -46,7 +46,7 @@
 
 <script lang="luau">
 
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 local t = import("mesh.i18n", "t")
 
 
@@ -75,19 +75,9 @@ local function clock(seconds)
     return string.format("%02d:%02d", seconds // 60, seconds % 60)
 end
 
-local function position_now()
-    local value = media.position or 0
-    local sampled_at = tonumber(media.updated_at) or 0
-    if media.state.state == "playing" and sampled_at > 0 then
-        value += math.max(0, os.time() - sampled_at)
-    end
-    local total = media.length or 0
-    return total > 0 and math.min(value, total) or value
-end
-
 local function update_progress()
     if seek_dragging then return end
-    local actual = position_now()
+    local actual = media.position()
     if pending_seek then
         if math.abs(actual - pending_seek) > 2 then return end
         pending_seek = nil
@@ -100,27 +90,28 @@ end
 
 -- Position advances once a second only while playing, so an idle card does
 -- not wake.
-local ticking = false
+local ticker = nil
 local function tick_while_playing()
-    if ticking then return end
-    ticking = true
-    task.spawn(function()
-        while playing do
-            task.sleep(1000)
-            if playing then update_progress() end
+    if ticker then return end
+    ticker = task.every(1000, function()
+        if playing then
+            update_progress()
+        else
+            ticker:cancel()
+            ticker = nil
         end
-        ticking = false
     end)
 end
 
 effect(function()
-    local track = table.concat({ media.player or "", media.title or "", media.artist or "", media.album or "" }, "\t")
+    local now = media.now_playing()
+    local track = table.concat({ now.player, now.title, now.artist, now.album }, "\t")
     if track ~= last_track then
         seek_dragging = false
         pending_seek = nil
         if seek_timeout then task.cancel(seek_timeout) end
         seek_timeout = nil
-        if last_track ~= "" and (media.title or "") ~= "" then
+        if last_track ~= "" and now.title ~= "" then
             swipe_count += 1
             swipe = direction .. (swipe_count % 2 == 0 and "-a" or "-b")
             if swipe_task then task.cancel(swipe_task) end
@@ -129,14 +120,14 @@ effect(function()
         last_track = track
         direction = "next"
     end
-    has_track = media.available == true and (media.title or "") ~= ""
-    playing = has_track and media.state.state == "playing"
-    title = has_track and media.title or t("media.idle")
-    artist = has_track and (media.artist or "") or ""
-    album = media.album or ""
-    art = has_track and (media.art_path or "") or ""
-    length = math.max(1, math.floor(media.length or 0))
-    length_text = clock(media.length)
+    has_track = now.has_track
+    playing = now.playing
+    title = has_track and now.title or t("media.idle")
+    artist = has_track and now.artist or ""
+    album = now.album
+    art = has_track and now.art or ""
+    length = math.max(1, math.floor(now.length))
+    length_text = clock(now.length)
     update_progress()
     if playing then tick_while_playing() end
 end)
@@ -217,7 +208,7 @@ function onPrevious()
 end
 
 function onToggle()
-    media.play_pause()
+    media.toggle()
 end
 
 function onNext()
@@ -435,5 +426,9 @@ end
     .media-stacked { flex-direction: column; gap: 12px; }
     .media-body-stacked { width: 100%; height: fit; flex-grow: 0; }
     .media-title-large { height: 40px; font-size: 26px; }
+    /* The idle line is a status, not a track name: smaller, so it fits the
+    narrow card whole instead of ending in an ellipsis. Placed after the
+    container and large rules, which would otherwise override its size. */
+    .media-title-idle { font-size: 16px; font-weight: 500; }
 
 </style>

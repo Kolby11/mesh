@@ -11,7 +11,8 @@
         "@mesh/paper-page": ">=0.1.0",
         "@mesh/paper-margin": ">=0.1.0",
         "@mesh/glass-notifications": ">=0.1.0",
-        "@mesh/settings": ">=0.1.0"
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0"
       }
     },
     "compose": {
@@ -38,14 +39,18 @@
           "module": "@mesh/settings",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
         }
       },
       "settings": {
         "@mesh/glass-notifications": {
           "props": {
             "global": {
-              "right_aligned": true,
-              "right_inset": "40px"
+              "side_inset": "40px"
             }
           }
         },
@@ -53,6 +58,10 @@
           "fonts": {
             "ui_family": "TeX Gyre Pagella"
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       },
       "providers": {
@@ -60,9 +69,6 @@
         "mesh.media": "@mesh/mpris-media",
         "mesh.network": "@mesh/networkmanager-network",
         "mesh.power": "@mesh/upower-power",
-        "mesh.apps": "@mesh/hyprland-apps",
-        "mesh.wm": "@mesh/hyprland-wm",
-        "mesh.notifications": "@mesh/freedesktop-notifications",
         "mesh.system": "@mesh/proc-system",
         "mesh.device": "@mesh/device-info",
         "mesh.session": "@mesh/systemd-session",
@@ -73,6 +79,7 @@
       },
       "resources": {
         "theme": "@mesh/paper",
+        "themeBinding": "paired",
         "icons": [
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"
@@ -87,7 +94,8 @@
         "@mesh/hypridle-idle",
         "@mesh/nmcli-network-details",
         "@mesh/sysfs-hardware",
-        "@mesh/wpctl-audio-devices"
+        "@mesh/wpctl-audio-devices",
+        "@mesh/hyprland-config"
       ]
     }
   }

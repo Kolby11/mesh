@@ -37,6 +37,73 @@ pub enum Selector {
     /// `host::name`: a named part of a native control (`slider::thumb`). The
     /// host half matches the control element, including its states.
     PseudoElement(Box<Selector>, String),
+    /// Matches nodes authored by this module. Only the runtime adds it, as a
+    /// compound part, to keep each module's component styles on that
+    /// module's own nodes; it is never parsed and prints as nothing.
+    Module(ModuleScope),
+}
+
+/// An interned module identity. Every scope for one module id shares one
+/// allocation, so equality is a pointer comparison: style matching tests it
+/// for every candidate rule of every node.
+#[derive(Clone)]
+pub struct ModuleScope(Arc<str>);
+
+impl ModuleScope {
+    /// The process-wide scope for `module_id`. Module ids are few and long
+    /// lived, so the table is never pruned.
+    pub fn intern(module_id: &str) -> Self {
+        static SCOPES: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<Arc<str>>>> =
+            std::sync::OnceLock::new();
+        let mut scopes = SCOPES.get_or_init(Default::default).lock().unwrap();
+        if let Some(scope) = scopes.get(module_id) {
+            return Self(scope.clone());
+        }
+        let scope: Arc<str> = Arc::from(module_id);
+        scopes.insert(scope.clone());
+        Self(scope)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn shared(&self) -> &Arc<str> {
+        &self.0
+    }
+}
+
+impl PartialEq for ModuleScope {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for ModuleScope {}
+
+impl std::hash::Hash for ModuleScope {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::ptr::hash(Arc::as_ptr(&self.0).cast::<u8>(), state);
+    }
+}
+
+impl std::fmt::Debug for ModuleScope {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ModuleScope").field(&self.as_str()).finish()
+    }
+}
+
+impl Serialize for ModuleScope {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for ModuleScope {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let module_id = String::deserialize(deserializer)?;
+        Ok(Self::intern(&module_id))
+    }
 }
 
 impl Selector {
@@ -47,7 +114,7 @@ impl Selector {
             Self::Class(_) | Self::Id(_) => true,
             Self::Compound(parts) => parts.iter().any(Self::targets_internals),
             Self::PseudoElement(host, _) => host.targets_internals(),
-            Self::Tag(_) | Self::State(..) | Self::Universal => false,
+            Self::Tag(_) | Self::State(..) | Self::Universal | Self::Module(_) => false,
         }
     }
 }
@@ -63,6 +130,7 @@ impl std::fmt::Display for Selector {
             Self::Compound(parts) => parts.iter().try_for_each(|part| write!(f, "{part}")),
             Self::Universal => write!(f, "*"),
             Self::PseudoElement(host, name) => write!(f, "{host}::{name}"),
+            Self::Module(_) => Ok(()),
         }
     }
 }
@@ -203,6 +271,9 @@ fn absolutize_rule_urls(rules: &mut [Rule], asset_base: &Path) {
             Rule::Container(container) => {
                 absolutize_rule_urls(&mut container.rules, asset_base);
             }
+            Rule::Context(context) => {
+                absolutize_rule_urls(&mut context.rules, asset_base);
+            }
             Rule::Keyframes(keyframes) => {
                 for stop in keyframes.stops.iter_mut() {
                     absolutize_declarations(&mut stop.declarations, asset_base);
@@ -315,9 +386,19 @@ pub enum Rule {
     Style(StyleRule),
     Container(ContainerRule),
     Keyframes(KeyframesRule),
+    /// `@context (key: value) { … }`: rules that apply where the node's
+    /// inherited context set satisfies the condition.
+    Context(ContextRule),
     /// An at-rule not understood by the shared layer. Theme parsing uses this
     /// for its graph-scoped `@module` extension; components reject it.
     Custom(CustomRule),
+}
+
+#[derive(Debug, Clone)]
+pub struct ContextRule {
+    pub condition: crate::context::ContextCondition,
+    pub rules: Vec<Rule>,
+    pub span: SourceSpan,
 }
 
 #[derive(Debug, Clone)]
@@ -497,6 +578,7 @@ fn declarations_bytes(declarations: &Vec<Declaration>) -> usize {
 fn selector_bytes(selector: &Selector) -> usize {
     match selector {
         Selector::Tag(s) | Selector::Class(s) | Selector::Id(s) => s.capacity(),
+        Selector::Module(_) => 0,
         Selector::State(tag, state) => tag.capacity() + state.capacity(),
         Selector::Compound(parts) => {
             parts.capacity() * std::mem::size_of::<Selector>()
@@ -520,6 +602,7 @@ fn rules_bytes(rules: &Vec<Rule>) -> usize {
                         + rule.selectors.iter().map(selector_bytes).sum::<usize>()
                 }
                 Rule::Container(rule) => rules_bytes(&rule.rules),
+                Rule::Context(rule) => rules_bytes(&rule.rules),
                 Rule::Keyframes(rule) => {
                     rule.name.capacity()
                         + rule.stops.capacity() * std::mem::size_of::<KeyframeStop>()
@@ -542,6 +625,13 @@ fn rules_bytes(rules: &Vec<Rule>) -> usize {
 }
 
 fn parse_stylesheet_uncached(
+    source: &str,
+    source_base: usize,
+) -> Result<Stylesheet, LoweringError> {
+    with_line_index(source, || parse_stylesheet_indexed(source, source_base))
+}
+
+fn parse_stylesheet_indexed(
     source: &str,
     source_base: usize,
 ) -> Result<Stylesheet, LoweringError> {
@@ -618,6 +708,18 @@ fn lower_rules(
                     }
                     _ => (String::new(), None, None),
                 };
+                if unknown.name.eq_ignore_ascii_case("context") {
+                    let (Some(block), Some(block_base)) = (block, block_base) else {
+                        return Err(error("@context is missing a block", span));
+                    };
+                    let condition = crate::context::ContextCondition::parse(&prelude)
+                        .map_err(|message| error(message.to_string(), span))?;
+                    return Ok(Rule::Context(ContextRule {
+                        condition,
+                        rules: parse_stylesheet(&block, block_base)?.rules.clone(),
+                        span,
+                    }));
+                }
                 Ok(Rule::Custom(CustomRule {
                     name: unknown.name.to_string(),
                     prelude,
@@ -943,6 +1045,10 @@ pub fn is_transition_safe_keyframe_property(property: &str) -> bool {
         "background"
             | "background-color"
             | "border-color"
+            | "border-top-color"
+            | "border-right-color"
+            | "border-bottom-color"
+            | "border-left-color"
             | "border-radius"
             | "border-top-left-radius"
             | "border-top-right-radius"
@@ -981,6 +1087,7 @@ pub fn is_transition_safe_keyframe_property(property: &str) -> bool {
             | "margin-block"
             | "transform"
             | "box-shadow"
+            | "text-shadow"
             | "filter"
             | "backdrop-filter"
             | "font-size"
@@ -1074,7 +1181,42 @@ fn css_rule_name(rule: &LightningCssRule<'_>) -> &'static str {
     }
 }
 
-fn line_column_to_offset(source: &str, line: usize, column: usize) -> usize {
+thread_local! {
+    /// Line starts of the stylesheet being lowered on this thread, with the
+    /// address and length that identify it. Each rule maps its location to an
+    /// offset; scanning from the start every time made lowering quadratic.
+    static LINE_STARTS: RefCell<Option<(usize, usize, Vec<usize>)>> =
+        const { RefCell::new(None) };
+}
+
+fn with_line_index<R>(source: &str, lower: impl FnOnce() -> R) -> R {
+    struct Restore(Option<(usize, usize, Vec<usize>)>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LINE_STARTS.with(|starts| starts.replace(self.0.take()));
+        }
+    }
+    let starts = std::iter::once(0)
+        .chain(source.match_indices('\n').map(|(offset, _)| offset + 1))
+        .collect();
+    let _restore = Restore(LINE_STARTS.with(|current| {
+        current.replace(Some((source.as_ptr() as usize, source.len(), starts)))
+    }));
+    lower()
+}
+
+/// The byte offset where zero-based `line` starts, or the last line's start
+/// when `source` has fewer lines.
+fn line_start(source: &str, line: usize) -> usize {
+    let indexed = LINE_STARTS.with(|starts| {
+        let starts = starts.borrow();
+        let (address, len, starts) = starts.as_ref()?;
+        (*address == source.as_ptr() as usize && *len == source.len())
+            .then(|| starts.get(line).or(starts.last()).copied().unwrap_or(0))
+    });
+    if let Some(start) = indexed {
+        return start;
+    }
     let mut current_line = 0;
     let mut line_start = 0;
     for (offset, ch) in source.char_indices() {
@@ -1086,6 +1228,11 @@ fn line_column_to_offset(source: &str, line: usize, column: usize) -> usize {
             line_start = offset + 1;
         }
     }
+    line_start
+}
+
+fn line_column_to_offset(source: &str, line: usize, column: usize) -> usize {
+    let line_start = line_start(source, line);
     source[line_start..]
         .char_indices()
         .take_while(|(_, ch)| *ch != '\n')
@@ -1442,6 +1589,24 @@ pub fn parse_color_rgba(value: &str) -> Option<[u8; 4]> {
 #[cfg(test)]
 mod reuse_tests {
     use super::*;
+
+    #[test]
+    fn indexed_line_offsets_match_scanning() {
+        let source = "a\n\nbé c\nlast";
+        let cases = [(0, 1), (1, 1), (2, 1), (2, 3), (2, 9), (3, 2), (7, 1)];
+        let scanned: Vec<_> = cases
+            .iter()
+            .map(|&(line, column)| line_column_to_offset(source, line, column))
+            .collect();
+        let indexed: Vec<_> = with_line_index(source, || {
+            cases
+                .iter()
+                .map(|&(line, column)| line_column_to_offset(source, line, column))
+                .collect()
+        });
+        assert_eq!(scanned, indexed);
+        assert_eq!(indexed[3], 6);
+    }
 
     fn container_query(condition: &str) -> ContainerQuery {
         let source = format!("@container ({condition}) {{ .a {{ color: red; }} }}");

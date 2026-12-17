@@ -33,8 +33,8 @@
                 </column>
             </row>
             <row class="levels" class:stacked={compact}>
-                <row class="level" class:full={compact}><icon name="audio-volume-high" size="18" /><slider class="slider" value={volume} min="0" max="100" disabled={not audio_ready} onchange={setVolume} aria-label={t("volume")} /><text class="caption">{volume}</text></row>
-                <row class="level" class:full={compact}><icon name="display-brightness-high" size="18" /><slider class="slider" value={light} min="0" max="100" disabled={not light_ready} onchange={setLight} aria-label={t("brightness")} /><text class="caption">{light}</text></row>
+                <row class="level" class:full={compact}><icon name="audio-volume-high" size="18" /><slider class="slider" value={volume} min="0" max="100" disabled={not audio_ready} onchange={setVolume} aria-label={t("volume")} /><text class="caption level-value">{volume_label}</text></row>
+                <row class="level" class:full={compact}><icon name="display-brightness-high" size="18" /><slider class="slider" value={light} min="0" max="100" disabled={not light_ready} onchange={setLight} aria-label={t("brightness")} /><text class="caption level-value">{light_label}</text></row>
             </row>
             {#if pending_action ~= ""}
                 <row class="footer"><text class="label">{t(pending_action == "reboot" and "confirm_restart" or "confirm_power")}</text>
@@ -57,58 +57,75 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local system = require("mesh.system")
-local network = require("mesh.network")
-local power = require("mesh.power")
-local bluetooth = require("mesh.bluetooth")
+local network = require("@mesh/network/model")
+local power = require("@mesh/power/model")
+local bluetooth = require("@mesh/bluetooth/model")
 local notifications = require("mesh.notifications")
-local media = require("mesh.media")
-local audio = require("mesh.audio")
-local brightness = require("mesh.brightness")
+local media = require("@mesh/media/model")
+local audio = require("@mesh/audio/model")
+local brightness = require("@mesh/brightness/model")
 local display = require("mesh.display")
 local session = require("mesh.session")
 pending_action = ""
 open = false
+local RATE_UNITS = {"B/s", "KiB/s", "MiB/s", "GiB/s"}
+local function rate(bytes)
+    local value = math.max(0, tonumber(bytes) or 0)
+    local index = 1
+    while value >= 1024 and index < #RATE_UNITS do
+        value /= 1024
+        index += 1
+    end
+    return mesh.locale.format_number(string.format(index == 1 and "%.0f" or "%.1f", value)) .. " " .. RATE_UNITS[index]
+end
 local function timeNow()
-    clock = os.date("%H:%M")
+    clock = mesh.locale.format_time(os.time())
     date = mesh.locale.format_date(os.time(), "long")
 end
 timeNow()
 function onOpen(event)
     if event.open then timeNow() else pending_action = "" end
 end
-task.spawn(function()
-    while true do
-        task.sleep((60 - os.time() % 60) * 1000)
-        if open then timeNow() end
-    end
-end)
+task.every(60000, function() if open then timeNow() end end, { align = "minute" })
 effect(function()
-    battery = power.available and t("battery", { percent = mesh.locale.format_percent(math.round(power.level or 0)) }) or ""
-    cpu = math.round(system.cpu or 0)
-    local used, total = system.memory_used or 0, system.memory_total or 0
+    local cell = power.battery()
+    battery = cell.available and t("battery", { percent = mesh.locale.format_percent(cell.percent) }) or ""
+    cpu = math.round(system.cpu)
+    local used, total = system.memory_used, system.memory_total
     ram = total > 0 and math.round(100 * used / total) or 0
     cpu_label = system.available and mesh.locale.format_percent(cpu) or "—"
     ram_label = system.available and string.format("%.1f/%.0fG", used / 1073741824, total / 1073741824) or "—"
-    local online = network.available and network.kind ~= "none"
-    network_icon = online and (network.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent") or "network-wireless-offline"
-    connection = online and ((network.ssid or "") ~= "" and network.ssid or network.interface_name or t("connected")) or t("offline")
-    traffic = system.available and string.format("↓ %.0f KB/s     ↑ %.0f KB/s", (system.net_rx or 0)/1024, (system.net_tx or 0)/1024) or ""
-    bt_ready = bluetooth.available == true
-    bt_on = bt_ready and bluetooth.powered == true
-    focus_ready = notifications.available == true
-    focus_on = focus_ready and notifications.dnd == true
-    media_ready = media.available and (media.title or "") ~= ""
-    playing = media_ready and media.state.state == "playing"
-    title = media_ready and media.title or t("idle")
-    artist = media_ready and (media.artist or "") or ""
-    art = media_ready and (media.art_path or "") or ""
-    audio_ready = audio.available == true
-    volume = math.round(audio.percent or 0)
-    light_ready = brightness.available == true
-    light = math.round(brightness.level or 0)
-    session_ready = session.available == true
-    display_ready = display.available == true
-    local outputs = display.outputs or {}
+    -- Without a network provider the connection state is unknown, not
+    -- offline: traffic counters come from mesh.system and may still move.
+    local link = network.status()
+    local known, online = link.available, link.connected
+    network_icon = not known and "network-wireless" or online and (link.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent") or "network-wireless-offline"
+    -- Unknown state with moving counters reads as plain "Network" activity
+    -- rather than contradicting the live rates beneath it.
+    connection = not known and (system.available and t("network_activity") or t("network_unknown")) or online and (link.ssid ~= "" and link.ssid or link.interface) or t("offline")
+    traffic = system.available and string.format("↓ %s     ↑ %s", rate(system.net_rx), rate(system.net_tx)) or ""
+    local adapter = bluetooth.status()
+    bt_ready = adapter.available
+    bt_on = adapter.powered
+    focus_ready = notifications.available
+    focus_on = focus_ready and notifications.dnd
+    local track = media.now_playing()
+    media_ready = track.has_track
+    playing = track.playing
+    title = media_ready and track.title or t("idle")
+    artist = media_ready and track.artist or ""
+    art = media_ready and track.art or ""
+    local output = audio.volume()
+    audio_ready = output.available
+    volume = output.percent
+    volume_label = audio_ready and output.text or "—"
+    local backlight = brightness.level()
+    light_ready = backlight.available
+    light = backlight.percent
+    light_label = light_ready and backlight.text or "—"
+    session_ready = session.available
+    display_ready = display.available
+    local outputs = display.outputs
     local output = outputs[1]
     for _, candidate in ipairs(outputs) do
         if candidate.focused then output = candidate; break end
@@ -116,12 +133,12 @@ effect(function()
     local width = output and math.floor(output.width / math.max(output.scale, 0.5)) or 1280
     compact = width < 600
     panel_width = tostring(math.max(1, math.min(720, width - 24))) .. "px"
-    warm = display_ready and display.night_light == true
+    warm = display_ready and display.night_light
 end)
 function settings() open = false; mesh.shell.show_surface("@mesh/settings") end
-function toggleBluetooth() if bt_ready then bluetooth.set_enabled(not bt_on) end end
+function toggleBluetooth() bluetooth.set_enabled(not bt_on) end
 function toggleFocus() if focus_ready then notifications.set_dnd(not focus_on) end end
-function toggleWarmth() if display_ready then display.set_night_light(not warm, display.night_light_kelvin or 4500) end end
+function toggleWarmth() if display_ready then display.set_night_light(not warm, display.night_light_kelvin) end end
 function askRestart() pending_action = "reboot" end
 function askPowerOff() pending_action = "poweroff" end
 function cancelAction() pending_action = "" end
@@ -133,10 +150,10 @@ function confirmAction()
     elseif action == "poweroff" then session.poweroff() end
 end
 function previous() if media_ready then media.previous() end end
-function playPause() if media_ready then media.play_pause() end end
+function playPause() if media_ready then media.toggle() end end
 function nextTrack() if media_ready then media.next() end end
-function setVolume(value) if audio_ready then audio.set_volume("default", value) end end
-function setLight(value) if light_ready then brightness.set(value) end end
+function setVolume(value) audio.set(value) end
+function setLight(value) brightness.set(value) end
 </script>
 
 <style>
@@ -149,7 +166,7 @@ function setLight(value) if light_ready then brightness.set(value) end end
     .tile { border-radius: 16px; padding: 15px; gap: 8px; background: var(--color-surface-container-high); }
     .clock-tile { width: 100%; height: 165px; gap: 2px; padding: 10px 16px; }
     .tools { width: 100%; justify-content: flex-end; }
-    .clock { font-size: 50px; font-weight: 350; height: 64px; color: var(--color-on-surface); }
+    .clock { font-size: 38px; font-weight: 350; height: 52px; white-space: nowrap; color: var(--color-on-surface); }
     .caption { font-size: 11px; color: var(--color-on-surface-variant); text-overflow: ellipsis; }
     .label { font-size: 15px; font-weight: 550; color: var(--color-on-surface); text-overflow: ellipsis; }
     .gauges { width: 100%; height: 90px; justify-content: center; gap: 10px; }
@@ -167,7 +184,8 @@ function setLight(value) if light_ready then brightness.set(value) end end
     .copy { gap: 2px; }
     .transport { gap: 2px; }
     .glyph { width: 30px; height: 28px; justify-content: center; align-items: center; padding: 0; border-radius: 10px; background: transparent; }
-    .level { flex-basis: 0; gap: 7px; }
+    .level { flex-basis: 0; gap: 18px; }
+    .level-value { min-width: 36px; text-align: right; }
     .slider { flex-grow: 1; min-width: 0; height: 32px; padding: 0; }
     .footer { justify-content: space-between; }
     .chip { height: 32px; padding: 0 12px; gap: 7px; border-radius: 16px; background: var(--color-surface-container-high); }

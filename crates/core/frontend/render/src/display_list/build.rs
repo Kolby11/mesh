@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use mesh_core_elements::style::{BlendMode, Position};
 use mesh_core_elements::{
-    AffineClipStack, AffineTransform, BoxShadow, InteractionTarget, LayoutRect, NodeId, WidgetNode,
+    AffineClipStack, AffineTransform, BoxShadow, InteractionTarget, LayoutRect, NodeId, TextShadow,
+    WidgetNode,
     paint_child_transform, node_eligibility, paint_node_transform, root_transform,
 };
 
@@ -546,12 +547,11 @@ fn build_paint_subtree_with_transform(
     );
 
     let mut subtree = PaintSubtreeBuilder::default();
-    // Opacity and blend mode apply to the element as a single compositing
+    // Opacity, blend mode and masks apply to the element as a single compositing
     // group, including all descendants and non-solid paint. `filter: blur()`
     // likewise operates on the whole subtree, so its layer is nested inside
     // the compositing group when both are present.
-    let compositing_layer =
-        paint_node.style.opacity < 1.0 || paint_node.style.mix_blend_mode != BlendMode::Normal;
+    let compositing_layer = paint_node.needs_compositing_group();
     let filter_layer = paint_node.style.filter.blur_radius > 0.0
         || paint_node.style.material.is_some();
     let backdrop = paint_node.style.backdrop_filter;
@@ -559,6 +559,7 @@ fn build_paint_subtree_with_transform(
         && compositing_layer
         && !filter_layer
         && paint_node.style.mix_blend_mode == BlendMode::Normal
+        && !paint_node.has_mask()
         && (backdrop.blur_radius > 0.0 || backdrop.refraction_reach() > 0.0)
         && !(backdrop.has_refraction() && refraction_source.source)
         && backdrop_blur_policy != BackdropBlurPolicy::Rejected
@@ -1178,6 +1179,7 @@ fn node_visual_bounds_at_with_transform(
                 },
                 style.box_shadow,
                 &style.additional_box_shadows,
+                painted_text_shadows(node),
                 style.outline.extent(),
                 style.filter.blur_radius,
             );
@@ -1263,9 +1265,19 @@ pub(super) fn visual_clip_for(node: &DisplayPaintNode) -> DisplayListClip {
         local_layout,
         node.style.box_shadow,
         &node.style.additional_box_shadows,
+        &node.style.text_shadows,
         node.style.outline.extent(),
         node.style.filter.blur_radius,
     )
+}
+
+/// The `text-shadow` layers a widget node paints: only text draws glyphs.
+pub(super) fn painted_text_shadows(node: &WidgetNode) -> &[TextShadow] {
+    if node.tag == "text" {
+        &node.computed_style.text_shadows
+    } else {
+        &[]
+    }
 }
 
 fn visual_clip_from_parts(
@@ -1273,6 +1285,7 @@ fn visual_clip_from_parts(
     local_layout: LayoutRect,
     shadow: BoxShadow,
     additional_shadows: &[BoxShadow],
+    text_shadows: &[TextShadow],
     outline_extent: f32,
     filter_blur_radius: f32,
 ) -> DisplayListClip {
@@ -1281,6 +1294,7 @@ fn visual_clip_from_parts(
         local_layout,
         shadow,
         additional_shadows,
+        text_shadows,
         outline_extent,
         filter_blur_radius,
     ))
@@ -1291,6 +1305,7 @@ pub(super) fn visual_layout_from_parts(
     local_layout: LayoutRect,
     shadow: BoxShadow,
     additional_shadows: &[BoxShadow],
+    text_shadows: &[TextShadow],
     outline_extent: f32,
     filter_blur_radius: f32,
 ) -> LayoutRect {
@@ -1315,6 +1330,16 @@ pub(super) fn visual_layout_from_parts(
             });
             layout = union_layout_rect(layout, shadow_layout);
         }
+    }
+    for shadow in text_shadows.iter().filter(|shadow| shadow.paints()) {
+        let pad = shadow.blur_extent();
+        let shadow_layout = transform.transform_rect(LayoutRect {
+            x: shadow.offset_x - pad,
+            y: shadow.offset_y - pad,
+            width: local_layout.width + pad * 2.0,
+            height: local_layout.height + pad * 2.0,
+        });
+        layout = union_layout_rect(layout, shadow_layout);
     }
     // Backdrop kernels read beyond the node but only foreground filters extend its painted output.
     let filter_pad = (filter_blur_radius * 3.0).min(i32::MAX as f32);

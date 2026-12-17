@@ -153,8 +153,9 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 local system = require("mesh.system")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 local weather = require("mesh.weather")
 local device_ok, device = pcall(require, "mesh.device")
 if not device_ok then device = nil end
@@ -190,11 +191,6 @@ length_label = "0:00"
 
 function onTab(id)
     page = id
-end
-
-local function clock_text(seconds)
-    seconds = math.max(0, math.floor(seconds or 0))
-    return string.format("%d:%02d", seconds // 60, seconds % 60)
 end
 
 local function duration(seconds)
@@ -237,18 +233,12 @@ local function build_calendar(now)
 end
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    local h = ok and parts.hour or 12
-    hour = string.format("%02d", h)
-    minute = string.format("%02d", ok and parts.min or 0)
-    greeting = h < 5 and t("dashboard.night")
-        or h < 12 and t("dashboard.morning")
-        or h < 18 and t("dashboard.afternoon")
-        or t("dashboard.evening")
-    short_date = mesh.locale.format_date(now, "medium")
-    if ok then build_calendar(now) end
-    return ok and parts.sec or 0
+    local parts = clock_model.parts()
+    hour = parts.hh
+    minute = parts.mm
+    greeting = t("dashboard." .. (parts.day_part == "late" and "evening" or parts.day_part))
+    short_date = mesh.locale.format_date(parts.now, "month_day")
+    build_calendar(parts.now)
 end
 
 local names = {}
@@ -257,16 +247,11 @@ for index, key in { "day.mo", "day.tu", "day.we", "day.th", "day.fr", "day.sa", 
 end
 weekdays = names
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
 effect(function()
-    local name = device and device.available and (device.hostname or "") or ""
+    local name = device and device.available and device.hostname or ""
     host_label = name ~= "" and name or t("dashboard.host")
     uptime_label = system.available and duration(system.uptime) or ""
 end)
@@ -294,8 +279,8 @@ local function make_gauge(id, glyph, label, fraction, detail)
 end
 
 effect(function()
-    local ready = system.available == true
-    local cpu = ready and (system.cpu or 0) or 0
+    local ready = system.available
+    local cpu = ready and system.cpu or 0
     local memory = ready and percent(system.memory_used, system.memory_total) or 0
     local disk = ready and percent(system.disk_used, system.disk_total) or 0
     gauges = {
@@ -326,30 +311,29 @@ effect(function()
         weather_label = t("weather.unavailable")
         return
     end
-    local condition = weather.condition or "clear"
+    local condition = weather.condition
     weather_glyph = condition == "clear" and weather.is_day == false and "weather-clear-night"
         or CONDITIONS[condition] or "weather-few-clouds"
-    weather_temp = string.format("%d°%s", math.floor((weather.temperature or 0) + 0.5), weather.unit or "C")
-    weather_label = weather.location or ""
+    weather_temp = string.format("%d°%s", math.floor(weather.temperature + 0.5), weather.unit)
+    weather_label = weather.location
 end)
 
 effect(function()
-    media_ready = media.available == true and (media.title or "") ~= ""
-    playing = media_ready and media.state == "playing"
-    art = media_ready and (media.art_path or "") or ""
-    track_title = media_ready and media.title or t("media.idle")
-    track_artist = media_ready and (media.artist or "") or ""
-    track_album = media_ready and (media.album or "") or ""
-    player_label = media_ready and (media.player or "") or t("media.title")
-    local length = media_ready and (media.length or 0) or 0
-    local position = media_ready and (media.position or 0) or 0
-    progress = length > 0 and math.floor(math.clamp(position / length, 0, 1) * 1000) or 0
-    elapsed_label = clock_text(position)
-    length_label = clock_text(length)
+    local track = media.now_playing()
+    media_ready = track.has_track
+    playing = track.playing
+    art = media_ready and track.art or ""
+    track_title = media_ready and track.title or t("media.idle")
+    track_artist = media_ready and track.artist or ""
+    track_album = media_ready and track.album or ""
+    player_label = media_ready and track.player or t("media.title")
+    progress = media_ready and math.floor(track.progress * 1000) or 0
+    elapsed_label = media.duration(media_ready and track.position or 0)
+    length_label = media.duration(media_ready and track.length or 0)
 end)
 
 function onPrevious() media.previous() end
-function onPlayPause() media.play_pause() end
+function onPlayPause() media.toggle() end
 function onNext() media.next() end
 
 function onClose()

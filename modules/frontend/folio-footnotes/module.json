@@ -19,6 +19,9 @@
         "mesh.system": ">=1.0"
       },
       "modules": {
+        "@mesh/network": ">=0.1.0",
+        "@mesh/power": ">=0.1.0",
+        "@mesh/audio": ">=0.1.0",
         "@mesh/app-launcher": ">=0.1.0",
         "@mesh/profile-switcher": ">=0.1.0"
       },
@@ -37,6 +40,7 @@
         "service.audio.control",
         "service.network.read",
         "service.notifications.read",
+        "service.notifications.control",
         "service.power.read",
         "service.system.read",
         "service.wm.read",

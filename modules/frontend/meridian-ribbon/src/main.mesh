@@ -1,17 +1,37 @@
 <template>
     <row class="bridge">
         <Chronometer />
+        <button class="apps" ref="glassLauncher" aria-haspopup="true" title={t("apps_hint")} aria-label={t("apps_hint")}>
+            <icon class="apps-glyph" name="applications-all" size="18" />
+            <text>{t("apps")}</text>
+            <Launcher side="bottom" gap={6} surface="linear-gradient(var(--color-surface-container), var(--color-surface-container))" />
+        </button>
         <scroll-area class="task-scroll" orientation="horizontal" aria-label={t("tasks")}>
             <Tasks />
         </scroll-area>
+        <row class="quick">
+            <VolumeControl surface="var(--color-surface-container)" ink="var(--color-primary)" />
+            <BrightnessControl surface="var(--color-surface-container)" ink="var(--color-primary)" />
+        </row>
         <button class="settings" onclick={settings}>{t("settings")}</button>
-        <box class="profile"><Switcher /></box>
+        <box class="profile">
+            <Switcher
+                menu_surface="var(--color-surface-container)"
+                menu_outline="var(--color-primary)"
+                menu_radius="0px"
+                menu_row_radius="0px"
+                menu_row_hover="var(--color-surface-container-highest)"
+            />
+        </box>
     </row>
 </template>
 <script lang="luau">
 local Chronometer = require("./components/chronometer.mesh")
 local Tasks = require("./components/task-ribbon.mesh")
 local Switcher = require("@mesh/profile-switcher")
+local Launcher = require("@mesh/app-launcher")
+local VolumeControl = require("@mesh/volume-widget")
+local BrightnessControl = require("@mesh/brightness-widget")
 local t = import("mesh.i18n", "t")
 function settings() mesh.shell.show_surface("@mesh/settings") end
 </script>
@@ -19,5 +39,9 @@ function settings() mesh.shell.show_surface("@mesh/settings") end
 .bridge { width: 100%; height: 48px; gap: 4px; background: var(--color-background); align-items: center; }
 .task-scroll { overflow-x: auto; flex-grow: 1; flex-basis: 0; min-width: 0; height: 44px; }
 .settings { flex-shrink: 0; height: 40px; padding: 0 16px; align-items: center; justify-content: center; border-radius: 0; background: var(--color-primary); color: var(--color-on-primary); }
+.apps { flex-shrink: 0; height: 40px; padding: 0 14px; gap: 6px; align-items: center; justify-content: center; border-radius: 0; background: var(--color-secondary); color: var(--color-on-secondary); }
+.apps:hover, .apps:expanded { background: var(--color-primary); color: var(--color-on-primary); }
+.apps-glyph { width: 18px; height: 18px; color: inherit; }
+.quick { flex-shrink: 0; height: 40px; gap: 4px; align-items: center; }
 .profile { flex-shrink: 0; width: 40px; height: 40px; }
 </style>

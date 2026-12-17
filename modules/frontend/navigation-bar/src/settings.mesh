@@ -22,7 +22,29 @@ end
 </script>
 
 <style>
+    /* The settings host's rules stop at its own nodes, so this page carries
+    the look of its sections itself. */
     .settings-section {
         width: 100%;
+        gap: var(--spacing-sm);
+    }
+
+    .settings-section-title,
+    .settings-section-copy,
+    .settings-card-meta {
+        height: auto;
+        flex-shrink: 0;
+        color: var(--color-on-surface-variant);
+        font-size: var(--typography-size-xs);
+    }
+
+    .settings-section-title {
+        font-weight: 700;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+    }
+
+    .settings-section-copy {
+        line-height: 1.45;
     }
 </style>

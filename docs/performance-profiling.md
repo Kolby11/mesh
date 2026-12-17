@@ -47,6 +47,16 @@ and the hottest functions by self and inclusive time. It is also written to
 `report.md` in the session directory. Key presses that produce text are logged
 without the key.
 
+When `perf script` fails to decode the recording, or its sampling frequency
+cannot be read, the report says **CPU unavailable** with the reason and
+shows CPU columns as n/a; stage timings are still complete. A session
+directory without `perf.data` is reported as log-only the same way. Neither
+is ever shown as 0% CPU.
+
+For one component in isolation, `mesh-shell test` with `ui:measure` gives
+repeatable frame, stage-time and node-visit numbers for a scripted action;
+see [component tests](testing/component-tests.md).
+
 Stage timings do not break restyle down per style rule by default: timing every
 rule match adds a `clock_gettime` pair per rule and inflates the restyle being
 measured. Set `MESH_PROFILE_STYLE_RULES=1` for a capture that needs the
@@ -235,6 +245,28 @@ its timer excludes asynchronous worker raster and later compositor commit.
 Use stack sampling alongside these spans when an icon-command time greatly
 exceeds the narrower icon-raster counter. Repeat with profiling disabled before
 claiming production latency or an optimization speedup.
+
+## Input-to-commit latency
+
+`MESH_INPUT_LATENCY=1` turns on built-in profiling and traces every pointer
+press, scroll, pointer motion and key press under the `mesh_timeline` target.
+Each input starts an interaction; for two seconds the trace logs the profiling
+stages that follow it and each surface's first committed frame with its
+`wp_presentation` verdict, all relative to the input's dispatch:
+
+```text
+interaction #12 press on @mesh/glass-dock#default
+interaction #12 press: stage total_surface_render @mesh/glass-dock#default 4.46 ms at 5.98 ms
+interaction #12 press: first commit @mesh/glass-dock#default::child::… at 33.40 ms, presented at 36.80 ms
+```
+
+The first commit of the popup, window or layer surface a press opens is its
+click-to-frame latency; for scrolls and motion, the first commit of the surface
+under the pointer. Run it in a headless session
+(`MESH_HEADLESS_BINARY=… MESH_INPUT_LATENCY=1 ./tools/headless-shell up glass`)
+and click with `headless-shell run wlrctl pointer click left` after moving onto
+the target, so the press is not preceded by the `click` command's own pointer
+moves. Profiling is on in this mode; compare builds with the same flag.
 
 ## Focused live GPU popup validation
 

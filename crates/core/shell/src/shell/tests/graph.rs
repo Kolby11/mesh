@@ -401,6 +401,143 @@ fn load_frontend_components_loads_enabled_debug_inspector() {
 }
 
 #[test]
+fn showing_a_surface_hides_the_visible_members_of_its_exclusive_group() {
+    use mesh_core_frontend_runtime::catalog::{FrontendCatalog, FrontendCatalogEntry};
+    use mesh_core_frontend_runtime::component::testing::minimal_test_manifest;
+
+    let mut shell = Shell::new();
+    let mut modules = HashMap::new();
+    for (id, group) in [
+        ("@test/settings", Some("overlay")),
+        ("@test/dashboard", Some("overlay")),
+        ("@test/notes", Some("notes")),
+        ("@test/bar", None),
+    ] {
+        let mut manifest = minimal_test_manifest(id);
+        manifest.surface_layout = Some(mesh_core_module::manifest::SurfaceLayoutSection {
+            exclusive_group: group.map(str::to_string),
+            ..Default::default()
+        });
+        let compiled = mesh_core_frontend::CompiledFrontendModule {
+            manifest,
+            source_path: "src/main.mesh".into(),
+            component: mesh_core_component::parse_component("<template><box /></template>")
+                .unwrap()
+                .into(),
+            public_props: Default::default(),
+            local_components: HashMap::new(),
+            module_component_imports: HashMap::new(),
+            watched_paths: Vec::new(),
+            source_bytes: Default::default(),
+        };
+        modules.insert(
+            id.to_string(),
+            FrontendCatalogEntry {
+                module_dir: ".".into(),
+                compiled: compiled.into(),
+            },
+        );
+        shell.register_component(Box::new(NamedComponent::new(id)));
+    }
+    shell.frontend_catalog.replace(
+        FrontendCatalog {
+            modules,
+            ..Default::default()
+        },
+        None,
+    );
+    let visible = |shell: &Shell, id: &str| {
+        shell
+            .core
+            .surfaces
+            .get(id)
+            .is_some_and(|state| state.visible)
+    };
+    let show = |shell: &mut Shell, id: &str| {
+        shell
+            .apply_request(CoreRequest::ShowSurface {
+                surface_id: id.into(),
+            })
+            .unwrap();
+    };
+
+    show(&mut shell, "@test/bar");
+    show(&mut shell, "@test/settings");
+    show(&mut shell, "@test/notes");
+    assert!(visible(&shell, "@test/settings") && visible(&shell, "@test/bar"));
+    show(&mut shell, "@test/dashboard");
+    assert!(visible(&shell, "@test/dashboard"));
+    assert!(!visible(&shell, "@test/settings"), "a group peer hides");
+    assert!(visible(&shell, "@test/notes"), "another group is untouched");
+    assert!(visible(&shell, "@test/bar"), "an ungrouped surface is untouched");
+
+    shell
+        .apply_request(CoreRequest::ToggleSurface {
+            surface_id: "@test/settings".into(),
+        })
+        .unwrap();
+    assert!(visible(&shell, "@test/settings"));
+    assert!(!visible(&shell, "@test/dashboard"), "toggling a member on hides its peers");
+}
+
+#[test]
+fn surface_requests_reach_roots_through_their_manifest_alias() {
+    let _lock = settings_env_lock();
+    let root = tempfile::tempdir().unwrap();
+    let mut graph: serde_json::Value = serde_json::from_slice(
+        &fs::read(crate::shell::discovery::test_module_graph_path()).unwrap(),
+    )
+    .unwrap();
+    graph["mesh"]["disabled"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|id| id != "@mesh/debug-inspector");
+    let graph_path = root.path().join("module.json");
+    fs::write(&graph_path, serde_json::to_vec(&graph).unwrap()).unwrap();
+
+    unsafe { std::env::set_var("MESH_MODULE_GRAPH_PATH", &graph_path) };
+    let mut shell = Shell::new();
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    let result = shell.load_frontend_components();
+    unsafe { std::env::remove_var("MESH_MODULE_GRAPH_PATH") };
+    result.unwrap();
+
+    let inspector = shell
+        .components
+        .iter()
+        .find(|runtime| runtime.component.id() == "@mesh/debug-inspector")
+        .map(|runtime| runtime.surface_id.to_string())
+        .expect("the inspector root is loaded");
+    assert_eq!(
+        shell.resolve_surface_targets("inspector".into()),
+        vec![inspector.clone()]
+    );
+    let visible = |shell: &Shell| {
+        shell
+            .core
+            .surfaces
+            .get(&inspector)
+            .is_some_and(|state| state.visible)
+    };
+    let before = visible(&shell);
+    shell
+        .apply_request(CoreRequest::ToggleSurface {
+            surface_id: "inspector".into(),
+        })
+        .unwrap();
+    assert_eq!(visible(&shell), !before);
+    assert!(
+        !shell.core.surfaces.contains_key("inspector"),
+        "an alias must not create a phantom surface state"
+    );
+    assert_eq!(
+        shell.resolve_surface_targets("no-such-alias".into()),
+        vec!["no-such-alias".to_string()]
+    );
+}
+
+#[test]
 fn missing_active_profile_is_explicit_legacy_composition() {
     let root = tempfile::tempdir().unwrap();
     let graph_path = root.path().join("module.json");
@@ -780,9 +917,11 @@ fn one_module_with_unresolvable_capabilities_does_not_withhold_grants_from_the_r
         ],
     );
     let (_good_dir, mut good) = module_instance("@test/good", None);
-    good.manifest.capabilities.optional = vec!["net.http".into()];
+    let good_manifest = std::sync::Arc::make_mut(&mut good.manifest);
+    good_manifest.capabilities.optional = vec!["net.http".into()];
     let (_bad_dir, mut bad) = module_instance("@test/bad", None);
-    bad.manifest.capabilities.required = vec!["service.nonexistent.read".into()];
+    let bad_manifest = std::sync::Arc::make_mut(&mut bad.manifest);
+    bad_manifest.capabilities.required = vec!["service.nonexistent.read".into()];
     let modules = HashMap::from([
         ("@test/good".to_string(), good),
         ("@test/bad".to_string(), bad),
@@ -1016,6 +1155,27 @@ fn profile_scoped_settings_write_does_not_reactivate_the_graph() {
 
     assert!(shell.reconcile_installed_graph().is_empty());
     assert!(!shell.profile_transition_pending());
+}
+
+#[test]
+fn settings_write_keeps_composition_settings_and_resolves_an_undeclared_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = mounted_composition_shell(dir.path());
+    assert_eq!(shell.settings_store.shell().fonts.ui_family.as_deref(), Some("first"));
+
+    // The fixture theme declares only "default": a shared "light" preference
+    // must not make the theme candidate invalid.
+    let mut requests = shell.apply_set_theme_mode("light").unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+
+    assert_eq!(shell.settings.theme.mode.as_deref(), Some("light"));
+    assert_eq!(shell.theme.active_snapshot().mode, "default");
+    assert_eq!(
+        shell.settings_store.shell().fonts.ui_family.as_deref(),
+        Some("first"),
+        "a profile settings write dropped the composition's settings layer"
+    );
 }
 
 #[test]
@@ -1862,4 +2022,337 @@ function installed() return #(packages.profiles or {}) end
         tree.children.first().map(|n| (&n.tag, &n.attributes)),
         shell.diagnostics.snapshot()
     );
+}
+
+#[test]
+fn outgoing_profile_surfaces_keep_their_theme_until_they_retire() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    let old = "@test/first#default";
+    let new = "@test/second#default";
+    let mut shown = shell
+        .set_surface_visibility_now(old.to_string(), true)
+        .unwrap();
+    shell.drain_requests(&mut shown).unwrap();
+    let outgoing_revision = shell.theme.active().revision();
+    let mut requests = shell.apply_switch_profile("second");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while shell.profile_transition_pending() {
+        shell.drain_requests(&mut requests).unwrap();
+        requests.extend(shell.poll_pending_resource_preparation());
+        assert!(Instant::now() < deadline, "the switch did not commit");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    shell.drain_requests(&mut requests).unwrap();
+    assert_ne!(
+        shell.theme.active().revision(),
+        outgoing_revision,
+        "the switch installs the incoming profile's theme"
+    );
+    let runtime = |shell: &Shell, id: &str| {
+        shell
+            .components
+            .iter()
+            .position(|runtime| runtime.surface_id == id)
+            .unwrap()
+    };
+    let outgoing = runtime(&shell, old);
+    assert_eq!(
+        shell.components[outgoing]
+            .pinned_theme
+            .as_ref()
+            .map(|theme| theme.revision()),
+        Some(outgoing_revision),
+        "the outgoing surface keeps painting with its own theme"
+    );
+    assert!(shell.components[runtime(&shell, new)].pinned_theme.is_none());
+
+    let mut requests = shell.finish_profile_handoff();
+    shell.drain_requests(&mut requests).unwrap();
+    assert!(!shell.components.iter().any(|runtime| runtime.surface_id == old));
+}
+
+#[test]
+fn outgoing_profile_surfaces_keep_their_bound_values_until_they_retire() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    fs::write(
+        dir.path().join("modules/first/main.mesh"),
+        r#"<script lang="luau">armed = false</script>
+<template><box><icon name={armed and "object-select" or "system-reboot"} size="16" /><text>{armed and "armed" or "idle"}</text></box></template>"#,
+    )
+    .unwrap();
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    let old = "@test/first#default";
+    let mut shown = shell
+        .set_surface_visibility_now(old.to_string(), true)
+        .unwrap();
+    shell.drain_requests(&mut shown).unwrap();
+    shell.render_components().unwrap();
+    let bound = |shell: &Shell| {
+        let runtime = shell
+            .components
+            .iter()
+            .find(|runtime| runtime.surface_id == old)
+            .expect("the outgoing root is still mounted");
+        let tree = runtime.component.last_widget_tree().unwrap();
+        let root = tree.children.first().unwrap();
+        root.children
+            .iter()
+            .map(|node| {
+                node.attributes
+                    .get(mesh_core_elements::Prop::Name)
+                    .or_else(|| node.attributes.get(mesh_core_elements::Prop::Content))
+                    .cloned()
+                    .unwrap_or_default()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(bound(&shell), ["system-reboot", "idle"]);
+
+    let mut requests = shell.apply_switch_profile("second");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while shell.profile_transition_pending() {
+        shell.drain_requests(&mut requests).unwrap();
+        requests.extend(shell.poll_pending_resource_preparation());
+        assert!(Instant::now() < deadline, "the switch did not commit");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    shell.drain_requests(&mut requests).unwrap();
+    shell.render_components().unwrap();
+    assert_eq!(
+        bound(&shell),
+        ["system-reboot", "idle"],
+        "the outgoing surface keeps evaluating its bindings while it fades"
+    );
+}
+
+#[test]
+fn outgoing_profile_surfaces_resolve_their_own_libraries_until_they_retire() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    let library = dir.path().join("modules/lib");
+    fs::create_dir_all(library.join("lib")).unwrap();
+    fs::write(
+        library.join("module.json"),
+        serde_json::json!({
+            "name": "@test/lib", "version": "1.0.0",
+            "mesh": {"apiVersion": "0.1", "kind": "library",
+                "provides": {"libraries": [{"namespace": "@test/lib", "path": "lib"}]}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(library.join("lib/init.luau"), "return { label = 'from-lib' }").unwrap();
+    let root = dir.path().join("module.json");
+    let mut graph: serde_json::Value = serde_json::from_str(&fs::read_to_string(&root).unwrap()).unwrap();
+    graph["mesh"]["modules"]["@test/lib"] = serde_json::json!({"kind": "library", "path": "lib"});
+    fs::write(&root, graph.to_string()).unwrap();
+    let first = dir.path().join("modules/first");
+    let mut manifest: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(first.join("module.json")).unwrap()).unwrap();
+    manifest["mesh"]["uses"] = serde_json::json!({"modules": {"@test/lib": "^1"}});
+    fs::write(first.join("module.json"), manifest.to_string()).unwrap();
+    // The child mounts only after the switch has committed, so its runtime is
+    // created while the incoming profile's catalog is published.
+    fs::write(
+        first.join("lib-value.mesh"),
+        r#"<script lang="luau">local lib = require("@test/lib")
+label = lib.label</script>
+<template><text>{label}</text></template>"#,
+    )
+    .unwrap();
+    fs::write(
+        first.join("main.mesh"),
+        r#"<script lang="luau">local LibValue = require("./lib-value.mesh")
+show = false
+task.delay(1000, function() show = true end)</script>
+<template><box>{#if show}<LibValue />{/if}<text>Shell</text></box></template>"#,
+    )
+    .unwrap();
+    let clock = mesh_core_scripting::clock::ManualClock::hold();
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    let old = "@test/first#default";
+    let mut shown = shell
+        .set_surface_visibility_now(old.to_string(), true)
+        .unwrap();
+    shell.drain_requests(&mut shown).unwrap();
+    shell.render_components().unwrap();
+
+    let mut requests = shell.apply_switch_profile("second");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while shell.profile_transition_pending() {
+        shell.drain_requests(&mut requests).unwrap();
+        requests.extend(shell.poll_pending_resource_preparation());
+        assert!(Instant::now() < deadline, "the switch did not commit");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    shell.drain_requests(&mut requests).unwrap();
+    assert!(
+        shell.components.iter().any(|runtime| runtime.surface_id == old),
+        "the outgoing root is still mounted while it fades"
+    );
+
+    clock.advance(Duration::from_millis(1100));
+    let mut ticked = shell.tick_components().unwrap();
+    shell.drain_requests(&mut ticked).unwrap();
+    shell.render_components().unwrap();
+    let runtime = shell
+        .components
+        .iter()
+        .find(|runtime| runtime.surface_id == old)
+        .expect("the outgoing root is still mounted");
+    let mut texts = Vec::new();
+    mesh_core_frontend_runtime::component::testing::collect_text_content(
+        runtime.component.last_widget_tree().unwrap(),
+        &mut texts,
+    );
+    assert!(
+        texts.iter().any(|text| text == "from-lib"),
+        "the child created after the switch resolves the outgoing profile's library: {texts:?}"
+    );
+}
+
+#[test]
+fn a_profile_root_that_fails_to_parse_is_left_out_and_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    fs::write(
+        dir.path().join("modules/second/main.mesh"),
+        "<<<<<<< HEAD\n<template><box><text>Shell</text></box></template>\n=======\n>>>>>>> theirs\n",
+    )
+    .unwrap();
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+
+    let mut requests = shell.apply_switch_profile("second");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while shell.profile_transition_pending() {
+        shell.drain_requests(&mut requests).unwrap();
+        requests.extend(shell.poll_pending_resource_preparation());
+        assert!(Instant::now() < deadline, "the switch did not settle");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    shell.drain_requests(&mut requests).unwrap();
+
+    assert_eq!(
+        shell.active_profile_id.as_deref(),
+        Some("second"),
+        "the switch commits without the broken root"
+    );
+    assert!(
+        !shell
+            .components
+            .iter()
+            .any(|runtime| runtime.surface_id == "@test/second#default")
+    );
+    let snapshot = shell.diagnostics.snapshot();
+    assert!(
+        format!("{snapshot:?}").contains("frontend_load_failed"),
+        "the failure is reported against the module"
+    );
+}
+
+#[test]
+fn a_switch_requested_during_another_transition_waits_and_the_latest_wins() {
+    use super::super::types::IpcProfileSwitchResponse;
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    assert_eq!(shell.active_profile_id.as_deref(), Some("first"));
+    // Stands in for the transition in flight: the previous switch's durable
+    // pointer write, a prepared candidate, or startup's provider preparation.
+    shell.pending_profile_write = Some(crate::shell::runtime::PendingProfileWrite {
+        worker: std::thread::spawn(|| {}),
+        call_ids: Vec::new(),
+    });
+
+    let (superseded_sender, mut superseded) = tokio::sync::oneshot::channel();
+    let mut requests = shell.apply_switch_profile_with_ack("first", Some(superseded_sender));
+    shell.drain_requests(&mut requests).unwrap();
+    assert!(
+        superseded.try_recv().is_err(),
+        "a waiting switch is not answered yet"
+    );
+    let (latest_sender, mut latest) = tokio::sync::oneshot::channel();
+    let mut requests = shell.apply_switch_profile_with_ack("second", Some(latest_sender));
+    shell.drain_requests(&mut requests).unwrap();
+    assert!(matches!(
+        superseded.try_recv().unwrap(),
+        IpcProfileSwitchResponse::Superseded { profile_id, superseded_by, .. }
+            if profile_id == "first" && superseded_by == "second"
+    ));
+    assert_eq!(shell.next_profile_id().as_deref(), Some("first"));
+    assert!(shell.start_queued_profile_switch().is_empty());
+    assert!(!shell.profile_transition_pending());
+    assert!(latest.try_recv().is_err());
+
+    shell
+        .pending_profile_write
+        .take()
+        .unwrap()
+        .worker
+        .join()
+        .unwrap();
+    let mut requests = shell.start_queued_profile_switch();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        shell.drain_requests(&mut requests).unwrap();
+        if !shell.profile_transition_pending() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the queued switch did not commit");
+        std::thread::sleep(Duration::from_millis(1));
+        requests.extend(shell.poll_pending_resource_preparation());
+    }
+    let outcome = latest.try_recv().unwrap();
+    assert!(
+        matches!(
+            &outcome,
+            IpcProfileSwitchResponse::Committed { profile_id, .. } if profile_id == "second"
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(shell.active_profile_id.as_deref(), Some("second"));
+    assert!(shell.queued_profile_switch.is_none());
 }

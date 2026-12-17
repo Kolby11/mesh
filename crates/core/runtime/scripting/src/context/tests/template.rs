@@ -685,3 +685,72 @@ fn template_loop_shares_cached_rows_until_the_source_changes() {
     assert_eq!(initial[0]["id"], "original");
     assert_eq!(replacement[0]["id"], "replacement");
 }
+
+#[test]
+fn a_function_valued_template_expression_names_the_callback_attribute_rule() {
+    let mut ctx = ScriptContext::new("@test/function-value", CapabilitySet::default()).unwrap();
+    ctx.compile_and_execute_component(
+        "local function choose() end\nactions = { pick = choose }",
+        &[],
+        &["choose".to_string(), "actions.pick".to_string()],
+    )
+    .unwrap();
+    for source in ["choose", "actions.pick"] {
+        let expression = compile_expression(source).unwrap();
+        let error = ctx
+            .evaluate_compiled_template_expression(&expression, &serde_json::Map::new())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(&format!("`{source}` is a function")), "{error}");
+        assert!(error.contains(&format!("onpick={{{source}}}")), "{error}");
+    }
+}
+
+fn located_component(script: &str, expressions: &[&str]) -> ScriptContext {
+    let mut ctx = ScriptContext::new("@mesh/test", CapabilitySet::default()).unwrap();
+    ctx.set_script_origin(ScriptOrigin {
+        name: "@mesh/test/src/main.mesh".into(),
+        first_line: 10,
+        expression_positions: HashMap::from([
+            ("missing.field".to_string(), (4, 9)),
+            ("explode()".to_string(), (5, 12)),
+        ]),
+    });
+    let expressions: Vec<String> = expressions.iter().map(|e| e.to_string()).collect();
+    ctx.compile_and_execute_component(script, &[], &expressions)
+        .unwrap();
+    ctx
+}
+
+#[test]
+fn script_errors_name_the_file_and_its_line() {
+    let mut ctx = located_component("\nfunction boom()\n    error(\"boom\")\nend\n", &[]);
+    let error = ctx.call_handler("boom", &[]).unwrap_err().to_string();
+    assert!(error.contains("@mesh/test/src/main.mesh:12: boom"), "{error}");
+}
+
+#[test]
+fn template_expression_errors_name_their_file_position() {
+    let ctx = located_component(
+        "\nfunction explode()\n    error(\"inside\")\nend\n",
+        &["missing.field", "explode()"],
+    );
+    let locals = serde_json::Map::new();
+
+    let error = ctx
+        .evaluate_template_expression("missing.field", &locals)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("@mesh/test/src/main.mesh:4:9: "), "{error}");
+    assert!(error.contains("attempt to index nil"), "{error}");
+    // The appended closure's own chunk line means nothing in the file.
+    assert_eq!(error.matches("@mesh/test/src/main.mesh:").count(), 1, "{error}");
+
+    // A script function the expression called keeps its own line too.
+    let error = ctx
+        .evaluate_template_expression("explode()", &locals)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("@mesh/test/src/main.mesh:5:12: "), "{error}");
+    assert!(error.contains("@mesh/test/src/main.mesh:12: inside"), "{error}");
+}

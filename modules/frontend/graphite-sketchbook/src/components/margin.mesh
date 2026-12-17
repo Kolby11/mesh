@@ -23,28 +23,28 @@
         </button>
         <text class="gm-hand gm-apps-label">{t("margin.apps_short")}</text>
 
-        <column class="gm-time" title={date_label}>
-            <text class="gm-time-part">{hour}</text>
+        <column class="gm-time" title={date_label} aria-label={hour .. ":" .. minute .. ", " .. date_label}>
+            <text class="gm-time-part">{hour .. ":" .. minute}</text>
             <box class="gm-time-rule" />
-            <text class="gm-time-part">{minute}</text>
         </column>
 
         <column class="gm-doodles">
-            <column class="gm-doodle" title={network_hint} aria-label={network_hint}>
+            <button class="gm-doodle gm-doodle-button" onclick={openSettings} title={network_hint .. ". " .. t("margin.settings_hint")} aria-label={network_hint .. ". " .. t("margin.settings_hint")}>
                 <box class="gm-wifi">
                     <shape class="gm-wifi-faint" type="path" path-fill="none" view-box="0 0 40 30" d={wifi_all} />
                     <shape class="gm-wifi-strong" type="path" path-fill="none" view-box="0 0 40 30" d={wifi_strong} />
                 </box>
                 <text class="gm-hand gm-doodle-label">{network_label}</text>
-            </column>
+            </button>
 
-            <button class="gm-doodle gm-doodle-button" onclick={onMute} onscroll={onVolumeScroll} disabled={not audio_ready} title={volume_hint} aria-label={volume_hint}>
+            <button class="gm-doodle gm-doodle-button" ref="volumeButton" onclick={onMute} onscroll={onVolumeScroll} aria-haspopup="true" title={volume_hint} aria-label={volume_hint}>
                 <box class="gm-speaker">
                     <shape class="gm-speaker-body" type="path" path-fill="none" view-box="0 0 40 30" d="M 6 11 L 12 11 L 19 5 L 19 25 L 12 19 L 6 19 Z" />
                     <shape class="gm-wifi-faint" type="path" path-fill="none" view-box="0 0 40 30" d={waves_all} />
                     <shape class="gm-wifi-strong" type="path" path-fill="none" view-box="0 0 40 30" d={waves_strong} />
                 </box>
                 <text class="gm-hand gm-doodle-label">{volume_label}</text>
+                <AudioPopover side="left" blur_background="var(--sketch-card)" />
             </button>
 
             <column class="gm-doodle" title={battery_hint} aria-label={battery_hint}>
@@ -65,10 +65,25 @@
                 </box>
                 <text class="gm-hand gm-doodle-label">{notes_label}</text>
             </button>
+
+            <button class="gm-doodle gm-doodle-button" onclick={openSettings} title={t("margin.settings_hint")} aria-label={t("margin.settings_hint")}>
+                <icon class="gm-gear" name="settings" size="26" />
+                <text class="gm-hand gm-doodle-label">{t("margin.settings")}</text>
+            </button>
         </column>
 
         <box class="gm-switcher">
-            <ProfileSwitcher side="right" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-high)" />
+            <ProfileSwitcher
+                side="right"
+                trigger_color="var(--sketch-graphite)"
+                trigger_hover="var(--sketch-smudge)"
+                menu_surface="var(--color-surface)"
+                menu_outline="var(--color-on-surface)"
+                menu_radius="0px"
+                menu_row_radius="0px"
+                menu_accent="var(--color-on-surface)"
+                menu_on_accent="var(--color-surface)"
+            />
         </box>
     </column>
 </template>
@@ -77,11 +92,13 @@
 local Sketch = require("./sketch.mesh")
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
+local AudioPopover = require("@mesh/audio-popover")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
-local network = require("mesh.network")
-local power = require("mesh.power")
-local audio = require("mesh.audio")
+local network = require("@mesh/network/model")
+local power = require("@mesh/power/model")
+local clock_model = require("@mesh/clock/model")
+local audio = require("@mesh/audio/model")
 local notifications = require("mesh.notifications")
 
 local SLOTS = 5
@@ -155,7 +172,7 @@ effect(function()
     local highest = SLOTS
     local active = wm.available and wm.active_workspace or 1
     if wm.available then
-        for _, workspace in wm.workspaces or {} do
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 highest = math.max(highest, math.min(workspace.id, 9))
@@ -177,34 +194,36 @@ effect(function()
 end)
 
 effect(function()
-    if network.available ~= true or network.kind == "none" or network.kind == nil then
+    local link = network.status()
+    if not link.connected then
         network_label = t("margin.offline")
         network_hint = t("margin.offline_hint")
         wifi_strong = ""
-    elseif network.kind == "ethernet" then
+    elseif link.kind == "ethernet" then
         network_label = t("margin.wired")
         network_hint = t("margin.wired_hint")
         wifi_strong = wifi_arcs(3)
     else
-        local signal = network.signal or 0
+        local signal = link.strength
         local bars = signal >= 66 and 3 or signal >= 33 and 2 or 1
         network_label = tostring(signal) .. "%"
-        local name = (network.ssid or "") ~= "" and network.ssid or "Wi-Fi"
+        local name = link.ssid ~= "" and link.ssid or "Wi-Fi"
         network_hint = t("margin.wifi_hint", { name = name, signal = tostring(signal) })
         wifi_strong = wifi_arcs(bars)
     end
 end)
 
 effect(function()
-    audio_ready = audio.available == true
+    local output = audio.volume()
+    audio_ready = output.available
     if not audio_ready then
         volume_label = "—"
         volume_hint = t("margin.volume_unavailable")
         waves_strong = ""
         return
     end
-    local level = math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 100)
-    if audio.muted then
+    local level = output.percent
+    if output.muted then
         volume_label = t("margin.muted")
         volume_hint = t("margin.volume_muted_hint")
         waves_strong = ""
@@ -216,62 +235,56 @@ effect(function()
 end)
 
 effect(function()
-    if power.available ~= true or ((power.level or 0) <= 0 and not power.charging) then
+    local cell = power.battery()
+    battery_low = cell.low
+    if not cell.present then
         battery_fill = 30
         battery_label = t("margin.mains")
         battery_hint = t("margin.mains_hint")
-        battery_low = false
         return
     end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    local level = cell.percent
     battery_fill = math.max(2, math.floor(30 * level / 100 + 0.5))
-    battery_low = level <= 15 and not power.charging
-    battery_label = tostring(level) .. "%" .. (power.charging and "+" or "")
-    battery_hint = t(power.charging and "margin.battery_charging" or "margin.battery", { value = tostring(level) })
+    battery_label = tostring(level) .. "%" .. (cell.charging and "+" or "")
+    battery_hint = t(cell.charging and "margin.battery_charging" or "margin.battery", { value = tostring(level) })
 end)
 
 effect(function()
-    local count = #(notifications.notifications or {})
-    dnd = notifications.dnd == true
+    local count = #notifications.notifications
+    dnd = notifications.dnd
     notes_label = dnd and t("margin.shh") or tostring(count)
     notes_hint = dnd and t("margin.quiet_on_hint") or t("margin.notes_hint", { count = tostring(count) })
 end)
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        hour = string.format("%02d", parts.hour)
-        minute = string.format("%02d", parts.min)
-    end
-    date_label = mesh.locale.format_date(now, "full")
-    return ok and parts and parts.sec or 0
+    local parts = clock_model.parts()
+    hour = parts.hh
+    minute = parts.mm
+    date_label = mesh.locale.format_date(parts.now, "full")
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
 function onPage(id)
     if wm.available then wm.focus_workspace(id) end
 end
 
 function onMute()
-    if audio_ready then audio.toggle_mute() end
+    audio.toggle_mute()
 end
 
 function onVolumeScroll(event)
-    if not audio_ready then return end
     local delta = event and event.delta and event.delta.y or 0
     if delta < 0 then
-        audio.volume_up()
+        audio.raise()
     elseif delta > 0 then
-        audio.volume_down()
+        audio.lower()
     end
+end
+
+function openSettings()
+    mesh.shell.show_surface("@mesh/settings")
 end
 
 function onQuiet()
@@ -339,7 +352,7 @@ end
     .gm-apps:expanded { background: var(--sketch-smudge); transform: rotate(-14deg); }
     .gm-apps-glyph { width: 22px; height: 22px; color: inherit; }
 
-    .gm-apps-label { height: 26px; font-size: 22px; margin-top: -2px; margin-bottom: 18px; }
+    .gm-apps-label { height: 26px; font-size: 22px; margin-top: -2px; margin-bottom: 10px; }
 
     .gm-section {
         height: 28px;
@@ -375,15 +388,15 @@ end
 
     .gm-time {
         gap: 0;
-        margin-bottom: 18px;
+        margin-bottom: 10px;
         flex-direction: column;
         align-items: center;
         transform: rotate(-4deg);
     }
 
     .gm-time-part {
-        height: 30px;
-        font-size: 28px;
+        height: 28px;
+        font-size: 24px;
         font-weight: 700;
         line-height: 1.05;
         color: var(--sketch-graphite);
@@ -424,6 +437,8 @@ end
     }
 
     .gm-low { color: var(--sketch-alert); }
+
+    .gm-gear { width: 26px; height: 26px; margin-top: 2px; color: var(--sketch-graphite); }
 
     .gm-wifi,
     .gm-speaker {

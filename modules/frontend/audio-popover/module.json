@@ -6,6 +6,9 @@
     "apiVersion": "0.1",
     "kind": "ui",
     "uses": {
+      "modules": {
+        "@mesh/audio": ">=0.1.0"
+      },
       "interfaces": {
         "mesh.audio": ">=1.0"
       },
@@ -16,6 +19,15 @@
       ]
     },
     "entry": "src/main.mesh",
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+      ]
+    },
     "accessibility": {
       "role": "dialog",
       "label": "Audio controls",

@@ -161,6 +161,16 @@ impl ScriptContext {
         locals: LuaValue,
         empty_locals: bool,
     ) -> Result<(ExpressionValue, Vec<(String, String)>), ScriptError> {
+        self.evaluate_unlocated_template_expression(expression, locals, empty_locals)
+            .map_err(|error| self.locate_template_expression_error(expression.source(), error))
+    }
+
+    fn evaluate_unlocated_template_expression(
+        &self,
+        expression: &CompiledExpression,
+        locals: LuaValue,
+        empty_locals: bool,
+    ) -> Result<(ExpressionValue, Vec<(String, String)>), ScriptError> {
         let expression_source = expression.source();
         if empty_locals && !self.changed_public_members.is_empty() {
             let mut cache = self.template_expression_cache.lock().unwrap();
@@ -207,6 +217,14 @@ impl ScriptContext {
                 && lua_value_fingerprint(self.lua(), &value) == Some(*fingerprint)
             {
                 return Ok(ExpressionValue::Shared(array));
+            }
+            if value.is_function() {
+                return Err(ScriptError::LuaError(format!(
+                    "`{expression_source}` is a function, and a template value must be data; \
+                     call it here, or pass it to a component through a callback attribute \
+                     named `on` followed by letters only, such as `onpick={{{expression_source}}}`, \
+                     which the child reads as its global `onpick`"
+                )));
             }
             self.lua()
                 .from_value::<Value>(value)

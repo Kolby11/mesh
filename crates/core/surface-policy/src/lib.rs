@@ -10,6 +10,8 @@
 pub enum SurfaceRoleKind {
     Layer,
     Window,
+    /// A session-lock surface: no author placement fields apply.
+    Lock,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

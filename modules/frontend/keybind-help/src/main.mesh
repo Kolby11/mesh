@@ -118,23 +118,22 @@ end
 
 -- The next key pressed on the row being captured becomes its binding. Shell
 -- actions keep modifiers (`ctrl+h`); surface actions take the bare key.
-function onRowKey(row)
-    return function(event)
-        if capturing ~= row.id or not event or not event.key then return end
-        local key = event.key
-        if RESERVED[key] or string.sub(key, 1, 7) == "Shift_L" or string.find(key, "^Control") or string.find(key, "^Alt") then
-            return
-        end
-        local binding = string.lower(key)
-        if row.scope == "shell" then
-            local mods = event.modifiers or {}
-            if mods.shift then binding = "shift+" .. binding end
-            if mods.alt then binding = "alt+" .. binding end
-            if mods.ctrl then binding = "ctrl+" .. binding end
-        end
-        keybinds.remap(row.surface_id, row.action_id, binding)
-        capturing = ""
+-- `onkeydown={onRowKey(row)}` calls this with the event appended.
+function onRowKey(row, event)
+    if capturing ~= row.id or not event or not event.key then return end
+    local key = event.key
+    if RESERVED[key] or string.sub(key, 1, 7) == "Shift_L" or string.find(key, "^Control") or string.find(key, "^Alt") then
+        return
     end
+    local binding = string.lower(key)
+    if row.scope == "shell" then
+        local mods = event.modifiers or {}
+        if mods.shift then binding = "shift+" .. binding end
+        if mods.alt then binding = "alt+" .. binding end
+        if mods.ctrl then binding = "ctrl+" .. binding end
+    end
+    keybinds.remap(row.surface_id, row.action_id, binding)
+    capturing = ""
 end
 
 function onQuery(value) query = tostring(value or "") end

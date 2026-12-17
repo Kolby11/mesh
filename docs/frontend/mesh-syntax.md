@@ -209,6 +209,46 @@ public component contributions and literal public prop values within a
 customizable slot. Fixed elements, Luau, handlers, styles, and surface policy
 remain source-level `.mesh` customization.
 
+### Passing content to a component
+
+Markup between a component's tags is handed to that component, which places
+it with `<slot>`:
+
+```xml
+<!-- parent -->
+<Card title={name}>
+  <text>{body}</text>
+  <Devices slot="detail" />
+  <row slot="actions"><button onclick={save}>Save</button></row>
+</Card>
+```
+
+```xml
+<!-- card.mesh -->
+<box class="card">
+  <text>{title}</text>
+  <slot />
+  {#if slots.actions}<row class="bar"><slot name="actions" /></row>{/if}
+  <slot name="detail"><text>{t("card.empty")}</text></slot>
+</box>
+```
+
+- `<slot />` without `extension-point` is an outlet for the default slot;
+  `<slot name="actions" />` is an outlet for a named one. An outlet adds no
+  element: the content joins the outlet's parent element.
+- `slot="name"` goes on a direct child of the component tag and must be a
+  literal. Everything else between the tags, including `{#if}`/`{#for}`
+  blocks, is default content.
+- The content keeps the parent's scope. `{body}`, `save`, loop variables,
+  imported components and the parent's `<style>` rules all work as they do
+  elsewhere in the parent. Text style and custom properties are inherited
+  from the place in the child where the content lands.
+- In the child, `slots.actions` is `true` when the parent filled that slot and
+  `nil` otherwise (`slots.default` for the default slot). It is read-only.
+- Children of an outlet are its fallback, shown when the slot is not filled.
+- Filling a slot the child has no outlet for is a compile error
+  (`unknown_slot`). The child cannot pass values back into the content.
+
 Container and collection elements preserve shell-native source semantics. Use
 `tabs` with activatable `tab` children, and `list` with activatable
 `list-item` children:
@@ -238,6 +278,21 @@ local VolumeBar = require("@mesh/volume-bar")
 Local component imports resolve relative to the importing file, `@src/...`
 resolves from the module's `src/` directory, module component imports resolve
 through declared module dependencies. Script source is preserved unchanged.
+
+A module can export more components than its default one. The exporter lists
+them in its manifest, and the importer adds the export name to the module id:
+
+```json
+"provides": { "components": { "mixer": { "entry": "src/mixer.mesh" } } }
+```
+
+```luau
+local Mixer = require("@mesh/audio/mixer")
+```
+
+The name bound by `require` must be PascalCase and used as a tag, as in
+`<Mixer />`; any other `require("@scope/name/path")` loads a Luau library
+file. Only exported files can be imported from another module.
 The legacy `import Alias from "..."` syntax is unsupported: replace it with
 `local Alias = require("...")`. It does not register an import and is invalid
 Luau when executed.
@@ -376,6 +431,12 @@ removed, so each row keeps its identity and state.
   <empty-state>No devices</empty-state>
 {/if}
 ```
+
+Blocks open only between tags, and only as `{#if` or `{#for` followed by
+whitespace. Any other brace starting with `#` is the Luau length operator:
+`<text>{#devices}</text>`, and inside a tag every brace is an attribute
+expression, so `title={#devices}` and `value={#list > 0 and #list or 0}` need
+no parentheses.
 
 #### Long lists are windowed
 
@@ -651,7 +712,18 @@ its arguments are evaluated when the event fires, then event arguments are
 appended. Method calls preserve `self`. Inline closures capture the rendered
 loop iteration; component state stays live. A handler expression must produce
 a function or `nil` to disable an optional handler. Other values, malformed
-expressions and runtime failures report local errors.
+expressions and runtime failures report local errors. Because the outer call
+already runs at event time, it must not return a closure: `onkeydown={onKey(row)}`
+calls `onKey(row, event)`, so write `function onKey(row, event)`, not
+`function onKey(row) return function(event) … end end`. A call that returns a
+function reports a local error naming this.
+
+An attribute is a callback when its name is `on` followed by one or more ASCII
+letters (`onpick`, `onChoose`); `pick={fn}`, `on_pick={fn}` and `onpick2={fn}`
+are ordinary value bindings, and a value binding that produces a function is
+an error naming this rule. The child declares the callback as a global of the
+same name (`onpick = nil` for an optional one) and calls it; callbacks are not
+declared in `<props>`, whose values are static data that settings can persist.
 
 Callback attributes on imported components become real function-valued public
 inputs. The child may invoke them directly from Luau or forward them to another
@@ -720,7 +792,7 @@ end
 
 | Method                  | Effect                                                          |
 | ---------------------- | ------------------------------------------------------------- |
-| `:focus()`              | Routes through the canonical focus path (fires `onfocus`).     |
+| `:focus()`              | Routes through the canonical focus path (fires `onfocus`). An element the next frame will show, such as one the same handler just unhid, takes focus once that frame paints; keys typed meanwhile (up to 300 ms) reach it in order, except the text of the key press whose handler asked for focus. |
 | `:blur()`               | Clears focus if this element currently holds it (fires `onblur`). |
 | `:click()`              | Synthesizes a click on the node through the real dispatch path (fires `onclick`, or activation handlers for menu/list items). |
 | `:scroll_into_view()`   | Smoothly scrolls each scrollable ancestor just enough to reveal the element (CSS "nearest" alignment; handles nested scroll regions). |
@@ -941,6 +1013,14 @@ variables and functions are public fields/functions on the mounted component
 instance. `self.meta` and `self.storage` are runtime-provided current-instance
 context; external dependencies still come from `require(...)`.
 
+Runtime errors name the component file and its line. A script error reads
+`@mesh/settings/src/components/prefs-page.mesh:689: attempt to index nil`:
+the module id, the path inside the module, and the `.mesh` line, counted from
+the top of the file rather than from `<script>`. A failing template expression
+reports the line and column of its `{…}` in the same file, with the expression
+text in the diagnostic; when it fails inside a script function it called, that
+function's line follows.
+
 ### JavaScript and TypeScript
 
 Use `lang="js"` or `lang="ts"` on a frontend component script. The full
@@ -1029,16 +1109,19 @@ APIs such as `mesh.exec`, and backend providers remain Luau-only.
 
 Service data is produced by backend modules, routed by the core, and exposed
 to frontend scripts as raw payload. Frontends should derive display state
-locally in their own script code.
+locally in their own script code. Every required state field has a contract
+`default`, which the proxy reads before the provider's first publication and
+when no provider is installed, so read fields directly: `audio.percent`, not
+`audio.percent or 0`. Check `available` to tell real data from the default.
+Only fields typed `T?` can read nil ([01 §4](../spec/01-module-system.md#4-interfaces)).
 
 ```xml
 <script lang="luau">
 local audio = require("mesh.audio@>=1.0")
 
 local function volumeIcon()
-  local audio_percent = audio.percent or 0
-  local audio_muted = audio.muted or false
-  if audio_muted or audio_percent == 0 then
+  local audio_percent = audio.percent
+  if audio.muted or audio_percent == 0 then
     return "audio-volume-muted"
   elseif audio_percent < 34 then
     return "audio-volume-low"
@@ -1050,9 +1133,9 @@ local function volumeIcon()
 end
 </script>
 <template>
-  <row title={string.format("Volume %d%%", audio.percent or 0)}>
+  <row title={string.format("Volume %d%%", audio.percent)}>
     <icon name={volumeIcon()} />
-    <text>{string.format("%d%%", audio.percent or 0)}</text>
+    <text>{string.format("%d%%", audio.percent)}</text>
   </row>
 </template>
 ```
@@ -1063,16 +1146,77 @@ when they change. The script body runs once as setup. Use template expressions
 and lexical helpers for derived presentation; `render(self)` is no longer
 scheduled and produces a migration diagnostic.
 
+Use `computed(fn)` for a value derived from other state. It is read, not run:
+
+```luau
+local catalog = computed(function()
+    local rows = {}
+    for _, app in apps.installed do rows[#rows + 1] = row(app) end
+    return rows
+end)
+
+filtered = computed(function()
+    local list = {}
+    for _, entry in catalog() do
+        if query == "" or string.find(entry.key, query, 1, true) then
+            list[#list + 1] = entry.row
+        end
+    end
+    return list
+end)
+```
+
+A `local` computed is called to read it (`catalog()`). A computed stored in a
+global reads as its value: the template writes `{#filtered}` and
+`{#for app in filtered}`, a script reads `filtered[1]`, and a `bind:this`
+parent sees the list. Assigning to that global again is an error; change what
+the computed reads instead. A placeholder assigned before it in the same script
+(`filtered = {}`) is replaced, but is not needed.
+
+A computed runs the first time it is read, which for a global is when setup
+finishes, so it may read globals declared after it. Afterwards it runs again
+only when it is read and something it read changed: a global read by name, a
+service field, `props`, `settings`, the locale, a storage key or another
+computed. A write to a global is seen by the next read, even in the same
+handler; an in-place edit of a table global is seen once the handler returns.
+When the new result equals the previous one as data, the previous value is
+kept and nothing that read it runs again or patches. A template binding that
+reads a computed global is patched like one that reads any other global.
+
+A computed must not write state; use `effect` for that. An error in a computed
+is reported with the computed's name, file and line; the global keeps its last
+value, a script that reads it gets the error, and it runs again when its inputs
+change. A computed that reads itself, directly or through others, fails with
+"computed a reads itself through b -> a". Template helper functions remain the
+right tool for cheap formatting; use `computed` for lists and anything read more
+than once. A component may create up to 256 computeds; create them at setup.
+
 Use `effect(fn)` for reactive side effects. Effects run after setup and when
-observed public scalar inputs or service fields change. Compound public values,
-props, and settings use conservative invalidation. When a parent or a settings
+an input they observed changes: a global they read by name, a service field,
+`props`, `settings`, or a storage key. A table global counts as changed when it
+is replaced or edited in place (a field, a nested field, an appended item),
+whether a handler, a task or another effect wrote it; an effect's own writes do
+not re-run it. Three things are not observed:
+
+- `local` variables. State that another effect or the template must react to
+  is a global.
+- A replaced table that the effect reaches only through an alias taken
+  earlier (`local rows_alias = rows` at setup). The alias still points at the
+  old table; in-place edits to it do re-run the effect. Read the global by
+  name inside the effect.
+- Values that are not data. Tables are compared by their content as data, so
+  a change to a function or userdata field alone is not seen.
+
+Two effects that keep rewriting each other's inputs stop with a "did not
+settle within eight rounds" error. Props and settings use conservative
+invalidation. When a parent or a settings
 change publishes new props, effects rerun before the component's template is
 built, so values they derive render in the same frame. Return a cleanup function to
 release resources before the next run and on reload or unmount. The returned
 handle supports `handle:cancel()`, which runs cleanup once. Effects run in
 registration order with bounded settling and a callback budget; one failing
-effect does not stop independent effects. Timed work uses `task.spawn` and
-`task.sleep` to write public state explicitly.
+effect does not stop independent effects. Timed work uses `task.every`,
+`task.delay` or `task.spawn` to write public state explicitly.
 
 For pointer-driven handlers like `onclick`, the callback also receives an
 event table with:
@@ -1143,10 +1287,27 @@ milliseconds.
 | Call | Effect |
 | --- | --- |
 | `task.delay(ms, fn)` | Run `fn` once, `ms` from now. Returns a handle. |
+| `task.every(ms, fn, { align = "second" \| "minute" }?)` | Run `fn` every `ms`, first `ms` from now. With `align`, the first run is at the next wall-clock second or minute and later runs land on boundaries at least `ms` apart. Returns a handle. |
 | `task.spawn(fn, ...)` | Run `fn(...)` as a task now, until it finishes, sleeps or awaits. Returns a handle while it is suspended, otherwise `nil`. |
 | `task.sleep(ms)` | Suspend the current task. Only valid inside `task.spawn`. |
 | `ticket:await()` | Inside `task.spawn`, suspend the task until the service call completes, then return its snapshot (`done`, `status`, `result`). Elsewhere it returns the current snapshot without waiting, like `ticket:poll()`. |
 | `handle:cancel()` / `task.cancel(handle)` | Drop a pending task. Returns whether it was still pending. |
+
+A repeating task replaces a hand-written `while true do task.sleep(...)` loop.
+A run that raises is reported as a handler error and the next run still
+happens, so one bad tick cannot freeze a clock. The interval must be at least
+16 ms. An unaligned task keeps a fixed rate; after a stall longer than its
+interval it runs once and resumes one interval later rather than catching up.
+Inside the callback `task.sleep` is unavailable; cancel the handle to stop it,
+including from inside the callback.
+
+```lua
+local function tick()
+    clock = mesh.locale.format_time(os.time())
+end
+tick()
+task.every(60000, tick, { align = "minute" })
+```
 
 A service call's result is kept while its ticket is reachable, so `poll()` and
 `await()` can read it any number of times. Discarding the ticket releases the
@@ -1170,7 +1331,8 @@ changes and published events applied afterwards. Scheduling and cancelling stay
 inside the script, so neither reaches the shell. Pending tasks belong to the
 instance and are dropped when it unmounts or reloads. A delay must be a
 finite number between 0 and 24 hours, and one instance may have at most 256
-pending tasks; anything else raises an error at the call. An error inside a
+pending tasks (a `task.every` counts once however often it runs); anything
+else raises an error at the call. An error inside a
 task is reported as a handler error and does not stop other due tasks.
 The removed `shell.schedule-handler` and `shell.cancel-handler` channels now
 raise an error that points to `task.delay`.
@@ -1250,8 +1412,46 @@ Container queries are supported:
 }
 ```
 
-Transitions currently interpolate `background-color`, `border-color`,
-`border-radius`, `border-width`, `color`, `opacity`, `width`, `height`,
+Context rules gate styles on where the component was placed, so a widget
+needs no `side` or `vertical` prop to restate it:
+
+```css
+.row { flex-direction: row; }
+@context (orientation: vertical) {
+  .row { flex-direction: column; }
+}
+@context (edge: right) {
+  .panel { align-self: flex-end; }
+}
+```
+
+The surface publishes `edge` (`top`, `bottom`, `left`, `right`, or `none` for a
+window) and `orientation` (`horizontal` or `vertical`); everything inside
+inherits them, with the theme's, the user's and the layout's `density`, `form`,
+`glyphs`, `motion` and `content`. Terms join with `and` only, an unknown key or value is a
+compile error, and `@context` nests with `@container`. The keys and their
+values are listed in [04 §2.1](../spec/04-styling.md#21-semantic-token-contract);
+matching is described in
+[04 §6.1](../spec/04-styling.md#context-rules-context).
+
+`priority` marks optional content, so a component needs no rule per place it
+may land in:
+
+```html
+<text>{time}</text>
+<text priority="useful">{weekday}</text>
+<text priority="detail">{date}</text>
+```
+
+An element above the content budget of where it sits (`essential` in a glyph
+slot or a compact bar, `useful` at regular size, `detail` in an expanded panel)
+is left out of layout, paint and the semantic tree. `text-transform` and
+`font-feature-settings` are inherited text properties; pair them with the
+`--typography-label-transform` and `--typography-numeric-features` tokens so a
+design language decides the label case and figure style.
+
+Transitions currently interpolate `background-color`, `border-color` (each
+side separately, including `border-<side>-color`), `border-radius`, `border-width`, `color`, `opacity`, `width`, `height`,
 `padding`, `margin`, and `transform`. On an `icon`, numeric axis values such
 as `--icon-fill` can also transition. See [icon axes](../spec/05-icons.md#7-variable-axes--style-tokens).
 `transition-timing-function` accepts the standard easing keywords plus
@@ -1267,13 +1467,14 @@ functions accumulate. A child skewed opposite to an `overflow: hidden` parent
 about the same centre stays upright while clipped to the parent's
 parallelogram.
 
-Component `<style>` selectors share one cascade across the surface's component
-tree, including local/imported components and extension-point contributions.
-They can match sibling and parent nodes. Prefix internal classes with a component
-or module name (for example `.glass-status-battery`) instead of reusing generic
-names such as `.pill`. Adding selector atoms does not increase priority: MESH
-applies matching rules in source order without CSS specificity. A popup promoted
-from this tree keeps the same stylesheet rules. See the
+Component `<style>` selectors are scoped to their module: they match only
+nodes that module's own templates authored, never a host's, an imported
+module's or a sibling contribution's. Within one module every component file
+shares the rules, so prefix internal classes with a component name (for
+example `.glass-status-battery`) instead of reusing generic names such as
+`.pill`. Adding selector atoms does not increase priority: MESH applies
+matching rules in source order without CSS specificity. A popup promoted from
+this tree keeps the same rules. See the
 [stylesheet boundary](../spec/04-styling.md#61-selector-support--cascade-order).
 
 Theme-driven component defaults resolve before local stylesheet rules. The
@@ -1375,9 +1576,8 @@ volume_tooltip = "Volume unavailable"
 local audio = require("mesh.audio@>=1.0")
 
 effect(function(self)
-    local audio_percent = audio.percent or 0
-    local audio_muted = audio.muted or false
-    if audio_muted or audio_percent == 0 then
+    local audio_percent = audio.percent
+    if audio.muted or audio_percent == 0 then
         volume_icon_name = "audio-volume-muted"
     elseif audio_percent < 34 then
         volume_icon_name = "audio-volume-low"
@@ -1387,8 +1587,8 @@ effect(function(self)
         volume_icon_name = "audio-volume-high"
     end
 
-    volume_label = string.format("%d%%", audio_percent or 0)
-    volume_tooltip = string.format("Volume %d%%", audio_percent or 0)
+    volume_label = string.format("%d%%", audio_percent)
+    volume_tooltip = string.format("Volume %d%%", audio_percent)
 end)
 
 function onVolumeClick()
@@ -1447,6 +1647,9 @@ end
 | Dynamic attribute   | `title={expr}`            |
 | Two-way bind        | `bind:value="variable"`   |
 | Event handler       | `onclick={handler}`       |
+| Pass content        | `<Card><text slot="detail">…</text></Card>` |
+| Place content       | `<slot />`, `<slot name="detail" />` |
+| Slot filled?        | `{#if slots.detail}`      |
 | Selectable text     | `selectable="true"`       |
 | Focus order hint    | `tabindex="0"`            |
 | Theme token         | `var(--color-surface)`    |

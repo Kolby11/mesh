@@ -16,6 +16,7 @@ mod theme;
 mod wayland;
 
 pub(in crate::shell) use debug::DebugSnapshotCache;
+pub(in crate::shell) use service_state::SeededServiceState;
 pub(in crate::shell) use render::BackdropScans;
 pub(in crate::shell) use request::{
     EffectScheduler, ScheduledEffect, UserActivation, UserActivationSource,
@@ -71,12 +72,23 @@ impl Shell {
             return sleep.min(remaining);
         }
         self.heap_reclaim_at = None;
+        // These caches are thread-local to the painting thread, so they are
+        // trimmed here, before the worker returns the freed pages.
+        let effect_rasters = mesh_core_render::release_unreferenced_effect_rasters();
+        mesh_core_elements::retain_latest_theme_style_caches();
+        tracing::debug!(effect_rasters, "released idle effect rasters");
         runtime.spawn_blocking(|| {
             let started = std::time::Instant::now();
             mesh_core_render::release_backdrop_source_pixels();
+            let images = mesh_core_render::release_unreferenced_images();
             // SAFETY: glibc's malloc_trim is thread-safe and takes no pointers.
             let released = unsafe { libc::malloc_trim(0) } != 0;
-            tracing::debug!(released, elapsed = ?started.elapsed(), "reclaimed idle heap pages");
+            tracing::debug!(
+                released,
+                images,
+                elapsed = ?started.elapsed(),
+                "reclaimed idle heap pages"
+            );
         });
         sleep
     }
@@ -355,6 +367,12 @@ impl Shell {
         if let Some(deadline) = self.presentation_engine.next_focus_grab_deadline() {
             next_deadline = next_deadline.min(deadline);
         }
+        if let Some(deadline) = self.session_lock_deadline() {
+            next_deadline = next_deadline.min(deadline);
+        }
+        if let Some(deadline) = self.profile_candidate_deadline() {
+            next_deadline = next_deadline.min(deadline);
+        }
         for runtime in &self.components {
             if runtime.quarantined
                 || (!runtime.component.wants_render() && !runtime.targets().any(|target| target.resource_paints.is_ready()))
@@ -535,7 +553,13 @@ impl Shell {
         if self.shutdown_complete {
             return Ok(());
         }
+        let timeline = self
+            .startup_timeline
+            .get_or_insert_with(|| super::timeline::PhaseTimeline::held_since_exec("startup"));
+        timeline.mark("run began");
+        timeline.flush();
         self.discover_modules();
+        self.mark_startup("modules discovered");
         if self.composition_mode.is_recovery() {
             let reason = self
                 .composition_mode
@@ -557,10 +581,12 @@ impl Shell {
                     ),
                 }
             }
-            if let Err(error) = self
-                .resolve_modules()
-                .and_then(|_| self.load_frontend_components())
-            {
+            self.mark_startup("theme prepared");
+            let prepared = self.resolve_modules().and_then(|_| {
+                self.mark_startup("modules resolved");
+                self.load_frontend_components()
+            });
+            if let Err(error) = prepared {
                 let message = format!(
                     "configured shell graph/profile could not prepare an active composition: {error}"
                 );
@@ -602,9 +628,11 @@ impl Shell {
             .is_some_and(|replay| replay.suppress_backends);
         #[cfg(not(test))]
         let spawn_backends = true;
+        self.mark_startup("frontend components loaded");
         if spawn_backends {
             self.spawn_backend_modules(runtime.handle(), tx.clone(), wake.clone());
         }
+        self.mark_startup("backends spawned");
         let ipc_socket_path = default_ipc_socket_path();
         let run_result = (|| -> Result<(), ShellRunError> {
             self.ipc_server = Some(
@@ -618,10 +646,14 @@ impl Shell {
 
             let mut pending = VecDeque::new();
             pending.extend(self.mount_components()?);
+            self.mark_startup("components mounted");
             pending.extend(self.replay_cached_service_events()?);
+            self.mark_startup("cached service events replayed");
             pending.extend(self.sync_theme_service_state()?);
+            self.mark_startup("theme service synced");
             pending.extend(self.mark_components_locale_changed()?);
             pending.extend(self.sync_locale_service_state()?);
+            self.mark_startup("locale synced");
             pending.extend(self.broadcast_core_event(CoreEvent::Started)?);
             self.enqueue_effects(std::mem::take(&mut pending));
             if let Some(sound) = shell_sound_request(SoundKind::Startup, &self.settings.sounds) {
@@ -638,6 +670,7 @@ impl Shell {
                 "MESH shell core is running with {} frontend component(s)",
                 self.components.len()
             );
+            self.mark_startup("core running");
 
             let prewarm_after = std::time::Instant::now() + SURFACE_PREWARM_DELAY;
             self.schedule_heap_reclaim();
@@ -655,6 +688,10 @@ impl Shell {
                 }
                 pending.extend(self.reload_theme_if_changed()?);
                 pending.extend(self.reload_locale_if_settings_changed()?);
+                // Settings reach `self.settings` through several commit paths
+                // (control-plane writes, reloads, profile switches); time
+                // formatting reads the preference process-wide.
+                mesh_core_locale::set_hour_cycle(self.settings.i18n.hour_cycle);
                 self.reload_frontend_components_if_changed()?;
                 self.dispatch_wayland_inner()?;
                 #[cfg(test)]
@@ -678,9 +715,14 @@ impl Shell {
                     break;
                 }
 
+                pending.extend(self.sync_session_lock()?);
                 pending.extend(self.tick_components()?);
                 pending.extend(self.complete_due_surface_transitions()?);
+                // Ahead of preparation, so a candidate prepared this turn first
+                // drains the readiness its providers queued meanwhile.
+                pending.extend(self.commit_profile_switch_when_ready());
                 pending.extend(self.poll_pending_resource_preparation());
+                pending.extend(self.start_queued_profile_switch());
                 pending.extend(self.retry_pending_graph_reconciliation());
                 pending.extend(self.advance_profile_handoff());
                 self.enqueue_effects(std::mem::take(&mut pending));
@@ -694,20 +736,23 @@ impl Shell {
                     .finish_frame()
                     .map_err(ShellRunError::Presentation)?;
                 self.flush_wayland()?;
+                self.mark_startup_painted();
+                self.start_pending_mount_checks();
                 // Rendering records template reads, so demand follows it.
                 self.update_service_demand();
 
                 let mut deadline = self.next_runtime_sleep(shell_message_backlog_likely);
                 // One hidden surface per idle turn, so input arriving meanwhile
                 // waits for at most one paint.
-                if deadline >= IDLE_MAINTENANCE_MIN_SLEEP
-                    && loop_started >= prewarm_after
-                    && self.prewarm_hidden_surface()?
-                {
-                    self.schedule_heap_reclaim();
-                    deadline = self
-                        .next_runtime_sleep(shell_message_backlog_likely)
-                        .min(IDLE_MAINTENANCE_MIN_SLEEP);
+                if deadline >= IDLE_MAINTENANCE_MIN_SLEEP && loop_started >= prewarm_after {
+                    if self.prewarm_hidden_surface()? {
+                        self.schedule_heap_reclaim();
+                        deadline = self
+                            .next_runtime_sleep(shell_message_backlog_likely)
+                            .min(IDLE_MAINTENANCE_MIN_SLEEP);
+                    } else {
+                        self.finish_startup_timeline();
+                    }
                 }
                 #[cfg(all(target_os = "linux", target_env = "gnu"))]
                 let deadline = self.reclaim_heap_when_idle(&runtime, deadline);
@@ -789,6 +834,7 @@ impl Shell {
         self.shutdown_effects_allowed = false;
 
         if let Some(mut pending) = self.pending_resource_preparation.take() {
+            self.retire_profile_candidates();
             pending.resource_job.cancel();
             if let Err(error) = pending.resource_job.wait() {
                 tracing::warn!("resource preparation cleanup failed: {error}");
@@ -926,6 +972,10 @@ impl Shell {
                     generation: self.activation_generation,
                     reason: format!("shell is shutting down ({:?})", self.shutdown_phase),
                 });
+            } else if let ShellMessage::IpcLock { response } = message {
+                let _ = response.send(IpcLockResponse::Refused {
+                    reason: format!("shell is shutting down ({:?})", self.shutdown_phase),
+                });
             }
             return Ok(());
         }
@@ -946,6 +996,8 @@ impl Shell {
             ShellMessage::FileWatcherStopped { .. } => "file_watcher_stopped",
             ShellMessage::Ipc(_) => "ipc",
             ShellMessage::IpcProfileSwitch { .. } => "ipc_profile_switch",
+            ShellMessage::IpcLock { .. } => "ipc_lock",
+            ShellMessage::IpcRenderPath { .. } => "ipc_render_path",
             ShellMessage::ThemePreparationFinished { .. } => "theme_preparation_finished",
             ShellMessage::ControlPlaneSettingsCommitFinished { .. } => {
                 "control_plane_settings_commit_finished"
@@ -974,6 +1026,8 @@ impl Shell {
                 ) {
                     return Ok(());
                 }
+                let (provider_id, identity) =
+                    self.current_incarnation_update_route(&interface, provider_id, identity);
                 let provider_is_active =
                     self.backend_provider_is_active_at_identity(&interface, &provider_id, identity);
                 if !provider_is_active {
@@ -1250,6 +1304,12 @@ impl Shell {
                     });
                 }
             },
+            ShellMessage::IpcLock { response } => {
+                pending.extend(self.apply_ipc_lock(response)?);
+            }
+            ShellMessage::IpcRenderPath { response } => {
+                let _ = response.send(self.presentation_engine.render_path_report());
+            }
             ShellMessage::ThemePreparationFinished { result } => {
                 let Some(preparing) = self.pending_control_plane_commit.take() else {
                     tracing::warn!(
@@ -1649,7 +1709,7 @@ fn wait_for_eventfd(timeout: Duration, eventfd_fd: std::os::unix::io::BorrowedFd
     use rustix::event::{PollFd, PollFlags, poll};
     use rustix::io::read as eventfd_read;
 
-    let timeout_ms = timeout.as_millis().min(i32::MAX as u128) as i32;
+    let timeout_ms = mesh_core_presentation::poll_timeout_ms(timeout);
     let mut fds = [PollFd::new(
         &eventfd_fd,
         PollFlags::IN | PollFlags::ERR | PollFlags::HUP,

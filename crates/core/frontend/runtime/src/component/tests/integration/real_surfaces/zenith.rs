@@ -1,6 +1,6 @@
 use super::*;
 use crate::component::testing::glass::{GlassCatalog, root, update};
-use mesh_core_theme::{ThemeModule, ThemeModuleLayer, ThemeSourceHandle};
+use mesh_core_theme::{ThemeModule, ThemeModuleLayer};
 use std::collections::HashMap;
 
 const MODULES: [&str; 7] = [
@@ -19,13 +19,7 @@ const RADIUS: u32 = 25;
 /// The Zenith pack composed with every module theme layer the composition's
 /// surfaces read, as the shell composes it for the profile.
 fn zenith_theme(mode: &str) -> Theme {
-    let pack = mesh_core_theme::load_theme_from_source(
-        &ThemeSourceHandle::new(root().join("modules/themes/zenith"), &format!("{mode}.css"))
-            .unwrap(),
-        "zenith",
-        "Zenith",
-    )
-    .unwrap();
+    let pack = shipped_theme_file("zenith", &format!("{mode}.css"));
     let declared = |dir: std::path::PathBuf| -> (ThemeModule, bool) {
         let json: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(dir.join("module.json")).unwrap())
@@ -113,7 +107,9 @@ fn install_material_icons() {
                 family: "Material Symbols Rounded".into(),
                 glyph_map_path: None,
                 resolved_font_path: Some(font_path.clone()),
-                prepared_font: Some(std::fs::read(&font_path).unwrap().into()),
+                prepared_font: Some(mesh_core_resources::SharedBytes::from(
+                    std::fs::read(&font_path).unwrap(),
+                )),
                 font_fingerprint: mesh_core_resources::resource_fingerprint(&font_path),
                 prepared_glyphs: Some(Arc::new(glyphs)),
             },
@@ -172,7 +168,7 @@ fn feed(surface: &mut FrontendSurfaceComponent) {
         ),
         (
             "mesh.media",
-            json!({"available":true,"state":"playing","player":"Music","title":"Night train","artist":"Studio session","album":"Platform four","art_path":"","position":92,"length":218,"updated_at":now}),
+            json!({"available":true,"playback_state":"playing","player":"Music","title":"Night train","artist":"Studio session","album":"Platform four","art_path":"","position":92,"length":218,"updated_at":now}),
         ),
         (
             "mesh.notifications",
@@ -358,7 +354,7 @@ fn zenith_surfaces_mount_and_render_the_framed_desktop() {
                 &catalog,
                 "glass-notifications",
                 "@mesh/glass-notifications#default",
-                serde_json::json!({"right_aligned":true,"right_inset":"12px"}),
+                serde_json::json!({"side_inset":"12px"}),
             );
             let mut osd = mount(&catalog, "zenith-osd", "@mesh/zenith-osd#default", serde_json::Value::Null);
             update(&mut osd, "mesh.audio", serde_json::json!({"available":true,"percent":72,"muted":false}));

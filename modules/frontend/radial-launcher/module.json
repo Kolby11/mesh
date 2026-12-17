@@ -7,6 +7,7 @@
     "kind": "ui",
     "uses": {
       "modules": {
+        "@mesh/media": ">=0.1.0",
         "@mesh/drawing": ">=0.1.0",
         "@mesh/drawing-canvas": ">=0.1.0"
       },
@@ -33,6 +34,8 @@
     },
     "entry": "src/main.mesh",
     "surface": {
+      "exclusive_group": "overlay",
+      "aliases": ["launcher"],
       "anchor": "top",
       "layer": "overlay",
       "keyboard_mode": "exclusive",
@@ -59,12 +62,6 @@
         { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
       ],
       "keybinds": {
-        "search": {
-          "label": { "t": "keybind.search.label", "fallback": "Search applications" },
-          "description": { "t": "keybind.search.description", "fallback": "Filter the ring by application name" },
-          "category": { "t": "keybind.category", "fallback": "Radial launcher" },
-          "trigger": { "kind": "shortcut", "key": "f" }
-        },
         "close": {
           "label": { "t": "keybind.close.label", "fallback": "Close launcher" },
           "description": { "t": "keybind.close.description", "fallback": "Hide the radial launcher" },

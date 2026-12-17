@@ -18,23 +18,28 @@
           },
           "location": {
             "type": "string",
+            "default": "",
             "description": "Display name of the forecast location"
           },
           "temperature": {
             "type": "float",
+            "default": 0,
             "description": "Current temperature in the provider's unit"
           },
           "feels_like": {
             "type": "float",
+            "default": 0,
             "description": "Apparent temperature in the provider's unit"
           },
-          "unit": { "type": "string", "description": "\"C\" or \"F\"" },
+          "unit": { "type": "string", "default": "C", "description": "\"C\" or \"F\"" },
           "condition": {
             "type": "string",
+            "default": "cloudy",
             "description": "Semantic condition: clear, partly-cloudy, cloudy, fog, drizzle, rain, snow or storm"
           },
           "is_day": {
             "type": "boolean",
+            "default": true,
             "description": "Whether the location is in daylight"
           },
           "humidity": { "type": "float?", "description": "Current relative humidity in percent" },
@@ -46,6 +51,7 @@
           "uv_max": { "type": "float?", "description": "Local daily maximum UV index" },
           "hourly": {
             "type": "Forecast[]",
+            "default": [],
             "description": "Upcoming forecast points, nearest first"
           },
           "daily": {
@@ -54,6 +60,7 @@
           },
           "updated_at": {
             "type": "float",
+            "default": 0,
             "description": "Unix time in seconds of the last successful fetch"
           }
         },

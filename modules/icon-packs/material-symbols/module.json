@@ -50,6 +50,7 @@
             "network-wireless": "ms/wifi",
             "bluetooth": "ms/bluetooth",
             "computer": "ms/computer",
+            "configure": "ms/tune",
             "close": "ms/close",
             "window-close": "ms/close",
             "window-new": "ms/open_in_new",
@@ -59,9 +60,9 @@
             "weather-clear-night": "ms/clear_night",
             "weather-few-clouds": "ms/partly_cloudy_day",
             "display-brightness-off": "ms/brightness_empty",
-            "display-brightness-low": "ms/brightness_low",
-            "display-brightness-medium": "ms/brightness_medium",
-            "display-brightness-high": "ms/brightness_high",
+            "display-brightness-low": "ms/light_mode",
+            "display-brightness-medium": "ms/light_mode",
+            "display-brightness-high": "ms/sunny",
             "media-playback-start": "ms/play_arrow",
             "system-suspend": "ms/bedtime",
             "system-reboot": "ms/restart_alt",
@@ -118,7 +119,16 @@
             "go-down": "ms/arrow_downward",
             "go-up": "ms/arrow_upward",
             "avatar-default": "ms/person",
-            "audio-visualizer": "ms/graphic_eq"
+            "audio-visualizer": "ms/graphic_eq",
+            "x-office-calendar": "ms/calendar_month",
+            "timer": "ms/timer",
+            "stopwatch": "ms/av_timer",
+            "audio-input-microphone": "ms/mic",
+            "microphone-disabled": "ms/mic_off",
+            "power-profile": "ms/speed",
+            "night-light": "ms/dark_mode",
+            "weather-windy": "ms/air",
+            "media-playback-stop": "ms/stop"
           }
         }
       ]

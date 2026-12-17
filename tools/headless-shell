@@ -7,11 +7,28 @@ set -euo pipefail
 
 readonly ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly NAME="${MESH_HEADLESS_NAME:-default}"
-readonly BASE="${MESH_HEADLESS_DIR:-${XDG_RUNTIME_DIR:-/tmp}/mesh-headless}/$NAME"
+# Not $XDG_RUNTIME_DIR: inside a session (`eval "$(headless-shell env)"`) it
+# names the session's own runtime directory.
+if [[ -d "/run/user/$(id -u)" ]]; then
+  readonly HOST_RUNTIME="/run/user/$(id -u)"
+else
+  readonly HOST_RUNTIME="${XDG_RUNTIME_DIR:-/tmp}"
+fi
+readonly BASE="${MESH_HEADLESS_DIR:-$HOST_RUNTIME/mesh-headless}/$NAME"
 readonly RUNTIME="$BASE/run"
 readonly SANDBOX="$ROOT/target/headless/$NAME/config"
+# Component and provider storage (`self.storage`, durable service data). Left
+# at the default it is the host's ~/.local/state/mesh, so a test session read
+# the real desktop's widget board and wrote its own edits back into it.
+readonly STATE="$ROOT/target/headless/$NAME/state"
 readonly LOG="$BASE/logs"
 readonly BINARY="${MESH_HEADLESS_BINARY:-$ROOT/target/release/mesh-shell}"
+# Shared by every session and worktree; entries are keyed by their inputs.
+readonly CACHE="${MESH_HEADLESS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/mesh-headless}"
+readonly NIX_TIMEOUT="${MESH_HEADLESS_NIX_TIMEOUT:-300}"
+readonly START_TIMEOUT="${MESH_HEADLESS_START_TIMEOUT:-120}"
+readonly IDLE_TIMEOUT="${MESH_HEADLESS_IDLE_TIMEOUT:-90}"
+readonly SWITCH_TIMEOUT="${MESH_HEADLESS_SWITCH_TIMEOUT:-180}"
 # Programs whose mutating calls the session blocks (see tools/headless-guard).
 readonly GUARDED=(systemctl loginctl brightnessctl nmcli bluetoothctl powerprofilesctl
   timedatectl wpctl pactl hyprctl shutdown poweroff reboot halt gtk-launch xdg-open
@@ -22,10 +39,17 @@ usage() {
 Usage: ./tools/headless-shell <command> [args]
 
   up [profile] [WxH] [scale]  start sway and MESH (default: active profile, 1920x1080, 1)
+                              and wait until the shell is idle
   down                        stop MESH and sway
   restart [profile]           restart MESH only, keeping sway
   refresh                     re-copy config/ into the sandbox (new profiles, graph edits)
+  status                      session state and staleness of the sandbox and binary
   profile <id>                switch the running test shell to a profile
+  wait-idle [seconds]         wait until the shell's CPU use settles
+  gallery [-o dir] <profile...|all>
+                              screenshot each profile and collect its warnings and
+                              errors; prints profile, switch, seconds, errors,
+                              warnings and RSS (also written to summary.tsv)
   shot <file.png>             screenshot the whole headless output
   click <x> <y> [button]      move the pointer to logical x,y and click
   move <x> <y>                move the pointer to logical x,y
@@ -38,6 +62,18 @@ Usage: ./tools/headless-shell <command> [args]
   pid                         print the MESH pid
   log                         tail the MESH log
 
+Freshness: `up` and `restart` compare the sandbox with a fingerprint of the
+checkout's config/ and module manifests and re-copy it when they differ, resetting the session's settings and component
+storage (MESH_HEADLESS_KEEP_SANDBOX=1 keeps it and only warns). They also warn when the
+shell binary is older than the newest commit or uncommitted edit touching
+crates/ or Cargo.lock; MESH_HEADLESS_STRICT=1 turns that warning into an error.
+
+The dev shell's LD_LIBRARY_PATH (`nix develop`) and the nixpkgs tools are
+resolved once and cached under ~/.cache/mesh-headless, keyed by flake.lock and
+flake.nix; nix calls time out after MESH_HEADLESS_NIX_TIMEOUT seconds (300).
+MESH_HEADLESS_LDPATH skips the lookup. Slow hosts: MESH_HEADLESS_START_TIMEOUT
+(120), MESH_HEADLESS_IDLE_TIMEOUT (90) and MESH_HEADLESS_SWITCH_TIMEOUT (180).
+
 The session has private D-Bus buses and guards mutating calls of host tools
 (power, backlight, radios, volume, app launches; MESH_HEADLESS_ALLOW_LAUNCH=1
 starts apps inside the session); blocked calls land in
@@ -48,16 +84,101 @@ Needs sway, wlrctl, grim and wtype; missing ones come from nixpkgs.
 EOF
 }
 
+die() {
+  echo "headless-shell: $*" >&2
+  exit 1
+}
+
+warn() {
+  echo "headless-shell: WARNING: $*" >&2
+}
+
+# Store paths in a cached PATH-like list can be garbage-collected.
+store_paths_exist() {
+  local entry
+  [[ -s "$1" ]] || return 1
+  IFS=':' read -ra entries <"$1"
+  for entry in "${entries[@]}"; do
+    [[ "$entry" =~ ^(/nix/store/[^/]+) ]] || continue
+    [[ -e "${BASH_REMATCH[1]}" ]] || return 1
+  done
+}
+
+# cached <key> <description> <manual command> <function...>: runs the function
+# (which writes the value to stdout) once per cache key, under a lock so
+# concurrent sessions wait for one resolution instead of each starting nix.
+cached() {
+  local file="$CACHE/$1" what="$2" manual="$3"
+  shift 3
+  mkdir -p "$CACHE"
+  if store_paths_exist "$file"; then
+    cat "$file"
+    return
+  fi
+  exec 9>"$file.lock"
+  flock -w "$NIX_TIMEOUT" 9 || die "timed out waiting for another session to resolve $what ($file.lock)"
+  if ! store_paths_exist "$file"; then
+    echo "headless-shell: resolving $what (once; cached in $file, timeout ${NIX_TIMEOUT}s)" >&2
+    if ! "$@" >"$file.tmp" 2>"$file.err" </dev/null || [[ ! -s "$file.tmp" ]]; then
+      rm -f "$file.tmp"
+      exec 9>&-
+      die "could not resolve $what: $(tail -3 "$file.err" 2>/dev/null | tr '\n' ' ')
+  If nix is slow or stuck, raise MESH_HEADLESS_NIX_TIMEOUT, or fill the cache by hand:
+    $manual >$file"
+    fi
+    mv "$file.tmp" "$file"
+  fi
+  exec 9>&-
+  cat "$file"
+}
+
+flake_key() {
+  cat "$ROOT/flake.lock" "$ROOT/flake.nix" 2>/dev/null | sha256sum | cut -c1-16
+}
+
+resolve_tools() {
+  local path
+  timeout --kill-after=10 "$NIX_TIMEOUT" nix build --no-link --print-out-paths "$@" |
+    while read -r path; do
+      [[ -d "$path/bin" ]] && printf '%s/bin:' "$path"
+    done
+  echo
+}
+
 tool_path() {
   local missing=()
   for tool in sway wlrctl grim wtype; do
     command -v "$tool" >/dev/null 2>&1 || missing+=("nixpkgs#$tool")
   done
   if ((${#missing[@]})); then
-    nix shell "${missing[@]}" -c bash -c 'echo "$PATH"'
+    local key prefix
+    key="$(printf '%s ' "${missing[@]}" | sha256sum | cut -c1-16)"
+    prefix="$(cached "tools-$key" "nixpkgs tools (${missing[*]})" \
+      "nix build --no-link --print-out-paths ${missing[*]} (their bin/ dirs, ':'-joined)" \
+      resolve_tools "${missing[@]}")"
+    echo "${prefix%:}:$PATH"
   else
     echo "$PATH"
   fi
+}
+
+dev_library_path() {
+  (cd "$ROOT" && timeout --kill-after=10 "$NIX_TIMEOUT" nix develop -c printenv LD_LIBRARY_PATH | tail -1)
+}
+
+# The dev shell's library path, so the shell finds libEGL and PipeWire and
+# renders on the GPU as it does when started from `nix develop`.
+library_path() {
+  if [[ -n "${MESH_HEADLESS_LDPATH:-}" ]]; then
+    echo "$MESH_HEADLESS_LDPATH"
+    return
+  fi
+  cached "ldpath-$(flake_key)" "the dev shell library path (nix develop)" \
+    "(cd $ROOT && nix develop -c printenv LD_LIBRARY_PATH | tail -1)" dev_library_path
+}
+
+compile_keymap() {
+  timeout --kill-after=10 "$NIX_TIMEOUT" nix shell nixpkgs#libxkbcommon -c xkbcli compile-keymap --layout us
 }
 
 session_env() {
@@ -69,6 +190,7 @@ session_env() {
   export MESH_MODULE_GRAPH_PATH="$SANDBOX/module.json"
   export MESH_SETTINGS_PATH="$SANDBOX/settings.json"
   export MESH_HOME="$BASE/home"
+  export XDG_STATE_HOME="$STATE"
   export MESH_HEADLESS_BLOCKED_LOG="$LOG/blocked.log"
   # Private buses: media players, notifications and system services of the
   # real session stay out of reach.
@@ -122,24 +244,78 @@ start_buses() {
   done
 }
 
-prepare_sandbox() {
-  mkdir -p "$RUNTIME" "$LOG" "$BASE/home"
-  chmod 700 "$RUNTIME"
-  if [[ ! -f "$SANDBOX/module.json" ]]; then
-    mkdir -p "$SANDBOX"
-    cp -r "$ROOT/config/." "$SANDBOX/"
-    python3 - "$SANDBOX/module.json" "$ROOT/modules" <<'PY'
-import json, sys
+# What the sandbox copy was made from: config/ and every module manifest
+# (capability requests and grants must agree, or the graph rejects modules).
+source_fingerprint() {
+  (cd "$ROOT" && { find config -type f -print0; find modules -name module.json -print0; } |
+    sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
+}
+
+copy_sandbox() {
+  rm -rf "$SANDBOX" "$STATE"
+  mkdir -p "$SANDBOX" "$STATE"
+  cp -r "$ROOT/config/." "$SANDBOX/"
+  python3 - "$SANDBOX/module.json" "$ROOT/modules" <<'PY'
+import json, os, sys
 path, modules = sys.argv[1], sys.argv[2]
 with open(path) as f:
     doc = json.load(f)
-import os
 doc["mesh"]["modulesDir"] = os.path.relpath(modules, os.path.dirname(path))
 with open(path, "w") as f:
     json.dump(doc, f, indent=2)
     f.write("\n")
 PY
+  source_fingerprint >"$SANDBOX/../source-fingerprint"
+}
+
+prepare_sandbox() {
+  mkdir -p "$RUNTIME" "$LOG" "$BASE/home"
+  chmod 700 "$RUNTIME"
+  if [[ ! -f "$SANDBOX/module.json" ]]; then
+    copy_sandbox
+    return
   fi
+  local recorded current
+  recorded="$(cat "$SANDBOX/../source-fingerprint" 2>/dev/null || echo none)"
+  current="$(source_fingerprint)"
+  [[ "$recorded" == "$current" ]] && return
+  if [[ -n "${MESH_HEADLESS_KEEP_SANDBOX:-}" ]]; then
+    warn "the sandbox config in $SANDBOX is STALE: config/ or a module manifest changed since it was copied.
+  Capability-grant or graph errors may be artifacts of the old copy. Run '$0 refresh'
+  or unset MESH_HEADLESS_KEEP_SANDBOX."
+    return
+  fi
+  echo "headless-shell: config/ or a module manifest changed since the sandbox was copied; refreshing it (session settings are reset)" >&2
+  copy_sandbox
+}
+
+# Prints a reason when the binary predates the checkout's Rust sources.
+binary_staleness() {
+  local built newest_commit file
+  built="$(stat -c %Y "$BINARY")"
+  newest_commit="$(git -C "$ROOT" log -1 --format=%ct -- crates Cargo.lock Cargo.toml 2>/dev/null || echo 0)"
+  if ((${newest_commit:-0} > built)); then
+    echo "it was built $(date -d "@$built" '+%F %T'), before the last commit touching crates/ ($(git -C "$ROOT" log -1 --format='%h %ci' -- crates Cargo.lock Cargo.toml))"
+    return
+  fi
+  while read -r file; do
+    if [[ -f "$ROOT/$file" && "$ROOT/$file" -nt "$BINARY" ]]; then
+      echo "uncommitted $file is newer than the binary"
+      return
+    fi
+  done < <(git -C "$ROOT" status --porcelain -- crates Cargo.lock Cargo.toml 2>/dev/null | cut -c4-)
+}
+
+check_binary() {
+  [[ -x "$BINARY" ]] || die "no shell binary at $BINARY; build it (nix develop -c cargo build --release -p mesh-tools-cli --bin mesh-shell) or set MESH_HEADLESS_BINARY"
+  local reason
+  reason="$(binary_staleness)"
+  [[ -z "$reason" ]] && return
+  if [[ -n "${MESH_HEADLESS_STRICT:-}" ]]; then
+    die "the shell binary $BINARY is STALE: $reason"
+  fi
+  warn "the shell binary $BINARY is STALE: $reason.
+  Behavior may not match this checkout; rebuild it or point MESH_HEADLESS_BINARY at a fresh build."
 }
 
 # Prefer an integrated GPU's render node so test sessions do not hold a
@@ -162,8 +338,9 @@ render_node() {
 }
 
 start_sway() {
-  local size="${1:-1920x1080}" scale="${2:-1}"
-  tool_path >"$BASE/path"
+  local size="${1:-1920x1080}" scale="${2:-1}" path
+  path="$(tool_path)"
+  echo "$path" >"$BASE/path"
   session_env
   if [[ -n "$SWAYSOCK" ]] && swaymsg -t get_version >/dev/null 2>&1; then
     return
@@ -178,7 +355,8 @@ EOF
     WLR_RENDERER="${MESH_HEADLESS_RENDERER:-gles2}" WLR_RENDER_DRM_DEVICE="$(render_node)" \
     setsid bash -c 'echo $$ >"$1"; shift; exec "$@"' _ "$BASE/sway.pid" \
     sway -c "$BASE/sway.conf" >"$LOG/sway.log" 2>&1 </dev/null &
-  for _ in $(seq 50); do
+  local deadline=$((SECONDS + START_TIMEOUT))
+  while ((SECONDS < deadline)); do
     local sock
     sock="$(ls "$RUNTIME"/wayland-* 2>/dev/null | grep -v lock | head -1 || true)"
     if [[ -n "$sock" ]]; then
@@ -188,49 +366,84 @@ EOF
     sleep 0.1
   done
   session_env
-  for _ in $(seq 50); do
-    swaymsg -t get_outputs >/dev/null 2>&1 && break
+  until swaymsg -t get_outputs >/dev/null 2>&1; do
+    ((SECONDS < deadline)) || die "sway did not start within ${START_TIMEOUT}s; see $LOG/sway.log"
     sleep 0.1
     session_env
   done
-  if [[ ! -s "$BASE/keymap.xkb" ]]; then
-    nix shell nixpkgs#libxkbcommon -c xkbcli compile-keymap --layout us >"$BASE/keymap.xkb" 2>/dev/null || true
-    printf '\0' >>"$BASE/keymap.xkb"
-  fi
-  setsid bash -c 'echo $$ >"$1"; shift; exec "$@"' _ "$BASE/anchor.pid" \
-    python3 "$ROOT/tools/headless-input-anchor.py" "$BASE/keymap.xkb" >"$LOG/anchor.log" 2>&1 </dev/null &
 }
 
-# The dev shell's library path, so the shell finds libEGL and PipeWire and
-# renders on the GPU as it does when started from `nix develop`.
-library_path() {
-  if [[ ! -s "$BASE/ldpath" ]]; then
-    (cd "$ROOT" && nix develop -c printenv LD_LIBRARY_PATH 2>/dev/null | tail -1) >"$BASE/ldpath" || true
+# (Re)starts the input anchor. A seat whose active keyboard is destroyed (each
+# wtype run) is left with none, and a client binding wl_keyboard then gets no
+# keymap and drops every key. A newly added keyboard becomes the seat's active
+# one, so each shell start gets a fresh anchor and with it a usable keymap.
+start_anchor() {
+  stop_anchor
+  local keymap="$CACHE/keymap-us.xkb"
+  if [[ ! -s "$keymap" ]]; then
+    mkdir -p "$CACHE"
+    if compile_keymap >"$keymap.tmp" 2>/dev/null && [[ -s "$keymap.tmp" ]]; then
+      printf '\0' >>"$keymap.tmp"
+      mv "$keymap.tmp" "$keymap"
+    else
+      rm -f "$keymap.tmp"
+      warn "could not compile an xkb keymap; typing may not work"
+      printf '\0' >"$keymap"
+    fi
   fi
-  cat "$BASE/ldpath"
+  setsid bash -c 'echo $$ >"$1"; shift; exec "$@"' _ "$BASE/anchor.pid" \
+    python3 "$ROOT/tools/headless-input-anchor.py" "$keymap" >"$LOG/anchor.log" 2>&1 </dev/null &
+  local deadline=$((SECONDS + 10))
+  until grep -qx ready "$LOG/anchor.log" 2>/dev/null; do
+    if ((SECONDS >= deadline)); then
+      warn "the input anchor did not come up; see $LOG/anchor.log"
+      return
+    fi
+    sleep 0.05
+  done
+}
+
+stop_anchor() {
+  if [[ -f "$BASE/anchor.pid" ]]; then
+    kill "$(cat "$BASE/anchor.pid")" 2>/dev/null || true
+    rm -f "$BASE/anchor.pid"
+  fi
+}
+
+mesh_pid() {
+  local pid
+  pid="$(cat "$BASE/mesh.pid" 2>/dev/null)" || return 1
+  [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null && echo "$pid"
 }
 
 start_mesh() {
-  local profile="${1:-}"
-  local ldpath
-  ldpath="$(library_path)"
+  local profile="${1:-}" ldpath
+  check_binary
+  ldpath="$(library_path)" || exit 1
   session_env
   write_guards
   start_buses
-  rm -f "$BASE/mesh.pid"
+  rm -f "$BASE/mesh.pid" "$MESH_IPC_SOCKET"
+  start_anchor
   if [[ -n "$profile" ]]; then
+    [[ -f "$SANDBOX/profiles/$profile.json" ]] || die "no profile '$profile' in $SANDBOX/profiles"
     echo "$profile" >"$SANDBOX/active-profile"
   fi
-  (cd "$ROOT" && setsid bash -c 'echo $$ >"$1"; shift; exec "$@"' _ "$BASE/mesh.pid" \
-    env -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u NIRI_SOCKET LD_LIBRARY_PATH="$ldpath" \
+  (cd "$ROOT" && exec setsid bash -c 'echo $$ >"$1"; shift; exec "$@"' _ "$BASE/mesh.pid" \
+    env -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u NIRI_SOCKET LD_LIBRARY_PATH="$ldpath" NO_COLOR=1 \
     ${MESH_HEADLESS_WRAPPER:-} "$BINARY" start \
     >"$LOG/mesh.log" 2>&1 </dev/null &)
-  for _ in $(seq 20); do
-    [[ -s "$BASE/mesh.pid" ]] && break
+  local deadline=$((SECONDS + START_TIMEOUT))
+  until [[ -s "$BASE/mesh.pid" ]]; do
+    ((SECONDS < deadline)) || die "MESH did not start"
     sleep 0.05
   done
-  for _ in $(seq 100); do
-    [[ -S "$MESH_IPC_SOCKET" ]] && break
+  until [[ -S "$MESH_IPC_SOCKET" ]]; do
+    if ! mesh_pid >/dev/null; then
+      tail -n 20 "$LOG/mesh.log" >&2
+      die "MESH exited during startup; log: $LOG/mesh.log"
+    fi
+    ((SECONDS < deadline)) || die "MESH opened no IPC socket within ${START_TIMEOUT}s; log: $LOG/mesh.log"
     sleep 0.1
   done
 }
@@ -241,12 +454,176 @@ stop_mesh() {
     local pid
     pid="$(cat "$BASE/mesh.pid")"
     timeout 5 "$BINARY" ipc shell:shutdown >/dev/null 2>&1 || true
-    for _ in $(seq 30); do
+    for _ in $(seq 50); do
       kill -0 "$pid" 2>/dev/null || break
       sleep 0.1
     done
     kill "$pid" 2>/dev/null || true
+    for _ in $(seq 50); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    kill -KILL "$pid" 2>/dev/null || true
     rm -f "$BASE/mesh.pid" "$MESH_IPC_SOCKET"
+  fi
+}
+
+cpu_ticks() {
+  local stat
+  stat="$(cat "/proc/$1/stat" 2>/dev/null)" || return 1
+  stat="${stat##*) }"
+  read -ra fields <<<"$stat"
+  echo $((fields[11] + fields[12]))
+}
+
+# Waits until the shell used under ~4% of a core for 1.5 s. Measuring the
+# shell's own CPU time, not wall-clock delays, keeps this correct on a loaded
+# host: a starved shell simply takes longer to settle. Returns 1 on timeout
+# and 2 when the shell exits.
+wait_idle() {
+  local limit="${1:-$IDLE_TIMEOUT}" pid prev now quiet=0 start=$SECONDS
+  local budget=$(($(getconf CLK_TCK) / 50))
+  pid="$(mesh_pid)" || return 2
+  prev="$(cpu_ticks "$pid")" || return 2
+  while ((SECONDS - start < limit)); do
+    sleep 0.5
+    now="$(cpu_ticks "$pid")" || return 2
+    if ((now - prev <= budget)); then
+      quiet=$((quiet + 1))
+      ((quiet >= 3)) && return 0
+    else
+      quiet=0
+    fi
+    prev="$now"
+  done
+  return 1
+}
+
+rss_mib() {
+  awk '/^VmRSS:/ { printf "%d", $2 / 1024 }' "/proc/$1/status" 2>/dev/null || echo "-"
+}
+
+log_size() {
+  stat -c %s "$LOG/mesh.log" 2>/dev/null || echo 0
+}
+
+# The log written since byte offset $1, without terminal colors.
+log_since() {
+  tail -c +"$(($1 + 1))" "$LOG/mesh.log" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'
+}
+
+gallery() {
+  local out="" profiles=() started="" first=1
+  while (($#)); do
+    case "$1" in
+      -o) out="$2"; shift 2 ;;
+      all) profiles+=(__all__); shift ;;
+      *) profiles+=("$1"); shift ;;
+    esac
+  done
+  ((${#profiles[@]})) || die "usage: $0 gallery [-o dir] <profile...|all>"
+  if ! mesh_pid >/dev/null; then
+    prepare_sandbox
+  elif [[ "$(cat "$SANDBOX/../source-fingerprint" 2>/dev/null)" != "$(source_fingerprint)" ]]; then
+    warn "the running session's sandbox is STALE; graph and capability errors may be artifacts. Run 'down' first for a fresh sweep."
+  fi
+  if [[ "${profiles[0]}" == __all__ ]]; then
+    profiles=()
+    for file in "$SANDBOX"/profiles/*.json; do
+      profiles+=("$(basename "$file" .json)")
+    done
+  fi
+  for profile in "${profiles[@]}"; do
+    [[ -f "$SANDBOX/profiles/$profile.json" ]] || die "no profile '$profile' in $SANDBOX/profiles"
+  done
+  out="${out:-$ROOT/target/headless/$NAME/gallery-$(date +%Y%m%d-%H%M%S)}"
+  mkdir -p "$out"
+
+  if ! mesh_pid >/dev/null; then
+    start_sway "${MESH_HEADLESS_SIZE:-1920x1080}" "${MESH_HEADLESS_SCALE:-1}"
+    start_mesh "${profiles[0]}"
+    started=1
+  fi
+  session_env
+  local summary="$out/summary.tsv"
+  printf 'profile\tswitch\tseconds\terrors\twarnings\trss_mib\tnote\n' >"$summary"
+  local profile status secs errors warnings rss offset began pid response note
+  for profile in "${profiles[@]}"; do
+    offset="$(log_size)"
+    began=$SECONDS
+    status=ok
+    note=""
+    if [[ -n "$started" && $first == 1 ]]; then
+      status=started
+    elif ! mesh_pid >/dev/null; then
+      start_mesh "$profile"
+      status=restarted
+    else
+      response="$(timeout "$SWITCH_TIMEOUT" "$BINARY" ipc "shell:switch_profile:$profile" 2>&1)" || true
+      case "$response" in
+        *'"status":"committed"'*) ;;
+        *'"reason":"'*'already active'*) status=active ;;
+        '') status=timeout; note="no answer within ${SWITCH_TIMEOUT}s" ;;
+        *)
+          status=rejected
+          echo "$response" >"$out/$profile.switch.txt"
+          note="$(python3 -c 'import json, sys; print(json.loads(sys.argv[1]).get("reason", ""))' \
+            "$response" 2>/dev/null || echo "$response")"
+          ;;
+      esac
+    fi
+    first=0
+    sleep 1
+    case "$(wait_idle; echo $?)" in
+      1) [[ $status == ok || $status == started ]] && status="$status,busy" ;;
+      2) status=crashed ;;
+    esac
+    pid="$(mesh_pid || true)"
+    if [[ -n "$pid" ]]; then
+      grim "$out/$profile.png" 2>/dev/null || status="$status,noshot"
+      rss="$(rss_mib "$pid")"
+    else
+      status=crashed
+      rss="-"
+    fi
+    secs=$((SECONDS - began))
+    log_since "$offset" >"$out/$profile.log"
+    errors="$(grep -c ' ERROR ' "$out/$profile.log" || true)"
+    warnings="$(grep -c ' WARN ' "$out/$profile.log" || true)"
+    grep -E ' (ERROR|WARN) ' "$out/$profile.log" >"$out/$profile.problems.log" || true
+    if [[ -z "$note" && "$errors" != 0 ]]; then
+      note="$(grep -m1 ' ERROR ' "$out/$profile.log" | sed 's/^[^ ]* *ERROR [^ ]* //')"
+    fi
+    note="${note:0:160}"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$profile" "$status" "$secs" "$errors" "$warnings" "$rss" "$note" >>"$summary"
+    printf '%-16s %-10s %4ss  errors %-3s warnings %-3s rss %4s MiB  %s\n' \
+      "$profile" "$status" "$secs" "$errors" "$warnings" "$rss" "${note:0:80}" >&2
+  done
+  if [[ -n "$started" ]]; then
+    session_down
+  fi
+  echo
+  column -t -s $'\t' "$summary"
+  echo
+  echo "screenshots and logs: $out"
+}
+
+session_down() {
+  local pid
+  stop_mesh
+  stop_anchor
+  if [[ -f "$BASE/dbus.pids" ]]; then
+    xargs -r kill <"$BASE/dbus.pids" 2>/dev/null || true
+    rm -f "$BASE/dbus.pids" "$RUNTIME/bus" "$RUNTIME/system_bus"
+  fi
+  if [[ -f "$BASE/sway.pid" ]]; then
+    pid="$(cat "$BASE/sway.pid")"
+    kill "$pid" 2>/dev/null || true
+    for _ in $(seq 30); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    rm -f "$BASE/sway.pid"
   fi
 }
 
@@ -260,43 +637,67 @@ cmd="${1:-}"
 shift || true
 case "$cmd" in
   up)
+    if pid="$(mesh_pid)"; then
+      die "session '$NAME' already runs MESH (pid $pid); use restart, or down first"
+    fi
     prepare_sandbox
     start_sway "${2:-1920x1080}" "${3:-1}"
     start_mesh "${1:-}"
     session_env
-    echo "MESH pid $(cat "$BASE/mesh.pid") on $WAYLAND_DISPLAY (runtime $RUNTIME)"
+    began=$SECONDS
+    case "$(wait_idle; echo $?)" in
+      0) settled="idle after $((SECONDS - began))s" ;;
+      1) settled="still busy after ${IDLE_TIMEOUT}s" ;;
+      *) tail -n 20 "$LOG/mesh.log" >&2; die "MESH exited after startup; log: $LOG/mesh.log" ;;
+    esac
+    echo "MESH pid $(cat "$BASE/mesh.pid") on $WAYLAND_DISPLAY (runtime $RUNTIME), $settled"
     ;;
   down)
-    stop_mesh
-    if [[ -f "$BASE/anchor.pid" ]]; then
-      kill "$(cat "$BASE/anchor.pid")" 2>/dev/null || true
-      rm -f "$BASE/anchor.pid"
-    fi
-    if [[ -f "$BASE/dbus.pids" ]]; then
-      xargs -r kill <"$BASE/dbus.pids" 2>/dev/null || true
-      rm -f "$BASE/dbus.pids" "$RUNTIME/bus" "$RUNTIME/system_bus"
-    fi
-    if [[ -f "$BASE/sway.pid" ]]; then
-      pid="$(cat "$BASE/sway.pid")"
-      kill "$pid" 2>/dev/null || true
-      for _ in $(seq 30); do
-        kill -0 "$pid" 2>/dev/null || break
-        sleep 0.1
-      done
-      rm -f "$BASE/sway.pid"
-    fi
+    session_down
     ;;
   refresh)
-    rm -rf "$SANDBOX"
-    prepare_sandbox
+    mkdir -p "$RUNTIME" "$LOG" "$BASE/home"
+    copy_sandbox
     ;;
   restart)
     stop_mesh
+    prepare_sandbox
     start_mesh "${1:-}"
+    ;;
+  status)
+    session_env
+    if pid="$(mesh_pid)"; then
+      echo "MESH pid $pid, rss $(rss_mib "$pid") MiB, profile $(cat "$SANDBOX/active-profile" 2>/dev/null || echo '?')"
+    else
+      echo "MESH is not running"
+    fi
+    if [[ "$(cat "$SANDBOX/../source-fingerprint" 2>/dev/null)" == "$(source_fingerprint)" ]]; then
+      echo "sandbox: current"
+    else
+      echo "sandbox: STALE (config/ or a module manifest changed since the copy)"
+    fi
+    if [[ -x "$BINARY" ]]; then
+      reason="$(binary_staleness)"
+      echo "binary: ${reason:+STALE: }${reason:-current} ($BINARY)"
+    else
+      echo "binary: missing ($BINARY)"
+    fi
     ;;
   profile)
     session_env
     "$BINARY" ipc "shell:switch_profile:$1"
+    ;;
+  wait-idle)
+    session_env
+    began=$SECONDS
+    case "$(wait_idle "${1:-$IDLE_TIMEOUT}"; echo $?)" in
+      0) echo "idle after $((SECONDS - began))s" ;;
+      1) die "still busy after ${1:-$IDLE_TIMEOUT}s" ;;
+      *) die "MESH is not running" ;;
+    esac
+    ;;
+  gallery)
+    gallery "$@"
     ;;
   shot)
     session_env

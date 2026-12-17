@@ -90,6 +90,8 @@ fn inherited_text_literals_do_not_mark_properties_explicit() {
         assert!(!indexed.literal.is_static());
         resolver.apply_indexed_declaration(&mut style, &indexed, None, &mut HashMap::new());
     }
+    assert!(style.current_color.color, "`color: inherit` replaces an earlier color");
+    style.current_color.color = false;
     assert_eq!(style, ComputedStyle::default());
     assert_eq!(style.explicit_properties, StylePropertyMask::default());
 }
@@ -217,6 +219,7 @@ fn shared_indexes_keep_theme_assignments_separate_from_node_overrides() {
             value: StyleValue::Var("--spacing-base".into()),
         }],
         container_query: None,
+        context: None,
     }];
     let index = Arc::new(StyleRuleIndex::new(&rules));
     std::thread::scope(|scope| {

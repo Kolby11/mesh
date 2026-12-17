@@ -15,7 +15,8 @@
         "@mesh/debug-inspector": {
           "version": ">=0.1.0",
           "optional": true
-        }
+        },
+        "@mesh/lock-screen": ">=0.1.0"
       }
     },
     "compose": {
@@ -75,9 +76,15 @@
           "module": "@mesh/debug-inspector",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
         }
       },
       "providers": {
+        "mesh.device": "@mesh/device-info",
         "mesh.media": "@mesh/mpris-media",
         "mesh.wm": "@mesh/hyprland-wm",
         "mesh.network": "@mesh/networkmanager-network",
@@ -86,10 +93,6 @@
         "mesh.sounds": "@mesh/pipewire-sounds",
         "mesh.brightness": "@mesh/backlight-brightness",
         "mesh.system": "@mesh/proc-system",
-        "mesh.notifications": "@mesh/freedesktop-notifications",
-        "mesh.apps": "@mesh/hyprland-apps",
-        "mesh.bluetooth": "@mesh/bluetoothctl-bluetooth",
-        "mesh.display": "@mesh/hyprland-display",
         "mesh.session": "@mesh/systemd-session"
       },
       "resources": {
@@ -97,7 +100,8 @@
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"
         ],
-        "theme": "@mesh/switchyard"
+        "theme": "@mesh/switchyard",
+      "themeBinding": "paired"
       },
       "backgroundServices": [
         "@mesh/wallpaper-directory",
@@ -109,7 +113,8 @@
         "@mesh/hypridle-idle",
         "@mesh/nmcli-network-details",
         "@mesh/sysfs-hardware",
-        "@mesh/wpctl-audio-devices"
+        "@mesh/wpctl-audio-devices",
+        "@mesh/hyprland-config"
       ],
       "settings": {
         "shell": {
@@ -134,10 +139,13 @@
         "@mesh/glass-notifications": {
           "props": {
             "global": {
-              "right_aligned": true,
-              "right_inset": "18px"
+              "side_inset": "18px"
             }
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       }
     }

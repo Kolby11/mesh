@@ -443,7 +443,7 @@ impl FrontendCatalogHandle {
         let previous = state.clone();
         let catalog = Arc::new(catalog);
         let (changed_modules, affected_modules) =
-            catalog_changes(&state.catalog, &catalog, changed_module);
+            catalog_changes(&state.catalog, &catalog, changed_module.as_slice());
         let validation_graph = validation_graph.or_else(|| state.validation_graph.clone());
         *state = FrontendCatalogState {
             version: state.version.wrapping_add(1),
@@ -459,7 +459,7 @@ impl FrontendCatalogHandle {
         &self,
         expected_version: u64,
         catalog: FrontendCatalog,
-        changed_module: Option<&str>,
+        changed: &[&str],
     ) -> Option<FrontendCatalogState> {
         let mut state = self.state.write().unwrap();
         if state.version != expected_version {
@@ -467,7 +467,7 @@ impl FrontendCatalogHandle {
         }
         let catalog = Arc::new(catalog);
         let (changed_modules, affected_modules) =
-            catalog_changes(&state.catalog, &catalog, changed_module);
+            catalog_changes(&state.catalog, &catalog, changed);
         *state = FrontendCatalogState {
             version: state.version.wrapping_add(1),
             catalog,
@@ -508,14 +508,16 @@ impl FrontendCatalogHandle {
         // reload is rebased on the newer state rather than overwriting it.
         loop {
             let previous = self.snapshot();
-            let catalog = previous.catalog.reload_module(
+            let (catalog, recompiled_imports) = previous.catalog.reload_module(
                 module_id,
                 manifest,
                 module_dir,
                 previous.validation_graph.as_deref(),
             )?;
-            if let Some(published) =
-                self.publish_if_current(previous.version, catalog, Some(module_id))
+            let changed = std::iter::once(module_id)
+                .chain(recompiled_imports.iter().map(String::as_str))
+                .collect::<Vec<_>>();
+            if let Some(published) = self.publish_if_current(previous.version, catalog, &changed)
             {
                 return Ok((previous, published));
             }
@@ -526,12 +528,12 @@ impl FrontendCatalogHandle {
 fn catalog_changes(
     previous: &FrontendCatalog,
     next: &FrontendCatalog,
-    changed_module: Option<&str>,
+    changed_modules: &[&str],
 ) -> (HashSet<String>, HashSet<String>) {
-    let mut changed = HashSet::new();
-    if let Some(module_id) = changed_module {
-        changed.insert(module_id.to_string());
-    }
+    let mut changed = changed_modules
+        .iter()
+        .map(|module_id| module_id.to_string())
+        .collect::<HashSet<_>>();
 
     for module_id in previous.modules.keys().chain(next.modules.keys()) {
         if previous.modules.contains_key(module_id) != next.modules.contains_key(module_id) {
@@ -663,9 +665,9 @@ impl FrontendDependencyGraph {
             .entry(root.clone())
             .or_default()
             .insert(owner_module_id.to_string());
-        for dependency in compiled.module_component_imports.values() {
+        for dependency in compiled.imported_module_ids() {
             self.reverse_dependencies
-                .entry(dependency.clone())
+                .entry(dependency.to_string())
                 .or_default()
                 .insert(root.clone());
         }
@@ -722,7 +724,7 @@ impl FrontendCatalog {
         manifest: &Manifest,
         module_dir: &Path,
         validation_graph: Option<&InstalledModuleGraph>,
-    ) -> Result<Self, FrontendCatalogError> {
+    ) -> Result<(Self, Vec<String>), FrontendCatalogError> {
         let mut next = self.clone();
         let primary = compile_catalog_entry_from_parts(module_id, manifest, module_dir)?;
         for target_module_id in primary.compiled.module_component_imports.values() {
@@ -847,8 +849,84 @@ impl FrontendCatalog {
             next.extension_point_entries.insert(key, compiled);
         }
 
+        let recompiled_imports = next.recompile_changed_imports(module_id)?;
         next.validate_node_slot_placements()?;
-        Ok(next)
+        Ok((next, recompiled_imports))
+    }
+
+    /// Recompiles the component modules the host renders through imports
+    /// (its own, its contributions', transitively) whose sources changed on
+    /// disk, and returns their ids. Those modules are often not mounted
+    /// anywhere, so nothing else would pick their edits up.
+    fn recompile_changed_imports(
+        &mut self,
+        host_module_id: &str,
+    ) -> Result<Vec<String>, FrontendCatalogError> {
+        let mut recompiled = Vec::new();
+        let mut visited = HashSet::from([host_module_id.to_string()]);
+        let mut pending = self.direct_imports_of_host(host_module_id);
+        while let Some(module_id) = pending.pop() {
+            if !visited.insert(module_id.clone()) {
+                continue;
+            }
+            let Some(entry) = self.modules.get(&module_id) else {
+                continue;
+            };
+            let unchanged = entry.compiled.source_fingerprint.is_some_and(|fingerprint| {
+                source_fingerprint(&entry.compiled.watched_paths) == Some(fingerprint)
+            });
+            if !unchanged {
+                let manifest = entry.compiled.manifest.clone();
+                let module_dir = entry.module_dir.clone();
+                let fresh = compile_catalog_entry_from_parts(&module_id, &manifest, &module_dir)?;
+                self.modules.insert(module_id.clone(), fresh);
+                recompiled.push(module_id.clone());
+            }
+            pending.extend(self.resolved_imports(&self.modules[&module_id].compiled));
+        }
+        recompiled.sort();
+        Ok(recompiled)
+    }
+
+    fn direct_imports_of_host(&self, host_module_id: &str) -> Vec<String> {
+        let mut imports = self
+            .modules
+            .get(host_module_id)
+            .map(|entry| self.resolved_imports(&entry.compiled))
+            .unwrap_or_default();
+        for compiled in self.contribution_entries_for_host(host_module_id) {
+            imports.extend(self.resolved_imports(compiled));
+        }
+        imports
+    }
+
+    fn resolved_imports(&self, compiled: &CompiledFrontendModule) -> Vec<String> {
+        compiled
+            .imported_module_ids()
+            .map(|module_id| {
+                self.dependency_forks
+                    .get(module_id)
+                    .cloned()
+                    .unwrap_or_else(|| module_id.to_string())
+            })
+            .collect()
+    }
+
+    /// Modules the host renders through imports, transitively.
+    fn imported_module_closure(&self, host_module_id: &str) -> Vec<String> {
+        let mut visited = HashSet::from([host_module_id.to_string()]);
+        let mut closure = Vec::new();
+        let mut pending = self.direct_imports_of_host(host_module_id);
+        while let Some(module_id) = pending.pop() {
+            if !visited.insert(module_id.clone()) {
+                continue;
+            }
+            if let Some(entry) = self.modules.get(&module_id) {
+                pending.extend(self.resolved_imports(&entry.compiled));
+                closure.push(module_id);
+            }
+        }
+        closure
     }
 
     pub fn module(&self, module_id: &str) -> Option<&FrontendCatalogEntry> {
@@ -955,6 +1033,8 @@ impl FrontendCatalog {
                 .map(|graph| graph.node_slot_overrides().clone())
                 .unwrap_or_default(),
         };
+
+        catalog.isolate_invalid_modules(graph);
 
         // Host↔contribution matching is the graph's job: it owns the contract
         // declarations, the version check, and the enabled set. The catalog only
@@ -1105,41 +1185,6 @@ impl FrontendCatalog {
             }
         }
 
-        for (module_id, entry) in &catalog.modules {
-            for (alias, target_module_id) in &entry.compiled.module_component_imports {
-                catalog
-                    .validate_component_module_import(&entry.compiled.manifest, target_module_id)
-                    .map_err(|message| FrontendCatalogError::FrontendComposition {
-                        message: format!(
-                            "module '{module_id}' cannot import {alias} from '{target_module_id}': {message}"
-                        ),
-                    })?;
-            }
-            catalog.validate_imported_component_props(module_id, &entry.compiled)?;
-            for component_tag in entry.compiled.referenced_component_tags() {
-                if entry.compiled.has_local_component(None, &component_tag) {
-                    continue;
-                }
-                if entry
-                    .compiled
-                    .module_component_imports
-                    .contains_key(&component_tag)
-                {
-                    continue;
-                }
-                return Err(FrontendCatalogError::FrontendComposition {
-                    message: format!(
-                        "module '{module_id}' references <{component_tag}> but no explicit component import was compiled for that tag"
-                    ),
-                });
-            }
-            if let Some(graph) = graph {
-                catalog
-                    .validate_interface_imports(module_id, &entry.compiled, graph)
-                    .map_err(|message| FrontendCatalogError::FrontendComposition { message })?;
-            }
-        }
-
         catalog.diagnostics.sort_by(|left, right| {
             left.module_id
                 .cmp(&right.module_id)
@@ -1180,6 +1225,7 @@ impl FrontendCatalog {
                     TemplateNode::If(node) => find_slot(&node.then_children, name)
                         .or_else(|| find_slot(&node.else_children, name)),
                     TemplateNode::For(node) => find_slot(&node.children, name),
+                    TemplateNode::Slot(node) => find_slot(&node.children, name),
                     _ => None,
                 };
                 if found.is_some() {
@@ -1349,6 +1395,13 @@ impl FrontendCatalog {
                 }
             }
         }
+        for module_id in self.imported_module_closure(host_module_id) {
+            for path in &self.modules[&module_id].compiled.watched_paths {
+                if !paths.contains(path) {
+                    paths.push(path.clone());
+                }
+            }
+        }
         // Keep rejected contributions in the watch set as well. The resolved
         // metadata is retained even when a root failed compilation or
         // validation, so the next edit can retry it without a graph restart.
@@ -1478,11 +1531,107 @@ impl FrontendCatalog {
         entries
     }
 
+    /// Drop every module that fails composition validation, recording why,
+    /// until the remaining set is consistent. A module whose source failed to
+    /// compile is already absent; its importers keep running and render a
+    /// bounded error widget in place of the missing component, so one broken
+    /// module never takes the rest of the catalog down with it.
+    fn isolate_invalid_modules(&mut self, graph: Option<&InstalledModuleGraph>) {
+        let mut module_ids = self.modules.keys().cloned().collect::<Vec<_>>();
+        module_ids.sort();
+        loop {
+            let mut failed = Vec::new();
+            for module_id in &module_ids {
+                let Some(entry) = self.modules.get(module_id) else {
+                    continue;
+                };
+                if let Err(error) = self.validate_module_composition(module_id, entry, graph) {
+                    failed.push((module_id.clone(), entry.module_dir.clone(), error));
+                }
+            }
+            if failed.is_empty() {
+                return;
+            }
+            for (module_id, module_dir, error) in failed {
+                self.modules.remove(&module_id);
+                self.diagnostics
+                    .push(FrontendCatalogDiagnostic::module(&module_id, module_dir, &error));
+            }
+        }
+    }
+
+    fn validate_module_composition(
+        &self,
+        module_id: &str,
+        entry: &FrontendCatalogEntry,
+        graph: Option<&InstalledModuleGraph>,
+    ) -> Result<(), FrontendCatalogError> {
+        for (alias, target_module_id) in &entry.compiled.module_component_imports {
+            match self.validate_component_module_import(&entry.compiled.manifest, target_module_id) {
+                Ok(()) => {}
+                // A dependency that failed to load is reported on its own;
+                // the importer shows an error widget where it would render.
+                Err(_)
+                    if self.module_failed_to_load(
+                        mesh_core_frontend::split_component_import_target(target_module_id).0,
+                    ) => {}
+                Err(message) => {
+                    return Err(FrontendCatalogError::FrontendComposition {
+                        message: format!(
+                            "module '{module_id}' cannot import {alias} from '{target_module_id}': {message}"
+                        ),
+                    });
+                }
+            }
+        }
+        self.validate_imported_component_props(module_id, &entry.compiled)?;
+        for component_tag in entry.compiled.referenced_component_tags() {
+            if entry.compiled.has_local_component(None, &component_tag)
+                || entry
+                    .compiled
+                    .module_component_imports
+                    .contains_key(&component_tag)
+            {
+                continue;
+            }
+            return Err(FrontendCatalogError::FrontendComposition {
+                message: format!(
+                    "module '{module_id}' references <{component_tag}> but no explicit component import was compiled for that tag"
+                ),
+            });
+        }
+        if let Some(graph) = graph {
+            self.validate_interface_imports(module_id, &entry.compiled, graph)
+                .map_err(|message| FrontendCatalogError::FrontendComposition { message })?;
+        }
+        Ok(())
+    }
+
+    fn module_failed_to_load(&self, module_id: &str) -> bool {
+        let resolved = self
+            .dependency_forks
+            .get(module_id)
+            .map(String::as_str)
+            .unwrap_or(module_id);
+        self.module_failure(resolved).is_some()
+    }
+
+    /// Why `module_id` is missing from the catalog, if it failed to compile or
+    /// to compose.
+    pub fn module_failure(&self, module_id: &str) -> Option<&FrontendCatalogDiagnostic> {
+        self.diagnostics.iter().find(|diagnostic| {
+            diagnostic.module_id == module_id && diagnostic.contribution_id.is_none()
+        })
+    }
+
+    /// `target` is a module id, or `@scope/name/export` for a named
+    /// component export.
     fn validate_component_module_import(
         &self,
         host: &mesh_core_module::Manifest,
-        module_id: &str,
+        target: &str,
     ) -> Result<(), String> {
+        let (module_id, export) = mesh_core_frontend::split_component_import_target(target);
         if !host
             .required_module_dependencies()
             .iter()
@@ -1500,6 +1649,24 @@ impl FrontendCatalog {
         let Some(entry) = self.modules.get(resolved) else {
             return Err("target module is not loaded".into());
         };
+        if let Some(export) = export {
+            if entry.compiled.component_export(export).is_some() {
+                return Ok(());
+            }
+            let names = entry.compiled.component_export_names();
+            return Err(if names.is_empty() {
+                format!(
+                    "module '{module_id}' exports no component named '{export}'; it declares no \
+                     mesh.provides.components"
+                )
+            } else {
+                format!(
+                    "module '{module_id}' exports no component named '{export}'; its named \
+                     exports are: {}",
+                    names.join(", ")
+                )
+            });
+        }
         match entry.compiled.manifest.package.module_type {
             ModuleType::Widget | ModuleType::Surface | ModuleType::Component => Ok(()),
             other => Err(format!(
@@ -1514,7 +1681,7 @@ impl FrontendCatalog {
         compiled: &CompiledFrontendModule,
     ) -> Result<(), FrontendCatalogError> {
         let mut owners = Vec::with_capacity(compiled.local_component_sources().len() + 1);
-        owners.push((compiled.source_path.clone(), &compiled.component));
+        owners.push((compiled.source_path.clone(), &*compiled.component));
         owners.extend(compiled.local_component_sources());
 
         for (owner_path, component) in owners {
@@ -1522,6 +1689,7 @@ impl FrontendCatalog {
                 if !matches!(
                     import.target,
                     mesh_core_component::ComponentImportTarget::ComponentModule(_)
+                        | mesh_core_component::ComponentImportTarget::ModulePath { .. }
                 ) {
                     continue;
                 }
@@ -1537,12 +1705,28 @@ impl FrontendCatalog {
                 let Some(target) = self.modules.get(resolved) else {
                     continue;
                 };
-                let public_props = target.compiled.public_prop_schema();
+                let export = compiled
+                    .component_export_for(Some(&owner_path), &import.alias)
+                    .map(|name| target.compiled.component_export(&name));
+                let (target_component, public_props) = match &export {
+                    // A missing export is reported by the import validation.
+                    Some(None) => continue,
+                    Some(Some(export)) => (
+                        &*export.component,
+                        mesh_core_component::normalized_public_prop_schema(
+                            export.component.props.as_ref(),
+                        ),
+                    ),
+                    None => (
+                        &*target.compiled.component,
+                        target.compiled.public_prop_schema(),
+                    ),
+                };
                 if let Some(template) = &component.template {
                     validate_imported_component_nodes(
                         &template.root,
                         &import.alias,
-                        &target.compiled.component,
+                        target_component,
                         &public_props,
                         &owner_path,
                     )
@@ -1658,6 +1842,24 @@ impl FrontendCatalog {
             .get(&module_id)
             .cloned()
             .unwrap_or(module_id))
+    }
+
+    /// The named component export `alias` imports in `host`, when it imports
+    /// one instead of a module's default component.
+    pub fn imported_component_export(
+        &self,
+        host: &mesh_core_module::Manifest,
+        owner_source_path: Option<&std::path::Path>,
+        alias: &str,
+    ) -> Option<String> {
+        let entry = self.modules.get(&host.package.id)?;
+        entry
+            .compiled
+            .component_export_for(owner_source_path, alias)
+            .or_else(|| {
+                self.contribution_entries_for(&host.package.id)
+                    .find_map(|compiled| compiled.component_export_for(owner_source_path, alias))
+            })
     }
 }
 
@@ -1806,6 +2008,54 @@ mod performance_tests {
             validate_contribution_props("@mesh/navigation-bar:settings", &invalid, &compiled)
                 .expect_err("invalid contribution prop accepted");
         assert!(error.contains("expects boolean"), "{error}");
+    }
+
+    fn copy_module_dir(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy_module_dir(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn a_module_that_fails_to_parse_is_isolated_and_its_importers_keep_loading() {
+        let mut modules = shipped_frontend_modules();
+        let shipped = modules.get("@mesh/profile-menu").unwrap().path.clone();
+        let temp = tempfile::tempdir().unwrap();
+        let broken_dir = temp.path().join("profile-menu");
+        copy_module_dir(&shipped, &broken_dir);
+        let entry = broken_dir.join("src/main.mesh");
+        let source = std::fs::read_to_string(&entry).unwrap();
+        std::fs::write(&entry, format!("<<<<<<< HEAD\n{source}=======\n>>>>>>> theirs\n"))
+            .unwrap();
+        let loaded = mesh_core_module::manifest::load_canonical_manifest(&broken_dir).unwrap();
+        modules.insert(
+            "@mesh/profile-menu".into(),
+            ModuleInstance::new(loaded.manifest, broken_dir, loaded.path, loaded.source),
+        );
+
+        let catalog = FrontendCatalog::from_modules(&modules, None)
+            .expect("one unparsable module must not reject the catalog");
+
+        assert!(!catalog.modules.contains_key("@mesh/profile-menu"));
+        assert!(catalog.module_failure("@mesh/profile-menu").is_some());
+        assert!(
+            catalog.modules.contains_key("@mesh/profile-switcher"),
+            "the importer of the broken module keeps loading; {:?}",
+            catalog.module_failure("@mesh/profile-switcher")
+        );
+        assert!(catalog.modules.contains_key("@mesh/navigation-bar"));
+        let switcher = catalog.module("@mesh/profile-switcher").unwrap();
+        let error = catalog
+            .imported_component_module_id(&switcher.compiled.manifest, None, "ProfileMenu")
+            .expect_err("the broken import resolves to the error widget");
+        assert!(error.contains("not loaded"), "{error}");
     }
 
     #[test]
@@ -1979,7 +2229,7 @@ local Settings = require("@mesh/settings")
                 std::fs::write(path, source).unwrap();
             }
         }
-        let mut manifest = navigation.manifest;
+        let mut manifest = (*navigation.manifest).clone();
         if manifest.entrypoints.main.as_deref() == Some(entry_path) {
             // Keep the module root compilable while its contribution fails.
             std::fs::write(
@@ -2159,12 +2409,12 @@ local audio = require("mesh.audio@>=2.0")
         let base = handle.snapshot().version;
         assert!(
             handle
-                .publish_if_current(base, FrontendCatalog::default(), None)
+                .publish_if_current(base, FrontendCatalog::default(), &[])
                 .is_some()
         );
         assert!(
             handle
-                .publish_if_current(base, FrontendCatalog::default(), None)
+                .publish_if_current(base, FrontendCatalog::default(), &[])
                 .is_none(),
             "a publication built from an older version must not overwrite"
         );
@@ -2347,7 +2597,14 @@ fn validate_imported_component_nodes(
                 public_props,
                 owner_path,
             )?,
-            TemplateNode::Text(_) | TemplateNode::Expr(_) | TemplateNode::Slot(_) => {}
+            TemplateNode::Slot(slot) => validate_imported_component_nodes(
+                &slot.children,
+                alias,
+                target,
+                public_props,
+                owner_path,
+            )?,
+            TemplateNode::Text(_) | TemplateNode::Expr(_) => {}
         }
     }
     Ok(())

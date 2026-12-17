@@ -36,7 +36,7 @@ fn typescript_media_pill_follows_the_service_and_calls_it() {
         &mut component,
         "mesh.media",
         serde_json::json!({
-            "available": true, "state": "playing", "player": "test", "title": "Midnight City",
+            "available": true, "playback_state": "playing", "player": "test", "title": "Midnight City",
             "artist": "M83", "album": "", "art_path": "", "position": 40, "length": 240,
             "updated_at": now(),
         }),
@@ -67,7 +67,7 @@ fn typescript_media_pill_follows_the_service_and_calls_it() {
         &mut component,
         "mesh.media",
         serde_json::json!({
-            "available": true, "state": "paused", "player": "test", "title": "Midnight City",
+            "available": true, "playback_state": "paused", "player": "test", "title": "Midnight City",
             "artist": "M83", "album": "", "art_path": "", "position": 41, "length": 240,
             "updated_at": now(),
         }),

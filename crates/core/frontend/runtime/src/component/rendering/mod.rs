@@ -40,7 +40,13 @@ fn state_rule_requires_layout<'a>(
                     | "background"
                     | "background-color"
                     | "background-image"
+                    | "background-size"
+                    | "background-repeat"
                     | "border-color"
+                    | "border-top-color"
+                    | "border-right-color"
+                    | "border-bottom-color"
+                    | "border-left-color"
                     | "border-radius"
                     | "border-top-left-radius"
                     | "border-top-right-radius"
@@ -55,18 +61,25 @@ fn state_rule_requires_layout<'a>(
                     | "transform"
                     | "transform-origin"
                     | "box-shadow"
+                    | "text-shadow"
                     | "outline"
                     | "outline-width"
                     | "outline-color"
                     | "outline-offset"
                     | "outline-style"
+                    | "scroll-margin"
+                    | "scroll-margin-top"
+                    | "scroll-margin-right"
+                    | "scroll-margin-bottom"
+                    | "scroll-margin-left"
                     | "filter"
                     | "backdrop-filter"
                     | "mix-blend-mode"
+                    | "mask-image"
+                    | "scroll-fade"
                     | "z-index"
                     | "visibility"
                     | "text-align"
-                    | "text-overflow"
                     | "icon-fill"
                     | "icon-weight"
                     | "icon-grade"
@@ -157,31 +170,36 @@ impl FrontendSurfaceComponent {
         }
         if self.cached_restyle_rules.is_none() {
             self.cached_restyle_rules_contribution_count = current_contribution_count;
+            // Every module's rules stay on the nodes its own templates
+            // authored: a class two modules share (`.nav-button`) never
+            // carries one module's declarations, or its `prop()` values, onto
+            // the other's elements. Components within one module share its
+            // rules.
             let mut rules = Vec::new();
-
-            if let Some(style) = self.compiled.component.style.as_ref() {
-                rules.extend(style.rules.iter().cloned());
-            }
-
-            for component in self.compiled.all_local_components() {
-                if let Some(style) = component.style.as_ref() {
-                    rules.extend(style.rules.iter().cloned());
-                }
-            }
-            let mut imported_module_ids: Vec<_> = self
+            let extend_module_rules =
+                |rules: &mut Vec<mesh_core_component::style::StyleRule>,
+                 compiled: &mesh_core_frontend::CompiledFrontendModule| {
+                    let owner = mesh_core_component::style::ModuleScope::intern(
+                        &compiled.manifest.package.id,
+                    );
+                    let styles = std::iter::once(&*compiled.component)
+                        .chain(compiled.all_local_components())
+                        .filter_map(|component| component.style.as_ref());
+                    for style in styles {
+                        rules.extend(
+                            style.rules.iter().map(|rule| scoped_to_module(rule, &owner)),
+                        );
+                    }
+                };
+            extend_module_rules(&mut rules, &self.compiled);
+            let mut imported_module_ids: Vec<String> = self
                 .compiled
-                .module_component_imports
-                .values()
-                .filter(|module_id| module_id.as_str() != self.id())
-                .cloned()
+                .imported_module_ids()
+                .filter(|module_id| *module_id != self.id())
+                .map(str::to_string)
                 .collect();
             // Extension-point contributions are alternate compiled roots of
-            // this surface's module. They are not local components and do not
-            // appear in the primary entrypoint's import map, but their CSS is
-            // still part of the rendered tree. Keep it in the retained
-            // restyle rule set or the first click/hover repaint will resolve
-            // those nodes from theme defaults and drop their authored
-            // dimensions and interaction styles.
+            // their source module, rendered into this surface's tree.
             let contribution_entries: Vec<_> = self
                 .frontend_catalog
                 .contribution_entries_for_host(self.id())
@@ -189,20 +207,12 @@ impl FrontendSurfaceComponent {
                 .cloned()
                 .collect();
             for compiled in &contribution_entries {
-                if let Some(style) = compiled.component.style.as_ref() {
-                    rules.extend(style.rules.iter().cloned());
-                }
-                for component in compiled.all_local_components() {
-                    if let Some(style) = component.style.as_ref() {
-                        rules.extend(style.rules.iter().cloned());
-                    }
-                }
+                extend_module_rules(&mut rules, compiled);
                 imported_module_ids.extend(
                     compiled
-                        .module_component_imports
-                        .values()
-                        .filter(|module_id| module_id.as_str() != self.id())
-                        .cloned(),
+                        .imported_module_ids()
+                        .filter(|module_id| *module_id != self.id())
+                        .map(str::to_string),
                 );
             }
             // Imported component modules render inside this surface too, and so
@@ -226,21 +236,13 @@ impl FrontendSurfaceComponent {
                 let Some(entry) = self.frontend_catalog.modules.get(&module_id) else {
                     continue;
                 };
-                if let Some(style) = entry.compiled.component.style.as_ref() {
-                    rules.extend(style.rules.iter().cloned());
-                }
-                for component in entry.compiled.all_local_components() {
-                    if let Some(style) = component.style.as_ref() {
-                        rules.extend(style.rules.iter().cloned());
-                    }
-                }
+                extend_module_rules(&mut rules, &entry.compiled);
                 imported_module_ids.extend(
                     entry
                         .compiled
-                        .module_component_imports
-                        .values()
+                        .imported_module_ids()
                         .filter(|nested| !visited.contains(*nested))
-                        .cloned(),
+                        .map(str::to_string),
                 );
             }
             rules.sort_by_key(|rule| selector_contains_state(&rule.selector));
@@ -346,8 +348,54 @@ impl FrontendSurfaceComponent {
         // A spanning rail's height is the compositor's, not its content's:
         // the measurement would pin it at the height it had before the
         // configure arrived, leaving a short buffer the compositor stretches.
+        // A spanning bar's width is likewise the compositor's: a measurement
+        // taken before the configure (with the width laid out as `auto`) is
+        // the content's fit width, and laying out against it would keep the
+        // bar fit-sized in a full-width buffer.
         let (width, height) = self.measured_size.unwrap_or((0, 0));
-        (width, if self.surface_spans_height { 0 } else { height })
+        let spans_width = self.surface_spans_width
+            && !self.popup_promoted
+            && self.surface_layout.role == mesh_core_wayland::SurfaceRole::Layer
+            && matches!(
+                self.surface_layout.edge,
+                mesh_core_wayland::Edge::Top | mesh_core_wayland::Edge::Bottom
+            );
+        (
+            if spans_width { 0 } else { width },
+            if self.surface_spans_height { 0 } else { height },
+        )
+    }
+
+    /// The width a layer root spanning its top/bottom edge will be configured
+    /// to, for a paint before the compositor has sized that axis: the last
+    /// width the surface had, else the output's, less the root's horizontal
+    /// margins. Laying the root out at the 1px stand-in instead wraps its
+    /// text one word per line and requests a screen-tall surface.
+    fn unmeasured_spanning_width(&self, tree: &WidgetNode) -> Option<f32> {
+        if self.popup_promoted
+            || self.surface_layout.role != mesh_core_wayland::SurfaceRole::Layer
+            || !matches!(
+                self.surface_layout.edge,
+                mesh_core_wayland::Edge::Top | mesh_core_wayland::Edge::Bottom
+            )
+        {
+            return None;
+        }
+        let root = tree.children.first()?;
+        let spans = match root.computed_style.width {
+            mesh_core_elements::Dimension::Auto => true,
+            mesh_core_elements::Dimension::Percent(percent) => percent >= 100.0,
+            _ => false,
+        };
+        if !spans {
+            return None;
+        }
+        let output_width = self
+            .last_definite_root_size
+            .0
+            .or(self.initial_style_container_size.map(|size| size.0))?;
+        let margins = root.computed_style.margin.left + root.computed_style.margin.right;
+        Some((output_width as f32 - margins).max(1.0))
     }
 
     pub(super) fn render_layout(&self, surface: &mut dyn ShellSurface) {
@@ -511,6 +559,38 @@ impl FrontendSurfaceComponent {
         self.build_tree_with_surface_css_props_inner(theme, width, height, surface_css_props, None)
     }
 
+    /// What the surface root writes into its context set: the keys the
+    /// theme carries (design language, user, composition), the edge the
+    /// surface is really anchored to (`none` for a window or lock surface)
+    /// with the orientation it implies, and reduced motion. Everything in the
+    /// tree inherits them.
+    fn root_context_writes(&self, theme: &Theme) -> mesh_core_theme::ContextWritesId {
+        use mesh_core_wayland::{Edge, SurfaceRole};
+        let (edge, orientation) = match (self.surface_layout.role, self.surface_layout.edge) {
+            (SurfaceRole::Layer, Edge::Top) => ("top", "horizontal"),
+            (SurfaceRole::Layer, Edge::Bottom) => ("bottom", "horizontal"),
+            (SurfaceRole::Layer, Edge::Left) => ("left", "vertical"),
+            (SurfaceRole::Layer, Edge::Right) => ("right", "vertical"),
+            _ => ("none", "horizontal"),
+        };
+        let mut writes = (*theme.root_context().get()).clone();
+        let motion = self
+            .settings
+            .shell()
+            .motion
+            .reduced
+            .then_some(("motion", "reduced"));
+        for (key, value) in [("edge", edge), ("orientation", orientation)]
+            .into_iter()
+            .chain(motion)
+        {
+            writes
+                .set(key, &[value])
+                .expect("edge, orientation and motion are contract context keys");
+        }
+        writes.intern()
+    }
+
     fn build_tree_with_surface_css_props_inner(
         &mut self,
         theme: &Theme,
@@ -547,9 +627,13 @@ impl FrontendSurfaceComponent {
         self.template_expression_failure.borrow_mut().take();
         let tree_build_started = std::time::Instant::now();
         let fallback_tree = selective.map(|(previous, _)| previous);
+        let root_context = self.root_context_writes(theme);
         let mut tree = if let Some(runtime_failure) = self.runtime_failure.borrow().clone() {
             self.build_error_widget(&self.compiled.manifest.package.id, runtime_failure)
         } else {
+            let _ambient = mesh_core_elements::style::AmbientContextGuard::enter(
+                mesh_core_theme::ContextSetId::DEFAULT.derive(root_context),
+            );
             self.compiled.build_tree_for_finalization(
                 theme,
                 width,
@@ -617,6 +701,9 @@ impl FrontendSurfaceComponent {
             self.record_localized_miss(&resolution, None);
         }
         self.render_stack.borrow_mut().clear();
+        if tree.tag == "surface" {
+            tree.seed_root_context(root_context);
+        }
         self.finalize_tree(
             &mut tree,
             theme,
@@ -744,6 +831,7 @@ impl FrontendSurfaceComponent {
                 None,
                 &recipe.props,
                 &recipe.handlers,
+                None,
                 recipe.container.0,
                 recipe.container.1,
             ) else {
@@ -817,7 +905,7 @@ impl FrontendSurfaceComponent {
         }
         // Advance smooth-scroll animations before annotation reads scroll_offsets,
         // so the eased offset lands in this frame's `_mesh_scroll_*` attributes.
-        let now = std::time::Instant::now();
+        let now = mesh_core_scripting::clock::now();
         self.refresh_motion_policy(now);
         self.advance_scroll_animations(now);
         self.advance_scroll_inertia(now);
@@ -1248,7 +1336,10 @@ impl FrontendSurfaceComponent {
             // layout is exactly what `measure_content_size` then reports as
             // the surface's content size.
             tree.computed_style.width = if self.unmeasured_root_axes.0 {
-                mesh_core_elements::Dimension::Auto
+                self.unmeasured_spanning_width(tree)
+                    .map_or(mesh_core_elements::Dimension::Auto, |width| {
+                        mesh_core_elements::Dimension::Px(width)
+                    })
             } else {
                 mesh_core_elements::Dimension::Px(width as f32)
             };
@@ -1257,6 +1348,17 @@ impl FrontendSurfaceComponent {
             } else {
                 mesh_core_elements::Dimension::Px(height as f32)
             };
+            // The content sits at the shell's reserve offset; the root's own
+            // margins are `auto`, so the padding is what moves it.
+            let (origin_x, origin_y) = self.surface_content_origin;
+            tree.computed_style.padding.left = origin_x as f32;
+            tree.computed_style.padding.top = origin_y as f32;
+            if let mesh_core_elements::Dimension::Px(width) = &mut tree.computed_style.width {
+                *width += origin_x as f32;
+            }
+            if let mesh_core_elements::Dimension::Px(height) = &mut tree.computed_style.height {
+                *height += origin_y as f32;
+            }
         }
 
         // Hidden attributes and shell-owned promotion/error constraints are
@@ -1373,7 +1475,8 @@ impl FrontendSurfaceComponent {
             // yet exact; repaint the surface while painted boxes move.
             self.surface_pixels_invalid = true;
         }
-        annotation_dirty.extend(painted_geometry);
+        self.painted_geometry_nodes.clear();
+        self.painted_geometry_nodes.extend(painted_geometry);
         let mut overflow_current = self.overflow_bounds.is_current(tree.id);
         if overflow_current && layout_work_required {
             overflow_current = false;
@@ -1481,6 +1584,10 @@ impl FrontendSurfaceComponent {
                     | mesh_core_elements::ChangeClass::HIT
                     | mesh_core_elements::ChangeClass::PAINT,
             );
+        }
+        for &id in &self.painted_geometry_nodes {
+            self.frame_dirty
+                .mark(id, mesh_core_elements::ChangeClass::PAINT);
         }
         for &id in &affected_keys.affected {
             self.frame_dirty
@@ -1815,6 +1922,21 @@ impl FrontendSurfaceComponent {
                 | ComponentDirtyFlags::METRICS,
         );
         true
+    }
+
+    /// Record where the shell placed the content inside the padded buffer.
+    /// The surface root's padding moves with it, so a change relays out and
+    /// repaints the whole buffer.
+    pub(super) fn observe_surface_content_origin(&mut self, origin: (u32, u32)) {
+        if self.surface_content_origin == origin {
+            return;
+        }
+        self.surface_content_origin = origin;
+        self.surface_resized = true;
+        self.surface_pixels_invalid = true;
+        self.invalidate(
+            ComponentDirtyFlags::LAYOUT | ComponentDirtyFlags::PAINT | ComponentDirtyFlags::METRICS,
+        );
     }
 
     /// Turn a container-size change into a restyle only when it changes
@@ -2185,5 +2307,29 @@ fn layer_surface_request_size(
             (measured_size.0, 0)
         }
         mesh_core_wayland::Edge::Left | mesh_core_wayland::Edge::Right => measured_size,
+    }
+}
+
+fn scoped_to_module(
+    rule: &mesh_core_component::style::StyleRule,
+    module_id: &mesh_core_component::style::ModuleScope,
+) -> mesh_core_component::style::StyleRule {
+    use mesh_core_component::style::{ModuleScope, Selector};
+    fn scope(selector: &Selector, module_id: &ModuleScope) -> Selector {
+        let owner = Selector::Module(module_id.clone());
+        match selector {
+            // A part's host carries the module; the part node itself has none.
+            Selector::PseudoElement(host, part) => {
+                Selector::PseudoElement(Box::new(scope(host, module_id)), part.clone())
+            }
+            Selector::Compound(parts) => {
+                Selector::Compound(std::iter::once(owner).chain(parts.iter().cloned()).collect())
+            }
+            other => Selector::Compound(vec![owner, other.clone()]),
+        }
+    }
+    mesh_core_component::style::StyleRule {
+        selector: scope(&rule.selector, module_id),
+        ..rule.clone()
     }
 }

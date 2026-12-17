@@ -1,8 +1,8 @@
 <template>
     <box class="overlay">
         <button class="scrim" onclick={onClose} keybind="close" onkeybind={onEscape} aria-label={t("launcher.close")} tabindex="-1" />
-        <button class="key-sink" keybind="search" onkeybind={onSearch} aria-label={t("launcher.search")} tabindex="-1" />
         <box class="stage" aria-label={t("launcher.title")}>
+            <box class="halo" />
             <DrawingCanvas
                 width="520px"
                 height="520px"
@@ -24,8 +24,9 @@
             <shape class="hub" type="sector">
                 <text class="hub-time">{clock_time}</text>
                 <text class="hub-date">{clock_date}</text>
-                <input class="hub-search" ref="search" value={query} oninput={onQuery} onkeydown={onSearchKey} placeholder={t("launcher.placeholder")} aria-label={t("launcher.search")} hidden={not searching} />
-                <text class="hub-hint" hidden={searching}>{hint ~= "" and hint or t("launcher.idle_hint")}</text>
+                <input class="hub-search" value={query} oninput={onQuery} onkeydown={onSearchKey} placeholder={t("launcher.placeholder")} aria-label={t("launcher.search")} />
+                <text class="hub-more" hidden={query == ""}>{match_note}</text>
+                <text class="hub-hint" hidden={query ~= ""}>{hint}</text>
             </shape>
         </box>
     </box>
@@ -36,7 +37,7 @@ local DrawingCanvas = require("@mesh/drawing-canvas")
 local path = require("@mesh/drawing/path")
 local t = import("mesh.i18n", "t")
 local apps_service = require("mesh.apps")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 
 local SURFACE = "@mesh/radial-launcher"
 local SLOTS = 8
@@ -48,9 +49,9 @@ local ART_RADIUS = 188
 local ART_SIZE = 44
 
 ring = {}
+match_note = ""
 hint = ""
 query = ""
-searching = false
 clock_time = ""
 clock_date = ""
 media_ready = false
@@ -58,11 +59,23 @@ playing = false
 
 local function sourceApps()
     if query == "" then
-        return apps_service.apps or {}
+        local apps = apps_service.apps
+        if #apps > 0 then
+            return apps
+        end
+        -- Without window data (no compositor connection yet) the ring still
+        -- offers the pinned apps, which launch without it.
+        local pinned = {}
+        for _, app in apps_service.installed do
+            if app.pinned then
+                pinned[#pinned + 1] = app
+            end
+        end
+        return pinned
     end
     local needle = string.lower(query)
     local matches = {}
-    for _, app in apps_service.installed or {} do
+    for _, app in apps_service.installed do
         if string.find(string.lower(app.name or ""), needle, 1, true) then
             matches[#matches + 1] = app
         end
@@ -70,11 +83,35 @@ local function sourceApps()
     return matches
 end
 
+-- A wedge's label sits level under its icon so it reads upright on the
+-- ring's sides too; at 12 px a character is about 7.4 px wide. Longer names
+-- end at a word boundary with an ellipsis rather than mid-word.
+local LABEL_WIDTH = 96
+local CHAR_WIDTH = 7.4
+local function fit_label(name)
+    local limit = math.floor(LABEL_WIDTH / CHAR_WIDTH)
+    if (utf8.len(name) or #name) <= limit then return name end
+    local cut = utf8.offset(name, limit + 1) or (limit + 1)
+    local head = string.sub(name, 1, cut - 1)
+    local word = string.match(head, "^(.*%S)%s+%S*$")
+    return (word or head) .. "…"
+end
+
 effect(function()
     local list = {}
-    if apps_service.available then
+    local source = sourceApps()
+    if query == "" then
+        match_note = ""
+    elseif #source == 0 then
+        match_note = t("launcher.no_match")
+    elseif #source > SLOTS then
+        match_note = t("launcher.more", { shown = tostring(SLOTS), total = tostring(#source) })
+    else
+        match_note = t("launcher.matches", { total = tostring(#source) })
+    end
+    do
         local width = ARC_SPAN / SLOTS
-        for index, app in sourceApps() do
+        for index, app in source do
             if index > SLOTS then break end
             local from = ARC_START + (index - 1) * width
             local start = from + WEDGE_GAP / 2
@@ -82,10 +119,9 @@ effect(function()
             local icon = app.icon or ""
             local middle = from + width / 2
             local x, y = path.point(CENTRE, CENTRE, ART_RADIUS, middle)
-            local label_start, label_end = start + 2, finish - 2
-            if math.cos(math.rad(middle)) < 0 then
-                label_start, label_end = label_end, label_start
-            end
+            local label = fit_label(app.name or "")
+            local label_width = math.min(LABEL_WIDTH, (utf8.len(label) or #label) * CHAR_WIDTH)
+            local label_y = y + ART_SIZE / 2 + 14
             local art = {
                 {
                     id = "app-icon",
@@ -102,8 +138,8 @@ effect(function()
                     kind = "text",
                     width = CENTRE * 2,
                     height = CENTRE * 2,
-                    text = app.name,
-                    text_path = path.circle_arc(CENTRE, CENTRE, 227, label_start, label_end),
+                    text = label,
+                    text_path = string.format("M %.1f %.1f L %.1f %.1f", x - label_width / 2, label_y, x + label_width / 2 + 8, label_y),
                     view_box = "0 0 520 520",
                     style = "font-size: 12px; color: var(--color-on-surface)",
                 },
@@ -140,8 +176,9 @@ effect(function()
 end)
 
 effect(function()
-    media_ready = media.available == true
-    playing = media_ready and media.state.state == "playing"
+    local track = media.now_playing()
+    media_ready = track.available
+    playing = track.state == "playing"
 end)
 
 local function updateClock()
@@ -149,35 +186,20 @@ local function updateClock()
     clock_date = mesh.locale.format_date(os.time(), "month_day")
 end
 updateClock()
-task.spawn(function()
-    while true do
-        task.sleep((60 - os.time() % 60) * 1000)
-        updateClock()
-    end
-end)
+task.every(60000, updateClock, { align = "minute" })
 
-local function endSearch()
-    searching = false
-    query = ""
-end
-
+-- The search field is the surface's first editable field, so it takes focus
+-- whenever the ring opens and typing filters the ring at once.
 function onClose()
-    endSearch()
+    query = ""
     mesh.shell.hide_surface(SURFACE)
 end
 function onEscape()
-    if searching then
-        endSearch()
+    if query ~= "" then
+        query = ""
     else
         onClose()
     end
-end
-function onSearch()
-    searching = true
-    task.spawn(function()
-        task.sleep(1)
-        refs.search:focus()
-    end)
 end
 function onQuery(value) query = tostring(value or "") end
 function onSearchKey(event)
@@ -199,7 +221,7 @@ function onLaunch(id)
     onClose()
 end
 function previous() if media_ready then media.previous() end end
-function toggle() if media_ready then media.play_pause() end end
+function toggle() if media_ready then media.toggle() end end
 function nextTrack() if media_ready then media.next() end end
 </script>
 
@@ -209,7 +231,11 @@ function nextTrack() if media_ready then media.next() end end
     .scrim.mesh-surface-entering { opacity: 0; }
     .scrim.mesh-surface-exiting { opacity: 0; transition-duration: var(--animation-duration-fast); }
 
-    .key-sink { position: absolute; left: 0; top: 0; width: 1px; height: 1px; padding: 0; background: transparent; opacity: 0; }
+    /* A flat scrim cannot be told from a dark desktop, so the ring also sits
+    in a glow of the theme's primary colour that reads on any backdrop. */
+    .halo { position: absolute; left: -220px; top: -220px; width: 960px; height: 960px; pointer-events: none; border-radius: var(--radius-full); background: radial-gradient(circle closest-side, color-mix(in srgb, var(--color-primary) 34%, transparent) 0%, color-mix(in srgb, var(--color-primary) 22%, transparent) 54%, transparent 100%); opacity: 1; transition: opacity var(--animation-duration-short) var(--animation-curves-bezier-standard); }
+    .halo.mesh-surface-entering { opacity: 0; }
+    .halo.mesh-surface-exiting { opacity: 0; transition-duration: var(--animation-duration-fast); }
 
     .stage { position: relative; width: 520px; height: 520px; background: transparent; }
 
@@ -226,5 +252,6 @@ function nextTrack() if media_ready then media.next() end end
     .hub-time { height: 48px; font-size: 40px; font-weight: 700; }
     .hub-date { height: 20px; font-size: 14px; color: var(--color-on-surface-variant); }
     .hub-search { width: 160px; height: 30px; margin-top: 8px; padding: 4px 10px; font-size: 13px; border-radius: var(--radius-full); border: 1px solid var(--color-outline-variant); background: var(--color-surface-variant); color: var(--color-on-surface); }
-    .hub-hint { height: 18px; margin-top: 8px; font-size: 12px; color: var(--color-primary); text-overflow: ellipsis; }
+    .hub-more { height: 16px; margin-top: 4px; font-size: 11px; color: var(--color-on-surface-variant); text-overflow: ellipsis; }
+    .hub-hint { height: 18px; margin-top: 8px; font-size: 13px; font-weight: 500; color: var(--color-on-surface-variant); text-overflow: ellipsis; }
 </style>

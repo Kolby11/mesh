@@ -316,6 +316,24 @@ where
         self.bytes = 0;
     }
 
+    /// Remove every entry for which `keep` returns `false`, preserving the
+    /// recency order of the rest. Returns the weight removed.
+    pub fn retain(&mut self, mut keep: impl FnMut(&K, &V) -> bool) -> usize {
+        let doomed: Vec<K> = self
+            .entries
+            .nodes
+            .iter()
+            .flatten()
+            .filter(|node| !keep(&node.key, &node.value.0))
+            .map(|node| node.key.clone())
+            .collect();
+        let before = self.bytes;
+        for key in &doomed {
+            self.remove(key);
+        }
+        before - self.bytes
+    }
+
     /// Insert a value, evicting least-recent entries until both budgets hold.
     /// Returns `false` when the value cannot fit or this cache is disabled.
     pub fn insert(&mut self, key: K, value: V, weight: usize) -> bool {
@@ -363,6 +381,19 @@ mod tests {
         assert_eq!(cache.get(&3), Some(&"c"));
         assert_eq!(cache.get(&4), Some(&"d"));
         assert_eq!(cache.len(), 3);
+    }
+
+    #[test]
+    fn byte_cache_retain_removes_rejected_entries_and_their_weight() {
+        let mut cache: ByteLruCache<u32, u32> = ByteLruCache::new(8, 100);
+        cache.insert(1, 10, 10);
+        cache.insert(2, 20, 20);
+        cache.insert(3, 30, 30);
+        assert_eq!(cache.retain(|_, value| *value != 20), 20);
+        assert_eq!(cache.bytes(), 40);
+        assert!(!cache.contains_key(&2));
+        assert_eq!(cache.get(&1), Some(&10));
+        assert_eq!(cache.get(&3), Some(&30));
     }
 
     #[test]

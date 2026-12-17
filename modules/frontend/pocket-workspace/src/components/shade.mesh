@@ -85,8 +85,9 @@
             <column class="pocket-card pocket-levels">
                 <row class="pocket-level">
                     <box class="pocket-level-chip"><icon class="pocket-level-glyph" name={volume_icon} size="22" /></box>
-                    <slider class="pocket-slider" value={volume} min="0" max="100" disabled={not audio_ready} onchange={setVolume} aria-label={t("level.volume")} />
-                    <text class="pocket-level-figure">{volume_figure}</text>
+                    <slider class="pocket-slider" value={volume} min="0" max="100" hidden={not audio_ready} onchange={setVolume} aria-label={t("level.volume")} />
+                    <text class="pocket-level-figure" hidden={not audio_ready}>{volume_figure}</text>
+                    <row class="pocket-level-note" hidden={audio_ready}><text class="pocket-level-note-text">{t("level.no_audio")}</text></row>
                 </row>
                 <row class="pocket-level">
                     <box class="pocket-level-chip"><icon class="pocket-level-glyph" name="display-brightness-high" size="22" /></box>
@@ -139,13 +140,13 @@
 
             <row class="pocket-power">
                 {#if pending == ""}
-                    <button class="pocket-pill" onclick={ask("suspend")} disabled={not session_ready}><icon name="system-suspend" size="18" /><text>{t("power.suspend")}</text></button>
-                    <button class="pocket-pill" onclick={ask("reboot")} disabled={not session_ready}><icon name="system-reboot" size="18" /><text>{t("power.reboot")}</text></button>
-                    <button class="pocket-pill pocket-pill-danger" onclick={ask("poweroff")} disabled={not session_ready} aria-label={t("power.poweroff")} title={t("power.poweroff")}><icon name="system-shutdown" size="18" /></button>
+                    <button class="pocket-pill" ref="powerSuspend" onclick={ask("suspend")} disabled={not session_ready}><icon name="system-suspend" size="18" /><text>{t("power.suspend")}</text></button>
+                    <button class="pocket-pill" ref="powerReboot" onclick={ask("reboot")} disabled={not session_ready}><icon name="system-reboot" size="18" /><text>{t("power.reboot")}</text></button>
+                    <button class="pocket-pill pocket-pill-danger" ref="powerPoweroff" onclick={ask("poweroff")} disabled={not session_ready} aria-label={t("power.poweroff")} title={t("power.poweroff")}><icon name="system-shutdown" size="18" /></button>
                 {:else}
-                    <text class="pocket-confirm">{t("power.confirm_" .. pending)}</text>
+                    <text class="pocket-confirm" role="alert">{t("power.confirm_" .. pending)}</text>
                     <box class="pocket-fill" />
-                    <button class="pocket-pill" onclick={cancel}><text>{t("power.cancel")}</text></button>
+                    <button class="pocket-pill" ref="powerCancel" onclick={cancel} keybind="power.cancel" onkeybind={cancel}><text>{t("power.cancel")}</text></button>
                     <button class="pocket-pill pocket-pill-danger" onclick={confirm}><text>{t("power." .. pending)}</text></button>
                 {/if}
             </row>
@@ -157,14 +158,15 @@
 local Launcher = require("./launcher.mesh")
 local ProfileMenu = require("@mesh/profile-menu")
 local t = import("mesh.i18n", "t")
-local media = require("mesh.media")
-local audio = require("mesh.audio")
-local network = require("mesh.network")
-local power = require("mesh.power")
+local media = require("@mesh/media/model")
+local audio = require("@mesh/audio/model")
+local network = require("@mesh/network/model")
+local power = require("@mesh/power/model")
+local clock_model = require("@mesh/clock/model")
 local notifications = require("mesh.notifications")
 local session = require("mesh.session")
-local bluetooth = require("mesh.bluetooth")
-local brightness = require("mesh.brightness")
+local bluetooth = require("@mesh/bluetooth/model")
+local brightness = require("@mesh/brightness/model")
 local display = require("mesh.display")
 
 tucked = false
@@ -177,77 +179,72 @@ weekday = ""
 date_label = ""
 
 local function tick()
-    local now = os.time()
-    clock = os.date("%H:%M", now)
-    hours = os.date("%H", now)
-    minutes = os.date("%M", now)
-    weekday = t("day." .. tostring(os.date("*t", now).wday))
-    date_label = mesh.locale.format_date(now, "long")
+    local time = clock_model.parts()
+    clock = time.time
+    hours = time.hh
+    minutes = time.mm
+    weekday = t("day." .. tostring(time.weekday))
+    date_label = mesh.locale.format_date(time.now, "long")
 end
 tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - os.time() % 60) * 1000)
-        tick()
-    end
+task.every(60000, tick, { align = "minute" })
+
+effect(function()
+    local link = network.status()
+    network_ready = link.available
+    wifi_on = link.wifi_enabled
+    network_icon = link.icon
+    network_label = not link.connected and t("status.offline") or link.kind == "ethernet" and t("status.wired")
+        or (link.ssid ~= "" and link.ssid or t("status.wifi"))
+    wifi_caption = link.kind == "wifi" and link.ssid or t("toggle.wifi")
 end)
 
 effect(function()
-    network_ready = network.available == true
-    wifi_on = network_ready and network.wifi_enabled == true
-    local online = network_ready and network.kind ~= "none"
-    network_icon = not online and "network-wireless-offline" or network.kind == "ethernet" and "network-wired"
-        or (network.signal or 0) >= 66 and "network-wireless-signal-excellent"
-        or (network.signal or 0) >= 33 and "network-wireless-signal-ok" or "network-wireless-signal-weak"
-    network_label = not online and t("status.offline") or network.kind == "ethernet" and t("status.wired")
-        or ((network.ssid or "") ~= "" and network.ssid or t("status.wifi"))
-    wifi_caption = online and network.kind == "wifi" and (network.ssid or t("toggle.wifi")) or t("toggle.wifi")
-end)
-
-effect(function()
-    local present = power.available == true and ((power.level or 0) > 0 or power.charging == true)
-    local level = present and math.clamp(math.floor((power.level or 0) + 0.5), 0, 100) or 0
+    local cell = power.battery()
+    local present, level = cell.present, cell.percent
     battery_figure = present and mesh.locale.format_percent(level) or ""
-    battery_icon = not present and "battery-full-charging" or power.charging and "battery-full-charging"
-        or level >= 80 and "battery-full" or level >= 40 and "battery-good" or level >= 15 and "battery-low" or "battery-caution"
-    battery_label = present and t(power.charging and "status.charging" or "status.battery", { value = tostring(level) }) or t("status.mains")
+    battery_icon = present and cell.icon or "battery-full-charging"
+    battery_label = present and t(cell.charging and "status.charging" or "status.battery", { value = tostring(level) }) or t("status.mains")
 end)
 
 effect(function()
-    audio_ready = audio.available == true
-    volume = math.floor((audio.percent or 0) + 0.5)
-    muted = audio_ready and audio.muted == true
-    volume_icon = (not audio_ready or muted or volume == 0) and "audio-volume-muted"
-        or volume < 34 and "audio-volume-low" or volume < 67 and "audio-volume-medium" or "audio-volume-high"
+    local output = audio.volume()
+    audio_ready = output.available
+    volume = output.percent
+    muted = output.muted
+    volume_icon = output.icon
     volume_label = audio_ready and t("level.volume_value", { value = mesh.locale.format_percent(volume) }) or t("level.no_audio")
     volume_figure = audio_ready and mesh.locale.format_percent(volume) or "–"
 end)
 
 effect(function()
-    light_ready = brightness.available == true
-    light = math.floor((brightness.level or 0) + 0.5)
-    light_figure = light_ready and mesh.locale.format_percent(light) or "–"
+    local backlight = brightness.level()
+    light_ready = backlight.available
+    light = backlight.percent
+    light_figure = light_ready and backlight.text or "–"
 end)
 
 effect(function()
-    bt_ready = bluetooth.available == true
-    bt_on = bt_ready and bluetooth.powered == true
-    display_ready = display.available == true
-    night = display_ready and display.night_light == true
-    session_ready = session.available == true
+    local adapter = bluetooth.status()
+    bt_ready = adapter.available
+    bt_on = adapter.powered
+    display_ready = display.available
+    night = display_ready and display.night_light
+    session_ready = session.available
 end)
 
 effect(function()
-    media_ready = media.available == true and (media.title or "") ~= ""
-    playing = media_ready and media.state.state == "playing"
-    track_title = media_ready and media.title or t("media.idle")
-    track_artist = media_ready and (media.artist or "") or t("media.idle_hint")
-    art = media_ready and (media.art_path or "") or ""
+    local track = media.now_playing()
+    media_ready = track.has_track
+    playing = track.playing
+    track_title = media_ready and track.title or t("media.idle")
+    track_artist = media_ready and track.artist or t("media.idle_hint")
+    art = media_ready and track.art or ""
 end)
 
 effect(function()
-    notes_ready = notifications.available == true
-    dnd = notes_ready and notifications.dnd == true
+    notes_ready = notifications.available
+    dnd = notes_ready and notifications.dnd
     local list = {}
     for _, note in (notes_ready and notifications.notifications or {}) do
         list[#list + 1] = {
@@ -273,20 +270,38 @@ function onSwipe(event)
 end
 
 function openSettings() pcall(mesh.shell.show_surface, "@mesh/settings") end
-function toggleWifi() if network_ready then network.set_wifi_enabled(not wifi_on) end end
-function toggleBluetooth() if bt_ready then bluetooth.set_enabled(not bt_on) end end
+function toggleWifi() network.set_wifi_enabled(not wifi_on) end
+function toggleBluetooth() bluetooth.set_enabled(not bt_on) end
 function toggleDnd() if notes_ready then notifications.set_dnd(not dnd) end end
-function toggleMute() if audio_ready then audio.toggle_mute() end end
-function toggleNight() if display_ready then display.set_night_light(not night, display.night_light_kelvin or 4500) end end
-function setVolume(value) if audio_ready then audio.set_volume("default", value) end end
-function setLight(value) if light_ready then brightness.set(value) end end
+function toggleMute() audio.toggle_mute() end
+function toggleNight() if display_ready then display.set_night_light(not night, display.night_light_kelvin) end end
+function setVolume(value) audio.set(value) end
+function setLight(value) brightness.set(value) end
 function previous() if media_ready then media.previous() end end
-function playPause() if media_ready then media.play_pause() end end
+function playPause() if media_ready then media.toggle() end end
 function nextTrack() if media_ready then media.next() end end
 function clearNotes() if notes_ready then notifications.clear() end end
 function dismiss(id) if notes_ready then notifications.dismiss(id) end end
-function ask(action) pending = action end
-function cancel() pending = "" end
+local POWER_REFS = { suspend = "powerSuspend", reboot = "powerReboot", poweroff = "powerPoweroff" }
+
+-- The pressed button leaves the tree when the row swaps, so focus is moved
+-- to the swapped-in control once it has been built.
+local function focusLater(name)
+    task.spawn(function()
+        task.sleep(60)
+        refs[name]:focus()
+    end)
+end
+
+function ask(action)
+    pending = action
+    focusLater("powerCancel")
+end
+function cancel()
+    local action = pending
+    pending = ""
+    if POWER_REFS[action] then focusLater(POWER_REFS[action]) end
+end
 function confirm()
     local action = pending
     pending = ""
@@ -320,10 +335,11 @@ end
         width: 26px;
         padding: 0;
         flex-shrink: 0;
-        align-self: stretch;
+        height: 140px;
+        align-self: center;
         justify-content: center;
         align-items: center;
-        border-radius: 0;
+        border-radius: 13px;
         background: transparent;
         cursor: grab;
     }
@@ -388,8 +404,7 @@ end
     .pocket-round:disabled { opacity: 0.45; transform: scale(1); }
     .pocket-round-on { background: var(--pocket-lime); color: var(--pocket-lime-ink); }
     .pocket-round-on:hover { background: var(--pocket-lime); }
-    .pocket-round-accent { background: var(--pocket-sky); color: var(--pocket-night); }
-    .pocket-round-accent:hover { background: var(--pocket-sky); }
+    .pocket-round-accent { color: var(--pocket-sky); }
     .pocket-round-glyph { width: 26px; height: 26px; color: inherit; }
 
     .pocket-round-small {
@@ -413,12 +428,14 @@ end
     .pocket-slider { flex-grow: 1; height: 52px; padding: 0; }
     .pocket-slider::track { height: 52px; border-radius: 26px; background: var(--pocket-card-raised); }
     .pocket-slider::fill { height: 52px; border-radius: 26px; background: var(--pocket-lime); }
-    /* As tall as the fill, so a short fill at a low level stays hidden behind
-    the thumb instead of showing as a lime rim around it. */
-    .pocket-slider::thumb { width: 52px; height: 52px; border-radius: 26px; background: var(--pocket-ink); border: 5px solid var(--pocket-lime); }
+    /* A slim handle inside the fat track, so the lime fill carries the level
+    and the thumb does not read as a pressed round button. */
+    .pocket-slider::thumb { width: 8px; height: 32px; border-radius: 4px; background: var(--pocket-ink); border: 0px solid transparent; }
+    .pocket-level-note { flex-grow: 1; height: 52px; padding-inline: 20px; align-items: center; border-radius: 26px; border: 1px dashed var(--pocket-card-raised); }
+    .pocket-level-note-text { font-size: 15px; font-weight: 600; color: var(--pocket-ink); opacity: 0.7; }
     .pocket-level-figure { width: 50px; height: 22px; font-size: 16px; font-weight: 600; text-align: right; color: var(--pocket-ink); }
 
-    .pocket-player { flex-direction: row; gap: 10px; align-items: center; padding: 12px; }
+    .pocket-player { flex-direction: row; gap: 6px; align-items: center; padding: 12px; }
     .pocket-art { width: 64px; height: 64px; flex-shrink: 0; overflow: hidden; border-radius: 20px; justify-content: center; align-items: center; background: linear-gradient(135deg, var(--pocket-violet), var(--pocket-ember)); }
     .pocket-art-image { width: 64px; height: 64px; }
     .pocket-art-glyph { width: 28px; height: 28px; color: var(--pocket-ink); }

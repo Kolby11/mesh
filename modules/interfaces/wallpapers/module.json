@@ -18,10 +18,12 @@
           },
           "directory": {
             "type": "string",
+            "default": "",
             "description": "Absolute path of the wallpaper directory"
           },
           "wallpapers": {
             "type": "Wallpaper[]",
+            "default": [],
             "description": "Images in the directory, sorted by name"
           }
         },

@@ -2,7 +2,7 @@ use super::*;
 
 fn media_payload() -> serde_json::Value {
     serde_json::json!({
-        "available": true, "state": "playing", "player": "test", "title": "Cherry Blossom",
+        "available": true, "playback_state": "playing", "player": "test", "title": "Cherry Blossom",
         "artist": "Empire Of The Sun", "position": 93, "length": 208, "updated_at": 0
     })
 }
@@ -236,8 +236,9 @@ fn editing_a_card_offers_presets_and_keeps_the_surface_height_while_dragging() {
     let resting = root_height(&component);
     press(&mut component, "editToggle", 1920, 1000);
     paint(&mut component, 1920, 1000);
+    paint(&mut component, 1920, 1000);
     let editing = root_height(&component);
-    assert!(editing >= 640.0, "editing reserves the cards' largest extent: {editing}");
+    assert_eq!(editing, 1000.0, "editing fills the output so a drag reaches its bottom");
 
     let chip = |component: &FrontendSurfaceComponent, index: usize| {
         let tree = component.last_tree.as_ref().unwrap();
@@ -301,7 +302,7 @@ fn desktop_spectrum_remeasures_shadow_when_playback_changes() {
     let theme = themed("bubblegum", "Bubblegum");
     let frame = |component: &mut FrontendSurfaceComponent| {
         let size = component.measured_size.unwrap_or((1920, 1000));
-        let padded = (size.0, size.1 + component.bottom_paint_overflow);
+        let padded = (size.0, size.1 + component.paint_overflow.bottom);
         let mut pixels = PixelBuffer::new(padded.0, padded.1);
         component.request_paint();
         component
@@ -322,7 +323,7 @@ fn desktop_spectrum_remeasures_shadow_when_playback_changes() {
         );
         frame(&mut component);
         assert_eq!(component.measured_size, Some(size));
-        assert_eq!(component.bottom_paint_overflow, if active { 6 } else { 0 });
+        assert_eq!(component.paint_overflow.bottom, if active { 6 } else { 0 });
         let pixels = frame(&mut component);
         if active {
             let strip = card(&component, "spectrum-strip");
@@ -331,5 +332,80 @@ fn desktop_spectrum_remeasures_shadow_when_playback_changes() {
             let y = size.1 as usize + 5;
             assert_eq!(pixels.data()[4 * (y * size.0 as usize + x) + 3], 255);
         }
+    }
+}
+
+/// Reported live: moving one widget shifted every other one. Widgets at their
+/// default place are drawn by the stylesheet; the first move used to pin all
+/// of them from script-side measurements that disagreed with that layout.
+#[test]
+fn moving_a_widget_leaves_the_others_in_place() {
+    // Each widget's card wrapper, in board order (media, then weather).
+    let painted = |component: &FrontendSurfaceComponent, index: usize| {
+        fn cards<'a>(node: &'a WidgetNode, out: &mut Vec<&'a WidgetNode>) {
+            if node.attributes.get_by_name("class").is_some_and(|c| c.split_whitespace().any(|c| c == "widget-card")) {
+                out.push(node);
+            }
+            node.children.iter().for_each(|child| cards(child, out));
+        }
+        let mut found = Vec::new();
+        cards(component.last_tree.as_ref().unwrap(), &mut found);
+        let bounds = mesh_core_render::display_list::widget_subtree_visual_bounds(found[index]).unwrap();
+        (bounds.x.round(), bounds.y.round())
+    };
+    let mut component = widgets("move");
+    paint(&mut component, 1920, 1000);
+    paint(&mut component, 1920, 1000);
+    let media = painted(&component, 0);
+    let weather = painted(&component, 1);
+    let key = component.root_instance_key().to_owned();
+    component
+        .call_namespaced_handler(
+            &format!("__mesh_embed__::{key}::onMove"),
+            &[serde_json::json!("media-1"), serde_json::json!(40), serde_json::json!(120), serde_json::json!(true)],
+        )
+        .unwrap();
+    paint(&mut component, 1920, 1000);
+    paint(&mut component, 1920, 1000);
+    assert_eq!(painted(&component, 0), (media.0 + 40.0, media.1 + 120.0), "the moved card follows the drag exactly");
+    assert_eq!(painted(&component, 1), weather, "the other card does not move");
+}
+
+/// Reported live: in edit mode a widget dragged toward the bottom-right corner
+/// left the board. The board spans the output between the bar and the dock,
+/// so the card was cut off at the dock and the parts that escaped the surface
+/// were drawn a second time as overflow popups.
+#[test]
+fn a_widget_dragged_past_the_corner_stays_on_the_board_while_editing() {
+    let (width, height) = (1920, 879);
+    let mut component = widgets("corner");
+    paint(&mut component, width, height);
+    paint(&mut component, width, height);
+    press(&mut component, "editToggle", width, height);
+    paint(&mut component, width, height);
+    paint(&mut component, width, height);
+    let key = component.root_instance_key().to_owned();
+    let steps: [(&str, Vec<serde_json::Value>); 3] = [
+        ("onMove", vec![serde_json::json!("media-1"), serde_json::json!(900), serde_json::json!(500), serde_json::json!(true)]),
+        ("onMove", vec![serde_json::json!("media-1"), serde_json::json!(2400), serde_json::json!(1400), serde_json::json!(true)]),
+        // The large size grows the card past the bottom-right corner.
+        ("onPreset", vec![serde_json::json!("media-1"), serde_json::json!("large")]),
+    ];
+    for (handler, args) in steps {
+        component
+            .call_namespaced_handler(&format!("__mesh_embed__::{key}::{handler}"), &args)
+            .unwrap();
+        paint(&mut component, width, height);
+        paint(&mut component, width, height);
+        let tree = component.last_tree.as_ref().unwrap();
+        let board = first_node_with_ref(tree, "widgetDesktop").unwrap().layout;
+        assert_eq!(board.height, height as f32, "the editing board fills the surface");
+        let card = first_node_by_class(tree, "widget-card").unwrap();
+        // Layout bounds under the card's `translate`.
+        let placed = find_node_bounds_by_key(tree, card.mesh_key().unwrap(), 0.0, 0.0).unwrap();
+        assert!(
+            placed.2 <= board.x + board.width + 0.5 && placed.3 <= board.y + board.height + 0.5,
+            "{handler}{args:?}: card at {placed:?} leaves the board {board:?}"
+        );
     }
 }

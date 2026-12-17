@@ -32,12 +32,14 @@ struct EffectInputs {
     generation: u64,
     revision: u64,
     public: HashMap<String, Option<Arc<serde_json::Value>>>,
-    /// Table globals the effect did not read through its environment, with
-    /// the Lua table each held. The effect can still reach such a table
-    /// through a reference taken earlier, so an in-place change re-runs it;
-    /// a replaced table is one no earlier reference points at.
+    /// Table globals the effect did not read by name, with the Lua table each
+    /// held. The effect can still reach such a table through a reference
+    /// taken earlier, so an in-place change re-runs it; a replaced table is
+    /// one no earlier reference points at.
     aliased: HashMap<String, (usize, Option<Arc<serde_json::Value>>)>,
     services: HashMap<String, (Option<Arc<serde_json::Value>>, HashSet<String>)>,
+    /// Computeds the effect called, with the version each held.
+    computeds: HashMap<u64, u64>,
 }
 
 impl ScriptContext {
@@ -94,8 +96,9 @@ impl ScriptContext {
             .map_err(lua_err)
     }
 
+    /// Whether this context has effects or computeds to settle.
     pub fn has_reactive_effects(&self) -> bool {
-        !self.effects.lock().unwrap().entries.is_empty()
+        !self.effects.lock().unwrap().entries.is_empty() || self.has_computeds()
     }
 
     pub fn invalidate_reactive_effects(&self) {
@@ -103,18 +106,21 @@ impl ScriptContext {
     }
 
     pub fn reactive_effects_need_run(&self) -> bool {
-        self.effects
-            .lock()
-            .unwrap()
-            .entries
-            .values()
-            .any(|effect| self.effect_due(effect))
+        self.computed_globals_stale()
+            || self
+                .effects
+                .lock()
+                .unwrap()
+                .entries
+                .values()
+                .any(|effect| self.effect_due(effect, false))
     }
 
     fn effect_inputs(
         &self,
         reads: HashMap<String, HashSet<String>>,
         mut members: HashSet<String>,
+        computeds: HashMap<u64, u64>,
     ) -> EffectInputs {
         let aliased = self
             .user_global_keys
@@ -131,6 +137,7 @@ impl ScriptContext {
         let services = self.service_context_state.lock().unwrap();
         EffectInputs {
             aliased,
+            computeds,
             generation: self.state.mutation_generation(),
             revision: self.effect_revision.load(Ordering::Acquire),
             public: members
@@ -150,6 +157,97 @@ impl ScriptContext {
         }
     }
 
+    /// Move every compound global behind the environment's `__index`, so the
+    /// running effect's reads of them are recorded like scalar reads. A raw
+    /// key in `_ENV` is read without any metamethod, which is why they are
+    /// otherwise invisible. The first read or write of a moved name returns
+    /// it to `_ENV`; [`Self::restore_compound_globals`] returns the rest.
+    fn observe_compound_global_reads(&mut self) {
+        let Some(observed) = self.observed_compound_globals.clone() else {
+            return;
+        };
+        let compound = |key: &&String| !self.proxied_scalar_global_keys.contains(*key);
+        let current = self
+            .compound_global_names
+            .as_ref()
+            .is_some_and(|(cached, _)| {
+                cached
+                    .iter()
+                    .eq(self.user_global_keys.iter().filter(compound))
+            });
+        if !current {
+            let cached: Vec<String> = self
+                .user_global_keys
+                .iter()
+                .filter(compound)
+                .cloned()
+                .collect();
+            let Ok(table) = self
+                .lua()
+                .create_sequence_from(cached.iter().map(String::as_str))
+            else {
+                return;
+            };
+            self.compound_global_names = Some((cached, table));
+        }
+        let Some((_, names)) = self.compound_global_names.as_ref() else {
+            return;
+        };
+        // SAFETY: slots 1–3 hold `_ENV`, the observed table and the name
+        // array. Each iteration pushes at most three values above them and
+        // truncates back to slot 3. Raw access runs no metamethods.
+        let _ = unsafe {
+            self.lua()
+                .exec_raw::<()>((self.env().clone(), observed, names.clone()), |state| {
+                    use mlua::ffi;
+                    if ffi::lua_checkstack(state, 4) == 0 {
+                        return;
+                    }
+                    for index in 1..=ffi::lua_objlen(state, 3) {
+                        ffi::lua_rawgeti(state, 3, index as ffi::lua_Integer);
+                        ffi::lua_pushvalue(state, 4);
+                        if ffi::lua_rawget(state, 1) != ffi::LUA_TNIL {
+                            ffi::lua_pushvalue(state, 4);
+                            ffi::lua_insert(state, -2);
+                            ffi::lua_rawset(state, 2);
+                            ffi::lua_pushnil(state);
+                            ffi::lua_rawset(state, 1);
+                        }
+                        ffi::lua_settop(state, 3);
+                    }
+                    ffi::lua_settop(state, 0);
+                })
+        };
+    }
+
+    /// Return the moved globals the effect neither read nor assigned to `_ENV`.
+    fn restore_compound_globals(&self) {
+        let Some(observed) = self.observed_compound_globals.as_ref() else {
+            return;
+        };
+        // SAFETY: slots 1–2 hold `_ENV` and the observed table. `lua_next`
+        // leaves the key at slot 3 and the value at slot 4; the raw set on
+        // `_ENV` consumes a copy of the key and the value. Assigning existing
+        // fields during traversal is permitted.
+        let _ = unsafe {
+            self.lua()
+                .exec_raw::<()>((self.env().clone(), observed.clone()), |state| {
+                    use mlua::ffi;
+                    if ffi::lua_checkstack(state, 4) == 0 {
+                        return;
+                    }
+                    ffi::lua_pushnil(state);
+                    while ffi::lua_next(state, 2) != 0 {
+                        ffi::lua_pushvalue(state, 3);
+                        ffi::lua_insert(state, 4);
+                        ffi::lua_rawset(state, 1);
+                    }
+                    ffi::lua_cleartable(state, 2);
+                    ffi::lua_settop(state, 0);
+                })
+        };
+    }
+
     /// The address of the Lua table a global holds; zero for anything else.
     fn global_table_identity(&self, key: &str) -> usize {
         match self.env().raw_get::<LuaValue>(key) {
@@ -158,7 +256,10 @@ impl ScriptContext {
         }
     }
 
-    fn effect_due(&self, effect: &ReactiveEffect) -> bool {
+    /// Whether an effect must run. With `evaluate`, stale computeds it read
+    /// are evaluated first, so only a changed value counts; without, any
+    /// possibly stale computed does.
+    fn effect_due(&self, effect: &ReactiveEffect, evaluate: bool) -> bool {
         if effect.cancelled.load(Ordering::Acquire) {
             return false;
         }
@@ -166,6 +267,18 @@ impl ScriptContext {
             return true;
         };
         if inputs.revision != self.effect_revision.load(Ordering::Acquire) {
+            return true;
+        }
+        if let Some(computeds) = &self.computeds
+            && inputs.computeds.iter().any(|(id, version)| {
+                if evaluate {
+                    let _ = computeds.refresh(self.lua(), *id);
+                    computeds.version(*id) != Some(*version)
+                } else {
+                    computeds.changed_since(*id, *version)
+                }
+            })
+        {
             return true;
         }
         if inputs.generation != self.state.mutation_generation()
@@ -218,10 +331,17 @@ impl ScriptContext {
         if !self.has_reactive_effects() {
             return Vec::new();
         }
-        let mut errors = Vec::new();
         if let Err(error) = self.ensure_initialized() {
             return vec![error];
         }
+        self.publish_computed_globals();
+        let mut errors = self.settle_effects();
+        errors.extend(self.take_computed_errors());
+        errors
+    }
+
+    fn settle_effects(&mut self) -> Vec<ScriptError> {
+        let mut errors = Vec::new();
         for _ in 0..MAX_SETTLE_ROUNDS {
             let mut entries = {
                 let mut queue = self.effects.lock().unwrap();
@@ -231,7 +351,7 @@ impl ScriptContext {
             };
             let mut ran = false;
             for effect in entries.values_mut() {
-                if !self.effect_due(effect) {
+                if !self.effect_due(effect, true) {
                     if let Some(inputs) = &mut effect.inputs {
                         inputs.generation = self.state.mutation_generation();
                         let services = self.service_context_state.lock().unwrap();
@@ -261,6 +381,10 @@ impl ScriptContext {
                 *self.effect_member_reads.lock().unwrap() = Some(HashSet::new());
                 self.tracking_effect_members.store(true, Ordering::Release);
                 self.tracking_storage_reads.store(true, Ordering::Release);
+                self.observe_compound_global_reads();
+                if let Some(computeds) = &self.computeds {
+                    computeds.push_frame();
+                }
                 let result = (|| {
                     let _budget = self.realm_policy.begin_callback();
                     let callback: Function = self
@@ -271,6 +395,12 @@ impl ScriptContext {
                         .call::<LuaValue>(self.current_self_table()?)
                         .map_err(map_lua_error)
                 })();
+                let computed_reads = self
+                    .computeds
+                    .as_ref()
+                    .map(|computeds| computeds.pop_frame())
+                    .unwrap_or_default();
+                self.restore_compound_globals();
                 self.tracking_storage_reads.store(false, Ordering::Release);
                 let members = self
                     .effect_member_reads
@@ -282,7 +412,7 @@ impl ScriptContext {
                 self.sync_state_from_lua();
                 self.sync_side_channels();
                 self.tracking_effect_members.store(false, Ordering::Release);
-                effect.inputs = Some(self.effect_inputs(reads, members));
+                effect.inputs = Some(self.effect_inputs(reads, members, computed_reads));
                 match result {
                     Ok(LuaValue::Function(cleanup)) if effect.cancelled.load(Ordering::Acquire) => {
                         let _budget = self.realm_policy.begin_callback();
@@ -319,7 +449,7 @@ impl ScriptContext {
             .unwrap()
             .entries
             .values()
-            .any(|effect| self.effect_due(effect))
+            .any(|effect| self.effect_due(effect, true))
         {
             errors.push(ScriptError::LuaError(
                 "reactive effects did not settle within eight rounds".into(),

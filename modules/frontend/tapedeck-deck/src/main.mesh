@@ -33,7 +33,20 @@
                     </column>
                     <column class="deck-small-key-col">
                         <box class="deck-switcher-slot">
-                            <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface)" trigger_hover="transparent" />
+                            <ProfileSwitcher
+                                side="top"
+                                trigger_color="var(--deck-ink)"
+                                trigger_hover="transparent"
+                                menu_surface="var(--deck-metal)"
+                                menu_outline="var(--deck-ink)"
+                                menu_radius="4px"
+                                menu_ink="var(--deck-ink)"
+                                menu_muted_ink="var(--deck-ink-soft)"
+                                menu_row_hover="var(--deck-key-pressed)"
+                                menu_row_radius="3px"
+                                menu_accent="var(--deck-ink)"
+                                menu_on_accent="var(--deck-lamp-amber)"
+                            />
                         </box>
                         <text class="deck-key-caption">{t("deck.source")}</text>
                     </column>
@@ -101,7 +114,7 @@
                             <box class="deck-eject-bar" />
                         </column>
                         <text class="deck-tkey-caption" aria-hidden="true">{t("deck.eject_caption")}</text>
-                        <Launcher side="top" />
+                        <Launcher side="top" gap={144} />
                     </button>
                 </row>
             </column>
@@ -132,7 +145,7 @@
 
             <row class="deck-section deck-meters">
                 <column class="deck-meter-col">
-                    <button class="deck-meter" onclick={onMute} onscroll={onVolumeScroll} title={volume_label} aria-label={volume_label} aria-pressed={muted}>
+                    <button class="deck-meter" onclick={onMute} onscroll={onVolumeScroll} disabled={not audio_present} title={volume_label} aria-label={volume_label} aria-pressed={muted}>
                         <stack class="deck-meter-face">
                             <shape class="deck-meter-arc" type="arc" start="-50" end="30" aria-hidden="true" />
                             <shape class="deck-meter-arc deck-meter-arc-red" type="arc" start="30" end="50" aria-hidden="true" />
@@ -147,11 +160,11 @@
                     <row class="deck-meter-foot">
                         <text class="deck-meter-name">{t("deck.volume")}</text>
                         <box class="deck-lamp deck-lamp-small" class:deck-lamp-red={muted} aria-hidden="true" />
-                        <text class="deck-meter-value deck-level-value">{volume_value}</text>
-                        <button class="deck-rocker" onclick={onVolumeDown} disabled={not audio_present} title={t("deck.volume_down")} aria-label={t("deck.volume_down")}>
+                        <text class="deck-meter-value deck-level-value" class:deck-level-none={not audio_present}>{volume_value}</text>
+                        <button class="deck-rocker" onclick={onVolumeDown} hidden={not audio_present} title={t("deck.volume_down")} aria-label={t("deck.volume_down")}>
                             <text class="deck-rocker-text">−</text>
                         </button>
-                        <button class="deck-rocker" onclick={onVolumeUp} disabled={not audio_present} title={t("deck.volume_up")} aria-label={t("deck.volume_up")}>
+                        <button class="deck-rocker" onclick={onVolumeUp} hidden={not audio_present} title={t("deck.volume_up")} aria-label={t("deck.volume_up")}>
                             <text class="deck-rocker-text">+</text>
                         </button>
                     </row>
@@ -204,10 +217,11 @@ local function optional(name)
 end
 
 local wm = optional("mesh.wm")
-local media = optional("mesh.media")
-local audio = optional("mesh.audio")
-local power = optional("mesh.power")
-local network = optional("mesh.network")
+local media = require("@mesh/media/model")
+local audio = require("@mesh/audio/model")
+local power = require("@mesh/power/model")
+local clock_model = require("@mesh/clock/model")
+local network = require("@mesh/network/model")
 local notifications = optional("mesh.notifications")
 
 -- Three spoke holes and a toothed hub in a 100x100 view box; even-odd turns
@@ -264,8 +278,8 @@ effect(function()
     local occupied = {}
     local active = 1
     if wm and wm.available then
-        active = wm.active_workspace or 1
-        for _, workspace in wm.workspaces or {} do
+        active = wm.active_workspace
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 count = math.max(count, math.min(workspace.id, 10))
@@ -286,13 +300,13 @@ effect(function()
 end)
 
 effect(function()
-    media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
-    playing = media_present and media.state.state == "playing"
+    local track = media.now_playing()
+    media_present = track.has_track
+    playing = track.playing
     if media_present then
-        track_title = media.title
-        track_artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
-        local length = tonumber(media.length) or 0
-        local progress = length > 0 and math.clamp((tonumber(media.position) or 0) / length, 0, 1) or 0.3
+        track_title = track.title
+        track_artist = track.artist ~= "" and track.artist or track.player
+        local progress = track.length > 0 and track.progress or 0.3
         left_pack = string.format("%dpx", math.floor(40 - 14 * progress))
         right_pack = string.format("%dpx", math.floor(26 + 14 * progress))
     else
@@ -304,11 +318,12 @@ effect(function()
 end)
 
 effect(function()
-    audio_present = audio ~= nil and audio.available == true
-    muted = audio_present and audio.muted == true
-    local percent = audio_present and math.floor((audio.percent or 0) + 0.5) or 0
-    volume_needle = needle(muted and 0 or percent / 100)
-    volume_value = not audio_present and "--" or muted and t("deck.volume_mute_short") or (tostring(percent) .. "%")
+    local output = audio.volume()
+    audio_present = output.available
+    muted = output.muted
+    local percent = output.percent
+    volume_needle = needle(output.level / 100)
+    volume_value = not audio_present and t("deck.volume_none") or muted and t("deck.volume_mute_short") or (tostring(percent) .. "%")
     if not audio_present then
         volume_label = t("deck.volume_unavailable")
     elseif muted then
@@ -319,19 +334,17 @@ effect(function()
 end)
 
 effect(function()
-    local present = power ~= nil and power.available == true
-    if not present then
-        charging = false
-        battery_low = false
+    local cell = power.battery()
+    charging = cell.charging
+    battery_low = cell.low
+    if not cell.present then
         battery_needle = needle(1)
         battery_value = "AC"
         battery_unit = "LINE"
         battery_label = t("deck.battery_line")
         return
     end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
-    charging = power.charging == true
-    battery_low = level <= 15 and not charging
+    local level = cell.percent
     battery_needle = needle(level / 100)
     battery_value = string.format("%d%%", level)
     battery_unit = charging and "CHG" or "BATT"
@@ -340,16 +353,17 @@ end)
 
 effect(function()
     local lit = 0
-    if network ~= nil and network.available == true and network.kind ~= "none" then
-        if network.kind == "ethernet" then
+    local link = network.status()
+    if link.connected then
+        if link.kind == "ethernet" then
             lit = 5
             network_short = "LINE"
             network_label = t("net.wired")
         else
-            local signal = network.signal or 0
+            local signal = link.strength
             lit = math.clamp(math.ceil(signal / 20), 1, 5)
             network_short = "WIFI"
-            local name = (network.ssid or "") ~= "" and network.ssid or t("net.wifi")
+            local name = link.ssid ~= "" and link.ssid or t("net.wifi")
             network_label = t("net.wifi_value", { name = name, signal = tostring(signal) })
         end
     else
@@ -366,7 +380,7 @@ end)
 effect(function()
     local count = 0
     if notifications and notifications.available then
-        count = #(notifications.notifications or {})
+        count = #notifications.notifications
     end
     note_count = count
     note_count_label = string.format("%02d", math.min(count, 99))
@@ -374,30 +388,24 @@ effect(function()
 end)
 
 local function render_counter()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if not ok or not parts then return 0 end
-    local text = show_date and string.format("%02d%02d", parts.month, parts.day)
-        or string.format("%02d%02d", parts.hour, parts.min)
+    local parts = clock_model.parts()
+    local shown = parts.digits
+    if show_date then
+        shown = { string.sub(parts.mo, 1, 1), string.sub(parts.mo, 2, 2), string.sub(parts.dd, 1, 1), string.sub(parts.dd, 2, 2) }
+    end
     local digits = {}
     for index = 1, 4 do
-        digits[index] = { id = index, value = string.sub(text, index, index), gap = index == 2 }
+        digits[index] = { id = index, value = shown[index], gap = index == 2 }
     end
     counter_digits = digits
-    date_label = mesh.locale.format_date(now, "full")
-    lcd_text = string.upper(os.date(show_date and "%H:%M" or "%a %d %b", now))
+    date_label = mesh.locale.format_date(parts.now, "full")
+    lcd_text = show_date and parts.time or mesh.locale.upper(parts.weekday_short .. " " .. parts.dd .. " " .. parts.month_short)
     counter_label = show_date and t("deck.counter_date", { date = date_label })
-        or t("deck.counter_time", { time = string.format("%02d:%02d", parts.hour, parts.min), date = date_label })
-    return parts.sec
+        or t("deck.counter_time", { time = parts.time, date = date_label })
 end
 
-local second = render_counter()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = render_counter()
-    end
-end)
+render_counter()
+task.every(60000, render_counter, { align = "minute" })
 
 function onCounter()
     show_date = not show_date
@@ -408,18 +416,17 @@ function onWorkspace(id)
     if wm and wm.available then wm.focus_workspace(id) end
 end
 
-function onPlayPause() if media then media.play_pause() end end
-function onPrevious() if media then media.previous() end end
-function onNext() if media then media.next() end end
+function onPlayPause() media.toggle() end
+function onPrevious() media.previous() end
+function onNext() media.next() end
 
-function onMute() if audio_present then audio.toggle_mute() end end
-function onVolumeUp() if audio_present then audio.volume_up() end end
-function onVolumeDown() if audio_present then audio.volume_down() end end
+function onMute() audio.toggle_mute() end
+function onVolumeUp() audio.raise() end
+function onVolumeDown() audio.lower() end
 
 function onVolumeScroll(event)
-    if not audio_present then return end
     local dy = event and event.delta and event.delta.y or 0
-    if dy < 0 then audio.volume_up() elseif dy > 0 then audio.volume_down() end
+    if dy < 0 then audio.raise() elseif dy > 0 then audio.lower() end
 end
 
 function onSettings()
@@ -609,12 +616,12 @@ end
     .deck-small-glyph { width: 14px; height: 14px; color: inherit; }
 
     .deck-key-caption {
-        height: 12px;
-        font-size: 9px;
+        height: 14px;
+        font-size: 11px;
         font-weight: 700;
-        letter-spacing: 1.5px;
+        letter-spacing: 1.2px;
         line-height: 1.2;
-        color: var(--deck-ink-soft);
+        color: var(--deck-ink);
     }
 
     /* Popover shells: a component-root popover lays out at its content size. */
@@ -849,7 +856,7 @@ end
         transform: rotate(0deg);
     }
 
-    .deck-reel-spin { animation: deck-spin 2400ms steps(24) infinite; }
+    .deck-reel-spin { animation: deck-spin 2400ms steps(6) infinite; }
 
     .deck-tape-run {
         flex-grow: 1;
@@ -1188,7 +1195,7 @@ end
         transition: transform 420ms cubic-bezier(0.34, 1.4, 0.5, 1);
     }
 
-    .deck-needle-live { animation: deck-needle-flutter 1800ms steps(9) infinite; }
+    .deck-needle-live { animation: deck-needle-flutter 1800ms steps(5) infinite; }
 
     @keyframes deck-needle-flutter {
         0% { opacity: 1; }
@@ -1220,6 +1227,7 @@ end
 
     .deck-meter-value { font-family: "DejaVu Sans Mono"; letter-spacing: 0; color: var(--deck-ink); }
     .deck-level-value { width: 34px; text-align: center; }
+    .deck-level-none { width: auto; color: var(--deck-meter-red); }
 
     .deck-rocker {
         width: 30px;

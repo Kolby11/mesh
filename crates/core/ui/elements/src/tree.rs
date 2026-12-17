@@ -352,7 +352,7 @@ pub struct WidgetNodeAuthored {
     /// projection and must not become the source for the next normalization
     /// pass, or removed ARIA attributes can leave stale values behind.
     accessibility_baseline: Option<AccessibilityInfo>,
-    module_id: Option<Arc<str>>,
+    module_id: Option<mesh_core_component::style::ModuleScope>,
     render_source_scope: Option<Arc<str>>,
     render_imports: Option<Arc<crate::RenderImportScope>>,
     pub service_field_reads: Vec<(String, String)>,
@@ -469,7 +469,7 @@ impl TemplateBindings {
     }
 }
 
-/// A fixed-shape native loop's source and last published ordered keys.
+/// A native keyed loop's source and last published ordered keys.
 #[derive(Debug, Clone)]
 #[doc(hidden)]
 pub struct KeyedTemplateList {
@@ -477,6 +477,9 @@ pub struct KeyedTemplateList {
     pub item_name: String,
     pub key: String,
     pub valid_keys: bool,
+    /// Its items contain keyed loops, so a changed item may change shape and
+    /// is rebuilt; only unchanged items are left in place.
+    pub nested: bool,
     /// Static item-field dependency of a plain key reference, excluding the item name.
     pub key_path: Option<Arc<[String]>>,
     pub keys: Arc<[serde_json::Value]>,
@@ -496,6 +499,9 @@ pub struct WidgetCompositionMetadata {
     pub promoted_window: bool,
     /// Generated component-error content; the shell constrains its layout.
     pub error_placeholder: bool,
+    /// Synthetic node that holds one embedded component instance. Layout
+    /// treats a sole authored root below it as the parent's flex item.
+    pub component_wrapper: bool,
 }
 
 /// A node produced by evaluating a template against script state.
@@ -523,6 +529,8 @@ pub struct WidgetNode {
     mesh_key: Option<String>,
     /// Consumed while assigning shell runtime keys; never exposed to styles.
     loop_identity: Option<Arc<str>>,
+    /// Context keys this node sets for itself and its descendants.
+    context_writes: mesh_core_theme::ContextWritesId,
     /// Cached split `class` tokens derived from the raw `class` attribute.
     cached_class_attr: Option<String>,
     cached_classes: Vec<String>,
@@ -706,6 +714,7 @@ impl WidgetNode {
             text_selection: None,
             mesh_key: None,
             loop_identity: None,
+            context_writes: mesh_core_theme::ContextWritesId::NONE,
             cached_class_attr: None,
             cached_classes: Vec::new(),
             surface_root: false,
@@ -917,6 +926,16 @@ impl WidgetNode {
         self.composition.promoted_window
     }
 
+    /// Mark this node as the synthetic wrapper of an embedded component
+    /// instance. See [`WidgetCompositionMetadata::component_wrapper`].
+    pub fn mark_component_wrapper(&mut self) {
+        self.composition.component_wrapper = true;
+    }
+
+    pub fn is_component_wrapper(&self) -> bool {
+        self.composition.component_wrapper
+    }
+
     pub fn set_mesh_key(&mut self, key: impl Into<String>) {
         self.mesh_key = Some(key.into());
     }
@@ -957,13 +976,68 @@ impl WidgetNode {
         self.loop_identity.as_deref()
     }
 
-    pub fn set_module_id(&mut self, module_id: impl Into<Arc<str>>) {
-        self.module_id = Some(module_id.into());
+    /// `content` as it is shaped, measured and painted: after
+    /// `text-transform`.
+    pub fn shaped_text<'a>(&self, content: &'a str) -> std::borrow::Cow<'a, str> {
+        self.computed_style.text_transform.apply(content)
+    }
+
+    /// OpenType features for shaping this node's text: the `font-features`
+    /// attribute when set, otherwise CSS `font-feature-settings`.
+    pub fn shaping_features(&self) -> &str {
+        match self.attributes.get(crate::Prop::FontFeatures) {
+            Some(features) => features.as_str(),
+            None => &self.computed_style.font_feature_settings,
+        }
+    }
+
+    /// The context keys this node writes; its descendants inherit the
+    /// resulting set.
+    pub fn context_writes(&self) -> mesh_core_theme::ContextWritesId {
+        self.context_writes
+    }
+
+    /// Make this node a tree root that writes `writes` over the contract
+    /// defaults. Unlike [`Self::set_context_writes`] the resolved set is
+    /// stored at once, for roots whose own style a restyle leaves alone.
+    pub fn seed_root_context(&mut self, writes: mesh_core_theme::ContextWritesId) {
+        self.set_context_writes(writes);
+        let context = mesh_core_theme::ContextSetId::DEFAULT.derive(writes);
+        if self.computed_style.context != context {
+            self.computed_style.context = context;
+            self.finalized_style_valid = false;
+        }
+    }
+
+    /// Set the context keys this node writes. A change drops the node's
+    /// reusable style, so the next restyle re-resolves it and every
+    /// descendant whose inherited set differs.
+    pub fn set_context_writes(&mut self, writes: mesh_core_theme::ContextWritesId) {
+        if self.context_writes != writes {
+            self.context_writes = writes;
+            self.finalized_style = None;
+            self.finalized_style_valid = false;
+            self.finalized_style_pristine = false;
+        }
+    }
+
+    pub fn set_module_id(&mut self, module_id: &str) {
+        self.module_id = Some(mesh_core_component::style::ModuleScope::intern(module_id));
+    }
+
+    pub fn set_module_scope(&mut self, scope: mesh_core_component::style::ModuleScope) {
+        self.module_id = Some(scope);
+    }
+
+    /// The module whose template authored this node; module-scoped style
+    /// rules match it by this identity.
+    pub fn module_scope(&self) -> Option<&mesh_core_component::style::ModuleScope> {
+        self.module_id.as_ref()
     }
 
     /// Shared so sibling and child nodes reuse the same allocation.
     pub fn shared_module_id(&self) -> Option<&Arc<str>> {
-        self.module_id.as_ref()
+        self.module_id.as_ref().map(mesh_core_component::style::ModuleScope::shared)
     }
 
     pub fn clear_module_id(&mut self) {
@@ -971,7 +1045,9 @@ impl WidgetNode {
     }
 
     pub fn module_id(&self) -> Option<&str> {
-        self.module_id.as_deref()
+        self.module_id
+            .as_ref()
+            .map(mesh_core_component::style::ModuleScope::as_str)
     }
 
     pub fn resolved_scroll_metrics(&self) -> WidgetScrollMetrics {
@@ -1112,6 +1188,7 @@ mod tests {
             text_selection: node.text_selection.clone(),
             mesh_key: node.mesh_key.clone(),
             loop_identity: node.loop_identity.clone(),
+            context_writes: node.context_writes,
             cached_class_attr: node.cached_class_attr.clone(),
             cached_classes: node.cached_classes.clone(),
             surface_root: node.surface_root,

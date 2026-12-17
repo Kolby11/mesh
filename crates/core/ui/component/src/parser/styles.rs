@@ -12,7 +12,7 @@ pub(super) fn parse_style(source: &str, source_base: usize) -> Result<StyleBlock
         mesh_core_theme::css::parse_stylesheet(source, source_base).map_err(map_shared_error)?;
     let mut rules = Vec::new();
     let mut keyframes = Vec::new();
-    lower_rules(&stylesheet.rules, None, &mut rules, &mut keyframes)?;
+    lower_rules(&stylesheet.rules, None, None, &mut rules, &mut keyframes)?;
     Ok(StyleBlock {
         rules,
         keyframes,
@@ -33,6 +33,7 @@ pub(super) fn parse_inline_style(source: &str) -> Result<Vec<Declaration>, Parse
 fn lower_rules(
     source_rules: &[mesh_core_theme::css::Rule],
     inherited_query: Option<ContainerQuery>,
+    inherited_context: Option<&mesh_core_theme::ContextCondition>,
     rules: &mut Vec<StyleRule>,
     keyframes: &mut Vec<KeyframeRule>,
 ) -> Result<(), ParseError> {
@@ -50,6 +51,7 @@ fn lower_rules(
                         selector: selector.clone(),
                         declarations: declarations.clone(),
                         container_query,
+                        context: inherited_context.cloned(),
                     });
                 }
             }
@@ -58,7 +60,26 @@ fn lower_rules(
                 let combined_query = inherited_query
                     .map(|existing| existing.intersect(query))
                     .or(Some(query));
-                lower_rules(&container_rule.rules, combined_query, rules, keyframes)?;
+                lower_rules(
+                    &container_rule.rules,
+                    combined_query,
+                    inherited_context,
+                    rules,
+                    keyframes,
+                )?;
+            }
+            mesh_core_theme::css::Rule::Context(context_rule) => {
+                let combined = match inherited_context {
+                    Some(outer) => outer.intersect(&context_rule.condition),
+                    None => context_rule.condition.clone(),
+                };
+                lower_rules(
+                    &context_rule.rules,
+                    inherited_query,
+                    Some(&combined),
+                    rules,
+                    keyframes,
+                )?;
             }
             mesh_core_theme::css::Rule::Keyframes(keyframes_rule) => {
                 keyframes.push(lower_keyframes_rule(keyframes_rule)?);
@@ -343,6 +364,10 @@ pub(super) fn prop_css_domain(property: &str) -> PropCssDomain {
         "color"
             | "background-color"
             | "border-color"
+            | "border-top-color"
+            | "border-right-color"
+            | "border-bottom-color"
+            | "border-left-color"
             | "outline-color"
             | "caret-color"
             | "accent-color"
@@ -411,6 +436,57 @@ pub(super) fn prop_type_matches(prop_type: crate::PropType, domain: PropCssDomai
 #[cfg(test)]
 mod shared_projection_tests {
     use super::*;
+
+    #[test]
+    fn context_rules_gate_their_rules_and_nest_with_container_queries() {
+        let block = parse_style(
+            r#".clock { gap: 4px; }
+               @context (orientation: vertical) { .clock { flex-direction: column; } }
+               @context (form: glyph) and (density: compact) { .frame { padding: 0; } }
+               @container (min-width: 200px) { @context (glyphs: label) { .word { display: flex; } } }
+               @context (edge: left) { @container (max-width: 80px) { .rail { gap: 0; } }
+                                       @context (density: compact) { .rail { padding: 0; } } }"#,
+            0,
+        )
+        .unwrap();
+        let summary = block
+            .rules
+            .iter()
+            .map(|rule| {
+                (
+                    rule.context.as_ref().map(ToString::to_string),
+                    rule.container_query.is_some(),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            summary,
+            [
+                (None, false),
+                (Some("(orientation: vertical)".into()), false),
+                (Some("(density: compact) and (form: glyph)".into()), false),
+                (Some("(glyphs: label)".into()), true),
+                (Some("(edge: left)".into()), true),
+                (Some("(density: compact) and (edge: left)".into()), false),
+            ]
+        );
+    }
+
+    #[test]
+    fn context_rules_report_what_the_grammar_rejects() {
+        for (css, expected) in [
+            ("@context (form: glyph) or (form: compact) { .a { gap: 0; } }", "does not support 'or'"),
+            ("@context (shape: round) { .a { gap: 0; } }", "unknown context key 'shape'"),
+            ("@context (edge: middle) { .a { gap: 0; } }", "unknown value 'middle'"),
+            ("@context (edge: left);", "missing a block"),
+            ("@media (min-width: 10px) { .a { gap: 0; } }", "unsupported at-rule"),
+        ] {
+            let Err(ParseError::InvalidStyle { message, .. }) = parse_style(css, 0) else {
+                panic!("{css} must be rejected");
+            };
+            assert!(message.contains(expected), "{css}: {message}");
+        }
+    }
 
     #[test]
     fn generated_selectors_aliases_and_keyframes_project_from_shared_lowering() {

@@ -9,8 +9,8 @@
   "keybind.close.description": "Hide the radial launcher",
   "keybind.category": "Radial launcher",
   "launcher.search": "Search applications",
-  "launcher.placeholder": "Find an app",
-  "keybind.search.label": "Search applications",
-  "keybind.search.description": "Filter the ring by application name",
-  "launcher.idle_hint": "Press F to search apps"
+  "launcher.placeholder": "Type to search",
+  "launcher.more": "{shown} of {total} apps · keep typing",
+  "launcher.matches": "Searching all apps",
+  "launcher.no_match": "No app matches"
 }

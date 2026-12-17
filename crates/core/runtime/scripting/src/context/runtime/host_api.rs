@@ -9,8 +9,8 @@ use super::*;
 use crate::host_api::{HostApiManifest, InterfaceProxy};
 use crate::operation::OperationRegistry;
 use mesh_core_locale::{
-    format_date, format_duration, format_number_value, format_percent, format_time,
-    normalize_locale_tag,
+    format_date, format_duration, format_month, format_number_value, format_percent, format_time,
+    format_weekday, normalize_locale_tag, to_lowercase, to_uppercase,
 };
 use mlua::{Error as LuaError, LuaSerdeExt, Table, Value as LuaValue, Variadic};
 use serde_json::Value;
@@ -93,6 +93,7 @@ impl ScriptContext {
         self.install_popover_api(&mesh_popover)?;
         self.install_task_api(globals)?;
         self.install_effect_api(globals)?;
+        self.install_computed_api(globals)?;
         self.install_shell_api(&mesh)?;
 
         mesh.set("service", mesh_core_service).map_err(lua_err)?;
@@ -285,6 +286,26 @@ impl ScriptContext {
                 )
                 .map_err(lua_err)?;
 
+            let locale_cell_for_cycle = Arc::clone(&self.locale_cell);
+            mesh_locale
+                .set(
+                    "hour_cycle",
+                    self.lua()
+                        .create_function(move |_lua, ()| {
+                            let locale = locale_cell_for_cycle
+                                .lock()
+                                .unwrap()
+                                .resolver
+                                .locale()
+                                .to_string();
+                            mesh_core_locale::effective_hour_cycle(&locale)
+                                .map(|cycle| cycle.as_str())
+                                .map_err(|error| LuaError::external(error.to_string()))
+                        })
+                        .map_err(lua_err)?,
+                )
+                .map_err(lua_err)?;
+
             let locale_cell_for_time = Arc::clone(&self.locale_cell);
             mesh_locale
                 .set(
@@ -307,6 +328,54 @@ impl ScriptContext {
                         .map_err(lua_err)?,
                 )
                 .map_err(lua_err)?;
+
+            type NameFormatter =
+                fn(&str, i64, &str) -> Result<String, mesh_core_locale::LocaleFormatError>;
+            let name_formatters: [(&str, NameFormatter); 2] = [
+                ("format_weekday", format_weekday),
+                ("format_month", format_month),
+            ];
+            for (name, format_name) in name_formatters {
+                let locale_cell = Arc::clone(&self.locale_cell);
+                mesh_locale
+                    .set(
+                        name,
+                        self.lua()
+                            .create_function(
+                                move |_lua, (timestamp, style): (LuaValue, Option<String>)| {
+                                    let timestamp = lua_timestamp(timestamp)?;
+                                    let style = style.unwrap_or_else(|| "long".into());
+                                    let locale =
+                                        locale_cell.lock().unwrap().resolver.locale().to_string();
+                                    format_name(&locale, timestamp, &style)
+                                        .map_err(|error| LuaError::external(error.to_string()))
+                                },
+                            )
+                            .map_err(lua_err)?,
+                    )
+                    .map_err(lua_err)?;
+            }
+
+            type CaseMapper = fn(&str, &str) -> Result<String, mesh_core_locale::LocaleFormatError>;
+            let case_mappers: [(&str, CaseMapper); 2] =
+                [("upper", to_uppercase), ("lower", to_lowercase)];
+            for (name, map_case) in case_mappers {
+                let locale_cell = Arc::clone(&self.locale_cell);
+                mesh_locale
+                    .set(
+                        name,
+                        self.lua()
+                            .create_function(move |_lua, text: mlua::String| {
+                                let text = text.to_string_lossy();
+                                let locale =
+                                    locale_cell.lock().unwrap().resolver.locale().to_string();
+                                map_case(&locale, &text)
+                                    .map_err(|error| LuaError::external(error.to_string()))
+                            })
+                            .map_err(lua_err)?,
+                    )
+                    .map_err(lua_err)?;
+            }
 
             let locale_cell_for_percent = Arc::clone(&self.locale_cell);
             mesh_locale
@@ -362,6 +431,26 @@ impl ScriptContext {
                                 ));
                             }
                             queue.push(mesh_core_frontend_abi::FrontendEffect::SetLocale { locale })
+                        })
+                        .map_err(lua_err)?,
+                )
+                .map_err(lua_err)?;
+            let queue = self.shell_effects.clone();
+            mesh_locale
+                .set(
+                    "set_hour_cycle",
+                    self.lua()
+                        .create_function(move |_lua, hour_cycle: Option<String>| {
+                            if let Some(value) = hour_cycle.as_deref()
+                                && mesh_core_locale::HourCycle::parse(value).is_none()
+                            {
+                                return Err(LuaError::external(
+                                    "mesh.locale.set_hour_cycle expects \"h12\", \"h23\" or nil",
+                                ));
+                            }
+                            queue.push(mesh_core_frontend_abi::FrontendEffect::SetHourCycle {
+                                hour_cycle,
+                            })
                         })
                         .map_err(lua_err)?,
                 )
@@ -594,6 +683,13 @@ impl ScriptContext {
                     return Ok(LuaValue::Table(host_api));
                 }
 
+                if luau_libraries.is_component(&module) {
+                    let definition = lua.create_table()?;
+                    definition.set("__mesh_component_definition", true)?;
+                    definition.set("source", module.as_str())?;
+                    return Ok(LuaValue::Table(definition));
+                }
+
                 if let Some(library) = super::libraries::require_library(
                     lua,
                     &luau_libraries,
@@ -750,7 +846,8 @@ impl ScriptContext {
                         let allowed = match key_name.as_str() {
                             "current" | "is" | "format_number" | "format_date"
                             | "format_duration" => has_locale_read,
-                            "set" => has_locale_write,
+                            "set" | "set_hour_cycle" => has_locale_write,
+                            "hour_cycle" => has_locale_read,
                             _ => true,
                         };
                         if !allowed {

@@ -524,7 +524,7 @@ fn display_list_uses_cached_icon_opacity_for_conservative_barriers() {
 #[test]
 fn display_list_rebuilds_when_border_width_changes() {
     let mut root = node(1, "box", 0.0, 0.0, 100.0, 20.0);
-    root.computed_style.border_color = Color::WHITE;
+    root.computed_style.border_color = Color::WHITE.into();
     root.computed_style.border_width = mesh_core_elements::style::Edges::all(1.0);
     let mut list = RetainedDisplayList::default();
     list.update(&root, 100, 20, false, true);

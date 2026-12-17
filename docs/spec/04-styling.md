@@ -58,7 +58,8 @@ model the renderer uses.
     "contributes": {
       "themes": [{
         "id": "alice", "label": "Alice", "tokenContract": "1.0", "default_mode": "dark",
-        "modes": { "dark": "themes/dark/theme.css", "light": "themes/light/theme.css" }
+        "modes": { "dark": "themes/dark/theme.css", "light": "themes/light/theme.css" },
+        "context": { "density": "compact", "glyphs": ["ascii", "label"] }
       }]
     }
   }
@@ -82,6 +83,36 @@ button { background: var(--color-primary); border-radius: var(--radius-md); }
 button:hover { background: var(--color-primary-container); }
 ```
 
+### 2.0 Theme inheritance (`extends`)
+
+**Status: shipped.** A theme contribution may name one base theme by its
+scoped id and then supply only what differs:
+
+```json
+"themes": [{
+  "id": "nord", "label": "Nord", "tokenContract": "1.2",
+  "extends": "@mesh/material:material",
+  "modes": { "dark": "theme.css" }
+}]
+```
+
+- The base loads first and the derived CSS is composed over it: root tokens,
+  element and `@module` values replace the base's one by one, `@keyframes`
+  replace by name, and state, part and class rules follow the base's rules.
+  A base may itself extend another theme; the chain composes base first.
+- Each derived mode composes over the base's mode of the same name, or over
+  the base's default mode when the base has no such mode.
+- A base in another module must be listed in the theme module's
+  `mesh.uses.modules`, so installs report it and uninstall refuses to remove
+  it (`theme_extends_undeclared_module` otherwise).
+- A value that does not name `<module>:<theme>` is a manifest error. A base
+  that is not installed (`theme_extends_missing`) and a cycle
+  (`theme_extends_cycle`) are graph diagnostics; the theme still loads with
+  the part of its chain that resolves.
+- Contract completeness, local palette variables, `theme coverage` and theme
+  hot reload all follow the chain: a role or `@module` block the base supplies
+  counts for the derived theme, and editing the base reloads it.
+
 Theme CSS supports a restricted selector surface: `:root`, `node`, semantic
 element selectors, and supported pseudo-states. Native control parts (`slider::thumb`) are
 semantic too (§6.2). Module-specific selectors
@@ -91,7 +122,7 @@ contract.
 
 ### 2.1 Semantic token contract
 
-**Status: shipped, version 1.1.** The authoritative machine-readable vocabulary
+**Status: shipped, version 1.3.** The authoritative machine-readable vocabulary
 is [semantic-tokens-v1.json](../../crates/core/foundation/theme/src/semantic-tokens-v1.json),
 owned by the platform and independent of any theme stylesheet. It lists CSS
 names, intended value kinds and whether the theme or resource composition
@@ -108,14 +139,95 @@ vocabulary. A theme may declare local palette variables and use them internally.
 text resolves both selection color roles, including aliases, before painting.
 
 Each theme contribution declares the contract version it was written
-against, e.g. `tokenContract: "1.1"`. Removing or changing a role's meaning
+against, e.g. `tokenContract: "1.2"`. Removing or changing a role's meaning
 requires a new major contract. A minor version only adds roles, and every role
 added after 1.0 carries a platform `default` written in older roles (1.1 adds
 `--color-focus-ring` = `var(--color-primary)`, `--animation-lift-hover` and
-`--animation-lift-press` = `0px`). A theme declaring any minor version of the
+`--animation-lift-press` = `0px`; 1.2 adds the material and window groups
+below; 1.3 adds the rhythm, target and label roles and the context vocabulary
+below). A theme declaring any minor version of the
 current major is therefore complete: roles it omits take their defaults,
 resolved against that theme's own values, with `ContractDefault` provenance.
 Only roles without a default are required of the declared version.
+
+**Material group (1.2).** The surface tiers shared by Glass components,
+Settings, the launcher and other base apps are contract roles. Their defaults
+are opaque, so a theme that sets none of them draws solid tonal surfaces with
+no backdrop effects; a theme that wants glass sets the backdrop values.
+
+| Role | Default |
+| --- | --- |
+| `--material-surface-{pill,dock}` | `var(--color-surface-container-high)` |
+| `--material-surface-panel` | `var(--color-surface-container)` |
+| `--material-surface-control` | `var(--color-secondary-container)` |
+| `--material-surface-{flare,lens}` | `var(--color-surface-container-highest)` |
+| `--material-backdrop-{pill,card,dock,panel,flare,lens}` | `none` (whole `backdrop-filter` values) |
+| `--material-shadow-{pill,lens}` | `none` |
+| `--material-shadow-card` | `0 20px 48px` of `--color-shadow` at 45% |
+| `--material-shadow-dock` | `0 -6px 24px` of `--color-shadow` at 35% |
+| `--material-rim` | `--color-outline-variant` at 25% |
+| `--material-rim-inset` | `var(--color-outline-variant)` |
+
+The `@mesh/glass-material` family's tokens of the same tiers
+(`--glass-surface-pill`, `--glass-backdrop-panel`, `--glass-rim`, …) default
+to these roles (§4.1).
+
+**Window look (1.2).** The `--window-*` group describes the compositor's
+application windows, the part of the desktop's look MESH does not draw. A
+theme states it like any other role; `@mesh/hyprland-config` turns it into
+Hyprland decoration ([compositor guide](../guides/compositor-integration.md#window-look)).
+Each default reproduces the decoration the provider derived before the group
+existed, so a theme that sets none keeps its windows.
+
+| Token | Kind | Default | Meaning |
+| ----- | ---- | ------- | ------- |
+| `--window-radius` | length | `var(--radius-lg)` | Corner radius; `0` gives square windows |
+| `--window-border-width` | length | `var(--border-width-thin)` | Border width |
+| `--window-border-active` | color | `color-mix(in srgb, var(--color-primary) 80%, transparent)` | Focused window's border |
+| `--window-border-inactive` | color | `color-mix(in srgb, var(--color-outline-variant) 50%, transparent)` | Other windows' borders |
+| `--window-gap-inner` | length | `var(--spacing-xs)` | Space between windows |
+| `--window-gap-outer` | length | `var(--spacing-sm)` | Space to the screen edge |
+| `--window-shadow` | shadow | `var(--shadow-umbra-lg)` | First layer of a CSS box shadow; `none` draws none, a zero blur draws a hard offset shadow |
+| `--window-blur` | length | `var(--effect-backdrop-blur-surface-radius)` | Blur radius behind translucent windows; `0` turns it off |
+
+Values are plain lengths, colors and `var()` references to other roles; the
+provider resolves references against the active theme. The values a user sets
+in Settings → Appearance → Windows are the provider's `window` setting and
+beat these tokens one by one; a user token override of a `--window-*` role
+works like any other token override.
+
+**Rhythm, target and label roles (1.3).** Six scalar roles a design language
+sets once and every component reads. `rhythm` and `control` are reserved token
+namespaces from this version.
+
+| Token | Kind | Default | Meaning |
+| ----- | ---- | ------- | ------- |
+| `--rhythm-unit` | length | `4px` | The spacing step gaps and paddings are multiples of |
+| `--rhythm-baseline` | length | `4px` | The vertical grid text lines sit on |
+| `--typography-scale-ratio` | number | `1.2` | Ratio between adjacent type sizes |
+| `--control-target-min` | length | `32px` | Smallest pointer and touch target |
+| `--typography-label-transform` | keyword | `none` | Case treatment for labels |
+| `--typography-numeric-features` | keyword | `tnum` | Font features for figures |
+
+**Context vocabulary (1.3).** The contract's `context` map names the keys of
+the inherited context set every node carries (§6.1, context rules), with each
+key's values, default and fallback chain:
+
+| Key | Values | Default | Fallback |
+| --- | --- | --- | --- |
+| `orientation` | `horizontal`, `vertical` | `horizontal` | |
+| `edge` | `top`, `bottom`, `left`, `right`, `none` | `none` | |
+| `form` | `glyph`, `compact`, `regular`, `expanded` | `regular` | `glyph` → `compact` → `regular`; `expanded` → `regular` |
+| `density` | `compact`, `regular`, `spacious` | `regular` | |
+| `glyphs` | `icon`, `label`, `both`, or a writer's own leading value | `icon` | the writer's list |
+| `motion` | `full`, `reduced`, `none` | `full` | `reduced` → `none` |
+| `content` | `essential`, `useful`, `detail` (ordered) | derived from `form` and `density` | a tier includes every tier below it |
+
+A key's resolved value is an ordered list: the value, then its fallback chain.
+`content` has no default of its own: until something writes it, it is read
+from the contract's `form` × `density` table (`regular` × `regular` gives
+`useful`). Keys spelled `@scope/module.key` are private to that module and are
+not checked against the contract.
 
 Doctor warns for missing/unknown version declarations, incomplete declared
 contracts and unknown token reads. These authoring warnings leave modules
@@ -172,8 +284,13 @@ so is deleted).
 The **effective theme is composed in memory at load** from these layers,
 later winning:
 
+`context` is optional: the context keys this design language writes at every
+surface root (§6.1, context rules). An unknown key or value is skipped and
+reported by the graph as `unknown_context_key` or `unknown_context_value`.
+
 ```
-1. active theme pack root tokens (per active mode) + contract defaults for omitted roles
+1. active theme pack root tokens (per active mode), composed over the themes
+   it extends (§2.0), + contract defaults for omitted roles
 2. module and token-family mesh.theme declarations (module-scoped defaults)
 3. the pack's @module blocks (the theme tuning a module or family)
 4. user token overrides  (from the settings store, 08)
@@ -182,12 +299,23 @@ later winning:
 **Shipped:** the order above, contract defaults, and token-family sharing. A
 module's own declaration of a name shadows the same name from a family.
 
+**Shipped:** the pack's `@context` token layers (§6.1) apply between steps 3
+and 4. The layers the surface-root context set satisfies are folded into the
+token map when the theme is composed, with `ContextLayer` provenance; a user
+token override still wins. A change to the root set (the language's `context`,
+`shell.theme.context`, `compose.context`) is a new theme revision and nothing
+else.
+
 - No compiled cache artifact; recomposition happens on theme/mode switch,
   module (un)install, and settings change, then `ThemeChanged` fires and
   surfaces re-resolve `var(--…)` on the next frame. No module code runs
   during a swap.
 - Uninstalling a module simply drops its layer; remaining references to its
-  tokens become unresolved-token warnings.
+  tokens become unresolved-token warnings, one per token and theme revision.
+- A profile switch restyles only the incoming profile's surfaces. The
+  outgoing profile's surfaces keep the theme and icon pack chains they were
+  mounted with until they retire, so their exit frames keep their own
+  module tokens. **Shipped.**
 - The base shell defaults pack is the template and recovery point: creating a
   theme = copy base, edit `theme.css`, select in settings.
 
@@ -199,6 +327,11 @@ ComputedStyle::default()
 → module-scope node → module-scope tag rule
 → local stylesheet rules → pseudo-state rules → inline styles → user part rules
 ```
+
+Local stylesheet rules are the `<style>` blocks of every module rendered in
+the surface: the surface module, the modules it imports and the modules whose
+contributions fill its slots. Each module's rules match only nodes that
+module's templates authored (§6.1).
 
 ## 4. Module theme contributions (`mesh.theme`)
 
@@ -232,7 +365,11 @@ defaults:
   (`glass.rim.hover` ≡ `--glass-rim-hover`).
 - References inside a module token resolve in its module scope before checking
   root tokens. An explicitly qualified dotted name uses the longest installed
-  module ID that prefixes it.
+  module ID that prefixes it. In CSS the qualified name is a CSS-escaped
+  custom property (`var(--\@mesh\/weather\.weather\.color\.sunny)`); the
+  runtime writes this form for prop values that cross a module boundary
+  ([03 §3.1](03-components.md#31-three-projections)), and it resolves to that
+  module's token in any subtree.
 - **Shipped:** a module token's namespace may not be a contract group
   (`color.rim` is rejected), so it can never shadow a contract role.
 - **Shipped:** each declared token's default must resolve through contract
@@ -252,9 +389,11 @@ widely shared is a candidate for a future contract minor version.
 
 The shipped `@mesh/glass-material` family exposes
 `--glass-backdrop-{pill,card,dock,panel,flare,lens}` as whole `backdrop-filter`
-values. Glass components consume those hooks for blur, refraction and dispersion;
-the active theme can tune each tier in its family block. Liquid Glass and both
-Frutiger Aero modes provide overrides.
+values. Glass components consume those hooks for blur, refraction and dispersion.
+The family's surface, backdrop, shadow and rim tiers default to the contract's
+material roles (§2.1), so a theme tunes them in `:root` as
+`--material-backdrop-panel` and so on; its family block keeps the family's
+other tokens. Liquid Glass, Glossy Glass and Frutiger Aero set glass values.
 
 Settings uses separate material tokens for its window, toolbar, sidebar,
 grouped cards, dividers, switches and stepper buttons. The Settings, launcher,
@@ -280,8 +419,9 @@ Activating its artwork or title expands a music panel with track metadata,
 a seek control for known durations and playback controls. The bar exposes
 `--island-surface` for the expanded panel.
 
-In Liquid Glass the dashboard uses a translucent outer pane and darker reading
-surfaces for its meters and inbox. Hyprglass applies extra frost to this pane
+In Liquid Glass the dashboard uses a nearly opaque outer pane (97–98%) and opaque
+reading surfaces for its meters and inbox, so other surfaces do not show through
+where the compositor draws no blur. Hyprglass applies extra frost to this pane
 when blur is enabled. Its contour threshold on the dashboard and wallpaper
 picker excludes the full-screen dimmer. Settings and the inspector use an
 opaque gradient and disable their window backdrop through
@@ -386,6 +526,10 @@ Through the settings store ([08](08-settings.md)), generated UI, and CLI:
 }
 ```
 
+**Shipped:** `mode` is one preference shared by every theme. A theme that does
+not declare that mode resolves the mode whose color scheme has that name, then
+its default mode, so a light-only theme never makes the selection invalid.
+
 `tokens` is the sparse user override layer of the cascade (§3). An override of a
 token family entry (`@mesh/glass-material.glass.backdrop.panel`) reaches every
 module that uses the family. `mesh.theme.set_tokens({ name: value | null })`
@@ -434,9 +578,11 @@ Other property-specific token lowering remains a target.
 
 **Shipped:** `mesh.theme` publishes an inline snapshot capped at 24 KiB of
 serialized JSON, leaving room inside the 64 KiB command envelope. Small states
-keep their existing fields. Large states omit `tokens` and `provenance` first;
-if necessary, catalogs and other fields also move out of line. An omitted field
-means “read details”, not an empty collection. Ordinary host token reads and
+keep their existing fields. Large states omit fields in this order, stopping
+once the snapshot fits: `tokens` and `provenance`; the host
+`system_resources` catalogue; the `themes` catalogue; `available` and `modes`.
+If the state still does not fit, only `details` remains inline. An omitted
+field means “read details”, not an empty collection. Ordinary host token reads and
 rendering continue to use the complete committed theme.
 
 Every snapshot includes `details: { revision, bytes, chunk_bytes, encoding }`.
@@ -483,20 +629,27 @@ patches, including hover-handler writes, target the changed binding nodes throug
 retained paths; unrelated items do not add style-resolution work. Runtime style
 diagnostics reuse the resolved set even across intervening animation frames.
 
-**Shipped stylesheet boundary:** component `<style>` rules share the owning
-surface's cascade. Rules collected from the root, local components, imported
-component modules and extension-point contributions can match any node in that
-surface's component tree. A `.mesh` file does not introduce an automatic selector
-scope. Promoting part of the same tree to a popup keeps that cascade.
+**Shipped stylesheet boundary:** component `<style>` rules are scoped to the
+module that declares them. Every component file of a module (its root, its
+local components and its extension-point contributions) shares one rule set,
+and those rules match only nodes that module's templates authored, including
+content its template passes into another component's slot. They never match
+nodes authored by a surface host, an imported module or a sibling
+contribution, so two modules on one bar may both style `.nav-button` without
+either restyling the other's elements. A `prop()` value in a rule therefore
+always resolves against an instance of the declaring module: the nearest
+enclosing instance that declares that prop. Promoting part of the tree to a
+popup keeps each node's scope.
 
-Use component- or module-prefixed class names on the target elements, such as
-`.glass-status-battery`, to keep internal rules distinct. A generic `.pill` in
-one component can restyle a sibling's `.pill`; `.pill.battery` offers no
-specificity protection against a later matching rule. Component boundaries and
-import order should not be used to contain a selector. Shared visual overrides
-should use the declared theme hooks (§4) or props. Module theme defaults retain
-their declared module scope; the shared boundary here describes authored
-`<style>` selectors.
+Within one module, rules are shared across its component files and are not
+contained by component boundaries or import order: a generic `.pill` in one of
+its components restyles a `.pill` in another, and `.pill.battery` offers no
+specificity protection against a later matching rule. Prefix internal classes
+with the component name, such as `.glass-status-battery`, where two of a
+module's components need different looks. A host or theme changes another
+module's look only through that module's declared theme hooks (§4), public
+parts (§4.4) or props. Theme stylesheets, `@module` blocks and user part rules
+are not module-scoped this way; they follow their own scopes above.
 
 **Shipped:** component memo entries retain pre-animation styles. Reuse checks
 the theme, rule-index revision, component props, container dimensions, inherited
@@ -515,6 +668,88 @@ rejected at compile time with a diagnostic that names the selector — scope
 styles with classes on the target elements instead. Retained restyling relies
 on this: a state change restyles only the nodes whose own state changed, plus
 inherited values.
+
+### Context rules (`@context`)
+
+**Shipped:** the context set and its inheritance, `@context` in component
+`<style>` blocks, `@context` token layers in theme stylesheets, the writers at
+the surface root, and the `priority` attribute. **Target:** `context:`
+attributes on slots and instances, the script and template `context` read, and
+`@context` inside a theme's `@module` blocks.
+
+Every node carries a **context set**: the contract's context keys (§2.1), each
+resolved to an ordered value list. A node inherits its parent's set and may
+write keys over it; an unwritten tree holds the contract defaults. Today the
+only writer is the surface root, which layers, lowest to highest:
+
+1. the contract defaults;
+2. the design language: the active theme's manifest `context` (§2);
+3. the user: `shell.theme.context` ([08 §1.1](08-settings.md#11-profile-scope));
+4. the layout: its composition's `compose.context`
+   ([01 §5.2](01-module-system.md#52-composition-modules));
+5. the platform: `motion: reduced` while reduced motion is on, and where the
+   surface really sits, after layout preferences
+   ([08 §1.2](08-settings.md#12-user-layout-preferences)) have placed it:
+
+| Surface | `edge` | `orientation` |
+| --- | --- | --- |
+| Layer surface anchored top or bottom | `top`, `bottom` | `horizontal` |
+| Layer surface anchored left or right | `left`, `right` | `vertical` |
+| Window or lock surface | `none` | `horizontal` |
+
+A component gates rules on the set instead of taking a prop that restates
+where it was placed:
+
+```css
+.clock { flex-direction: row; }
+@context (orientation: vertical) { .clock { flex-direction: column; } }
+@context (form: glyph) and (density: compact) { .frame { padding: 0; } }
+@container (min-width: 200px) { @context (glyphs: label) { .word { display: flex; } } }
+```
+
+- The prelude is one or more `(key: value)` terms joined by `and`. There is no
+  `or` and no `not`. A nested `@context` adds its terms to the enclosing one,
+  and `@context` nests inside and around `@container`.
+- A term matches when its value appears anywhere in the node's list for that
+  key, so `(form: compact)` also matches a `glyph` node unless an earlier
+  `(form: glyph)` rule says otherwise, and `(content: useful)` matches at
+  `useful` and `detail`.
+- An unknown key, or a value the key does not list, is a compile error naming
+  it. Private keys (`@scope/module.key`) take any value.
+- A context rule sits in the cascade where it is written; a matching condition
+  adds no specificity.
+
+Sets are interned, so a node's set is one integer in its computed style and in
+the inherited values a child resolves against. A node whose set changes
+re-resolves, and the change reaches descendants through the same inherited
+invalidation as text properties; subtrees whose set is unchanged keep their
+styles, and component memo reuse compares the set with the other inherited
+values. Nodes built outside a tree (compile-time resolution) take the surface
+root's set.
+
+**Token layers.** A theme stylesheet may give tokens other values under a
+condition. The block holds `:root` declarations only; any other selector is an
+error, as is `@context` inside `@module`.
+
+```css
+:root { --spacing-md: 12px; }
+@context (density: compact) { :root { --spacing-md: 6px; --control-target-min: 28px; } }
+```
+
+Layers satisfied by the surface-root set are folded into the theme's tokens
+(§3). A node whose set gives a different outcome, such as a vertical rail under
+`@context (orientation: vertical)`, defines the differing tokens as inherited
+custom properties, so `var(--spacing-md)` reads the layered value there and
+below. A token another token refers to (`--gap: var(--spacing-md)` in the
+theme) follows only the fold at the root.
+
+**Priority.** `priority="essential|useful|detail"` on an element names the
+content tier it belongs to; untagged elements are `essential`. A node whose
+tier is above its set's `content` budget resolves to `display: none`, as a
+`hidden` node does: out of layout, paint, hit testing and the semantic tree.
+The budget follows `form` and `density` unless a writer sets `content`, so a
+`detail` label disappears in a compact bar and returns in an expanded panel
+with no rule in the component.
 
 ### Window-state pseudo-classes
 
@@ -604,6 +839,14 @@ that sets `pointer-events: auto` is a target again: an overlay can let clicks
 through while its edit handles stay interactive. Clipping still applies to the
 element's descendants; keyboard focus and semantics are unaffected.
 
+When a surface's component root is `pointer-events: none`, the compositor
+input region shrinks to the bounding box of the nodes that are still pointer
+targets, from final layout and transforms; with none it is empty. Clicks
+elsewhere then reach the windows below rather than a transparent buffer. The
+region follows every presented frame. A surface whose root sets this can be
+sized for its largest state while a smaller interactive box inside it changes
+shape, as a dynamic island does.
+
 `cursor` takes the CSS keywords (`default`, `pointer`, `text`, `move`, `grab`,
 `grabbing`, `not-allowed`, the `*-resize` family, `zoom-in`, …) and is
 inherited. Over a pointer target, the shell shows the cursor the target or its
@@ -664,7 +907,12 @@ progress fills 30% of its track from the start; move it with keyframes on
 `progress::fill`. A switch thumb glides between its ends with the thumb's
 `margin` (or `all`) transition, as if a margin moved it:
 `switch::thumb { transition: margin 160ms ease; }`. The checked state is the
-host's (`switch:checked::track`). `progress`, `meter`, `checkbox`, `radio` and
+host's (`switch:checked::track`). A slider's fill and thumb glide to a value
+set by a press on the track, a key or a binding write, timed by the
+`::fill`'s width transition, else the thumb's `margin` (or `all`) transition,
+else `--animation-duration-short`. While the pointer drags, they follow it
+exactly, and a drag cuts a running glide short; under reduced motion the value
+lands at once. `progress`, `meter`, `checkbox`, `radio` and
 `switch` are their own element types, so `input` and `text` rules no longer
 match them; select them by their tag.
 
@@ -708,17 +956,27 @@ mesh themes which <token-name>    # which cascade layer supplied the value
 **Shipped:** `mesh-shell theme coverage [<theme>]` (default: the active theme)
 prints which modules and families the theme tunes (tokens set of declared,
 element rules), which declare hooks it leaves at their defaults, independent
-modules, internal selectors, and `@module` targets that are not installed. The
-other commands above remain targets.
+modules, internal selectors, and `@module` targets that are not installed.
+`mesh-shell theme tokens <theme> [--mode <mode>]` prints one installed theme
+mode composed as the shell composes it (its `extends` chain, contract
+defaults and installed module layers, without user overrides): every resolved
+token, element default, rule and keyframe set, one per line and sorted, so two
+dumps diff cleanly. The other commands above remain targets.
 
-The theme selector and Settings Appearance cards show counts of tuned modules,
-modules using declared defaults, independent modules, and compatibility warnings
-(internal selectors and absent targets). These counts describe additional theme
+The theme selector and Settings Appearance cards show counts of tuned modules
+and modules using declared defaults, followed by independent modules and
+compatibility warnings (internal selectors and absent targets) when the theme
+has any. These counts describe additional theme
 tuning; modules using defaults still inherit the semantic theme contract. The
 selectors show whether the theme follows the shared preference or is pinned to
-the active shell profile. With an active profile, **Pin to this shell** writes a
-profile preference; **Use for all shells** releases that pin and writes the current
-theme to the shared preference.
+the active shell profile, in plain words ("This shell keeps its own theme",
+"Restyles 2 parts of this shell"). With an active profile, **Keep for this shell
+only** writes a profile preference; **Use in all shells** releases that pin and
+writes the current theme to the shared preference. Settings also says what a
+theme pick changes, from the theme state's `binding`
+([01 §5.2](01-module-system.md)): in a `paired` shell the shell's own bar and
+desktop keep their design and the theme styles Settings, menus and popups;
+otherwise the theme restyles the whole shell.
 
 ## 9. Element blur (`filter`)
 
@@ -1008,7 +1266,12 @@ surfaces with `recommends.compositor_glass` (`true` for `liquid-glass`, `false`
 for the solid Material-style themes). `mesh.theme` publishes the active value as
 `compositor_glass`; `@mesh/glass-bar` forwards it to `mesh.wm.set_glass_enabled`,
 which the Hyprland backend applies by toggling hyprglass's layer glass. A theme
-that omits it leaves the compositor as configured.
+that omits it leaves the compositor as configured. The plugin itself, its
+`mesh` presets and the layer list belong to the `glass` part of
+`@mesh/hyprland-config`, which loads and unloads it; the `@mesh/glass`
+composition depends on that provider and turns the part on. `mesh.wm` glass
+requests only feed that definition and do nothing while the part is off
+([compositor guide](../guides/compositor-integration.md#liquid-glass-hyprglass)).
 `mesh.theme.set_backdrop_image { path }` (`service.theme.control`) selects an
 absolute image file, writing where the other appearance settings go, and
 repaints every surface. Reapplying the setting after replacing the file at the
@@ -1101,10 +1364,42 @@ or percentage coordinates. Still outside this profile: repeating gradients,
 `conic-gradient`, length stop positions, explicit radial radii, and multiple
 background layers.
 
+`background-size` and `background-repeat` lay out the image or gradient as in
+CSS. `background-size` takes `cover`, `contain`, or one or two of a length, a
+percentage of the box, or `auto` (one value sets the width and leaves the
+height `auto`). The initial `auto auto` draws an image at its own size — its
+pixels count as logical pixels — and a gradient over the whole box; one `auto`
+keeps an image's aspect ratio and, for a gradient, takes the box's extent.
+`background-repeat` takes `repeat-x`, `repeat-y`, or one or two of `repeat`
+(the initial value), `no-repeat`, `space` (whole tiles with the leftover
+space shared between them; one tile when fewer than two fit) and `round`
+(tiles resized so a whole number fills the box, keeping the ratio when the
+other size is `auto`). Tiles start at the box's top-left corner: MESH has no
+`background-position`, `background-origin` or `background-clip`, and the
+background box is the border box. Tiles are clipped to the box and its
+rounded corners. The `background` shorthand resets both properties to their
+initial values and does not accept them; set them with the longhands after
+it. Invalid values are ignored. A background whose single tile covers the
+box paints exactly as an untiled one; other tiles are recorded once and
+repeated through a picture shader, so a tile with a fractional device size
+is resampled.
+
+```css
+.dots {
+  background-image: radial-gradient(circle, var(--color-outline) 30%, transparent 35%);
+  background-size: 8px 8px;
+}
+.wallpaper {
+  background-image: url("ribbon.jpg");
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+```
+
 `box-shadow` accepts comma-separated shadows in logical pixels.
 Each shadow has two offsets, optional blur and spread lengths (`px` or unitless),
-and an optional theme-compatible CSS color before or after the lengths.
-The existing omitted-color default is half-alpha black; negative blur
+and an optional theme-compatible CSS color or `currentColor` before or after
+the lengths. As in CSS, an omitted color is `currentColor`; negative blur
 is clamped to zero. `none` clears the entire list. Malformed lists clear the
 shadow value rather than painting a valid prefix. Outer shadows paint behind
 the box. On rectangular and rounded boxes, `inset` shadows paint above the
@@ -1125,6 +1420,39 @@ All stops and shadows participate in retained paint signatures; all outer shadow
 extents participate in damage bounds. Rounded gradients preserve exact pixels
 between full and partial repainting.
 
+**Shipped:** `currentColor` is accepted wherever a color is: `color`,
+`background`/`background-color`, gradient stops, the border color properties
+and shorthands, `outline`/`outline-color`, and every `box-shadow` and
+`text-shadow` layer, written directly or through `var()` of a local custom
+property or theme token. Like CSS, it resolves against the `color` of the
+element that *uses* it, not of the element or theme that defines the
+variable, and it keeps following that color through inheritance, restyles
+(such as a parent's `:hover`) and `color` transitions and keyframes. In
+`color` itself it means the inherited color, like `color: inherit`; both
+override an earlier rule's color. A surface root has no parent, so there
+both leave the color unchanged. `currentColor` inside a color
+function such as `color-mix()` is not supported.
+
+**Shipped:** `text-shadow` accepts `none` or comma-separated shadows, each
+two offsets, an optional non-negative blur radius (`px` or unitless) and an
+optional color before or after the lengths. The color may be a literal, a
+`var()` of a local custom property or theme token, or `currentColor`; an
+omitted color is `currentColor`, which follows the element's own `color`
+even when the shadow is inherited. Malformed lists clear the value. Like CSS,
+the property inherits. A `text` element paints each layer as a blurred,
+recoloured copy of its glyphs beneath them, first layer on top, past the
+element box and clipped only by its ancestors; damage bounds and retained paint
+signatures include every layer. A `text-shadow` transition or keyframe
+interpolates the first layer only. Inputs, tooltips and key hints do not paint
+text shadows.
+
+```css
+.title {
+  color: var(--color-on-surface);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6), 0 0 8px var(--color-primary);
+}
+```
+
 `outline` draws a solid ring `outline-offset` outside the border box, following
 the border radius grown by that offset. It never affects layout, and its extent
 participates in damage bounds like an outer shadow. The shorthand takes a width,
@@ -1139,6 +1467,14 @@ stylesheet, the core applies
 so keyboard focus is visible on every element without styling. Later rules win
 as usual; `outline: none` in a `:focus-visible` rule removes the ring for a
 control that draws its own indicator.
+
+**Scroll margin.** `scroll-margin` (one to four lengths, as `margin`) and its
+`scroll-margin-top|right|bottom|left` longhands grow the area that scrolling an
+element into view keeps inside its scroll containers: keyboard focus moves,
+managed-popup navigation and `refs.x:scroll_into_view()`. Each side keeps at
+least the element's drawn outline extent (`outline-width` + `outline-offset`),
+so a focus ring is not clipped at the viewport edge; transforms apply as for
+the box itself. It never affects layout or paint.
 
 ## 12.1 Corner shapes (`corner-shape`)
 
@@ -1157,9 +1493,18 @@ when a small damage rectangle crosses an arc.
 Glass refraction and rim lighting follow the fitted per-corner radii, including
 round arcs that extend past the pane’s centerline.
 
+Each border side has its own color: `border-color` takes one to four colors
+in `top right bottom left` order, `border-<side>-color` sets one side, and a
+`border-<side>` shorthand sets only its side's width and color. Sides with
+different colors meet along the mitre line from the outer corner through the
+padding-box corner; a rounded corner is split along the same line. A side
+with zero width or a transparent color draws nothing. Border color
+transitions and keyframes interpolate each side separately.
+
 A scooped corner clips the element's own painting: background, gradient,
 border and `backdrop-filter`. The border follows the scoop's inward arc, with
-the mean width of the two edges that meet there. A refracting wallpaper pane
+the mean width of the two edges that meet there and the color of the wider
+one. A refracting wallpaper pane
 bends its source along the inward arc, and a compositor-backed pane lights
 the same arc. With `overflow: hidden`,
 descendants are clipped to the scooped shape, and pointer hit testing through
@@ -1274,6 +1619,48 @@ content so a rectangular compositor blur region cannot fill a cutout.
 Text with a baseline path uses the first contour and keeps the existing
 single-line shaping and text semantics. See [vector elements and path
 attributes](../frontend/elements.md#vector-paths).
+
+## 12.4 Alpha masks (`mask-image`, `scroll-fade`)
+
+**Shipped:** `mask-image` takes `none` or one `linear-gradient(...)` with a
+direction or angle and two or more stops. A stop's position may be a
+percentage, a `px` length, or `calc(<percentage> ± <length>)`; lengths resolve
+against the gradient line when the element paints, so a fixed-width fade keeps
+its width at any box size:
+
+```css
+.page-scroll {
+  mask-image: linear-gradient(to bottom, transparent, black 24px,
+                              black calc(100% - 24px), transparent);
+}
+```
+
+Only each stop's alpha masks. The element and its descendants composite as
+one group (like `opacity`), the group is multiplied by the mask over the
+element's border box, and paint outside the border box is masked out, as with
+CSS `mask-clip: border-box`. Opacity and blend mode apply to the masked group,
+and a `filter` or in-surface backdrop blur inside it is masked with the rest
+of its pixels. A compositor blur region (§10) requested inside a masked
+element is not masked: the compositor blurs its whole rectangle. A masked
+element's own `backdrop-filter` does not share the group's backdrop copy.
+Image masks, multiple mask layers and the `mask-size`,
+`mask-repeat`, `mask-position` and `mask-mode` longhands are not supported; an
+unsupported value is a style diagnostic and leaves the element unmasked.
+
+`scroll-fade: none | <length>` is a MESH property for scroll containers. It
+fades an edge only while content is scrolled past it: the fade at each edge
+grows with the scroll distance to that end, up to the given length, so a page
+at rest at the top has a sharp top edge and a faded bottom edge. It applies to
+both scroll axes, multiplies with `mask-image`, and masks nothing while the
+element has nothing to scroll. Either property keeps the mask fixed to the
+viewport while content scrolls beneath it; a masked element inside scrolled
+content moves with the content. Scrolling a masked scroll container still
+shifts its retained pixels in place where the mask is fully opaque and replays
+only the partial bands, provided its mask is a `scroll-fade`, an axis-aligned
+`mask-image` whose opaque part is one span, or both; other masks repaint the
+viewport. Axis-aligned masks sample one alpha per device row or column, so a
+repainted band matches a full paint exactly. Both properties are paint-only
+and do not animate. The CPU and GPU painters apply them identically.
 
 ## 13. Tooltips
 

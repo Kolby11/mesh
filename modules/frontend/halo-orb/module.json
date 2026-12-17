@@ -1,7 +1,7 @@
 {
   "name": "@mesh/halo-orb",
   "version": "0.1.0",
-  "description": "Always-visible orb that opens the radial launcher, with the shell switcher beside it.",
+  "description": "Always-visible pill with the time and date, an orb that opens the radial launcher, volume, brightness and do-not-disturb controls, a Settings button and the shell switcher.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
@@ -13,11 +13,15 @@
       },
       "capabilities": [
         "shell.surface",
-        "theme.read"
+        "theme.read",
+        "locale.read"
       ],
       "modules": {
         "@mesh/profile-switcher": ">=0.1.0",
-        "@mesh/radial-launcher": ">=0.1.0"
+        "@mesh/radial-launcher": ">=0.1.0",
+        "@mesh/volume-widget": ">=0.1.0",
+        "@mesh/brightness-widget": ">=0.1.0",
+        "@mesh/dnd-widget": ">=0.1.0"
       }
     },
     "entry": "src/main.mesh",
@@ -39,7 +43,14 @@
     "accessibility": {
       "role": "toolbar"
     },
+    "i18n": {
+      "defaultLocale": "en"
+    },
     "contributes": {
+      "i18n": [
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+      ],
       "keybinds": {
         "launcher": {
           "label": "Open the radial launcher",

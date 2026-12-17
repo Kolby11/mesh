@@ -54,6 +54,7 @@ impl WaylandSurfaceBackend {
         let seat_state = SeatState::new(&globals, &qh);
 
         let pool = SlotPool::new(256 * 256 * 4, &shm).ok();
+        let session_lock = super::session_lock::SessionLockRuntime::bind(&globals, &qh);
         #[cfg(feature = "gpu")]
         let dmabuf = DmabufProtocol::bind(&globals, &qh);
 
@@ -84,6 +85,7 @@ impl WaylandSurfaceBackend {
             dmabuf,
             surfaces: HashMap::new(),
             surface_ids_by_wl_id: HashMap::new(),
+            session_lock,
             next_object_generation: 1,
             pointer_cursor: CursorIcon::Default,
             input_seats: HashMap::new(),
@@ -111,7 +113,7 @@ impl WaylandSurfaceBackend {
             dispatched_since_input_poll: false,
             namespace_suffix: String::new(),
             #[cfg(feature = "gpu")]
-            gpu: GpuPresenter::Untried,
+            gpu: GpuPresenter::new(),
             #[cfg(feature = "gpu")]
             scene_pending: Vec::new(),
             #[cfg(feature = "gpu")]
@@ -123,6 +125,8 @@ impl WaylandSurfaceBackend {
         if let Err(error) = backend.event_queue.roundtrip(&mut backend.state) {
             tracing::warn!("gpu present: dmabuf feedback roundtrip failed: {error}");
         }
+        #[cfg(feature = "gpu")]
+        backend.gpu.prestart(&backend.state.dmabuf);
         Ok(backend)
     }
 
@@ -321,6 +325,9 @@ impl WaylandSurfaceBackend {
         cfg: &SurfaceConfig,
         qh: &QueueHandle<State>,
     ) -> Result<WaylandRole, PresentationError> {
+        if cfg.role == SurfaceRole::Lock {
+            return self.create_lock_role(qh);
+        }
         if cfg.role == SurfaceRole::Window {
             let xdg_shell = self.state.xdg_shell.as_ref().ok_or_else(|| {
                 PresentationError::ProtocolUnsupported(
@@ -360,13 +367,13 @@ impl WaylandSurfaceBackend {
         ))
     }
 
-    /// The size the compositor last configured for a window surface, when it
-    /// named one. `None` for layer surfaces and popups (whose sizes the client
-    /// or the positioner decides), and for a window that has not yet received a
-    /// sized configure.
+    /// The size the compositor last configured for a window or lock surface,
+    /// when it named one. `None` for layer surfaces and popups (whose sizes the
+    /// client or the positioner decides), and before the first sized configure.
     pub fn window_configured_size(&self, surface_id: &str) -> Option<(u32, u32)> {
         match &self.state.surfaces.get(surface_id)?.role {
             WaylandRole::Window(role) => role.compositor_size,
+            WaylandRole::Lock(role) => role.compositor_size,
             _ => None,
         }
     }
@@ -419,10 +426,20 @@ impl WaylandSurfaceBackend {
     pub fn configure_popup(
         &mut self,
         surface_id: &str,
-        config: PopupConfig,
+        mut config: PopupConfig,
     ) -> Result<(), PresentationError> {
         if let Some(error) = self.state.connection_lost_error() {
             return Err(error);
+        }
+        // Positioner anchors are relative to the parent's window geometry. A
+        // window's buffer can carry a paint reserve before its content, while
+        // the anchor arrives in buffer coordinates.
+        if let Some(parent) = self.state.surfaces.get(&config.parent_surface_id)
+            && let WaylandRole::Window(role) = &parent.role
+            && let Some(geometry) = role.applied_geometry
+        {
+            config.placement.anchor_rect.0 -= geometry.x as i32;
+            config.placement.anchor_rect.1 -= geometry.y as i32;
         }
         // An existing popup is repositioned in place rather than recreated, so
         // anchor moves (exclusive-zone/output changes) don't tear it down. Do
@@ -777,7 +794,14 @@ impl WaylandSurfaceBackend {
         if !is_parent_surface {
             return;
         }
+        let lock_output = self.state.surfaces.get(surface_id).and_then(|entry| match &entry.role {
+            WaylandRole::Lock(role) => Some(role.output.clone()),
+            _ => None,
+        });
         self.state.teardown_surface_tree(surface_id);
+        if let Some(output) = lock_output {
+            self.restore_fallback_after_lock_surface(output);
+        }
     }
 
     /// Destroy every popup parented to `parent_surface_id`. The compositor

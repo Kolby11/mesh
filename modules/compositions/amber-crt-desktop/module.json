@@ -11,7 +11,8 @@
         "@mesh/settings": ">=0.1.0",
         "@mesh/amber-tube": ">=0.1.0",
         "@mesh/amber-status": ">=0.1.0",
-        "@mesh/amber-console": ">=0.1.0"
+        "@mesh/amber-console": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0"
       }
     },
     "compose": {
@@ -50,9 +51,15 @@
           "module": "@mesh/settings",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
         }
       },
       "providers": {
+        "mesh.device": "@mesh/device-info",
         "mesh.media": "@mesh/mpris-media",
         "mesh.wm": "@mesh/hyprland-wm",
         "mesh.network": "@mesh/networkmanager-network",
@@ -63,10 +70,7 @@
         "mesh.system": "@mesh/proc-system",
         "mesh.notifications": "@mesh/freedesktop-notifications",
         "mesh.apps": "@mesh/hyprland-apps",
-        "mesh.bluetooth": "@mesh/bluetoothctl-bluetooth",
-        "mesh.display": "@mesh/hyprland-display",
-        "mesh.session": "@mesh/systemd-session",
-        "mesh.wallpapers": "@mesh/wallpaper-directory"
+        "mesh.session": "@mesh/systemd-session"
       },
       "resources": {
         "theme": "@mesh/amber-crt",
@@ -84,13 +88,25 @@
         "@mesh/hypridle-idle",
         "@mesh/nmcli-network-details",
         "@mesh/sysfs-hardware",
-        "@mesh/wpctl-audio-devices"
+        "@mesh/wpctl-audio-devices",
+        "@mesh/hyprland-config"
       ],
       "settings": {
         "shell": {
           "fonts": {
             "ui_family": "UbuntuMono Nerd Font Mono"
+          },
+          "keyboard": {
+            "shell_shortcuts": {
+              "help": {
+                "key": "Shift+F1"
+              }
+            }
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       }
     }

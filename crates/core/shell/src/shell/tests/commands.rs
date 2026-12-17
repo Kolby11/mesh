@@ -661,6 +661,89 @@ fn coalescable_service_commands_use_a_backend_cost_budget() {
     assert_ne!(first_command.call_id, second_command.call_id);
 }
 
+/// A slider drag sends one write per pointer step; inside the throttle window
+/// each step supersedes the parked one. Observers must see every step once,
+/// in order, and never the older value the parked write replaced.
+#[test]
+fn throttled_drag_publishes_each_step_once_and_rolls_back_past_superseded_writes() {
+    let runtime = Runtime::new().unwrap();
+    let mut shell = Shell::new();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let manifest: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("modules/interfaces/audio/module.json")).unwrap(),
+    )
+    .unwrap();
+    shell.interfaces.register_contract(
+        mesh_core_service::contract::parse_interface_contract(
+            "mesh.audio",
+            "1.0",
+            &manifest["mesh"]["interface"]["contract"],
+        )
+        .unwrap(),
+    );
+    register_test_provider(&shell.interfaces, "mesh.audio", "@mesh/pipewire-audio");
+    let (slot, mut rx) = backend_runtime_slot(&runtime, "mesh.audio", "@mesh/pipewire-audio");
+    shell.replace_backend_runtime("mesh.audio".to_string(), slot);
+    shell
+        .broadcast_service_event(service_update(
+            "mesh.audio",
+            "@mesh/pipewire-audio",
+            serde_json::json!({ "available": true, "percent": 42.0, "muted": false }),
+        ))
+        .unwrap();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    shell.register_component(Box::new(RecordingComponent::new(events.clone())));
+    let capabilities = mesh_core_capability::CapabilitySet::from_ids(["service.audio.control"]);
+    let seen = |events: &Arc<Mutex<Vec<ServiceEvent>>>| -> Vec<f64> {
+        events
+            .lock()
+            .unwrap()
+            .drain(..)
+            .filter_map(|event| match event {
+                ServiceEvent::Updated { payload, .. } => payload["percent"].as_f64(),
+                ServiceEvent::InterfaceEvent { .. } => None,
+            })
+            .collect()
+    };
+
+    for percent in [50, 55, 60, 65] {
+        let response = shell.dispatch_service_command(
+            "mesh.audio",
+            "set_volume",
+            &serde_json::json!({ "device_id": "default", "percent": percent }),
+            "@mesh/settings",
+            &capabilities,
+        );
+        assert_eq!(response["state_bound"], true, "{response}");
+    }
+    assert_eq!(seen(&events), [50.0, 55.0, 60.0, 65.0]);
+    let leading = rx.try_recv().unwrap();
+    assert_eq!(leading.payload["percent"], 50);
+
+    std::thread::sleep(std::time::Duration::from_millis(110));
+    shell.flush_throttled_commands();
+    let trailing = rx.try_recv().unwrap();
+    assert_eq!(trailing.payload["percent"], 65);
+    assert!(rx.try_recv().is_err());
+
+    shell.settle_bound_service_state(trailing.call_id, "failed");
+    assert_eq!(
+        seen(&events),
+        [50.0],
+        "a failed trailing write falls back to the last write that reached the provider"
+    );
+    shell.settle_bound_service_state(leading.call_id, "completed");
+    shell
+        .broadcast_service_event(service_update(
+            "mesh.audio",
+            "@mesh/pipewire-audio",
+            serde_json::json!({ "available": true, "percent": 50.0, "muted": false }),
+        ))
+        .unwrap();
+    assert!(shell.pending_bound_service_state.is_empty());
+    assert!(shell.bound_service_state_transactions.is_empty());
+}
+
 #[test]
 fn command_throttle_uses_contract_keys_for_arbitrary_targets() {
     let runtime = Runtime::new().unwrap();
@@ -897,7 +980,7 @@ fn media_seek_does_not_mask_live_position_or_track_changes() {
     register_test_provider(&shell.interfaces, "mesh.media", "@mesh/mpris-media");
     let (slot, mut rx) = backend_runtime_slot(&runtime, "mesh.media", "@mesh/mpris-media");
     shell.replace_backend_runtime("mesh.media".into(), slot);
-    let mut state = serde_json::json!({"available":true,"state":"playing","player":"test",
+    let mut state = serde_json::json!({"available":true,"playback_state":"playing","player":"test",
         "title":"First","artist":"Artist","album":"Album","art_path":"",
         "position":42.0,"length":200.0,"updated_at":100.0});
     shell

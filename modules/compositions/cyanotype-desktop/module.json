@@ -9,7 +9,8 @@
       "modules": {
         "@mesh/cyanotype-sheet": ">=0.1.0",
         "@mesh/cyanotype": ">=0.1.0",
-        "@mesh/settings": ">=0.1.0"
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0"
       }
     },
     "compose": {
@@ -63,6 +64,11 @@
           "module": "@mesh/settings",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
         }
       },
       "settings": {
@@ -98,22 +104,22 @@
           "fonts": {
             "ui_family": "TeX Gyre Heros Cn"
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       },
       "providers": {
-        "mesh.media": "@mesh/mpris-media",
-        "mesh.wm": "@mesh/hyprland-wm",
-        "mesh.network": "@mesh/networkmanager-network",
-        "mesh.power": "@mesh/upower-power",
+        "mesh.device": "@mesh/device-info",
         "mesh.audio": "@mesh/pipewire-audio",
         "mesh.system": "@mesh/proc-system",
-        "mesh.notifications": "@mesh/freedesktop-notifications",
-        "mesh.apps": "@mesh/hyprland-apps",
         "mesh.session": "@mesh/systemd-session",
         "mesh.wallpapers": "@mesh/wallpaper-directory"
       },
       "resources": {
         "theme": "@mesh/cyanotype",
+        "themeBinding": "paired",
         "icons": [
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"
@@ -122,7 +128,8 @@
       "backgroundServices": [
         "@mesh/hyprland-display",
         "@mesh/hyprland-input",
-        "@mesh/timedatectl-time"
+        "@mesh/timedatectl-time",
+        "@mesh/hyprland-config"
       ]
     }
   }

@@ -43,7 +43,12 @@ provides isolated component fixtures without exposing component state fields.
 The CLI creates `mesh_core_shell::Shell`. The shell discovers modules, loads
 the installed graph, registers interface contracts and providers, compiles
 frontend roots, executes service/component Luau, renders surfaces, and handles
-Wayland events.
+Wayland events. Declared-icon diagnostics and the resource explanation's icon
+resolutions stay off that path: mount checks run on a background thread once
+every visible surface has painted, and the explanation resolves on first request.
+Resolving a configured profile at startup loads the installed graph once and
+hands it to the first discovery; the wallpaper decodes on a thread meanwhile,
+and the first render waits for it.
 
 Shell tree builds defer layout until runtime annotation and the final cascade
 are applied. Overflow then uses that geometry. Component memo entries preserve
@@ -56,9 +61,13 @@ node recordings by retained payload identity, scale, clip and module; effects an
 scroll scopes remain live. Resource completions, asset-page publication and font/resource changes
 invalidate recordings, while submitted scenes retain their original resources. A bounded worker owns EGL,
 retained targets and fenced dmabuf exports; Wayland receives only descriptors
-and release leases. Presentation submits the scene and commits it when the worker
+and release leases. That worker initializes EGL as soon as the compositor's
+dmabuf feedback arrives, overlapping module loading instead of the first paint. Presentation submits the scene and commits it when the worker
 publishes, so scripts and layout overlap GPU raster; the surface is gated until then, while
 partial damage, compositor backpressure and SHM fallback remain authoritative.
+A GPU fault at runtime suspends the path and retries it with backoff, restarting
+the worker after a device error; only repeated device or allocation failures
+disable it for the session.
 Presentation drops submitted scenes when the role, resolved logical extent, or
 scale changes before import or a buffer retry.
 Preferred-scale changes schedule a full paint and present for the affected
@@ -77,7 +86,9 @@ reused geometry project only the nodes whose annotation inputs changed and
 restyle their state-changed nodes through the same paths; with no selector
 combinators, only inherited values reach other nodes. The exact restyled set
 drives semantics and retained updates. Fixed-shape keyed native lists validate ordered keys and refresh only changed
-items' captured binding locals and handlers. Each iteration shares its immutable
+items' captured binding locals and handlers. A keyed list whose items hold
+keyed loops of their own leaves unchanged items in place and rebuilds when an
+item changes. Each iteration shares its immutable
 locals across its bindings. A list read directly from a script member
 takes its changed items from the state sync, which records which array items differ
 when it stores the member, so only those items are compared and key-checked. Their property writes feed the same frame dirty
@@ -85,7 +96,13 @@ set and restyle targets, including writes made by hover handlers. Inherited-valu
 changes alone propagate beyond those targets. Recorded one-way child prop bindings queue child-subtree refreshes for paint,
 retaining the parent template and child runtime. Callback and live-reference
 writes in neighboring instances join the same patch batch; structural child
-refreshes conservatively rebuild finalized indexes. Binding writes stage only their target nodes, then commit parents before children
+refreshes conservatively rebuild finalized indexes. Content written between an imported component's tags is built when the child's
+`<slot>` outlet is reached, with the parent's state, instance key, module id and
+style rules, so its bindings, handlers and keyed lists stay the parent's and are
+patched by the same path wherever they sit. A component memo entry for an
+instance that holds such content is also keyed by the parent's runtime-subtree
+generation and by the parent's last rebuild, and that instance is rebuilt with
+its parent instead of refreshed alone. Binding writes stage only their target nodes, then commit parents before children
 after all expressions succeed; failure leaves the live tree untouched without
 sharing its whole child vectors for rollback. Style diagnostics reuse that exact
 set across intervening animation frames. Structural list changes retain the rebuild
@@ -142,11 +159,23 @@ Layout changes animate by default: layout runs once at the final state, the
 retained layout writer records each visible node's previous and new rect, and
 the surface's layout animator writes interpolated painted rects onto those
 nodes through snapshot paths on retained repaint frames, without another
-Taffy pass. CSS box-geometry transitions only supply its timing. A promoted
+Taffy pass. CSS box-geometry transitions only supply its timing. Painted rects
+feed paint alone: those nodes skip semantic projection and keep their retained
+style and attribute fingerprints, and a box that only moved replays its
+scene recording under a translation instead of recording again. Samples snap
+to device pixels, so a frame that moves no pixel changes no node and presents
+nothing, and element metrics, which report the final layout, are republished
+only when it or a scroll offset changes. A promoted
 popup keeps its final content size and grows its transparent padding to the
 animation's envelope, so it is reconfigured once when the animation starts
 and once when it ends. The padding reaches the compositor as window geometry
 on the next commit; only a changed positioner sends `xdg_popup.reposition`.
+Top-level layer surfaces and floating windows get the same kind of
+transparent padding for the root's own shadow, outline and filter extents.
+The synthetic surface root pads its layout by the leading reserve, so layout,
+input and damage stay buffer-local; the input region (and a window's
+geometry) is the content, and popup anchors on a window parent are made
+geometry-relative.
 Pointer hit tests skip a subtree whose painted extent, taken from the retained display list, excludes the point, but only while no change is pending and no layout animation runs; nodes without a recorded extent are always visited.
 Text-only binding patches also retain focus scopes, disclosures and interaction
 targets when all dirty paths preserve styles, state, geometry and non-text
@@ -160,6 +189,10 @@ popup's frame callback or buffer backpressure. Input, script and resource
 changes keep the conservative readiness path. When parent damage is empty,
 painting opens no canvas session and retains the parent's complete GPU scene.
 Only damaged targets record and draw pixels.
+A popover whose popup is still to be created renders its parent without waiting
+for the parent's frame callback. A new popup paints while its first configure is
+in flight; the shell presents that canvas as soon as the configure arrives,
+without painting the parent or the popup again.
 Child-surface requests
 retain dependencies on trigger geometry, ancestor policy and descendant paint
 extents, and refresh from the finalized dirty set. Identity/element validation
@@ -196,6 +229,13 @@ On glibc, the shell caps malloc at two arenas, so memory freed by one thread
 serves the next allocation on another; startup, hidden-surface prewarm and
 surface visibility changes schedule a worker to return free heap pages to the OS. Memory reclamation
 waits until those changes have settled and the event loop has an idle turn.
+It first drops cached decoded images and raster variants that no scene,
+recording or upload still holds, and Skia's resource cache; a surface that
+finishes hiding releases its canvas, so its recordings stop pinning images.
+The painting thread likewise drops the box-shadow, rounded-gradient and glass
+rasters nothing still draws, and keeps only the most recent theme revision in
+its shared style caches, so a profile switch does not keep the previous
+theme's resolved values.
 A hiding surface stays mapped while its `mesh-surface-exiting` styles animate
 and unmaps once it has painted them with no transition or keyframe animation
 still running; its root's opacity transition duration bounds the wait.
@@ -334,15 +374,39 @@ own; it can only select among what its member modules already declare.
 
 Live switching is transactional: validate and prepare a candidate graph,
 preserve identical service instances, initialize new surfaces, commit the
-visible switch, and only then remove orphaned runtime objects. A provider is
+visible switch, and only then remove orphaned runtime objects. New providers
+and the candidate's wallpaper decode start when the switch is requested, in
+parallel with resource preparation and surface mounting. The commit waits for
+them at most 250 ms after they start; a provider still starting is adopted and
+serves contract defaults until its first snapshot, as described in
+[01 §5.3](../spec/01-module-system.md#53-shell-profiles-and-live-switching). A root whose
+module fails to compile is left out with a diagnostic rather than rejecting
+the switch. A provider is
 identical when its module, authored settings and grants match; running ones
 receive the new theme and locale as their ambient `__shell` context instead
 of restarting. The previous profile's surfaces stay mapped until every visible
 new surface has painted (at most 800 ms), then hide through the
 `.mesh-profile-exiting` class (opacity 0 in the platform stylesheet; themes
 such as `liquid-glass` add a 240 ms fade) and retire, so the desktop never
-shows a gap between the two shells. Durable service-owned data remains shared while
+shows a gap between the two shells. Until they retire they paint with the
+theme and icon registry they were mounted with; an icon lookup they queue
+binds that registry when queued, so a worker that runs it after they retire
+does not resolve against the new profile's. Durable service-owned data remains shared while
 configuration is profile-scoped.
+
+Every node's computed style carries an interned context set id, inherited
+like text properties, so `@context` rules, memo reuse and inherited
+invalidation compare one integer. The theme carries what the design language,
+the user and the composition write; each surface root adds its placed edge and
+reduced motion at tree build. A change to the theme's part is a new theme
+revision; a changed edge or motion policy rebuilds that surface's tree.
+
+User layout preferences (`shell.layout`, such as `dock_side`) are applied while
+a profile's effective settings are resolved: the composition's designed roots
+are mirrored as the preference asks and the moved anchors land in the settings
+store, so startup, a profile switch and a live settings change all place
+surfaces through the one path, and the surface root publishes its placed edge
+as inherited context.
 
 The root `config/module.json` remains the installed-module inventory and
 legacy fallback for the absence of `config/active-profile`. Profiles are the

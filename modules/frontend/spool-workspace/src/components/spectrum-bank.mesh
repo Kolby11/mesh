@@ -10,7 +10,7 @@ local t = import("mesh.i18n", "t")
 local visualizer = require("mesh.visualizer")
 effect(function()
     local levels = {}
-    local bars = visualizer.bars or {}
+    local bars = visualizer.bars
     for i = 1, 16 do
         local height = math.clamp(tonumber(bars[i]) or 0, 0, 1)
         levels[i] = {id = i, style = string.format("height: %dpx;", 2 + math.round(34 * height))}

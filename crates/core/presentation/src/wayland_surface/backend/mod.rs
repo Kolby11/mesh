@@ -13,6 +13,8 @@ mod entry;
 mod events;
 #[cfg(feature = "gpu")]
 mod gpu;
+#[cfg(feature = "gpu")]
+mod gpu_health;
 mod present;
 mod protocol;
 mod shm;
@@ -35,7 +37,7 @@ use super::*;
 pub struct WaylandSurfaceBackend {
     _conn: Connection,
     event_queue: EventQueue<State>,
-    state: State,
+    pub(in crate::wayland_surface) state: State,
     dispatched_since_input_poll: bool,
     /// Appended to every layer namespace; see
     /// [`crate::PresentationEngine::set_layer_namespace_suffix`].

@@ -91,9 +91,15 @@ function onReset() choose("medium") end
         .default-weather { width: 360px; height: 248px; }
     }
     .size-glyph { width: 14px; height: 14px; color: var(--glass-text-strong); }
-    .size-bar { position: absolute; left: 10px; bottom: 10px; height: 32px; padding: 3px; gap: 2px; align-items: center; border-radius: 16px; border: 1px solid var(--glass-rim); background-image: var(--glass-surface-control); box-shadow: var(--glass-shadow-card); pointer-events: auto; transition: none; }
+    /* It covers card text while editing, so it takes the panel material and
+    its blur: the text beneath reads as covered rather than overdrawn. */
+    /* Bottom right, beside the corner knob: on the left it covered the
+    player's album art. */
+    .size-bar { position: absolute; right: 42px; bottom: 10px; height: 32px; padding: 3px; gap: 2px; align-items: center; border-radius: 16px; border: 1px solid var(--glass-rim); background-image: var(--glass-surface-panel); backdrop-filter: var(--glass-backdrop-panel); box-shadow: var(--glass-shadow-card); pointer-events: auto; transition: none; }
     .size-chip { width: 30px; height: 26px; padding: 0; justify-content: center; align-items: center; border-radius: 13px; background: transparent; transition: none; }
-    .size-chip:hover { background: var(--glass-hover); }
+    /* `background-color`, not the shorthand: the shorthand also cleared the
+    selected chip's fill, leaving its on-accent label on the pale bar. */
+    .size-chip:hover { background-color: var(--glass-hover); }
     .size-chip-on { background-image: var(--glass-surface-active); }
     .size-chip-text { height: 16px; font-size: 12px; font-weight: 700; color: var(--glass-text-strong); }
     .size-chip-text-on { color: var(--glass-text-on-accent); }

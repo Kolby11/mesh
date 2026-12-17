@@ -189,7 +189,7 @@ impl WaylandSurfaceBackend {
             Some(deadline) => timeout.min(deadline.saturating_duration_since(Instant::now())),
             None => timeout,
         };
-        let timeout_ms = timeout.as_millis().min(i32::MAX as u128) as i32;
+        let timeout_ms = crate::poll_timeout_ms(timeout);
 
         let (wayland_ready, wayland_writable, ipc_ready, scene_ready) =
             match poll(&mut fds, timeout_ms) {

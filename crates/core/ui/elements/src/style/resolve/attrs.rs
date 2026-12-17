@@ -1,6 +1,7 @@
 use super::state::*;
 use crate::Prop;
 use crate::tree::NodeState;
+use mesh_core_component::style::ModuleScope;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StyleNodeAttrs<'a> {
@@ -11,6 +12,9 @@ pub struct StyleNodeAttrs<'a> {
     pub(super) parts: Option<&'a str>,
     pub(super) key: Option<&'a str>,
     pub(super) module_id: Option<&'a str>,
+    /// The interned form of `module_id` when the caller has it, so
+    /// module-scoped rules compare pointers instead of strings.
+    pub(super) module_scope: Option<&'a ModuleScope>,
     pub(super) state: NodeState,
     pub(super) state_mask: u32,
     /// The part being styled when these are a control host's attributes
@@ -18,6 +22,10 @@ pub struct StyleNodeAttrs<'a> {
     pub(super) pseudo_element: Option<&'a str>,
     /// Where a part's style starts instead of the tag's theme defaults.
     pub(super) part_initial: Option<&'a crate::style::ComputedStyle>,
+    /// The node's own context set: its parent's with its own writes applied.
+    pub(super) context: mesh_core_theme::ContextSetId,
+    /// The node's `priority` attribute: the content tier it belongs to.
+    pub(super) priority: Option<&'a str>,
 }
 
 /// A control host's matching inputs, owned so its part children can be
@@ -27,18 +35,21 @@ pub(super) struct ControlHostAttrs {
     tag: String,
     classes: Vec<String>,
     id: Option<String>,
-    module_id: Option<String>,
+    module_scope: Option<ModuleScope>,
     state: NodeState,
+    context: mesh_core_theme::ContextSetId,
 }
 
 impl ControlHostAttrs {
     pub(super) fn of(host: &mut crate::tree::WidgetNode) -> Self {
+        let context = host.computed_style.context;
         let attrs = StyleNodeAttrs::from_node(host);
         Self {
+            context,
             tag: attrs.tag.to_string(),
             classes: attrs.classes.iter().map(str::to_owned).collect(),
             id: attrs.id.map(str::to_owned),
-            module_id: attrs.module_id.map(str::to_owned),
+            module_scope: attrs.module_scope.cloned(),
             state: attrs.state,
         }
     }
@@ -49,9 +60,11 @@ impl ControlHostAttrs {
         initial: &'a crate::style::ComputedStyle,
     ) -> StyleNodeAttrs<'a> {
         StyleNodeAttrs {
-            module_id: self.module_id.as_deref(),
+            module_id: self.module_scope.as_ref().map(ModuleScope::as_str),
+            module_scope: self.module_scope.as_ref(),
             pseudo_element: Some(part),
             part_initial: Some(initial),
+            context: self.context,
             ..StyleNodeAttrs::new(&self.tag, &self.classes, self.id.as_deref(), self.state)
         }
     }
@@ -129,10 +142,13 @@ impl<'a> StyleNodeAttrs<'a> {
             parts: None,
             key: None,
             module_id: None,
+            module_scope: None,
             state,
             state_mask: active_state_mask(state),
             pseudo_element: None,
             part_initial: None,
+            context: mesh_core_theme::ContextSetId::DEFAULT,
+            priority: None,
         }
     }
 
@@ -151,11 +167,21 @@ impl<'a> StyleNodeAttrs<'a> {
             parts: authored.attributes.get(Prop::Part).map(String::as_str),
             key: node.mesh_key(),
             module_id: node.module_id(),
+            module_scope: node.module_scope(),
             state: node.state,
             state_mask: active_state_mask(node.state),
             pseudo_element: None,
             part_initial: None,
+            context: mesh_core_theme::ContextSetId::DEFAULT,
+            priority: authored.attributes.get(Prop::Priority).map(String::as_str),
         }
+    }
+
+    /// Match `@context` rules against `context` instead of the contract
+    /// defaults.
+    pub fn with_context(mut self, context: mesh_core_theme::ContextSetId) -> Self {
+        self.context = context;
+        self
     }
 
     pub(super) fn has_class(&self, class: &str) -> bool {

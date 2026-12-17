@@ -1,4 +1,6 @@
 {
   "tasks": "Applications",
-  "settings": "Settings"
+  "settings": "Settings",
+  "apps": "Apps",
+  "apps_hint": "Open the application launcher"
 }

@@ -106,19 +106,38 @@ fn shipped_themes_implement_the_published_semantic_contract() {
         let dir = entry.unwrap().path();
         let module = load_module_manifest(&dir).unwrap();
         for theme in &module.manifest.mesh.contributes.themes {
-            assert_eq!(
-                theme.token_contract.as_deref(),
-                Some(mesh_core_theme::SEMANTIC_TOKEN_CONTRACT_VERSION)
+            // A theme keeps the minor version it was written against; newer
+            // roles reach it through their contract defaults.
+            assert!(
+                theme
+                    .token_contract
+                    .as_deref()
+                    .is_some_and(mesh_core_theme::is_supported_token_contract),
+                "{}: {:?}",
+                theme.id,
+                theme.token_contract
             );
-            for path in theme.modes.values() {
-                let source = fs::read_to_string(dir.join(path)).unwrap();
-                let missing = mesh_core_theme::missing_semantic_tokens(
-                    &source,
-                    mesh_core_theme::SEMANTIC_TOKEN_CONTRACT_VERSION,
-                )
-                .unwrap();
-                assert!(missing.is_empty(), "{} {path}: {missing:?}", theme.id);
-            }
+        }
+    }
+    let graph = load_authoring_snapshot(&root.join("config/module.json")).unwrap();
+    let catalog = graph.theme_catalog();
+    for descriptor in catalog.iter() {
+        for mode in descriptor.modes.keys() {
+            let sources = catalog
+                .lineage(&descriptor.id)
+                .iter()
+                .map(|theme| {
+                    let mode = theme.inherited_mode(mode);
+                    fs::read_to_string(mode.source.candidate_path()).unwrap()
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            let missing = mesh_core_theme::missing_semantic_tokens(
+                &sources,
+                mesh_core_theme::SEMANTIC_TOKEN_CONTRACT_VERSION,
+            )
+            .unwrap();
+            assert!(missing.is_empty(), "{} {mode}: {missing:?}", descriptor.id);
         }
     }
 }
@@ -408,7 +427,7 @@ fn doctor_warns_for_fixed_colours_in_reusable_components_unless_independent() {
 #[test]
 fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
     use mesh_core_elements::style::{BackgroundPaint, Color, StyleContext, StyleResolver};
-    use mesh_core_theme::{Theme, ThemeModule, ThemeModuleLayer, ThemeSourceHandle};
+    use mesh_core_theme::{Theme, ThemeModule, ThemeModuleLayer};
 
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
     let material = load_module_manifest(&root.join("modules/libraries/glass-material")).unwrap();
@@ -426,22 +445,19 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
             "background-image: var(--glass-surface-pill); color: var(--glass-text); box-shadow: var(--glass-shadow-pill); backdrop-filter: var(--glass-backdrop-pill);"
         ).unwrap(),
         container_query: None,
+        context: None,
     }];
-    for entry in fs::read_dir(root.join("modules/themes")).unwrap() {
-        let dir = entry.unwrap().path();
-        let module = load_module_manifest(&dir).unwrap();
-        for declaration in &module.manifest.mesh.contributes.themes {
-            for (mode, path) in &declaration.modes {
-                let pack = mesh_core_theme::load_theme_from_source(
-                    &ThemeSourceHandle::new(&dir, path).unwrap(),
-                    &declaration.id,
-                    &declaration.id,
-                )
-                .unwrap();
+    let graph = load_authoring_snapshot(&root.join("config/module.json")).unwrap();
+    let catalog = graph.theme_catalog();
+    for descriptor in catalog.iter() {
+        let declaration_id = descriptor.local_id.clone();
+        {
+            for mode in descriptor.modes.keys() {
+                let pack = catalog.load_pack(&descriptor.id, mode).unwrap();
                 let theme = Theme::compose_layers(
                     &mesh_core_theme::default_theme(),
                     &pack,
-                    &declaration.id,
+                    &declaration_id,
                     mode,
                     [
                         ThemeModuleLayer {
@@ -470,7 +486,7 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                     assert!(
                         !resolved.contains("var("),
                         "{} {mode} {name}: {resolved}",
-                        declaration.id
+                        declaration_id
                     );
                     if name.starts_with("glass.text")
                         || name.starts_with("glass.fill")
@@ -481,7 +497,7 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                         assert!(
                             Color::from_css(&resolved).is_some(),
                             "{} {mode} {name}: {resolved}",
-                            declaration.id
+                            declaration_id
                         );
                     }
                 }
@@ -500,10 +516,10 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                     BackgroundPaint::Gradient(gradient) => {
                         gradient.stops.iter().map(|stop| stop.color).collect()
                     }
-                    _ => panic!("{} {mode}: missing material gradient", declaration.id),
+                    _ => panic!("{} {mode}: missing material gradient", declaration_id),
                 };
                 let backdrop = style.backdrop_filter;
-                if let Some((from, to, blur, curve, reflection)) = match declaration.id.as_str() {
+                if let Some((from, to, blur, curve, reflection)) = match declaration_id.as_str() {
                     "liquid-glass" => Some((
                         "#1c222e4d",
                         "#0e121a5c",
@@ -524,13 +540,13 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                         stops,
                         [Color::from_hex(from).unwrap(), Color::from_hex(to).unwrap()],
                         "{}",
-                        declaration.id
+                        declaration_id
                     );
                     assert_eq!(style.color, Color::from_hex("#ffffff").unwrap());
                     assert!(backdrop.refract);
-                    assert_eq!(backdrop.blur_radius, blur, "{}", declaration.id);
-                    assert_eq!(backdrop.refract_curve, curve, "{}", declaration.id);
-                    assert_eq!(backdrop.reflection, reflection, "{}", declaration.id);
+                    assert_eq!(backdrop.blur_radius, blur, "{}", declaration_id);
+                    assert_eq!(backdrop.refract_curve, curve, "{}", declaration_id);
+                    assert_eq!(backdrop.reflection, reflection, "{}", declaration_id);
                     assert_eq!(style.box_shadow.blur_radius, 14.0);
                     assert_eq!(
                         style.box_shadow.color,
@@ -547,17 +563,17 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                     assert!(
                         stops.iter().all(|stop| stop.a == 255),
                         "{} {mode}: {stops:?}",
-                        declaration.id
+                        declaration_id
                     );
-                    assert_eq!(backdrop, Default::default(), "{} {mode}", declaration.id);
+                    assert_eq!(backdrop, Default::default(), "{} {mode}", declaration_id);
                     assert_eq!(style.color, Color::from_css(&foreground).unwrap());
-                    match declaration.id.as_str() {
+                    match declaration_id.as_str() {
                         "bubblegum" => {
                             assert_eq!(style.box_shadow.offset_x, 2.0);
                             assert_eq!(style.box_shadow.offset_y, 2.0);
                             assert_eq!(style.box_shadow.blur_radius, 0.0);
                         }
-                        _ => assert!(style.box_shadow.is_none(), "{} {mode}", declaration.id),
+                        _ => assert!(style.box_shadow.is_none(), "{} {mode}", declaration_id),
                     }
                 }
             }
@@ -668,4 +684,130 @@ fn shipped_modules_leave_the_focus_ring_to_the_platform_outline() {
         }
     }
     assert!(duplicates.is_empty(), "{duplicates:#?}");
+}
+
+fn extends_theme(
+    root: &std::path::Path,
+    name: &str,
+    extends: Option<&str>,
+    uses: &[&str],
+    css: &str,
+) -> LoadedModuleManifest {
+    let dir = root.join(name.trim_start_matches('@').replace('/', "-"));
+    fs::create_dir_all(&dir).unwrap();
+    let local = name.rsplit('/').next().unwrap();
+    let mut theme = serde_json::json!({
+        "id": local, "tokenContract": "1.0", "modes": {"dark": "theme.css"}, "default_mode": "dark"
+    });
+    if let Some(parent) = extends {
+        theme["extends"] = parent.into();
+    }
+    let uses = uses
+        .iter()
+        .map(|module| (module.to_string(), serde_json::json!("*")))
+        .collect::<serde_json::Map<_, _>>();
+    fs::write(
+        dir.join("module.json"),
+        serde_json::json!({
+            "name": name, "version": "1.0.0",
+            "mesh": {"apiVersion": "0.1", "kind": "theme", "uses": {"modules": uses},
+                     "contributes": {"themes": [theme]}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(dir.join("theme.css"), css).unwrap();
+    load_module_manifest(&dir).unwrap()
+}
+
+fn extends_graph(modules: Vec<LoadedModuleManifest>) -> InstalledModuleGraph {
+    let ids = modules
+        .iter()
+        .map(|module| (module.manifest.name.clone(), ModuleKind::Theme))
+        .collect::<Vec<_>>();
+    let ids = ids
+        .iter()
+        .map(|(id, kind)| (id.as_str(), *kind))
+        .collect::<Vec<_>>();
+    InstalledModuleGraph::from_parts(root_with_modules(&ids, &[], None), modules).unwrap()
+}
+
+#[test]
+fn an_extending_theme_is_complete_through_its_base() {
+    let root = temp_dir("theme-extends");
+    let complete = mesh_core_theme::semantic_token_contract()
+        .tokens
+        .iter()
+        .map(|token| format!("{}: 0;", token.css))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let graph = extends_graph(vec![
+        extends_theme(
+            &root,
+            "@alice/base",
+            None,
+            &[],
+            &format!(":root {{ {complete} --palette-accent: #123456; }}"),
+        ),
+        extends_theme(
+            &root,
+            "@alice/nord",
+            Some("@alice/base:base"),
+            &["@alice/base"],
+            ":root { --color-primary: #88c0d0; } button { background: var(--palette-accent); }",
+        ),
+        extends_theme(
+            &root,
+            "@alice/loose",
+            Some("@alice/base:base"),
+            &[],
+            ":root { --color-primary: #000000; }",
+        ),
+        extends_theme(&root, "@alice/orphan", Some("@alice/gone:gone"), &[], ""),
+        extends_theme(&root, "@alice/ping", Some("@alice/pong:pong"), &["@alice/pong"], ""),
+        extends_theme(&root, "@alice/pong", Some("@alice/ping:ping"), &["@alice/ping"], ""),
+    ]);
+    let mut diagnostics = graph.authoring_diagnostics();
+    diagnostics.extend(graph.diagnostics().iter().cloned());
+    let statuses = |module: &str| {
+        diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.module_id == module)
+            .map(|diagnostic| diagnostic.status.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert!(statuses("@alice/nord").is_empty(), "{diagnostics:#?}");
+    assert_eq!(statuses("@alice/loose"), ["theme_extends_undeclared_module"]);
+    assert!(statuses("@alice/orphan").contains(&"theme_extends_missing"));
+    assert!(statuses("@alice/ping").contains(&"theme_extends_cycle"));
+    assert!(statuses("@alice/pong").contains(&"theme_extends_cycle"));
+
+    let catalog = graph.theme_catalog();
+    let pack = catalog.load_pack("@alice/nord:nord", "dark").unwrap();
+    assert_eq!(
+        pack.token("color.primary"),
+        Some(&mesh_core_theme::TokenValue::String("#88c0d0".into()))
+    );
+    assert_eq!(
+        pack.token("palette.accent"),
+        Some(&mesh_core_theme::TokenValue::String("#123456".into()))
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_malformed_theme_base_is_a_manifest_error() {
+    let root = temp_dir("theme-extends-malformed");
+    let dir = root.join("theme");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("module.json"),
+        r#"{"name":"@alice/theme","version":"1.0.0","mesh":{"apiVersion":"0.1","kind":"theme",
+            "contributes":{"themes":[{"id":"t","modes":{"dark":"theme.css"},"extends":"material"}]}}}"#,
+    )
+    .unwrap();
+    fs::write(dir.join("theme.css"), "").unwrap();
+    let error = load_module_manifest(&dir).unwrap_err().to_string();
+    assert!(error.contains("<module>:<theme>"), "{error}");
+    fs::remove_dir_all(root).unwrap();
 }

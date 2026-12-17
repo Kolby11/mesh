@@ -1,0 +1,114 @@
+<template>
+    <column class="mf-media-face" onclick={openMedia} aria-label={t("face.media", { title = title })}>
+        <row class="mf-media-row">
+            <box class="mf-art">
+                {#if art ~= ""}
+                    <image class="mf-art-image" src={art} alt="" />
+                {:else}
+                    <icon class="mf-art-glyph" name="audio-x-generic" size="20" />
+                {/if}
+            </box>
+            <column class="mf-copy">
+                <text class="mf-title">{title}</text>
+                <text class="mf-artist">{artist}</text>
+            </column>
+            <row class="mf-actions">
+                <button class="mf-action" onclick={onPrevious} aria-label={t("media.previous")} title={t("media.previous")}>
+                    <icon class="mf-action-glyph" name="media-skip-backward" size="20" />
+                </button>
+                <button class="mf-action" onclick={onToggle} aria-label={playing and t("media.pause") or t("media.play")}>
+                    <icon class="mf-action-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="22" />
+                </button>
+                <button class="mf-action" onclick={onNext} aria-label={t("media.next")} title={t("media.next")}>
+                    <icon class="mf-action-glyph" name="media-skip-forward" size="20" />
+                </button>
+            </row>
+        </row>
+        <progress class="mf-line" value={progress} max="1000" aria-hidden="true" />
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local media = require("@mesh/media/model")
+
+onopen = nil
+title = ""
+artist = ""
+art = ""
+playing = false
+progress = 0
+
+local function sample()
+    progress = math.floor(media.now_playing().progress * 1000)
+end
+
+effect(function()
+    local track = media.now_playing()
+    local has = track.has_track
+    title = has and track.title or t("media.idle")
+    artist = has and track.artist or t("media.idle_detail")
+    art = has and track.art or ""
+    playing = track.playing
+    sample()
+end)
+task.every(1000, sample)
+
+function openMedia()
+    if onopen then onopen("media") end
+end
+
+function onToggle()
+    media.toggle()
+end
+
+function onPrevious()
+    media.previous()
+end
+
+function onNext()
+    media.next()
+end
+</script>
+
+<style>
+    .mf-media-face { width: 100%; height: 100%; padding: 5px 10px 3px 8px; gap: 2px; }
+    .mf-media-row { flex-grow: 1; gap: 10px; align-items: center; }
+
+    .mf-art {
+        width: 32px;
+        height: 32px;
+        flex-shrink: 0;
+        border-radius: 8px;
+        overflow: hidden;
+        align-items: center;
+        justify-content: center;
+        background: var(--island-tile);
+        color: var(--island-text-muted);
+    }
+
+    .mf-art-image { width: 32px; height: 32px; }
+    .mf-art-glyph { width: 20px; height: 20px; color: inherit; }
+    .mf-copy { flex-grow: 1; flex-shrink: 1; min-width: 0; gap: 0; justify-content: center; }
+    .mf-title { height: auto; font-size: 13px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text); }
+    .mf-artist { height: auto; font-size: 11px; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text-muted); }
+    .mf-actions { gap: 2px; align-items: center; flex-shrink: 0; }
+
+    .mf-action {
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: 15px;
+        background: transparent;
+        color: var(--island-text);
+        transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .mf-action:hover { background: var(--island-tile); }
+    .mf-action-glyph { width: 20px; height: 20px; color: inherit; }
+    .mf-line { height: 2px; margin: 0 4px; }
+    .mf-line::track { background: var(--island-tile); border-radius: 1px; }
+    .mf-line::fill { background: var(--island-accent); border-radius: 1px; }
+</style>

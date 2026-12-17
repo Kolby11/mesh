@@ -81,6 +81,31 @@ are not emitted into user settings.
 Settings are watched: editing the file re-applies theme, locale, surface
 placement, and module props to the running shell without a restart.
 
+### Layout preferences
+
+`shell.layout` holds where-things-sit choices that are yours rather than a
+layout's. Set a default for every shell here, and override it for one shell in
+that profile's `settings`:
+
+```json
+{ "shell": { "layout": { "dock_side": "left" } } }
+```
+
+```json
+{ "from": { "module": "@mesh/phosphor-desktop" },
+  "settings": { "shell": { "layout": { "dock_side": "layout" } } } }
+```
+
+| Key | Values | Meaning |
+| --- | --- | --- |
+| `dock_side` | `left`, `right`, `layout` (default) | Side for a dock the layout designed on a side edge. When it differs from the design the whole layout is mirrored left to right; `layout` keeps the design. In a profile, omit the key to follow your default |
+
+A shell whose dock sits on the top or bottom edge, or that tags no root as its
+dock, is unaffected. A root you placed yourself (a `surface` block in the
+profile) keeps its anchor. Settings › Shell Layout edits both layers and shows
+which one is in effect. See
+[08 §1.2](../spec/08-settings.md#12-user-layout-preferences).
+
 ### Editor support
 
 `mesh-tools-lsp` serves `config/settings.json` (and `$MESH_HOME/settings.json`)
@@ -156,6 +181,40 @@ elements emit compositor blur regions. Compositor-wide kernel quality (for
 example Hyprland's blur size and pass count) remains compositor configuration;
 the Wayland blur protocol carries regions but no per-surface kernel settings.
 
+## Session lock
+
+`mesh-shell lock` locks the session through `ext-session-lock-v1` and shows the
+profile's lock screen (`@mesh/lock-screen`, in every shipped composition; any root declaring
+`mesh.surface.role: "lock"`). Unlocking checks the password with PAM. MESH uses
+the `mesh-lock` PAM service when `/etc/pam.d/mesh-lock` exists and `login`
+otherwise, and refuses to lock when neither exists. The command waits until
+the compositor confirms the lock and prints `locked`; a refused lock exits
+non-zero with the reason. On NixOS declare the service in the system
+configuration:
+
+```nix
+security.pam.services.mesh-lock = {};
+```
+
+Bind the command in Hyprland (Lua configuration) and let an idle daemon call it:
+
+```lua
+hl.bind("SUPER + L", hl.dsp.exec_cmd("mesh-shell lock"))
+```
+
+```ini
+# hypridle.conf
+general {
+    lock_cmd = mesh-shell lock
+    before_sleep_cmd = mesh-shell lock
+}
+```
+
+The lock holds until a password is accepted. If the lock screen's script
+fails, a core fallback (dark backdrop, a field whose dots count what you type)
+keeps the session locked and still accepts the password; Enter submits.
+[01 §5.4](../spec/01-module-system.md#session-lock) states the full contract.
+
 ## Environment variables
 
 | Variable | Current use |
@@ -163,8 +222,9 @@ the Wayland blur protocol carries regions but no per-surface kernel settings.
 | `MESH_HOME` | Overrides the module/configuration home; the module loader requires an absolute path |
 | `MESH_SETTINGS_PATH` | Overrides the settings file path |
 | `MESH_IPC_SOCKET` | Overrides the Unix IPC socket path |
-| `MESH_BACKEND` | Forces a presentation backend where supported |
+| `MESH_BACKEND` | Forces a presentation backend: `layer-shell`, `dev-window`, or `testing` (in memory, no display; used by `mesh-shell test`) |
 | `MESH_RENDER_GPU` | `0` paints every surface on the CPU and presents SHM buffers |
+| `MESH_GPU_INJECT_FAULT` | Test hook: `stall:<render>:<ms>` or `error:<render>` plants one fault in the scene worker ([GPU fault recovery](../renderer-ownership.md#gpu-fault-recovery)) |
 | `MESH_APP_LAUNCH_WRAPPER` | Command prefixed to every app launch, split on whitespace (for example `uwsm app --`) |
 | `RUST_LOG` | Controls tracing filters through `tracing-subscriber` |
 

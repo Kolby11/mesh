@@ -120,7 +120,7 @@ pub(in crate::shell) struct PreparedResourceSnapshot {
     pub(in crate::shell) generation: u64,
     pub(in crate::shell) resource_lease: Option<mesh_core_resources::ResourcePreparationLease>,
     pub snapshot: ResourceSnapshot,
-    pub explanation: mesh_core_resources::ResourceExplanationSnapshot,
+    pub explanation: super::resource_explanation::ResourceExplanation,
     pub font_registry: mesh_core_resources::FontRegistry,
 }
 
@@ -151,7 +151,7 @@ fn resource_asset_explanation_with_fingerprint(
     }
 }
 
-fn icon_resolution_explanation(
+pub(in crate::shell) fn icon_resolution_explanation(
     module_id: &str,
     semantic_name: &str,
     required: bool,
@@ -218,7 +218,7 @@ fn resource_explanation_snapshot(
     icon_assets: &[ResourceAsset],
     font_assets: &[ResourceAsset],
     shell_default_icon_pack: Option<&str>,
-) -> mesh_core_resources::ResourceExplanationSnapshot {
+) -> super::resource_explanation::ResourceExplanation {
     let mut explanation =
         mesh_core_resources::ResourceExplanationSnapshot::from_catalog(host_catalog);
     explanation.revision = revision;
@@ -454,53 +454,20 @@ fn resource_explanation_snapshot(
             });
     }
 
-    if let Ok(mut registry) =
+    let icon_registry =
         mesh_core_icon::IconRegistry::from_catalog(std::sync::Arc::new(host_catalog.clone()))
-    {
-        if registry
-            .replace_bindings(
-                icon_packs.to_vec(),
-                frontends.to_vec(),
-                shell_default_icon_pack.map(str::to_owned),
-            )
-            .is_err()
-        {
-            return explanation;
-        }
-        let mut effective_requirements = BTreeMap::<(String, String), bool>::new();
-        for (module_id, semantic_name, required) in icon_requirements {
-            effective_requirements
-                .entry((module_id.clone(), semantic_name.clone()))
-                .and_modify(|existing| *existing |= *required)
-                .or_insert(*required);
-        }
-        for ((module_id, semantic_name), required) in effective_requirements {
-            let resolution = registry.resolve_for_module(&module_id, &semantic_name, 24);
-            let resolution_explanation =
-                icon_resolution_explanation(&module_id, &semantic_name, required, resolution, true);
-            if resolution_explanation.status == "missing" {
-                explanation.diagnostics.push(
-                    mesh_core_resources::ResourceExplanationDiagnostic {
-                        severity: if required { "error" } else { "warning" }.into(),
-                        code: if required {
-                            "missing_required_icon"
-                        } else {
-                            "missing_optional_icon"
-                        }
-                        .into(),
-                        module_id: Some(module_id.clone()),
-                        pack_id: None,
-                        message: format!(
-                            "{} icon '{semantic_name}' did not resolve in the effective resource snapshot",
-                            if required { "required" } else { "optional" }
-                        ),
-                    },
-                );
-            }
-            explanation.icons.resolutions.push(resolution_explanation);
-        }
-    }
-
+            .ok()
+            .and_then(|mut registry| {
+                registry
+                    .replace_bindings(
+                        icon_packs.to_vec(),
+                        frontends.to_vec(),
+                        shell_default_icon_pack.map(str::to_owned),
+                    )
+                    .ok()
+                    .map(|()| registry)
+            });
+    let icon_diagnostics_at = explanation.diagnostics.len();
     for (pack_id, family) in font_registry.missing_requirements() {
         let module_id = font_pack_bindings
             .iter()
@@ -518,7 +485,25 @@ fn resource_explanation_snapshot(
                 ),
             });
     }
-    explanation
+    let Some(registry) = icon_registry else {
+        return super::resource_explanation::ResourceExplanation::complete(explanation);
+    };
+    let mut effective_requirements = BTreeMap::<(String, String), bool>::new();
+    for (module_id, semantic_name, required) in icon_requirements {
+        effective_requirements
+            .entry((module_id.clone(), semantic_name.clone()))
+            .and_modify(|existing| *existing |= *required)
+            .or_insert(*required);
+    }
+    super::resource_explanation::ResourceExplanation::with_icon_resolutions(
+        explanation,
+        registry,
+        effective_requirements
+            .into_iter()
+            .map(|((module_id, semantic_name), required)| (module_id, semantic_name, required))
+            .collect(),
+        icon_diagnostics_at,
+    )
 }
 
 /// A worker-owned resource candidate that can be polled by a non-blocking
@@ -1121,7 +1106,10 @@ impl Shell {
         mesh_core_icon::replace_default_registry(icon_registry);
         self.font_registry = prepared.font_registry.clone();
         self.resource_snapshot = Arc::new(prepared.snapshot.clone());
-        self.resource_explanation = Arc::new(prepared.explanation.clone());
+        self.resource_explanation = prepared.explanation.clone();
+        if self.debug.enabled {
+            self.resource_explanation.resolve_in_background();
+        }
         let font_registry = &self.font_registry;
         self.theme.update_active(|theme| {
             apply_font_registry_tokens(theme, font_registry);
@@ -1149,7 +1137,7 @@ impl Shell {
     pub fn resource_explanation_snapshot(
         &self,
     ) -> mesh_core_resources::ResourceExplanationSnapshot {
-        (*self.resource_explanation).clone()
+        self.resource_explanation.snapshot().clone()
     }
 
     /// Reconcile a settings-owned shell default without mutating the active
@@ -1183,7 +1171,8 @@ impl Shell {
         snapshot.revision = snapshot.revision.saturating_add(1);
         snapshot.icon_registry = icon_registry;
         self.resource_snapshot = std::sync::Arc::new(snapshot.clone());
-        let mut explanation = (*self.resource_explanation).clone();
+        let requirements = self.resource_explanation.icon_requirements();
+        let mut explanation = self.resource_explanation.base().clone();
         explanation.revision = snapshot.revision;
         {
             let registry = snapshot
@@ -1252,53 +1241,25 @@ impl Shell {
                 },
             );
         }
-        let mut refreshed_resolutions = Vec::with_capacity(explanation.icons.resolutions.len());
-        for previous in explanation.icons.resolutions.drain(..) {
-            let resolution = snapshot.icon_registry.lock().unwrap().resolve_for_module(
-                &previous.module_id,
-                &previous.semantic_name,
-                24,
-            );
-            let refreshed = icon_resolution_explanation(
-                &previous.module_id,
-                &previous.semantic_name,
-                previous.required,
-                resolution,
-                true,
-            );
-            if refreshed.status == "missing" {
-                explanation
-                    .diagnostics
-                    .push(mesh_core_resources::ResourceExplanationDiagnostic {
-                        severity: if refreshed.required {
-                            "error"
-                        } else {
-                            "warning"
-                        }
-                        .into(),
-                        code: if refreshed.required {
-                            "missing_required_icon"
-                        } else {
-                            "missing_optional_icon"
-                        }
-                        .into(),
-                        module_id: Some(refreshed.module_id.clone()),
-                        pack_id: None,
-                        message: format!(
-                            "{} icon '{}' did not resolve in the effective resource snapshot",
-                            if refreshed.required {
-                                "required"
-                            } else {
-                                "optional"
-                            },
-                            refreshed.semantic_name
-                        ),
-                    });
-            }
-            refreshed_resolutions.push(refreshed);
+        let diagnostics_at = explanation.diagnostics.len();
+        let registry = snapshot
+            .icon_registry
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        self.resource_explanation = if requirements.is_empty() {
+            super::resource_explanation::ResourceExplanation::complete(explanation)
+        } else {
+            super::resource_explanation::ResourceExplanation::with_icon_resolutions(
+                explanation,
+                registry,
+                requirements,
+                diagnostics_at,
+            )
+        };
+        if self.debug.enabled {
+            self.resource_explanation.resolve_in_background();
         }
-        explanation.icons.resolutions = refreshed_resolutions;
-        self.resource_explanation = std::sync::Arc::new(explanation);
     }
 }
 
@@ -1447,12 +1408,17 @@ pub(in crate::shell) fn register_graph_settings_schemas(
     store: &mut SettingsStore,
     graph: &InstalledModuleGraph,
 ) -> Result<(), mesh_core_config::SettingsSchemaError> {
-    let mut properties_by_namespace: BTreeMap<String, serde_json::Map<String, serde_json::Value>> =
-        graph
-            .modules()
-            .into_iter()
-            .map(|module| (module.id.clone(), module_settings_properties()))
-            .collect();
+    // Modules without settings of their own all register the module fields;
+    // they share one document instead of a copy each.
+    let module_fields = module_settings_properties();
+    let mut properties_by_namespace: BTreeMap<
+        String,
+        Option<serde_json::Map<String, serde_json::Value>>,
+    > = graph
+        .modules()
+        .into_iter()
+        .map(|module| (module.id.clone(), None))
+        .collect();
 
     for contribution in graph.settings_schemas() {
         let properties = properties_by_namespace
@@ -1460,7 +1426,8 @@ pub(in crate::shell) fn register_graph_settings_schemas(
             .ok_or_else(|| mesh_core_config::SettingsSchemaError::OwnerMismatch {
                 namespace: contribution.namespace.clone(),
                 owner: contribution.module_id.clone(),
-            })?;
+            })?
+            .get_or_insert_with(|| module_fields.clone());
         let schema = if contribution.source.local_id == "props" {
             let prop_schema = normalize_object_schema(&contribution.schema);
             serde_json::json!({
@@ -1487,16 +1454,20 @@ pub(in crate::shell) fn register_graph_settings_schemas(
         }
     }
 
+    let object = |properties| {
+        std::sync::Arc::new(serde_json::json!({
+            "type": "object",
+            "properties": properties
+        }))
+    };
+    let shared = object(module_fields);
     let schemas = properties_by_namespace
         .into_iter()
         .map(|(namespace, properties)| {
             SettingsNamespaceSchema::new(
                 namespace.clone(),
                 namespace,
-                serde_json::json!({
-                    "type": "object",
-                    "properties": properties
-                }),
+                properties.map_or_else(|| shared.clone(), object),
             )
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -1676,35 +1647,52 @@ pub(in crate::shell) fn resolve_profile(
 ) -> Result<ShellProfile, mesh_core_module::package::ModuleManifestError> {
     let mut resolved = mesh_core_module::package::resolve_composition(
         profile,
-        graph.modules().into_iter().map(|node| &node.manifest),
+        graph.modules().into_iter().map(|node| &*node.manifest),
     )?
     .to_profile();
     resolved.revision = profile.revision;
     Ok(resolved)
 }
 
+#[cfg(test)]
 pub(in crate::shell) fn startup_composition(
     graph_path: &Path,
 ) -> (ShellCompositionMode, Option<(String, ShellProfile)>) {
+    let (mode, profile, _) = startup_composition_with_graph(graph_path);
+    (mode, profile)
+}
+
+/// The configured composition, plus the installed graph when resolving the
+/// profile had to load it. That graph is the one discovery would load next,
+/// so the shell keeps it rather than reading every module twice.
+pub(in crate::shell) fn startup_composition_with_graph(
+    graph_path: &Path,
+) -> (
+    ShellCompositionMode,
+    Option<(String, ShellProfile)>,
+    Option<InstalledModuleGraph>,
+) {
+    let mut loaded_graph = None;
     match load_configured_profile(graph_path).and_then(|configured| {
         configured
             .map(|(id, profile)| {
                 if profile.from.is_none() {
                     return Ok((id, profile));
                 }
-                let graph = mesh_core_module::package::load_authoring_snapshot_for_profile(
-                    graph_path, &profile,
-                )?;
-                Ok((id, resolve_profile(&profile, &graph)?))
+                let graph = load_installed_module_graph_candidate(graph_path, None)?;
+                let resolved = resolve_profile(&profile, &graph)?;
+                loaded_graph = Some(graph);
+                Ok((id, resolved))
             })
             .transpose()
     }) {
-        Ok(None) => (ShellCompositionMode::LegacyNoProfile, None),
+        Ok(None) => (ShellCompositionMode::LegacyNoProfile, None, loaded_graph),
         Ok(Some((profile_id, profile))) => (
             ShellCompositionMode::ConfiguredProfile {
                 id: profile_id.clone(),
             },
             Some((profile_id, profile)),
+            loaded_graph,
         ),
         Err(error) => (
             ShellCompositionMode::Recovery {
@@ -1713,6 +1701,7 @@ pub(in crate::shell) fn startup_composition(
                     graph_path.display()
                 ),
             },
+            None,
             None,
         ),
     }
@@ -1741,6 +1730,8 @@ impl Shell {
     pub fn new() -> Self {
         #[cfg(test)]
         isolate_test_settings();
+        let mut timeline = super::timeline::PhaseTimeline::held_since_exec("startup");
+        timeline.mark("shell construction began");
         let shared_settings = SettingsStore::load().unwrap_or_else(|e| {
             tracing::warn!("failed to load settings, using defaults: {e}");
             SettingsStore::default()
@@ -1758,9 +1749,13 @@ impl Shell {
                 );
                 CapabilityPolicy::default()
             });
-        let (mut composition_mode, mut active_profile) = startup_composition(&graph_path);
+        timeline.mark("settings loaded");
+        let (mut composition_mode, mut active_profile, mut startup_graph) =
+            startup_composition_with_graph(&graph_path);
+        timeline.mark("profile resolved");
         if let Some(error) = package_recovery_error {
             active_profile = None;
+            startup_graph = None;
             composition_mode = ShellCompositionMode::Recovery {
                 reason: format!("interrupted package transaction could not be recovered: {error}"),
             };
@@ -1788,9 +1783,21 @@ impl Shell {
         // defaults with the reason on stderr.
         mesh_core_config::log_settings_diagnostics("settings", settings_store.diagnostics());
         let settings = mesh_core_config::resolve_shell_locale_settings(settings_store.shell());
+        mesh_core_locale::set_hour_cycle(settings.i18n.hour_cycle);
 
-        apply_backdrop_settings(&settings.render.backdrop);
+        // The wallpaper decodes while the graph loads and compiles; the
+        // first render waits for it.
+        let backdrop = settings.render.backdrop.clone();
+        let backdrop_load = std::thread::Builder::new()
+            .name("mesh-backdrop-load".into())
+            .spawn(move || apply_backdrop_settings(&backdrop))
+            .inspect_err(|error| tracing::debug!("decoding the backdrop inline: {error}"))
+            .ok();
+        if backdrop_load.is_none() {
+            apply_backdrop_settings(&settings.render.backdrop);
+        }
         let (theme, theme_watch) = default_theme_state(&settings);
+        timeline.mark("default theme parsed");
         let mut locale = LocaleEngine::with_fallback_locale(
             settings.i18n.locale.clone(),
             settings.i18n.fallback_locale.clone(),
@@ -1819,6 +1826,9 @@ impl Shell {
         );
 
         let now = std::time::Instant::now();
+        timeline.mark("built-in contracts registered");
+        let presentation_engine = PresentationEngine::select();
+        timeline.mark("presentation connected");
 
         let mut diagnostics = DiagnosticsCollector::new();
         if let Some(reason) = composition_mode.recovery_reason() {
@@ -1838,14 +1848,13 @@ impl Shell {
             diagnostics,
             interfaces,
             core_service_providers,
+            service_stand_ins: None,
             builtin_interface_catalog,
             capability_policy,
             effective_capabilities: Arc::new(HashMap::new()),
             installed_module_graph: None,
             resource_snapshot: Arc::new(ResourceSnapshot::default()),
-            resource_explanation: Arc::new(
-                mesh_core_resources::ResourceExplanationSnapshot::default(),
-            ),
+            resource_explanation: Default::default(),
             font_registry: mesh_core_resources::FontRegistry::default(),
             font_renderer_revision: 0,
             resource_preparation: mesh_core_resources::ResourcePreparationCoordinator::default(),
@@ -1864,10 +1873,16 @@ impl Shell {
             service_delivery_index: ServiceDeliveryIndex::default(),
             surfaces: HashMap::new(),
             clipboard: Box::new(WaylandClipboard::default()),
-            presentation_engine: PresentationEngine::select(),
+            presentation_engine,
             #[cfg(test)]
             replay: None,
             wake_handle: None,
+            session_lock: session_lock::SessionLockAuthority::new(
+                std::sync::Arc::new(session_lock::PamAuthenticator),
+                session_lock::LockUser::current(),
+            ),
+            session_lock_published: None,
+            pending_lock_acks: Vec::new(),
             eventfd_fd: None,
             ipc_server: None,
             file_watcher: None,
@@ -1882,7 +1897,11 @@ impl Shell {
             #[cfg(all(target_os = "linux", target_env = "gnu"))]
             heap_reclaim_at: None,
             file_watcher_active: false,
-            debug: DebugOverlayState::default(),
+            // Interaction tracing reads the profiling stages.
+            debug: DebugOverlayState {
+                profiling_enabled: std::env::var_os("MESH_INPUT_LATENCY").is_some(),
+                ..DebugOverlayState::default()
+            },
             debug_snapshot_generation: 0,
             debug_snapshot_cache: None,
             debug_overlay: DebugOverlay::new(),
@@ -1890,6 +1909,7 @@ impl Shell {
             keyboard_focus_surface: None,
             keybind_help_context: None,
             last_keybind_payload: None,
+            packages_state_inputs: None,
             diagnostics_service: Default::default(),
             held_key_surfaces: HashMap::new(),
             user_activation: None,
@@ -1903,7 +1923,16 @@ impl Shell {
             pending_backend_runtimes: HashMap::new(),
             pending_resource_preparation: None,
             pending_profile_switch: None,
+            profile_candidates: None,
+            candidate_backdrop: None,
+            queued_profile_switch: None,
             profile_handoff: None,
+            startup_timeline: Some(timeline),
+            startup_graph,
+            backdrop_load,
+            pending_mount_checks: Vec::new(),
+            switch_timeline: None,
+            interaction_trace: super::timeline::InteractionTracer::from_env(),
             pending_graph_reconciliation: false,
             pending_profile_file_reconciliation: false,
             active_profile_authoring: load_configured_profile(&graph_path)
@@ -1918,6 +1947,7 @@ impl Shell {
             pending_control_plane_commit: None,
             pending_profile_write: None,
             parked_durable_writes: Vec::new(),
+            pending_profile_switch_calls: Vec::new(),
             candidate_preview: None,
             activation_generation: 0,
             active_snapshot: None,
@@ -1992,8 +2022,7 @@ impl Shell {
         self.theme_watch = theme_watch;
         self.resource_snapshot = Arc::new(ResourceSnapshot::default());
         mesh_core_icon::replace_default_registry(self.resource_snapshot.icon_registry.clone());
-        self.resource_explanation =
-            Arc::new(mesh_core_resources::ResourceExplanationSnapshot::default());
+        self.resource_explanation = Default::default();
         self.font_registry = mesh_core_resources::FontRegistry::default();
         self.font_renderer_revision = 0;
         self.diagnostics.record_lifecycle_error(
@@ -2020,10 +2049,12 @@ impl Shell {
             );
             return;
         }
-        let graph = match load_installed_module_graph_candidate(
-            graph_path,
-            self.installed_module_graph.as_ref(),
-        ) {
+        let preloaded = self.startup_graph.take().filter(|_| {
+            self.installed_module_graph.is_none() && graph_path == installed_module_graph_path()
+        });
+        let graph = match preloaded.map(Ok).unwrap_or_else(|| {
+            load_installed_module_graph_candidate(graph_path, self.installed_module_graph.as_ref())
+        }) {
             Ok(graph) => graph,
             Err(error) => {
                 let message = format!(
@@ -2375,6 +2406,31 @@ impl Shell {
             .map(|(id, inst)| (id.as_str(), inst.state))
     }
 
+    /// Whether a profile root whose module failed to compile is left out
+    /// instead of failing the whole activation. The failure is recorded
+    /// against the module, so the rest of the profile keeps running.
+    pub(super) fn skip_failed_frontend_root(
+        &mut self,
+        catalog: &FrontendCatalog,
+        instance_id: &str,
+        module_id: &str,
+    ) -> bool {
+        let Some(failure) = catalog.module_failure(module_id) else {
+            return false;
+        };
+        let message = format!(
+            "profile root {instance_id} is not mounted: module '{module_id}' failed to load: {}",
+            failure.message
+        );
+        tracing::error!("{message}");
+        self.diagnostics
+            .record_lifecycle_error(module_id, "frontend_load_failed", message.clone());
+        if let Some(module) = self.modules.get_mut(module_id) {
+            let _ = module.mark_failed(message);
+        }
+        true
+    }
+
     pub(super) fn load_frontend_components(&mut self) -> Result<(), ShellRunError> {
         if !self.components.is_empty() {
             return Ok(());
@@ -2395,6 +2451,11 @@ impl Shell {
             let profile = resolve_profile(&paths.load(&profile_id)?, &graph)?;
             let entries = frontend_catalog.mountable_roots();
             for (instance_id, root) in profile.roots.iter().filter(|(_, root)| root.is_active()) {
+                if !entries.contains_key(&root.module)
+                    && self.skip_failed_frontend_root(&frontend_catalog, instance_id, &root.module)
+                {
+                    continue;
+                }
                 let entry = entries.get(&root.module).ok_or_else(|| {
                     ShellRunError::FrontendComposition {
                         message: format!(
@@ -2412,7 +2473,8 @@ impl Shell {
                     )
                     .with_effective_capabilities(self.effective_capabilities.clone())
                     .with_instance_id(instance_id)
-                    .with_locale_snapshot(locale_snapshot.clone()),
+                    .with_locale_snapshot(locale_snapshot.clone())
+                    .with_deferred_declared_icon_diagnostics(),
                 ));
             }
             return Ok(());
@@ -2427,7 +2489,8 @@ impl Shell {
                     self.settings_store.clone(),
                 )
                 .with_effective_capabilities(self.effective_capabilities.clone())
-                .with_locale_snapshot(locale_snapshot.clone()),
+                .with_locale_snapshot(locale_snapshot.clone())
+                .with_deferred_declared_icon_diagnostics(),
             ));
         }
 
@@ -2778,9 +2841,11 @@ impl Shell {
     pub(super) fn register_component(&mut self, component: Box<dyn ShellComponent>) {
         self.invalidate_debug_snapshot_cache();
         let surface_id = component.surface_id().to_string();
-        let initial_visibility = component
-            .initial_visibility()
-            .unwrap_or_else(default_surface_visibility);
+        // A lock surface appears only when the session-lock authority maps it.
+        let initial_visibility = component.surface_role() != mesh_core_wayland::SurfaceRole::Lock
+            && component
+                .initial_visibility()
+                .unwrap_or_else(default_surface_visibility);
         self.core
             .surfaces
             .entry(surface_id.clone())
@@ -2834,7 +2899,15 @@ impl Shell {
                     self.contain_component_failure(component_index, "mount", &error);
                 }
             }
+            let surface_id = self.components[component_index].surface_id.clone();
+            self.mark_startup(&format!("mounted {surface_id}"));
         }
+        let checks = self
+            .components
+            .iter_mut()
+            .filter_map(|runtime| runtime.component.take_deferred_mount_check())
+            .collect::<Vec<_>>();
+        self.pending_mount_checks.extend(checks);
         // Mount first so module scripts can establish their service proxy;
         // then deliver the revisioned effective settings snapshot normally.
         requests.extend(self.sync_settings_service_state()?);
@@ -2843,6 +2916,32 @@ impl Shell {
         requests.extend(self.sync_diagnostics_service_state()?);
         self.service_delivery_index.mark_dirty();
         Ok(requests)
+    }
+}
+
+impl Shell {
+    /// Starts the mount-time diagnostic checks once every visible surface has
+    /// painted. They run on one background thread: their cold host icon
+    /// lookups compete with the lookups the first frames are waiting for.
+    pub(in crate::shell) fn start_pending_mount_checks(&mut self) {
+        if self.pending_mount_checks.is_empty()
+            || self
+                .profile_handoff
+                .as_ref()
+                .is_some_and(super::profile::ProfileHandoff::awaiting_incoming_paint)
+            || self.components.iter().any(|runtime| {
+                !runtime.painted && self.surface_is_effectively_visible(&runtime.surface_id)
+            })
+        {
+            return;
+        }
+        let checks = std::mem::take(&mut self.pending_mount_checks);
+        if let Err(error) = std::thread::Builder::new()
+            .name("mesh-mount-check".into())
+            .spawn(move || checks.into_iter().for_each(|check| check()))
+        {
+            tracing::warn!("mount diagnostics skipped: {error}");
+        }
     }
 }
 
@@ -2859,11 +2958,11 @@ pub(in crate::shell) fn graph_module_instances(
             tracing::error!(module_id = %node.id, "graph module manifest has no parent directory");
             continue;
         };
-        let manifest = node.manifest.clone().into_runtime_manifest();
+        let manifest = (*node.manifest).clone().into_runtime_manifest();
         let instance = match current.get(&node.id) {
             Some(existing) if existing.path == module_dir => {
                 let mut instance = existing.clone();
-                instance.manifest = manifest;
+                instance.manifest = Arc::new(manifest);
                 instance.manifest_path = node.manifest_path.clone();
                 instance
             }

@@ -1,5 +1,5 @@
 use super::*;
-use mesh_core_theme::{ThemeModule, ThemeModuleLayer, ThemeSourceHandle};
+use mesh_core_theme::{ThemeModule, ThemeModuleLayer};
 pub fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../../..")
@@ -8,12 +8,7 @@ pub fn root() -> PathBuf {
 }
 
 pub fn theme() -> Theme {
-    let pack = mesh_core_theme::load_theme_from_source(
-        &ThemeSourceHandle::new(root().join("modules/themes/liquid-glass"), "theme.css").unwrap(),
-        "liquid-glass",
-        "Liquid Glass",
-    )
-    .unwrap();
+    let pack = shipped_theme_file("liquid-glass", "theme.css");
     let material: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(root().join("modules/libraries/glass-material/module.json"))
             .unwrap(),

@@ -26,5 +26,11 @@
   "add": "Add widget",
   "apps": "Applications",
   "move": "Move widget",
-  "close": "Close widget picker"
+  "close": "Close widget picker",
+  "placed": "{count} on desktop",
+  "keybind.exit.label": "Leave editing",
+  "keybind.exit.description": "Close the widget drawer and leave the editing it started, or leave desktop editing",
+  "keybind.category": "Desktop",
+  "launch": "Launch an application",
+  "rail.edit": "Edit"
 }

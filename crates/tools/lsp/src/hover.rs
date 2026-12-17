@@ -3,7 +3,7 @@ use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind, Posi
 use crate::{
     analyzer::script::{element_field_markdown, element_ref_markdown, service_member_markdown},
     document::Document,
-    knowledge::{css::CSS_PROPERTIES, mesh_api::{DEMAND_DESCRIPTION, DEMAND_HOOK, MESH_API_ENTRIES}, tags::TAG_DEFS},
+    knowledge::{css::CSS_PROPERTIES, mesh_api::{DEMAND_DESCRIPTION, DEMAND_HOOK, MESH_API_ENTRIES, REACTIVE_GLOBALS}, tags::TAG_DEFS},
     module_registry::ModuleRegistry,
     util::{Block, block_at_offset, position_to_offset},
 };
@@ -143,6 +143,13 @@ fn hover_script(
         return Some(format!("```luau\n{DEMAND_HOOK}\n```\n\n{DEMAND_DESCRIPTION}"));
     }
 
+    if !doc.is_provider()
+        && let Some((_, signature, description)) =
+            REACTIVE_GLOBALS.iter().find(|(name, _, _)| *name == token)
+    {
+        return Some(format!("```luau\n{signature}\n```\n\n{description}"));
+    }
+
     if let Some(rest) = token.strip_prefix("refs.") {
         let mut parts = rest.split('.');
         let ref_name = parts.next().unwrap_or("");
@@ -229,6 +236,15 @@ mod tests {
         let query = hover_at(&doc, source.find("has_consumers").unwrap(), &registry);
         assert!(hook.contains("mesh.service.has_consumers()"));
         assert!(query.contains("on_demand(self, active)"));
+    }
+
+    #[test]
+    fn computed_hover_explains_reads_and_global_values() {
+        let source = "<template></template>\n\n<script lang=\"luau\">\nlabel = computed(function() return 1 end)\n</script>\n";
+        let doc = Document::new(Url::parse("file:///test.mesh").unwrap(), source.into());
+        let markdown = hover_at(&doc, source.find("computed").unwrap() + 2, &ModuleRegistry::empty());
+        assert!(markdown.contains("computed(fn: () -> T): Computed<T>"), "{markdown}");
+        assert!(markdown.contains("reads as its value"), "{markdown}");
     }
 
     #[test]

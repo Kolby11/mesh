@@ -138,6 +138,10 @@ pub(super) struct ChildSurface {
     /// retained raster. Legacy child painters leave this empty and request a
     /// full present through `target.force_full_present` instead.
     pub(super) pending_present_damage: Vec<mesh_core_render::DamageRect>,
+    /// The canvas holds a frame the compositor was not ready for (the popup
+    /// still awaits its first configure, or its buffers are busy). It is
+    /// presented as soon as the surface is ready, without painting again.
+    pub(super) present_deferred: bool,
 }
 
 pub(super) struct ComponentRuntime {
@@ -178,6 +182,10 @@ pub(super) struct ComponentRuntime {
     /// Whether the parent surface has painted at least once, shown or
     /// prewarmed, so its content measurement comes from a retained tree.
     pub(super) painted: bool,
+    /// The theme an outgoing profile surface keeps until it retires, so its
+    /// exit frames resolve its own module tokens rather than the incoming
+    /// profile's. See [`super::profile::ProfileHandoff`].
+    pub(super) pinned_theme: Option<std::sync::Arc<mesh_core_theme::Theme>>,
 }
 
 #[derive(Debug)]
@@ -489,6 +497,7 @@ impl ComponentRuntime {
             quarantined: false,
             prewarmed: false,
             painted: false,
+            pinned_theme: None,
         }
     }
 
@@ -673,9 +682,26 @@ pub(super) enum IpcProfileSwitchResponse {
         generation: u64,
         reason: String,
     },
+    /// A later switch request replaced this one before it started or
+    /// committed; the later request's caller receives the real outcome.
+    Superseded {
+        profile_id: String,
+        generation: u64,
+        superseded_by: String,
+    },
 }
 
 pub(super) type IpcProfileSwitchResponseSender = oneshot::Sender<IpcProfileSwitchResponse>;
+
+/// How a `shell:lock` request ended: the compositor confirmed the lock, or
+/// the lock was refused or ended before it was confirmed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum IpcLockResponse {
+    Locked,
+    Refused { reason: String },
+}
+
+pub(super) type IpcLockResponseSender = oneshot::Sender<IpcLockResponse>;
 
 #[derive(Debug, Clone)]
 pub(super) struct ThemeWatchState {
@@ -760,6 +786,14 @@ pub(super) enum ShellMessage {
     IpcProfileSwitch {
         profile_id: Option<String>,
         response: IpcProfileSwitchResponseSender,
+    },
+    /// Answered once the session is locked or the lock was refused.
+    IpcLock {
+        response: IpcLockResponseSender,
+    },
+    /// Answered with the render path as of this shell turn.
+    IpcRenderPath {
+        response: oneshot::Sender<mesh_core_presentation::RenderPathReport>,
     },
     ThemePreparationFinished {
         result: Result<(super::runtime::ControlPlaneSettingsCandidate, super::surface_layout::PreparedThemeState), String>,

@@ -14,7 +14,9 @@
           "version": ">=0.1.0",
           "optional": true
         },
-        "@mesh/keybind-help": ">=0.1.0"
+        "@mesh/keybind-help": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0",
+        "@mesh/glass-notifications": ">=0.1.0"
       }
     },
     "compose": {
@@ -32,7 +34,10 @@
         "@mesh/settings#default": {
           "module": "@mesh/settings",
           "entrypoint": "main",
-          "active": true
+          "active": true,
+          "surface": {
+            "anchor": "bottom"
+          }
         },
         "@mesh/debug-inspector#default": {
           "module": "@mesh/debug-inspector",
@@ -43,15 +48,36 @@
           "module": "@mesh/keybind-help",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/glass-notifications#default": {
+          "module": "@mesh/glass-notifications",
+          "entrypoint": "main",
+          "active": true
+        }
+      },
+      "settings": {
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       },
       "providers": {
+        "mesh.device": "@mesh/device-info",
         "mesh.media": "@mesh/mpris-media",
         "mesh.wm": "@mesh/hyprland-wm",
         "mesh.network": "@mesh/networkmanager-network",
         "mesh.power": "@mesh/upower-power",
         "mesh.audio": "@mesh/pipewire-audio",
-        "mesh.brightness": "@mesh/backlight-brightness"
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.weather": "@mesh/open-meteo-weather",
+        "mesh.system": "@mesh/proc-system",
+        "mesh.notifications": "@mesh/freedesktop-notifications"
       },
       "resources": {
         "icons": [
@@ -69,7 +95,8 @@
         "@mesh/hypridle-idle",
         "@mesh/nmcli-network-details",
         "@mesh/sysfs-hardware",
-        "@mesh/wpctl-audio-devices"
+        "@mesh/wpctl-audio-devices",
+        "@mesh/hyprland-config"
       ]
     }
   }

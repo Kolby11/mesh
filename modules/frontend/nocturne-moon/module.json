@@ -19,8 +19,17 @@
         "mesh.apps": ">=1.0"
       },
       "modules": {
+        "@mesh/media": ">=0.1.0",
+        "@mesh/network": ">=0.1.0",
+        "@mesh/clock": ">=0.1.0",
+        "@mesh/power": ">=0.1.0",
+        "@mesh/brightness": ">=0.1.0",
+        "@mesh/audio": ">=0.1.0",
         "@mesh/app-launcher": ">=0.1.0",
-        "@mesh/profile-switcher": ">=0.1.0"
+        "@mesh/profile-switcher": ">=0.1.0",
+        "@mesh/audio-popover": ">=0.1.0",
+        "@mesh/brightness-widget": ">=0.1.0",
+        "@mesh/dnd-widget": ">=0.1.0"
       },
       "resources": {
         "icons": ["@mesh/icons-material-symbols"]
@@ -57,6 +66,7 @@
         "moon.ink.dim": "#5c6688",
         "moon.panel": "linear-gradient(to bottom, #0f1527, #0a0f1d)",
         "moon.panel.rim": "rgba(216, 204, 166, 0.18)",
+        "moon.panel.solid": "#0f1527",
         "moon.well": "rgba(255, 255, 255, 0.035)"
       }
     },

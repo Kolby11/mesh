@@ -14,6 +14,20 @@ impl MeshApiEntry {
 }
 
 pub const DEMAND_HOOK: &str = "on_demand(self, active)";
+/// Frontend script globals for reactive values: `(name, signature, description)`.
+pub const REACTIVE_GLOBALS: &[(&str, &str, &str)] = &[
+    (
+        "computed",
+        "computed(fn: () -> T): Computed<T>",
+        "A cached derived value. It runs when read and only after something it read changed: a global read by name, a service field, `props`, `settings`, the locale or another computed. Call a `local` computed to read it (`catalog()`); a computed stored in a global reads as its value in scripts, templates and `bind:this` parents, and cannot be assigned. Readers are notified only when the result changes as data.",
+    ),
+    (
+        "effect",
+        "effect(fn: (self) -> (() -> ())?): { cancel: () -> boolean }",
+        "Run a side effect now and again whenever something it read changes. Return a cleanup function to run before the next run. Derive values with `computed` instead.",
+    ),
+];
+
 pub const DEMAND_DESCRIPTION: &str = "For providers declaring `demand: \"consumers\"`, close sources when active becomes false. When active becomes true, core requests an immediate poll. Check `mesh.service.has_consumers()` in `start(self)` for the initial value.";
 
 pub static MESH_API_ENTRIES: &[MeshApiEntry] = &[
@@ -170,13 +184,49 @@ pub static MESH_API_ENTRIES: &[MeshApiEntry] = &[
     MeshApiEntry {
         path: "locale.format_date",
         signature: "mesh.locale.format_date(timestamp: number|string, style?: string) -> string",
-        description: "Format a Unix timestamp as a date in the local time zone with the active locale's CLDR patterns. Styles: short, medium, long, full, month_day (requires the locale.read capability).",
+        description: "Format a Unix timestamp as a date in the local time zone with the active locale's CLDR patterns. Styles: short, medium, long, full, month_day, month_day_long (requires the locale.read capability).",
         backend_only: false,
     },
     MeshApiEntry {
         path: "locale.format_time",
         signature: "mesh.locale.format_time(timestamp: number|string, style?: string) -> string",
-        description: "Format the local time of day of a Unix timestamp with the active locale's hour cycle. Styles: short, medium (requires the locale.read capability).",
+        description: "Format the local time of day of a Unix timestamp in the user's hour cycle, or the active locale's when none is set. Styles: short, medium (requires the locale.read capability).",
+        backend_only: false,
+    },
+    MeshApiEntry {
+        path: "locale.hour_cycle",
+        signature: "mesh.locale.hour_cycle() -> \"h12\"|\"h23\"",
+        description: "The effective hour cycle: the user's `shell.i18n.hour_cycle`, or the active locale's convention (requires the locale.read capability).",
+        backend_only: false,
+    },
+    MeshApiEntry {
+        path: "locale.set_hour_cycle",
+        signature: "mesh.locale.set_hour_cycle(cycle: \"h12\"|\"h23\"|nil)",
+        description: "Store the user's 12/24-hour preference, or clear it to follow the locale (requires the locale.write capability).",
+        backend_only: false,
+    },
+    MeshApiEntry {
+        path: "locale.format_weekday",
+        signature: "mesh.locale.format_weekday(timestamp: number|string, style?: string) -> string",
+        description: "Name the local weekday of a Unix timestamp in the active locale, in that locale's own casing. Styles: long (default), short (requires the locale.read capability).",
+        backend_only: false,
+    },
+    MeshApiEntry {
+        path: "locale.format_month",
+        signature: "mesh.locale.format_month(timestamp: number|string, style?: string) -> string",
+        description: "Name the local month of a Unix timestamp in the active locale's stand-alone form and casing. Styles: long (default), short (requires the locale.read capability).",
+        backend_only: false,
+    },
+    MeshApiEntry {
+        path: "locale.upper",
+        signature: "mesh.locale.upper(text: string) -> string",
+        description: "Upper-case text with Unicode case mapping for the active locale; string.upper only maps ASCII (requires the locale.read capability).",
+        backend_only: false,
+    },
+    MeshApiEntry {
+        path: "locale.lower",
+        signature: "mesh.locale.lower(text: string) -> string",
+        description: "Lower-case text with Unicode case mapping for the active locale; string.lower only maps ASCII (requires the locale.read capability).",
         backend_only: false,
     },
     MeshApiEntry {

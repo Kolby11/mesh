@@ -1,0 +1,22 @@
+{
+  "name": "@mesh/bluetooth",
+  "version": "0.1.0",
+  "description": "Bluetooth presentation model: the adapter's power state, the connected device, the paired and nearby devices as one list, and the adapter and connection actions, for any Bluetooth frontend.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "library",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.bluetooth": ">=1.0"
+      }
+    },
+    "provides": {
+      "libraries": [
+        {
+          "namespace": "@mesh/bluetooth",
+          "path": "lib"
+        }
+      ]
+    }
+  }
+}

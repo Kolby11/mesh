@@ -16,39 +16,48 @@
                         class="prose-phrase"
                         class:prose-phrase-live={tok.live}
                         class:prose-phrase-alert={tok.alert}
+                        class:prose-phrase-toggle={tok.toggle}
                         hidden={not tok.phrase}
                         ref={tok.ref}
                         title={tok.hint}
                         aria-label={tok.label}
                         aria-haspopup={tok.popup}
+                        aria-pressed={tok.toggle and tok.pressed or nil}
                         onclick={tok.click and function(event) onPhrase(tok.key, event) end or nil}
                         onscroll={tok.scroll and function(event) onPhraseScroll(tok.key, event) end or nil}
                     >
-                        <text class="prose-phrase-text">{tok.text}</text>
-                        <box class="prose-underline" class:prose-underline-live={tok.live} class:prose-underline-alert={tok.alert} />
+                        <row class="prose-phrase-line">
+                            <box class="prose-toggle-mark" class:prose-toggle-mark-on={tok.pressed} hidden={not tok.toggle} />
+                            <column class="prose-toggle-words">
+                                <text class="prose-phrase-text">{tok.text}</text>
+                                <text class="prose-phrase-text prose-toggle-spacer" hidden={not tok.toggle} aria-hidden="true">{tok.alt}</text>
+                            </column>
+                        </row>
+                        <box class="prose-underline" class:prose-underline-toggle={tok.toggle} class:prose-underline-live={tok.live} class:prose-underline-alert={tok.alert} />
                     </button>
                     <text class="prose-punct" hidden={tok.post == ""}>{tok.post}</text>
                 </row>
             {/for}
-            <row class="prose-tok" hidden={not asking}><text class="prose-word">{t("open.lead")}</text></row>
-            {#for field in ask_field key={field.id}}
-                <input
-                    class="prose-ask"
-                    ref="prose_ask"
-                    hidden={not asking}
-                    oninput={onAsk}
-                    onkeydown={onAskKey}
-                    onblur={onAskBlur}
-                    onfocus={onAskFocus}
-                    placeholder={t("open.placeholder")}
-                    aria-label={t("hint.open")}
-                />
-            {/for}
-            <row class="prose-tok" hidden={not asking}><Line tokens={ask_tokens} onpick={onLaunch} /></row>
+            <row class="prose-tok prose-ask-line" hidden={not asking}>
+                <text class="prose-word">{t("open.lead")}</text>
+                {#for field in ask_field key={field.id}}
+                    <input
+                        class="prose-ask"
+                        ref="prose_ask"
+                        oninput={onAsk}
+                        onkeydown={onAskKey}
+                        onblur={onAskBlur}
+                        onfocus={onAskFocus}
+                        placeholder={t("open.placeholder")}
+                        aria-label={t("hint.open")}
+                    />
+                {/for}
+            </row>
+            <row class="prose-tok prose-ask-results" hidden={not asking}><Line tokens={ask_tokens} onpick={onLaunch} /></row>
             <row class="prose-tok" hidden={asking}>
-                <button class="prose-phrase prose-opener" ref="prose_open" title={t("hint.open")} aria-label={t("hint.open")} onclick={onOpen}>
+                <button class="prose-phrase" ref="prose_open" title={t("hint.open")} aria-label={t("hint.open")} onclick={onOpen}>
                     <text class="prose-phrase-text">{t("open.phrase")}</text>
-                    <box class="prose-underline prose-underline-quiet" />
+                    <box class="prose-underline" />
                 </button>
             </row>
         </row>
@@ -70,6 +79,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 local Line = require("./components/line.mesh")
 local Note = require("./components/note.mesh")
 local HoverNote = require("./components/hover-note.mesh")
@@ -80,10 +90,10 @@ local function optional(name)
 end
 
 local wm = optional("mesh.wm")
-local media = optional("mesh.media")
-local audio = optional("mesh.audio")
-local network = optional("mesh.network")
-local power = optional("mesh.power")
+local media = require("@mesh/media/model")
+local audio = require("@mesh/audio/model")
+local network = require("@mesh/network/model")
+local power = require("@mesh/power/model")
 local power_profile = optional("mesh.power-profile")
 local session = optional("mesh.session")
 local weather = optional("mesh.weather")
@@ -101,25 +111,13 @@ desk_note = nil
 lifts = {}
 
 clock = os.time()
-tokens = {}
 
 asking = false
 query = ""
 ask_tokens = {}
+-- The suggestion Enter opens; 0 before Down picks one from the unfiltered list.
+ask_pick = 0
 
-sun_lines = {}
-cal_title = ""
-cal_cells = {}
-cal_lines = {}
-weather_head = ""
-weather_lines = {}
-ws_lines = {}
-media_lines = {}
-sound_lines = {}
-net_lines = {}
-power_lines = {}
-notes_lines = {}
-desk_lines = {}
 confirming = ""
 
 -- A sentence template is ordinary text with `[name]` markers; each marker
@@ -130,7 +128,7 @@ local function word(id, text, quiet)
         id = id, text = text, phrase = false, pre = "", post = "", key = "",
         ref = "prose_w_" .. id, hint = "", label = text, popup = false,
         click = false, scroll = false, live = false, alert = false, active = false,
-        quiet = quiet == true,
+        toggle = false, pressed = false, alt = "", quiet = quiet == true,
     }
 end
 
@@ -156,7 +154,7 @@ local function expand(sid, template, phrases)
             label = spec.hint and spec.hint ~= "" and (spec.text .. " — " .. spec.hint) or spec.text,
             popup = spec.popup == true, click = spec.click == true, scroll = spec.scroll == true,
             live = spec.live == true, alert = spec.alert == true, active = spec.active == true,
-            quiet = false,
+            toggle = spec.toggle == true, pressed = spec.pressed == true, alt = spec.alt or "", quiet = false,
         }
         out[#out + 1] = tok
         if spec.after and spec.after ~= "" then
@@ -178,10 +176,9 @@ end
 local function capitalize(tok)
     local field = tok.phrase and tok.pre ~= "" and "pre" or "text"
     local value = tok[field]
-    local first = string.byte(value, 1)
-    if first and first < 128 then
-        tok[field] = string.upper(string.sub(value, 1, 1)) .. string.sub(value, 2)
-    end
+    if value == "" then return end
+    local rest = utf8.offset(value, 2) or #value + 1
+    tok[field] = mesh.locale.upper(string.sub(value, 1, rest - 1)) .. string.sub(value, rest)
 end
 
 -- Joins clauses into one sentence: "a, b and c." in every shipped locale.
@@ -266,29 +263,16 @@ local function clip(text, limit)
     return cut and (string.sub(text, 1, cut - 1) .. "…") or text
 end
 
-local function clock_text(seconds)
-    seconds = math.max(0, math.floor(tonumber(seconds) or 0))
-    return string.format("%d:%02d", seconds // 60, seconds % 60)
-end
-
 local function sky_word(condition)
     local key = "sky." .. tostring(condition or "cloudy")
     local text = t(key)
     return text ~= key and text or t("sky.cloudy")
 end
 
-local function media_state()
-    if not media then return nil end
-    local state = media.state
-    if type(state) == "table" then state = state.state end
-    return state
-end
-
 -- UPower reports an empty level, not unavailability, on machines without a
 -- battery; a discharging battery at 0% would not be running this shell.
 local function has_battery()
-    if not power or power.available ~= true then return false end
-    return power.charging == true or (tonumber(power.level) or 0) > 0
+    return power.battery().present
 end
 
 local function workspace_name(id)
@@ -297,19 +281,13 @@ local function workspace_name(id)
 end
 
 
-task.spawn(function()
-    while true do
-        task.sleep((60 - os.time() % 60) * 1000)
-        clock = os.time()
-    end
-end)
+task.every(60000, function() clock = os.time() end, { align = "minute" })
 
 local function sentence_time()
-    local now = clock
-    local parts = os.date("*t", now)
+    local parts = clock_model.parts(clock)
     return expand("time", t("time.sentence"), {
-        time = { text = mesh.locale.format_time(now), hint = t("hint.time"), popup = true },
-        day = { text = t("day." .. parts.wday), hint = t("hint.day"), popup = true },
+        time = { text = parts.time, hint = t("hint.time"), popup = true },
+        day = { text = t("day." .. parts.weekday), hint = t("hint.day"), popup = true },
     })
 end
 
@@ -317,7 +295,7 @@ local function sentence_weather()
     if not weather or weather.available ~= true then
         return {}
     end
-    local place = weather.location or ""
+    local place = weather.location
     local template = place ~= "" and t("weather.sentence", { place = place }) or t("weather.sentence_bare")
     return expand("weather", template, {
         weather = {
@@ -330,7 +308,7 @@ end
 
 local function sentence_desk()
     local ws = nil
-    if wm and wm.available == true and (tonumber(wm.active_workspace) or 0) > 0 then
+    if wm and wm.available and wm.active_workspace > 0 then
         local id = wm.active_workspace
         ws = {
             text = id <= 10 and t("ws.phrase", { n = t("ws.word." .. id) }) or t("ws.phrase_number", { n = tostring(id) }),
@@ -341,12 +319,13 @@ local function sentence_desk()
     end
     local state = "quiet"
     local track = nil
-    if media and media.available == true and (media.title or "") ~= "" then
-        local artist = media.artist or ""
-        local playing = media_state() == "playing"
+    local now = media.now_playing()
+    if now.has_track then
+        local artist = now.artist
+        local playing = now.playing
         state = playing and "play" or "pause"
         track = {
-            text = clip(media.title, 40),
+            text = clip(now.title, 40),
             after = artist ~= "" and t("media.by", { artist = clip(artist, 32) }) or nil,
             hint = t("hint.track"),
             click = true,
@@ -363,8 +342,8 @@ end
 
 local function sentence_apps()
     local running = {}
-    if apps and apps.available == true then
-        for _, app in apps.apps or {} do
+    if apps and apps.available then
+        for _, app in apps.apps do
             if app.running == true and (app.name or "") ~= "" then
                 running[#running + 1] = app
             end
@@ -408,18 +387,22 @@ end
 
 local function sentence_status()
     local clauses = {}
-    if audio and audio.available == true then
-        if audio.muted == true then
+    local output = audio.volume()
+    if output.available then
+        if output.muted then
             clauses[#clauses + 1] = { t("status.muted"), { volume = { text = t("volume.muted"), hint = t("hint.volume"), popup = true, scroll = true } } }
         else
-            clauses[#clauses + 1] = { t("status.volume"), { volume = { text = percent(audio.percent), hint = t("hint.volume"), popup = true, scroll = true } } }
+            clauses[#clauses + 1] = { t("status.volume"), { volume = { text = percent(output.percent), hint = t("hint.volume"), popup = true, scroll = true } } }
         end
+    else
+        clauses[#clauses + 1] = { t("status.no_sound"), {} }
     end
-    if network and network.available == true then
-        local kind = network.kind or "none"
+    local link = network.status()
+    if link.available then
+        local kind = link.kind
         local net = { hint = t("hint.net"), popup = true }
-        if kind == "wifi" and (network.ssid or "") ~= "" then
-            net.text = clip(network.ssid, 28)
+        if kind == "wifi" and link.ssid ~= "" then
+            net.text = clip(link.ssid, 28)
             clauses[#clauses + 1] = { t("status.wifi"), { net = net } }
         elseif kind == "ethernet" then
             net.text = t("net.wired")
@@ -431,17 +414,18 @@ local function sentence_status()
         end
     end
     local battery = { key = "battery", hint = t("hint.battery"), popup = true }
-    if has_battery() then
-        local level = math.clamp(math.floor((tonumber(power.level) or 0) + 0.5), 0, 100)
+    local cell = power.battery()
+    if cell.present then
+        local level = cell.percent
         battery.text = percent(level)
-        battery.alert = level <= 15 and power.charging ~= true
-        if power.charging == true then
+        battery.alert = cell.low
+        if cell.charging then
             clauses[#clauses + 1] = { t("status.battery_charging"), { battery = battery } }
         elseif level >= 99 then
             battery.text = t("battery.full")
             clauses[#clauses + 1] = { t("status.battery_full"), { battery = battery } }
-        elseif (tonumber(power.time_remaining_minutes) or 0) > 0 then
-            clauses[#clauses + 1] = { t("status.battery_left", { left = duration(power.time_remaining_minutes) }), { battery = battery } }
+        elseif cell.minutes > 0 then
+            clauses[#clauses + 1] = { t("status.battery_left", { left = duration(cell.minutes) }), { battery = battery } }
         else
             clauses[#clauses + 1] = { t("status.battery"), { battery = battery } }
         end
@@ -456,9 +440,10 @@ local function sentence_notes()
     if not notifications or notifications.available ~= true then
         return {}
     end
-    local count = #(notifications.notifications or {})
+    local count = #notifications.notifications
+    local notes
     if count > 0 then
-        return expand("notes", t("notes.sentence"), {
+        notes = expand("notes", t("notes.sentence"), {
             notes = {
                 text = plural("notes", count, count_word(count)),
                 hint = t("hint.notes"),
@@ -466,14 +451,25 @@ local function sentence_notes()
                 alert = true,
             },
         })
-    elseif notifications.dnd == true then
-        return expand("notes", t("notes.hushed"), {
-            hushed = { text = t("notes.hushed_word"), hint = t("hint.hushed"), click = true },
+    else
+        notes = expand("notes", t("notes.sentence_none"), {
+            notes = { text = t("notes.zero"), hint = t("hint.notes"), popup = true },
         })
     end
-    return expand("notes", t("notes.sentence_none"), {
-        notes = { text = t("notes.zero"), hint = t("hint.notes"), popup = true },
-    })
+    -- Do not disturb is its own sentence, so switching it rewrites one word
+    -- of equal width instead of the sentence before it.
+    local hushed = notifications.dnd
+    return concat(notes, expand("dnd", t("notes.popups"), {
+        dnd = {
+            key = "hushed",
+            text = t(hushed and "notes.hushed_word" or "notes.allowed_word"),
+            alt = t(hushed and "notes.allowed_word" or "notes.hushed_word"),
+            hint = t(hushed and "hint.hushed" or "hint.unhushed"),
+            click = true,
+            toggle = true,
+            pressed = hushed,
+        },
+    }))
 end
 
 local function desk_choices()
@@ -494,8 +490,8 @@ end
 
 -- Built in one effect: a sentence one effect wrote and another concatenated
 -- was not re-read when only that sentence changed.
-effect(function()
-    tokens = concat(sentence_time(), sentence_weather(), sentence_desk(), sentence_apps(), sentence_status(), sentence_notes(), sentence_shell())
+tokens = computed(function()
+    return concat(sentence_time(), sentence_weather(), sentence_desk(), sentence_apps(), sentence_status(), sentence_notes(), sentence_shell())
 end)
 
 local NOTE_ANCHORS = {
@@ -532,13 +528,13 @@ end)
 
 function onPhrase(key, event)
     if key == "track" then
-        if media and media.available == true then media.play_pause() end
+        media.toggle()
     elseif key == "hushed" then
-        if notifications then notifications.set_dnd(false) end
+        if notifications then notifications.set_dnd(notifications.dnd ~= true) end
     elseif key == "settings" then
         pcall(mesh.shell.show_surface, "@mesh/settings")
     elseif string.sub(key, 1, 4) == "app:" then
-        if apps and apps.available == true then apps.activate(string.sub(key, 5)) end
+        if apps and apps.available then apps.activate(string.sub(key, 5)) end
     end
 end
 
@@ -546,7 +542,7 @@ local last_workspace_scroll = 0
 
 local function known_workspaces()
     local ids = {}
-    local active = wm and tonumber(wm.active_workspace) or 0
+    local active = wm and wm.active_workspace or 0
     for _, workspace in (wm and wm.workspaces) or {} do
         local id = tonumber(workspace.id) or 0
         if id > 0 and not table.find(ids, id) then ids[#ids + 1] = id end
@@ -561,9 +557,7 @@ function onPhraseScroll(key, event)
     local dy = tonumber(delta.y) or 0
     if dy == 0 then return end
     if key == "volume" then
-        if not audio or audio.available ~= true then return end
-        local level = math.clamp(math.floor((tonumber(audio.percent) or 0) + (dy > 0 and 4 or -4) + 0.5), 0, 100)
-        audio.set_volume("default", level)
+        audio.step(dy, 4)
     elseif key == "ws" then
         if not wm or wm.available ~= true then return end
         local now = os.clock()
@@ -571,7 +565,7 @@ function onPhraseScroll(key, event)
         last_workspace_scroll = now
         local ids = known_workspaces()
         if #ids == 0 then return end
-        local current = tonumber(wm.active_workspace) or ids[1]
+        local current = wm.active_workspace
         local position = table.find(ids, current) or 1
         local target = ids[math.clamp(position + (dy > 0 and 1 or -1), 1, #ids)]
         if target ~= current then wm.focus_workspace(target) end
@@ -582,8 +576,8 @@ end
 local function catalog()
     local rows = {}
     if apps then
-        local installed = apps.installed or {}
-        local source = #installed > 0 and installed or apps.apps or {}
+        local installed = apps.installed
+        local source = #installed > 0 and installed or apps.apps
         for _, app in source do
             local name = app.name or ""
             if name ~= "" then
@@ -648,9 +642,14 @@ end
 
 -- The results read as the end of the sentence: a few apps by name before
 -- anything is typed, then the best matches, the first of which Enter opens.
+local ask_ids = {}
+
 effect(function()
     local typed_any = normalized(query) ~= ""
     local best = typed_any and ranked(query, 6) or by_name(5)
+    local ids = {}
+    for index, entry in best do ids[index] = entry.id end
+    ask_ids = ids
     if #best == 0 then
         ask_tokens = quiet_words("ask:none", t(typed_any and "open.none" or "open.empty"))
         return
@@ -659,7 +658,7 @@ effect(function()
     for index, entry in best do
         local name = "a" .. index
         names[#names + 1] = name
-        phrases[name] = { text = entry.name, key = entry.id, ref = "prose_ask_" .. index, active = typed_any and index == 1 }
+        phrases[name] = { text = entry.name, key = entry.id, ref = "prose_ask_" .. index, active = index == ask_pick }
     end
     local template = t(typed_any and "open.suggest" or "open.browse")
     local suggestion = string.gsub(template, "%[first%]", function() return list_template(names, t("list.or")) end)
@@ -685,6 +684,7 @@ function onOpen()
     cancel_closing()
     query = ""
     typed = ""
+    ask_pick = 0
     asking = true
     task.delay(40, function()
         if refs.prose_ask and refs.prose_ask.present then refs.prose_ask:focus() end
@@ -700,6 +700,7 @@ local function close_ask()
     asking = false
     query = ""
     typed = ""
+    ask_pick = 0
     ask_generation += 1
     ask_field = { { id = ask_generation } }
 end
@@ -712,21 +713,47 @@ function onAsk(value)
     settle = task.delay(140, function()
         settle = nil
         query = typed
+        ask_pick = normalized(typed) ~= "" and 1 or 0
     end)
+end
+
+-- Down and Up move the pick through the suggestions, wrapping at either end.
+local function step_pick(delta)
+    local count = #ask_ids
+    if count == 0 then return end
+    local at = ask_pick
+    if at == 0 then
+        at = delta > 0 and 1 or count
+    else
+        at = (at - 1 + delta) % count + 1
+    end
+    ask_pick = at
 end
 
 function onAskKey(event)
     if not event then return end
     if event.key == "Escape" then
         close_ask()
+    elseif event.key == "ArrowDown" then
+        step_pick(1)
+    elseif event.key == "ArrowUp" then
+        step_pick(-1)
     elseif event.key == "Enter" then
         if settle then
             settle:cancel()
             settle = nil
             query = typed
+            local best = first_match(typed)
+            if best then onLaunch(best.id) end
+            return
         end
-        local best = first_match(typed)
-        if best then onLaunch(best.id) end
+        local id = ask_ids[ask_pick]
+        if id then
+            onLaunch(id)
+        else
+            local best = first_match(typed)
+            if best then onLaunch(best.id) end
+        end
     end
 end
 
@@ -776,11 +803,11 @@ function onPowerToggle(open)
     power_open = open
 end
 
-effect(function()
+sun_lines = computed(function()
     local now = clock
     local lines = {}
-    local rise = weather and weather.available == true and tonumber(weather.sunrise) or nil
-    local set = weather and weather.available == true and tonumber(weather.sunset) or nil
+    local rise = weather and weather.available and tonumber(weather.sunrise) or nil
+    local set = weather and weather.available and tonumber(weather.sunset) or nil
     if rise and set then
         local args = { rise = mesh.locale.format_time(rise), set = mesh.locale.format_time(set) }
         local key = now < rise and "sun.before" or now < set and "sun.day" or "sun.after"
@@ -790,7 +817,7 @@ effect(function()
     else
         lines[#lines + 1] = sentence("sun", t("sun.unknown"))
     end
-    sun_lines = paragraphs(lines)
+    return paragraphs(lines)
 end)
 
 local function weeks_in_year(year)
@@ -806,10 +833,9 @@ local function iso_week(parts)
     return week
 end
 
-effect(function()
+local calendar = computed(function()
     local now = clock
     local parts = os.date("*t", now)
-    cal_title = mesh.locale.format_date(now, "long")
     local cells = {}
     for index = 1, 7 do
         cells[#cells + 1] = { id = "wd" .. index, text = t("cal.wd." .. index), head = true, weekend = index >= 6, today = false }
@@ -827,18 +853,21 @@ effect(function()
         cells[#cells + 1] = { id = "d" .. day, text = tostring(day), head = false, weekend = column >= 5, today = day == parts.day }
         day += 1
     end
-    cal_cells = cells
-    cal_lines = paragraphs({ sentence("cal", t("cal.week", { day = tostring(parts.yday), week = tostring(iso_week(parts)) })) })
+    return {
+        title = mesh.locale.format_date(now, "long"),
+        cells = cells,
+        lines = paragraphs({ sentence("cal", t("cal.week", { day = tostring(parts.yday), week = tostring(iso_week(parts)) })) }),
+    }
 end)
+cal_title = computed(function() return calendar().title end)
+cal_cells = computed(function() return calendar().cells end)
+cal_lines = computed(function() return calendar().lines end)
 
-effect(function()
+local forecast = computed(function()
     if not weather or weather.available ~= true then
-        weather_head = t("weather.heading")
-        weather_lines = paragraphs({ sentence("wx", t("sun.unknown")) })
-        return
+        return { head = t("weather.heading"), lines = paragraphs({ sentence("wx", t("sun.unknown")) }) }
     end
-    local place = weather.location or ""
-    weather_head = place ~= "" and (t("weather.heading") .. " · " .. place) or t("weather.heading")
+    local place = weather.location
     local lines = {}
     lines[#lines + 1] = sentence("wx1", t("weather.feels", { feels = degrees(weather.feels_like) }))
     if weather.low and weather.high then
@@ -851,7 +880,7 @@ effect(function()
         }))
     end
     local later = {}
-    for index, hour in weather.hourly or {} do
+    for index, hour in weather.hourly do
         if index > 3 then break end
         later[#later + 1] = t("weather.later_item", { temp = degrees(hour.temperature), time = mesh.locale.format_time(hour.time) })
     end
@@ -865,20 +894,24 @@ effect(function()
         }))
     end
     lines[#lines + 1] = sentence("wx6", t("weather.refresh"), { refresh = { text = t("weather.refresh_word"), key = "refresh" } })
-    weather_lines = paragraphs(lines)
+    return {
+        head = place ~= "" and (t("weather.heading") .. " · " .. place) or t("weather.heading"),
+        lines = paragraphs(lines),
+    }
 end)
+weather_head = computed(function() return forecast().head end)
+weather_lines = computed(function() return forecast().lines end)
 
 function onWeatherPick(key)
     if key == "refresh" and weather then weather.refresh() end
 end
 
-effect(function()
+ws_lines = computed(function()
     if not wm or wm.available ~= true then
-        ws_lines = paragraphs({ sentence("ws", t("ws.none")) })
-        return
+        return paragraphs({ sentence("ws", t("ws.none")) })
     end
     local ids = known_workspaces()
-    local active = tonumber(wm.active_workspace) or 0
+    local active = wm.active_workspace
     local names, phrases = {}, {}
     for _, id in ids do
         local name = "w" .. id
@@ -888,12 +921,12 @@ effect(function()
     local fresh = (ids[#ids] or 0) + 1
     names[#names + 1] = "fresh"
     phrases.fresh = { text = t("ws.fresh"), key = tostring(fresh) }
-    ws_lines = paragraphs({ sentence("ws", t("ws.lead") .. " " .. list_template(names, t("list.or")) .. ".", phrases) })
+    return paragraphs({ sentence("ws", t("ws.lead") .. " " .. list_template(names, t("list.or")) .. ".", phrases) })
 end)
 
 function onWorkspacePick(key)
     local id = tonumber(key)
-    if id and wm and wm.available == true then wm.focus_workspace(id) end
+    if id and wm and wm.available then wm.focus_workspace(id) end
     close_note(ws_note)
 end
 
@@ -901,53 +934,42 @@ media_tick = 0
 
 effect(function()
     if media_open then
-        local handle = task.spawn(function()
-            while true do
-                task.sleep(1000)
-                media_tick += 1
-            end
-        end)
-        return function() if handle then handle:cancel() end end
+        local handle = task.every(1000, function() media_tick += 1 end)
+        return function() handle:cancel() end
     end
 end)
 
-effect(function()
+media_lines = computed(function()
     local _ = media_tick
-    if not media or media.available ~= true or (media.title or "") == "" then
-        media_lines = {}
-        return
+    local now = media.now_playing()
+    if not now.has_track then
+        return {}
     end
     local lines = {}
-    local title = { text = clip(media.title, 48), key = "toggle", active = media_state() == "playing" }
+    local title = { text = clip(now.title, 48), key = "toggle", active = now.playing }
     local head = "[title]"
-    if (media.artist or "") ~= "" then head ..= " " .. t("media.by", { artist = media.artist }) end
-    if (media.album or "") ~= "" then head ..= ", " .. t("media.from", { album = media.album }) end
+    if now.artist ~= "" then head ..= " " .. t("media.by", { artist = now.artist }) end
+    if now.album ~= "" then head ..= ", " .. t("media.from", { album = now.album }) end
     lines[#lines + 1] = sentence("m1", head .. ".", { title = title })
-    local length = tonumber(media.length) or 0
-    if length > 0 then
-        local position = tonumber(media.position) or 0
-        if media_state() == "playing" and (tonumber(media.updated_at) or 0) > 0 then
-            position += os.time() - media.updated_at
-        end
-        lines[#lines + 1] = sentence("m2", t("media.progress", { pos = clock_text(math.min(position, length)), len = clock_text(length) }))
+    if now.length > 0 then
+        lines[#lines + 1] = sentence("m2", t("media.progress", { pos = media.duration(now.position), len = media.duration(now.length) }))
     end
     lines[#lines + 1] = sentence("m3", t("media.controls"), {
         prev = { text = t("media.prev"), key = "prev" },
         next = { text = t("media.next"), key = "next" },
     })
-    media_lines = paragraphs(lines)
+    return paragraphs(lines)
 end)
 
 function onMediaPick(key)
-    if not media or media.available ~= true then return end
     if key == "prev" then media.previous()
     elseif key == "next" then media.next()
-    elseif key == "toggle" then media.play_pause() end
+    elseif key == "toggle" then media.toggle() end
 end
 
-effect(function()
-    local level = audio and math.floor((tonumber(audio.percent) or 0) + 0.5) or 0
-    local muted = audio and audio.muted == true
+sound_lines = computed(function()
+    local output = audio.volume()
+    local level, muted = output.percent, output.muted
     local lines = {
         sentence("v1", t("sound.presets"), {
             quiet = { text = t("sound.quiet"), key = "25", active = not muted and level == 25 },
@@ -962,40 +984,39 @@ effect(function()
         hint[#hint + 1] = word("v3:" .. #hint, chunk, true)
     end
     lines[#lines + 1] = hint
-    sound_lines = paragraphs(lines)
+    return paragraphs(lines)
 end)
 
 function onSoundPick(key)
-    if not audio or audio.available ~= true then return end
     if key == "mute" then
         audio.toggle_mute()
     else
         local level = tonumber(key)
         if level then
-            if audio.muted == true then audio.set_muted("default", false) end
-            audio.set_volume("default", level)
+            if audio.volume().muted then audio.set_muted(false) end
+            audio.set(level)
         end
     end
 end
 
-effect(function()
-    if not network or network.available ~= true then
-        net_lines = paragraphs({ sentence("n0", t("net.offline_long")) })
-        return
+net_lines = computed(function()
+    local link = network.status()
+    if not link.available then
+        return paragraphs({ sentence("n0", t("net.offline_long")) })
     end
     local lines = {}
-    local kind = network.kind or "none"
-    if kind == "wifi" and (network.ssid or "") ~= "" then
-        lines[#lines + 1] = sentence("n1", t("net.connected", { ssid = network.ssid, signal = tostring(network.signal or 0) }))
+    local kind = link.kind
+    if kind == "wifi" and link.ssid ~= "" then
+        lines[#lines + 1] = sentence("n1", t("net.connected", { ssid = link.ssid, signal = tostring(link.strength) }))
     elseif kind == "ethernet" then
-        lines[#lines + 1] = sentence("n1", t("net.wired_long", { iface = network.interface_name or "" }))
+        lines[#lines + 1] = sentence("n1", t("net.wired_long", { iface = link.interface }))
     else
         lines[#lines + 1] = sentence("n1", t("net.offline_long"))
     end
     local names, phrases = {}, {}
-    for _, entry in network.networks or {} do
+    for _, entry in network.networks() do
         if #names >= 5 then break end
-        if (entry.ssid or "") == "" or entry.connected == true then continue end
+        if entry.ssid == "" or entry.connected then continue end
         local name = "net" .. (#names + 1)
         names[#names + 1] = name
         phrases[name] = { text = clip(entry.ssid, 24), key = "connect:" .. tostring(entry.id) }
@@ -1003,17 +1024,16 @@ effect(function()
     if #names > 0 then
         lines[#lines + 1] = sentence("n2", t("net.nearby") .. " " .. list_template(names, t("list.and")) .. ".", phrases)
     end
-    local enabled = network.wifi_enabled ~= false
+    local enabled = link.wifi_enabled
     lines[#lines + 1] = sentence("n3", t(enabled and "net.wifi_on" or "net.wifi_off"), {
         toggle = { text = t(enabled and "net.turn_off" or "net.turn_on"), key = "wifi" },
     })
-    net_lines = paragraphs(lines)
+    return paragraphs(lines)
 end)
 
 function onNetPick(key)
-    if not network or network.available ~= true then return end
     if key == "wifi" then
-        network.set_wifi_enabled(network.wifi_enabled == false)
+        network.toggle_wifi()
     elseif string.sub(key, 1, 8) == "connect:" then
         network.connect(string.sub(key, 9))
         close_note(net_note)
@@ -1024,27 +1044,28 @@ effect(function()
     if not power_open then confirming = "" end
 end)
 
-effect(function()
+power_lines = computed(function()
     local lines = {}
-    if has_battery() then
-        local level = tostring(math.clamp(math.floor((tonumber(power.level) or 0) + 0.5), 0, 100))
-        if power.charging == true then
+    local cell = power.battery()
+    if cell.present then
+        local level = tostring(cell.percent)
+        if cell.charging then
             lines[#lines + 1] = sentence("p1", t("power.charging", { level = level }))
-            if (tonumber(power.time_to_full_minutes) or 0) > 0 then
-                lines[#lines + 1] = sentence("p1b", t("power.full_in", { left = duration(power.time_to_full_minutes) }))
+            if cell.minutes > 0 then
+                lines[#lines + 1] = sentence("p1b", t("power.full_in", { left = duration(cell.minutes) }))
             end
-        elseif (tonumber(power.time_remaining_minutes) or 0) > 0 then
-            lines[#lines + 1] = sentence("p1", t("power.draining", { level = level, left = duration(power.time_remaining_minutes) }))
+        elseif cell.minutes > 0 then
+            lines[#lines + 1] = sentence("p1", t("power.draining", { level = level, left = duration(cell.minutes) }))
         else
             lines[#lines + 1] = sentence("p1", t("power.level_only", { level = level }))
         end
     else
         lines[#lines + 1] = sentence("p1", t("power.mains"))
     end
-    if power_profile and power_profile.available == true then
-        local current = power_profile.profile or "balanced"
+    if power_profile and power_profile.available then
+        local current = power_profile.profile
         local others = {}
-        for _, name in power_profile.profiles or { "power-saver", "balanced", "performance" } do
+        for _, name in power_profile.profiles do
             if name ~= current then others[#others + 1] = name end
         end
         if #others >= 2 then
@@ -1055,7 +1076,7 @@ effect(function()
             })
         end
     end
-    if session and session.available == true then
+    if session and session.available then
         if confirming ~= "" then
             lines[#lines + 1] = sentence("p3", t("power.confirm", { action = t("power.confirm." .. confirming) }), {
                 yes = { text = t("power.yes"), key = "confirm", alert = true },
@@ -1069,22 +1090,21 @@ effect(function()
             })
         end
     end
-    power_lines = paragraphs(lines)
+    return paragraphs(lines)
 end)
 
-effect(function()
+desk_lines = computed(function()
     local active = packages and packages.active_profile or ""
     local names, phrases = {}, {}
     for _, id in desk_choices() do
         local name = "d" .. (#names + 1)
         names[#names + 1] = name
-        phrases[name] = { text = id, key = id, active = id == active }
+        phrases[name] = { text = (string.gsub(id, "[-_]", " ")), key = id, active = id == active }
     end
     if #names == 0 then
-        desk_lines = {}
-        return
+        return {}
     end
-    desk_lines = paragraphs({ sentence("desk", t("desk.lead") .. " " .. list_template(names, t("list.or")) .. ".", phrases) })
+    return paragraphs({ sentence("desk", t("desk.lead") .. " " .. list_template(names, t("list.or")) .. ".", phrases) })
 end)
 
 function onDeskPick(id)
@@ -1094,7 +1114,7 @@ end
 
 function onPowerPick(key)
     if string.sub(key, 1, 8) == "profile:" then
-        if power_profile and power_profile.available == true then power_profile.set_profile(string.sub(key, 9)) end
+        if power_profile and power_profile.available then power_profile.set_profile(string.sub(key, 9)) end
     elseif string.sub(key, 1, 4) == "ask:" then
         confirming = string.sub(key, 5)
     elseif key == "cancel" then
@@ -1103,7 +1123,7 @@ function onPowerPick(key)
         local action = confirming
         confirming = ""
         close_note(power_note)
-        if session and session.available == true then
+        if session and session.available then
             if action == "suspend" then session.suspend()
             elseif action == "reboot" then session.reboot()
             elseif action == "poweroff" then session.poweroff() end
@@ -1111,7 +1131,7 @@ function onPowerPick(key)
     end
 end
 
-effect(function()
+notes_lines = computed(function()
     local items = {}
     local list = notifications and notifications.notifications or {}
     for index = #list, math.max(1, #list - 4), -1 do
@@ -1128,7 +1148,7 @@ effect(function()
         end
         items[#items + 1] = { id = note.id, tokens = tokens_for }
     end
-    local dnd = notifications and notifications.dnd == true
+    local dnd = notifications and notifications.dnd
     local footer = sentence("nf", t("notes.footer"), {
         clear = { text = t("notes.clear"), key = "clear" },
         hush = { text = t(dnd and "notes.unhush" or "notes.hush"), key = "hush" },
@@ -1137,7 +1157,7 @@ effect(function()
     for _, item in items do lines[#lines + 1] = { id = "n" .. tostring(item.id), tokens = item.tokens } end
     if #items == 0 then lines[#lines + 1] = { id = "empty", tokens = sentence("ne", t("notes.empty")) } end
     lines[#lines + 1] = { id = "footer", tokens = footer }
-    notes_lines = lines
+    return lines
 end)
 
 function onNotePick(key)
@@ -1163,12 +1183,8 @@ end
         color: var(--color-on-background);
     }
 
-    /* The surface is measured once before the compositor has configured its
-    width; the floor keeps that first pass from wrapping every word onto a
-    line of its own and requesting a screen-tall surface. */
     .prose {
         width: 100%;
-        min-width: 1180px;
         max-width: prop(measure);
         flex-wrap: wrap;
         align-items: flex-start;
@@ -1228,10 +1244,6 @@ end
         background: var(--color-secondary-container);
     }
 
-    .prose-underline-quiet {
-        background: var(--color-outline-variant);
-    }
-
     .prose-underline-live {
         background: var(--color-primary);
         animation: prose-breathe 2400ms ease-in-out infinite alternate;
@@ -1265,8 +1277,64 @@ end
         color: var(--color-secondary);
     }
 
-    .prose-opener {
-        color: var(--color-on-surface-variant);
+    .prose-phrase-line {
+        gap: 0.22em;
+        align-items: center;
+    }
+
+    /* A switch, not a link: the word sits in an outlined pill after a lamp
+    that is lit while popups are hushed. */
+    .prose-phrase-toggle {
+        padding-left: 10px;
+        padding-right: 14px;
+        border-width: 1px;
+        border-style: solid;
+        border-color: var(--color-primary);
+        border-radius: var(--radius-full);
+    }
+
+    .prose-toggle-mark {
+        width: 11px;
+        height: 11px;
+        flex-shrink: 0;
+        border-radius: var(--radius-full);
+        border-width: 2px;
+        border-style: solid;
+        border-color: var(--color-primary);
+        background: transparent;
+    }
+
+    .prose-toggle-mark-on {
+        background: var(--color-primary);
+    }
+
+    /* The other state's word is laid out invisibly, with no height, so both states
+    take the longer word's width and switching never reflows the paragraph. */
+    .prose-toggle-words {
+        gap: 0;
+    }
+
+    .prose-toggle-spacer {
+        height: 0px;
+        overflow: hidden;
+        opacity: 0;
+    }
+
+    .prose-underline-toggle {
+        height: 0px;
+    }
+
+    /* One token, so "Launch" never wraps away from its field. */
+    .prose-ask-line {
+        column-gap: 10px;
+    }
+
+    /* The suggestions always take a line of their own. Sized to their
+    content, a short answer was measured as fitting beside the field but then
+    wrapped when the line filled its row, so the paragraph grew past the
+    bottom margin it had been measured with. */
+    .prose-ask-results {
+        width: 100%;
     }
 
     .prose-ask {
@@ -1320,9 +1388,11 @@ end
         color: var(--color-on-primary-container);
     }
 
+    /* The suggestion Enter opens, moved by Down and Up. */
     .prose-link-on {
         color: var(--color-on-background);
         border-bottom-color: var(--color-on-background);
+        background: var(--color-surface-container-high);
     }
 
     .prose-link-text {

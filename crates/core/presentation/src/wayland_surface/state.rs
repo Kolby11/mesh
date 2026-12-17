@@ -131,6 +131,8 @@ pub(super) struct PresentationFeedbackData {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PresentationSample {
     pub surface_id: Arc<str>,
+    /// When `wl_surface.commit` was issued.
+    pub committed_at: Instant,
     /// Time from `wl_surface.commit` to the compositor's verdict event.
     pub commit_to_event: std::time::Duration,
     /// Output refresh interval in nanoseconds; zero when unknown or discarded.
@@ -245,6 +247,7 @@ pub(super) struct State {
     pub(super) dmabuf: super::backend::DmabufProtocol,
     pub(super) surfaces: HashMap<String, SurfaceEntry>,
     pub(super) surface_ids_by_wl_id: HashMap<ObjectId, Arc<str>>,
+    pub(super) session_lock: super::session_lock::SessionLockRuntime,
     /// Next unique identity for a compositor surface role. Values are never
     /// reused after a failed create or a successful replacement, so a late
     /// callback cannot be mistaken for the new role under the same surface id.
@@ -1075,6 +1078,10 @@ impl State {
                 "[hover] layer_shell: stale wl_surface index entry id={:?} surface_id={surface_id}",
                 surface.id()
             );
+        }
+
+        if let Some(fallback) = self.session_lock.fallback_for_wl_surface(surface) {
+            return Some(fallback);
         }
 
         // The object-id index is the normal path, but a role replacement can

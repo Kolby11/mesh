@@ -55,6 +55,13 @@ pub struct ShellProfile {
     /// deliberately not stored here.
     #[serde(default)]
     pub settings: BTreeMap<String, serde_json::Value>,
+    /// Context keys written at every surface root (`compose.context`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub context: BTreeMap<String, serde_json::Value>,
+    /// The composition's roots as designed, filled when a profile is resolved
+    /// against its composition. Layout preferences are applied to it.
+    #[serde(skip)]
+    pub layout: super::ProfileLayoutDesign,
 }
 
 /// What [`ShellProfile::remove_root`] did.
@@ -102,6 +109,10 @@ pub struct ProfileRootInstance {
     /// Sparse per-instance placement override. Omission inherits `mesh.surface`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface: Option<SurfaceLayoutSection>,
+    /// What this root is to the user; omission inherits the module's
+    /// `mesh.surface.shell_role`. Layout preferences key on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<super::ShellRole>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,6 +129,32 @@ pub struct ProfileResources {
     pub fonts: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub languages: Option<Vec<String>>,
+    /// How the shell relates to `theme`; `None` means `recommended`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme_binding: Option<ThemeBinding>,
+}
+
+/// Whether a composition's chrome follows the user's theme.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ThemeBinding {
+    /// A standard shell: every surface draws from the contract tokens, so
+    /// any theme restyles all of it. The composition's theme is a suggestion.
+    #[default]
+    Recommended,
+    /// An art-directed shell: its own surfaces keep the look designed with
+    /// its theme under any theme; the user's theme styles Settings, menus and
+    /// popups. Profiles created from it pin that theme.
+    Paired,
+}
+
+impl ThemeBinding {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Recommended => "recommended",
+            Self::Paired => "paired",
+        }
+    }
 }
 
 impl ProfileRootInstance {
@@ -190,6 +227,7 @@ impl Default for ProfileRootInstance {
             entrypoint: default_entrypoint(),
             active: Some(true),
             surface: None,
+            role: None,
         }
     }
 }
@@ -252,6 +290,7 @@ impl ShellProfile {
             slots: self.slots.clone(),
             node_slots: self.node_slots.clone(),
             settings: self.settings.clone(),
+            context: self.context.clone(),
         }
     }
 
@@ -399,6 +438,7 @@ impl ShellProfile {
                 entrypoint: "main".into(),
                 active: Some(true),
                 surface: None,
+                role: None,
             });
         Ok(instance_id)
     }
@@ -428,6 +468,7 @@ impl ShellProfile {
                 entrypoint: base.entrypoint.clone(),
                 active: Some(active),
                 surface: None,
+                role: None,
             },
         );
         Ok(())
@@ -453,6 +494,7 @@ impl ShellProfile {
                         entrypoint: base.entrypoint.clone(),
                         active: Some(false),
                         surface: None,
+                        role: None,
                     },
                 );
                 RootRemoval::DeactivatedInherited
@@ -980,10 +1022,17 @@ impl ShellProfile {
                 active: active.clone(),
                 mode: None,
             });
+        // The legacy layout entrypoint names a surface; component modules
+        // mount as roots too but carry no placement of their own.
         root.layout = self
             .roots
             .values()
-            .find(|instance| instance.is_active())
+            .filter(|instance| instance.is_active())
+            .find(|instance| {
+                manifests.iter().any(|manifest| {
+                    manifest.name == instance.module && manifest.mesh.has_default_placement()
+                })
+            })
             .map(|instance| RootLayoutSelection {
                 entrypoint: format!("{}:{}", instance.module, instance.entrypoint),
             });
@@ -1007,6 +1056,8 @@ impl Default for ShellProfile {
             resources: ProfileResources::default(),
             node_slots: BTreeMap::new(),
             settings: BTreeMap::new(),
+            context: BTreeMap::new(),
+            layout: super::ProfileLayoutDesign::default(),
         }
     }
 }
@@ -1540,9 +1591,41 @@ mod tests {
     }
 
     #[test]
+    fn a_component_root_mounts_without_naming_a_layout_entrypoint() {
+        let component = manifest(
+            r#"{"name":"@me/widget","version":"1","mesh":{"apiVersion":"0.1","kind":"ui","entry":"main.mesh"}}"#,
+        );
+        let mut profile = ShellProfile::new();
+        profile.add_root(&component).unwrap();
+        let mut root = RootModuleGraphManifest {
+            schema_version: 1,
+            modules_dir: "modules".into(),
+            capability_approvals: Default::default(),
+            trust_policy: Default::default(),
+            modules: [(
+                "@me/widget".to_string(),
+                super::super::InstalledModuleEntry {
+                    kind: ModuleKind::Ui,
+                    path: "widget".into(),
+                    enabled: true,
+                },
+            )]
+            .into_iter()
+            .collect(),
+            disabled: Vec::new(),
+            providers: HashMap::new(),
+            layout: None,
+            theme: None,
+        };
+        profile.apply_to_root(&mut root, &[component]).unwrap();
+        assert!(root.modules["@me/widget"].enabled);
+        assert!(root.layout.is_none());
+    }
+
+    #[test]
     fn activation_infers_declared_dependencies_and_sole_provider() {
         let frontend = manifest(
-            r#"{"name":"@me/panel","version":"1","mesh":{"apiVersion":"0.1","kind":"ui","entry":"main.mesh","uses":{"modules":{"@me/component":"1"},"interfaces":{"mesh.audio":">=1"}}}}"#,
+            r#"{"name":"@me/panel","version":"1","mesh":{"apiVersion":"0.1","kind":"ui","entry":"main.mesh","surface":{"anchor":"top"},"uses":{"modules":{"@me/component":"1"},"interfaces":{"mesh.audio":">=1"}}}}"#,
         );
         let component = manifest(
             r#"{"name":"@me/component","version":"1","mesh":{"apiVersion":"0.1","kind":"ui","entry":"main.mesh"}}"#,

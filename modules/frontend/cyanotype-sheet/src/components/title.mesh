@@ -17,7 +17,7 @@
                         <button class="ct-key" disabled={not media_ready} onclick={onNext} title={t("media.next")} aria-label={t("media.next")}>
                             <icon class="ct-key-glyph" name="media-skip-forward" size="16" />
                         </button>
-                        <row class="ct-progress" aria-hidden="true">
+                        <row class="ct-progress" aria-hidden="true" hidden={not media_ready}>
                             <box class="ct-progress-ext" />
                             <box class="ct-progress-run" style:width={progress_width} />
                             <shape class="ct-progress-tip" type="polygon" points="0,0 100,50 0,100" />
@@ -43,8 +43,22 @@
         <box class="ct-grow" />
 
         <column class="ct-dims" aria-label={t("dims.label")}>
+            <button class="ct-dim" ref="volumeButton" class:ct-dim-alert={vol_meter.alert} onclick={onMeter("vol")} onscroll={onMeterScroll("vol")} aria-haspopup="true" title={vol_meter.hint} aria-label={vol_meter.hint}>
+                <text class="ct-dim-label">{vol_meter.label}</text>
+                <column class="ct-dim-measure">
+                    <text class="ct-dim-caption" class:ct-alert-text={vol_meter.alert} style:width={vol_meter.width}>{vol_meter.caption}</text>
+                    <row class="ct-dim-line" style:width={vol_meter.width}>
+                        <box class="ct-dim-ext" class:ct-alert-fill={vol_meter.alert} />
+                        <shape class="ct-dim-arrow" class:ct-alert-fill={vol_meter.alert} type="polygon" points="0,50 100,0 100,100" />
+                        <box class="ct-dim-rule" class:ct-alert-fill={vol_meter.alert} />
+                        <shape class="ct-dim-arrow" class:ct-alert-fill={vol_meter.alert} type="polygon" points="100,50 0,0 0,100" />
+                        <box class="ct-dim-ext" class:ct-alert-fill={vol_meter.alert} />
+                    </row>
+                </column>
+                <AudioPopover side="top" blur_background="var(--sheet-paper)" />
+            </button>
             {#for meter in meters key={meter.id}}
-                <button class="ct-dim" class:ct-dim-alert={meter.alert} onclick={onMeter(meter.id)} onscroll={onMeterScroll(meter.id)} disabled={not meter.interactive} title={meter.hint} aria-label={meter.hint}>
+                <row class="ct-dim ct-dim-static" class:ct-dim-alert={meter.alert} title={meter.hint} aria-label={meter.hint}>
                     <text class="ct-dim-label">{meter.label}</text>
                     <column class="ct-dim-measure">
                         <text class="ct-dim-caption" class:ct-alert-text={meter.alert} style:width={meter.width}>{meter.caption}</text>
@@ -56,7 +70,7 @@
                             <box class="ct-dim-ext" class:ct-alert-fill={meter.alert} />
                         </row>
                     </column>
-                </button>
+                </row>
             {/for}
         </column>
 
@@ -90,14 +104,14 @@
                 </column>
             </row>
             <row class="tb-row tb-row-last">
-                <column class="tb-cell tb-net" title={network_hint}>
+                <button class="tb-cell tb-key tb-net" onclick={openSettings} title={network_hint .. " · " .. t("tb.settings_hint")} aria-label={t("tb.net") .. " " .. network_label .. ". " .. t("tb.settings_hint")}>
                     <text class="tb-label">{t("tb.net")}</text>
                     <text class="tb-value">{network_label}</text>
-                </column>
-                <column class="tb-cell tb-pwr" class:tb-alert={battery_low} title={battery_hint}>
+                </button>
+                <button class="tb-cell tb-key tb-pwr" class:tb-alert={battery_low} onclick={openSettings} title={battery_hint .. " · " .. t("tb.settings_hint")} aria-label={t("tb.pwr") .. " " .. battery_label .. ". " .. t("tb.settings_hint")}>
                     <text class="tb-label">{t("tb.pwr")}</text>
                     <text class="tb-value" class:ct-alert-text={battery_low}>{battery_label}</text>
-                </column>
+                </button>
                 <button class="tb-cell tb-index" ref="glassLauncher" aria-haspopup="true" title={t("tb.index_hint")} aria-label={t("tb.index_hint")}>
                     <text class="tb-label">{t("tb.index")}</text>
                     <text class="tb-value">{t("tb.index_open")}</text>
@@ -107,7 +121,21 @@
                     <text class="tb-label">{t("tb.issue")}</text>
                     <row class="tb-profile-row">
                         <text class="tb-value">{t("tb.issue_value")}</text>
-                        <ProfileSwitcher trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-high)" />
+                        <box class="ct-grow" />
+                        <box class="tb-slot"><BrightnessControl side="top" ink="var(--sheet-ink)" surface="var(--sheet-paper)" /></box>
+                        <box class="tb-slot"><DndControl ink="var(--sheet-ink)" /></box>
+                        <button class="tb-gear" onclick={openSettings} title={t("tb.settings")} aria-label={t("tb.settings")}>
+                            <icon class="tb-gear-glyph" name="settings" size="18" />
+                        </button>
+                        <ProfileSwitcher
+                            side="top"
+                            menu_accent="var(--sheet-ink)"
+                            menu_on_accent="var(--sheet-paper)"
+                            trigger_color="var(--sheet-ink)"
+                            trigger_hover="var(--color-surface-container-high)"
+                            menu_surface="var(--color-surface)"
+                            menu_outline="var(--color-on-surface)"
+                        />
                     </row>
                 </column>
             </row>
@@ -119,12 +147,16 @@
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local Revisions = require("./revisions.mesh")
+local clock_model = require("@mesh/clock/model")
+local AudioPopover = require("@mesh/audio-popover")
+local BrightnessControl = require("@mesh/brightness-widget")
+local DndControl = require("@mesh/dnd-widget")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
-local network = require("mesh.network")
-local power = require("mesh.power")
-local audio = require("mesh.audio")
-local media = require("mesh.media")
+local network = require("@mesh/network/model")
+local power = require("@mesh/power/model")
+local audio = require("@mesh/audio/model")
+local media = require("@mesh/media/model")
 local notifications = require("mesh.notifications")
 local system_ok, system = pcall(require, "mesh.system")
 if not system_ok then system = nil end
@@ -143,6 +175,7 @@ battery_label = ""
 battery_hint = ""
 battery_low = false
 meters = {}
+vol_meter = { label = "", width = "0px", caption = "", hint = "", alert = false }
 media_ready = false
 media_line = ""
 playing = false
@@ -152,7 +185,7 @@ revisions_count = 0
 revisions_line = ""
 
 local function upper(value)
-    return string.upper(tostring(value or ""))
+    return mesh.locale.upper(tostring(value or ""))
 end
 
 effect(function()
@@ -160,7 +193,7 @@ effect(function()
     local highest = SLOTS
     local active = wm.available and wm.active_workspace or 1
     if wm.available then
-        for _, workspace in wm.workspaces or {} do
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 highest = math.max(highest, math.min(workspace.id, 9))
@@ -182,30 +215,31 @@ effect(function()
 end)
 
 effect(function()
-    if network.available ~= true or network.kind == "none" or network.kind == nil then
+    local link = network.status()
+    if not link.connected then
         network_label = t("net.none")
         network_hint = t("net.none_hint")
-    elseif network.kind == "ethernet" then
+    elseif link.kind == "ethernet" then
         network_label = t("net.wired")
-        network_hint = network.interface_name or ""
+        network_hint = link.interface
     else
-        local name = (network.ssid or "") ~= "" and network.ssid or t("net.wifi")
-        network_label = upper(name) .. " · " .. tostring(network.signal or 0) .. "%"
-        network_hint = t("net.wifi_hint", { name = name, signal = tostring(network.signal or 0) })
+        local name = link.ssid ~= "" and link.ssid or t("net.wifi")
+        network_label = upper(name) .. " · " .. tostring(link.strength) .. "%"
+        network_hint = t("net.wifi_hint", { name = name, signal = tostring(link.strength) })
     end
 end)
 
 effect(function()
-    if power.available ~= true or ((power.level or 0) <= 0 and not power.charging) then
+    local cell = power.battery()
+    battery_low = cell.low
+    if not cell.present then
         battery_label = t("pwr.mains")
         battery_hint = t("pwr.mains_hint")
-        battery_low = false
         return
     end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
-    battery_low = level <= 15 and not power.charging
-    battery_label = tostring(level) .. "%" .. (power.charging and (" · " .. t("pwr.charging")) or "")
-    battery_hint = t(power.charging and "pwr.hint_charging" or "pwr.hint", { value = tostring(level) })
+    local level = cell.percent
+    battery_label = tostring(level) .. "%" .. (cell.charging and (" · " .. t("pwr.charging")) or "")
+    battery_hint = t(cell.charging and "pwr.hint_charging" or "pwr.hint", { value = tostring(level) })
 end)
 
 local function dimension_width(percent)
@@ -214,70 +248,59 @@ end
 
 effect(function()
     local list = {}
-    local volume = math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 100)
-    local muted = audio.muted == true
-    list[#list + 1] = {
-        id = "vol",
+    local output = audio.volume()
+    local volume, muted = output.percent, output.muted
+    vol_meter = {
         label = t("dims.vol"),
-        width = dimension_width(muted and 0 or volume),
-        caption = audio.available ~= true and "—" or muted and t("dims.muted") or (tostring(volume) .. " %"),
-        hint = muted and t("dims.vol_muted_hint") or t("dims.vol_hint", { value = tostring(volume) }),
-        interactive = audio.available == true,
+        width = dimension_width(output.level),
+        caption = not output.available and "—" or muted and t("dims.muted") or (tostring(volume) .. " %"),
+        hint = not output.available and t("dims.vol_unavailable") or muted and t("dims.vol_muted_hint") or t("dims.vol_hint", { value = tostring(volume) }),
         alert = muted,
     }
-    local on_battery = power.available == true and ((power.level or 0) > 0 or power.charging == true)
-    local level = on_battery and math.clamp(math.floor((power.level or 0) + 0.5), 0, 100) or 100
+    local cell = power.battery()
+    local on_battery = cell.present
+    local level = on_battery and cell.percent or 100
     list[#list + 1] = {
         id = "pwr",
         label = t("dims.pwr"),
         width = dimension_width(level),
         caption = on_battery and (tostring(level) .. " %") or t("dims.mains"),
         hint = battery_hint,
-        interactive = false,
-        alert = on_battery and level <= 15 and not power.charging,
+        alert = cell.low,
     }
     if system ~= nil then
-        local cpu = math.clamp(math.floor((system.cpu or 0) + 0.5), 0, 100)
+        local cpu = math.clamp(math.floor(system.cpu + 0.5), 0, 100)
         list[#list + 1] = {
             id = "cpu",
             label = t("dims.cpu"),
             width = dimension_width(cpu),
-            caption = system.available == true and (tostring(cpu) .. " %") or "—",
+            caption = system.available and (tostring(cpu) .. " %") or "—",
             hint = t("dims.cpu_hint", { value = tostring(cpu) }),
-            interactive = false,
             alert = cpu >= 90,
         }
     end
     meters = list
 end)
 
-local function format_clock(seconds)
-    seconds = math.max(0, math.floor(seconds or 0))
-    return string.format("%d:%02d", seconds // 60, seconds % 60)
-end
-
 local function refresh_progress()
-    local length = media.length or 0
+    local track = media.now_playing()
+    local position, length = track.position, track.length
     if not media_ready or length <= 0 then
         progress_width = "0px"
         progress_label = ""
         return
     end
-    local position = media.position or 0
-    if media.state.state == "playing" and (media.updated_at or 0) > 0 then
-        position += math.max(0, os.time() - media.updated_at)
-    end
-    position = math.clamp(position, 0, length)
     progress_width = string.format("%dpx", math.floor(150 * position / length + 0.5))
-    progress_label = format_clock(position) .. " / " .. format_clock(length)
+    progress_label = media.duration(position) .. " / " .. media.duration(length)
 end
 
 effect(function()
-    media_ready = media.available == true and (media.title or "") ~= ""
-    playing = media_ready and media.state.state == "playing"
+    local track = media.now_playing()
+    media_ready = track.has_track
+    playing = track.playing
     if media_ready then
-        local artist = (media.artist or "") ~= "" and (" — " .. upper(media.artist)) or ""
-        media_line = t("media.line", { title = upper(media.title) }) .. artist
+        local artist = track.artist ~= "" and (" — " .. upper(track.artist)) or ""
+        media_line = t("media.line", { title = upper(track.title) }) .. artist
     else
         media_line = t("media.silent")
     end
@@ -285,7 +308,7 @@ effect(function()
 end)
 
 effect(function()
-    local items = notifications.notifications or {}
+    local items = notifications.notifications
     revisions_count = #items
     if #items == 0 then
         revisions_line = t("notes.no_revisions")
@@ -297,30 +320,16 @@ effect(function()
 end)
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        time_label = string.format("%02d:%02d", parts.hour, parts.min)
-        date_label = string.format("%02d.%02d.%04d", parts.day, parts.month, parts.year)
-    end
-    date_full = mesh.locale.format_date(now, "full")
-    return ok and parts and parts.sec or 0
+    local parts = clock_model.parts()
+    time_label = parts.time
+    date_label = string.format("%s.%s.%04d", parts.dd, parts.mo, parts.year)
+    date_full = mesh.locale.format_date(parts.now, "full")
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
-task.spawn(function()
-    while true do
-        task.sleep(1000)
-        if playing then refresh_progress() end
-    end
-end)
+task.every(1000, function() if playing then refresh_progress() end end)
 
 function onSheet(id)
     if wm.available then wm.focus_workspace(id) end
@@ -331,24 +340,28 @@ function onPrevious()
 end
 
 function onPlayPause()
-    if media_ready then media.play_pause() end
+    if media_ready then media.toggle() end
 end
 
 function onNext()
     if media_ready then media.next() end
 end
 
+function openSettings()
+    mesh.shell.show_surface("@mesh/settings")
+end
+
 function onMeter(id)
-    if id == "vol" and audio.available then audio.toggle_mute() end
+    if id == "vol" then audio.toggle_mute() end
 end
 
 function onMeterScroll(id, event)
-    if id ~= "vol" or not audio.available then return end
+    if id ~= "vol" then return end
     local delta = event and event.delta and event.delta.y or 0
     if delta < 0 then
-        audio.volume_up()
+        audio.raise()
     elseif delta > 0 then
-        audio.volume_down()
+        audio.lower()
     end
 end
 
@@ -433,7 +446,7 @@ end
     }
 
     .ct-key:active { background: var(--color-surface-container-highest); }
-    .ct-key:disabled { opacity: 0.4; }
+    .ct-key:disabled { opacity: 0.55; }
     .ct-key-on { border-color: var(--sheet-redline); color: var(--sheet-redline); }
 
     .ct-key-glyph { width: 16px; height: 16px; color: inherit; }
@@ -524,7 +537,8 @@ end
     }
 
     .ct-dim:hover { background: var(--color-surface-container-high); }
-    .ct-dim:disabled { opacity: 1; }
+    .ct-dim:expanded { background: var(--color-surface-container-high); }
+    .ct-dim-static:hover { background: transparent; }
 
     .ct-dim-label {
         width: 34px;
@@ -612,7 +626,27 @@ end
     .tb-fixed { width: 150px; }
     .tb-net { width: 170px; }
     .tb-pwr { width: 120px; }
-    .tb-index { width: 112px; align-items: flex-start; }
+    .tb-index { width: 112px; align-items: flex-start; border-width: 0 1px 0 0; }
+
+    .tb-key { align-items: flex-start; border-width: 0 1px 0 0; }
+    .tb-key:hover { background: var(--color-surface-container-high); }
+    .tb-key:active { background: var(--color-surface-container-highest); }
+
+    .tb-gear {
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border: 1px solid var(--sheet-ink-faint);
+        border-radius: 0;
+        background: transparent;
+        color: var(--sheet-ink);
+    }
+
+    .tb-gear:hover { border-color: var(--sheet-ink); background: var(--color-surface-container-high); }
+    .tb-gear-glyph { width: 18px; height: 18px; color: inherit; }
+    .tb-slot { width: 28px; height: 28px; }
 
     .tb-index:hover { background: var(--color-surface-container-high); }
     .tb-index:active,

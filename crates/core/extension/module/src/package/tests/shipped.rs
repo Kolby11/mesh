@@ -646,3 +646,111 @@ fn shipped_proxy_event_diagnostics_match_unfiltered_component_parsing() {
         );
     }
 }
+
+#[test]
+fn shipped_modules_have_their_required_capabilities_approved() {
+    let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../..");
+    let root = RootModuleGraphManifest::from_path(shipped_graph_path()).unwrap();
+    let approved = root.capability_approvals.clone();
+    let policy = mesh_core_capability::CapabilityPolicy::from_approvals(root.capability_approvals);
+    let graph = load_installed_module_graph(shipped_graph_path()).unwrap();
+    let catalog = graph.capability_catalog();
+    let mut failures = Vec::new();
+    for kind in fs::read_dir(workspace_root.join("modules")).unwrap() {
+        for module in fs::read_dir(kind.unwrap().path()).unwrap() {
+            let dir = module.unwrap().path();
+            if !dir.join("module.json").is_file() {
+                continue;
+            }
+            let loaded = load_module_manifest(&dir).unwrap();
+            let manifest = &loaded.manifest;
+            if !approved.contains_key(&manifest.name) {
+                continue;
+            }
+            if let Err(error) = policy.resolve_in(
+                catalog,
+                &manifest.name,
+                &manifest.mesh.capabilities.required,
+                &manifest.mesh.capabilities.optional,
+            ) {
+                failures.push(format!("{}: {error}", manifest.name));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn shipped_side_docks_follow_the_dock_side_preference() {
+    let modules = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../modules");
+    let manifests = ["frontend", "compositions"]
+        .iter()
+        .flat_map(|kind| fs::read_dir(modules.join(kind)).unwrap())
+        .map(|entry| entry.unwrap().path())
+        .filter(|dir| dir.join("module.json").is_file())
+        .map(|dir| load_module_manifest(&dir).unwrap().manifest)
+        .collect::<Vec<_>>();
+    let anchors = |composition: &str, side: &str, instances: &[&str]| {
+        let profile = ShellProfile::from_json_str(&format!(
+            r#"{{"schemaVersion":3,"from":{{"module":"{composition}"}}}}"#
+        ))
+        .unwrap();
+        let resolved = resolve_composition(&profile, manifests.iter())
+            .unwrap()
+            .to_profile();
+        let store = effective_profile_settings(
+            mesh_core_config::SettingsStore::from_value(
+                "settings.json",
+                serde_json::json!({"shell":{"layout":{"dock_side":side}}}),
+            )
+            .unwrap(),
+            Some(&resolved),
+        )
+        .unwrap();
+        instances
+            .iter()
+            .map(|instance| {
+                store
+                    .namespace(instance)
+                    .get("surface")
+                    .and_then(|surface| surface.get("anchor"))
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+            })
+            .collect::<Vec<_>>()
+    };
+    let some = |anchor: &str| Some(anchor.to_owned());
+
+    let bubblegum = ["@mesh/glass-bar#default", "@mesh/glass-notifications#default"];
+    for side in ["layout", "left"] {
+        assert_eq!(
+            anchors("@mesh/bubblegum-desktop", side, &bubblegum),
+            [some("left"), some("right")]
+        );
+    }
+    assert_eq!(
+        anchors("@mesh/bubblegum-desktop", "right", &bubblegum),
+        [some("right"), some("left")]
+    );
+
+    let meridian = ["@mesh/meridian-console#default"];
+    assert_eq!(anchors("@mesh/meridian-desktop", "left", &meridian), [some("left")]);
+    assert_eq!(anchors("@mesh/meridian-desktop", "right", &meridian), [some("right")]);
+
+    // No root of Phosphor is tagged `dock`, so its rail stays where it was
+    // designed whatever the preference says.
+    assert_eq!(
+        anchors("@mesh/phosphor-desktop", "right", &["@mesh/phosphor-rail#default"]),
+        [some("left")]
+    );
+
+    // A top bar is a dock too, and no preference moves it or its neighbours.
+    assert_eq!(
+        anchors(
+            "@mesh/liquid-glass-desktop",
+            "left",
+            &["@mesh/glass-bar#default", "@mesh/glass-notifications#default"]
+        ),
+        [None, some("right")]
+    );
+}

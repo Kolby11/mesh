@@ -85,11 +85,11 @@ end
 
 if ok then
     effect(function()
-        available = notifications.available == true
-        dnd = notifications.dnd == true
-        local deadline = tonumber(notifications.dnd_until) or 0
+        available = notifications.available
+        dnd = notifications.dnd
+        local deadline = notifications.dnd_until
         resume_time = dnd and deadline > 0 and mesh.locale.format_time(deadline) or ""
-        local history = notifications.notifications or {}
+        local history = notifications.notifications
         has_items = history[1] ~= nil
         items = matching(history, query)
     end)

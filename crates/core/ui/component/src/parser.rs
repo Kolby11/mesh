@@ -17,7 +17,7 @@ use crate::{
 pub use markup::is_event_attribute;
 use props::parse_props_at;
 use script::parse_script;
-pub use script::referenced_identifiers;
+pub use script::{referenced_identifiers, split_module_path};
 pub(crate) use script::string_calls_in_expression;
 use std::collections::{HashMap, HashSet};
 use styles::parse_style;
@@ -196,15 +196,24 @@ impl ParseError {
 
 /// Parses and validates a component.
 ///
+/// Returns an owned copy of the shared parse from [`parse_component_shared`].
+pub fn parse_component(source: &str) -> Result<ComponentFile, ParseError> {
+    parse_component_shared(source).map(std::sync::Arc::unwrap_or_clone)
+}
+
+/// Parses and validates a component, sharing the result with every other
+/// caller that parses the same source text.
+///
 /// Parsing is pure, so successful results are memoized on the full source text
 /// (hashed, then compared for equality, never trusted on the hash alone). A
 /// graph load, the frontend compiler and the diagnostics scans parse the same
-/// unchanged sources repeatedly, and a hot reload re-reads all of them.
-pub fn parse_component(source: &str) -> Result<ComponentFile, ParseError> {
+/// unchanged sources repeatedly, and a hot reload re-reads all of them. The
+/// memo and the compiled catalog hold the same allocation.
+pub fn parse_component_shared(source: &str) -> Result<std::sync::Arc<ComponentFile>, ParseError> {
     static MEMO: std::sync::Mutex<Option<ParseMemo>> = std::sync::Mutex::new(None);
 
     if source.len() > PARSE_MEMO_MAX_SOURCE {
-        return parse_component_impl(source, true, false);
+        return parse_component_impl(source, true, false).map(std::sync::Arc::new);
     }
     parse_component_memoized(&MEMO, source)
 }
@@ -215,8 +224,10 @@ const PARSE_MEMO_MAX_SOURCE: usize = 1 << 20;
 const PARSE_MEMO_MAX_ENTRIES: usize = 256;
 const PARSE_MEMO_MAX_BYTES: usize = 8 << 20;
 
+type ParseMemoBucket = Vec<(std::sync::Arc<str>, std::sync::Arc<ComponentFile>)>;
+
 struct ParseMemo {
-    entries: std::collections::HashMap<u64, Vec<(std::sync::Arc<str>, ComponentFile)>>,
+    entries: std::collections::HashMap<u64, ParseMemoBucket>,
     entry_count: usize,
     bytes: usize,
     hasher: std::collections::hash_map::RandomState,
@@ -225,7 +236,7 @@ struct ParseMemo {
 fn parse_component_memoized(
     memo: &std::sync::Mutex<Option<ParseMemo>>,
     source: &str,
-) -> Result<ComponentFile, ParseError> {
+) -> Result<std::sync::Arc<ComponentFile>, ParseError> {
     use std::hash::{BuildHasher, Hash, Hasher};
 
     let hash_of = |memo: &ParseMemo| {
@@ -240,7 +251,7 @@ fn parse_component_memoized(
     {
         return Ok(component.clone());
     }
-    let component = parse_component_impl(source, true, false)?;
+    let component = std::sync::Arc::new(parse_component_impl(source, true, false)?);
     if let Ok(mut guard) = memo.lock() {
         let memo = guard.get_or_insert_with(|| ParseMemo {
             entries: Default::default(),
@@ -294,6 +305,7 @@ fn parse_component_impl(
                 lang,
                 source: body.to_owned(),
                 span: block.content,
+                line: 1,
                 metadata: crate::ScriptMetadata {
                     state_vars: vec!["model".into()],
                     functions: vec!["dispatch".into()],
@@ -313,6 +325,7 @@ fn parse_component_impl(
         };
         if let Some((mut imports, mut script)) = parsed {
             script.span = SourceSpan::new(block.content.start, block.content.end);
+            script.line = crate::SourcePosition::at(source, block.content.start).line;
             for import in &mut imports {
                 import.span = add_base(import.span, block.content.start);
                 import.alias_span = add_base(import.alias_span, block.content.start);
@@ -373,11 +386,12 @@ fn parse_component_impl(
         .transpose()
         .or_else(|error| if recover { Ok(None) } else { Err(error) })?;
 
-    let template_expressions = match compile_template_expressions(template.as_ref()) {
-        Ok(expressions) => expressions,
-        Err(_error) if recover => Vec::new(),
-        Err(error) => return Err(error),
-    };
+    let (template_expressions, template_expression_positions) =
+        match compile_template_expressions(source, template.as_ref()) {
+            Ok(compiled) => compiled,
+            Err(_error) if recover => (Vec::new(), Vec::new()),
+            Err(error) => return Err(error),
+        };
 
     let component = ComponentFile {
         blocks,
@@ -387,6 +401,7 @@ fn parse_component_impl(
         script,
         style,
         template_expressions,
+        template_expression_positions,
     };
     if validate_semantics {
         semantic::validate(source, &component)?;
@@ -394,19 +409,37 @@ fn parse_component_impl(
     Ok(component)
 }
 
+type CompiledTemplateExpressions = (
+    Vec<crate::SharedCompiledExpression>,
+    Vec<Option<crate::SourcePosition>>,
+);
+
 fn compile_template_expressions(
+    source: &str,
     template: Option<&crate::TemplateBlock>,
-) -> Result<Vec<crate::SharedCompiledExpression>, ParseError> {
+) -> Result<CompiledTemplateExpressions, ParseError> {
     use crate::template::{AttributeValue, TemplateNode};
 
-    fn compile(
-        source: &str,
-        span: SourceSpan,
-        seen: &mut HashSet<String>,
-        expressions: &mut Vec<crate::SharedCompiledExpression>,
-    ) -> Result<(), ParseError> {
+    struct Collected<'a> {
+        source: &'a str,
+        seen: HashSet<String>,
+        expressions: Vec<crate::SharedCompiledExpression>,
+        positions: Vec<Option<crate::SourcePosition>>,
+    }
+
+    impl Collected<'_> {
+        fn push(&mut self, expression: crate::SharedCompiledExpression, span: SourceSpan) {
+            self.expressions.push(expression);
+            self.positions.push(
+                (span != SourceSpan::default())
+                    .then(|| crate::SourcePosition::at(self.source, span.start)),
+            );
+        }
+    }
+
+    fn compile(source: &str, span: SourceSpan, out: &mut Collected) -> Result<(), ParseError> {
         let normalized = source.trim();
-        if !seen.insert(normalized.to_owned()) {
+        if !out.seen.insert(normalized.to_owned()) {
             return Ok(());
         }
         let expression =
@@ -414,14 +447,13 @@ fn compile_template_expressions(
                 message: format!("invalid Luau expression: {error}"),
                 span,
             })?;
-        expressions.push(expression);
+        out.push(expression, span);
         Ok(())
     }
 
     fn attributes(
         attributes: &[crate::template::Attribute],
-        seen: &mut HashSet<String>,
-        expressions: &mut Vec<crate::SharedCompiledExpression>,
+        out: &mut Collected,
     ) -> Result<(), ParseError> {
         for attribute in attributes {
             match &attribute.value {
@@ -429,13 +461,12 @@ fn compile_template_expressions(
                     compile(
                         expression,
                         attribute.span.unwrap_or_default(),
-                        seen,
-                        expressions,
+                        out,
                     )?;
                 }
                 AttributeValue::EventHandlerExpression { expression, .. } => {
-                    if seen.insert(expression.source().to_owned()) {
-                        expressions.push(expression.clone());
+                    if out.seen.insert(expression.source().to_owned()) {
+                        out.push(expression.clone(), attribute.span.unwrap_or_default());
                     }
                 }
                 AttributeValue::EventHandlerCall { args, .. } => {
@@ -443,8 +474,7 @@ fn compile_template_expressions(
                         compile(
                             expression,
                             attribute.span.unwrap_or_default(),
-                            seen,
-                            expressions,
+                            out,
                         )?;
                     }
                 }
@@ -458,72 +488,88 @@ fn compile_template_expressions(
 
     fn nodes(
         template_nodes: &[TemplateNode],
-        seen: &mut HashSet<String>,
-        expressions: &mut Vec<crate::SharedCompiledExpression>,
+        out: &mut Collected,
     ) -> Result<(), ParseError> {
         for node in template_nodes {
             match node {
                 TemplateNode::Element(element) => {
-                    attributes(&element.attributes, seen, expressions)?;
-                    nodes(&element.children, seen, expressions)?;
+                    attributes(&element.attributes, out)?;
+                    nodes(&element.children, out)?;
                 }
                 TemplateNode::Component(component) => {
-                    attributes(&component.props, seen, expressions)?;
-                    nodes(&component.children, seen, expressions)?;
+                    attributes(&component.props, out)?;
+                    nodes(&component.children, out)?;
                 }
                 TemplateNode::Expr(expression) => {
                     compile(
                         &expression.expression,
                         expression.expression_span,
-                        seen,
-                        expressions,
+                        out,
                     )?;
                 }
                 TemplateNode::If(condition) => {
                     compile(
                         &condition.condition,
                         condition.condition_span,
-                        seen,
-                        expressions,
+                        out,
                     )?;
-                    nodes(&condition.then_children, seen, expressions)?;
-                    nodes(&condition.else_children, seen, expressions)?;
+                    nodes(&condition.then_children, out)?;
+                    nodes(&condition.else_children, out)?;
                 }
                 TemplateNode::For(for_node) => {
                     compile(
                         &for_node.iterable,
                         for_node.iterable_span,
-                        seen,
-                        expressions,
+                        out,
                     )?;
                     if let Some(key) = &for_node.key {
                         compile(
                             key,
                             for_node.key_span.unwrap_or_default(),
-                            seen,
-                            expressions,
+                            out,
                         )?;
                     }
-                    nodes(&for_node.children, seen, expressions)?;
+                    nodes(&for_node.children, out)?;
                 }
-                TemplateNode::Text(_) | TemplateNode::Slot(_) => {}
+                TemplateNode::Slot(slot) => nodes(&slot.children, out)?,
+                TemplateNode::Text(_) => {}
             }
         }
         Ok(())
     }
 
-    let mut seen = HashSet::new();
-    let mut expressions = Vec::new();
+    let mut out = Collected {
+        source,
+        seen: HashSet::new(),
+        expressions: Vec::new(),
+        positions: Vec::new(),
+    };
     if let Some(template) = template {
-        nodes(&template.root, &mut seen, &mut expressions)?;
+        nodes(&template.root, &mut out)?;
     }
-    Ok(expressions)
+    Ok((out.expressions, out.positions))
 }
 
 /// Parse a static Luau table of typed prop declarations without executing code.
 /// Returns declaration and value errors with byte spans relative to `source`.
 pub fn parse_prop_declarations(source: &str) -> Result<crate::PropsBlock, ParseError> {
     props::parse_props_at(source, 0)
+}
+
+/// Conservative filter for graph diagnostics. A positive result still requires
+/// a validated component and a resolved interface proxy.
+pub fn may_have_interface_event_subscriptions(source: &str) -> bool {
+    if !script::has_method_candidate(source) {
+        return false;
+    }
+    let Ok(blocks) = parse_top_level_blocks(source) else {
+        return false;
+    };
+    blocks.iter().any(|block| {
+        block.name == "script"
+            && javascript_language(&block.attributes).is_none()
+            && script::has_event_method(&source[block.content.start..block.content.end])
+    })
 }
 
 /// Parse a standalone Luau script block for editor tooling.
@@ -1193,6 +1239,15 @@ mod tests {
     }
 
     #[test]
+    fn memoized_parses_share_one_allocation() {
+        let memo = std::sync::Mutex::new(None);
+        let source = "<template><text>shared</text></template>";
+        let first = parse_component_memoized(&memo, source).unwrap();
+        let second = parse_component_memoized(&memo, source).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&first, &second));
+    }
+
+    #[test]
     fn the_parse_memo_stays_bounded() {
         let memo = std::sync::Mutex::new(None);
         for index in 0..PARSE_MEMO_MAX_ENTRIES * 2 {
@@ -1500,6 +1555,30 @@ button {
             }
             _ => panic!("expected element"),
         }
+    }
+
+    #[test]
+    fn script_line_and_template_expression_positions_point_into_the_file() {
+        let file = parse_component(
+            "<template>\n  <text>{label}</text>\n  <button disabled={busy}>Go</button>\n</template>\n<script>\nlabel = \"\"\nbusy = false\n</script>\n",
+        )
+        .unwrap();
+
+        // The body starts right after `<script>`, on its line.
+        assert_eq!(file.script.as_ref().unwrap().line, 5);
+        let sources: Vec<_> = file
+            .template_expressions
+            .iter()
+            .map(|expression| expression.source().trim().to_owned())
+            .collect();
+        assert_eq!(sources, ["label", "busy"]);
+        assert_eq!(
+            file.template_expression_positions,
+            [
+                Some(crate::SourcePosition { line: 2, column: 10 }),
+                Some(crate::SourcePosition { line: 3, column: 20 }),
+            ]
+        );
     }
 
     #[test]
@@ -2464,6 +2543,23 @@ end
     }
 
     #[test]
+    fn event_filter_ignores_template_directives_strings_and_comments() {
+        let source = r#"
+            <template><box class:on-selected={active} /></template>
+            <script lang="luau">
+                local active = true
+                local hint = "audio.Volume:on()"
+                -- audio.events.Volume:subscribe()
+                audio.Volume:once()
+            </script>
+        "#;
+        assert!(!may_have_interface_event_subscriptions(source));
+        assert!(may_have_interface_event_subscriptions(
+            &source.replace(":once()", ": --[[method]] on()")
+        ));
+    }
+
+    #[test]
     fn derives_interface_event_subscriptions_from_luau_ast() {
         let source = r#"
 <template><box /></template>
@@ -2650,6 +2746,166 @@ local Thing = require("@mesh/thing")
             },
             other => panic!("expected element node, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn module_path_requires_are_imports_only_under_a_tag_capable_name() {
+        let file = parse_component(
+            r#"<template><Mixer /></template>
+<script lang="luau">
+local Mixer = require("@mesh/audio/mixer")
+local model = require("@mesh/audio/model")
+local Deep = require("@acme/kit/views/deep")
+</script>"#,
+        )
+        .unwrap();
+        let targets: Vec<_> = file
+            .imports
+            .iter()
+            .map(|import| (import.alias.as_str(), import.target.clone()))
+            .collect();
+        assert_eq!(
+            targets,
+            [
+                (
+                    "Mixer",
+                    ComponentImportTarget::ModulePath {
+                        module: "@mesh/audio".into(),
+                        path: "mixer".into(),
+                    }
+                ),
+                (
+                    "Deep",
+                    ComponentImportTarget::ModulePath {
+                        module: "@acme/kit".into(),
+                        path: "views/deep".into(),
+                    }
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn slot_without_extension_point_is_an_outlet_with_fallback_children() {
+        let file = parse_component(
+            r#"<template><box><slot /><slot name="detail"><text>{empty}</text><Line /></slot></box></template>
+<script lang="luau">local Line = require("./line.mesh")
+empty = "none"</script>"#,
+        )
+        .unwrap();
+        let template = file.template.as_ref().unwrap();
+        assert_eq!(
+            crate::template::declared_outlets(&template.root),
+            ["default", "detail"]
+        );
+        let TemplateNode::Element(root) = &template.root[0] else {
+            panic!("expected element")
+        };
+        let TemplateNode::Slot(default) = &root.children[0] else {
+            panic!("expected slot")
+        };
+        assert_eq!(default.outlet_name(), Some("default"));
+        assert!(default.children.is_empty());
+        let TemplateNode::Slot(detail) = &root.children[1] else {
+            panic!("expected slot")
+        };
+        assert_eq!(detail.outlet_name(), Some("detail"));
+        assert_eq!(detail.children.len(), 2);
+        // Fallback content is part of this component: its expressions are
+        // compiled and its component references are numbered.
+        assert!(
+            file.template_expressions
+                .iter()
+                .any(|expression| expression.source() == "empty")
+        );
+        let TemplateNode::Component(line) = &detail.children[1] else {
+            panic!("expected component")
+        };
+        assert_eq!(line.name, "Line");
+
+        let hosted = parse_component(
+            r#"<template><slot extension-point="mesh.settings.page"/></template>"#,
+        )
+        .unwrap();
+        let TemplateNode::Slot(hosted) = &hosted.template.unwrap().root[0] else {
+            panic!("expected slot")
+        };
+        assert_eq!(hosted.outlet_name(), None);
+
+        let error = parse_component(
+            r#"<template><slot extension-point="mesh.settings.page"><text>x</text></slot></template>"#,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("takes no children"), "{error}");
+    }
+
+    #[test]
+    fn component_children_record_their_target_slot() {
+        let file = parse_component(
+            r#"<template>
+<Card title={name}>
+  <text>{body}</text>
+  <Devices slot="detail" />
+  <row slot="actions"><button onclick={save} /></row>
+  {#if extra}<text>more</text>{/if}
+  <slot slot="footer" name="footer" />
+  <text slot="default">explicit</text>
+</Card>
+</template>
+<script lang="luau">
+local Card = require("./card.mesh")
+local Devices = require("./devices.mesh")
+</script>"#,
+        )
+        .unwrap();
+        let TemplateNode::Component(card) = &file.template.as_ref().unwrap().root[0] else {
+            panic!("expected component")
+        };
+        assert_eq!(
+            card.child_slots,
+            [
+                None,
+                Some("detail".to_string()),
+                Some("actions".to_string()),
+                None,
+                Some("footer".to_string()),
+                None,
+            ]
+        );
+        assert_eq!(card.filled_slots(), ["default", "detail", "actions", "footer"]);
+        // The target addresses the reference above; it is not a prop or an
+        // attribute of the child itself.
+        let TemplateNode::Component(devices) = &card.children[1] else {
+            panic!("expected component")
+        };
+        assert!(devices.props.is_empty());
+        let TemplateNode::Element(row) = &card.children[2] else {
+            panic!("expected element")
+        };
+        assert!(row.attributes.is_empty());
+    }
+
+    #[test]
+    fn slot_target_is_rejected_away_from_a_component_child() {
+        for source in [
+            r#"<template><box><text slot="detail">x</text></box></template>"#,
+            r#"<template><Card>{#if on}<text slot="detail">x</text>{/if}</Card></template>
+<script lang="luau">local Card = require("./card.mesh")</script>"#,
+            r#"<template><Card><box><text slot="detail">x</text></box></Card></template>
+<script lang="luau">local Card = require("./card.mesh")</script>"#,
+        ] {
+            let error = parse_component(source).unwrap_err();
+            assert!(
+                error.to_string().contains("direct child of a component instance"),
+                "{error}"
+            );
+        }
+        let error = parse_component(
+            r#"<template><Card><text slot={name}>x</text></Card></template>
+<script lang="luau">local Card = require("./card.mesh")</script>"#,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("static slot name"), "{error}");
     }
 
     #[test]
@@ -3024,5 +3280,108 @@ local Thing = require("@mesh/thing")
             other => panic!("expected ForNode, got {other:?}"),
         }
         assert_eq!(if_node.else_children.len(), 1);
+    }
+
+    fn first_element(source: &str) -> crate::template::ElementNode {
+        let template = parse_component(source).unwrap().template.unwrap();
+        match &template.root[0] {
+            TemplateNode::Element(element) => element.clone(),
+            other => panic!("expected element, got {other:?}"),
+        }
+    }
+
+    fn binding(element: &crate::template::ElementNode, name: &str) -> String {
+        let attribute = element
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == name)
+            .unwrap_or_else(|| panic!("missing attribute {name}"));
+        match &attribute.value {
+            AttributeValue::Binding(expression) => expression.clone(),
+            other => panic!("expected a binding for {name}, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_leading_length_operator_in_an_attribute_is_an_expression() {
+        let element = first_element(
+            r#"
+<template>
+  <text title={#items} value={#list > 0 and #list or 0} label="{#items}"
+        count={#if_rows} total={#for_rows + 1}
+        size={#if narrow then short else long}>x</text>
+</template>
+"#,
+        );
+        assert_eq!(binding(&element, "title"), "#items");
+        assert_eq!(binding(&element, "value"), "#list > 0 and #list or 0");
+        assert_eq!(binding(&element, "label"), "#items");
+        assert_eq!(binding(&element, "count"), "#if_rows");
+        assert_eq!(binding(&element, "total"), "#for_rows + 1");
+        assert_eq!(binding(&element, "size"), "#if narrow then short else long");
+    }
+
+    #[test]
+    fn a_leading_length_operator_between_tags_is_an_interpolation() {
+        let element = first_element(
+            r#"
+<template>
+  <box>
+    <text>{#items}</text>
+    <text>{#iffy + #fortune}</text>
+    {#if #items > 0}
+      <text title={#items}>some</text>
+    {/if}
+    {#for item in items}
+      <text>{#item.name}</text>
+    {/for}
+  </box>
+</template>
+"#,
+        );
+        let text_expression = |node: &TemplateNode| match node {
+            TemplateNode::Element(text) => match &text.children[0] {
+                TemplateNode::Expr(expr) => expr.expression.clone(),
+                other => panic!("expected interpolation, got {other:?}"),
+            },
+            other => panic!("expected element, got {other:?}"),
+        };
+        assert_eq!(text_expression(&element.children[0]), "#items");
+        assert_eq!(text_expression(&element.children[1]), "#iffy + #fortune");
+        let TemplateNode::If(branch) = &element.children[2] else {
+            panic!("expected an if block, got {:?}", element.children[2]);
+        };
+        assert_eq!(branch.condition, "#items > 0");
+        let TemplateNode::Element(inner) = &branch.then_children[0] else {
+            panic!("expected element inside the if block");
+        };
+        assert_eq!(binding(inner, "title"), "#items");
+        let TemplateNode::For(repeat) = &element.children[3] else {
+            panic!("expected a for block, got {:?}", element.children[3]);
+        };
+        assert_eq!(text_expression(&repeat.children[0]), "#item.name");
+    }
+
+    #[test]
+    fn malformed_hash_bodies_and_directives_inside_tags_are_rejected() {
+        for (source, expected) in [
+            ("<template><text>{#each rows}</text></template>", "unknown `#` directive"),
+            ("<template><text>{#if}</text></template>", "unknown `#` directive"),
+            (
+                "<template><text title={/if}>x</text></template>",
+                "not allowed inside a tag",
+            ),
+            (
+                "<template><text title={:else}>x</text></template>",
+                "not allowed inside a tag",
+            ),
+            (
+                "<template><text title={#if shown}>x</text></template>",
+                "malformed Luau interpolation",
+            ),
+        ] {
+            let error = parse_component(source).unwrap_err().to_string();
+            assert!(error.contains(expected), "{source}: {error}");
+        }
     }
 }

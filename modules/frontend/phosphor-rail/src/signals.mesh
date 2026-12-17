@@ -43,16 +43,16 @@ items = {}
 has_items = false
 
 effect(function()
-    ready = notifications ~= nil and notifications.available == true
-    dnd = ready and notifications.dnd == true
+    ready = notifications ~= nil and notifications.available
+    dnd = ready and notifications.dnd
     local list = {}
     if ready then
-        for _, note in notifications.notifications or {} do
-            local stamp = note.time and os.date("%H:%M", math.floor(note.time)) or "--:--"
+        for _, note in notifications.notifications do
+            local stamp = note.time and mesh.locale.format_time(math.floor(note.time)) or "--:--"
             list[#list + 1] = {
                 id = note.id,
                 urgent = (note.urgency or 1) >= 2,
-                head = stamp .. "  " .. string.upper(note.app_name or "") .. ((note.summary or "") ~= "" and ("  ·  " .. note.summary) or ""),
+                head = stamp .. "  " .. mesh.locale.upper(note.app_name or "") .. ((note.summary or "") ~= "" and ("  ·  " .. note.summary) or ""),
                 body = note.body or "",
             }
             if #list >= 6 then break end

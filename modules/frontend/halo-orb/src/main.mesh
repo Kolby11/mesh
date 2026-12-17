@@ -1,27 +1,74 @@
 <template>
     <row class="dock">
-        <row class="orb-shell">
-            <button class="orb" onclick={onToggle} keybind="launcher" onkeybind={onToggle} title="Applications" aria-label="Applications">
+        <row class="orb-shell" aria-label={t("orb.label")}>
+            <column class="clock" title={date_label} aria-label={t("orb.clock", { time = time_label })}>
+                <text class="clock-time" font-features="tnum">{time_label}</text>
+                <text class="clock-date">{short_date}</text>
+            </column>
+            <button class="orb" onclick={onToggle} keybind="launcher" onkeybind={onToggle} title={t("orb.apps")} aria-label={t("orb.apps")}>
                 <icon class="orb-glyph" name="view-grid" size="24" />
             </button>
-            <ProfileSwitcher />
+            <row class="quick">
+                <VolumeControl side="top" surface="var(--color-surface-container)" ink="var(--color-on-surface)" />
+                <BrightnessControl side="top" surface="var(--color-surface-container)" ink="var(--color-on-surface)" />
+                <DndControl ink="var(--color-on-surface)" />
+            </row>
+            <button class="tool" onclick={onSettings} title={t("orb.settings")} aria-label={t("orb.settings")}>
+                <icon class="tool-glyph" name="settings" size="20" />
+            </button>
+            <box class="switcher-slot">
+                <ProfileSwitcher side="top" trigger_color="var(--color-on-surface)" />
+            </box>
         </row>
     </row>
 </template>
 
 <script lang="luau">
 local ProfileSwitcher = require("@mesh/profile-switcher")
+local VolumeControl = require("@mesh/volume-widget")
+local BrightnessControl = require("@mesh/brightness-widget")
+local DndControl = require("@mesh/dnd-widget")
+local t = import("mesh.i18n", "t")
+
+time_label = "00:00"
+short_date = ""
+date_label = ""
+
+local function tick()
+    local now = os.time()
+    time_label = mesh.locale.format_time(now)
+    short_date = mesh.locale.format_date(now, "month_day")
+    date_label = mesh.locale.format_date(now, "full")
+end
+
+tick()
+task.every(60000, tick, { align = "minute" })
 
 function onToggle()
     mesh.shell.toggle_surface("@mesh/radial-launcher")
+end
+
+function onSettings()
+    pcall(mesh.shell.toggle_surface, "@mesh/settings")
 end
 </script>
 
 <style>
     .dock { width: 100%; padding-bottom: 14px; justify-content: center; align-items: flex-end; background: transparent; exclusive-zone: none; }
-    .orb-shell { padding: 6px; gap: 6px; align-items: center; border-radius: 999px; border: 1px solid var(--color-outline-variant); background: var(--color-surface); }
-    .orb { width: 48px; height: 48px; padding: 0; justify-content: center; align-items: center; border-radius: 999px; background: var(--color-primary); color: var(--color-on-primary); transform: scale(1); transition: transform var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate); }
-    .orb:hover, .orb:focus-visible { transform: scale(var(--animation-scale-hover)); }
+    .orb-shell { padding: 6px 8px 6px 16px; gap: 8px; align-items: center; border-radius: 999px; border: 1px solid var(--color-outline-variant); background: var(--color-surface); }
+    .clock { padding-right: 6px; gap: 0; align-items: flex-start; }
+    .clock-time { font-size: 16px; font-weight: 600; line-height: 1.2; color: var(--color-on-surface); }
+    .clock-date { font-size: 12px; line-height: 1.2; color: var(--color-on-surface-variant); }
+    /* The orb is the dock's main action but not a toggled state: a filled
+    rest state reads as "selected", so it rests as an outlined ring and only
+    takes the primary fill under the pointer. */
+    .orb { width: 48px; height: 48px; padding: 0; justify-content: center; align-items: center; border-radius: 999px; border: 1px solid var(--color-outline-variant); background: transparent; color: var(--color-primary); transform: scale(1); transition: transform var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate), background-color var(--animation-duration-short) var(--animation-curves-bezier-standard), color var(--animation-duration-short) var(--animation-curves-bezier-standard); }
+    .orb:hover, .orb:focus-visible { transform: scale(var(--animation-scale-hover)); background: var(--color-primary); color: var(--color-on-primary); }
     .orb:active { transform: scale(var(--animation-scale-press)); }
-    .orb-glyph { width: 24px; height: 24px; color: var(--color-on-primary); }
+    .orb-glyph { width: 24px; height: 24px; color: inherit; }
+    .tool { width: 40px; height: 40px; padding: 0; justify-content: center; align-items: center; border-radius: 999px; background: transparent; color: var(--color-on-surface); }
+    .tool:hover, .tool:focus-visible { background: var(--color-surface-container-high); }
+    .tool-glyph { width: 20px; height: 20px; color: inherit; }
+    .quick { height: 40px; gap: 0; align-items: center; }
+    .switcher-slot { width: 40px; height: 40px; flex-shrink: 0; }
 </style>

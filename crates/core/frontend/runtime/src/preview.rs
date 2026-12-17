@@ -98,7 +98,7 @@ mod tests {
         let compiled = CompiledFrontendModule {
             manifest: crate::component::testing::minimal_test_manifest("@test/preview"),
             source_path: "src/main.mesh".into(),
-            component,
+            component: component.into(),
             public_props: Default::default(),
             local_components: Default::default(),
             module_component_imports: Default::default(),

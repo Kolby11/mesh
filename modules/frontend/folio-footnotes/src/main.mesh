@@ -9,10 +9,10 @@
                 <text class="fn-note-mark">{mark(2)}</text>
                 <text class="fn-note-text" class:fn-note-struck={volume_muted}>{volume_label}</text>
             </button>
-            <row class="fn-note">
+            <button class="fn-note fn-note-button" onclick={onHoldLetters} disabled={not letters_ready} title={letters_hint} aria-label={letters_hint} aria-pressed={letters_held}>
                 <text class="fn-note-mark">{mark(3)}</text>
                 <text class="fn-note-text">{letters_label}</text>
-            </row>
+            </button>
             <row class="fn-note fn-note-wide" title={network_label}>
                 <text class="fn-note-mark">{mark(4)}</text>
                 <text class="fn-note-text fn-note-clip">{network_label}</text>
@@ -44,7 +44,16 @@
                 <icon class="fn-key-glyph" name="settings" size="16" />
             </button>
             <box class="fn-switcher">
-                <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-high)" />
+                <ProfileSwitcher
+                    side="top"
+                    trigger_color="var(--footnote-ink)"
+                    trigger_hover="var(--footnote-hover)"
+                    menu_outline="var(--color-on-surface)"
+                    menu_radius="0px"
+                    menu_row_radius="0px"
+                    menu_accent="var(--color-on-surface)"
+                    menu_on_accent="var(--color-background)"
+                />
             </box>
         </row>
     </row>
@@ -61,9 +70,9 @@ local function optional(name)
     return ok and service or nil
 end
 
-local audio = optional("mesh.audio")
-local power = optional("mesh.power")
-local network = optional("mesh.network")
+local audio = require("@mesh/audio/model")
+local power = require("@mesh/power/model")
+local network = require("@mesh/network/model")
 local system = optional("mesh.system")
 local notifications = optional("mesh.notifications")
 
@@ -81,6 +90,9 @@ network_label = ""
 system_present = false
 memory_label = ""
 letters_label = ""
+letters_hint = ""
+letters_ready = false
+letters_held = false
 running_label = ""
 
 -- Footnote numbers close up when the battery note is absent.
@@ -89,7 +101,7 @@ function mark(n)
 end
 
 local function upper(text)
-    return string.upper(text or "")
+    return mesh.locale.upper(text or "")
 end
 
 effect(function()
@@ -97,7 +109,7 @@ effect(function()
     local highest = 5
     local active = wm.active_workspace
     if wm.available then
-        for _, workspace in wm.workspaces or {} do
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 and workspace.id <= 10 then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 highest = math.max(highest, workspace.id)
@@ -118,85 +130,88 @@ effect(function()
 end)
 
 effect(function()
-    battery_present = power ~= nil and power.available == true
+    local cell = power.battery()
+    battery_present = cell.present
     if not battery_present then return end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
-    battery_low = level <= 15 and not power.charging
-    battery_label = upper(t(power.charging and "notes.battery_charging" or "notes.battery", { value = tostring(level) }))
-    battery_title = t(power.charging and "notes.battery_charging" or "notes.battery", { value = tostring(level) })
+    local level = cell.percent
+    battery_low = cell.low
+    battery_label = upper(t(cell.charging and "notes.battery_charging" or "notes.battery", { value = tostring(level) }))
+    battery_title = t(cell.charging and "notes.battery_charging" or "notes.battery", { value = tostring(level) })
 end)
 
 effect(function()
-    if audio == nil or audio.available ~= true then
+    local output = audio.volume()
+    volume_muted = output.muted
+    if not output.available then
         volume_label = upper(t("notes.volume_none"))
         volume_aria = t("notes.volume_none")
-        volume_muted = false
         return
     end
-    local level = math.floor((audio.percent or 0) + 0.5)
-    volume_muted = audio.muted == true
+    local level = output.percent
     volume_label = upper(t(volume_muted and "notes.volume_muted" or "notes.volume", { value = tostring(level) }))
     volume_aria = t("notes.volume", { value = tostring(level) })
 end)
 
 effect(function()
-    if network == nil or network.available ~= true or network.kind == "none" then
+    local link = network.status()
+    if not link.connected then
         network_label = upper(t("notes.offline"))
-    elseif network.kind == "ethernet" then
+    elseif link.kind == "ethernet" then
         network_label = upper(t("notes.wired"))
     else
-        local name = (network.ssid or "") ~= "" and network.ssid or t("notes.wifi")
-        network_label = upper(t("notes.wifi_value", { name = name, signal = tostring(network.signal or 0) }))
+        local name = link.ssid ~= "" and link.ssid or t("notes.wifi")
+        network_label = upper(t("notes.wifi_value", { name = name, signal = tostring(link.strength) }))
     end
 end)
 
 effect(function()
-    system_present = system ~= nil and system.available == true
+    system_present = system ~= nil and system.available
     if not system_present then return end
     local gib = 1024 * 1024 * 1024
-    memory_label = upper(t("notes.memory", { used = string.format("%.1f", (system.memory_used or 0) / gib) }))
+    memory_label = upper(t("notes.memory", { used = string.format("%.1f", system.memory_used / gib) }))
 end)
 
 effect(function()
     local count = 0
-    if notifications ~= nil and notifications.available == true then
-        count = #(notifications.notifications or {})
+    letters_ready = notifications ~= nil and notifications.available
+    if letters_ready then
+        count = #notifications.notifications
     end
-    letters_label = upper(count == 1 and t("notes.letter") or t("notes.letters", { count = tostring(count) }))
+    letters_held = letters_ready and notifications.dnd
+    local label = count == 1 and t("notes.letter") or t("notes.letters", { count = tostring(count) })
+    letters_label = upper(letters_held and t("notes.letters_held", { letters = label }) or label)
+    letters_hint = not letters_ready and t("notes.letters_unavailable")
+        or letters_held and t("notes.letters_release")
+        or t("notes.letters_hold")
 end)
+
+function onHoldLetters()
+    if letters_ready then notifications.set_dnd(not letters_held) end
+end
 
 local function tick()
     local now = os.time()
-    local ok, stamp = pcall(os.date, "%a %d %b · %H:%M", now)
-    running_label = upper(ok and stamp or "")
-    local okSec, sec = pcall(os.date, "%S", now)
-    return tonumber(okSec and sec or "0") or 0
+    running_label = upper(mesh.locale.format_date(now, "medium") .. " · " .. mesh.locale.format_time(now))
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
 function onWorkspace(id)
     if wm.available then wm.focus_workspace(id) end
 end
 
 function onMute()
-    if audio and audio.available then audio.toggle_mute() end
+    audio.toggle_mute()
 end
 
 function onVolumeScroll(event)
-    if audio == nil or audio.available ~= true then return end
     local delta = event and event.delta or {}
     local dy = tonumber(delta.y) or 0
     if dy > 0 then
-        audio.volume_up()
+        audio.raise()
     elseif dy < 0 then
-        audio.volume_down()
+        audio.lower()
     end
 end
 

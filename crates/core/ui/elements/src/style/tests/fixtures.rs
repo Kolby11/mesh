@@ -36,6 +36,7 @@ fn shipped_navigation_style_variable_resolution_uses_theme_pipeline() {
             },
         ],
         container_query: None,
+        context: None,
     }];
 
     let (style, diagnostics) = resolve_class(&resolver, &rules, "nav-shell");
@@ -67,6 +68,7 @@ fn shipped_navigation_style_custom_properties_remain_local_variables() {
             },
         ],
         container_query: None,
+        context: None,
     }];
 
     let (style, diagnostics) = resolve_class(&resolver, &rules, "panel");
@@ -86,6 +88,7 @@ fn shipped_navigation_style_animation_variable_failures_are_actionable() {
             value: StyleValue::Var("--animation-duration-not-real".to_string()),
         }],
         container_query: None,
+        context: None,
     }];
 
     let (_style, diagnostics) = resolve_class(&resolver, &rules, "nav-shell");
@@ -132,11 +135,6 @@ fn shipped_navigation_style_expected_diagnostics_do_not_block_tokens() {
     ));
     rules.extend(parse_fixture_style(include_str!(
         "../../../../../../../modules/frontend/volume-widget/src/main.mesh"
-    )));
-    // The hover lift lives in the settings button since the navigation triggers
-    // stopped sharing one `.nav-button:hover` rule.
-    rules.extend(parse_fixture_style(include_str!(
-        "../../../../../../../modules/frontend/settings-widget/src/main.mesh"
     )));
 
     let (nav_style, nav_diagnostics) = resolve_class(&resolver, &rules, "nav-shell");

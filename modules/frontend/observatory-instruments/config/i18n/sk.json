@@ -13,10 +13,8 @@
   "resumeChart": "Obnoviť grafy prenosu",
   "captureEnd": "Koniec záznamu",
   "beforeCaptureEnd": "{seconds} s pred koncom",
-  "samplePosition": "Vzorka {index} z {count}",
   "previousSample": "Predchádzajúca vzorka prenosu",
   "nextSample": "Nasledujúca vzorka prenosu",
-  "sampleRate": "Vzorka · {rate}",
   "recentPeak": "Maximum · {rate}",
   "showBitRates": "Zobraziť prenos v bitoch za sekundu",
   "switchToBytes": "Zobraziť prenos v bajtoch za sekundu",
@@ -42,5 +40,9 @@
   "fullMoon": "Spln",
   "waningGibbous": "Ubúdajúci Mesiac",
   "lastQuarter": "Posledná štvrť",
-  "waningCrescent": "Ubúdajúci kosáčik"
+  "waningCrescent": "Ubúdajúci kosáčik",
+  "units": "Jednotky prenosu",
+  "pausedInspect": "Vzorka {index} z {count}",
+  "settings": "Nastavenia",
+  "tools": "Ovládanie plochy"
 }

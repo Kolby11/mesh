@@ -215,7 +215,7 @@ fn app_wedges_highlight_under_the_pointer() {
         collect_text_content(first_node_by_class(tree, "hub-hint").unwrap(), &mut hint);
         assert_eq!(
             hint.concat(),
-            if expected_hover { "Alpha" } else { "Press F to search apps" }
+            if expected_hover { "Alpha" } else { "" }
         );
         pixels.get_pixel(x as u32, y as u32)
     };
@@ -226,44 +226,45 @@ fn app_wedges_highlight_under_the_pointer() {
     assert_eq!(settled_fill(ComponentInput::PointerLeave, false), rest);
 }
 
+fn ring_names(component: &FrontendSurfaceComponent) -> Vec<String> {
+    app_wedges(component)
+        .iter()
+        .filter_map(|wedge| wedge.attributes.get(Prop::AriaLabel).cloned())
+        .collect()
+}
+
+fn type_key(component: &mut FrontendSurfaceComponent, (width, height): (u32, u32), key: char) {
+    for input in [
+        ComponentInput::KeyPressed { key: key.to_string(), modifiers: Default::default() },
+        ComponentInput::TextInput { text: key.to_string() },
+        ComponentInput::KeyReleased { key: key.to_string(), modifiers: Default::default() },
+    ] {
+        component.handle_input(&default_theme(), width, height, input).unwrap();
+    }
+}
+
+/// The search field takes focus when the ring opens, so the first letter
+/// typed filters the ring rather than being consumed as a command.
 #[test]
-fn search_filters_the_ring_to_matching_installed_apps() {
-    let (width, height) = (900, 700);
+fn typing_searches_from_the_first_letter() {
+    let size = (900, 700);
     let mut component = mount_launcher();
     set_apps(
         &mut component,
         &[("a", "Alpha")],
         &[("a", "Alpha"), ("f", "Firefox"), ("fm", "Files"), ("t", "Terminal")],
     );
-    paint_launcher(&mut component, width, height);
+    // As when the shell shows the surface.
+    component.pending_auto_focus = true;
+    paint_launcher(&mut component, size.0, size.1);
     assert_eq!(app_wedges(&component).len(), 1, "the ring starts with pinned and running apps");
 
-    component
-        .handle_input(
-            &default_theme(),
-            width,
-            height,
-            ComponentInput::KeyPressed { key: "f".into(), modifiers: Default::default() },
-        )
-        .unwrap();
-    paint_launcher(&mut component, width, height);
-    let due = component.next_script_task_deadline().expect("focus task is scheduled");
-    component.run_due_script_tasks(due).unwrap();
-    paint_launcher(&mut component, width, height);
-    component
-        .handle_input(
-            &default_theme(),
-            width,
-            height,
-            ComponentInput::TextInput { text: "fi".into() },
-        )
-        .unwrap();
-    paint_launcher(&mut component, width, height);
-    let names: Vec<_> = app_wedges(&component)
-        .iter()
-        .filter_map(|wedge| wedge.attributes.get(Prop::AriaLabel).cloned())
-        .collect();
-    assert_eq!(names, ["Firefox", "Files"]);
+    for key in ['f', 'i', 'r'] {
+        type_key(&mut component, size, key);
+    }
+    paint_launcher(&mut component, size.0, size.1);
+    assert_eq!(component.input_values.values().collect::<Vec<_>>(), ["fir"]);
+    assert_eq!(ring_names(&component), ["Firefox"]);
 }
 
 #[test]

@@ -1,7 +1,9 @@
 mod update;
 
 use mesh_core_module::ModuleType;
-use mesh_core_shell::{Shell, default_ipc_socket_path, limit_allocator_arenas};
+use mesh_core_shell::{
+    Shell, default_ipc_socket_path, limit_allocator_arenas, restrict_egl_vendor,
+};
 use serde::Deserialize;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -21,19 +23,30 @@ static GLOBAL: mesh_core_debug::allocation::CountingAllocator<std::alloc::System
 
 fn main() {
     limit_allocator_arenas();
-    init_tracing();
-
     let args: Vec<String> = std::env::args().collect();
+    // Test runs report through their results; a mounted shell's info lines
+    // would bury them.
+    init_tracing(if args.get(1).map(String::as_str) == Some("test") {
+        "error"
+    } else {
+        "info"
+    });
+
     let command = args.get(1).map(|s| s.as_str());
 
     match command {
-        Some("start") | None => cmd_start(),
+        Some("start") | None => {
+            // SAFETY: no thread has been started yet.
+            unsafe { restrict_egl_vendor() };
+            cmd_start()
+        }
         Some("list") => cmd_list(),
         Some("services") => cmd_services(),
         Some("types") => cmd_types(&args[2..]),
         Some("debug") => cmd_debug(&args[2..]),
         Some("ipc") => cmd_ipc(&args[2..]),
         Some("focus") => cmd_focus(&args[2..]),
+        Some("surface") => cmd_surface(&args[2..]),
         Some("keys") => cmd_keys(&args[2..]),
         Some("ipc-socket-path") => cmd_ipc_socket_path(),
         Some("config") => cmd_config(&args[2..]),
@@ -46,9 +59,11 @@ fn main() {
         Some("module") => cmd_module(&args[2..]),
         Some("lock") => cmd_lock(&args[2..]),
         Some("status") => cmd_status(),
+        Some("doctor") => cmd_doctor(&args[2..]),
         Some("locale") => cmd_locale(&args[2..]),
         Some("resources") => cmd_resources(&args[2..]),
         Some("theme") => cmd_theme(&args[2..]),
+        Some("test") => cmd_test(&args[2..]),
         Some("version") => cmd_version(),
         Some("help") | Some("--help") | Some("-h") => cmd_help(),
         Some(other) => {
@@ -59,11 +74,11 @@ fn main() {
     }
 }
 
-fn init_tracing() {
+fn init_tracing(default_level: &str) {
     use tracing_subscriber::prelude::*;
 
     let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(default_level));
     let fmt_layer = tracing_subscriber::fmt::layer().with_filter(env_filter);
 
     #[cfg(feature = "perf-tracy")]
@@ -92,7 +107,7 @@ fn cmd_list() {
     let graph = load_authoring_snapshot();
     let mut count = 0;
     for module in graph.modules() {
-        let manifest = module.manifest.clone().into_runtime_manifest();
+        let manifest = (*module.manifest).clone().into_runtime_manifest();
         let id = &module.id;
         let kind = manifest.package.module_type;
         match (&kind, manifest.primary_service()) {
@@ -122,7 +137,7 @@ fn cmd_services() {
         std::collections::HashMap::new();
 
     for module in graph.modules() {
-        let manifest = module.manifest.clone().into_runtime_manifest();
+        let manifest = (*module.manifest).clone().into_runtime_manifest();
         if manifest.package.module_type == ModuleType::Backend {
             if let Some(svc) = manifest.primary_service() {
                 by_service.entry(svc.provides.clone()).or_default().push((
@@ -363,11 +378,73 @@ fn cmd_theme(args: &[String]) {
                 serde_json::to_string_pretty(&coverage).expect("theme coverage serialization")
             );
         }
+        Some("tokens") => {
+            let (theme_id, mode) = match &args[1..] {
+                [theme] => (theme.as_str(), None),
+                [theme, flag, mode] if flag == "--mode" => (theme.as_str(), Some(mode.as_str())),
+                _ => exit_error("usage: mesh-shell theme tokens <theme-id> [--mode <mode>]"),
+            };
+            let graph = load_authoring_snapshot();
+            let theme = mesh_core_shell::compose_theme_for_inspection(&graph, theme_id, mode)
+                .unwrap_or_else(|error| exit_error(format!("theme '{theme_id}': {error}")));
+            print!("{}", format_composed_theme(&theme));
+        }
         other => exit_error(format!(
-            "unknown theme subcommand: {}\nsubcommands: coverage [<theme-id>]",
+            "unknown theme subcommand: {}\nsubcommands: coverage [<theme-id>], tokens <theme-id> [--mode <mode>]",
             other.unwrap_or("(none)")
         )),
     }
+}
+
+/// Every effective value of a composed theme, one per line and sorted:
+/// tokens (root and module-scoped) and global element defaults with their
+/// `var()` references resolved, module element defaults, style rules and
+/// keyframes as authored.
+fn format_composed_theme(theme: &mesh_core_theme::Theme) -> String {
+    let resolve = |raw: &str| {
+        theme
+            .resolve_token_references(raw)
+            .unwrap_or_else(|error| format!("{raw} !{error}"))
+    };
+    let mut lines = Vec::new();
+    for name in theme.tokens().keys() {
+        let value = match theme.resolve_token_value(name) {
+            Ok(Some(value)) => value.to_string(),
+            Ok(None) => "!missing".into(),
+            Err(error) => format!("!{error}"),
+        };
+        lines.push(format!("token {name} = {value}"));
+    }
+    for (component, defaults) in &theme.defaults().components {
+        for (property, value) in defaults {
+            lines.push(format!("default {component} {property} = {}", resolve(value)));
+        }
+    }
+    for (module_id, module) in theme.modules().iter() {
+        for (component, defaults) in &module.defaults.components {
+            for (property, value) in defaults {
+                lines.push(format!("module {module_id} default {component} {property} = {value}"));
+            }
+        }
+        for rule in &module.rules {
+            for (property, value) in &rule.declarations {
+                lines.push(format!("module {module_id} rule {:?} {property} = {value}", rule.selector));
+            }
+        }
+    }
+    for rule in theme.style_rules() {
+        for (property, value) in &rule.declarations {
+            lines.push(format!("rule {:?} {property} = {}", rule.selector, resolve(value)));
+        }
+    }
+    for (name, stops) in &theme.keyframes {
+        lines.push(format!("keyframes {name} = {stops:?}"));
+    }
+    lines.sort();
+    lines.dedup();
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out
 }
 
 fn locale_read_model() -> (
@@ -584,12 +661,51 @@ fn cmd_locale_set_with_policy(requested: Option<String>, policy: mesh_core_confi
 fn cmd_debug(args: &[String]) {
     match args.first().map(String::as_str) {
         Some("profiling") => send_ipc_command("shell:debug_profiling"),
+        Some("render-path") => cmd_debug_render_path(&args[1..]),
         Some(other) => {
             eprintln!("unknown debug command: {other}");
-            eprintln!("usage: mesh-shell debug [profiling]");
+            eprintln!("usage: mesh-shell debug [profiling|render-path [--json]]");
             std::process::exit(1);
         }
         None => send_ipc_command("shell:debug_overlay"),
+    }
+}
+
+/// Prints whether the running shell paints on the GPU and, when it does not,
+/// why. Exits 1 on the CPU path so scripts can test it.
+fn cmd_debug_render_path(args: &[String]) {
+    let json = match args {
+        [] => false,
+        [flag] if flag == "--json" => true,
+        _ => exit_error("usage: mesh-shell debug render-path [--json]"),
+    };
+    let response = match try_send_ipc_command("shell:render_path") {
+        Ok(response) => response,
+        Err(IpcCommandError::Rejected(response)) if response.contains("unknown-command") => {
+            exit_error(
+                "the running shell predates `shell:render_path`; restart it with this build to query its render path",
+            )
+        }
+        Err(error) => exit_error(error.to_string()),
+    };
+    let report: serde_json::Value = serde_json::from_str(response.trim())
+        .unwrap_or_else(|error| exit_error(format!("invalid render path response: {error}")));
+    if json {
+        println!("{}", response.trim());
+    } else {
+        println!(
+            "render path: {}",
+            report["summary"].as_str().unwrap_or("unknown")
+        );
+        if let Some(faults) = report["faults"].as_u64().filter(|faults| *faults > 0) {
+            println!(
+                "GPU faults this session: {faults} (last: {})",
+                report["last_fault"].as_str().unwrap_or("unknown")
+            );
+        }
+    }
+    if report["path"] != "gpu" {
+        std::process::exit(1);
     }
 }
 
@@ -599,6 +715,32 @@ fn cmd_focus(args: &[String]) {
         std::process::exit(1);
     };
     send_ipc_command(&format!("shell:focus_surface:{surface_id}"));
+}
+
+const SURFACE_USAGE: &str = "usage: mesh-shell surface <show|hide|toggle|focus> <surface>";
+
+fn surface_ipc_command(args: &[String]) -> Result<String, &'static str> {
+    let [action, surface] = args else {
+        return Err(SURFACE_USAGE);
+    };
+    let verb = match action.as_str() {
+        "show" => "show_surface",
+        "hide" => "hide_surface",
+        "toggle" => "toggle_surface",
+        "focus" => "focus_surface",
+        _ => return Err(SURFACE_USAGE),
+    };
+    if surface.trim().is_empty() {
+        return Err(SURFACE_USAGE);
+    }
+    Ok(format!("shell:{verb}:{surface}"))
+}
+
+fn cmd_surface(args: &[String]) {
+    match surface_ipc_command(args) {
+        Ok(command) => send_ipc_command(&command),
+        Err(usage) => exit_error(usage),
+    }
 }
 
 fn cmd_keys(args: &[String]) {
@@ -1042,7 +1184,7 @@ fn cmd_profile(args: &[String]) {
             let manifests = graph
                 .modules()
                 .into_iter()
-                .map(|module| module.manifest.clone())
+                .map(|module| (*module.manifest).clone())
                 .collect::<Vec<_>>();
             let resolved =
                 mesh_core_module::package::resolve_composition(&profile, manifests.iter())
@@ -1076,7 +1218,7 @@ fn profile_inherited_roots(
     let manifests = graph
         .modules()
         .into_iter()
-        .map(|module| module.manifest.clone())
+        .map(|module| (*module.manifest).clone())
         .collect::<Vec<_>>();
     mesh_core_module::package::inherited_roots(profile, manifests.iter())
         .unwrap_or_else(|error| exit_error(error))
@@ -1285,7 +1427,7 @@ fn cmd_module_fork(args: &[String]) {
     let manifests = graph
         .modules()
         .into_iter()
-        .map(|node| &node.manifest)
+        .map(|node| &*node.manifest)
         .collect::<Vec<_>>();
     let effective =
         mesh_core_module::package::resolve_composition(&profile, manifests.iter().copied())
@@ -1485,7 +1627,7 @@ fn installed_manifests(
             graph
                 .modules()
                 .into_iter()
-                .map(|module| (module.id.clone(), module.manifest.clone()))
+                .map(|module| (module.id.clone(), (*module.manifest).clone()))
                 .collect()
         })
         .unwrap_or_default()
@@ -1699,9 +1841,72 @@ fn cmd_uninstall(args: &[String]) {
     println!("uninstalled {module_id}");
 }
 
+/// How long `mesh-shell lock` waits for the compositor to confirm the lock.
+const LOCK_CONFIRMATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum LockAck {
+    Locked,
+    Refused { reason: String },
+}
+
+fn parse_lock_ack(response: &str) -> Result<LockAck, IpcCommandError> {
+    serde_json::from_str(response.trim()).map_err(|error| {
+        IpcCommandError::Rejected(format!("unexpected lock response {response:?}: {error}"))
+    })
+}
+
+/// Sends `shell:lock` and waits for the shell's answer, which arrives once
+/// the compositor confirmed the lock or the lock was refused (spec 11 §4.2).
+fn request_session_lock(timeout: std::time::Duration) -> Result<LockAck, IpcCommandError> {
+    let socket_path = default_ipc_socket_path();
+    let mut stream =
+        UnixStream::connect(&socket_path).map_err(|source| IpcCommandError::Connect {
+            socket_path: socket_path.clone(),
+            source,
+        })?;
+    stream
+        .set_read_timeout(Some(timeout))
+        .map_err(IpcCommandError::Receive)?;
+    writeln!(stream, "shell:lock").map_err(IpcCommandError::Send)?;
+    let mut response = String::new();
+    let read = BufReader::new(stream)
+        .read_line(&mut response)
+        .map_err(IpcCommandError::Receive)?;
+    if read == 0 {
+        return Err(IpcCommandError::EmptyResponse);
+    }
+    if response.starts_with("error ") {
+        return Err(IpcCommandError::Rejected(response.trim().to_string()));
+    }
+    parse_lock_ack(&response)
+}
+
 fn cmd_lock(args: &[String]) {
     match args.first().map(String::as_str) {
-        Some("verify") | None => {
+        // Locking the session is the bare command because compositor binds
+        // and idle daemons call it; module digests live under `verify`.
+        None => match request_session_lock(LOCK_CONFIRMATION_TIMEOUT) {
+            Ok(LockAck::Locked) => println!("locked"),
+            Ok(LockAck::Refused { reason }) => exit_error(format!("lock refused: {reason}")),
+            Err(error) if error.is_absent_shell() => {
+                exit_error("the MESH shell is not running; nothing locked the session")
+            }
+            Err(IpcCommandError::Receive(source))
+                if matches!(
+                    source.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                exit_error(format!(
+                    "the compositor did not confirm the lock within {}s; the request stays pending",
+                    LOCK_CONFIRMATION_TIMEOUT.as_secs()
+                ))
+            }
+            Err(error) => exit_error(error.to_string()),
+        },
+        Some("verify") => {
             let (root_path, config_dir, modules_dir) = lock_paths();
             let root = mesh_core_module::package::RootModuleGraphManifest::from_path(&root_path)
                 .unwrap_or_else(|error| exit_error(error));
@@ -1742,7 +1947,7 @@ fn cmd_lock(args: &[String]) {
             }
         }
         Some(other) => exit_error(format!(
-            "unknown lock subcommand: {other}\nsubcommands: verify"
+            "unknown lock subcommand: {other}\nusage: mesh-shell lock [verify]"
         )),
     }
 }
@@ -1849,7 +2054,7 @@ fn cmd_config_doctor() {
             continue;
         };
 
-        let manifest = module.manifest.clone().into_runtime_manifest();
+        let manifest = (*module.manifest).clone().into_runtime_manifest();
         let module_path = module
             .manifest_path
             .parent()
@@ -1980,7 +2185,7 @@ fn cmd_config_eject(module_id: &str) {
 
     let mut preferences = load_profile_settings();
     let store = preferences.effective();
-    let manifest = module.manifest.clone().into_runtime_manifest();
+    let manifest = (*module.manifest).clone().into_runtime_manifest();
     let module_path = module
         .manifest_path
         .parent()
@@ -2041,6 +2246,448 @@ fn cmd_config_reset(namespace: &str) {
     println!("cleared overrides for {namespace}; declared defaults apply again");
 }
 
+const DOCTOR_USAGE: &str = "usage: mesh-shell doctor <--grain|--contracts> [--json]";
+
+fn cmd_doctor(args: &[String]) {
+    let mut grain = false;
+    let mut contracts = false;
+    let mut json = false;
+    for arg in args {
+        match arg.as_str() {
+            "--grain" => grain = true,
+            "--contracts" => contracts = true,
+            "--json" => json = true,
+            other => exit_error(format!("unknown doctor option: {other}\n{DOCTOR_USAGE}")),
+        }
+    }
+    if grain == contracts {
+        exit_error(DOCTOR_USAGE);
+    }
+    if contracts {
+        let snapshot = load_authoring_snapshot();
+        let warnings = contract_default_warnings(snapshot.interface_contracts());
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&warnings).expect("contract warnings serialize")
+            );
+        } else {
+            print!("{}", format_contract_default_warnings(&warnings));
+        }
+        return;
+    }
+    let report = load_authoring_snapshot().grain_report();
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).expect("grain report serializes")
+        );
+    } else {
+        print!("{}", format_grain_report(&report));
+    }
+}
+
+#[derive(Debug, PartialEq, serde::Serialize)]
+struct ContractDefaultWarning {
+    interface: String,
+    field: String,
+    #[serde(rename = "type")]
+    field_type: String,
+}
+
+/// Required state fields without a contract `default`, sorted by interface
+/// and field. A contract that does not compile is reported by graph
+/// diagnostics, not here.
+fn contract_default_warnings<'a>(
+    contracts: impl IntoIterator<Item = (&'a String, &'a mesh_core_service::InterfaceContract)>,
+) -> Vec<ContractDefaultWarning> {
+    let mut warnings = contracts
+        .into_iter()
+        .filter_map(|(interface, contract)| {
+            let compiled = contract
+                .compile(mesh_core_service::DeclarationProvenance::unknown())
+                .ok()?;
+            Some(
+                compiled
+                    .state_fields_without_default()
+                    .into_iter()
+                    .map(|field| ContractDefaultWarning {
+                        interface: interface.clone(),
+                        field: field.name.clone(),
+                        field_type: field.type_expr.to_string(),
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .flatten()
+        .collect::<Vec<_>>();
+    warnings.sort_by(|a, b| (&a.interface, &a.field).cmp(&(&b.interface, &b.field)));
+    warnings
+}
+
+fn format_contract_default_warnings(warnings: &[ContractDefaultWarning]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    for warning in warnings {
+        let _ = writeln!(
+            out,
+            "warning: {} state field '{}' ({}) has no default; consumers read nil before the first publication. Declare a \"default\", or type it '{}?' if nil means unknown",
+            warning.interface, warning.field, warning.field_type, warning.field_type
+        );
+    }
+    let _ = writeln!(
+        out,
+        "{} required state field{} without a default",
+        warnings.len(),
+        if warnings.len() == 1 { "" } else { "s" }
+    );
+    out
+}
+
+fn format_grain_report(report: &mesh_core_module::package::GrainReport) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let kinds = report
+        .kinds
+        .iter()
+        .map(|(kind, count)| format!("{count} {kind}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let _ = writeln!(out, "{} modules: {kinds}", report.modules);
+
+    let _ = writeln!(
+        out,
+        "\nModules with one consumer ({}): candidates to fold into that consumer",
+        report.single_consumer.len()
+    );
+    for entry in &report.single_consumer {
+        let _ = writeln!(out, "  {:<40} {:<10} used only by {}", entry.module, entry.kind, entry.consumer);
+    }
+
+    let ui_lines: usize = report.ui_rooting.iter().map(|module| module.lines).sum();
+    let _ = writeln!(out, "\nUI modules by rooting compositions ({ui_lines} lines in all):");
+    for (count, modules, lines) in report.rooting_histogram() {
+        let share = if ui_lines == 0 { 0.0 } else { lines as f64 * 100.0 / ui_lines as f64 };
+        let _ = writeln!(
+            out,
+            "  rooted by {count:<2} {modules:>4} modules {lines:>7} lines ({share:.0}%)"
+        );
+    }
+    if let Some((median, max)) = report.single_shell_capabilities() {
+        let _ = writeln!(
+            out,
+            "\nCapabilities requested by single-shell UI modules: median {median}, max {max}"
+        );
+    }
+    let mut widest = report
+        .ui_rooting
+        .iter()
+        .filter(|module| module.capabilities > 0)
+        .collect::<Vec<_>>();
+    widest.sort_by(|left, right| {
+        right.capabilities.cmp(&left.capabilities).then_with(|| left.module.cmp(&right.module))
+    });
+    for module in widest.iter().take(10) {
+        let _ = writeln!(
+            out,
+            "  {:<40} {:>3} capabilities, rooted by {}",
+            module.module,
+            module.capabilities,
+            module.compositions.len()
+        );
+    }
+
+    let _ = writeln!(out, "\nDomain interfaces read without the domain model:");
+    let mut domains = report.domains.iter().collect::<Vec<_>>();
+    domains.sort_by(|left, right| {
+        right
+            .without_model
+            .len()
+            .cmp(&left.without_model.len())
+            .then_with(|| left.interface.cmp(&right.interface))
+    });
+    for domain in domains {
+        let model = if domain.models.is_empty() {
+            "no model".to_string()
+        } else {
+            format!("model {}", domain.models.join(", "))
+        };
+        let _ = writeln!(
+            out,
+            "  {:<28} {:>3} of {:>3} UI readers ({model})",
+            domain.interface,
+            domain.without_model.len(),
+            domain.readers.len()
+        );
+    }
+    out
+}
+
+/// `mesh-shell test [<module dir or id>...] [--filter <text>] [--json]
+/// [--update-images]`: run
+/// each module's `tests/**/*.test.luau` in a private headless shell. With no
+/// target outside a module directory, every module in the graph with a
+/// `tests/` directory runs.
+fn cmd_test(args: &[String]) {
+    let mut targets = Vec::new();
+    let mut filter = None;
+    let mut json = false;
+    let mut update_images = false;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--filter" => {
+                filter = Some(
+                    args.next()
+                        .cloned()
+                        .unwrap_or_else(|| exit_error("--filter needs a value")),
+                )
+            }
+            "--json" => json = true,
+            "--update-images" => update_images = true,
+            other if other.starts_with('-') => exit_error(format!("unknown test flag: {other}")),
+            target => targets.push(target.to_string()),
+        }
+    }
+    if update_images {
+        // SAFETY: set before any test runs and before the harness starts threads.
+        unsafe { std::env::set_var(mesh_core_shell::harness::UPDATE_IMAGES_ENV, "1") };
+    }
+    let graph_path = test_graph_path();
+    let modules: Vec<(String, std::path::PathBuf)> =
+        if targets.is_empty() && !std::path::Path::new("module.json").is_file() {
+            tested_modules(&graph_path)
+        } else {
+            if targets.is_empty() {
+                targets.push(".".into());
+            }
+            targets
+                .iter()
+                .map(|target| test_target(&graph_path, target))
+                .collect()
+        };
+
+    let mut failed = 0usize;
+    let mut passed = 0usize;
+    let mut results_measured = false;
+    let mut results = Vec::new();
+    for (module_id, module_dir) in &modules {
+        let reports = mesh_core_shell::harness::run_module_tests(
+            &graph_path,
+            module_dir,
+            module_id,
+            filter.as_deref(),
+        );
+        if reports.is_empty() && !json {
+            println!("{module_id}: no tests (add tests/*.test.luau)");
+        }
+        for report in &reports {
+            if let Some(error) = &report.error {
+                failed += 1;
+                if !json {
+                    println!("FAIL {module_id} {}: {error}", report.file.display());
+                }
+            }
+            for outcome in &report.outcomes {
+                if outcome.passed {
+                    passed += 1;
+                } else {
+                    failed += 1;
+                }
+                if !json {
+                    let mark = if outcome.passed { "ok  " } else { "FAIL" };
+                    println!(
+                        "{mark} {module_id} {} › {} ({:.0} ms)",
+                        report.file.display(),
+                        outcome.name,
+                        outcome.millis
+                    );
+                    if let Some(message) = &outcome.message {
+                        for line in message.lines() {
+                            println!("       {line}");
+                        }
+                    }
+                    results_measured |= !outcome.measurements.is_empty();
+                    for measurement in &outcome.measurements {
+                        println!("       {}", describe_measurement(measurement));
+                    }
+                }
+            }
+        }
+        results.push(serde_json::json!({ "module": module_id, "files": reports }));
+    }
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "run": test_run_metadata(),
+                "passed": passed,
+                "failed": failed,
+                "modules": results,
+            }))
+            .unwrap_or_default()
+        );
+    } else {
+        println!();
+        println!("{passed} passed, {failed} failed");
+        if results_measured {
+            println!(
+                "measurements: {} build; compare them only against the same build and machine",
+                env!("MESH_BUILD_PROFILE")
+            );
+        }
+    }
+    if failed > 0 {
+        std::process::exit(1);
+    }
+}
+
+/// What a measurement depends on: the build and the machine it ran on.
+fn test_run_metadata() -> serde_json::Value {
+    let cpu = std::fs::read_to_string("/proc/cpuinfo")
+        .ok()
+        .and_then(|info| {
+            info.lines()
+                .find_map(|line| line.strip_prefix("model name"))
+                .and_then(|rest| rest.split_once(':'))
+                .map(|(_, model)| model.trim().to_string())
+        });
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or_default();
+    serde_json::json!({
+        "build_profile": env!("MESH_BUILD_PROFILE"),
+        "version": env!("CARGO_PKG_VERSION"),
+        "cpu": cpu,
+        "cores": std::thread::available_parallelism().map(usize::from).ok(),
+        "started_unix": started,
+    })
+}
+
+/// One line for a `ui:measure` result: medians, with the range where the
+/// runs differ, and the three costliest stages and passes.
+fn describe_measurement(measurement: &mesh_core_shell::harness::Measurement) -> String {
+    use mesh_core_shell::harness::Spread;
+    fn spread(value: Spread, unit: &str, decimals: usize) -> String {
+        if value.min == value.max {
+            format!("{:.decimals$}{unit}", value.median)
+        } else {
+            format!(
+                "{:.decimals$}{unit} ({:.decimals$}–{:.decimals$})",
+                value.median, value.min, value.max
+            )
+        }
+    }
+    fn costliest(entries: &std::collections::BTreeMap<String, Spread>) -> Vec<(&str, f64)> {
+        let mut entries: Vec<(&str, f64)> = entries
+            .iter()
+            .map(|(name, spread)| (name.as_str(), spread.median))
+            .collect();
+        entries.sort_by(|a, b| b.1.total_cmp(&a.1));
+        entries.truncate(3);
+        entries
+    }
+    let stages = costliest(&measurement.stages_ms)
+        .into_iter()
+        .map(|(stage, ms)| format!("{stage} {ms:.2}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let passes = costliest(&measurement.node_visits)
+        .into_iter()
+        .map(|(pass, visits)| format!("{pass} {visits:.0}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "measure {:?} ×{}: frames {}, render {} [{stages}], node visits {} [{passes}]",
+        measurement.label,
+        measurement.runs,
+        spread(measurement.frames, "", 0),
+        spread(measurement.render_ms, " ms", 2),
+        spread(measurement.visits, "", 0),
+    )
+}
+
+/// The module id and directory a `mesh-shell test` target names: a module
+/// directory, or a module id in the root graph.
+/// The graph tests run against: `MESH_MODULE_GRAPH_PATH`, else the
+/// `config/module.json` of the checkout holding the working directory (so a
+/// worktree tests its own modules), else the shell's default graph.
+fn test_graph_path() -> std::path::PathBuf {
+    if std::env::var_os("MESH_MODULE_GRAPH_PATH").is_some_and(|path| !path.is_empty()) {
+        return root_module_graph_path();
+    }
+    std::env::current_dir()
+        .ok()
+        .and_then(|cwd| {
+            cwd.ancestors()
+                .map(|dir| dir.join("config/module.json"))
+                .find(|graph| graph.is_file())
+        })
+        .unwrap_or_else(root_module_graph_path)
+}
+
+/// Every module in the graph that has a `tests/` directory, by id.
+fn tested_modules(graph_path: &std::path::Path) -> Vec<(String, std::path::PathBuf)> {
+    let graph = mesh_core_module::package::load_installed_module_graph(graph_path)
+        .unwrap_or_else(|error| exit_error(format!("failed to load the module graph: {error}")));
+    let mut modules: Vec<_> = graph
+        .modules()
+        .into_iter()
+        .filter_map(|node| {
+            let dir = node.manifest_path.parent()?;
+            dir.join("tests")
+                .is_dir()
+                .then(|| (node.id.clone(), dir.to_path_buf()))
+        })
+        .collect();
+    modules.sort();
+    if modules.is_empty() {
+        exit_error(format!(
+            "no module in {} has a tests/ directory",
+            graph_path.display()
+        ));
+    }
+    modules
+}
+
+fn test_target(graph_path: &std::path::Path, target: &str) -> (String, std::path::PathBuf) {
+    let path = std::path::Path::new(target);
+    if path.join("module.json").is_file() {
+        let manifest = std::fs::read_to_string(path.join("module.json"))
+            .unwrap_or_else(|error| exit_error(format!("{target}/module.json: {error}")));
+        let manifest: serde_json::Value = serde_json::from_str(&manifest)
+            .unwrap_or_else(|error| exit_error(format!("{target}/module.json: {error}")));
+        let id = manifest["name"]
+            .as_str()
+            .unwrap_or_else(|| exit_error(format!("{target}/module.json has no name")))
+            .to_string();
+        let dir = path
+            .canonicalize()
+            .unwrap_or_else(|error| exit_error(format!("{target}: {error}")));
+        return (id, dir);
+    }
+    if path.exists() {
+        exit_error(format!(
+            "{target} is not a module directory (no module.json)"
+        ));
+    }
+    let graph = mesh_core_module::package::load_installed_module_graph(graph_path)
+        .unwrap_or_else(|error| exit_error(format!("failed to load the module graph: {error}")));
+    let node = graph.module(target).unwrap_or_else(|| {
+        exit_error(format!(
+            "{target} is neither a module directory nor a module in {}",
+            graph_path.display()
+        ))
+    });
+    let dir = node
+        .manifest_path
+        .parent()
+        .unwrap_or_else(|| exit_error(format!("{target} has no module directory")))
+        .to_path_buf();
+    (target.to_string(), dir)
+}
+
 fn cmd_help() {
     println!("mesh-shell - MESH shell framework");
     println!();
@@ -2058,9 +2705,16 @@ fn cmd_help() {
     println!(
         "            targets: luau (default), luau-provider, luau-mock, rust, descriptor, docs, typescript"
     );
+    println!("  test      Run module component tests (tests/**/*.test.luau) headless");
+    println!("            [<module dir or id>...] [--filter <text>] [--json] [--update-images]  (default: the module in ., else every module with tests/)");
     println!("  debug     Toggle the debug overlay on the running shell");
     println!("            subcommands: profiling, tab");
+    println!("            render-path [--json]  print whether the running shell paints on the GPU, and why not");
     println!("  focus <surface-id>  Give a visible surface the keyboard (for compositor keybinds)");
+    println!("  surface <show|hide|toggle|focus> <surface>");
+    println!("            Drive a surface by instance id, module id or alias");
+    println!("            (launcher, control-center, settings, ...; for compositor keybinds)");
+    println!("  keys help           Toggle the keybind help window");
     println!("  ipc       Send an IPC command to the running shell");
     println!("  ipc-socket-path  Print the shell IPC socket path");
     println!("  config    Inspect and edit the settings file");
@@ -2092,12 +2746,18 @@ fn cmd_help() {
     println!("  module diff <fork-id>    Show upstream and local changes since the fork synced");
     println!("  module rebase <fork-id>  Merge upstream changes into the fork");
     println!("  module forks             List tracked forks and whether upstream moved");
-    println!("  lock      verify   recompute digests and report local edits");
+    println!("  lock      Lock the session (the running shell shows its lock screen)");
+    println!("            verify   recompute module digests and report local edits");
     println!(
         "  install <path-or-git-url>[#ref]  Install a module; frontends are added to the active profile"
     );
     println!("            flags: --available-only, --profile <id>, --allow-elevated, --allow-high");
     println!("  status    Show shell status");
+    println!("  doctor --grain [--json]  Report how modules are cut: single-consumer modules,");
+    println!("            UI modules by rooting compositions, capability counts, and");
+    println!("            domain interfaces read without a shared model");
+    println!("  doctor --contracts [--json]  Warn about required interface state fields");
+    println!("            without a contract default");
     println!("  resources Inspect the effective host/module resource snapshot");
     println!("            show                 print the complete snapshot (default)");
     println!("            icons|fonts          print one resource chain");
@@ -2108,6 +2768,8 @@ fn cmd_help() {
     println!("  theme     Inspect how themes reach installed modules");
     println!("            coverage [<theme>]   modules the theme tunes, leaves at defaults,");
     println!("                                 or styles through internals (default: active)");
+    println!("            tokens <theme> [--mode <mode>]  every composed token, element");
+    println!("                                 default, rule and keyframe, resolved");
     println!("  locale    Inspect graph-backed catalogs");
     println!("            list                 list available locales");
     println!("            active               show locale and fallback chain");
@@ -2124,6 +2786,95 @@ fn cmd_help() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grain_report_text_names_each_section() {
+        use mesh_core_module::package::{GrainConsumer, GrainDomain, GrainReport, GrainUiModule};
+        let report = GrainReport {
+            modules: 3,
+            kinds: [("ui".to_string(), 2), ("interface".to_string(), 1)].into(),
+            single_consumer: vec![GrainConsumer {
+                module: "@t/clock-widget".into(),
+                kind: "ui".into(),
+                consumer: "@t/bar".into(),
+            }],
+            ui_rooting: vec![GrainUiModule {
+                module: "@t/bar".into(),
+                compositions: vec!["@t/desk".into()],
+                lines: 120,
+                capabilities: 4,
+            }],
+            domains: vec![GrainDomain {
+                interface: "t.audio".into(),
+                models: Vec::new(),
+                readers: vec!["@t/bar".into()],
+                without_model: vec!["@t/bar".into()],
+            }],
+        };
+        let text = format_grain_report(&report);
+        assert!(text.contains("3 modules: 1 interface, 2 ui"));
+        assert!(text.contains("@t/clock-widget") && text.contains("used only by @t/bar"));
+        assert!(text.contains("rooted by 1     1 modules     120 lines (100%)"));
+        assert!(text.contains("median 4, max 4"));
+        assert!(text.contains("t.audio") && text.contains("1 of   1 UI readers (no model)"));
+    }
+
+    #[test]
+    fn doctor_contracts_warns_about_required_state_without_a_default() {
+        let contract = |state: serde_json::Value| {
+            mesh_core_service::parse_compiled_contract("t.audio", "1.0", &serde_json::json!({ "state": state }))
+                .unwrap()
+                .to_interface_contract()
+        };
+        let contracts = [
+            (
+                "t.audio".to_string(),
+                contract(serde_json::json!({
+                    "percent": "float",
+                    "muted": { "type": "boolean", "default": false },
+                    "label": "string?",
+                    "source_module": "string"
+                })),
+            ),
+            ("t.clean".to_string(), contract(serde_json::json!({ "level": { "type": "int", "default": 0 } }))),
+        ];
+        let warnings = contract_default_warnings(contracts.iter().map(|(name, c)| (name, c)));
+        assert_eq!(
+            warnings,
+            [ContractDefaultWarning {
+                interface: "t.audio".into(),
+                field: "percent".into(),
+                field_type: "float".into(),
+            }]
+        );
+        let text = format_contract_default_warnings(&warnings);
+        assert!(text.contains("warning: t.audio state field 'percent' (float) has no default"));
+        assert!(text.ends_with("1 required state field without a default\n"));
+    }
+
+    #[test]
+    fn surface_subcommands_map_to_surface_ipc_commands() {
+        let args = |values: &[&str]| values.iter().map(|v| v.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            surface_ipc_command(&args(&["toggle", "launcher"])).unwrap(),
+            "shell:toggle_surface:launcher"
+        );
+        assert_eq!(
+            surface_ipc_command(&args(&["show", "@mesh/settings#default"])).unwrap(),
+            "shell:show_surface:@mesh/settings#default"
+        );
+        assert_eq!(
+            surface_ipc_command(&args(&["hide", "bar"])).unwrap(),
+            "shell:hide_surface:bar"
+        );
+        assert_eq!(
+            surface_ipc_command(&args(&["focus", "settings"])).unwrap(),
+            "shell:focus_surface:settings"
+        );
+        assert!(surface_ipc_command(&args(&["toggle"])).is_err());
+        assert!(surface_ipc_command(&args(&["open", "launcher"])).is_err());
+        assert!(surface_ipc_command(&args(&["toggle", " "])).is_err());
+    }
 
     #[test]
     fn git_source_splits_an_optional_ref() {
@@ -2196,6 +2947,21 @@ mod tests {
         assert!(
             !IpcCommandError::Receive(io::Error::from(io::ErrorKind::BrokenPipe)).is_absent_shell()
         );
+    }
+
+    #[test]
+    fn lock_responses_parse_into_the_outcome() {
+        assert_eq!(
+            parse_lock_ack("{\"ok\":true,\"status\":\"locked\"}\n").unwrap(),
+            LockAck::Locked
+        );
+        assert_eq!(
+            parse_lock_ack("{\"ok\":false,\"status\":\"refused\",\"reason\":\"no PAM\"}").unwrap(),
+            LockAck::Refused {
+                reason: "no PAM".into()
+            }
+        );
+        assert!(parse_lock_ack("ok\n").is_err());
     }
 
     #[test]

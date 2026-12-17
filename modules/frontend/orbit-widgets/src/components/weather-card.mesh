@@ -1,0 +1,56 @@
+<template>
+    <column class="weather-card" aria-label={t("weather.title")}>
+        <row class="weather-heading">
+            <text class="weather-label">{t("weather.title")}</text>
+            <icon class="weather-glyph" name={glyph} size="24" />
+        </row>
+        <box class="weather-space" />
+        <text class="weather-value">{temperature}</text>
+        <text class="weather-caption">{caption}</text>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local weather = require("mesh.weather")
+
+local GLYPHS = {
+    clear = "weather-clear",
+    ["partly-cloudy"] = "weather-few-clouds",
+    cloudy = "weather-overcast",
+    fog = "weather-fog",
+    drizzle = "weather-showers-scattered",
+    rain = "weather-showers",
+    snow = "weather-snow",
+    storm = "weather-storm",
+}
+
+glyph = GLYPHS.cloudy
+temperature = "—"
+caption = t("weather.waiting")
+
+effect(function()
+    if weather.available ~= true then
+        glyph = GLYPHS.cloudy
+        temperature = "—"
+        caption = t("weather.waiting")
+        return
+    end
+    local state = weather.condition
+    glyph = (state == "clear" and weather.is_day == false) and "weather-clear-night" or GLYPHS[state] or GLYPHS.cloudy
+    temperature = tostring(math.floor(weather.temperature + 0.5)) .. "°"
+    local condition = GLYPHS[state] and t("weather." .. state) or state
+    local location = weather.location
+    caption = location ~= "" and condition .. " · " .. location or condition
+end)
+</script>
+
+<style>
+.weather-card { flex-grow: 1; flex-basis: 0; min-width: 0; height: 202px; padding: 20px; border-radius: 23px; background: var(--color-surface); color: var(--color-on-surface); }
+.weather-heading { justify-content: space-between; align-items: center; }
+.weather-label { font-size: 12px; font-weight: 700; }
+.weather-glyph { width: 24px; height: 24px; color: var(--color-on-surface); }
+.weather-space { flex-grow: 1; }
+.weather-value { font-size: 32px; font-weight: 700; }
+.weather-caption { font-size: 12px; white-space: normal; color: var(--color-on-surface-variant); }
+</style>

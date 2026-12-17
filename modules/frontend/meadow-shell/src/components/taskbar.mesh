@@ -1,0 +1,1038 @@
+<template>
+    <row class="mw-bar" aria-label={t("bar.label")}>
+        <button class="mw-start" ref="mwStart" aria-haspopup="true" title={t("bar.start_tip")} aria-label={t("bar.start_tip")}>
+            <box class="mw-daisy" aria-hidden="true">
+                <box class="mw-petal" />
+                <box class="mw-petal mw-petal-b" />
+                <box class="mw-petal mw-petal-c" />
+                <box class="mw-petal mw-petal-d" />
+                <box class="mw-pollen" />
+            </box>
+            <text class="mw-start-text">{t("bar.start")}</text>
+        </button>
+
+        <row class="mw-quick" aria-label={t("bar.quick")}>
+            {#for app in quick key={app.id}}
+                <button class="mw-quick-item" onclick={onLaunch(app.id)} title={app.name} aria-label={app.launch_label}>
+                    {#if app.has_file}
+                        <image class="mw-quick-art" src={app.icon} alt="" />
+                    {:else}
+                        <icon class="mw-quick-art" name="application-x-executable" size="20" />
+                    {/if}
+                </button>
+            {/for}
+        </row>
+        <box class="mw-grip" aria-hidden="true" />
+
+        <row class="mw-tasks" aria-label={t("bar.tasks")}>
+            {#for task in tasks key={task.id}}
+                <button class="mw-task" class:mw-task-on={task.focused} onclick={onLaunch(task.id)} title={task.name} aria-label={task.switch_label} aria-pressed={task.focused}>
+                    {#if task.has_file}
+                        <image class="mw-task-art" src={task.icon} alt="" />
+                    {:else}
+                        <icon class="mw-task-art" name="application-x-executable" size="18" />
+                    {/if}
+                    <text class="mw-task-name">{task.name}</text>
+                </button>
+            {/for}
+        </row>
+
+        <row class="mw-desks" aria-label={t("bar.desks")}>
+            {#for desk in desks key={desk.id}}
+                <button class="mw-desk" class:mw-desk-on={desk.active} onclick={onDesk(desk.id)} title={desk.label} aria-label={desk.label} aria-pressed={desk.active}>
+                    <text class="mw-desk-text">{desk.glyph}</text>
+                </button>
+            {/for}
+        </row>
+
+        <row class="mw-tray" aria-label={t("bar.tray")}>
+            <box class="mw-tray-switcher" title={t("bar.shell")}>
+                <Switcher bind:this={switcher} side="top" trigger_color="var(--meadow-ink)" trigger_hover="var(--meadow-tray-hover)" menu_surface="var(--meadow-menu-left)" menu_outline="var(--meadow-menu-frame)" menu_radius="6px" menu_ink="var(--meadow-menu-left-ink)" menu_muted_ink="var(--meadow-menu-left-muted)" menu_row_hover="var(--meadow-menu-right)" menu_row_radius="3px" menu_accent="var(--meadow-menu-select)" menu_on_accent="var(--meadow-menu-select-ink)" />
+            </box>
+            <button class="mw-tray-item" hidden={notice_count == 0} onclick={onClearNotices} title={notice_label} aria-label={notice_label}>
+                <icon class="mw-tray-glyph" name="notifications" size="18" />
+                <text class="mw-tray-count">{tostring(notice_count)}</text>
+            </button>
+            <box class="mw-tray-item mw-tray-static" title={net.label} aria-label={net.label}>
+                <icon class="mw-tray-glyph" name={net.icon} size="18" />
+            </box>
+            <button class="mw-tray-item" onclick={onMute} onscroll={onVolumeScroll} disabled={not audio_ready} title={volume.label} aria-label={volume.label} aria-pressed={volume.muted}>
+                <icon class="mw-tray-glyph" name={volume.icon} size="18" />
+            </button>
+            <box class="mw-tray-item mw-tray-static" hidden={not battery.present} title={battery.label} aria-label={battery.label}>
+                <icon class="mw-tray-glyph" name={battery.icon} size="18" />
+                <text class="mw-tray-count" font-features="tnum">{battery.text}</text>
+            </box>
+            <text class="mw-clock" font-features="tnum" title={date_label} aria-label={date_label}>{clock}</text>
+        </row>
+
+        <popover class="mw-menu-shell" open={menu_open} anchor-ref="mwStart" anchor="top-left" gravity="top-right" open-on="click" grab="click" onopenchange={onMenuOpenChange} aria-label={t("menu.label")}>
+            <column class="mw-menu">
+                <row class="mw-menu-head">
+                    <box class="mw-avatar" aria-hidden="true">
+                        {#if user_avatar ~= ""}
+                            <image class="mw-avatar-image" src={user_avatar} alt="" />
+                        {:else}
+                            <text class="mw-avatar-initial">{user_initial}</text>
+                        {/if}
+                    </box>
+                    <text class="mw-user">{user_name}</text>
+                </row>
+                <box class="mw-menu-rule" aria-hidden="true" />
+
+                {#if power_open}
+                    <column class="mw-off" aria-label={t("off.title")}>
+                        <text class="mw-off-title">{t("off.title")}</text>
+                        <row class="mw-off-row">
+                            <button class="mw-off-choice" onclick={onStandby} disabled={not session_ready} aria-label={t("off.standby")}>
+                                <box class="mw-off-disc mw-off-disc-standby"><icon class="mw-off-glyph" name="system-suspend" size="24" /></box>
+                                <text class="mw-off-name">{t("off.standby")}</text>
+                            </button>
+                            <button class="mw-off-choice" onclick={onPoweroff} disabled={not session_ready} aria-label={t("off.poweroff")}>
+                                <box class="mw-off-disc mw-off-disc-off"><icon class="mw-off-glyph" name="system-shutdown" size="24" /></box>
+                                <text class="mw-off-name">{t("off.poweroff")}</text>
+                            </button>
+                            <button class="mw-off-choice" onclick={onRestart} disabled={not session_ready} aria-label={t("off.restart")}>
+                                <box class="mw-off-disc mw-off-disc-restart"><icon class="mw-off-glyph" name="system-reboot" size="24" /></box>
+                                <text class="mw-off-name">{t("off.restart")}</text>
+                            </button>
+                        </row>
+                        <text class="mw-off-note" hidden={session_ready}>{t("off.unavailable")}</text>
+                        <button class="mw-off-cancel" onclick={onOffCancel} aria-label={t("off.cancel")}>
+                            <text class="mw-off-cancel-text">{t("off.cancel")}</text>
+                        </button>
+                    </column>
+                {:else}
+                    <row class="mw-menu-body">
+                        <column class="mw-menu-left">
+                            {#if all_open}
+                                <button class="mw-item mw-item-back" onclick={onBack} aria-label={t("menu.back")}>
+                                    <box class="mw-go" aria-hidden="true"><icon class="mw-go-glyph" name="go-previous" size="14" /></box>
+                                    <text class="mw-item-name mw-item-strong">{t("menu.back")}</text>
+                                </button>
+                                <box class="mw-sep" aria-hidden="true" />
+                                <scroll-area class="mw-all">
+                                    <column class="mw-all-list" role="menu" aria-label={t("menu.all_list")}>
+                                        {#for app in all_apps key={app.id} window=30}
+                                            <button class="mw-item mw-item-small" role="menuitem" onclick={onLaunch(app.id)} aria-label={app.launch_label}>
+                                                {#if app.has_file}
+                                                    <image class="mw-item-art-small" src={app.icon} alt="" />
+                                                {:else}
+                                                    <icon class="mw-item-art-small" name="application-x-executable" size="20" />
+                                                {/if}
+                                                <text class="mw-item-name">{app.name}</text>
+                                            </button>
+                                        {/for}
+                                    </column>
+                                </scroll-area>
+                            {:else}
+                                <column class="mw-group" role="menu" aria-label={t("menu.pinned")}>
+                                    {#for app in pinned key={app.id}}
+                                        <button class="mw-item" role="menuitem" onclick={onLaunch(app.id)} aria-label={app.launch_label}>
+                                            {#if app.has_file}
+                                                <image class="mw-item-art" src={app.icon} alt="" />
+                                            {:else}
+                                                <icon class="mw-item-art" name="application-x-executable" size="30" />
+                                            {/if}
+                                            <text class="mw-item-name mw-item-strong">{app.name}</text>
+                                        </button>
+                                    {/for}
+                                </column>
+                                <box class="mw-sep" hidden={#pinned == 0} aria-hidden="true" />
+                                <column class="mw-group" role="menu" aria-label={t("menu.recent")}>
+                                    {#for app in recent key={app.id}}
+                                        <button class="mw-item" role="menuitem" onclick={onLaunch(app.id)} aria-label={app.launch_label}>
+                                            {#if app.has_file}
+                                                <image class="mw-item-art" src={app.icon} alt="" />
+                                            {:else}
+                                                <icon class="mw-item-art" name="application-x-executable" size="30" />
+                                            {/if}
+                                            <text class="mw-item-name">{app.name}</text>
+                                        </button>
+                                    {/for}
+                                </column>
+                                <text class="mw-empty" hidden={#pinned + #recent > 0}>{t("menu.empty")}</text>
+                                <box class="mw-spring" />
+                                <box class="mw-sep" aria-hidden="true" />
+                                <button class="mw-item mw-item-all" onclick={onAll} aria-label={t("menu.all")}>
+                                    <text class="mw-item-name mw-item-strong mw-item-centre">{t("menu.all")}</text>
+                                    <box class="mw-go" aria-hidden="true"><icon class="mw-go-glyph" name="go-next" size="14" /></box>
+                                </button>
+                            {/if}
+                        </column>
+
+                        <column class="mw-menu-right" role="menu" aria-label={t("menu.places")}>
+                            {#if shells_open}
+                                <button class="mw-place" onclick={onShellsBack} aria-label={t("menu.back")}>
+                                    <box class="mw-go" aria-hidden="true"><icon class="mw-go-glyph" name="go-previous" size="14" /></box>
+                                    <text class="mw-place-name mw-item-strong">{t("menu.back")}</text>
+                                </button>
+                                <box class="mw-sep mw-sep-right" aria-hidden="true" />
+                                <scroll-area class="mw-all">
+                                    <column class="mw-all-list" role="menu" aria-label={t("menu.shells")}>
+                                        {#for shell in shells key={shell.id}}
+                                            <button class="mw-place mw-place-small" role="menuitemradio" aria-checked={shell.active} onclick={onPickShell(shell.id)} aria-label={shell.label}>
+                                                <text class="mw-place-name" class:mw-item-strong={shell.active}>{shell.name}</text>
+                                                <icon class="mw-place-check" name="object-select" size="16" hidden={not shell.active} />
+                                            </button>
+                                        {/for}
+                                    </column>
+                                </scroll-area>
+                            {:else}
+                                <button class="mw-place" role="menuitem" onclick={onSettings} title={t("menu.appearance_hint")} aria-label={t("menu.settings")}>
+                                    <icon class="mw-place-glyph" name="settings" size="22" />
+                                    <text class="mw-place-name mw-item-strong">{t("menu.settings")}</text>
+                                </button>
+                                <button class="mw-place" role="menuitem" onclick={onShell} aria-label={t("menu.shell")}>
+                                    <icon class="mw-place-glyph" name="view-dual" size="22" />
+                                    <text class="mw-place-name mw-item-strong">{t("menu.shell")}</text>
+                                </button>
+                                <button class="mw-place" role="menuitem" onclick={onShortcuts} aria-label={t("menu.shortcuts")}>
+                                    <icon class="mw-place-glyph" name="input-keyboard" size="22" />
+                                    <text class="mw-place-name">{t("menu.shortcuts")}</text>
+                                </button>
+                                <box class="mw-sep mw-sep-right" aria-hidden="true" />
+                                {#for desk in desks key={desk.id}}
+                                    <button class="mw-place" role="menuitem" onclick={onMenuDesk(desk.id)} aria-label={desk.menu_label}>
+                                        <icon class="mw-place-glyph" name="video-display" size="22" />
+                                        <text class="mw-place-name">{desk.menu_label}</text>
+                                    </button>
+                                {/for}
+                            {/if}
+                        </column>
+                    </row>
+                {/if}
+
+                <row class="mw-menu-foot">
+                    <box class="mw-spring" />
+                    <button class="mw-foot-button" onclick={onLock} aria-label={t("menu.lock")}>
+                        <box class="mw-foot-tile mw-foot-tile-lock"><icon class="mw-foot-glyph" name="lock" size="16" /></box>
+                        <text class="mw-foot-name">{t("menu.lock")}</text>
+                    </button>
+                    <button class="mw-foot-button" onclick={onOff} aria-label={t("menu.off")}>
+                        <box class="mw-foot-tile mw-foot-tile-off"><icon class="mw-foot-glyph" name="system-shutdown" size="16" /></box>
+                        <text class="mw-foot-name">{t("menu.off")}</text>
+                    </button>
+                </row>
+            </column>
+        </popover>
+    </row>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local Switcher = require("@mesh/profile-switcher")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local apps = optional("mesh.apps")
+local wm = optional("mesh.wm")
+local audio = require("@mesh/audio/model")
+local power = require("@mesh/power/model")
+local network = require("@mesh/network/model")
+local notifications = optional("mesh.notifications")
+local session = optional("mesh.session")
+local session_lock = optional("mesh.session-lock")
+local packages = optional("mesh.packages")
+
+local QUICK = 4
+local MENU_PINNED = 5
+-- Rows the left column holds above All Programs.
+local MENU_ROWS = 9
+
+menu_open = false
+all_open = false
+power_open = false
+shells_open = false
+switcher = nil
+
+local function entry(app)
+    local name = app.name or app.id or ""
+    return {
+        id = app.id,
+        name = name,
+        icon = app.icon,
+        has_file = string.sub(app.icon or "", 1, 1) == "/",
+        focused = app.focused == true,
+        launch_label = t("bar.launch", { name = name }),
+        switch_label = t("bar.switch", { name = name }),
+    }
+end
+
+local listed = computed(function()
+    return apps ~= nil and apps.available and apps.apps or {}
+end)
+
+pinned = computed(function()
+    local list = {}
+    for _, app in listed() do
+        if app.pinned and #list < MENU_PINNED then list[#list + 1] = entry(app) end
+    end
+    return list
+end)
+
+quick = computed(function()
+    local list = {}
+    for _, app in listed() do
+        if app.pinned and #list < QUICK then list[#list + 1] = entry(app) end
+    end
+    return list
+end)
+
+tasks = computed(function()
+    local list = {}
+    for _, app in listed() do
+        if app.running then list[#list + 1] = entry(app) end
+    end
+    return list
+end)
+
+all_apps = computed(function()
+    local source = {}
+    if apps ~= nil then
+        local installed = apps.installed
+        source = #installed > 0 and installed or apps.apps
+    end
+    local list = {}
+    for _, app in source do list[#list + 1] = entry(app) end
+    return list
+end)
+
+-- Running applications that are not pinned come first, then installed ones,
+-- so the lower half of the left column is never empty.
+recent = computed(function()
+    local list = {}
+    local seen = {}
+    local room = MENU_ROWS - #pinned
+    for _, app in listed() do
+        if app.pinned then
+            seen[app.id] = true
+        elseif app.running and #list < room then
+            seen[app.id] = true
+            list[#list + 1] = entry(app)
+        end
+    end
+    if apps ~= nil then
+        for _, app in apps.installed do
+            if #list >= room then break end
+            if not seen[app.id] then list[#list + 1] = entry(app) end
+        end
+    end
+    return list
+end)
+
+desks = computed(function()
+    local highest = 4
+    local active = 1
+    if wm ~= nil and wm.available then
+        active = wm.active_workspace
+        for _, workspace in wm.workspaces do
+            if workspace.id > 0 and (workspace.windows or 0) > 0 then
+                highest = math.max(highest, math.min(workspace.id, 8))
+            end
+        end
+        highest = math.max(highest, math.min(active, 8))
+    end
+    local list = {}
+    for id = 1, highest do
+        list[#list + 1] = {
+            id = id,
+            glyph = tostring(id),
+            active = id == active,
+            label = t("bar.desk", { id = tostring(id) }),
+            menu_label = t(id == active and "menu.workspace_current" or "menu.workspace", { id = tostring(id) }),
+        }
+    end
+    return list
+end)
+
+-- Matches the names the profile menu and Settings show.
+local ACRONYMS = { crt = "CRT", ui = "UI", os = "OS" }
+
+shells = computed(function()
+    local list = {}
+    if packages == nil then return list end
+    local active = packages.active_profile or ""
+    for _, id in packages.profiles or {} do
+        local words = {}
+        for word in string.gmatch(id, "[^-_%s]+") do
+            words[#words + 1] = ACRONYMS[word] or (string.upper(string.sub(word, 1, 1)) .. string.sub(word, 2))
+        end
+        local name = #words > 0 and table.concat(words, " ") or id
+        list[#list + 1] = {
+            id = id,
+            name = name,
+            active = id == active,
+            label = id == active and t("menu.shell_current", { name = name }) or name,
+        }
+    end
+    return list
+end)
+
+notice_count = computed(function()
+    if notifications == nil or notifications.available ~= true then return 0 end
+    return #notifications.notifications
+end)
+
+notice_label = computed(function()
+    return t("bar.clear_notices", { count = tostring(notice_count) })
+end)
+
+net = computed(function()
+    local link = network.status()
+    if not link.connected then
+        return { icon = link.icon, label = t("bar.offline") }
+    elseif link.kind == "ethernet" then
+        return { icon = link.icon, label = t("bar.wired") }
+    end
+    return {
+        icon = link.icon,
+        label = t("bar.wifi", { name = link.ssid, signal = tostring(link.strength) }),
+    }
+end)
+
+audio_ready = computed(function()
+    return audio.volume().available
+end)
+
+volume = computed(function()
+    local output = audio.volume()
+    if not output.available then
+        return { icon = output.icon, label = t("bar.no_audio"), muted = false }
+    end
+    if output.muted or output.percent == 0 then
+        return { icon = output.icon, label = t("bar.muted"), muted = true }
+    end
+    return { icon = output.icon, label = t("bar.volume", { value = tostring(output.percent) }), muted = false }
+end)
+
+battery = computed(function()
+    local cell = power.battery()
+    if not cell.present then
+        return { present = false, icon = "battery-good", text = "", label = "" }
+    end
+    return {
+        present = true,
+        icon = cell.icon,
+        text = tostring(cell.percent) .. "%",
+        label = t(cell.charging and "bar.charging" or "bar.battery", { value = tostring(cell.percent) }),
+    }
+end)
+
+session_ready = computed(function()
+    return session ~= nil and session.available
+end)
+
+local function user()
+    if session_lock == nil then return {} end
+    local record = session_lock.user
+    return type(record) == "table" and record or {}
+end
+
+user_name = computed(function()
+    local record = user()
+    if type(record.real_name) == "string" and record.real_name ~= "" then return record.real_name end
+    if type(record.name) == "string" and record.name ~= "" then return record.name end
+    return t("menu.user")
+end)
+
+user_avatar = computed(function()
+    local avatar = user().avatar
+    return type(avatar) == "string" and avatar or ""
+end)
+
+user_initial = computed(function()
+    local first = utf8.offset(user_name, 2)
+    return mesh.locale.upper(string.sub(user_name, 1, (first or 2) - 1))
+end)
+
+clock = ""
+date_label = ""
+local function tick()
+    local now = os.time()
+    clock = mesh.locale.format_time(now)
+    date_label = mesh.locale.format_date(now, "full")
+end
+tick()
+task.every(60000, tick, { align = "minute" })
+
+function onMenuOpenChange(event)
+    menu_open = event ~= nil and event.open == true
+    if not menu_open then
+        all_open = false
+        power_open = false
+        shells_open = false
+    end
+end
+
+function onLaunch(id)
+    menu_open = false
+    if apps ~= nil then apps.activate(id) end
+end
+
+function onAll() all_open = true end
+function onBack() all_open = false end
+
+function onSettings()
+    menu_open = false
+    pcall(mesh.shell.toggle_surface, "@mesh/settings")
+end
+
+function onShortcuts()
+    menu_open = false
+    pcall(mesh.shell.toggle_surface, "@mesh/keybind-help")
+end
+
+function onShell() shells_open = true end
+function onShellsBack() shells_open = false end
+
+function onPickShell(id)
+    menu_open = false
+    if packages ~= nil and id ~= packages.active_profile then packages.switch_profile(id) end
+end
+
+function onDesk(id)
+    if wm ~= nil and wm.available then wm.focus_workspace(id) end
+end
+
+function onMenuDesk(id)
+    menu_open = false
+    onDesk(id)
+end
+
+function onLock()
+    menu_open = false
+    if session_lock ~= nil then session_lock.lock() end
+end
+
+function onOff() power_open = true end
+function onOffCancel() power_open = false end
+
+local function leave(action)
+    menu_open = false
+    power_open = false
+    if session_ready and action then action() end
+end
+
+function onStandby() leave(session and session.suspend) end
+function onPoweroff() leave(session and session.poweroff) end
+function onRestart() leave(session and session.reboot) end
+
+function onMute()
+    audio.toggle_mute()
+end
+
+function onVolumeScroll(event)
+    local dy = event and event.delta and event.delta.y or 0
+    if dy < 0 then audio.raise() elseif dy > 0 then audio.lower() end
+end
+
+function onClearNotices()
+    if notifications ~= nil and notifications.available then notifications.clear() end
+end
+</script>
+
+<style>
+    .mw-bar {
+        width: 100%;
+        height: 40px;
+        gap: 0;
+        align-items: center;
+        border-top: 1px solid var(--meadow-bar-edge);
+        background: var(--meadow-bar);
+        color: var(--meadow-ink);
+        font-family: var(--typography-family);
+        font-size: 14px;
+    }
+
+    /* The start button: a green lozenge, square against the screen edge and
+    rounded on the right, with a daisy and slanted lettering. */
+    .mw-start {
+        height: 39px;
+        padding: 0 26px 2px 12px;
+        gap: 8px;
+        flex-shrink: 0;
+        align-items: center;
+        border-width: 0;
+        border-radius: 0 14px 14px 0;
+        background: var(--meadow-start);
+        color: var(--meadow-ink);
+        box-shadow: inset 0 1px 0 var(--meadow-gloss), inset -2px -2px 4px var(--meadow-shade), 2px 0 3px var(--meadow-shade);
+        transition: none;
+    }
+
+    .mw-start:hover,
+    .mw-start:focus-visible { background: var(--meadow-start-hover); }
+    .mw-start:active,
+    .mw-start:expanded { background: var(--meadow-start-pressed); }
+
+    .mw-daisy {
+        position: relative;
+        width: 22px;
+        height: 22px;
+        flex-shrink: 0;
+    }
+
+    .mw-petal {
+        position: absolute;
+        left: 8px;
+        top: 0;
+        width: 6px;
+        height: 22px;
+        border-radius: 3px;
+        background: var(--meadow-petal);
+    }
+
+    .mw-petal-b { transform: rotate(45deg); }
+    .mw-petal-c { transform: rotate(90deg); }
+    .mw-petal-d { transform: rotate(135deg); }
+
+    .mw-pollen {
+        position: absolute;
+        left: 7px;
+        top: 7px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: var(--meadow-pollen);
+    }
+
+    .mw-start-text {
+        font-size: 20px;
+        font-weight: 700;
+        font-style: italic;
+        color: var(--meadow-ink);
+        text-shadow: 1px 1px 2px var(--meadow-shadow);
+    }
+
+    .mw-quick {
+        height: 100%;
+        padding: 0 4px 0 12px;
+        gap: 4px;
+        flex-shrink: 0;
+        align-items: center;
+    }
+
+    .mw-quick-item {
+        width: 26px;
+        height: 26px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-width: 1px;
+        border-color: transparent;
+        border-radius: 3px;
+        background: transparent;
+        color: var(--meadow-ink);
+        transition: none;
+    }
+
+    .mw-quick-item:hover,
+    .mw-quick-item:focus-visible {
+        background: var(--meadow-tray-hover);
+    }
+
+    .mw-quick-art { width: 20px; height: 20px; }
+
+    /* The dotted handle between toolbars. */
+    .mw-grip {
+        width: 4px;
+        height: 26px;
+        margin: 0 8px 0 4px;
+        flex-shrink: 0;
+        background-image: radial-gradient(circle, var(--meadow-gloss) 35%, transparent 40%);
+        background-size: 4px 4px;
+    }
+
+    .mw-tasks {
+        height: 100%;
+        flex-grow: 1;
+        flex-shrink: 1;
+        flex-basis: 0;
+        min-width: 0;
+        gap: 3px;
+        align-items: center;
+        overflow: hidden;
+    }
+
+    .mw-task {
+        width: 180px;
+        height: 30px;
+        padding: 0 8px;
+        gap: 6px;
+        flex-shrink: 1;
+        min-width: 44px;
+        align-items: center;
+        justify-content: flex-start;
+        border: 1px solid var(--meadow-task-edge);
+        border-radius: 3px;
+        background: var(--meadow-task);
+        color: var(--meadow-ink);
+        box-shadow: inset 0 1px 0 var(--meadow-gloss);
+        transition: none;
+    }
+
+    .mw-task:hover,
+    .mw-task:focus-visible { background: var(--meadow-task-hover); }
+
+    .mw-task-on {
+        background: var(--meadow-task-active);
+        box-shadow: inset 1px 2px 3px var(--meadow-shade);
+    }
+
+    .mw-task-on:hover { background: var(--meadow-task-active); }
+
+    .mw-task-art { width: 18px; height: 18px; flex-shrink: 0; }
+
+    .mw-task-name {
+        flex-grow: 1;
+        flex-shrink: 1;
+        min-width: 0;
+        font-size: 13px;
+        text-overflow: ellipsis;
+        color: var(--meadow-ink);
+    }
+
+    .mw-desks {
+        height: 100%;
+        padding: 0 8px;
+        gap: 2px;
+        flex-shrink: 0;
+        align-items: center;
+    }
+
+    .mw-desk {
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid var(--meadow-task-edge);
+        border-radius: 2px;
+        background: transparent;
+        color: var(--meadow-ink);
+        transition: none;
+    }
+
+    .mw-desk-text { font-size: 12px; font-weight: 700; color: inherit; }
+    .mw-desk:hover,
+    .mw-desk:focus-visible { background: var(--meadow-tray-hover); }
+    .mw-desk-on { background: var(--meadow-task-active); box-shadow: inset 1px 1px 2px var(--meadow-shade); }
+
+    /* The notification area: a lighter inset at the end of the bar. */
+    .mw-tray {
+        height: 39px;
+        padding: 0 12px 0 10px;
+        gap: 4px;
+        flex-shrink: 0;
+        align-items: center;
+        border-left: 1px solid var(--meadow-tray-edge);
+        background: var(--meadow-tray);
+        box-shadow: inset 1px 0 0 var(--meadow-gloss);
+    }
+
+    .mw-tray-item {
+        height: 24px;
+        min-width: 24px;
+        padding: 0 3px;
+        gap: 3px;
+        align-items: center;
+        justify-content: center;
+        border-width: 0;
+        border-radius: 3px;
+        background: transparent;
+        color: var(--meadow-ink);
+        transition: none;
+    }
+
+    .mw-tray-item:hover,
+    .mw-tray-item:focus-visible { background: var(--meadow-tray-hover); }
+    .mw-tray-static:hover { background: transparent; }
+    .mw-tray-item:disabled { opacity: 0.6; background: transparent; }
+
+    .mw-tray-glyph { width: 18px; height: 18px; color: var(--meadow-ink); }
+    .mw-tray-count { font-size: 12px; color: var(--meadow-ink); }
+
+    .mw-tray-switcher { width: 24px; height: 24px; }
+
+    .mw-clock {
+        padding: 0 2px 0 8px;
+        flex-shrink: 0;
+        font-size: 13px;
+        color: var(--meadow-ink);
+    }
+
+    .mw-menu-shell {
+        padding: 0;
+        background: transparent;
+    }
+
+    .mw-menu {
+        width: 440px;
+        gap: 0;
+        overflow: hidden;
+        border: 2px solid var(--meadow-menu-frame);
+        border-radius: 8px 8px 0 0;
+        background: var(--meadow-menu-left);
+        box-shadow: 3px -2px 10px var(--meadow-shade);
+        font-family: var(--typography-family);
+    }
+
+    .mw-menu-head {
+        width: 100%;
+        height: 64px;
+        padding: 0 12px;
+        gap: 12px;
+        align-items: center;
+        background: var(--meadow-menu-head);
+        box-shadow: inset 0 1px 0 var(--meadow-gloss);
+    }
+
+    .mw-avatar {
+        width: 46px;
+        height: 46px;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        border: 2px solid var(--meadow-petal);
+        border-radius: 5px;
+        background: var(--meadow-avatar);
+    }
+
+    .mw-avatar-image { width: 100%; height: 100%; }
+    .mw-avatar-initial { font-size: 24px; font-weight: 700; color: var(--meadow-avatar-ink); }
+
+    .mw-user {
+        font-size: 18px;
+        font-weight: 700;
+        color: var(--meadow-ink);
+        text-shadow: 1px 1px 2px var(--meadow-shadow);
+    }
+
+    .mw-menu-rule {
+        width: 100%;
+        height: 2px;
+        flex-shrink: 0;
+        background: var(--meadow-menu-rule);
+    }
+
+    .mw-menu-body {
+        width: 100%;
+        height: 430px;
+        gap: 0;
+        align-items: stretch;
+    }
+
+    .mw-menu-left {
+        width: 240px;
+        height: 100%;
+        padding: 6px;
+        gap: 0;
+        flex-shrink: 0;
+        overflow: hidden;
+        background: var(--meadow-menu-left);
+        color: var(--meadow-menu-left-ink);
+    }
+
+    .mw-menu-right {
+        flex-grow: 1;
+        height: 100%;
+        padding: 6px;
+        gap: 0;
+        border-left: 1px solid var(--meadow-menu-right-edge);
+        background: var(--meadow-menu-right);
+        color: var(--meadow-menu-right-ink);
+    }
+
+    .mw-group { width: 100%; gap: 0; }
+
+    .mw-item,
+    .mw-place {
+        width: 100%;
+        height: 38px;
+        padding: 0 6px;
+        gap: 8px;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: flex-start;
+        border-width: 0;
+        border-radius: 2px;
+        background: transparent;
+        color: var(--meadow-menu-left-ink);
+        transition: none;
+    }
+
+    .mw-place { height: 34px; color: var(--meadow-menu-right-ink); }
+    .mw-item-small { height: 30px; }
+    .mw-place-small { height: 28px; }
+    .mw-place-check { width: 16px; height: 16px; flex-shrink: 0; color: inherit; }
+
+    .mw-item:hover,
+    .mw-item:focus-visible,
+    .mw-place:hover,
+    .mw-place:focus-visible {
+        background: var(--meadow-menu-select);
+        color: var(--meadow-menu-select-ink);
+    }
+
+    .mw-item-art { width: 30px; height: 30px; flex-shrink: 0; }
+    .mw-item-art-small { width: 20px; height: 20px; flex-shrink: 0; }
+    .mw-place-glyph { width: 22px; height: 22px; flex-shrink: 0; color: inherit; }
+
+    .mw-item-name,
+    .mw-place-name {
+        flex-grow: 1;
+        flex-shrink: 1;
+        min-width: 0;
+        font-size: 13px;
+        text-overflow: ellipsis;
+        color: inherit;
+    }
+
+    .mw-item-strong { font-weight: 700; }
+    .mw-item-centre { text-align: center; }
+    .mw-item-all { height: 34px; }
+    .mw-item-back { height: 34px; }
+
+    .mw-go {
+        width: 20px;
+        height: 20px;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: 3px;
+        background: var(--meadow-go);
+        color: var(--meadow-ink);
+    }
+
+    .mw-go-glyph { width: 14px; height: 14px; color: var(--meadow-ink); }
+
+    .mw-sep {
+        width: 100%;
+        height: 1px;
+        margin: 5px 0;
+        flex-shrink: 0;
+        background: var(--meadow-menu-rule-soft);
+    }
+
+    .mw-sep-right { background: var(--meadow-menu-right-edge); }
+    .mw-spring { flex-grow: 1; }
+    .mw-empty { padding: 8px 6px; font-size: 13px; color: var(--meadow-menu-left-muted); }
+
+    .mw-all {
+        width: 100%;
+        flex-grow: 1;
+        flex-basis: 0;
+        min-height: 0;
+    }
+
+    .mw-all-list { width: 100%; gap: 0; }
+
+    .mw-menu-foot {
+        width: 100%;
+        height: 44px;
+        padding: 0 8px;
+        gap: 6px;
+        align-items: center;
+        background: var(--meadow-menu-head);
+    }
+
+    .mw-foot-button {
+        height: 32px;
+        padding: 0 8px 0 5px;
+        gap: 7px;
+        align-items: center;
+        border-width: 0;
+        border-radius: 3px;
+        background: transparent;
+        color: var(--meadow-ink);
+        transition: none;
+    }
+
+    .mw-foot-button:hover,
+    .mw-foot-button:focus-visible { background: var(--meadow-tray-hover); }
+
+    .mw-foot-tile {
+        width: 24px;
+        height: 24px;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid var(--meadow-petal);
+        border-radius: 4px;
+    }
+
+    .mw-foot-tile-lock { background: var(--meadow-button-lock); }
+    .mw-foot-tile-off { background: var(--meadow-button-off); }
+    .mw-foot-glyph { width: 16px; height: 16px; color: var(--meadow-ink); }
+    .mw-foot-name { font-size: 13px; color: var(--meadow-ink); }
+
+    /* Turn off computer: three round buttons on the menu's blue. */
+    .mw-off {
+        width: 100%;
+        height: 430px;
+        padding: 28px 20px;
+        gap: 26px;
+        align-items: center;
+        background: var(--meadow-menu-head);
+    }
+
+    .mw-off-title {
+        font-size: 20px;
+        font-weight: 700;
+        color: var(--meadow-ink);
+        text-shadow: 1px 1px 2px var(--meadow-shadow);
+    }
+
+    .mw-off-row { gap: 34px; align-items: flex-start; }
+
+    .mw-off-choice {
+        padding: 6px;
+        gap: 8px;
+        flex-direction: column;
+        align-items: center;
+        border-width: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--meadow-ink);
+        transition: none;
+    }
+
+    .mw-off-choice:hover,
+    .mw-off-choice:focus-visible { background: var(--meadow-tray-hover); }
+    .mw-off-choice:disabled { opacity: 0.5; background: transparent; }
+
+    .mw-off-disc {
+        width: 48px;
+        height: 48px;
+        align-items: center;
+        justify-content: center;
+        border: 2px solid var(--meadow-petal);
+        border-radius: 24px;
+        box-shadow: 0 2px 4px var(--meadow-shade);
+    }
+
+    .mw-off-disc-standby { background: var(--meadow-button-standby); }
+    .mw-off-disc-off { background: var(--meadow-button-off); }
+    .mw-off-disc-restart { background: var(--meadow-button-restart); }
+    .mw-off-glyph { width: 24px; height: 24px; color: var(--meadow-ink); }
+    .mw-off-name { font-size: 13px; font-weight: 700; color: var(--meadow-ink); }
+    .mw-off-note { font-size: 13px; color: var(--meadow-ink); }
+
+    .mw-off-cancel {
+        height: 28px;
+        padding: 0 18px;
+        border: 1px solid var(--meadow-menu-frame);
+        border-radius: 3px;
+        background: var(--meadow-menu-left);
+        color: var(--meadow-menu-left-ink);
+        transition: none;
+    }
+
+    .mw-off-cancel:hover,
+    .mw-off-cancel:focus-visible { background: var(--meadow-menu-right); }
+    .mw-off-cancel-text { font-size: 13px; color: inherit; }
+</style>

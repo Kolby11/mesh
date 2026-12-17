@@ -182,7 +182,15 @@ impl ModuleManifest {
             interface,
             interfaces,
             extensions: Vec::new(),
-            exports: manifest::ExportsSection::default(),
+            exports: manifest::ExportsSection {
+                component: None,
+                components: mesh
+                    .contributes
+                    .components
+                    .iter()
+                    .map(|(name, export)| (name.clone(), export.entry.clone()))
+                    .collect(),
+            },
             hosted_extension_points: mesh.hosts,
             extension_point_contributions: mesh.contributes.extension_points,
             assets,
@@ -591,6 +599,28 @@ impl MeshModuleSection {
             }) {
                 return Err(ModuleManifestError::Validation(
                     "composition modules must not set shell.theme; the active theme is the user's choice and follows them across shells, so recommend one with mesh.compose.resources.theme".into(),
+                ));
+            }
+            if let Some(compose) = &self.compose
+                && let Some(error) = mesh_core_theme::ContextWrites::from_json(
+                    &serde_json::json!(compose.context),
+                )
+                .1
+                .first()
+            {
+                return Err(ModuleManifestError::Validation(format!(
+                    "mesh.compose.context: {error}"
+                )));
+            }
+            if self.compose.as_ref().is_some_and(|compose| {
+                compose
+                    .settings
+                    .get(mesh_core_config::SHELL_NAMESPACE)
+                    .and_then(|shell| shell.get("layout"))
+                    .is_some()
+            }) {
+                return Err(ModuleManifestError::Validation(
+                    "composition modules must not set shell.layout; layout preferences are the user's, and a composition states its design with the anchors of mesh.compose.roots".into(),
                 ));
             }
         } else {
@@ -1676,6 +1706,10 @@ pub struct MeshProvides {
     pub i18n: Vec<I18nContribution>,
     #[serde(default)]
     pub libraries: Vec<LibraryContribution>,
+    /// Components other modules import by name, `require("@scope/name/<key>")`,
+    /// beside the default entry.
+    #[serde(default)]
+    pub components: std::collections::BTreeMap<String, ComponentExportContribution>,
 }
 
 impl MeshProvides {
@@ -1694,6 +1728,7 @@ impl MeshProvides {
             fonts: self.fonts.clone(),
             i18n: self.i18n.clone(),
             libraries: self.libraries.clone(),
+            components: self.components.clone(),
             keybinds: manifest::KeybindsSection::default(),
         }
         .validate()
@@ -1739,6 +1774,8 @@ pub struct MeshContributes {
     pub i18n: Vec<I18nContribution>,
     #[serde(default)]
     pub libraries: Vec<LibraryContribution>,
+    #[serde(default)]
+    pub components: std::collections::BTreeMap<String, ComponentExportContribution>,
     #[serde(default)]
     pub keybinds: manifest::KeybindsSection,
 }
@@ -1812,6 +1849,14 @@ impl MeshContributes {
             for path in contribution.modes.values() {
                 validate_relative_path("theme mode", path)?;
             }
+            if let Some(parent) = &contribution.extends
+                && mesh_core_theme::parse_scoped_theme_id(parent).is_none()
+            {
+                return Err(ModuleManifestError::Validation(format!(
+                    "theme '{}' extends '{parent}'; name the base as <module>:<theme>, for example @mesh/base-theme:base",
+                    contribution.id
+                )));
+            }
         }
         for contribution in &self.icons {
             match contribution {
@@ -1834,6 +1879,26 @@ impl MeshContributes {
         for contribution in &self.libraries {
             contribution.validate()?;
         }
+        for (name, export) in &self.components {
+            let mut bytes = name.bytes();
+            let valid = bytes.next().is_some_and(|first| first.is_ascii_lowercase())
+                && bytes.all(|byte| {
+                    byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-')
+                });
+            if !valid {
+                return Err(ModuleManifestError::Validation(format!(
+                    "mesh.provides.components name '{name}' must start with a lowercase letter \
+                     and contain only lowercase letters, digits, '-' and '_'"
+                )));
+            }
+            validate_relative_path("component export entry", &export.entry)?;
+            if !export.entry.ends_with(".mesh") {
+                return Err(ModuleManifestError::Validation(format!(
+                    "mesh.provides.components '{name}' entry '{}' must be a .mesh file",
+                    export.entry
+                )));
+            }
+        }
         Ok(())
     }
 
@@ -1851,6 +1916,11 @@ impl MeshContributes {
         self.fonts.extend(provides.fonts.iter().cloned());
         self.i18n.extend(provides.i18n.iter().cloned());
         self.libraries.extend(provides.libraries.iter().cloned());
+        for (name, export) in &provides.components {
+            self.components
+                .entry(name.clone())
+                .or_insert_with(|| export.clone());
+        }
         if self.settings.is_none() {
             self.settings = provides.settings.clone();
         }
@@ -1980,6 +2050,14 @@ pub struct ThemeContribution {
     /// Fonts and icon themes adopted when this theme is selected.
     #[serde(default, skip_serializing_if = "mesh_core_theme::ThemeRecommendations::is_empty")]
     pub recommends: mesh_core_theme::ThemeRecommendations,
+    /// Scoped id (`<module>:<theme>`) of the theme this one extends. Its CSS
+    /// loads first; this theme supplies only what differs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extends: Option<String>,
+    /// Context keys this design language writes at every surface root, such
+    /// as `{ "density": "compact", "glyphs": ["ascii", "label"] }`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -2024,6 +2102,14 @@ impl LibraryContribution {
         }
         validate_relative_path("library contribution", &self.path)
     }
+}
+
+/// One named component a module exports beside its default entry.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComponentExportContribution {
+    /// The `.mesh` file that roots the component, relative to the module.
+    pub entry: String,
 }
 
 fn merge_unique(target: &mut Vec<String>, additions: &[String]) {

@@ -1,12 +1,16 @@
 {
   "name": "@mesh/orbit-widgets",
   "version": "0.1.0",
-  "description": "Orbit desktop cards",
+  "description": "Orbit desktop cards: recent notifications with a do-not-disturb switch, the weather, and processor and memory use.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
     "uses": {
-      "optionalInterfaces": {},
+      "optionalInterfaces": {
+        "mesh.notifications": ">=1.0",
+        "mesh.weather": ">=1.0",
+        "mesh.system": ">=1.0"
+      },
       "resources": {
         "icons": [
           "@mesh/icons-material-symbols"
@@ -14,7 +18,12 @@
       },
       "capabilities": [
         "shell.surface",
-        "theme.read"
+        "theme.read",
+        "locale.read",
+        "service.notifications.read",
+        "service.notifications.control",
+        "service.weather.read",
+        "service.system.read"
       ]
     },
     "entry": "src/main.mesh",
@@ -30,6 +39,23 @@
           "id": "main",
           "entrypoint": "src/main.mesh",
           "label": "Orbit desktop cards"
+        }
+      ]
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
         }
       ]
     }

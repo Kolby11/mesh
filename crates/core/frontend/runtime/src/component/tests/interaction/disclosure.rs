@@ -327,6 +327,81 @@ fn click_mode_toggles_on_the_trigger_and_closes_on_an_outside_press() {
     assert_eq!(last_reason(&component), "outside");
 }
 
+fn press_escape(component: &mut FrontendSurfaceComponent) {
+    input(
+        component,
+        ComponentInput::KeyPressed {
+            key: "Escape".into(),
+            modifiers: KeyModifiers::default(),
+        },
+    );
+    repaint(component);
+}
+
+#[test]
+fn escape_from_a_clicked_popover_returns_focus_to_the_trigger_without_a_ring() {
+    let mut component = host(&disclosure_popover("click"));
+    hover(&mut component, "trigger");
+    let trigger_center = center_of(&component, "trigger");
+    click_at(&mut component, trigger_center);
+    repaint(&mut component);
+    assert!(is_open(&component));
+    assert_eq!(
+        component.focused_key.as_deref(),
+        Some(class_key(&component, "inner").as_str())
+    );
+
+    press_escape(&mut component);
+
+    assert!(!is_open(&component));
+    let trigger = class_key(&component, "trigger");
+    assert_eq!(component.focused_key.as_deref(), Some(trigger.as_str()));
+    assert_eq!(
+        component.focus_visible_key, None,
+        "a popover the pointer opened returns focus without the ring"
+    );
+}
+
+#[test]
+fn escape_from_a_keyboard_opened_popover_restores_the_ring_on_the_trigger() {
+    let mut component = host(&disclosure_popover("click"));
+    let trigger = class_key(&component, "trigger");
+    component.focused_key = Some(trigger.clone());
+    input(
+        &mut component,
+        ComponentInput::KeyPressed {
+            key: "Enter".into(),
+            modifiers: KeyModifiers::default(),
+        },
+    );
+    repaint(&mut component);
+    assert!(is_open(&component));
+
+    press_escape(&mut component);
+
+    assert!(!is_open(&component));
+    assert_eq!(component.focused_key.as_deref(), Some(trigger.as_str()));
+    assert_eq!(
+        component.focus_visible_key.as_deref(),
+        Some(trigger.as_str())
+    );
+}
+
+#[test]
+fn a_press_on_another_surface_closes_an_open_popover_as_outside() {
+    let mut component = host(&disclosure_popover("click"));
+    hover(&mut component, "trigger");
+    let trigger_center = center_of(&component, "trigger");
+    click_at(&mut component, trigger_center);
+    assert!(is_open(&component));
+
+    component.pointer_pressed_on_other_surface().unwrap();
+    repaint(&mut component);
+
+    assert!(!is_open(&component));
+    assert_eq!(last_reason(&component), "outside");
+}
+
 fn click_at(component: &mut FrontendSurfaceComponent, (x, y): (f32, f32)) {
     for pressed in [true, false] {
         input(
@@ -531,4 +606,105 @@ function toggle() open = not open end
 
     click_at(&mut component, (x, y));
     assert!(!is_open(&component), "a script write closes the popup");
+}
+
+#[test]
+fn pressing_a_tooltip_owner_dismisses_its_tooltip() {
+    let mut component = test_frontend_component(
+        r#"
+<template>
+    <row class="bar">
+        <button class="tipped" title="Open settings" aria-label="Settings" />
+        <box class="spacer" />
+    </row>
+</template>
+<style>
+.bar { width: 200px; height: 30px; }
+.tipped { width: 24px; height: 24px; flex-shrink: 0; }
+.spacer { flex-grow: 1; }
+</style>
+"#,
+    );
+    component.visible = true;
+    repaint(&mut component);
+    hover(&mut component, "tipped");
+    assert!(component.hovered_tooltip.is_some(), "hovering arms the tooltip");
+    component.tooltip_visible = true;
+
+    let (x, y) = center_of(&component, "tipped");
+    input(
+        &mut component,
+        ComponentInput::PointerButton {
+            x,
+            y,
+            button: mesh_core_wayland::PRIMARY_POINTER_BUTTON,
+            pressed: true,
+        },
+    );
+    assert!(!component.tooltip_visible, "a press hides the tooltip");
+    assert_eq!(component.hovered_tooltip, None);
+    assert_eq!(component.hover_start, None, "and does not re-arm it");
+
+    input(&mut component, ComponentInput::PointerMove { x: x + 1.0, y });
+    assert!(!component.tooltip_visible && component.hover_start.is_none());
+}
+
+/// Paper's launcher opens from inside the margin drawer. Focus enters the
+/// popover that just opened, not the first control of the one containing it.
+#[test]
+fn a_popover_opened_inside_another_takes_focus_itself() {
+    let mut component = host(
+        r#"
+<template>
+    <popover open={open} class="shell" anchor-ref="trigger" open-on="click" aria-label="Drawer">
+        <column class="panel">
+            <input class="outer-field" aria-label="Outer" />
+            <button class="launch" ref="launch" aria-label="Launch" />
+            <popover open={launcher} class="launcher" anchor-ref="launch" open-on="click" aria-label="Launcher">
+                <column class="launcher-panel">
+                    <button class="first" aria-label="First" />
+                    <input class="search" aria-label="Search" />
+                </column>
+            </popover>
+        </column>
+    </popover>
+</template>
+<script lang="luau">
+open = false
+launcher = false
+</script>
+<style>
+.shell, .launcher { width: fit; height: fit; }
+.panel, .launcher-panel { width: 80px; height: fit; }
+.outer-field, .search { width: 60px; height: 20px; }
+.launch, .first { width: 20px; height: 20px; }
+</style>
+"#,
+    );
+    let enter = |component: &mut FrontendSurfaceComponent| {
+        input(
+            component,
+            ComponentInput::KeyPressed {
+                key: "Enter".into(),
+                modifiers: KeyModifiers::default(),
+            },
+        );
+        repaint(component);
+        repaint(component);
+    };
+    component.focused_key = Some(class_key(&component, "trigger"));
+    enter(&mut component);
+    assert_eq!(
+        component.focused_key.as_deref(),
+        Some(class_key(&component, "outer-field").as_str())
+    );
+
+    component.focused_key = Some(class_key(&component, "launch"));
+    enter(&mut component);
+    assert_eq!(component.child_surface_requests().len(), 2, "both popovers are open");
+    assert_eq!(
+        component.focused_key.as_deref(),
+        Some(class_key(&component, "search").as_str()),
+        "focus enters the launcher's search field"
+    );
 }

@@ -1213,3 +1213,37 @@ fn providers_advertising_undeclared_features_get_a_diagnostic() {
     assert_eq!(unknown.len(), 1, "{unknown:?}");
     assert!(unknown[0].message.contains("'turbo'"));
 }
+
+#[test]
+fn shipped_interface_state_fields_all_declare_a_default_or_are_optional() {
+    let repository = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../..");
+    let modules = fs::read_dir(repository.join("modules/interfaces"))
+        .unwrap()
+        .map(|entry| load_module_manifest(&entry.unwrap().path()).unwrap())
+        .filter(|module| module.manifest.mesh.interface.is_some())
+        .collect::<Vec<_>>();
+    assert!(modules.len() > 20, "found {} interface modules", modules.len());
+    let ids = modules
+        .iter()
+        .map(|module| (module.manifest.name.clone(), ModuleKind::Interface))
+        .collect::<Vec<_>>();
+    let id_refs = ids
+        .iter()
+        .map(|(id, kind)| (id.as_str(), *kind))
+        .collect::<Vec<_>>();
+    let graph =
+        InstalledModuleGraph::from_parts(root_with_modules(&id_refs, &[], None), modules).unwrap();
+    let mut missing = Vec::new();
+    for (interface, contract) in graph.interface_contracts() {
+        let compiled = contract
+            .compile(mesh_core_service::DeclarationProvenance::unknown())
+            .unwrap();
+        missing.extend(
+            compiled
+                .state_fields_without_default()
+                .into_iter()
+                .map(|field| format!("{interface}.{}", field.name)),
+        );
+    }
+    assert!(missing.is_empty(), "fields without a default: {missing:?}");
+}

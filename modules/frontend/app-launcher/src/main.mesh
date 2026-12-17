@@ -1,15 +1,19 @@
 <props>
 {
     side = { type = "enum", options = { "top", "bottom", "left", "right" }, default = "top" },
+    -- Distance from the trigger to the panel, along `side`; a trigger set into
+    -- a larger panel can push the launcher clear of that panel.
+    gap = { type = "number", default = 12, min = 0, max = 400, step = 1 },
+    surface = { type = "string", default = "var(--glass-surface-panel)", label = "Panel background image; an opaque gradient for hosts without backdrop blur" },
 }
 </props>
 
 <template>
-    <popover class="launcher-shell" open={open} anchor-ref="glassLauncher" anchor={props.side} gravity={props.side} offset-x={props.side == "left" and -12 or props.side == "right" and 12 or 0} offset-y={props.side == "top" and -12 or props.side == "bottom" and 12 or 0} open-on="click" grab="click" aria-label={t("launcher.title")}>
-        <column class="launcher" class:launcher-grid={grid}>
+    <popover class="launcher-shell" open={open} anchor-ref="glassLauncher" anchor={props.side} gravity={props.side} offset-x={props.side == "left" and -props.gap or props.side == "right" and props.gap or 0} offset-y={props.side == "top" and -props.gap or props.side == "bottom" and props.gap or 0} open-on="click" grab="click" aria-label={t("launcher.title")}>
+        <column class="launcher" class:launcher-grid={grid} style:background-image={props.surface}>
             <row class="heading">
                 <text class="title">{t("launcher.title")}</text>
-                <text class="count">{count_label}</text>
+                <text class="count">{tostring(#filtered)}</text>
                 <box class="heading-spacer" />
                 <button class="view" class:view-on={not grid} onclick={onList} aria-pressed={not grid} aria-label={t("launcher.list")} title={t("launcher.list")}>
                     <icon class="view-glyph" name="view-list" size="16" />
@@ -18,13 +22,13 @@
                     <icon class="view-glyph" name="view-grid" size="16" />
                 </button>
             </row>
-            <input class="search" onkeydown={onSearchKey} value={query} oninput={onSearch} placeholder={t("launcher.placeholder")} aria-label={t("launcher.search")} />
+            <input class="search" ref="search" onkeydown={onSearchKey} value={query} oninput={onSearch} placeholder={t("launcher.placeholder")} aria-label={t("launcher.search")} />
             <scroll class="results">
                 <column class="result-body">
                 {#if grid}
                 <row class="app-grid" role="menu" aria-label={t("launcher.title")}>
                     {#for app in filtered key={app.id}}
-                        <button class="cell" role="menuitem" onclick={onLaunch(app.id)} aria-label={app.name} title={app.name}>
+                        <button class="cell" role="menuitem" onclick={onLaunch(app.id)} onkeydown={onKey} aria-label={app.name} title={app.name}>
                             {#if app.has_file}
                             <image class="cell-art" src={app.icon} alt="" />
                             {:else}
@@ -38,7 +42,7 @@
                 {:else}
                 <column class="app-list" role="menu" aria-label={t("launcher.title")}>
                     {#for app in filtered key={app.id} window=60}
-                        <button class="app" aria-label={app.name} role="menuitem" onclick={onLaunch(app.id)}>
+                        <button class="app" aria-label={app.name} role="menuitem" onclick={onLaunch(app.id)} onkeydown={onKey}>
                             {#if app.has_file}
                             <image class="app-art" src={app.icon} alt="" />
                             {:else}
@@ -50,7 +54,7 @@
                     {/for}
                 </column>
                 {/if}
-                <text class="empty" hidden={has_results}>{empty_label}</text>
+                <text class="empty" hidden={#filtered > 0}>{query == "" and t("launcher.empty") or t("launcher.no_match")}</text>
                 </column>
             </scroll>
         </column>
@@ -62,19 +66,11 @@ local apps_service = require("mesh.apps")
 open = false
 query = ""
 grid = true
-filtered = {}
-count_label = ""
-has_results = false
-empty_label = ""
 -- Rows are built once per apps update; typing only filters them, so a
 -- keystroke reads no service fields and formats no labels.
-local catalog = {}
-local revision = 0
-catalog_revision = 0
-
-effect(function()
-    local installed = apps_service.installed or {}
-    local source = #installed > 0 and installed or apps_service.apps or {}
+local catalog = computed(function()
+    local installed = apps_service.installed
+    local source = #installed > 0 and installed or apps_service.apps
     local labels = {
         running = t("launcher.running"),
         pinned = t("launcher.pinned"),
@@ -96,33 +92,32 @@ effect(function()
             },
         }
     end
-    catalog = rows
-    -- Written from a local so this effect does not read, and so depend on,
-    -- the member it publishes.
-    revision += 1
-    catalog_revision = revision
+    return rows
 end)
 
-effect(function()
-    local _ = catalog_revision
+filtered = computed(function()
     local needle = string.lower(query)
     local list = {}
-    for _, entry in catalog do
+    for _, entry in catalog() do
         if needle == "" or string.find(entry.key, needle, 1, true) then
             list[#list + 1] = entry.row
         end
     end
-    filtered = list
-    has_results = #list > 0
-    count_label = tostring(#list)
-    empty_label = query == "" and t("launcher.empty") or t("launcher.no_match")
+    return list
 end)
 function onSearch(value) query = tostring(value or "") end
 function onList() grid = false end
 function onGrid() grid = true end
+-- Escape reaches only the focused control (search field, cell or row), so
+-- each of them closes the launcher.
+function onKey(event)
+    if event.key == "Escape" then open = false end
+end
 function onSearchKey(event)
     if event.key == "Enter" and filtered[1] then
         onLaunch(filtered[1].id)
+    else
+        onKey(event)
     end
 end
 function onLaunch(id)
@@ -142,26 +137,29 @@ end
     .view-glyph { width: 16px; height: 16px; color: var(--glass-text-strong); }
     .view:hover, .view:focus-visible { background-color: var(--glass-hover); }
     .launcher-grid { width: 560px; }
-    /* Room inside the scroll viewport for a focused row's or cell's hover scale
-    and focus outline, which the viewport would otherwise clip at its edges. */
-    .result-body { width: 100%; padding: 6px; }
+    .result-body { width: 100%; }
     .app-grid { width: 100%; flex-wrap: wrap; gap: 6px; }
     .cell { flex-direction: column; width: 95px; height: 104px; padding: 10px 4px 6px; gap: 6px; align-items: center; border-radius: var(--glass-radius-card); background: transparent; transform: scale(1); transition: transform var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate); }
     .cell:hover, .cell:focus-visible { background: var(--glass-hover); transform: scale(var(--animation-scale-hover)); }
     .cell:active { transform: scale(var(--animation-scale-press)); }
-    .cell-art { width: 44px; height: 44px; flex-shrink: 0; }
-    .cell-name { width: 87px; height: 16px; font-size: 11px; text-align: center; color: var(--glass-text-heading); text-overflow: ellipsis; }
+    /* Apps without an icon file show a symbolic glyph, which takes the text colour. */
+    .cell-art { width: 44px; height: 44px; flex-shrink: 0; color: var(--glass-text-muted); }
+    .cell-name { width: 87px; height: 18px; font-size: 11px; text-align: center; color: var(--glass-text-heading); text-overflow: ellipsis; }
     .cell-dot { width: 5px; height: 5px; border-radius: 999px; background: transparent; }
     .cell-dot-on { background: var(--glass-indicator); }
-    .title { height: 28px; font-size: 20px; font-weight: 600; color: var(--glass-text-heading); }
-    .count { height: 22px; font-size: 12px; color: var(--glass-text-muted); }
+    .title { height: 28px; flex-shrink: 0; text-wrap: none; font-size: 20px; font-weight: 600; color: var(--glass-text-heading); }
+    .count { height: 22px; flex-shrink: 0; font-size: 12px; color: var(--glass-text-muted); }
     .search { width: 100%; height: 44px; padding: 12px; border-radius: var(--glass-radius-control); border: 1px solid var(--glass-rim-inset); background: var(--glass-fill-inset); color: var(--glass-text); }
-    .results { width: 100%; height: 320px; overflow-y: auto; }
+    /* Three grid rows or five list rows plus the padding, so the viewport
+    never ends partway through a label. The padding is on the viewport, not
+    its content: scrolling a focused row or cell into view keeps clear of it,
+    leaving room for the hover scale and focus outline at either edge. */
+    .results { width: 100%; height: 336px; padding: 6px; overflow-y: auto; }
     .app-list { width: 100%; gap: 6px; }
     .app { width: 100%; height: 60px; padding: 10px 12px; gap: 12px; align-items: center; border-radius: var(--glass-radius-control); background: transparent; }
     .app:hover, .app:focus-visible { background: var(--glass-hover); }
     .app:active { transform: scale(0.98); }
-    .app-art { width: 34px; height: 34px; flex-shrink: 0; }
+    .app-art { width: 34px; height: 34px; flex-shrink: 0; color: var(--glass-text-muted); }
     .app-copy { flex-grow: 1; min-width: 0; gap: 2px; }
     .app-name { height: 22px; font-size: 14px; font-weight: 600; color: var(--glass-text-heading); text-overflow: ellipsis; }
     .app-status { height: 16px; font-size: 10px; color: var(--glass-text-muted); }

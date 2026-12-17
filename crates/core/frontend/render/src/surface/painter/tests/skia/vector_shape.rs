@@ -20,7 +20,7 @@ fn shape_node(
         height: 100.0,
     };
     node.computed_style.background_color = fill;
-    node.computed_style.border_color = stroke;
+    node.computed_style.border_color = stroke.into();
     node.computed_style.border_width.top = stroke_width;
     node
 }
@@ -133,6 +133,29 @@ fn svg_path_masks_background_layers_and_paints_outline_on_the_contour() {
     assert!(pixel(&buffer, 30, 45).a > 0);
     assert_eq!(pixel(&buffer, 50, 50), Color::TRANSPARENT);
     assert_eq!(pixel(&buffer, 10, 10), Color::TRANSPARENT);
+}
+
+#[test]
+fn filled_shape_outline_rings_only_the_outside_of_its_contour() {
+    use mesh_core_elements::style::Outline;
+    let red = Color::from_hex("#ff0000").unwrap();
+    let mut node = shape_node(
+        &[("type", "path"), ("d", "M20 20 H80 V80 H20 Z")],
+        Color::TRANSPARENT,
+        Color::TRANSPARENT,
+        0.0,
+    );
+    node.computed_style.outline = Outline {
+        width: 2.0,
+        offset: 2.0,
+        color: red,
+    };
+    let buffer = paint(&node);
+    assert_eq!(pixel(&buffer, 17, 50), red);
+    assert_eq!(pixel(&buffer, 50, 17), red);
+    for (x, y) in [(23, 50), (50, 23), (77, 50), (50, 77), (19, 50)] {
+        assert_eq!(pixel(&buffer, x, y), Color::TRANSPARENT, "({x}, {y})");
+    }
 }
 
 #[test]

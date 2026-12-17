@@ -1,0 +1,624 @@
+<template>
+    <column class="dos-line">
+        <row class="dos-prompt" ref="dosPrompt">
+            <text class="dos-prompt-path" aria-hidden="true">{PROMPT}</text>
+            <box class="dos-prompt-field">
+                <text class="dos-cursor" class:dos-cursor-off={not cursor_on} hidden={query ~= ""} aria-hidden="true">█</text>
+                <input class="dos-input" ref="dosCommand" value={query} oninput={onInput} onkeydown={onKey} placeholder="" aria-label={t("prompt.input")} />
+            </box>
+        </row>
+
+        <row class="dos-keys" aria-label={t("prompt.keys")}>
+            <button class="dos-key" onclick={onHelp} keybind="help" onkeybind={onHelp} title={t("tip.help")} aria-label={t("tip.help")}>
+                <text class="dos-key-num">1</text><text class="dos-key-label">{t("key.help")}</text>
+            </button>
+            <button class="dos-key" onclick={onDir} keybind="dir" onkeybind={onDir} title={t("tip.dir")} aria-label={t("tip.dir")}>
+                <text class="dos-key-num">2</text><text class="dos-key-label">{t("key.dir")}</text>
+            </button>
+            <button class="dos-key" onclick={onWorkspaces} keybind="workspaces" onkeybind={onWorkspaces} title={t("tip.workspaces")} aria-label={t("tip.workspaces")}>
+                <text class="dos-key-num">3</text><text class="dos-key-label">{t("key.workspaces")}</text>
+            </button>
+            <row class="dos-key dos-key-shell" keybind="shell" onkeybind={onShell} title={t("tip.shell")}>
+                <text class="dos-key-num">4</text>
+                <box class="dos-key-switcher">
+                    <Switcher
+                        bind:this={switcher}
+                        side="top"
+                        label={t("key.shell")}
+                        trigger_color="var(--dos-select-ink)"
+                        trigger_hover="transparent"
+                        menu_surface="var(--dos-dialog)"
+                        menu_outline="var(--dos-dialog-ink)"
+                        menu_radius="0px"
+                        menu_ink="var(--dos-dialog-ink)"
+                        menu_muted_ink="var(--dos-dialog-ink)"
+                        menu_row_hover="var(--dos-select)"
+                        menu_row_radius="0px"
+                        menu_accent="var(--dos-key)"
+                        menu_on_accent="var(--dos-ink-bright)"
+                    />
+                </box>
+            </row>
+            <button class="dos-key" onclick={onSetup} keybind="setup" onkeybind={onSetup} title={t("tip.setup")} aria-label={t("tip.setup")}>
+                <text class="dos-key-num">5</text><text class="dos-key-label">{t("key.setup")}</text>
+            </button>
+            <button class="dos-key" onclick={onLock} keybind="lock" onkeybind={onLock} title={t("tip.lock")} aria-label={t("tip.lock")}>
+                <text class="dos-key-num">9</text><text class="dos-key-label">{t("key.lock")}</text>
+            </button>
+            <button class="dos-key" ref="dosQuit" keybind="quit" onkeybind={onQuit} title={t("tip.quit")} aria-label={t("tip.quit")} aria-haspopup="true">
+                <text class="dos-key-num">10</text><text class="dos-key-label">{t("key.quit")}</text>
+            </button>
+        </row>
+
+        <popover class="dos-pop-shell" open={console_open} anchor-ref="dosPrompt" anchor="top-left" gravity="top-right" offset-x={16} offset-y={-4} onopenchange={onConsoleOpenChange} aria-label={t("prompt.console")}>
+            <column class="dos-pop">
+                {#for line in output key={line.id}}
+                    {#if line.app}
+                        <button class="dos-out dos-out-app" class:dos-out-on={line.selected} onclick={onLaunch(line.app)} aria-label={line.label}>
+                            <text class="dos-out-text">{line.text}</text>
+                        </button>
+                    {:else}
+                        <text class="dos-out-line" class:dos-out-echo={line.kind == "echo"} class:dos-out-dim={line.kind == "dim"}>{line.text}</text>
+                    {/if}
+                {/for}
+            </column>
+        </popover>
+        <Power bind:this={power_menu} />
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local Switcher = require("@mesh/profile-switcher")
+local Power = require("./power.mesh")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local apps = optional("mesh.apps")
+local wm = optional("mesh.wm")
+local audio = require("@mesh/audio/model")
+local power = require("@mesh/power/model")
+local system = optional("mesh.system")
+local session_lock = optional("mesh.session-lock")
+
+PROMPT = "C:\\>"
+local MAX_SCROLL = 12
+local MAX_ROWS = 10
+local COMMANDS = {
+    help = true, ["?"] = true, dir = true, ls = true, ws = true, bat = true, time = true, date = true,
+    vol = true, mute = true, mem = true, setup = true, shell = true, lock = true, exit = true,
+    cls = true, ver = true, run = true,
+}
+
+query = ""
+cursor_on = true
+console_open = false
+output = {}
+-- The output list is part of this template, not a child component: a child
+-- whose list prop grows from empty panics the shell (docs/BACKLOG.md,
+-- "retain_finalization_from").
+power_menu = nil
+switcher = nil
+
+-- The idle cursor blinks from a timer rather than a CSS animation, so the
+-- line repaints twice a second instead of every frame.
+task.every(530, function() cursor_on = not cursor_on end)
+
+local catalog = {}
+effect(function()
+    local source = {}
+    if apps ~= nil then
+        local installed = apps.installed
+        source = #installed > 0 and installed or apps.apps
+    end
+    local rows = {}
+    for _, app in source do
+        local name = app.name or app.id or ""
+        local plain = string.gsub(mesh.locale.upper(name), "[^%w]", "")
+        rows[#rows + 1] = {
+            id = app.id,
+            name = name,
+            base = string.sub(plain ~= "" and plain or "PROGRAM", 1, 8),
+            key = string.lower(name),
+            running = app.running == true,
+        }
+    end
+    catalog = rows
+end)
+
+local function pad(text, width)
+    local length = utf8.len(text) or #text
+    if length >= width then return text end
+    return text .. string.rep(" ", width - length)
+end
+
+local next_id = 0
+local scrollback = {}
+local matches = {}
+local selected = 1
+local listing = false
+local listing_head = ""
+local shown = false
+
+local function push(text, kind)
+    next_id += 1
+    scrollback[#scrollback + 1] = { id = next_id, text = text, kind = kind or "out" }
+    while #scrollback > MAX_SCROLL do table.remove(scrollback, 1) end
+end
+
+local function refresh()
+    local rows = {}
+    for _, entry in scrollback do rows[#rows + 1] = entry end
+    if listing then
+        if listing_head ~= "" then
+            rows[#rows + 1] = { id = "listing-head", text = listing_head, kind = "out" }
+        end
+        local first = math.clamp(selected - MAX_ROWS // 2, 1, math.max(1, #matches - MAX_ROWS + 1))
+        local last = math.min(#matches, first + MAX_ROWS - 1)
+        for index = first, last do
+            local app = matches[index]
+            rows[#rows + 1] = {
+                -- An app row keeps its key while the selection moves, so the
+                -- row under the pointer keeps its hover instead of remounting.
+                id = "app:" .. app.id,
+                app = app.id,
+                selected = index == selected,
+                text = pad(app.base, 9) .. "EXE  " .. pad(app.running and t("screen.running") or "", 6) .. app.name,
+                label = t("out.launch", { name = app.name }),
+            }
+        end
+        if #matches == 0 then
+            rows[#rows + 1] = { id = "listing-none", text = t("out.file_not_found"), kind = "out" }
+        elseif #matches > last - first + 1 then
+            rows[#rows + 1] = { id = "listing-more", text = t("out.more", { count = tostring(#matches - (last - first + 1)) }), kind = "dim" }
+        end
+        if listing_head ~= "" then
+            rows[#rows + 1] = { id = "listing-foot", text = pad("", 8) .. t("out.dir_foot", { count = tostring(#matches) }), kind = "out" }
+        end
+    end
+    output = rows
+    console_open = shown and #rows > 0
+end
+
+local function find(needle)
+    local list = {}
+    needle = string.lower(needle)
+    for _, app in catalog do
+        if needle == "" or string.find(app.key, needle, 1, true) then
+            list[#list + 1] = app
+        end
+    end
+    table.sort(list, function(a, b)
+        local a_prefix = string.sub(a.key, 1, #needle) == needle
+        local b_prefix = string.sub(b.key, 1, #needle) == needle
+        if a_prefix ~= b_prefix then return a_prefix end
+        return a.key < b.key
+    end)
+    return list
+end
+
+local function focus_command()
+    if refs.dosCommand.present then refs.dosCommand:focus() end
+end
+
+-- The focused input keeps its own text through the key handler that ran the
+-- command, so the clear lands on the next turn.
+local function clear_query()
+    task.delay(0, function() query = "" end)
+end
+
+local function launch(id)
+    if apps == nil or id == nil then return end
+    local name = id
+    for _, app in catalog do
+        if app.id == id then name = app.name end
+    end
+    apps.activate(id)
+    listing = false
+    push(t("out.starting", { name = name }))
+    refresh()
+    clear_query()
+    task.delay(900, function()
+        if query == "" and not listing then
+            shown = false
+            refresh()
+        end
+    end)
+end
+
+local function show_directory(needle)
+    matches = find(needle)
+    selected = 1
+    listing = true
+    listing_head = t("out.dir_head")
+end
+
+local function show_help()
+    for index = 1, 11 do push(t("out.help_" .. tostring(index))) end
+end
+
+local function show_workspaces()
+    if wm == nil or not wm.available then
+        push(t("out.no_wm"))
+        return
+    end
+    local counts = {}
+    local highest = 4
+    for _, workspace in wm.workspaces do
+        if workspace.id > 0 then
+            counts[workspace.id] = workspace.windows or 0
+            highest = math.max(highest, math.min(workspace.id, 9))
+        end
+    end
+    push(t("out.ws_head"))
+    for id = 1, highest do
+        push(pad(t("out.ws_row", { id = tostring(id) }), 9) .. "<DIR>  " .. pad(t("out.ws_windows", { count = tostring(counts[id] or 0) }), 16)
+            .. (id == wm.active_workspace and t("out.ws_current") or ""))
+    end
+end
+
+local function show_battery()
+    local cell = power.battery()
+    if not cell.present then
+        push(t("out.no_battery"))
+        return
+    end
+    push(t(cell.charging and "out.battery_charging" or "out.battery", { value = tostring(cell.percent) }))
+    if not cell.charging and cell.minutes > 0 then
+        push(t("out.battery_left", { hours = tostring(cell.minutes // 60), minutes = tostring(cell.minutes % 60) }))
+    end
+end
+
+local function show_volume()
+    local output = audio.volume()
+    push(t(output.muted and "out.volume_muted" or "out.volume", { value = tostring(output.percent) }))
+end
+
+local function lock_session()
+    if session_lock == nil then
+        push(t("out.no_lock"))
+        return
+    end
+    session_lock.lock()
+end
+
+local function run(command)
+    local verb, rest = string.match(command, "^%s*(%S+)%s*(.-)%s*$")
+    verb = string.lower(verb or "")
+    if verb == "" then return end
+    listing = false
+    shown = true
+    push(PROMPT .. command, "echo")
+    if verb == "help" or verb == "?" then
+        show_help()
+    elseif verb == "dir" or verb == "ls" then
+        show_directory(rest or "")
+    elseif verb == "cls" then
+        scrollback = {}
+        shown = false
+    elseif verb == "ver" then
+        push(t("out.ver"))
+    elseif verb == "time" then
+        push(t("out.time", { value = mesh.locale.format_time(os.time(), "medium") }))
+    elseif verb == "date" then
+        push(t("out.date", { value = mesh.locale.format_date(os.time(), "full") }))
+    elseif verb == "bat" then
+        show_battery()
+    elseif verb == "mem" then
+        if system == nil or system.available ~= true then
+            push(t("out.no_system"))
+        else
+            local gb = 1073741824
+            push(t("out.memory", { used = string.format("%.1f", system.memory_used / gb), total = string.format("%.1f", system.memory_total / gb) }))
+            push(t("out.disk", { used = string.format("%.0f", system.disk_used / gb), total = string.format("%.0f", system.disk_total / gb) }))
+        end
+    elseif verb == "ws" then
+        if rest == "" then
+            show_workspaces()
+        elseif wm == nil or not wm.available then
+            push(t("out.no_wm"))
+        elseif not tonumber(rest) or tonumber(rest) < 1 then
+            push(t("out.bad_ws"))
+        else
+            wm.focus_workspace(math.floor(tonumber(rest)))
+        end
+    elseif verb == "vol" or verb == "mute" then
+        if not audio.volume().available then
+            push(t("out.no_audio"))
+        elseif verb == "mute" then
+            audio.toggle_mute()
+        elseif rest == "" then
+            show_volume()
+        elseif not tonumber(rest) or tonumber(rest) < 0 or tonumber(rest) > 100 then
+            push(t("out.bad_vol"))
+        else
+            audio.set(rest)
+            push(t("out.volume", { value = tostring(audio.percent(rest)) }))
+        end
+    elseif verb == "setup" then
+        pcall(mesh.shell.toggle_surface, "@mesh/settings")
+    elseif verb == "shell" then
+        if switcher then switcher.toggle() end
+    elseif verb == "lock" then
+        lock_session()
+    elseif verb == "exit" then
+        if power_menu then power_menu.toggle() end
+    else
+        local found = find(verb == "run" and (rest or "") or command)
+        if found[1] then
+            scrollback[#scrollback] = nil
+            launch(found[1].id)
+            return
+        end
+        push(t("out.bad_command"))
+    end
+    refresh()
+    clear_query()
+end
+
+function onInput(value)
+    query = tostring(value or "")
+    local verb = string.lower(string.match(query, "^%s*(%S+)") or "")
+    if query == "" or COMMANDS[verb] then
+        listing = false
+        refresh()
+        return
+    end
+    matches = find(query)
+    selected = 1
+    listing = true
+    listing_head = ""
+    shown = true
+    refresh()
+end
+
+function onKey(event)
+    local key = event and event.key or ""
+    if key == "Enter" then
+        local verb = string.lower(string.match(query, "^%s*(%S+)") or "")
+        if listing and #matches > 0 and not COMMANDS[verb] then
+            launch(matches[selected].id)
+        else
+            run(query)
+        end
+    elseif key == "Escape" then
+        -- The F4 and F10 menus open from keybinds while focus stays in the
+        -- command line, so Escape here closes them too.
+        query = ""
+        listing = false
+        shown = false
+        refresh()
+        if switcher then switcher.close() end
+        if power_menu then power_menu.close() end
+        focus_command()
+    elseif key == "ArrowDown" and listing and #matches > 0 then
+        selected = math.min(selected + 1, #matches)
+        refresh()
+    elseif key == "ArrowUp" and listing and #matches > 0 then
+        selected = math.max(selected - 1, 1)
+        refresh()
+    end
+end
+
+function onLaunch(id)
+    launch(id)
+end
+
+function onConsoleOpenChange(event)
+    if event and event.open == false then
+        shown = false
+        listing = false
+        console_open = false
+        if event.reason == "escape" then
+            query = ""
+            focus_command()
+        end
+    end
+end
+
+function onHelp()
+    run("help")
+    focus_command()
+end
+
+function onDir()
+    run("dir")
+    focus_command()
+end
+
+function onWorkspaces()
+    run("ws")
+    focus_command()
+end
+
+function onSetup()
+    pcall(mesh.shell.toggle_surface, "@mesh/settings")
+end
+
+function onShell()
+    if switcher then switcher.toggle() end
+end
+
+function onLock()
+    lock_session()
+end
+
+function onQuit()
+    if power_menu then power_menu.toggle() end
+end
+</script>
+
+<style>
+    .dos-line {
+        width: 100%;
+        gap: 0;
+        background: var(--dos-screen);
+        font-family: var(--typography-family);
+    }
+
+    .dos-prompt {
+        width: 100%;
+        height: 30px;
+        padding: 0 16px;
+        gap: 0;
+        align-items: center;
+        background: var(--dos-screen);
+        color: var(--dos-ink);
+    }
+
+    .dos-prompt-path {
+        height: 22px;
+        font-size: 18px;
+        color: var(--dos-ink);
+    }
+
+    .dos-prompt-field {
+        position: relative;
+        flex-grow: 1;
+        height: 26px;
+    }
+
+    /* A block cursor the size of one character cell. */
+    .dos-cursor {
+        position: absolute;
+        left: 0;
+        top: 2px;
+        height: 22px;
+        font-size: 18px;
+        color: var(--dos-ink);
+        opacity: 1;
+    }
+
+    .dos-cursor-off { opacity: 0; }
+
+    .dos-input {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 26px;
+        padding: 0;
+        border-width: 0;
+        border-radius: 0;
+        background: transparent;
+        color: var(--dos-ink);
+        font-size: 18px;
+        outline: none;
+    }
+
+    .dos-input:focus-visible { }
+
+    /* Number in the screen's colours, label in inverse video, each key the
+    same width across the whole row. */
+    .dos-keys {
+        width: 100%;
+        height: 26px;
+        gap: 0;
+        background: var(--dos-key);
+    }
+
+    .dos-key {
+        flex-grow: 1;
+        flex-basis: 0;
+        height: 26px;
+        padding: 0;
+        gap: 0;
+        align-items: center;
+        justify-content: flex-start;
+        border-width: 0;
+        border-radius: 0;
+        background: var(--dos-key);
+        color: var(--dos-select-ink);
+        transition: none;
+        --dos-key-face: var(--dos-select);
+    }
+
+    .dos-key-num {
+        width: 30px;
+        height: 22px;
+        flex-shrink: 0;
+        text-align: right;
+        font-size: 18px;
+        color: var(--dos-key-ink);
+    }
+
+    .dos-key-label {
+        flex-grow: 1;
+        height: 26px;
+        padding: 2px 6px 0 6px;
+        font-size: 18px;
+        background: var(--dos-key-face);
+        color: var(--dos-select-ink);
+    }
+
+    .dos-key:hover,
+    .dos-key:focus-visible,
+    .dos-key:expanded {
+        --dos-key-face: var(--dos-ink-bright);
+    }
+
+    .dos-key-switcher {
+        flex-grow: 1;
+        height: 26px;
+        font-size: 18px;
+        background: var(--dos-select);
+    }
+
+    .dos-pop-shell {
+        padding: 5px 15px 15px 5px;
+        background: transparent;
+    }
+
+    /* A text window: the double frame is the border plus two shadow rings,
+    over a hard drop shadow one cell wide. */
+    .dos-pop {
+        min-width: 620px;
+        padding: 8px 10px;
+        gap: 0;
+        border: 2px solid var(--dos-frame);
+        border-radius: 0;
+        background: var(--dos-screen);
+        box-shadow: 0 0 0 3px var(--dos-screen), 0 0 0 5px var(--dos-frame), 10px 10px 0 5px var(--dos-shadow);
+        color: var(--dos-ink);
+        font-family: var(--typography-family);
+    }
+
+    .dos-out {
+        width: 100%;
+        height: 24px;
+        padding: 0 4px;
+        justify-content: flex-start;
+        align-items: center;
+        border-width: 0;
+        border-radius: 0;
+        background: transparent;
+        color: var(--dos-frame);
+        transition: none;
+    }
+
+    .dos-out-on {
+        background: var(--dos-select);
+        color: var(--dos-select-ink);
+    }
+
+    .dos-out:hover,
+    .dos-out:focus-visible {
+        background: var(--dos-ink-bright);
+        color: var(--dos-select-ink);
+    }
+
+    .dos-out-text,
+    .dos-out-line {
+        height: 24px;
+        font-size: 18px;
+        white-space: nowrap;
+        color: inherit;
+    }
+
+    .dos-out-line { padding: 0 4px; color: var(--dos-ink); }
+    .dos-out-echo { color: var(--dos-ink-bright); }
+    .dos-out-dim { color: var(--dos-title); }
+</style>

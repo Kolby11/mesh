@@ -56,6 +56,8 @@ mesh list                        # installed modules, kinds, versions, health
 mesh providers [<interface>]     # implementers + active provider; set with:
 mesh providers <profile> <interface> <module-id>
 mesh doctor                      # full health + dependency report (§5)
+mesh doctor --grain [--json]     # how modules are cut and shared (§5.1)
+mesh doctor --contracts [--json] # required state fields without a default (§5.2)
 mesh new <kind> <name>           # scaffold a module from a kind template
 ```
 
@@ -262,6 +264,7 @@ start ([01 §9](01-module-system.md)). Severity policy:
 | Missing required binary | Module loads; health `unavailable` until present |
 | Missing optional binary / optional icon / pack coverage gap | Health `degraded` or informational diagnostic |
 | Capability misdeclaration, undeclared events, unknown shell channels | Non-fatal typed diagnostics with author actions |
+| Frontend source that fails to parse or compile | That module is left out of the frontend catalog with a diagnostic; a profile root using it is not mounted (`frontend_load_failed`) and the rest of the profile activates; components importing it load and show a bounded error widget where it would render (shipped) |
 
 Missing things degrade visibly; they do not block unrelated modules.
 
@@ -384,9 +387,37 @@ end)
 
 An optional interface with no provider still resolves: `require` returns a
 proxy whose `available` reads `false`, whose fields read their contract
-`default` (or nil), and which has no event deliveries. Check
+`default` (nil only for an optional `T?` field), and which has no event
+deliveries. Check
 `svc.available == false` instead of wrapping `require` in `pcall`. A required
 interface whose provider is missing still raises from `require`.
+
+### 5.1 Grain report
+
+**Status: shipped** as `mesh-shell doctor --grain [--json]`; the rest of
+`doctor` above remains target. The report reads every installed module's
+manifest, enabled or not, and prints four measures of how the tree is cut:
+
+| Section | What it counts |
+| --- | --- |
+| Modules with one consumer | UI, library and interface modules that exactly one other module imports (`mesh.uses.modules`) or, for an interface module, reads through its contract. Compositions are not counted as consumers; a module only one shell mounts appears in the next section. |
+| UI modules by rooting compositions | For each UI module, the compositions whose `compose.roots` mount it, grouped by count with the lines of text in each group. Roots reached only through `extends`, slots or imports count as zero. |
+| Capabilities | Median and maximum `uses.capabilities` of UI modules rooted by exactly one composition, and the ten widest requesters. |
+| Domain interfaces read without the domain model | For each interface contract, the UI modules that declare it in `uses.interfaces` or `optionalInterfaces`, and how many of them do not import a module exporting that domain's `model` library (a library whose directory holds `model.luau`). |
+
+The report is advisory and always exits 0. `--json` prints the same data for
+scripts that compare runs.
+
+### 5.2 Contract defaults
+
+**Status: shipped** as `mesh-shell doctor --contracts [--json]`. It compiles
+every installed interface contract and prints one warning per required state
+field (not typed `T?`) that declares no `default`, since a consumer reads nil
+for it before the first publication and when no provider is installed
+([01 §4](01-module-system.md#4-interfaces)). Runtime metadata fields such as
+`source_module` and `available`, which the runtime derives from provider
+presence, are not listed. The command is advisory and always exits 0;
+`--json` prints `{ interface, field, type }` records.
 
 ## 6. Future: registry and archives; signing integration
 

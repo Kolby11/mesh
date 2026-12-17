@@ -4,7 +4,7 @@ use tower_lsp::lsp_types::{
 
 use crate::{
     document::{Document, ElementRefAliasTarget, ElementRefSource},
-    knowledge::mesh_api::{DEMAND_DESCRIPTION, DEMAND_HOOK, MESH_API_ENTRIES},
+    knowledge::mesh_api::{DEMAND_DESCRIPTION, DEMAND_HOOK, MESH_API_ENTRIES, REACTIVE_GLOBALS},
     module_registry::ModuleRegistry,
     util::ScriptContext,
 };
@@ -128,6 +128,10 @@ static CALL_PARAMS: &[(&str, &str)] = &[
     ("locale.format_number", "($1)"),
     ("locale.format_date", "($1, \"$2\")"),
     ("locale.format_time", "($1, \"$2\")"),
+    ("locale.format_weekday", "($1, \"$2\")"),
+    ("locale.format_month", "($1, \"$2\")"),
+    ("locale.upper", "($1)"),
+    ("locale.lower", "($1)"),
     ("locale.format_percent", "($1)"),
     ("locale.format_duration", "($1)"),
     ("locale.set", "(\"$1\")"),
@@ -681,6 +685,18 @@ fn complete_state_vars(doc: &Document) -> Vec<CompletionItem> {
             label: fname.clone(),
             kind: Some(CompletionItemKind::FUNCTION),
             detail: Some("function".to_string()),
+            ..Default::default()
+        });
+    }
+
+    for (name, signature, description) in REACTIVE_GLOBALS {
+        items.push(CompletionItem {
+            label: (*name).to_string(),
+            kind: Some(CompletionItemKind::FUNCTION),
+            detail: Some((*signature).to_string()),
+            documentation: Some(Documentation::String((*description).to_string())),
+            insert_text: Some(format!("{name}(function()\n    $0\nend)")),
+            insert_text_format: Some(Fmt::SNIPPET),
             ..Default::default()
         });
     }

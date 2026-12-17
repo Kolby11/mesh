@@ -30,6 +30,8 @@ pub struct ShellSettings {
     #[serde(default)]
     pub theme: ThemeSettings,
     #[serde(default)]
+    pub layout: LayoutSettings,
+    #[serde(default)]
     pub i18n: I18nSettings,
     #[serde(default)]
     pub sounds: ShellSounds,
@@ -60,7 +62,18 @@ pub const SHELL_SETTINGS_FIELDS: &[FieldSpec] = &[
             FieldSpec::new("tokens", FieldKind::Map(&THEME_TOKEN_VALUE)),
             FieldSpec::new("accessibility_tokens", FieldKind::Map(&THEME_TOKEN_VALUE)),
             FieldSpec::new("stylesheet", FieldKind::Str),
+            FieldSpec::new("context", FieldKind::Opaque),
         ]),
+    ),
+    FieldSpec::new(
+        "layout",
+        FieldKind::Section(&[FieldSpec::new(
+            "dock_side",
+            FieldKind::Enum {
+                canonicalize: canonical_dock_side,
+                values: DOCK_SIDES,
+            },
+        )]),
     ),
     FieldSpec::new(
         "i18n",
@@ -74,6 +87,13 @@ pub const SHELL_SETTINGS_FIELDS: &[FieldSpec] = &[
             ),
             FieldSpec::new("locale", FieldKind::Locale),
             FieldSpec::new("fallback_locale", FieldKind::Locale),
+            FieldSpec::new(
+                "hour_cycle",
+                FieldKind::Enum {
+                    canonicalize: canonical_hour_cycle,
+                    values: HOUR_CYCLES,
+                },
+            ),
         ]),
     ),
     FieldSpec::new(
@@ -344,6 +364,10 @@ pub struct ThemeSettings {
     /// User CSS targeting the owning modules' public style parts.
     #[serde(default)]
     pub stylesheet: String,
+    /// Context keys written at every surface root, over the design
+    /// language's: `{ "density": "compact", "motion": "reduced" }`.
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub context: serde_json::Map<String, JsonValue>,
 }
 
 impl Default for ThemeSettings {
@@ -355,8 +379,48 @@ impl Default for ThemeSettings {
             tokens: HashMap::new(),
             accessibility_tokens: HashMap::new(),
             stylesheet: String::new(),
+            context: serde_json::Map::new(),
         }
     }
+}
+
+/// User layout preferences: where things sit, as the user's choice rather
+/// than a layout's. Each key resolves from the layout's design, then the
+/// shared settings document, then the active profile's settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LayoutSettings {
+    #[serde(default)]
+    pub dock_side: DockSide,
+}
+
+/// The screen side for a dock a layout designed on a side edge.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DockSide {
+    /// As the layout designed it.
+    #[default]
+    Layout,
+    Left,
+    Right,
+}
+
+impl DockSide {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Layout => "layout",
+            Self::Left => "left",
+            Self::Right => "right",
+        }
+    }
+}
+
+pub const DOCK_SIDES: &[&str] = &["layout", "left", "right"];
+
+pub fn canonical_dock_side(value: &str) -> Option<&'static str> {
+    DOCK_SIDES
+        .iter()
+        .copied()
+        .find(|candidate| *candidate == value.trim())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -385,6 +449,16 @@ impl LocalePolicy {
 
 pub const LOCALE_POLICIES: &[&str] = &["manual", "follow_system"];
 
+/// `h12` or `h23`; absent means the locale's own hour cycle.
+pub const HOUR_CYCLES: &[&str] = &["h12", "h23"];
+
+fn canonical_hour_cycle(value: &str) -> Option<&'static str> {
+    HOUR_CYCLES
+        .iter()
+        .copied()
+        .find(|candidate| *candidate == value.trim())
+}
+
 fn canonical_locale_policy(value: &str) -> Option<&'static str> {
     LOCALE_POLICIES
         .iter()
@@ -400,6 +474,10 @@ pub struct I18nSettings {
     pub locale: String,
     #[serde(default = "default_fallback_locale")]
     pub fallback_locale: String,
+    /// The user's 12- or 24-hour choice for formatted times; `None` keeps
+    /// the locale's convention.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hour_cycle: Option<mesh_core_locale::HourCycle>,
 }
 
 impl Default for I18nSettings {
@@ -408,6 +486,7 @@ impl Default for I18nSettings {
             policy: LocalePolicy::Manual,
             locale: default_locale(),
             fallback_locale: default_fallback_locale(),
+            hour_cycle: None,
         }
     }
 }

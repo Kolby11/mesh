@@ -1,0 +1,363 @@
+<props>
+{
+    ink = { type = "color", default = "var(--color-on-surface-variant)", label = "Trigger foreground" },
+    active_ink = { type = "color", default = "var(--color-primary)", label = "Foreground while do not disturb is on" },
+    panel = { type = "bool", default = false, label = "Open a notification list instead of toggling do not disturb" },
+    side = { type = "enum", options = { "top", "bottom", "left", "right" }, default = "bottom", label = "Side the notification list opens on" },
+    surface = { type = "color", default = "var(--color-surface-container)", label = "Notification list background" },
+}
+</props>
+
+<template>
+  {#if props.panel}
+  <stack class="dnd-shell">
+    <button
+      ref="dndButton"
+      class="dnd-button"
+      class:dnd-button-on={dnd}
+      aria-haspopup="true"
+      title={tooltip}
+      aria-label={panel_label}
+    >
+      <icon class="dnd-icon" name={dnd and "notifications-disabled" or "notifications"} size="18" />
+      <text class="dnd-count" hidden={count == 0}>{count_text}</text>
+    </button>
+    <popover open={open} class="dnd-popover-shell" anchor-ref="dndButton" anchor={props.side} gravity={props.side} open-on="click" grab="click" aria-label={t("dnd.title")}>
+      <column class="dnd-panel" style:background-color={props.surface}>
+        <row class="dnd-panel-head">
+          <text class="dnd-panel-title">{t("dnd.title")}</text>
+          <box class="dnd-spacer" />
+          <button class="dnd-clear" onclick={onClear} disabled={not ready or count == 0}>
+            <text>{t("dnd.clear")}</text>
+          </button>
+        </row>
+        <row class="dnd-panel-row">
+          <column class="dnd-panel-copy">
+            <text class="dnd-panel-label">{t("dnd.mode")}</text>
+            <text class="dnd-panel-note">{ready and (dnd and t("dnd.mode_on") or t("dnd.mode_off")) or t("dnd.unavailable")}</text>
+          </column>
+          <switch class="dnd-switch" checked={dnd} disabled={not ready} onchange={onSetDnd} aria-label={t("dnd.mode")} />
+        </row>
+        <scroll class="dnd-list">
+          <column class="dnd-items">
+            <column class="dnd-empty" hidden={count > 0}>
+              <icon class="dnd-empty-glyph" name="notifications" size="28" />
+              <text class="dnd-panel-note">{ready and t("dnd.empty") or t("dnd.unavailable")}</text>
+            </column>
+            {#for item in items key={item.id}}
+              <row class="dnd-item">
+                <column class="dnd-item-copy">
+                  <text class="dnd-item-app" hidden={item.app == ""}>{item.app}</text>
+                  <text class="dnd-item-summary">{item.summary}</text>
+                  <text class="dnd-item-body" hidden={item.body == ""}>{item.body}</text>
+                </column>
+                <button class="dnd-dismiss" onclick={onDismiss(item.id)} aria-label={t("dnd.dismiss")} title={t("dnd.dismiss")}>
+                  <icon class="dnd-dismiss-glyph" name="window-close" size="14" />
+                </button>
+              </row>
+            {/for}
+          </column>
+        </scroll>
+      </column>
+    </popover>
+  </stack>
+  {:else}
+  <button
+    class="dnd-button"
+    class:dnd-button-on={dnd}
+    class:dnd-button-unavailable={not ready}
+    onclick={onToggle}
+    disabled={not ready}
+    aria-pressed={dnd}
+    title={tooltip}
+    aria-label={label}
+  >
+    <icon class="dnd-icon" name={dnd and "notifications-disabled" or "notifications"} size="18" />
+    <text class="dnd-count" hidden={count == 0}>{count_text}</text>
+  </button>
+  {/if}
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local notifications = require("mesh.notifications")
+
+ready = false
+open = false
+dnd = false
+items = {}
+count = 0
+count_text = ""
+tooltip = ""
+label = ""
+panel_label = ""
+
+effect(function()
+    ready = notifications.available
+    dnd = ready and notifications.dnd
+    local list = ready and notifications.notifications or {}
+    count = type(list) == "table" and #list or 0
+    count_text = count > 99 and "99+" or tostring(count)
+    local shown = {}
+    for _, item in (type(list) == "table" and list or {}) do
+        shown[#shown + 1] = {
+            id = item.id,
+            app = item.app_name or "",
+            summary = item.summary or "",
+            body = item.body or "",
+        }
+    end
+    items = shown
+    if not ready then
+        tooltip = t("dnd.unavailable")
+        label = tooltip
+        panel_label = tooltip
+        return
+    end
+    local state = dnd and t("dnd.on") or t("dnd.off")
+    if count > 0 then
+        state = state .. " · " .. t("dnd.waiting", { count = count_text })
+    end
+    tooltip = state
+    label = state .. ". " .. (dnd and t("dnd.toggle_off") or t("dnd.toggle_on"))
+    panel_label = t("dnd.title") .. ". " .. state
+end)
+
+function onToggle()
+    if ready then notifications.set_dnd(not dnd) end
+end
+
+function onSetDnd(value)
+    if ready then notifications.set_dnd(value == true) end
+end
+
+function onClear()
+    if ready and count > 0 then notifications.clear() end
+end
+
+function onDismiss(id)
+    if ready then notifications.dismiss(id) end
+end
+</script>
+
+<style>
+.dnd-button {
+    position: relative;
+    height: 100%;
+    aspect-ratio: 1;
+    flex-shrink: 0;
+    justify-content: center;
+    align-items: center;
+    padding: 0;
+    border-radius: var(--radius-full);
+    border: 2px solid transparent;
+    background: transparent;
+    color: prop(ink);
+    transition-property: color, border-color;
+    transition-duration: var(--animation-duration-medium);
+}
+
+/* The ring marks do not disturb even where the active ink is close to the
+ink (Halo) or the bell glyph barely changes. */
+.dnd-button-on,
+.dnd-button-on:hover {
+    color: prop(active_ink);
+    border-color: prop(active_ink);
+}
+
+.dnd-button-unavailable {
+    opacity: 0.55;
+}
+
+.dnd-icon {
+    width: 18px;
+    height: 18px;
+    color: inherit;
+}
+
+.dnd-count {
+    position: absolute;
+    top: 0;
+    right: -2px;
+    min-width: 14px;
+    height: 14px;
+    padding-inline: 3px;
+    border-radius: var(--radius-full);
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+    font-size: 9px;
+    font-weight: 700;
+    text-align: center;
+}
+
+.dnd-shell {
+    height: 100%;
+    aspect-ratio: 1;
+    flex-shrink: 0;
+}
+
+
+
+.dnd-popover-shell {
+    width: fit-content;
+    height: fit-content;
+    padding: var(--spacing-sm);
+    background: transparent;
+    opacity: 1;
+    transition: opacity var(--animation-duration-short) var(--animation-curves-bezier-standard);
+}
+
+.dnd-popover-shell.mesh-surface-exiting {
+    opacity: 0;
+}
+
+.dnd-panel {
+    width: 340px;
+    max-height: 460px;
+    gap: var(--spacing-sm);
+    padding: var(--spacing-md);
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--color-outline-variant);
+    color: var(--color-on-surface);
+    box-shadow: var(--shadow-umbra-md);
+}
+
+.dnd-panel-head,
+.dnd-panel-row {
+    width: 100%;
+    align-items: center;
+    gap: var(--spacing-sm);
+}
+
+.dnd-spacer {
+    flex-grow: 1;
+}
+
+.dnd-panel-title {
+    font-size: var(--typography-size-lg);
+    font-weight: 700;
+    color: var(--color-on-surface);
+}
+
+.dnd-clear {
+    padding: 4px 10px;
+    border-radius: var(--radius-full);
+    background: transparent;
+    color: var(--color-primary);
+    font-size: var(--typography-size-sm);
+    font-weight: 600;
+}
+
+.dnd-clear:hover {
+    background: var(--color-surface-container-high);
+}
+
+.dnd-clear:disabled {
+    color: var(--color-on-surface-variant);
+    opacity: 0.6;
+}
+
+.dnd-panel-row {
+    padding: var(--spacing-sm) var(--spacing-md);
+    border-radius: var(--radius-md);
+    background: var(--color-surface-container-high);
+}
+
+.dnd-panel-copy {
+    flex-grow: 1;
+    min-width: 0;
+    gap: 2px;
+}
+
+.dnd-panel-label {
+    font-weight: 600;
+    color: var(--color-on-surface);
+}
+
+.dnd-panel-note {
+    font-size: var(--typography-size-sm);
+    color: var(--color-on-surface-variant);
+}
+
+.dnd-list {
+    width: 100%;
+    height: fit;
+    flex-shrink: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.dnd-items {
+    width: 100%;
+    gap: var(--spacing-xs);
+}
+
+.dnd-empty {
+    width: 100%;
+    padding: var(--spacing-lg) 0;
+    gap: var(--spacing-xs);
+    align-items: center;
+    color: var(--color-on-surface-variant);
+}
+
+.dnd-empty-glyph {
+    width: 28px;
+    height: 28px;
+    color: inherit;
+}
+
+.dnd-item {
+    width: 100%;
+    flex-shrink: 0;
+    gap: var(--spacing-sm);
+    padding: var(--spacing-sm) var(--spacing-md);
+    align-items: flex-start;
+    border-radius: var(--radius-md);
+    background: var(--color-surface-container-high);
+}
+
+.dnd-item-copy {
+    flex-grow: 1;
+    min-width: 0;
+    gap: 2px;
+}
+
+.dnd-item-app {
+    font-size: var(--typography-size-xs);
+    color: var(--color-on-surface-variant);
+}
+
+.dnd-item-summary {
+    font-weight: 600;
+    color: var(--color-on-surface);
+}
+
+.dnd-item-body {
+    font-size: var(--typography-size-sm);
+    color: var(--color-on-surface-variant);
+}
+
+.dnd-dismiss {
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+    padding: 0;
+    justify-content: center;
+    align-items: center;
+    border-radius: var(--radius-full);
+    background: transparent;
+    color: var(--color-on-surface-variant);
+}
+
+.dnd-dismiss:hover {
+    background: var(--color-surface-container-highest);
+    color: var(--color-on-surface);
+}
+
+.dnd-dismiss-glyph {
+    width: 14px;
+    height: 14px;
+    color: inherit;
+}
+</style>

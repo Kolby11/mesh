@@ -62,6 +62,7 @@ pub(super) fn build_graph_diagnostics(
     diagnose_required_binaries(modules, &mut diagnostics);
     diagnose_missing_interface_contracts(modules, &mut diagnostics);
     diagnose_duplicate_keybind_triggers(contributions, &mut diagnostics);
+    diagnose_component_exports(modules, &mut diagnostics);
 
     sort_diagnostics(&mut diagnostics);
     diagnostics
@@ -424,10 +425,27 @@ fn diagnose_frontend_surfaces(
                 .map(canonical_surface_role)
                 .unwrap_or(Some("layer"));
             let is_window = role == Some("window");
+            let is_lock = role == Some("lock");
+            if is_lock && layout.promotable == Some(true) {
+                diagnostics.push(ModuleGraphDiagnostic {
+                    module_id: surface.module_id.clone(),
+                    contribution_id: Some(surface.source.scoped_id.clone()),
+                    status: "surface_role_field_mismatch".into(),
+                    message: format!(
+                        "frontend module {} declares mesh.surface.role \"lock\" and promotable — a lock surface never changes role",
+                        surface.module_id
+                    ),
+                });
+                continue;
+            }
             if layout.promotable == Some(true) {
                 continue;
             }
-            let (rejected, role_name) = if is_window {
+            let (rejected, role_name) = if is_lock {
+                let mut fields = layout.layer_only_fields();
+                fields.extend(layout.window_only_fields());
+                (fields, "lock")
+            } else if is_window {
                 (layout.layer_only_fields(), "window")
             } else {
                 (layout.window_only_fields(), "layer")
@@ -441,7 +459,9 @@ fn diagnose_frontend_surfaces(
                         "frontend module {} declares mesh.surface.role \"{role_name}\" but also sets {} — {}",
                         surface.module_id,
                         rejected.join(", "),
-                        if is_window {
+                        if is_lock {
+                            "a lock surface always covers one whole output"
+                        } else if is_window {
                             "a window is placed by the compositor, not by layer-shell anchoring"
                         } else {
                             "these fields only apply to a window surface"
@@ -547,6 +567,56 @@ fn diagnose_required_binaries(
                         binary_package_hint(binary)
                     ),
                 });
+            }
+        }
+    }
+}
+
+/// `require("@scope/name/x")` resolves a named component export before a
+/// library file, so an export that shares a library file's name would make
+/// that file unreachable.
+fn diagnose_component_exports(
+    modules: &HashMap<String, InstalledModuleNode>,
+    diagnostics: &mut Vec<ModuleGraphDiagnostic>,
+) {
+    for module in modules.values().filter(|module| module.enabled) {
+        let contributes = &module.manifest.mesh.contributes;
+        let Some(module_dir) = module.manifest_path.parent() else {
+            continue;
+        };
+        for (name, export) in &contributes.components {
+            if !module_dir.join(&export.entry).is_file() {
+                diagnostics.push(ModuleGraphDiagnostic {
+                    module_id: module.id.clone(),
+                    contribution_id: Some(name.clone()),
+                    status: "component_export_missing_entry".into(),
+                    message: format!(
+                        "module {} exports component '{name}' from '{}', which does not exist",
+                        module.id, export.entry
+                    ),
+                });
+            }
+            for library in contributes
+                .libraries
+                .iter()
+                .filter(|library| library.namespace == module.id)
+            {
+                let file = Path::new(&library.path).join(format!("{name}.luau"));
+                if module_dir.join(&file).is_file() {
+                    diagnostics.push(ModuleGraphDiagnostic {
+                        module_id: module.id.clone(),
+                        contribution_id: Some(name.clone()),
+                        status: "component_export_shadows_library".into(),
+                        message: format!(
+                            "module {} exports component '{name}' and library file '{}': \
+                             require(\"{}/{name}\") names the component, so the library file \
+                             cannot be loaded; rename one of them",
+                            module.id,
+                            file.display(),
+                            module.id
+                        ),
+                    });
+                }
             }
         }
     }

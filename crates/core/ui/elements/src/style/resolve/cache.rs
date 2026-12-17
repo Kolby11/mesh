@@ -75,6 +75,64 @@ impl VariableSink for VariableScope {
 }
 
 thread_local! {
+    static AMBIENT_CONTEXT: std::cell::Cell<mesh_core_theme::ContextSetId> =
+        const { std::cell::Cell::new(mesh_core_theme::ContextSetId::DEFAULT) };
+}
+
+/// The context set a node resolved without a parent style takes: the set of
+/// the surface root a tree is being built for.
+pub fn ambient_context() -> mesh_core_theme::ContextSetId {
+    AMBIENT_CONTEXT.with(std::cell::Cell::get)
+}
+
+/// Sets [`ambient_context`] for a tree build and restores the previous set
+/// when dropped.
+pub struct AmbientContextGuard(mesh_core_theme::ContextSetId);
+
+impl AmbientContextGuard {
+    pub fn enter(context: mesh_core_theme::ContextSetId) -> Self {
+        Self(AMBIENT_CONTEXT.with(|ambient| ambient.replace(context)))
+    }
+}
+
+impl Drop for AmbientContextGuard {
+    fn drop(&mut self) {
+        AMBIENT_CONTEXT.with(|ambient| ambient.set(self.0));
+    }
+}
+
+type ContextTokenOverrides = Arc<[(String, StyleValue)]>;
+
+thread_local! {
+    static CONTEXT_TOKEN_OVERRIDES: RefCell<LruCache<(u64, mesh_core_theme::ContextSetId), ContextTokenOverrides>> =
+        RefCell::new(LruCache::new(MAX_CONTEXT_TOKEN_OVERRIDE_ENTRIES));
+}
+
+const MAX_CONTEXT_TOKEN_OVERRIDE_ENTRIES: usize = 128;
+
+/// The custom properties a node with the context set `set` defines so the
+/// theme's `@context` token layers apply to it: empty unless the theme has
+/// layers whose outcome under `set` differs from the surface-root fold.
+pub(super) fn context_token_overrides(
+    theme: &mesh_core_theme::Theme,
+    set: mesh_core_theme::ContextSetId,
+) -> ContextTokenOverrides {
+    let key = (theme.revision(), set);
+    CONTEXT_TOKEN_OVERRIDES.with(|cache| {
+        if let Some(overrides) = cache.borrow_mut().get(&key) {
+            return overrides.clone();
+        }
+        let overrides: ContextTokenOverrides = theme
+            .context_token_overrides(set)
+            .into_iter()
+            .map(|(name, value)| (name, StyleValue::Literal(value)))
+            .collect();
+        cache.borrow_mut().insert(key, overrides.clone());
+        overrides
+    })
+}
+
+thread_local! {
     pub(super) static CANDIDATE_RULE_SCRATCH: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
     pub(super) static MATCHED_RULE_SCRATCH: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
     pub(super) static INLINE_STYLE_CACHE: RefCell<LruCache<Arc<str>, CachedInlineStyle>> =
@@ -99,6 +157,7 @@ pub(super) const MAX_THEME_DEFAULT_DECLARATION_CACHE_ENTRIES: usize = 512;
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct ParentInheritedStyle {
     pub(super) custom_properties: CustomProperties,
+    pub(super) context: mesh_core_theme::ContextSetId,
     pub(super) color: Color,
     pub(super) font_family: Arc<str>,
     pub(super) font_size: f32,
@@ -108,12 +167,16 @@ pub(super) struct ParentInheritedStyle {
     pub(super) letter_spacing: f32,
     pub(super) text_align: TextAlign,
     pub(super) text_direction: TextDirection,
+    pub(super) text_shadows: Arc<[TextShadow]>,
+    pub(super) text_transform: TextTransform,
+    pub(super) font_feature_settings: Arc<str>,
 }
 
 impl From<&ComputedStyle> for ParentInheritedStyle {
     fn from(s: &ComputedStyle) -> Self {
         Self {
             custom_properties: s.custom_properties.clone(),
+            context: s.context,
             color: s.color,
             font_family: s.font_family.clone(),
             font_size: s.font_size,
@@ -123,6 +186,9 @@ impl From<&ComputedStyle> for ParentInheritedStyle {
             letter_spacing: s.letter_spacing,
             text_align: s.text_align,
             text_direction: s.text_direction,
+            text_shadows: s.text_shadows.clone(),
+            text_transform: s.text_transform,
+            font_feature_settings: s.font_feature_settings.clone(),
         }
     }
 }
@@ -302,7 +368,7 @@ pub(super) type ThemeDefaultDiagnosticPrototype = (Rc<ThemeComponentDefaults>, V
 #[derive(Debug, Clone)]
 pub(super) struct CachedThemeString {
     raw: Arc<str>,
-    pub(super) color: Color,
+    pub(super) color: crate::style::parse::ColorValue,
     pub(super) number: f32,
 }
 
@@ -333,7 +399,8 @@ impl CachedThemeTokenValue {
     pub(super) fn from_resolution(value: Result<Option<TokenValue>, ThemeTokenError>) -> Self {
         match value {
             Ok(Some(TokenValue::String(value))) => Self::String(CachedThemeString {
-                color: Color::from_css(&value).unwrap_or(Color::TRANSPARENT),
+                color: crate::style::parse::parse_color_value(&value)
+                    .unwrap_or(crate::style::parse::ColorValue::TRANSPARENT),
                 number: crate::style::parse::parse_px(&value),
                 raw: Arc::from(value),
             }),
@@ -472,4 +539,24 @@ impl FinalizedStyle {
                 context,
             )
     }
+}
+
+/// Keep only the most recently used theme revision in this thread's shared
+/// theme caches. A profile or theme switch leaves the previous theme's
+/// resolved values and component defaults behind until sixteen more
+/// revisions push them out; nothing reads them again unless that theme
+/// returns, which resolves them anew.
+pub fn retain_latest_theme_style_caches() {
+    SHARED_THEME_VALUE_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        while cache.len() > 1 {
+            cache.pop_lru();
+        }
+    });
+    SHARED_THEME_DEFAULT_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        while cache.len() > 1 {
+            cache.pop_lru();
+        }
+    });
 }

@@ -1,6 +1,10 @@
 <props>
 {
     scroll_sensitivity = { type = "number", default = 5, min = 1, max = 100, step = 1 },
+    side = { type = "enum", options = { "top", "bottom", "left", "right" }, default = "bottom" },
+    -- Popover card colour; an opaque colour for hosts without backdrop blur.
+    surface = { type = "color", default = "var(--effect-backdrop-blur-popup-background)" },
+    ink = { type = "color", default = "var(--color-on-surface-variant)", label = "Trigger foreground" },
 }
 </props>
 
@@ -10,78 +14,44 @@
             part="volume-button"
             ref="volumeButton"
             class="nav-button"
+            class:nav-button-unavailable={not volume.available}
             keybind="mute"
             onclick={onAudioToggle}
             onscroll={onVolumeScroll}
             ontwofingerscroll={onVolumeScroll}
             onkeybind={onMuteKeybind}
             aria-haspopup="true"
-            title={audio_tooltip_value == '' and t(audio_tooltip_key) or t(audio_tooltip_key) .. ' ' .. audio_tooltip_value}
-            aria-label={audio_tooltip_value == '' and t('nav.volume') or t('nav.volume') .. ' ' .. audio_tooltip_value}
+            title={tooltip(t(volume.state == 'unavailable' and 'nav.audio_service_unavailable' or volume.muted and 'nav.volume_muted_at' or 'nav.volume_level'))}
+            aria-label={tooltip(t('nav.volume'))}
         >
-            <icon part="glyph volume-glyph" class="nav-button-glyph" name={icon_name} size="18" />
+            <icon part="glyph volume-glyph" class="nav-button-glyph" name={volume.icon} size="18" />
         </button>
-        <AudioPopover />
+        <AudioPopover bind:this={popover} side={props.side} blur_background={props.surface} />
     </stack>
 </template>
 
 <script lang="luau">
-local audio = require("mesh.audio")
+local audio = require("@mesh/audio/model")
 local AudioPopover = require("@mesh/audio-popover")
-local volume = require("@mesh/volume-presentation/volume")
 
-icon_name = "audio-volume-muted"
-audio_tooltip_key = "nav.volume_unavailable"
-audio_tooltip_value = ""
-audio_percent = 0
+popover = nil
+volume = computed(audio.volume)
 
-local function normalized_scroll_sensitivity()
+local function scroll_sensitivity()
     local amount = tonumber(props and props.scroll_sensitivity)
     if amount == nil or amount ~= amount or amount == math.huge or amount == -math.huge or amount <= 0 then
         return 5
     end
-    return math.max(1, math.min(100, amount))
+    return math.clamp(amount, 1, 100)
 end
 
-local function update_audio_copy(percent, muted)
-    local safe = volume.percent(percent)
-    audio_percent = safe
-    icon_name = volume.icon(safe, muted)
-
-    if muted then
-        audio_tooltip_key = "nav.volume_muted_at"
-    else
-        audio_tooltip_key = "nav.volume_level"
-    end
-    audio_tooltip_value = mesh.locale.format_percent(safe)
+function tooltip(label)
+    return volume.available and label .. " " .. volume.text or label
 end
-
-audio.VolumeChanged:on(function(event)
-    -- Event payloads carry no declared range, unlike `audio.percent`.
-    update_audio_copy(event.level, audio.muted)
-end)
-
-effect(function(self)
-    if audio.available == false then
-        icon_name = "audio-volume-muted"
-        audio_tooltip_key = "nav.audio_service_unavailable"
-        audio_tooltip_value = ""
-        audio_percent = 0
-        return
-    end
-
-    update_audio_copy(audio.percent, audio.muted)
-end)
 
 function onAudioToggle()
-    if audio.available == false then
-        return
-    end
-
-    if type(audio.set_muted) == "function" then
-        audio.set_muted("default", not (audio.muted or false))
-    elseif type(audio.toggle_mute) == "function" then
-        audio.toggle_mute()
+    if not audio.set_muted(not volume.muted) and popover then
+        popover.show()
     end
 end
 
@@ -90,18 +60,7 @@ function onMuteKeybind()
 end
 
 function onVolumeScroll(event)
-    if audio.available == false or type(audio.set_volume) ~= "function" then
-        return
-    end
-
-    local delta = event and event.delta or {}
-    local dy = tonumber(delta.y) or 0
-    if dy == 0 then
-        return
-    end
-
-    update_audio_copy(volume.step(audio_percent, dy, normalized_scroll_sensitivity()), false)
-    audio.set_volume("default", audio_percent)
+    audio.step(event and event.delta and event.delta.y, scroll_sensitivity())
 end
 </script>
 
@@ -123,7 +82,7 @@ end
         padding: 0;
         border-radius: var(--radius-full);
         background: transparent;
-        color: var(--color-on-surface-variant);
+        color: prop(ink);
         border-width: 2px;
         border-style: solid;
         border-color: transparent;
@@ -135,7 +94,6 @@ end
     }
 
     .nav-button:hover {
-        color: var(--color-on-surface);
         transform: scale(1.12);
     }
 
@@ -148,6 +106,10 @@ end
     .nav-button:active {
         color: var(--color-primary);
         transform: scale(0.9);
+    }
+
+    .nav-button-unavailable {
+        opacity: 0.55;
     }
 
     .nav-button-glyph {

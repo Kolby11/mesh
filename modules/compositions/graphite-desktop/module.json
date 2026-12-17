@@ -9,7 +9,8 @@
       "modules": {
         "@mesh/graphite-sketchbook": ">=0.1.0",
         "@mesh/graphite": ">=0.1.0",
-        "@mesh/settings": ">=0.1.0"
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0"
       }
     },
     "compose": {
@@ -20,6 +21,7 @@
           "active": true
         },
         "@mesh/graphite-sketchbook#margin": {
+          "role": "dock",
           "module": "@mesh/graphite-sketchbook",
           "entrypoint": "main",
           "active": true,
@@ -33,31 +35,40 @@
           "module": "@mesh/settings",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
         }
       },
       "settings": {
         "@mesh/graphite-sketchbook#margin": {
-          "props": { "global": { "part": "margin" } }
+          "props": {
+            "global": {
+              "part": "margin"
+            }
+          }
         },
         "shell": {
           "fonts": {
             "ui_family": "FantasqueSansM Nerd Font"
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       },
       "providers": {
-        "mesh.media": "@mesh/mpris-media",
-        "mesh.wm": "@mesh/hyprland-wm",
-        "mesh.network": "@mesh/networkmanager-network",
-        "mesh.power": "@mesh/upower-power",
+        "mesh.device": "@mesh/device-info",
         "mesh.audio": "@mesh/pipewire-audio",
-        "mesh.notifications": "@mesh/freedesktop-notifications",
-        "mesh.apps": "@mesh/hyprland-apps",
         "mesh.wallpapers": "@mesh/wallpaper-directory",
         "mesh.session": "@mesh/systemd-session"
       },
       "resources": {
         "theme": "@mesh/graphite",
+        "themeBinding": "paired",
         "icons": [
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"
@@ -66,7 +77,8 @@
       "backgroundServices": [
         "@mesh/hyprland-display",
         "@mesh/hyprland-input",
-        "@mesh/timedatectl-time"
+        "@mesh/timedatectl-time",
+        "@mesh/hyprland-config"
       ]
     }
   }

@@ -1,0 +1,205 @@
+:root {
+  --animation-duration-extra-long: 0;
+  --animation-duration-fast: 0;
+  --animation-duration-long: 0;
+  --animation-duration-medium: 0;
+  --animation-duration-short: 0;
+  --animation-scale-hover: 1;
+  --animation-scale-press: 1;
+  --effect-backdrop-blur-surface-radius: 0px;
+  --effect-backdrop-blur-popup-radius: 0px;
+  --elevation-2xl: 0;
+  --elevation-lg: 0;
+  --elevation-md: 0;
+  --elevation-sm: 0;
+  --elevation-xl: 0;
+  --radius-2xl: 0;
+  --radius-full: 0;
+  --radius-lg: 0;
+  --radius-md: 0;
+  --radius-sm: 0;
+  --radius-xl: 0;
+  --shape-corner-extra-large: 0;
+  --shape-corner-extra-small: 0;
+  --shape-corner-large: 0;
+  --shape-corner-medium: 0;
+  --shape-corner-small: 0;
+  --shadow-umbra-lg: 8px 8px 0 #000000;
+  --shadow-umbra-md: 6px 6px 0 #000000;
+  --shadow-umbra-sm: 4px 4px 0 #000000;
+  --typography-family: "UbuntuMono Nerd Font Mono";
+  --typography-family-brand: "UbuntuMono Nerd Font Mono";
+  --typography-family-plain: "UbuntuMono Nerd Font Mono";
+  --typography-size-2xl: 28;
+  --typography-size-3xl: 36;
+  --typography-size-lg: 18;
+  --typography-size-md: 16;
+  --typography-size-sm: 14;
+  --typography-size-xl: 22;
+  --typography-size-xs: 13;
+  --color-selection-background: #00aaaa;
+  --color-selection-foreground: #000000;
+  --effect-backdrop-blur-surface-background: #aaaaaa;
+  --effect-backdrop-blur-popup-background: #aaaaaa;
+  --color-background: #0000aa;
+  --color-on-background: #ffffff;
+  --color-border: #000000;
+  --color-border-muted: #555555;
+  --color-disabled: #555555;
+  --color-on-disabled: #aaaaaa;
+  --color-error: #aa0000;
+  --color-on-error: #ffffff;
+  --color-error-container: #aa0000;
+  --color-on-error-container: #ffffff;
+  --color-info: #0000aa;
+  --color-on-info: #ffffff;
+  --color-info-container: #0000aa;
+  --color-on-info-container: #ffffff;
+  --color-success: #00aa00;
+  --color-on-success: #000000;
+  --color-success-container: #00aa00;
+  --color-on-success-container: #000000;
+  --color-warning: #aa5500;
+  --color-on-warning: #ffffff;
+  --color-warning-container: #aa5500;
+  --color-on-warning-container: #ffffff;
+  --color-inverse-surface: #000000;
+  --color-inverse-on-surface: #aaaaaa;
+  --color-inverse-primary: #55ffff;
+  --color-link: #0000aa;
+  --color-on-link: #ffffff;
+  --color-on-surface: #000000;
+  --color-on-surface-variant: #000000;
+  --color-outline: #000000;
+  --color-outline-variant: #555555;
+  --color-primary: #0000aa;
+  --color-on-primary: #ffffff;
+  --color-primary-container: #00aaaa;
+  --color-on-primary-container: #000000;
+  --color-secondary: #00aaaa;
+  --color-on-secondary: #000000;
+  --color-secondary-container: #00aaaa;
+  --color-on-secondary-container: #000000;
+  --color-tertiary: #aa00aa;
+  --color-on-tertiary: #ffffff;
+  --color-tertiary-container: #aa00aa;
+  --color-on-tertiary-container: #ffffff;
+  --color-scrim: #000000;
+  --color-shadow: #000000;
+  --color-surface: #aaaaaa;
+  --color-surface-bright: #ffffff;
+  --color-surface-dim: #aaaaaa;
+  --color-surface-container: #aaaaaa;
+  --color-surface-container-low: #aaaaaa;
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-container-high: #c0c0c0;
+  --color-surface-container-highest: #d0d0d0;
+  --color-surface-tint: #0000aa;
+  --color-surface-variant: #c0c0c0;
+  --shadow-colored-primary: 4px 4px 0 #000000;
+  --material-surface-control: linear-gradient(#c0c0c0, #c0c0c0);
+  --material-rim-inset: #000000;
+  --material-rim: #000000;
+  --material-shadow-card: 8px 8px 0 #000000;
+  --material-shadow-dock: none;
+}
+
+button {
+  border-radius: 0;
+  border-width: 1;
+  border-color: var(--color-outline);
+  background: var(--color-surface-container-high);
+}
+
+input {
+  border-radius: 0;
+  border-color: var(--color-outline);
+  background: var(--color-surface-container-lowest);
+}
+
+node {
+  transition: none;
+}
+
+tooltip {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  border: 0px solid var(--color-primary);
+  border-radius: 0;
+  box-shadow: 4px 4px 0 var(--color-shadow);
+  padding: 2px 8px;
+  font-size: 16px;
+}
+
+/* The shared glass family draws flat text-mode fills: no translucency,
+   blur or refraction. */
+@module "@mesh/glass-material" {
+  :root {
+    --glass-surface-recording: linear-gradient(#aa0000, #aa0000);
+    --glass-surface-focused: linear-gradient(#00aaaa, #00aaaa);
+    --glass-surface-battery: linear-gradient(#00aa00, #00aa00);
+    --glass-surface-battery-low: linear-gradient(#aa0000, #aa0000);
+    --glass-surface-active: linear-gradient(#00aaaa, #00aaaa);
+    --glass-fill-occupied: #00aaaa;
+    --glass-settings-selected: linear-gradient(#0000aa, #0000aa);
+    --glass-settings-selected-text: #ffffff;
+    --glass-control-fill-selected: linear-gradient(#0000aa, #0000aa);
+    --glass-control-text-selected: #ffffff;
+    --glass-control-fill-primary: linear-gradient(#0000aa, #0000aa);
+    --glass-control-fill-danger: linear-gradient(#aa0000, #aa0000);
+    --glass-border-width: 2px;
+    --glass-radius-bar: 0px;
+    --glass-radius-switch: 0px;
+    --glass-radius-control: 0px;
+    --glass-radius-card: 0px;
+    --glass-radius-window: 0px;
+    --glass-radius-round: 0px;
+    --glass-shadow-group: none;
+    --glass-control-shadow: none;
+    --glass-settings-surface: linear-gradient(#aaaaaa, #aaaaaa);
+    --glass-settings-toolbar: #0000aa;
+    --glass-settings-toolbar-image: linear-gradient(#0000aa, #0000aa);
+    --glass-settings-toolbar-text: #ffffff;
+    --glass-settings-sidebar: #aaaaaa;
+    --glass-settings-divider: #000000;
+    --glass-settings-rim: #000000;
+    --glass-text: #000000;
+    --glass-text-heading: #000000;
+    --glass-text-strong: #000000;
+    --glass-text-muted: #000000;
+    --glass-text-caption: #000000;
+    --glass-rim-control: #000000;
+    --glass-rim-hover: #000000;
+    --glass-hover: #00aaaa;
+    --glass-fill-subtle: #c0c0c0;
+  }
+}
+
+@module "@mesh/glass-notifications" {
+  :root {
+    --toast-radius: 0px;
+  }
+}
+
+@module "@mesh/keybind-help" {
+  :root {
+    --keybind-radius-panel: 0px;
+    --keybind-radius-search: 0px;
+    --keybind-radius-row: 0px;
+    --keybind-radius-keycap: 0px;
+    --keybind-radius-round: 0px;
+  }
+}
+
+/* Window look (Hyprland, through @mesh/hyprland-config): square text-mode
+   windows with a bright rule and a hard shadow one cell down and right. */
+:root {
+  --window-radius: 0;
+  --window-border-width: 2px;
+  --window-gap-inner: 6px;
+  --window-gap-outer: 10px;
+  --window-border-active: #ffffff;
+  --window-border-inactive: #00aaaa;
+  --window-shadow: 8px 8px 0 #000000;
+  --window-blur: 0px;
+}

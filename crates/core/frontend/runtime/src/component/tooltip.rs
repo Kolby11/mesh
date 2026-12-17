@@ -2,7 +2,7 @@ use mesh_core_animation::{Easing, apply_easing};
 use mesh_core_config::TooltipSettings;
 use mesh_core_elements::style::{
     BackgroundPaint, BoxShadow, Color, GradientGeometry, TooltipAnchor, parse_animation_shorthand,
-    parse_backdrop_filter, parse_background_image, parse_box_shadows, parse_transform,
+    parse_backdrop_filter, parse_background_image, parse_box_shadows_with_current_color, parse_transform,
 };
 use mesh_core_render::{DamageRect, TooltipPaintStyle};
 use mesh_core_theme::Theme;
@@ -174,9 +174,12 @@ pub(super) fn tooltip_paint_style_from_theme(theme: &Theme) -> TooltipPaintStyle
     if let Some(image) = value("background-image") {
         style.background_gradient = vertical_gradient(&image);
     }
+    let mut current_color_shadows = 0;
     if let Some(shadows) = value("box-shadow") {
         style.shadows = [BoxShadow::NONE; TooltipPaintStyle::MAX_SHADOWS];
-        for (slot, shadow) in style.shadows.iter_mut().zip(parse_box_shadows(&shadows)) {
+        let (shadows, current) = parse_box_shadows_with_current_color(&shadows);
+        current_color_shadows = current;
+        for (slot, shadow) in style.shadows.iter_mut().zip(shadows) {
             *slot = BoxShadow {
                 offset_x: shadow
                     .offset_x
@@ -200,6 +203,11 @@ pub(super) fn tooltip_paint_style_from_theme(theme: &Theme) -> TooltipPaintStyle
     }
     if let Some(foreground) = color("color") {
         style.foreground = foreground;
+    }
+    for (index, shadow) in style.shadows.iter_mut().enumerate() {
+        if current_color_shadows & (1 << index) != 0 {
+            shadow.color = style.foreground;
+        }
     }
     if let Some(width) = length("border-width") {
         style.border_width = width;

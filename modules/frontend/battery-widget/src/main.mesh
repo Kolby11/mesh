@@ -10,7 +10,7 @@
 </template>
 
 <script lang="luau">
-local power = require("mesh.power")
+local power = require("@mesh/power/model")
 
 newline = "\n"
 battery_icon_name = "battery-empty"
@@ -20,17 +20,6 @@ remaining_label = "--"
 rate_key = "nav.discharging"
 rate_label = "--"
 health_label = "--"
-
-function round_percent(level_value)
-    local safe = level_value or 0
-    if safe < 0 then
-        safe = 0
-    end
-    if safe > 100 then
-        safe = 100
-    end
-    return math.floor(safe + 0.5)
-end
 
 function format_minutes(total_minutes)
     if total_minutes == nil or total_minutes <= 0 then
@@ -78,7 +67,8 @@ function battery_icon_for(percent_value)
 end
 
 effect(function(self)
-    if not power or not power.available then
+    local cell = power.battery()
+    if not cell.present then
         battery_icon_name = "battery-empty"
         battery_label = "N/A"
         remaining_key = "nav.time_to_empty"
@@ -89,17 +79,16 @@ effect(function(self)
         return
     end
 
-    local percent_value = round_percent(power.level)
-    local charging = power.charging or false
+    local percent_value = cell.percent
+    local charging = cell.charging
 
     battery_icon_name = battery_icon_for(percent_value)
     battery_label = mesh.locale.format_percent(percent_value)
     remaining_key = charging and "nav.time_to_full" or "nav.time_to_empty"
-    remaining_label = charging and format_minutes(power.time_to_full_minutes)
-        or format_minutes(power.time_remaining_minutes)
+    remaining_label = format_minutes(cell.minutes)
     rate_key = charging and "nav.charging" or "nav.discharging"
-    rate_label = format_watts(power.power_draw_watts)
-    health_label = format_health(power.health_percent)
+    rate_label = format_watts(cell.watts)
+    health_label = format_health(cell.health)
 end)
 </script>
 

@@ -1,4 +1,6 @@
 {
   "tasks": "Aplikácie",
-  "settings": "Nastavenia"
+  "settings": "Nastavenia",
+  "apps": "Aplikácie",
+  "apps_hint": "Otvoriť spúšťač aplikácií"
 }

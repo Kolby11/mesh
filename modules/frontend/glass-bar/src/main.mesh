@@ -37,11 +37,11 @@
     {:else}
         <row class="desktop-bar" class:floating={props.desktop_layout == "floating"} class:paper={props.desktop_layout == "paper"} class:taskbar={props.desktop_layout == "tapedeck"} class:rail={props.desktop_layout == "rail"}>
             <row class="start" class:rail-group={props.desktop_layout == "rail"}>
-                <button class="bar-button app-menu" class:rail-button={props.desktop_layout == "rail"} class:rail-menu={props.desktop_layout == "rail"} class:task-chrome={props.desktop_layout == "tapedeck"} ref="glassLauncher" title={t("desktop.apps")} aria-label={t("desktop.apps")} aria-haspopup="true">
+                <button class="bar-button app-menu" class:rail-button={props.desktop_layout == "rail"} class:rail-menu={props.desktop_layout == "rail"} class:task-chrome={props.desktop_layout == "tapedeck"} ref="glassLauncher" onclick={onLauncher} title={t("desktop.apps")} aria-label={t("desktop.apps")} aria-haspopup="true">
                     {#if props.desktop_layout == "paper"}
                         <text class="brand">Mesh</text>
                     {:else}
-                        <icon name="view-grid" size="18" />
+                        <icon name="applications-all" size="18" />
                         <text hidden={props.desktop_layout ~= "tapedeck"}>{t("desktop.apps")}</text>
                     {/if}
                     <Launcher side={props.desktop_layout == "rail" and "right" or "bottom"} />
@@ -52,7 +52,7 @@
                     <button class="bar-button menu-action" onclick={onWallpapers}><text>{t("bar.wallpapers")}</text></button>
                 {/if}
                 <box class="switcher-slot" class:rail-switcher={props.desktop_layout == "rail"}>
-                    <ProfileSwitcher trigger_hover="var(--glass-hover)" trigger_color="var(--color-on-surface)" side={props.desktop_layout == "rail" and "right" or "bottom"} />
+                    <ProfileSwitcher trigger_hover="var(--glass-hover)" trigger_color={props.desktop_layout == "rail" and "var(--color-on-secondary-fixed)" or "var(--color-on-surface)"} side={props.desktop_layout == "rail" and "right" or "bottom"} />
                 </box>
             </row>
 
@@ -162,6 +162,8 @@ effect(function()
     wm.set_glass_strength(blur, liquid)
 end)
 
+-- Settings, the dashboard, the wallpaper picker and the radial launcher share
+-- the `overlay` exclusive group, so showing one hides the others.
 function onSettings()
     mesh.shell.show_surface("@mesh/settings")
 end
@@ -174,6 +176,15 @@ function onWallpapers()
     mesh.shell.toggle_surface("@mesh/wallpaper-parallax")
 end
 
+-- The launcher is a popover, not an overlay surface, so it clears the
+-- overlays it would otherwise sit on itself.
+local OVERLAYS = { "@mesh/settings", "@mesh/glass-dashboard", "@mesh/wallpaper-parallax", "@mesh/radial-launcher" }
+function onLauncher()
+    for _, other in OVERLAYS do
+        pcall(mesh.shell.hide_surface, other)
+    end
+end
+
 window_title = ""
 tasks = {}
 
@@ -183,7 +194,7 @@ effect(function()
         window_title = window and window.title or ""
     elseif props.desktop_layout == "tapedeck" or props.desktop_layout == "rail" then
         local running = {}
-        for _, app in apps.apps or {} do
+        for _, app in apps.apps do
             if app.running then
                 running[#running + 1] = {
                     id = app.id,
@@ -371,6 +382,7 @@ function onActivate(id) apps.activate(id) end
         background: var(--color-inverse-surface);
         color: var(--color-inverse-on-surface);
     }
+    @context (edge: right) { .desktop-bar.rail { margin: 16px 16px 16px 0; } }
 
     .start, .end {
         align-items: center;
@@ -421,7 +433,7 @@ function onActivate(id) apps.activate(id) end
     .rail-icon { width: 30px; height: 30px; color: inherit; }
 
     .switcher-slot { width: 28px; height: 28px; flex-shrink: 0; }
-    .rail-switcher { --profile-switcher-foreground: var(--color-on-secondary-fixed); width: 36px; height: 36px; border-radius: 18px; background: var(--color-secondary-fixed-dim); }
+    .rail-switcher { width: 36px; height: 36px; border-radius: 18px; background: var(--color-secondary-fixed-dim); }
 
     .bar-button {
         min-width: 28px;
@@ -446,6 +458,9 @@ function onActivate(id) apps.activate(id) end
         background: var(--color-primary-fixed-dim);
         color: var(--color-on-primary-fixed);
     }
+
+    .rail-menu:hover,
+    .rail-menu:expanded { background: var(--color-primary-fixed); }
 
     .task-list {
         min-width: 0;

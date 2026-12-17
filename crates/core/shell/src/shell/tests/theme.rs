@@ -529,6 +529,7 @@ fn shell_theme_backend_candidate_receives_resolved_active_theme_setting() {
         interface: "mesh.theme".to_string(),
         service_name: "theme".to_string(),
         entrypoint_path: PathBuf::from("src/main.luau"),
+        script_name: "@mesh/shell-theme/main.luau".to_string(),
         script_source: String::new(),
         capabilities: mesh_core_capability::CapabilitySet::default(),
         settings: serde_json::json!({}),
@@ -561,6 +562,7 @@ fn shell_theme_fallback_backend_restart_keeps_latest_state_on_resolved_theme() {
         interface: "mesh.theme".to_string(),
         service_name: "theme".to_string(),
         entrypoint_path: PathBuf::from("src/main.luau"),
+        script_name: "@mesh/shell-theme/main.luau".to_string(),
         script_source: String::new(),
         capabilities: mesh_core_capability::CapabilitySet::default(),
         settings: serde_json::json!({}),
@@ -1691,6 +1693,39 @@ fn font_size_updates_theme_and_persists_with_validated_bounds() {
     shell.apply_set_font_size(14).unwrap();
     assert_eq!(shell.theme.active().text_scale(), 1.0);
     assert_eq!(shell.theme.active().ui_scale(), 1.5);
+}
+
+#[test]
+fn theme_context_setting_writes_the_root_set_and_folds_token_layers() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("theme.css"),
+        ":root { --spacing-md: 12px; } @context (density: compact) { :root { --spacing-md: 6px; } }",
+    )
+    .unwrap();
+    let graph = graph_with_theme_source(dir.path(), "dense", "theme.css");
+    let mut settings = mesh_core_config::ShellSettings::default();
+    settings.theme.active = "@mesh/test-theme:dense".into();
+    let prepare = |settings: &mesh_core_config::ShellSettings| {
+        crate::shell::prepare_theme_state_for_graph(settings, &graph)
+            .unwrap()
+            .unwrap()
+            .engine
+            .active()
+            .clone()
+    };
+    let plain = prepare(&settings);
+    assert_eq!(plain.token("spacing.md").unwrap().to_string(), "12px");
+    assert!(plain.root_context().is_none());
+
+    settings.theme.context = serde_json::json!({ "density": "compact", "shape": "round" })
+        .as_object()
+        .unwrap()
+        .clone();
+    let dense = prepare(&settings);
+    assert_eq!(dense.token("spacing.md").unwrap().to_string(), "6px");
+    assert_eq!(dense.root_context().get().value("density"), Some("compact"));
+    assert!(dense.root_context_set().get().has("density", "compact"));
 }
 
 #[test]

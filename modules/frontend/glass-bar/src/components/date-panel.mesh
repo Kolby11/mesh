@@ -52,6 +52,7 @@
 
 <script lang="luau">
 local NotificationCenter = require("./notification-center.mesh")
+local clock_model = require("@mesh/clock/model")
 local t = import("mesh.i18n", "t")
 local settings_ok, settings_service = pcall(require, "mesh.settings")
 if not settings_ok then settings_service = nil end
@@ -75,18 +76,20 @@ local function days_in_month(year, month)
     if month == 2 then return leap(year) and 29 or 28 end
     return ({31,28,31,30,31,30,31,31,30,31,30,31})[month]
 end
+-- CLDR names are lower-case in many locales; the panel sets them as headings.
+local function heading(name)
+    local rest = utf8.offset(name, 2) or #name + 1
+    return mesh.locale.upper(string.sub(name, 1, rest - 1)) .. string.sub(name, rest)
+end
 effect(function()
     local now = calendar_timestamp
-    local year = tonumber(os.date("%Y", now)) or 2026
-    local month = tonumber(os.date("%m", now)) or 1
-    local today = tonumber(os.date("%d", now)) or 1
-    -- os.date's %w counts from Sunday = 0; the catalog counts from Monday = 1.
-    local weekday = ((tonumber(os.date("%w", now)) or 0) + 6) % 7 + 1
-    weekday_label = t("calendar.weekday_name." .. tostring(weekday))
+    local parts = clock_model.parts(now)
+    local year, month, today = parts.year, parts.month, parts.day
+    weekday_label = heading(parts.weekday_name)
     date_label = mesh.locale.format_date(now, "long")
     local total = year * 12 + month - 1 + month_offset
     local shown_year, shown_month = math.floor(total / 12), total % 12 + 1
-    local month_name = t("calendar.month." .. tostring(shown_month))
+    local month_name = heading(mesh.locale.format_month(os.time({ year = shown_year, month = shown_month, day = 15, hour = 12 })))
     month_label = shown_year == year and month_name or month_name .. " " .. tostring(shown_year)
     local week_start = ({ monday = 1, sunday = 7, saturday = 6 })[pref("first_day", "monday")] or 1
     local initials = {}
@@ -94,11 +97,11 @@ effect(function()
         initials[index] = { key = index, text = t("calendar.weekday_initial." .. tostring((week_start + index - 2) % 7 + 1)) }
     end
     weekday_labels = initials
-    -- Gregorian weekday of the first, Sunday = 0; no timezone/DST arithmetic.
+    -- Gregorian weekday of the first, Sunday = 0 (week_start 7 is Sunday too); no timezone/DST arithmetic.
     local y = shown_year - (shown_month < 3 and 1 or 0)
     local offsets = {0,3,2,5,0,3,5,1,4,6,2,4}
     local sunday_first = (y + math.floor(y/4) - math.floor(y/100) + math.floor(y/400) + offsets[shown_month] + 1) % 7
-    local first = (sunday_first + 8 - week_start) % 7
+    local first = (sunday_first - week_start + 7) % 7
     local previous_month = shown_month == 1 and 12 or shown_month - 1
     local previous_year = shown_month == 1 and shown_year - 1 or shown_year
     local previous_days = days_in_month(previous_year, previous_month)

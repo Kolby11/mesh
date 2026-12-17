@@ -122,3 +122,15 @@ pub(super) fn draw(canvas: &Canvas, rect: Rect, radii: Corners, rim: f32, light:
     canvas.restore_to_count(saved);
     true
 }
+
+/// Drop rasters nothing else draws, and the first-sight markers. Returns
+/// the bytes released.
+pub(super) fn release_unreferenced() -> usize {
+    MASKS.with(|cache| {
+        cache.borrow_mut().retain(|_, image| {
+            image
+                .as_ref()
+                .is_some_and(|image| !crate::surface::icon::image_is_unique(image))
+        })
+    })
+}

@@ -170,7 +170,7 @@ impl StyleRuleIndex {
         new: &StyleNodeAttrs<'_>,
         context: StyleContext,
     ) -> bool {
-        if old.tag != new.tag || old.id != new.id {
+        if old.tag != new.tag || old.id != new.id || old.context != new.context {
             return false;
         }
         // Checked before `is_for`, which compares every rule: with no changed
@@ -426,7 +426,9 @@ pub(super) enum IndexedProperty {
     Lowered {
         name: String,
         strict_animation: bool,
-        background_image: bool,
+        /// `background-image` or `mask-image`, whose resolved value is
+        /// checked before it applies.
+        validates_image: bool,
         literal_property: Option<LiteralProperty>,
     },
     StaticDiagnostic {
@@ -599,7 +601,7 @@ impl IndexedProperty {
         Self::Lowered {
             name: property.to_owned(),
             strict_animation: is_strict_animation_property(property),
-            background_image: property == "background-image",
+            validates_image: matches!(property, "background-image" | "mask-image"),
             literal_property: LiteralProperty::from_name(property),
         }
     }

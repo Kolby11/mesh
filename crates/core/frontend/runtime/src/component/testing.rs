@@ -78,12 +78,14 @@ pub fn audio_network_catalog() -> InterfaceCatalog {
                 name: "percent".into(),
                 field_type: "float".into(),
                 description: None,
+                default: Some(serde_json::json!(0)),
                 ..Default::default()
             },
             ContractStateField {
                 name: "muted".into(),
                 field_type: "boolean".into(),
                 description: None,
+                default: Some(serde_json::json!(false)),
                 ..Default::default()
             },
         ],
@@ -229,6 +231,7 @@ pub fn audio_network_catalog() -> InterfaceCatalog {
             ("themes", "object[]"),
             ("scope", "string"),
             ("can_pin", "boolean"),
+            ("binding", "string?"),
             ("available", "string[]"),
             ("system_resources", "object"),
         ]
@@ -728,11 +731,11 @@ pub fn test_frontend_component_with_local_components(
     let compiled = CompiledFrontendModule {
         manifest,
         source_path: PathBuf::from("src/main.mesh"),
-        component: parse_component(source).unwrap(),
+        component: parse_component(source).unwrap().into(),
         public_props: Default::default(),
         local_components: local_components
             .iter()
-            .map(|(name, source)| ((*name).to_string(), parse_component(source).unwrap()))
+            .map(|(name, source)| ((*name).to_string(), parse_component(source).unwrap().into()))
             .collect(),
         module_component_imports: HashMap::new(),
         watched_paths: Vec::new(),
@@ -780,7 +783,7 @@ pub fn test_frontend_component_with_manifest(
     let compiled = CompiledFrontendModule {
         manifest,
         source_path: PathBuf::from("src/main.mesh"),
-        component: parse_component(source).unwrap(),
+        component: parse_component(source).unwrap().into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),
@@ -845,6 +848,58 @@ pub fn shipped_default_theme_mode(mode: &str) -> Theme {
         .unwrap_or_else(|err| panic!("failed to load default theme mode {mode}: {err}"))
 }
 
+/// A shipped theme pack's mode, named by its stylesheet, composed over the
+/// themes it extends as the shell's theme catalog loads it.
+pub fn shipped_theme_file(local_id: &str, file: &str) -> Theme {
+    let themes = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../..")
+        .join("modules/themes")
+        .canonicalize()
+        .unwrap();
+    let mut descriptors = Vec::new();
+    let mut wanted = None;
+    for entry in std::fs::read_dir(&themes).unwrap() {
+        let dir = entry.unwrap().path();
+        let Ok(raw) = std::fs::read(dir.join("module.json")) else {
+            continue;
+        };
+        let manifest: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+        let module = manifest["name"].as_str().unwrap();
+        for pack in manifest["mesh"]["contributes"]["themes"].as_array().unwrap() {
+            let id = pack["id"].as_str().unwrap();
+            let modes = pack["modes"].as_object().unwrap();
+            if id == local_id {
+                let mode = modes
+                    .iter()
+                    .find(|(_, path)| path.as_str() == Some(file))
+                    .unwrap_or_else(|| panic!("theme {local_id} has no mode in {file}"));
+                wanted = Some((format!("{module}:{id}"), mode.0.clone()));
+            }
+            descriptors.push(
+                mesh_core_theme::ThemePackDescriptor::new(
+                    format!("{module}:{id}"),
+                    module,
+                    id,
+                    None,
+                    &dir,
+                    modes
+                        .iter()
+                        .map(|(mode, path)| (mode.clone(), path.as_str().unwrap().to_string())),
+                    pack["default_mode"].as_str().map(str::to_owned),
+                )
+                .unwrap()
+                .with_extends(pack["extends"].as_str().map(str::to_owned))
+                .unwrap(),
+            );
+        }
+    }
+    let (id, mode) = wanted.unwrap_or_else(|| panic!("no shipped theme {local_id}"));
+    mesh_core_theme::ThemeCatalog::from_descriptors(descriptors)
+        .unwrap()
+        .load_pack(&id, &mode)
+        .unwrap()
+}
+
 pub fn module_material_theme(
     pack: &mesh_core_theme::Theme,
     module: &str,
@@ -901,6 +956,17 @@ pub fn test_frontend_component_with_required_icons(
     source: &str,
     required_icons: &[&str],
 ) -> FrontendSurfaceComponent {
+    test_frontend_component_with_icon_check(source, required_icons, false)
+}
+
+/// Like [`test_frontend_component_with_required_icons`], optionally skipping
+/// the declared-icon check at mount for a later
+/// [`FrontendSurfaceComponent::take_deferred_declared_icon_check`].
+pub fn test_frontend_component_with_icon_check(
+    source: &str,
+    required_icons: &[&str],
+    defer_icon_check: bool,
+) -> FrontendSurfaceComponent {
     let mut manifest = minimal_test_manifest("@test/reactive-surface");
     manifest.icon_requirements.required = required_icons
         .iter()
@@ -909,7 +975,7 @@ pub fn test_frontend_component_with_required_icons(
     let compiled = CompiledFrontendModule {
         manifest,
         source_path: PathBuf::from("src/main.mesh"),
-        component: parse_component(source).unwrap(),
+        component: parse_component(source).unwrap().into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),
@@ -931,6 +997,9 @@ pub fn test_frontend_component_with_required_icons(
         InterfaceCatalog::default(),
         test_settings_store(),
     );
+    if defer_icon_check {
+        component = component.with_deferred_declared_icon_diagnostics();
+    }
     component
         .mount(ComponentContext {
             component_id: "@test/reactive-surface".into(),
@@ -956,7 +1025,7 @@ pub fn test_frontend_component_with_catalog(
     let compiled = CompiledFrontendModule {
         manifest,
         source_path: PathBuf::from("src/main.mesh"),
-        component: parse_component(source).unwrap(),
+        component: parse_component(source).unwrap().into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),
@@ -1052,7 +1121,8 @@ pub fn real_frontend_module_component(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../../modules/frontend/navigation-bar/src/main.mesh"
         )))
-        .unwrap(),
+        .unwrap()
+        .into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),
@@ -1066,7 +1136,8 @@ pub fn real_frontend_module_component(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../../modules/frontend/audio-popover/src/main.mesh"
         )))
-        .unwrap(),
+        .unwrap()
+        .into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),
@@ -1080,7 +1151,8 @@ pub fn real_frontend_module_component(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../../modules/frontend/language-popover/src/main.mesh"
         )))
-        .unwrap(),
+        .unwrap()
+        .into(),
         public_props: Default::default(),
         local_components: HashMap::from([(
             "BubbleOptions".into(),
@@ -1088,7 +1160,8 @@ pub fn real_frontend_module_component(
                 env!("CARGO_MANIFEST_DIR"),
                 "/../../../../modules/frontend/shared/components/bubble-options.mesh"
             )))
-            .unwrap(),
+            .unwrap()
+            .into(),
         )]),
         module_component_imports: HashMap::new(),
         watched_paths: Vec::new(),
@@ -1101,7 +1174,8 @@ pub fn real_frontend_module_component(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../../modules/frontend/theme-selector/src/main.mesh"
         )))
-        .unwrap(),
+        .unwrap()
+        .into(),
         public_props: Default::default(),
         local_components: HashMap::from([(
             "BubbleOptions".into(),
@@ -1109,7 +1183,8 @@ pub fn real_frontend_module_component(
                 env!("CARGO_MANIFEST_DIR"),
                 "/../../../../modules/frontend/shared/components/bubble-options.mesh"
             )))
-            .unwrap(),
+            .unwrap()
+            .into(),
         )]),
         module_component_imports: HashMap::new(),
         watched_paths: Vec::new(),
@@ -1122,7 +1197,8 @@ pub fn real_frontend_module_component(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../../modules/frontend/quick-settings/src/main.mesh"
         )))
-        .unwrap(),
+        .unwrap()
+        .into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),
@@ -1136,7 +1212,7 @@ pub fn real_frontend_module_component(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../../modules/frontend/debug-inspector/src/main.mesh"
         )))
-        .unwrap(),
+        .unwrap().into(),
         public_props: Default::default(),
         local_components: HashMap::from([
             (
@@ -1145,7 +1221,7 @@ pub fn real_frontend_module_component(
                     env!("CARGO_MANIFEST_DIR"),
                     "/../../../../modules/frontend/debug-inspector/src/components/elements-view.mesh"
                 )))
-                .unwrap(),
+                .unwrap().into(),
             ),
             (
                 "ViewTabs".into(),
@@ -1153,7 +1229,7 @@ pub fn real_frontend_module_component(
                     env!("CARGO_MANIFEST_DIR"),
                     "/../../../../modules/frontend/debug-inspector/src/components/view-tabs.mesh"
                 )))
-                .unwrap(),
+                .unwrap().into(),
             ),
             (
                 "OverviewView".into(),
@@ -1161,7 +1237,7 @@ pub fn real_frontend_module_component(
                     env!("CARGO_MANIFEST_DIR"),
                     "/../../../../modules/frontend/debug-inspector/src/components/overview-view.mesh"
                 )))
-                .unwrap(),
+                .unwrap().into(),
             ),
             (
                 "ModulesView".into(),
@@ -1169,7 +1245,7 @@ pub fn real_frontend_module_component(
                     env!("CARGO_MANIFEST_DIR"),
                     "/../../../../modules/frontend/debug-inspector/src/components/modules-view.mesh"
                 )))
-                .unwrap(),
+                .unwrap().into(),
             ),
             (
                 "SurfacesView".into(),
@@ -1177,7 +1253,7 @@ pub fn real_frontend_module_component(
                     env!("CARGO_MANIFEST_DIR"),
                     "/../../../../modules/frontend/debug-inspector/src/components/surfaces-view.mesh"
                 )))
-                .unwrap(),
+                .unwrap().into(),
             ),
             (
                 "BackendServicesView".into(),
@@ -1185,7 +1261,7 @@ pub fn real_frontend_module_component(
                     env!("CARGO_MANIFEST_DIR"),
                     "/../../../../modules/frontend/debug-inspector/src/components/backend-services-view.mesh"
                 )))
-                .unwrap(),
+                .unwrap().into(),
             ),
             (
                 "BenchmarkView".into(),
@@ -1193,7 +1269,7 @@ pub fn real_frontend_module_component(
                     env!("CARGO_MANIFEST_DIR"),
                     "/../../../../modules/frontend/debug-inspector/src/components/benchmark-view.mesh"
                 )))
-                .unwrap(),
+                .unwrap().into(),
             ),
         ]),
         module_component_imports: HashMap::new(),
@@ -1807,12 +1883,14 @@ pub fn settings_catalog() -> InterfaceCatalog {
         "mesh.locale",
         "mesh.keybinds",
     ] {
+        let mut version = None;
         for contract in builtins.contracts_for(interface) {
+            version = Some(contract.version.to_string());
             catalog.register_contract(contract);
         }
         catalog.register_provider(InterfaceProvider {
             interface: interface.into(),
-            version: Some("1.0".into()),
+            version,
             base_module: None,
             provider_module: "@mesh/shell".into(),
             backend_name: "Fixture Core Service".into(),

@@ -1,4 +1,5 @@
 use super::*;
+use mesh_core_scripting::clock::ManualClock;
 
 const WIDTH: u32 = 520;
 const HEIGHT: u32 = 700;
@@ -104,40 +105,54 @@ fn cards(component: &FrontendSurfaceComponent) -> Vec<Toast> {
         .collect()
 }
 
-/// Paint and run due script tasks for `ms`, the way the shell loop does.
-fn run_for(component: &mut FrontendSurfaceComponent, ms: u64) -> Vec<CoreRequest> {
+/// One frame at 60 Hz on the held clock.
+const FRAME: Duration = Duration::from_millis(16);
+
+/// Paint and run due script tasks for `ms`, the way the shell loop does,
+/// one frame per [`FRAME`] of held time.
+fn run_for(component: &mut FrontendSurfaceComponent, clock: &ManualClock, ms: u64) -> Vec<CoreRequest> {
     let mut requests = Vec::new();
-    let until = std::time::Instant::now() + Duration::from_millis(ms);
+    let mut elapsed = Duration::ZERO;
     loop {
         requests.extend(component.tick().unwrap());
         paint(component, WIDTH, HEIGHT);
-        if std::time::Instant::now() >= until {
+        if elapsed >= Duration::from_millis(ms) {
             return requests;
         }
-        std::thread::sleep(Duration::from_millis(8));
+        clock.advance(FRAME);
+        elapsed += FRAME;
     }
 }
 
 /// (elapsed ms, toast) for the toast showing `summary`, sampled every frame
 /// for `ms` starting with the current frame.
-fn sample(component: &mut FrontendSurfaceComponent, summary: &str, ms: u64) -> Vec<(u128, Toast)> {
-    let started = std::time::Instant::now();
+fn sample(
+    component: &mut FrontendSurfaceComponent,
+    clock: &ManualClock,
+    summary: &str,
+    ms: u64,
+) -> Vec<(u128, Toast)> {
     let mut curve = Vec::new();
+    let mut elapsed = Duration::ZERO;
     loop {
         component.tick().unwrap();
         paint(component, WIDTH, HEIGHT);
         if let Some(card) = cards(component).iter().find(|toast| toast.summary == summary) {
-            curve.push((started.elapsed().as_millis(), card.clone()));
+            curve.push((elapsed.as_millis(), card.clone()));
         }
-        if started.elapsed() >= Duration::from_millis(ms) {
+        if elapsed >= Duration::from_millis(ms) {
             return curve;
         }
-        std::thread::sleep(Duration::from_millis(16));
+        clock.advance(FRAME);
+        elapsed += FRAME;
     }
 }
 
 #[test]
 fn toasts_drop_from_the_top_and_stack_newest_first() {
+    // Frames land exactly one FRAME apart however slowly the test runs, so
+    // the drop, slide and fade are sampled at the same points every time.
+    let clock = ManualClock::hold();
     let mut component = toast_host();
     let first = notification(1, "Notification", "Notification", false);
     let mut requests = publish(&mut component, std::slice::from_ref(&first));
@@ -146,7 +161,7 @@ fn toasts_drop_from_the_top_and_stack_newest_first() {
         requests.iter().any(|request| matches!(request, CoreRequest::ShowSurface { surface_id } if surface_id == SURFACE)),
         "{requests:?}"
     );
-    let drop = sample(&mut component, "Notification", 700);
+    let drop = sample(&mut component, &clock, "Notification", 700);
     let (_, entering) = &drop[0];
     assert!(entering.lift < -40.0 && entering.opacity < 0.3, "a new toast starts above its slot and transparent");
     assert!(
@@ -171,7 +186,7 @@ fn toasts_drop_from_the_top_and_stack_newest_first() {
 
     let second = notification(2, "Second", "", true);
     publish(&mut component, &[second, first.clone()]);
-    let push = sample(&mut component, "Notification", 700);
+    let push = sample(&mut component, &clock, "Notification", 700);
     let stacked = cards(&component);
     assert_eq!(stacked.iter().map(|toast| toast.summary.as_str()).collect::<Vec<_>>(), ["Second", "Notification"]);
     assert_eq!(stacked[0].height, 122.0);
@@ -185,14 +200,14 @@ fn toasts_drop_from_the_top_and_stack_newest_first() {
     assert!(stacked.iter().all(|toast| toast.slide.abs() < 0.5 && toast.opacity > 0.99), "{stacked:?}");
 
     publish(&mut component, std::slice::from_ref(&first));
-    let leave = sample(&mut component, "Second", 250);
+    let leave = sample(&mut component, &clock, "Second", 250);
     let leaving = cards(&component);
     assert_eq!(leaving.len(), 2, "a dismissed toast keeps its slot while it leaves");
     assert!(leaving[0].leaving && !leaving[1].leaving, "{leaving:?}");
     assert!(leave[0].1.opacity > 0.8, "{leave:?}");
     assert!(leave.last().unwrap().1.opacity < 0.2 && leave.last().unwrap().1.lift < -15.0, "it rises and fades out");
 
-    let close_up = sample(&mut component, "Notification", 600);
+    let close_up = sample(&mut component, &clock, "Notification", 600);
     let remaining = cards(&component);
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining[0].summary, "Notification");
@@ -205,7 +220,7 @@ fn toasts_drop_from_the_top_and_stack_newest_first() {
 
     let mut requests = publish(&mut component, &[]);
     requests.extend(component.settle_effects_offscreen().unwrap());
-    requests.extend(run_for(&mut component, 500));
+    requests.extend(run_for(&mut component, &clock, 500));
     assert!(cards(&component).is_empty());
     assert!(
         requests.iter().any(|request| matches!(request, CoreRequest::HideSurface { surface_id } if surface_id == SURFACE)),
@@ -237,6 +252,7 @@ fn publish_diagnostics(
 
 #[test]
 fn a_new_shell_error_toasts_and_details_opens_settings_on_it() {
+    let clock = ManualClock::hold();
     let mut component = toast_host();
     publish(&mut component, &[]);
     let issue_id = "@mesh/glass-widgets|@mesh/glass-widgets#default|frontend-runtime:render";
@@ -262,7 +278,7 @@ fn a_new_shell_error_toasts_and_details_opens_settings_on_it() {
         requests.iter().any(|request| matches!(request, CoreRequest::ShowSurface { surface_id } if surface_id == SURFACE)),
         "{requests:?}"
     );
-    run_for(&mut component, 50);
+    run_for(&mut component, &clock, 50);
     let toasts = cards(&component);
     assert_eq!(toasts.len(), 1, "{toasts:?}");
     assert_eq!(toasts[0].summary, "Glass widgets ran into a problem");
@@ -272,7 +288,7 @@ fn a_new_shell_error_toasts_and_details_opens_settings_on_it() {
 
     // A republished list with the same issue does not toast it twice.
     publish_diagnostics(&mut component, serde_json::json!([issue]));
-    run_for(&mut component, 50);
+    run_for(&mut component, &clock, 50);
     assert_eq!(cards(&component).len(), 1);
 
     let toast_id = format!("diagnostic:{issue_id}");
@@ -280,7 +296,7 @@ fn a_new_shell_error_toasts_and_details_opens_settings_on_it() {
         .call_namespaced_handler("onAction", &[toast_id.into(), "details".into()])
         .unwrap();
     requests.extend(component.settle_effects_offscreen().unwrap());
-    requests.extend(run_for(&mut component, 50));
+    requests.extend(run_for(&mut component, &clock, 50));
     assert!(
         requests.iter().any(|request| matches!(
             request,
@@ -296,9 +312,9 @@ fn a_new_shell_error_toasts_and_details_opens_settings_on_it() {
 
     // Resolution clears the issue, and a recurrence toasts again.
     publish_diagnostics(&mut component, serde_json::json!([]));
-    run_for(&mut component, 400);
+    run_for(&mut component, &clock, 400);
     assert!(cards(&component).is_empty());
     publish_diagnostics(&mut component, serde_json::json!([issue]));
-    run_for(&mut component, 50);
+    run_for(&mut component, &clock, 50);
     assert_eq!(cards(&component).len(), 1);
 }

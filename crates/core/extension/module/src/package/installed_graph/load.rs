@@ -75,7 +75,7 @@ fn retained_manifest(
         return None;
     }
     Some(LoadedModuleManifest {
-        manifest: node.manifest.clone(),
+        manifest: (*node.manifest).clone(),
         path: node.manifest_path.clone(),
         source: node.manifest_source,
         diagnostics: Vec::new(),

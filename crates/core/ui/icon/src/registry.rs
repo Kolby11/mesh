@@ -48,7 +48,7 @@ pub enum ResolvedTarget {
     File(PathBuf),
     Glyph {
         font_path: PathBuf,
-        font_bytes: Option<std::sync::Arc<[u8]>>,
+        font_bytes: Option<mesh_core_resources::SharedBytes>,
         font_fingerprint: Option<mesh_core_resources::ResourceFingerprint>,
         codepoint: u32,
         supported_axes: SupportedAxes,
@@ -451,6 +451,11 @@ impl IconRegistry {
         self.icon_packs.get(pack_id)
     }
 
+    /// Module ids that have frontend bindings in this registry.
+    pub fn frontend_module_ids(&self) -> impl Iterator<Item = &str> {
+        self.frontends.keys().map(String::as_str)
+    }
+
     pub fn frontend_bindings(&self, module_id: &str) -> Option<&FrontendIconBindings> {
         self.frontends.get(module_id)
     }
@@ -651,19 +656,41 @@ impl IconRegistry {
     }
 
     fn find_system_icon(&self, theme: &str, name: &str, size: u32) -> Option<PathBuf> {
+        self.lookup_system_icon(theme, name, size).ok().flatten()
+    }
+
+    /// `Err` when the lookup needs filesystem access this registry may not do.
+    fn lookup_system_icon(&self, theme: &str, name: &str, size: u32) -> Result<Option<PathBuf>, ()> {
         if self.host_catalog.icon_dirs.is_empty() {
-            return None;
+            return Ok(None);
         }
         if self.allow_io {
-            return xdg::find_icon_in_theme_with_catalog(&self.host_catalog, theme, name, size);
+            return Ok(xdg::find_icon_in_theme_with_catalog(
+                &self.host_catalog,
+                theme,
+                name,
+                size,
+            ));
         }
-        match xdg::prepared_icon_in_theme(&self.host_catalog, theme, name, size) {
-            Some(result) => result,
-            None => {
-                self.deferred_io.store(true, Ordering::Relaxed);
-                None
+        xdg::prepared_icon_in_theme(&self.host_catalog, theme, name, size).ok_or_else(|| {
+            self.deferred_io.store(true, Ordering::Relaxed);
+        })
+    }
+
+    /// A semantic name looked up in a host theme prefers the theme's
+    /// `-symbolic` variant, which inherits `color`. Host themes tune their
+    /// plain status and action icons for one panel colour (Papirus's panel
+    /// icons are near-white), so they vanished on light surfaces and on
+    /// modules that draw their own background.
+    fn find_system_glyph(&self, theme: &str, name: &str, size: u32) -> Option<PathBuf> {
+        if !name.ends_with("-symbolic") {
+            match self.lookup_system_icon(theme, &format!("{name}-symbolic"), size) {
+                Ok(Some(path)) => return Some(path),
+                Ok(None) => {}
+                Err(()) => return None,
             }
         }
+        self.find_system_icon(theme, name, size)
     }
 
     fn record_warned_miss(&mut self, key: (String, String)) -> bool {
@@ -802,7 +829,7 @@ impl IconRegistry {
 
             // 5. Hicolor system fallback (bare logical name as freedesktop
             // name), after the active chain has had the same candidate.
-            if let Some(found) = self.find_system_icon("hicolor", &fallback_name, size) {
+            if let Some(found) = self.find_system_glyph("hicolor", &fallback_name, size) {
                 let mapping = format!("hicolor:{fallback_name}");
                 tried.push(mapping.clone());
                 return IconResolution::Found {
@@ -867,7 +894,7 @@ impl IconRegistry {
     ) -> Option<IconResolution> {
         let mapping = format!("system-pack:{pack_id}/{lookup_name}");
         tried.push(mapping.clone());
-        let path = self.find_system_icon(pack_id, lookup_name, size)?;
+        let path = self.find_system_glyph(pack_id, lookup_name, size)?;
         let multicolor = crate::file_icon_is_multicolor(&path);
         let target = ResolvedTarget::File(path);
         Some(IconResolution::Found {
@@ -1056,10 +1083,13 @@ mod tests {
     #[test]
     fn system_icon_names_preserve_colour_except_symbolic_assets() {
         let root = tempdir().unwrap();
-        let mut registry =
-            registry_with_theme(root.path(), "ColourPolicy", &["logo", "logo-symbolic"]);
+        let mut registry = registry_with_theme(
+            root.path(),
+            "ColourPolicy",
+            &["logo", "logo-symbolic", "photo"],
+        );
         registry.set_shell_default_pack(Some("ColourPolicy".into()));
-        for (name, expected) in [("logo", true), ("logo-symbolic", false)] {
+        for (name, expected) in [("photo", true), ("logo-symbolic", false)] {
             assert!(
                 matches!(registry.resolve_for_module("frontend", name, 16), IconResolution::Found { multicolor, .. } if multicolor == expected)
             );
@@ -1104,6 +1134,31 @@ mod tests {
     }
 
     #[test]
+    fn host_theme_names_prefer_their_symbolic_variant() {
+        let root = tempdir().unwrap();
+        let mut registry = registry_with_theme(
+            root.path(),
+            "PanelTheme",
+            &["network-offline", "network-offline-symbolic", "battery"],
+        );
+        registry.set_shell_default_pack(Some("PanelTheme".into()));
+        let IconResolution::Found {
+            target: ResolvedTarget::File(path),
+            multicolor,
+            ..
+        } = registry.resolve_for_module("frontend", "network-offline", 16)
+        else {
+            panic!("network-offline resolves");
+        };
+        assert!(path.ends_with("network-offline-symbolic.svg"));
+        assert!(!multicolor, "the symbolic variant inherits colour");
+        assert!(matches!(
+            registry.resolve_for_module("frontend", "battery", 16),
+            IconResolution::Found { multicolor: true, .. }
+        ));
+    }
+
+    #[test]
     fn prepared_lookup_defers_cold_host_search_and_preserves_catalog_identity() {
         let first = tempdir().unwrap();
         let second = tempdir().unwrap();
@@ -1145,7 +1200,7 @@ mod tests {
                     family: "Prepared Priority".into(),
                     glyph_map_path: None,
                     resolved_font_path: Some(temp.path().join("not-read.ttf")),
-                    prepared_font: Some(Arc::from(&b"prepared"[..])),
+                    prepared_font: Some(mesh_core_resources::SharedBytes::from(&b"prepared"[..])),
                     font_fingerprint: None,
                     prepared_glyphs: Some(Arc::new(HashMap::from([("settings".into(), 0xe000)]))),
                 },
@@ -1197,20 +1252,28 @@ mod tests {
 
     #[test]
     fn worker_missing_publication_keeps_warning_deduplication_on_the_live_registry() {
-        let mut live = IconRegistry::empty();
-        let snapshot = live.resolution_snapshot();
-        let revision = resource_revision();
-        for size in [16, 24] {
-            let result = snapshot.resolve_uncached("frontend", "missing-worker-icon", size);
-            live.publish_resolution(
-                &snapshot,
-                revision,
-                "frontend",
-                "missing-worker-icon",
-                size,
-                &result,
-            );
-        }
+        // Other tests advance the process-wide resource revision, which makes
+        // `publish_resolution` drop a result as stale; retry until one attempt
+        // ran against a single revision.
+        let (live, snapshot) = (0..100)
+            .find_map(|_| {
+                let mut live = IconRegistry::empty();
+                let snapshot = live.resolution_snapshot();
+                let revision = resource_revision();
+                for size in [16, 24] {
+                    let result = snapshot.resolve_uncached("frontend", "missing-worker-icon", size);
+                    live.publish_resolution(
+                        &snapshot,
+                        revision,
+                        "frontend",
+                        "missing-worker-icon",
+                        size,
+                        &result,
+                    );
+                }
+                (resource_revision() == revision).then_some((live, snapshot))
+            })
+            .expect("the resource revision settles within 100 attempts");
         assert!(snapshot.warned_misses.is_empty());
         assert_eq!(live.warned_misses.len(), 1);
         assert_eq!(live.cache.len(), 2);
@@ -1629,7 +1692,9 @@ mod tests {
                     family: "Test Icons".into(),
                     glyph_map_path: None,
                     resolved_font_path: Some(temp.path().join("prepared.ttf")),
-                    prepared_font: Some(Arc::from(&b"prepared font"[..])),
+                    prepared_font: Some(mesh_core_resources::SharedBytes::from(
+                        &b"prepared font"[..],
+                    )),
                     font_fingerprint: None,
                     prepared_glyphs: Some(Arc::new(HashMap::from([("mark".into(), 0xe000)]))),
                 },
@@ -1871,7 +1936,9 @@ mod tests {
                             family: "Prepared Icons".into(),
                             glyph_map_path: None,
                             resolved_font_path: Some(font_path.clone()),
-                            prepared_font: Some(std::sync::Arc::from(&b"prepared font bytes"[..])),
+                            prepared_font: Some(mesh_core_resources::SharedBytes::from(
+                                &b"prepared font bytes"[..],
+                            )),
                             font_fingerprint: None,
                             prepared_glyphs: Some(std::sync::Arc::new(HashMap::from([(
                                 "settings".into(),

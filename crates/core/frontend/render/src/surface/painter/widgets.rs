@@ -516,6 +516,11 @@ fn push_scroll_part_commands(
         super::tree::push_background_paint_command(
             commands,
             &style.background_paint,
+            super::tree::BackgroundTiling {
+                size: style.background_size,
+                repeat: style.background_repeat,
+                scale,
+            },
             255,
             rect,
             radii,

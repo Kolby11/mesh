@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::{ComputedStyle, Corners, Dimension, Edges};
 
 impl ComputedStyle {
@@ -7,6 +9,7 @@ impl ComputedStyle {
         self.font_size *= factor;
         self.letter_spacing *= factor;
         self.text_scale = target;
+        self.resolve_em_gaps();
     }
 
     /// Scale absolute lengths into shell logical coordinates, preserving relative values.
@@ -43,7 +46,12 @@ impl ComputedStyle {
         ] {
             dim(value, factor);
         }
-        for value in [&mut self.padding, &mut self.margin, &mut self.border_width] {
+        for value in [
+            &mut self.padding,
+            &mut self.margin,
+            &mut self.border_width,
+            &mut self.scroll_margin,
+        ] {
             edges(value, factor);
         }
         corners(&mut self.border_radius, factor);
@@ -72,17 +80,35 @@ impl ComputedStyle {
             shadow.blur_radius *= factor;
             shadow.spread_radius *= factor;
         }
+        if !self.text_shadows.is_empty() {
+            self.text_shadows = self
+                .text_shadows
+                .iter()
+                .map(|shadow| super::TextShadow {
+                    offset_x: shadow.offset_x * factor,
+                    offset_y: shadow.offset_y * factor,
+                    blur_radius: shadow.blur_radius * factor,
+                    ..*shadow
+                })
+                .collect();
+        }
         self.outline.width *= factor;
         self.outline.offset *= factor;
+        self.background_size.scale_lengths(factor);
         for filter in [&mut self.filter, &mut self.backdrop_filter] {
             filter.blur_radius *= factor;
             filter.refract_depth *= factor;
             filter.refract_edge *= factor;
         }
+        if let Some(mask) = &mut self.mask_image {
+            Arc::make_mut(mask).scale_lengths(factor);
+        }
+        self.scroll_fade *= factor;
         if let Some((x, y)) = &mut self.tooltip_offset {
             *x *= factor;
             *y *= factor;
         }
         self.ui_scale = target;
+        self.resolve_em_gaps();
     }
 }

@@ -39,18 +39,15 @@ fn settings_audio_static_import_keeps_unrelated_page_generations_stable() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../../../modules/frontend/settings/src/components/audio-page.mesh"
     ));
-    let direct = source.replace(
-        "local audio_ok, audio = pcall(require, \"mesh.audio@>=1.0\")\nif not audio_ok then audio = nil end",
-        "local audio = require(\"mesh.audio@>=1.0\")",
-    );
-    assert_ne!(direct, source);
+    let direct = source.to_owned();
+    assert!(direct.contains("require(\"@mesh/audio/model\")"));
     std::sync::Arc::make_mut(&mut settings.frontend_catalog)
         .modules
         .get_mut("@mesh/settings")
         .unwrap()
         .compiled
         .local_components
-        .insert("AudioPage".into(), parse_component(&direct).unwrap());
+        .insert("AudioPage".into(), parse_component(&direct).unwrap().into());
     let extent = SurfaceExtent::unpadded(920, 900);
     let mut buffer = PixelBuffer::new(920, 900);
     // Only the showing page is built, so the Audio page has to be the one showing
@@ -136,6 +133,62 @@ fn settings_audio_static_import_keeps_unrelated_page_generations_stable() {
         "unrelated pages should reuse their memoized trees; baseline {baseline_hits}, after audio {}",
         settings.component_memo_hit_count() - hits
     );
+}
+
+/// Other volume controls follow a drag only if the drag writes the volume, so
+/// the Settings slider must not wait for release.
+#[test]
+fn settings_volume_slider_writes_while_dragging() {
+    let theme = default_theme();
+    let mut settings = real_frontend_module_component("@mesh/settings", audio_network_catalog());
+    settings
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAudio", &[])
+        .unwrap();
+    settings
+        .handle_service_event(&ServiceEvent::Updated {
+            service: "mesh.audio".into(),
+            source_module: "@mesh/pipewire-audio".into(),
+            payload: serde_json::json!({"available":true, "muted":false, "percent":50}),
+        })
+        .unwrap();
+    let mut buffer = PixelBuffer::new(920, 900);
+    settings
+        .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
+        .unwrap();
+    let tree = settings
+        .last_tree
+        .take()
+        .expect("rendered audio settings tree");
+    let slider = first_node_with_class_token(&tree, "settings-slider")
+        .and_then(|node| node.mesh_key())
+        .expect("volume slider")
+        .to_owned();
+    let volume_writes = |requests: &[CoreRequest]| {
+        requests
+            .iter()
+            .filter_map(|request| {
+                service_request_parts(request)
+                    .filter(|(service, method, _)| {
+                        *service == "mesh.audio" && *method == "set_volume"
+                    })
+                    .map(|(_, _, args)| args["percent"].clone())
+            })
+            .collect::<Vec<_>>()
+    };
+    // The shell publishes each bound write back to every observer at once.
+    for (value, expected) in [(37.4, vec![serde_json::json!(37)]), (37.2, Vec::new())] {
+        let requests = settings
+            .call_node_handler(&tree, &slider, "change", &[serde_json::json!(value)])
+            .unwrap();
+        assert_eq!(volume_writes(&requests), expected, "change to {value}");
+        settings
+            .handle_service_event(&ServiceEvent::Updated {
+                service: "mesh.audio".into(),
+                source_module: "@mesh/pipewire-audio".into(),
+                payload: serde_json::json!({"available":true, "muted":false, "percent":37}),
+            })
+            .unwrap();
+    }
 }
 
 #[test]
@@ -738,35 +791,55 @@ fn settings_preference_pages_render_without_script_errors() {
 
 #[test]
 fn notification_duration_stepper_reads_and_writes_the_provider_setting() {
-    let mut settings =
-        real_frontend_module_component("@mesh/settings", super::super::debug::settings_catalog());
     let provider = "@mesh/freedesktop-notifications";
-    settings
-        .handle_service_event(&ServiceEvent::Updated {
-            service: "mesh.settings".into(),
-            source_module: "@mesh/shell".into(),
-            payload: serde_json::json!({"namespaces":{(provider):{"timeout_seconds":11}}}),
-        })
-        .unwrap();
-    settings
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showNotifications", &[])
-        .unwrap();
-    settings
-        .paint_raster(
-            &default_theme(),
-            SurfaceExtent::unpadded(920, 900),
-            &mut PixelBuffer::new(920, 900),
-            1.0,
+    let increase = |with_provider: bool| {
+        let mut settings = real_frontend_module_component(
+            "@mesh/settings",
+            super::super::debug::settings_catalog(),
+        );
+        settings
+            .handle_service_event(&ServiceEvent::Updated {
+                service: "mesh.settings".into(),
+                source_module: "@mesh/shell".into(),
+                payload: serde_json::json!({"namespaces":{(provider):{"timeout_seconds":11}}}),
+            })
+            .unwrap();
+        // Provider settings are writable only while the provider runs in the
+        // shell, which the page learns from its published state.
+        if with_provider {
+            settings
+                .handle_service_event(&ServiceEvent::Updated {
+                    service: "mesh.notifications".into(),
+                    source_module: provider.into(),
+                    payload: serde_json::json!({
+                        "available": true, "notifications": [], "dnd": false, "dnd_until": 0
+                    }),
+                })
+                .unwrap();
+        }
+        settings
+            .call_namespaced_handler("__mesh_embed__::@mesh/settings::showNotifications", &[])
+            .unwrap();
+        settings
+            .paint_raster(
+                &default_theme(),
+                SurfaceExtent::unpadded(920, 900),
+                &mut PixelBuffer::new(920, 900),
+                1.0,
+            )
+            .unwrap();
+        let button = first_node_with_attr(
+            settings.last_tree.as_ref().unwrap(),
+            "aria-label",
+            "Increase",
         )
         .unwrap();
-    let button = first_node_with_attr(
-        settings.last_tree.as_ref().unwrap(),
-        "aria-label",
-        "Increase",
-    )
-    .unwrap();
-    let click = button.event_handlers["click"].clone();
-    let requests = settings.call_handler_target(&click, &[]).unwrap();
+        let click = button.event_handlers["click"].clone();
+        let requests = settings.call_handler_target(&click, &[]).unwrap();
+        (requests, rendered_text(&settings))
+    };
+
+    let (requests, _) = increase(true);
     let [
         CoreRequest::ServiceCall {
             interface,
@@ -783,6 +856,17 @@ fn notification_duration_stepper_reads_and_writes_the_provider_setting() {
     assert_eq!(
         payload,
         &serde_json::json!({"module_id":provider,"field":"timeout_seconds","value":12})
+    );
+
+    let (requests, text) = increase(false);
+    assert!(
+        requests.is_empty(),
+        "without a notifications provider core would reject the write: {requests:?}"
+    );
+    assert!(
+        text.iter()
+            .any(|line| line == "This shell does not show notifications"),
+        "{text:?}"
     );
 }
 
@@ -888,9 +972,11 @@ fn appearance_theme_cards_stack_their_preview_above_the_label() {
     let copy = first_node_with_class_token(card, "theme-option-copy").expect("theme copy");
 
     assert!(
-        preview.layout.width + 1.0 >= copy.layout.width && preview.layout.width > 100.0,
-        "preview {:?} should span the card like its label {:?}",
+        preview.layout.width + 1.0 >= copy.layout.width
+            && preview.layout.width >= card.layout.width * 0.8,
+        "preview {:?} should span the card {:?} like its label {:?}",
         preview.layout,
+        card.layout,
         copy.layout
     );
     assert!(
@@ -1009,11 +1095,6 @@ pub(super) fn settings_material_theme(pack: &mesh_core_theme::Theme) -> mesh_cor
 
 #[test]
 fn settings_surfaces_follow_the_active_theme_material_policy() {
-    use mesh_core_theme::ThemeSourceHandle;
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../..")
-        .canonicalize()
-        .unwrap();
     let mut surfaces = Vec::new();
     for (name, stylesheet, window_radius) in [
         ("catppuccin-mocha", "theme.css", None),
@@ -1025,12 +1106,7 @@ fn settings_surfaces_follow_the_active_theme_material_policy() {
         ("frutiger-aero", "light.css", None),
         ("frutiger-aero", "dark.css", None),
     ] {
-        let pack = mesh_core_theme::load_theme_from_source(
-            &ThemeSourceHandle::new(root.join("modules/themes").join(name), stylesheet).unwrap(),
-            name,
-            name,
-        )
-        .unwrap();
+        let pack = shipped_theme_file(name, stylesheet);
         let theme = settings_material_theme(&pack);
         let mut settings =
             real_frontend_module_component("@mesh/settings", audio_network_catalog());

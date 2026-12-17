@@ -1,7 +1,7 @@
 {
   "name": "@mesh/zenith-desktop",
   "version": "0.1.0",
-  "description": "Zenith desktop: a thin frame around the screen with rounded inner corners, a vertical bar forming its left edge, and drawers that slide out of it — a dashboard from the top edge, a session menu from the right edge, volume and brightness levels from the right edge, plus notifications against it. Inspired by the Caelestia Quickshell shell.",
+  "description": "Zenith desktop: a thin frame around the screen with rounded inner corners, a vertical bar forming its left edge, and drawers that slide out of it — a dashboard from the top edge, a session menu from the bar beside its power button, volume and brightness levels from the right edge, plus notifications against it. Inspired by the Caelestia Quickshell shell.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
@@ -16,7 +16,8 @@
         "@mesh/glass-material": ">=0.1.0",
         "@mesh/glass-notifications": ">=0.1.0",
         "@mesh/zenith-osd": ">=0.1.0",
-        "@mesh/settings": ">=0.1.0"
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0"
       }
     },
     "compose": {
@@ -90,6 +91,11 @@
           "module": "@mesh/settings",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
         }
       },
       "settings": {
@@ -117,20 +123,21 @@
         "@mesh/glass-notifications": {
           "props": {
             "global": {
-              "right_aligned": true,
-              "right_inset": "12px"
+              "side_inset": "12px"
             }
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       },
       "providers": {
+        "mesh.device": "@mesh/device-info",
         "mesh.audio": "@mesh/pipewire-audio",
         "mesh.brightness": "@mesh/backlight-brightness",
         "mesh.media": "@mesh/mpris-media",
         "mesh.weather": "@mesh/open-meteo-weather",
-        "mesh.network": "@mesh/networkmanager-network",
-        "mesh.apps": "@mesh/hyprland-apps",
-        "mesh.notifications": "@mesh/freedesktop-notifications",
         "mesh.system": "@mesh/proc-system",
         "mesh.wallpapers": "@mesh/wallpaper-directory",
         "mesh.wm-keybinds": "@mesh/hyprland-keybinds",
@@ -151,7 +158,8 @@
         "@mesh/hypridle-idle",
         "@mesh/nmcli-network-details",
         "@mesh/sysfs-hardware",
-        "@mesh/wpctl-audio-devices"
+        "@mesh/wpctl-audio-devices",
+        "@mesh/hyprland-config"
       ]
     }
   }

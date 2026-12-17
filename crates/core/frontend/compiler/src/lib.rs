@@ -171,6 +171,7 @@ pub trait FrontendCompositionResolver {
         _loop_identity: Option<&str>,
         _props: &ComponentCompositionProps,
         _prop_handler_calls: &BTreeMap<String, EventHandlerCall>,
+        _projection: Option<&dyn ProjectedContent>,
         _container_width: f32,
         _container_height: f32,
     ) -> Option<WidgetNode> {
@@ -191,6 +192,25 @@ pub trait FrontendCompositionResolver {
     ) -> Vec<WidgetNode> {
         Vec::new()
     }
+}
+
+/// Content a parent placed between an imported component's tags.
+///
+/// It stays in the parent's scope: its expressions, handlers, loop locals,
+/// module styles and nested imports resolve against the parent instance. The
+/// child decides only where it lands, so the content is built when the
+/// child's `<slot>` is reached and inherits from that position.
+pub trait ProjectedContent {
+    /// Append the content for `slot` beneath an outlet whose parent has
+    /// `parent_style`. Returns `false` when the parent filled no such slot,
+    /// which leaves the outlet to its fallback children.
+    fn render_slot(
+        &self,
+        slot: &str,
+        parent_style: Option<&mesh_core_elements::ComputedStyle>,
+        container: StyleContext,
+        output: &mut Vec<WidgetNode>,
+    ) -> bool;
 }
 
 pub struct TemplateExpressionResult<T = serde_json::Value> {
@@ -268,6 +288,7 @@ fn patchable_keyed_loop(repetition: &mesh_core_component::template::ForNode) -> 
                 }) && native(&element.children)
             }
             TemplateNode::Text(_) | TemplateNode::Expr(_) => true,
+            TemplateNode::For(inner) => inner.key.is_some() && native(&inner.children),
             _ => false,
         })
     }
@@ -277,6 +298,19 @@ fn patchable_keyed_loop(repetition: &mesh_core_component::template::ForNode) -> 
             .iter()
             .any(|node| matches!(node, TemplateNode::Element(_) | TemplateNode::Expr(_)))
         && native(&repetition.children)
+}
+
+/// Whether a keyed loop's body repeats anything itself.
+fn keyed_loop_has_nested_loops(repetition: &mesh_core_component::template::ForNode) -> bool {
+    use mesh_core_component::template::TemplateNode;
+    fn any_loop(nodes: &[TemplateNode]) -> bool {
+        nodes.iter().any(|node| match node {
+            TemplateNode::For(_) => true,
+            TemplateNode::Element(element) => any_loop(&element.children),
+            _ => false,
+        })
+    }
+    any_loop(&repetition.children)
 }
 
 /// Count child-prop source occurrences so an element binding cannot mask an
@@ -390,7 +424,7 @@ pub fn collect_unpatchable_template_expressions(component: &ComponentFile) -> Ha
 pub struct CompiledFrontendModule {
     pub manifest: Manifest,
     pub source_path: PathBuf,
-    pub component: ComponentFile,
+    pub component: std::sync::Arc<ComponentFile>,
     /// The normalized public `<props>` declarations published at the compiled
     /// component boundary. Private declarations never cross an import.
     pub public_props: Vec<mesh_core_component::PropDef>,
@@ -400,7 +434,8 @@ pub struct CompiledFrontendModule {
     /// remains a compatibility surface for hand-built test fixtures, whose
     /// legacy alias-only entries are resolved only when no scoped record is
     /// available.
-    pub local_components: std::collections::HashMap<String, mesh_core_component::ComponentFile>,
+    pub local_components:
+        std::collections::HashMap<String, std::sync::Arc<mesh_core_component::ComponentFile>>,
     /// Explicit component module imports. Direct imports use their alias;
     /// recursive imports use a canonical owner-scoped key.
     pub module_component_imports: std::collections::HashMap<String, String>,
@@ -501,7 +536,48 @@ fn compiled_revision(compiled: &CompiledFrontendModule) -> u64 {
 #[derive(Debug, Clone)]
 pub struct ResolvedLocalComponent {
     pub source_path: PathBuf,
-    pub component: ComponentFile,
+    pub component: std::sync::Arc<ComponentFile>,
+}
+
+/// The reserved local alias a named component export is compiled under. No
+/// template can write it as a tag.
+pub(crate) fn component_export_alias(name: &str) -> String {
+    format!("export:{name}")
+}
+
+pub(crate) fn component_uses_tag(component: &ComponentFile, alias: &str) -> bool {
+    let mut tags = Vec::new();
+    if let Some(template) = &component.template {
+        render::collect_component_tags(&template.root, &mut tags);
+    }
+    tags.iter().any(|tag| tag == alias)
+}
+
+/// Split a component import target into the module id and, for a named
+/// component export (`@scope/name/export`), the export name.
+pub fn split_component_import_target(target: &str) -> (&str, Option<&str>) {
+    match mesh_core_component::parser::split_module_path(target) {
+        Some((module, export)) => (module, Some(export)),
+        None => (target, None),
+    }
+}
+
+/// The `require` specifiers in `component` that name component exports of
+/// other modules: `@scope/name/export` bound to a name the template uses as a
+/// tag. Every other `@scope/name/path` require is a Luau library load.
+pub fn named_component_import_specifiers(component: &ComponentFile) -> Vec<String> {
+    component
+        .imports
+        .iter()
+        .filter_map(|import| match &import.target {
+            mesh_core_component::ComponentImportTarget::ModulePath { module, path }
+                if component_uses_tag(component, &import.alias) =>
+            {
+                Some(format!("{module}/{path}"))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 const SCOPED_LOCAL_COMPONENT_PREFIX: &str = "\0mesh-local\0";
@@ -582,16 +658,60 @@ impl CompiledFrontendModule {
         owner_source_path: Option<&std::path::Path>,
         alias: &str,
     ) -> Option<String> {
+        self.component_import_target_for(owner_source_path, alias)
+            .map(|target| split_component_import_target(target).0.to_string())
+    }
+
+    /// The named export an alias imports, or `None` when it imports the
+    /// module's default component or nothing.
+    pub fn component_export_for(
+        &self,
+        owner_source_path: Option<&std::path::Path>,
+        alias: &str,
+    ) -> Option<String> {
+        self.component_import_target_for(owner_source_path, alias)
+            .and_then(|target| split_component_import_target(target).1)
+            .map(str::to_string)
+    }
+
+    fn component_import_target_for(
+        &self,
+        owner_source_path: Option<&std::path::Path>,
+        alias: &str,
+    ) -> Option<&String> {
         if let Some(owner) = owner_source_path {
             let key = scoped_module_import_key(owner, alias);
-            if let Some(module_id) = self.module_component_imports.get(&key) {
-                return Some(module_id.clone());
+            if let Some(target) = self.module_component_imports.get(&key) {
+                return Some(target);
             }
         }
         if owner_source_path.is_some_and(|owner| owner != self.source_path) {
             return None;
         }
-        self.module_component_imports.get(alias).cloned()
+        self.module_component_imports.get(alias)
+    }
+
+    /// Ids of the modules this root imports components from, default or
+    /// named. An id repeats when several aliases import from one module.
+    pub fn imported_module_ids(&self) -> impl Iterator<Item = &str> {
+        self.module_component_imports
+            .values()
+            .map(|target| split_component_import_target(target).0)
+    }
+
+    /// A named component export of this module (`mesh.provides.components`).
+    /// Only a module's primary root carries them.
+    pub fn component_export(&self, name: &str) -> Option<ResolvedLocalComponent> {
+        self.local_component_for(None, &component_export_alias(name))
+    }
+
+    pub fn component_export_names(&self) -> Vec<&str> {
+        self.manifest
+            .exports
+            .components
+            .keys()
+            .map(String::as_str)
+            .collect()
     }
 
     /// Whether this compiled root owns the component source path. This lets a
@@ -624,7 +744,7 @@ impl CompiledFrontendModule {
         self.local_components.iter().find_map(|(key, component)| {
             scoped_local_component_parts(key)
                 .filter(|(_, _, target)| std::path::Path::new(target) == source)
-                .map(|_| component)
+                .map(|_| &**component)
         })
     }
 
@@ -639,10 +759,13 @@ impl CompiledFrontendModule {
         scoped.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
         let scoped = scoped
             .into_iter()
-            .map(|(_, component)| component)
+            .map(|(_, component)| &**component)
             .collect::<Vec<_>>();
         if scoped.is_empty() {
-            self.local_components.values().collect()
+            self.local_components
+                .values()
+                .map(|component| &**component)
+                .collect()
         } else {
             scoped
         }
@@ -656,7 +779,7 @@ impl CompiledFrontendModule {
             .iter()
             .filter_map(|(key, component)| {
                 scoped_local_component_parts(key)
-                    .map(|(owner, _, _)| (PathBuf::from(owner), component))
+                    .map(|(owner, _, _)| (PathBuf::from(owner), &**component))
             })
             .collect::<Vec<_>>();
         records.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
@@ -664,7 +787,7 @@ impl CompiledFrontendModule {
             records.extend(
                 self.local_components
                     .values()
-                    .map(|component| (self.source_path.clone(), component)),
+                    .map(|component| (self.source_path.clone(), &**component)),
             );
         }
         records
@@ -743,6 +866,36 @@ impl CompiledFrontendModule {
             measurer,
             None,
             false,
+            None,
+        )
+    }
+
+    /// Build this module embedded in a host that passed `projection` between
+    /// its tags; the template's `<slot>` outlets render it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn build_embedded_tree_with_projection(
+        &self,
+        theme: &Theme,
+        width: u32,
+        height: u32,
+        state: Option<&dyn VariableStore>,
+        instance_key: &str,
+        composition: Option<&dyn FrontendCompositionResolver>,
+        measurer: Option<&dyn mesh_core_elements::TextMeasurer>,
+        projection: Option<&dyn ProjectedContent>,
+    ) -> WidgetNode {
+        self.build_tree_with_state_inner(
+            theme,
+            width,
+            height,
+            state,
+            FrontendRenderMode::Embedded,
+            instance_key,
+            composition,
+            measurer,
+            None,
+            false,
+            projection,
         )
     }
 
@@ -774,6 +927,7 @@ impl CompiledFrontendModule {
             measurer,
             Some((previous, rebuild_node_ids)),
             false,
+            None,
         )
     }
 
@@ -803,6 +957,7 @@ impl CompiledFrontendModule {
             None,
             selective,
             true,
+            None,
         )
     }
 
@@ -826,6 +981,7 @@ impl CompiledFrontendModule {
         measurer: Option<&dyn mesh_core_elements::TextMeasurer>,
         selective: Option<(&WidgetNode, &HashSet<NodeId>)>,
         defer_layout: bool,
+        projection: Option<&dyn ProjectedContent>,
     ) -> WidgetNode {
         let _source_path_guard = render::ComponentSourcePathGuard::enter(Some(&self.source_path));
         let mut root = WidgetNode::new("surface");
@@ -837,6 +993,7 @@ impl CompiledFrontendModule {
             }
             FrontendRenderMode::Embedded => style::embedded_root_style(theme),
         };
+        root.computed_style.context = mesh_core_elements::style::ambient_context();
 
         if let Some(accessibility) = &self.manifest.accessibility {
             if let Some(role) = accessibility.role.as_deref() {
@@ -851,10 +1008,12 @@ impl CompiledFrontendModule {
         accessibility_baseline.description = root.accessibility.description.clone();
         root.set_accessibility_baseline(accessibility_baseline);
 
-        let resolver = StyleResolver::new(theme).with_props(render::resolve_css_props(
-            self.component.props.as_ref(),
-            state,
-        ));
+        let css_props = render::resolve_css_props(self.component.props.as_ref(), state);
+        if mode == FrontendRenderMode::Embedded {
+            root.mark_component_wrapper();
+            render::declare_instance_css_props(&mut root, &css_props);
+        }
+        let resolver = StyleResolver::new(theme).with_props(css_props);
         let rules = self
             .component
             .style
@@ -871,7 +1030,8 @@ impl CompiledFrontendModule {
                 },
             );
             let build_style = render::BuildStyleContext::new(rules, &resolver)
-                .with_handler_namespacing(mode == FrontendRenderMode::Embedded);
+                .with_handler_namespacing(mode == FrontendRenderMode::Embedded)
+                .with_projection(projection);
             let children = &mut *root.children;
             children.reserve(render::fixed_child_count(&template.root));
             for (index, node) in template.root.iter().enumerate() {
@@ -879,8 +1039,11 @@ impl CompiledFrontendModule {
                     previous.children.get(index).map(|child| (child, ids))
                 });
                 // Surface slots own their wrapper. Nested customizable slots
-                // instead contribute their children directly to the host.
-                if matches!(node, mesh_core_component::template::TemplateNode::Slot(_)) {
+                // and projection outlets instead contribute their children
+                // directly to the host.
+                if matches!(node, mesh_core_component::template::TemplateNode::Slot(slot)
+                    if slot.extension_point.is_some())
+                {
                     children.push(render::build_widget_node_inner(
                         node,
                         &self.manifest,
@@ -1294,7 +1457,7 @@ mod tests {
         let compiled = CompiledFrontendModule {
             manifest,
             source_path: std::path::PathBuf::from("test.mesh"),
-            component: module,
+            component: module.into(),
             public_props: Default::default(),
             local_components: Default::default(),
             module_component_imports: Default::default(),
@@ -1480,7 +1643,7 @@ mod tests {
         let compiled = CompiledFrontendModule {
             manifest,
             source_path: std::path::PathBuf::from("test.mesh"),
-            component: module,
+            component: module.into(),
             public_props: Default::default(),
             local_components: Default::default(),
             module_component_imports: Default::default(),
@@ -1621,7 +1784,7 @@ mod tests {
         let compiled = CompiledFrontendModule {
             manifest,
             source_path: std::path::PathBuf::from("test.mesh"),
-            component,
+            component: component.into(),
             public_props: Default::default(),
             local_components: Default::default(),
             module_component_imports: Default::default(),
@@ -2247,7 +2410,7 @@ mod tests {
         CompiledFrontendModule {
             manifest,
             source_path: std::path::PathBuf::from("test.mesh"),
-            component,
+            component: component.into(),
             public_props: Default::default(),
             local_components: Default::default(),
             module_component_imports: Default::default(),
@@ -2271,11 +2434,11 @@ mod tests {
             mesh_core_component::parse_component("<template><text>C</text></template>").unwrap();
         compiled.local_components.insert(
             scoped_local_component_key(&owner, "Item", std::path::Path::new("/module/src/a.mesh")),
-            first,
+            first.into(),
         );
         compiled.local_components.insert(
             scoped_local_component_key(&owner, "Item", std::path::Path::new("/module/src/b.mesh")),
-            second,
+            second.into(),
         );
         compiled.local_components.insert(
             scoped_local_component_key(
@@ -2283,7 +2446,7 @@ mod tests {
                 "Item",
                 std::path::Path::new("/module/src/c.mesh"),
             ),
-            other,
+            other.into(),
         );
 
         assert!(

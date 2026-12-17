@@ -8,6 +8,7 @@
                     <box class="kiln-pot-foot" />
                     <Launcher side="top" />
                 </button>
+                <row class="kiln-name" aria-hidden="true"><text class="kiln-name-text">{t("name.apps")}</text></row>
             </box>
 
             {#for cup in cups key={cup.id}}
@@ -36,6 +37,7 @@
                     <box class="kiln-pot-body kiln-body-ochre"><icon class="kiln-pot-glyph" name={playing and "media-playback-pause" or "audio-x-generic"} size="26" /></box>
                     <box class="kiln-pot-foot" />
                 </button>
+                <row class="kiln-name" aria-hidden="true"><text class="kiln-name-text">{t("name.media")}</text></row>
             </box>
 
             <box class="kiln-slot" style:transform={lift(9)}>
@@ -44,6 +46,7 @@
                     <box class="kiln-pot-body kiln-body-celadon" class:kiln-body-muted={muted}><icon class="kiln-pot-glyph" name={volume_icon} size="26" /></box>
                     <box class="kiln-pot-foot" />
                 </button>
+                <row class="kiln-name" aria-hidden="true"><text class="kiln-name-text">{t("name.volume")}</text></row>
             </box>
 
             <box class="kiln-slot" style:transform={lift(10)}>
@@ -52,6 +55,7 @@
                     <box class="kiln-pot-body kiln-body-tenmoku"><icon class="kiln-pot-glyph" name={network_icon} size="24" /></box>
                     <box class="kiln-pot-foot" />
                 </box>
+                <row class="kiln-name" aria-hidden="true"><text class="kiln-name-text">{t("name.network")}</text></row>
             </box>
 
             <box class="kiln-slot" style:transform={lift(11)}>
@@ -63,6 +67,7 @@
                     </column>
                     <box class="kiln-pot-foot" />
                 </box>
+                <row class="kiln-name" aria-hidden="true"><text class="kiln-name-text">{t("name.battery")}</text></row>
             </box>
 
             <box class="kiln-slot" style:transform={lift(12)}>
@@ -72,24 +77,36 @@
                     <box class="kiln-pot-foot" />
                     <box class="kiln-badge" hidden={note_count == 0}><text class="kiln-badge-text">{note_count}</text></box>
                 </button>
+                <row class="kiln-name" aria-hidden="true"><text class="kiln-name-text">{t("name.notes")}</text></row>
             </box>
 
             <box class="kiln-slot kiln-switch-slot" style:transform={lift(13)}>
                 <column class="kiln-pot kiln-pot-still">
                     <box class="kiln-pot-rim kiln-rim-tenmoku" />
                     <box class="kiln-pot-body kiln-body-tenmoku kiln-switch">
-                        <ProfileSwitcher side="bottom" trigger_color="var(--color-tertiary)" trigger_hover="var(--color-primary-container)" />
+                        <ProfileSwitcher side="bottom" trigger_color="var(--kiln-glaze-ochre)" trigger_hover="transparent" />
                     </box>
                     <box class="kiln-pot-foot" />
                 </column>
+                <row class="kiln-name" aria-hidden="true"><text class="kiln-name-text">{t("name.shell")}</text></row>
             </box>
 
             <box class="kiln-slot" style:transform={lift(14)}>
+                <button class="kiln-pot" onclick={onSettings} title={t("shelf.settings")} aria-label={t("shelf.settings")}>
+                    <box class="kiln-pot-rim kiln-rim-celadon" />
+                    <box class="kiln-pot-body kiln-body-celadon"><icon class="kiln-pot-glyph" name="settings" size="24" /></box>
+                    <box class="kiln-pot-foot" />
+                </button>
+                <row class="kiln-name" aria-hidden="true"><text class="kiln-name-text">{t("name.settings")}</text></row>
+            </box>
+
+            <box class="kiln-slot" style:transform={lift(15)}>
                 <button class="kiln-pot" ref="kilnPower" aria-haspopup="true" title={t("shelf.power")} aria-label={t("shelf.power")}>
                     <box class="kiln-pot-rim kiln-rim-ash" />
                     <box class="kiln-pot-body kiln-body-ash"><icon class="kiln-pot-glyph" name="system-shutdown" size="24" /></box>
                     <box class="kiln-pot-foot" />
                 </button>
+                <row class="kiln-name" aria-hidden="true"><text class="kiln-name-text">{t("name.power")}</text></row>
             </box>
         </row>
         <shape class="kiln-plank" type="path" d="M0,4 Q50,74 100,4 L100,32 Q50,102 0,32 Z" aria-hidden="true" />
@@ -112,16 +129,16 @@ local NotesPop = require("./pop-notes.mesh")
 local PowerPop = require("./pop-power.mesh")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
-local media = require("mesh.media")
-local audio = require("mesh.audio")
-local network = require("mesh.network")
-local power = require("mesh.power")
+local media = require("@mesh/media/model")
+local audio = require("@mesh/audio/model")
+local network = require("@mesh/network/model")
+local power = require("@mesh/power/model")
 local notifications = require("mesh.notifications")
 
 -- Slot widths in shelf order; the plank's top edge is the quadratic
 -- y = 4 + 140 t (1 - t) in a 100-unit view box drawn 80 px tall, so a slot
 -- whose centre sits at fraction t of the shelf drops by 0.8 * 140 t (1 - t).
-local WIDTHS = { 70, 50, 50, 50, 50, 50, 156, 70, 70, 70, 70, 70, 60, 70 }
+local WIDTHS = { 70, 50, 50, 50, 50, 50, 156, 70, 70, 70, 70, 70, 60, 70, 70 }
 local GAP, PAD = 12, 54
 local total = PAD * 2 + GAP * (#WIDTHS - 1)
 for _, width in WIDTHS do total += width end
@@ -135,6 +152,10 @@ do
     end
 end
 
+function onSettings()
+    pcall(mesh.shell.toggle_surface, "@mesh/settings")
+end
+
 function lift(index)
     return drops[index]
 end
@@ -145,23 +166,18 @@ date_label = ""
 
 local function tick()
     local now = os.time()
-    clock = os.date("%H:%M", now)
+    clock = mesh.locale.format_time(now)
     short_date = mesh.locale.format_date(now, "month_day")
     date_label = mesh.locale.format_date(now, "full")
 end
 tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - os.time() % 60) * 1000)
-        tick()
-    end
-end)
+task.every(60000, tick, { align = "minute" })
 
 effect(function()
     local active = wm.available and wm.active_workspace or 1
     local occupied = {}
     if wm.available then
-        for _, workspace in wm.workspaces or {} do
+        for _, workspace in wm.workspaces do
             occupied[workspace.id] = (workspace.windows or 0) > 0
         end
     end
@@ -180,57 +196,46 @@ effect(function()
 end)
 
 effect(function()
-    media_ready = media.available == true and (media.title or "") ~= ""
-    playing = media_ready and media.state.state == "playing"
-    media_title = media_ready and t("media.now", { title = media.title }) or t("media.silent")
+    local track = media.now_playing()
+    media_ready = track.has_track
+    playing = track.playing
+    media_title = media_ready and t("media.now", { title = track.title }) or t("media.silent")
 end)
 
 effect(function()
-    audio_ready = audio.available == true
-    volume = math.floor((audio.percent or 0) + 0.5)
-    muted = audio_ready and audio.muted == true
-    local figure = mesh.locale.format_percent(volume)
-    volume_icon = (muted or volume == 0) and "audio-volume-muted"
-        or volume < 34 and "audio-volume-low"
-        or volume < 67 and "audio-volume-medium"
-        or "audio-volume-high"
-    volume_label = audio_ready and t(muted and "volume.muted" or "volume.value", { value = figure }) or t("volume.none")
+    local output = audio.volume()
+    audio_ready = output.available
+    volume = output.percent
+    muted = output.muted
+    volume_icon = output.icon
+    volume_label = audio_ready and t(muted and "volume.muted" or "volume.value", { value = output.text }) or t("volume.none")
 end)
 
 effect(function()
-    if network.available ~= true or network.kind == "none" then
-        network_icon = "network-wireless-offline"
+    local link = network.status()
+    network_icon = link.icon
+    if not link.connected then
         network_label = t("status.offline")
-    elseif network.kind == "ethernet" then
-        network_icon = "network-wired"
+    elseif link.kind == "ethernet" then
         network_label = t("status.wired")
     else
-        local signal = network.signal or 0
-        network_icon = signal >= 66 and "network-wireless-signal-excellent"
-            or signal >= 33 and "network-wireless-signal-ok"
-            or "network-wireless-signal-weak"
-        network_label = t("status.wifi", { name = network.ssid or "", signal = tostring(signal) })
+        network_label = t("status.wifi", { name = link.ssid, signal = tostring(link.strength) })
     end
 end)
 
 effect(function()
-    local present = power.available == true and ((power.level or 0) > 0 or power.charging == true)
-    local level = present and math.clamp(math.floor((power.level or 0) + 0.5), 0, 100) or 0
-    battery_low = present and level <= 15 and not power.charging
+    local cell = power.battery()
+    local present, level = cell.present, cell.percent
+    battery_low = cell.low
     battery_figure = present and tostring(level) or "AC"
-    battery_icon = not present and "battery-full-charging"
-        or power.charging and "battery-full-charging"
-        or level >= 80 and "battery-full"
-        or level >= 40 and "battery-good"
-        or level >= 15 and "battery-low"
-        or "battery-caution"
-    battery_label = present and t(power.charging and "status.charging" or "status.battery", { value = tostring(level) }) or t("status.mains")
+    battery_icon = present and cell.icon or "battery-full-charging"
+    battery_label = present and t(cell.charging and "status.charging" or "status.battery", { value = tostring(level) }) or t("status.mains")
 end)
 
 effect(function()
-    local ready = notifications.available == true
-    dnd = ready and notifications.dnd == true
-    note_count = ready and #(notifications.notifications or {}) or 0
+    local ready = notifications.available
+    dnd = ready and notifications.dnd
+    note_count = ready and #notifications.notifications or 0
     notes_label = note_count > 0 and t("notes.count", { count = tostring(note_count) }) or t("notes.label")
 end)
 
@@ -238,20 +243,20 @@ function onWorkspace(id)
     if wm.available then wm.focus_workspace(id) end
 end
 
-function playPause() if media_ready then media.play_pause() end end
-function toggleMute() if audio_ready then audio.toggle_mute() end end
+function playPause() if media_ready then media.toggle() end end
+function toggleMute() audio.toggle_mute() end
 
 function onVolumeScroll(event)
     local dy = tonumber(event and event.delta and event.delta.y) or 0
-    if not audio_ready or dy == 0 then return end
-    audio.set_volume("default", math.clamp(volume + (dy < 0 and 5 or -5), 0, 100))
+    if dy == 0 then return end
+    audio.nudge(dy < 0 and 5 or -5)
 end
 </script>
 
 <style>
     .kiln-shelf {
         position: relative;
-        width: 1220px;
+        width: 1302px;
         height: 165px;
         flex-direction: column;
         gap: 0;
@@ -261,10 +266,12 @@ end
         exclusive-zone: 96px;
     }
 
-    .kiln-plank { width: 1220px; height: 80px; margin-top: -3px; flex-shrink: 0; background: linear-gradient(180deg, var(--kiln-shelf-top) 20%, var(--kiln-shelf-front) 60%, var(--kiln-shelf-shadow) 100%); }
-    .kiln-plank-lip { width: 1220px; height: 80px; margin-top: -80px; flex-shrink: 0; background: linear-gradient(90deg, var(--kiln-shelf-top), var(--kiln-gloss) 30%, var(--kiln-wall-sheen) 60%, var(--kiln-shelf-top)); }
+    .kiln-plank { width: 1302px; height: 80px; margin-top: -3px; flex-shrink: 0; background: linear-gradient(180deg, var(--kiln-shelf-top) 20%, var(--kiln-shelf-front) 60%, var(--kiln-shelf-shadow) 100%); }
+    .kiln-plank-lip { width: 1302px; height: 80px; margin-top: -80px; flex-shrink: 0; background: linear-gradient(90deg, var(--kiln-shelf-top), var(--kiln-gloss) 30%, var(--kiln-wall-sheen) 60%, var(--kiln-shelf-top)); }
 
     .kiln-pots {
+        position: relative;
+        z-index: 1;
         width: 100%;
         height: 88px;
         padding: 0 54px;
@@ -272,7 +279,11 @@ end
         align-items: flex-end;
     }
 
-    .kiln-slot { width: 70px; height: 88px; justify-content: center; align-items: flex-end; flex-shrink: 0; }
+    .kiln-slot { position: relative; width: 70px; height: 88px; justify-content: center; align-items: flex-end; flex-shrink: 0; }
+    /* Names sit on the plank under their pot, on a dark glaze chip so they
+    stay legible over the plank's gradient. */
+    .kiln-name { position: absolute; left: -16px; top: 88px; width: 102px; height: 18px; justify-content: center; pointer-events: none; }
+    .kiln-name-text { height: 18px; padding: 0 7px; border-radius: 9px; font-size: 12px; line-height: 1.5; background: var(--kiln-ink); color: var(--kiln-glaze-cream); }
     .kiln-cup-slot { width: 50px; }
     .kiln-jar-slot { width: 156px; }
     .kiln-switch-slot { width: 60px; }
@@ -464,7 +475,7 @@ end
     }
     .kiln-chip:hover { transform: scale(1.06); background: radial-gradient(circle at 35% 25%, var(--kiln-glaze-copper), var(--kiln-glaze-tenmoku) 90%); }
     .kiln-chip:active { transform: scale(0.94); }
-    .kiln-chip:disabled { opacity: 0.45; transform: scale(1); }
+    .kiln-chip:disabled { opacity: 0.75; transform: scale(1); }
     .kiln-chip:pressed { background: radial-gradient(circle at 35% 25%, var(--kiln-fire), var(--kiln-glaze-copper) 90%); color: var(--kiln-ink); }
     .kiln-chip:focus-visible { outline: 3px solid var(--kiln-fire); }
     .kiln-chip-wide { flex-grow: 1; justify-content: flex-start; padding: 0 16px; height: 42px; }

@@ -272,21 +272,30 @@ fn content_bounds_from_rect(rect: mesh_core_elements::LayoutRect) -> ContentBoun
 }
 
 /// Order targets for Tab traversal: positive `tabindex` first by value, then
-/// everything else in reading order. Reading order bands targets into rows by
-/// vertical overlap with the row's first target, then orders each row left to
-/// right. Banding is a single pass over a total order, so the result does not
-/// depend on the sort algorithm the way a pairwise overlap test would.
+/// everything else in reading order. Reading order bands targets into rows,
+/// then orders each row left to right. A target shares the row of the row's
+/// first target only when each one's vertical centre lies within the other's
+/// extent, so a full-height control such as an edge handle forms its own row
+/// instead of pulling every control beside it into one left-to-right band.
+/// Banding is a single pass over a total order, so the result does not depend
+/// on the sort algorithm the way a pairwise overlap test would.
 fn order_focus_targets(targets: &mut [FocusTraversalTarget]) {
     targets.sort_by(|left, right| {
         compare_f32(left.top, right.top)
             .then_with(|| compare_f32(left.left, right.left))
             .then_with(|| left.discovery_index.cmp(&right.discovery_index))
     });
+    let centre = |target: &FocusTraversalTarget| (target.top + target.bottom) * 0.5;
+    let contains =
+        |target: &FocusTraversalTarget, y: f32| target.top <= y && y <= target.bottom;
     let mut row_start = 0;
     while row_start < targets.len() {
-        let row_bottom = targets[row_start].bottom;
+        let first = &targets[row_start];
         let mut row_end = row_start + 1;
-        while row_end < targets.len() && targets[row_end].top < row_bottom {
+        while row_end < targets.len()
+            && contains(first, centre(&targets[row_end]))
+            && contains(&targets[row_end], centre(first))
+        {
             row_end += 1;
         }
         targets[row_start..row_end].sort_by(|left, right| {
@@ -449,7 +458,8 @@ mod tests {
     }
 
     /// A overlaps B and B overlaps C, but A and C do not overlap and C sits
-    /// above A: a pairwise row test orders A<B, B<C and C<A.
+    /// above A: a pairwise row test orders A<B, B<C and C<A. B and C start on
+    /// one line but share no centre line, so C is a row of its own.
     #[test]
     fn mixed_height_controls_get_one_order_whatever_the_input_order() {
         let shapes = [
@@ -479,8 +489,37 @@ mod tests {
                 .iter()
                 .map(|target| target.key.as_str())
                 .collect::<Vec<_>>();
-            assert_eq!(keys, ["a", "b", "c"], "input order {permutation:?}");
+            assert_eq!(keys, ["b", "c", "a"], "input order {permutation:?}");
         }
+    }
+
+    fn ordered_keys(mut targets: Vec<FocusTraversalTarget>) -> Vec<String> {
+        order_focus_targets(&mut targets);
+        targets.into_iter().map(|target| target.key).collect()
+    }
+
+    /// A full-height handle at a panel's left edge must not band the whole
+    /// panel into one row ordered by x, which put a bottom button first.
+    #[test]
+    fn full_height_edge_control_does_not_flatten_the_rows_beside_it() {
+        let keys = ordered_keys(vec![
+            target("sleep", 20.0, 1010.0, 1060.0, 0),
+            target("handle", 0.0, 10.0, 1070.0, 1),
+            target("settings", 300.0, 60.0, 100.0, 2),
+            target("wifi", 60.0, 150.0, 210.0, 3),
+            target("bluetooth", 180.0, 150.0, 210.0, 4),
+        ]);
+        assert_eq!(keys, ["handle", "settings", "wifi", "bluetooth", "sleep"]);
+    }
+
+    #[test]
+    fn controls_of_different_heights_centred_on_one_line_share_a_row() {
+        let keys = ordered_keys(vec![
+            target("icon", 200.0, 10.0, 30.0, 0),
+            target("tall", 100.0, 0.0, 40.0, 1),
+            target("label", 0.0, 12.0, 28.0, 2),
+        ]);
+        assert_eq!(keys, ["label", "tall", "icon"]);
     }
 
     #[test]

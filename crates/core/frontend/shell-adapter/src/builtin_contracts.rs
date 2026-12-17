@@ -104,6 +104,7 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
             ("available", "string[]?"),
             ("scope", "string?"),
             ("can_pin", "boolean?"),
+            ("binding", "string?"),
             ("system_resources", "object?"),
             ("backdrop_image", "string?"),
             ("compositor_glass", "boolean?"),
@@ -199,6 +200,7 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
                 ("locale", "string"),
                 ("chain", "string[]"),
                 ("direction", "string"),
+                ("hour_cycle", "string"),
                 ("policy", "string"),
                 ("revision", "string"),
                 ("durable_revision", "string"),
@@ -247,6 +249,7 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
                 ("revision", "string"),
                 ("durable_revision", "string"),
                 ("namespaces", "object"),
+                ("layout", "object"),
             ],
             &[
                 (
@@ -274,42 +277,9 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
                         ("prop", "string"),
                     ],
                 ),
-            ],
-        ),
-    );
-    register_builtin_contract(
-        &mut builtin_interface_catalog,
-        builtin_contract(
-            "mesh.packages",
-            &[
-                ("modules", "object[]"),
-                ("providers", "object"),
-                ("profiles", "string[]"),
-                ("active_profile", "string"),
-            ],
-            &[
                 (
-                    "set_module_enabled",
-                    &[("module_id", "string"), ("enabled", "boolean")],
-                ),
-                (
-                    "set_provider",
-                    &[("interface", "string"), ("provider_id", "string")],
-                ),
-                ("switch_profile", &[("profile_id", "string")]),
-                (
-                    "install",
-                    &[
-                        ("source", "string"),
-                        ("profile_id", "string?"),
-                        ("available_only", "boolean?"),
-                        ("allow_elevated", "boolean?"),
-                        ("allow_high", "boolean?"),
-                    ],
-                ),
-                (
-                    "uninstall",
-                    &[("module_id", "string"), ("force", "boolean?")],
+                    "set_layout_preference",
+                    &[("key", "string"), ("value", "string?"), ("scope", "string")],
                 ),
             ],
         ),
@@ -335,6 +305,44 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
             ],
         ),
     );
+    let mut packages_contract = builtin_contract(
+        PACKAGES_INTERFACE,
+        &[
+            ("modules", "object[]"),
+            ("providers", "object"),
+            ("profiles", "string[]"),
+            ("active_profile", "string"),
+        ],
+        &[
+            (
+                "set_module_enabled",
+                &[("module_id", "string"), ("enabled", "boolean")],
+            ),
+            (
+                "set_provider",
+                &[("interface", "string"), ("provider_id", "string")],
+            ),
+            ("switch_profile", &[("profile_id", "string")]),
+            (
+                "install",
+                &[
+                    ("source", "string"),
+                    ("profile_id", "string?"),
+                    ("available_only", "boolean?"),
+                    ("allow_elevated", "boolean?"),
+                    ("allow_high", "boolean?"),
+                ],
+            ),
+            (
+                "uninstall",
+                &[("module_id", "string"), ("force", "boolean?")],
+            ),
+        ],
+    );
+    packages_contract.version =
+        mesh_core_service::parse_contract_version(PACKAGES_INTERFACE_VERSION)
+            .expect("built-in interface version must be valid");
+    register_builtin_contract(&mut builtin_interface_catalog, packages_contract);
     register_builtin_contract(
         &mut builtin_interface_catalog,
         builtin_contract(
@@ -379,5 +387,38 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
             ],
         ),
     );
+    let mut session_lock_contract = builtin_contract(
+        SESSION_LOCK_INTERFACE,
+        &[
+            ("available", "boolean"),
+            ("unavailable_reason", "string?"),
+            ("phase", "string"),
+            ("failures", "int"),
+            ("retry_after_ms", "int"),
+            ("last_error", "string?"),
+            ("caps_lock", "boolean"),
+            ("fallback", "boolean"),
+            ("user", "object"),
+        ],
+        &[("lock", &[]), ("authenticate", &[("password", "string")])],
+    );
+    session_lock_contract.capabilities.methods.insert(
+        "authenticate".into(),
+        vec![SESSION_LOCK_AUTHENTICATE_CAPABILITY.into()],
+    );
+    register_builtin_contract(&mut builtin_interface_catalog, session_lock_contract);
     builtin_interface_catalog
 }
+
+/// The core package and module-graph service. See
+/// `docs/spec/01-module-system.md` §5.4.
+pub const PACKAGES_INTERFACE: &str = "mesh.packages";
+/// 1.1 added each module's dependencies, contributions, prop schema,
+/// diagnostics and health to `modules`.
+pub const PACKAGES_INTERFACE_VERSION: &str = "1.1";
+
+/// The core session-lock service: lock state, authentication and backoff.
+/// See `docs/spec/01-module-system.md` §5.4.
+pub const SESSION_LOCK_INTERFACE: &str = "mesh.session-lock";
+/// Required to submit a password; `lock` needs `service.session-lock.control`.
+pub const SESSION_LOCK_AUTHENTICATE_CAPABILITY: &str = "service.session-lock.authenticate";

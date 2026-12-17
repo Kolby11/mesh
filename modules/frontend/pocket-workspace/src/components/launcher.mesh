@@ -64,8 +64,8 @@ local revision = 0
 catalog_revision = 0
 
 effect(function()
-    local installed = apps.installed or {}
-    local source = #installed > 0 and installed or apps.apps or {}
+    local installed = apps.installed
+    local source = #installed > 0 and installed or apps.apps
     local rows = {}
     for _, app in source do
         local icon = app.icon or ""
@@ -76,7 +76,7 @@ effect(function()
                 name = app.name or app.id,
                 icon = icon,
                 has_file = string.sub(icon, 1, 1) == "/",
-                letter = string.upper(string.sub(app.name or "?", 1, 1)),
+                letter = mesh.locale.upper(string.sub(app.name or "?", 1, (utf8.offset(app.name or "?", 2) or 2) - 1)),
             },
         }
     end
@@ -159,7 +159,7 @@ end
     .pocket-launch-shell.mesh-surface-exiting { opacity: 0; transform: translateX(16px) scale(0.97); transition-duration: 140ms; }
 
     .pocket-launch {
-        width: 488px;
+        width: 496px;
         padding: 20px;
         gap: 14px;
         border-radius: 34px;
@@ -198,8 +198,12 @@ end
         font-size: 16px;
     }
     .pocket-launch-search:focus { border-color: var(--pocket-lime); }
-    .pocket-launch-results { width: 100%; height: 420px; overflow-y: auto; }
-    .pocket-launch-grid { width: 100%; flex-wrap: wrap; gap: 6px; padding: 4px; }
+    /* Exactly four rows of cells plus the padding, so the viewport never ends
+    mid-label. The padding is on the viewport, not the grid: scrolling a
+    focused cell into view keeps clear of it, leaving room for the cell's
+    scale and focus ring. */
+    .pocket-launch-results { width: 100%; height: 466px; padding: 8px; overflow-y: auto; }
+    .pocket-launch-grid { width: 100%; flex-wrap: wrap; gap: 6px; }
     .pocket-launch-cell {
         flex-direction: column;
         width: 104px;

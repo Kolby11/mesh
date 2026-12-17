@@ -51,10 +51,10 @@ total = 0
 more_text = ""
 
 effect(function()
-    ready = notifications ~= nil and notifications.available == true
-    dnd = ready and notifications.dnd == true
+    ready = notifications ~= nil and notifications.available
+    dnd = ready and notifications.dnd
     local list = {}
-    local all = ready and (notifications.notifications or {}) or {}
+    local all = ready and notifications.notifications or {}
     for _, note in all do
         if #list >= 5 then break end
         local app = (note.app_name or "") ~= "" and note.app_name or t("clip.app")
@@ -137,7 +137,7 @@ function onQuiet() if ready then notifications.set_dnd(not dnd) end end
     }
 
     .clip-quiet:hover { background: rgba(0, 0, 0, 0.06); }
-    .clip-quiet-on { background: #2a2522; /* mesh-allow-literal */ }
+    .clip-quiet-on, .clip-quiet-on:hover { background: #2a2522; /* mesh-allow-literal */ }
 
     .clip-quiet-text {
         height: 16px;

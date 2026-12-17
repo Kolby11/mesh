@@ -529,6 +529,33 @@ fn missing_required_icon_degrades_module_without_unloading() {
 }
 
 #[test]
+fn deferred_icon_check_records_missing_icons_off_the_component() {
+    let component_source = r#"
+<template>
+  <box />
+</template>
+<script lang="luau">
+</script>
+"#;
+    let mut component =
+        test_frontend_component_with_icon_check(component_source, &["missing-proof"], true);
+    let diagnostics = component.diagnostics.clone().expect("diagnostics handle");
+    assert_eq!(diagnostics.health(), mesh_core_diagnostics::HealthStatus::Healthy);
+
+    let check = component
+        .take_deferred_declared_icon_check()
+        .expect("mount deferred the declared-icon check");
+    std::thread::spawn(move || check.run()).join().unwrap();
+
+    assert!(matches!(
+        diagnostics.health(),
+        mesh_core_diagnostics::HealthStatus::Degraded(message)
+            if message.contains("missing-proof")
+    ));
+    assert!(component.take_deferred_declared_icon_check().is_none());
+}
+
+#[test]
 fn icon_reliability_core_surfaces_proof() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../../..")

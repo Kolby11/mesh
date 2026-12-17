@@ -8,7 +8,12 @@
     "entry": "src/main.mesh",
     "uses": {
       "modules": {
-        "@mesh/profile-switcher": ">=0.1.0"
+        "@mesh/media": ">=0.1.0",
+        "@mesh/profile-switcher": ">=0.1.0",
+        "@mesh/app-launcher": ">=0.1.0",
+        "@mesh/volume-widget": ">=0.1.0",
+        "@mesh/brightness-widget": ">=0.1.0",
+        "@mesh/dnd-widget": ">=0.1.0"
       },
       "optionalInterfaces": {
         "mesh.apps": ">=1.0",
@@ -58,7 +63,27 @@
           "locale": "en",
           "path": "config/i18n/en.json"
         }
-      ]
+      ],
+      "keybinds": {
+        "exit": {
+          "label": {
+            "t": "keybind.exit.label",
+            "fallback": "Leave editing"
+          },
+          "description": {
+            "t": "keybind.exit.description",
+            "fallback": "Close the widget drawer and leave the editing it started, or leave desktop editing"
+          },
+          "category": {
+            "t": "keybind.category",
+            "fallback": "Desktop"
+          },
+          "trigger": {
+            "kind": "shortcut",
+            "key": "Escape"
+          }
+        }
+      }
     }
   }
 }

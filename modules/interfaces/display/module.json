@@ -18,18 +18,22 @@
           },
           "outputs": {
             "type": "Output[]",
+            "default": [],
             "description": "Connected outputs in compositor order"
           },
           "night_light": {
             "type": "boolean",
+            "default": false,
             "description": "Whether the colour temperature is warmed"
           },
           "night_light_kelvin": {
             "type": "int",
+            "default": 4500,
             "description": "Current colour temperature in kelvin"
           },
           "adaptive_sync": {
             "type": "boolean",
+            "default": false,
             "description": "Whether variable refresh is active on any output"
           }
         },

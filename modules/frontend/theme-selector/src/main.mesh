@@ -25,7 +25,8 @@
                 onscroll={onThemeScroll}
             />
             <column class="theme-picker-info">
-                <text class="theme-picker-summary">{coverage_label}</text>
+                <text class="theme-picker-name">{current_label}</text>
+                <text class="theme-picker-summary" hidden={coverage_label == ""}>{coverage_label}</text>
                 <text class="theme-picker-summary">{scope_label}</text>
                 <button class="theme-picker-pin" hidden={pin_hidden} onclick={onThemePin}>{pin_label}</button>
             </column>
@@ -39,6 +40,7 @@ local BubbleOptions = require("@mesh/bubble-options")
 local t = import("mesh.i18n", "t")
 
 coverage_label = ""
+current_label = ""
 scope_label = ""
 pin_label = ""
 pin_hidden = true
@@ -61,6 +63,9 @@ local rotation_tick = 0
 local VISIBLE_SLOTS = 3
 local window_start = 1
 local window_centred = false
+-- Whether the ring has been centred on a theme the service reported, rather
+-- than on the default it shows before the first report.
+local centred_on_report = false
 -- Optimistic selection: the theme this popover asked for, and the theme the
 -- service was reporting when it asked. See `active_theme`.
 local pending_theme = nil
@@ -132,22 +137,67 @@ local function scroll_step(event)
     return dy >= 0 and 1 or -1
 end
 
+local function short_id(id)
+    return string.match(id, ":([^:]+)$") or id
+end
+
+-- The service reports qualified ids (`@mesh/nord:nord`) while the shipped
+-- list that stands in for a missing catalog names themes by their short id.
+local function same_theme(a, b)
+    return a == b or short_id(a) == short_id(b)
+end
+
 local function build_option(option, current)
     local core_class = "bubble-option-core " .. option.core
-    if option.id == current then
+    local active = same_theme(option.id, current)
+    if active then
         core_class = core_class .. " bubble-option-core-active " .. option.core .. "-active"
     end
 
+    local lettered = option.text ~= nil
     return {
         id = option.id,
         core_class = core_class,
-        icon_class = "bubble-option-icon",
+        icon_class = lettered and "bubble-option-icon bubble-option-hidden" or "bubble-option-icon",
         icon = option.icon,
-        text_class = "bubble-option-text bubble-option-hidden",
-        text = "",
-        title = THEME_LABELS[option.id] or option.label or option.id,
-        active = option.id == current,
+        text_class = lettered and "bubble-option-text" or "bubble-option-text bubble-option-hidden",
+        text = option.text or "",
+        title = option.label or THEME_LABELS[option.id] or option.id,
+        active = active,
     }
+end
+
+-- Service theme ids are module-qualified (`@mesh/nord:nord`); a shipped theme
+-- keeps its tuned swatch whatever module provides it.
+-- Independent modules and compatibility warnings are only named when the
+-- theme has any, so the usual case stays one short sentence.
+local function coverage_text(coverage)
+    local text = t('coverage.summary', {
+        tuned = tostring(coverage.tuned or 0),
+        defaults = tostring(coverage.defaults or 0),
+    })
+    local independent = tonumber(coverage.independent) or 0
+    local warnings = (tonumber(coverage.internal_selectors) or 0) + (tonumber(coverage.absent_targets) or 0)
+    if independent > 0 then
+        text = text .. " " .. t('coverage.independent', { count = tostring(independent) })
+    end
+    if warnings > 0 then
+        text = text .. " " .. t('coverage.warnings', { count = tostring(warnings) })
+    end
+    return text
+end
+
+-- Generic bubbles all look alike, so they carry the theme's initials.
+local function initials(label)
+    local letters = ""
+    for word in string.gmatch(label, "[%w]+") do
+        letters = letters .. string.upper(string.sub(word, 1, 1))
+        if #letters == 2 then break end
+    end
+    if #letters < 2 then
+        letters = string.upper(string.sub(label, 1, 1)) .. string.lower(string.sub(label, 2, 2))
+    end
+    return letters
 end
 
 -- The ring offers the installed themes: shipped ones keep their tuned swatch,
@@ -161,25 +211,28 @@ local function theme_options()
     local present = {}
     for _, entry in installed do
         if type(entry) == "table" and type(entry.id) == "string" then
-            present[entry.id] = entry
+            present[short_id(entry.id)] = entry
         end
     end
     local options = {}
     local known = {}
     for _, option in THEME_OPTIONS do
-        known[option.id] = true
-        if present[option.id] then
-            options[#options + 1] = option
+        local entry = present[option.id]
+        if entry then
+            known[entry.id] = true
+            options[#options + 1] = { id = entry.id, core = option.core, icon = option.icon, label = THEME_LABELS[option.id] }
         end
     end
     for _, entry in installed do
         if type(entry) == "table" and type(entry.id) == "string" and not known[entry.id] then
             known[entry.id] = true
+            local label = tostring(entry.label or short_id(entry.id))
             options[#options + 1] = {
                 id = entry.id,
                 core = "bubble-option-core-generic",
                 icon = "palette",
-                label = tostring(entry.label or entry.id),
+                label = label,
+                text = initials(label),
             }
         end
     end
@@ -209,7 +262,7 @@ end
 -- starts centred rather than wherever the last scroll left it.
 local function centre_window_on(theme_id)
     for index, option in theme_options() do
-        if option.id == theme_id then
+        if same_theme(option.id, theme_id) then
             window_start = normalize_index(index - 1)
             rotation = ""
             return
@@ -269,21 +322,28 @@ effect(function(self)
         window_centred = true
         centre_window_on(current)
     end
+    if not centred_on_report and (theme.current or theme.theme_id) then
+        centred_on_report = true
+        centre_window_on(current)
+    end
     if was_open and not open then
         -- Closed: the next open starts from the active theme again.
         centre_window_on(current)
     end
     was_open = open
     sync_options(current)
-    coverage_label = t('coverage.unavailable')
+    coverage_label = ""
+    current_label = ""
     for _, option in ipairs(theme.themes or {}) do
-        if option.id == current and type(option.coverage) == "table" then
-            local coverage = option.coverage
-            coverage_label = tostring(coverage.tuned or 0) .. " " .. t('coverage.tuned')
-                .. " · " .. tostring(coverage.defaults or 0) .. " " .. t('coverage.defaults')
-                .. " · " .. tostring(coverage.independent or 0) .. " " .. t('coverage.independent')
-                .. " · " .. tostring((coverage.internal_selectors or 0) + (coverage.absent_targets or 0)) .. " " .. t('coverage.warnings')
+        if same_theme(option.id, current) then
+            current_label = t('theme.current', { name = tostring(option.label or short_id(option.id)) })
+            if type(option.coverage) == "table" then
+                coverage_label = coverage_text(option.coverage)
+            end
         end
+    end
+    if current_label == "" then
+        current_label = t('theme.current', { name = THEME_LABELS[short_id(current)] or short_id(current) })
     end
     local pinned = theme.scope == "profile"
     scope_label = pinned and t('theme.pinned') or t('theme.shared')
@@ -339,6 +399,13 @@ end
         color: var(--color-on-surface);
     }
 
+    .theme-picker-name {
+        width: 100%;
+        font-size: var(--typography-size-sm);
+        font-weight: 700;
+        color: var(--color-on-surface);
+    }
+
     .theme-picker-info {
         width: 220px;
         max-width: 100%;
@@ -348,11 +415,24 @@ end
         background: var(--color-surface-container-high);
     }
 
+    /* Outlined so it reads as a button on the panel's own fill; the label
+    wraps inside the panel width instead of running past its edge. */
     .theme-picker-pin {
-        padding: var(--spacing-sm) var(--spacing-md);
+        width: 100%;
+        padding: var(--spacing-xs) var(--spacing-sm);
+        border-width: 1px;
+        border-style: solid;
+        border-color: var(--color-outline-variant);
         border-radius: var(--radius-md);
         background: var(--color-surface-container-high);
         color: var(--color-on-surface);
+        font-size: var(--typography-size-xs);
+        white-space: normal;
+        text-align: center;
+    }
+
+    .theme-picker-pin:hover {
+        border-color: var(--color-outline);
     }
 
     .theme-float-shell {

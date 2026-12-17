@@ -1,7 +1,7 @@
 {
   "name": "@mesh/workbench-desktop",
   "version": "0.1.0",
-  "description": "Workbench desktop: the whole screen is a maker's pegboard with tools hung on pegs as widgets \u2014 a shop clock, a tape measure reading the battery, a spirit level for the volume, a work radio for media, a notifications clipboard and a network tag \u2014 under a plywood shelf of workspace bins, a toolbox launcher and a masking-tape clock.",
+  "description": "Workbench desktop: the whole screen is a maker's pegboard with tools hung on pegs as widgets — a shop clock, a tape measure reading the battery, a spirit level for the volume, a work radio for media, a notifications clipboard and a network tag — under a plywood shelf of workspace bins, a toolbox launcher and a masking-tape clock.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
@@ -14,7 +14,8 @@
         "@mesh/glass-notifications": ">=0.1.0",
         "@mesh/level-osd": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
-        "@mesh/keybind-help": ">=0.1.0"
+        "@mesh/keybind-help": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0"
       }
     },
     "compose": {
@@ -63,14 +64,18 @@
           "module": "@mesh/keybind-help",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
         }
       },
       "settings": {
         "@mesh/glass-notifications": {
           "props": {
             "global": {
-              "right_aligned": true,
-              "right_inset": "22px"
+              "side_inset": "22px"
             }
           }
         },
@@ -78,17 +83,20 @@
           "fonts": {
             "ui_family": "FantasqueSansM Nerd Font"
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       },
       "providers": {
+        "mesh.device": "@mesh/device-info",
         "mesh.wm": "@mesh/hyprland-wm",
         "mesh.audio": "@mesh/pipewire-audio",
         "mesh.brightness": "@mesh/backlight-brightness",
         "mesh.media": "@mesh/mpris-media",
         "mesh.network": "@mesh/networkmanager-network",
         "mesh.power": "@mesh/upower-power",
-        "mesh.apps": "@mesh/hyprland-apps",
-        "mesh.notifications": "@mesh/freedesktop-notifications",
         "mesh.sounds": "@mesh/pipewire-sounds",
         "mesh.wm-keybinds": "@mesh/hyprland-keybinds",
         "mesh.session": "@mesh/systemd-session",
@@ -96,6 +104,7 @@
       },
       "resources": {
         "theme": "@mesh/workbench",
+        "themeBinding": "paired",
         "icons": [
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"
@@ -110,7 +119,8 @@
         "@mesh/hypridle-idle",
         "@mesh/nmcli-network-details",
         "@mesh/sysfs-hardware",
-        "@mesh/wpctl-audio-devices"
+        "@mesh/wpctl-audio-devices",
+        "@mesh/hyprland-config"
       ]
     }
   }

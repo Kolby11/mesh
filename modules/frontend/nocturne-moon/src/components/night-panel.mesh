@@ -106,15 +106,16 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 
 local function optional(name)
     local ok, service = pcall(require, name)
     return ok and service or nil
 end
 
-local media = optional("mesh.media")
-local audio = optional("mesh.audio")
-local brightness = optional("mesh.brightness")
+local media = require("@mesh/media/model")
+local audio = require("@mesh/audio/model")
+local brightness = require("@mesh/brightness/model")
 local notifications = optional("mesh.notifications")
 local session = optional("mesh.session")
 
@@ -140,40 +141,40 @@ confirm = ""
 confirm_label = ""
 
 effect(function()
-    local hour = tonumber(os.date("%H")) or 0
-    greeting = (hour >= 5 and hour < 12) and t("night.morning")
-        or (hour >= 12 and hour < 18) and t("night.afternoon")
-        or (hour >= 18 and hour < 22) and t("night.evening")
-        or t("night.late")
+    local part = clock_model.parts().day_part
+    greeting = t("night." .. (part == "night" and "late" or part))
     if not open then confirm = "" end
 end)
 
 effect(function()
-    media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
-    playing = media_present and media.state.state == "playing"
-    track_title = media_present and media.title or ""
-    track_artist = media_present and (media.artist or "") or ""
+    local track = media.now_playing()
+    media_present = track.has_track
+    playing = track.playing
+    track_title = media_present and track.title or ""
+    track_artist = media_present and track.artist or ""
 end)
 
 effect(function()
-    audio_ready = audio ~= nil and audio.available == true
-    muted = audio_ready and audio.muted == true
-    volume = audio_ready and math.floor((audio.percent or 0) + 0.5) or 0
+    local output = audio.volume()
+    audio_ready = output.available
+    muted = output.muted
+    volume = output.percent
     volume_text = audio_ready and (muted and t("night.muted_short") or string.format("%d", volume)) or "–"
 end)
 
 effect(function()
-    brightness_ready = brightness ~= nil and brightness.available == true
-    brightness_level = brightness_ready and math.floor((brightness.level or 50) + 0.5) or 50
+    local backlight = brightness.level()
+    brightness_ready = backlight.available
+    brightness_level = brightness_ready and backlight.percent or 50
     brightness_text = string.format("%d", brightness_level)
 end)
 
 effect(function()
-    notes_ready = notifications ~= nil and notifications.available == true
-    dnd = notes_ready and notifications.dnd == true
+    notes_ready = notifications ~= nil and notifications.available
+    dnd = notes_ready and notifications.dnd
     local list = {}
     if notes_ready then
-        for _, note in notifications.notifications or {} do
+        for _, note in notifications.notifications do
             if #list >= 4 then break end
             local app = (note.app_name or "") ~= "" and note.app_name or t("night.app")
             list[#list + 1] = {
@@ -188,15 +189,15 @@ effect(function()
 end)
 
 effect(function()
-    session_ready = session ~= nil and session.available == true
+    session_ready = session ~= nil and session.available
 end)
 
-function onPlayPause() if media then media.play_pause() end end
-function onPrevious() if media then media.previous() end end
-function onNext() if media then media.next() end end
-function onMute() if audio_ready then audio.toggle_mute() end end
-function onVolume(value) if audio_ready then audio.set_volume("default", value) end end
-function onBrightness(value) if brightness_ready then brightness.set(value) end end
+function onPlayPause() media.toggle() end
+function onPrevious() media.previous() end
+function onNext() media.next() end
+function onMute() audio.toggle_mute() end
+function onVolume(value) audio.set(value) end
+function onBrightness(value) brightness.set(value) end
 function onQuiet() if notes_ready then notifications.set_dnd(not dnd) end end
 function onClear() if notes_ready then notifications.clear() end end
 function onDismiss(id) if notes_ready then notifications.dismiss(id) end end

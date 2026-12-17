@@ -150,10 +150,11 @@ services/capabilities rather than arbitrary JSON paths, although the settings
 frontend presents them together.
 
 The shipped `mesh.settings.set_provider_setting(module_id, field, value)`
-method writes a scalar field declared in a backend’s own settings schema.
-It requires `service.settings.control`, validates the field against that
-schema, and persists the value in the provider namespace of the active
-profile, or shared settings when there is no profile. The committed snapshot
+method writes a scalar or object field declared in a backend’s own settings
+schema. It requires `service.settings.control`, validates the field against
+that schema, and persists the value in the provider namespace of the active
+profile, or shared settings when there is no profile. The field is replaced
+whole: an object value drops keys the stored object had and the new one lacks. The committed snapshot
 is visible under `mesh.settings.namespaces[module_id]`.
 
 ### 1.1 Profile scope
@@ -164,6 +165,13 @@ Configuration overrides are profile-scoped by default. Resolution layers a
 shared user default beneath the active profile and instance override. Durable
 service-owned data such as histories or indexes is shared across profiles unless
 the service contract explicitly declares another scope.
+
+`shell.theme.context` holds the user's context keys
+([04 §6.1](04-styling.md#context-rules-context)), such as
+`{ "density": "compact", "motion": "reduced" }`. It applies over the design
+language's own and under the layout's `compose.context`. Like `stylesheet`, it
+is not a pin: a profile may carry it without fixing the theme, and releasing a
+profile's pin keeps it. An unknown key or value is skipped with a warning.
 
 **The theme is the exception.** `shell.theme` is the user's choice and follows
 them across shells. A profile's `resources.theme` (from its composition) is a
@@ -176,6 +184,56 @@ otherwise the shared settings. `set_theme` with `scope: "profile"` pins the
 active profile; `scope: "user"` releases the pin and writes the shared choice.
 The `mesh.theme` state publishes the effective `scope` (`user` or `profile`).
 
+### 1.2 User layout preferences
+
+**Status: shipped.**
+
+`shell.layout` holds choices about where things sit that belong to the user
+rather than to a layout. Every key in the section resolves through the same
+three layers, lowest to highest:
+
+1. the layout's own design: its composition's roots and their anchors;
+2. the user's default in the shared settings document, applied to every shell;
+3. a per-shell override in that profile's `settings.shell.layout`.
+
+Every key has an "as designed" value that hands the decision back to the
+layout. In a profile an absent key means "use my default", while the "as
+designed" value means "keep this shell as designed whatever my default says".
+A composition may not set the section: `compose.settings.shell.layout` is a
+manifest error, because a composition states its design with its anchors.
+
+| Key | Values | Default | Rule |
+| --- | --- | --- | --- |
+| `dock_side` | `left`, `right`, `layout` | `layout` | The side for the root tagged `dock` ([01 §5.2](01-module-system.md#52-composition-modules)) |
+
+**`dock_side`.** When the active composition's `dock` root is designed on a
+side edge other than the preferred one, every left or right anchor among that
+composition's roots is mirrored, so a notification column designed opposite the
+dock stays opposite. Top and bottom anchors are untouched, as are compositions
+with no `dock` root and docks on the top or bottom edge. Docks designed on both
+sides leave the layout alone and raise the settings diagnostic for
+`shell.layout.dock_side`. A root the user placed keeps its anchor: a `surface`
+block on the root or an instance `surface.anchor` in the profile, or an instance
+anchor in the shared settings where the composition left the root on its
+module's default. A hand-built profile (no `from`) is never mirrored; all of its
+placements are the user's.
+
+The preference is applied while the effective settings are resolved, so a
+change to either layer re-places the affected surfaces live through the same
+path as any placement edit: surfaces whose anchor did not change are not
+remapped, and exclusive zones follow because they derive from the surface edge.
+The surface publishes its placed edge to its content as the `edge` and
+`orientation` context keys ([04 §6.1](04-styling.md#context-rules-context)).
+
+`mesh.settings.set_layout_preference(key, value, scope)` writes one key to the
+shared document (`scope: "global"`) or the active profile (`scope: "profile"`);
+a `null` value removes that layer's entry. The `mesh.settings` state publishes
+`layout.<key>` as `{ value, source, global, profile, has_profile }`, where
+`source` names the layer that supplied the value (`layout`, `global` or
+`profile`) and `global`/`profile` hold what each user layer stores. Each
+`mesh.composition` root carries its `role`, placed `anchor` and
+`designed_anchor`.
+
 ## 2. Where defaults come from
 
 | Value | Default source | User override location |
@@ -186,6 +244,7 @@ The `mesh.theme` state publishes the effective `scope` (`user` or `profile`).
 | Surface placement | `mesh.surface` in the manifest | `<module>.surface.*` |
 | Per-module icon chain/overrides | `mesh.uses.resources.icons` + `mesh.icons` | `<module>.icons.*` |
 | Host/runtime knobs | host prop declarations | `shell.*` |
+| Layout preferences | the composition's roots (§1.2) | `shell.layout.*`, shared then per profile |
 | Keybinds | `mesh.contributes.keybinds` triggers | `shell.keyboard.surface_shortcuts` |
 
 ### 2.1 Blur quality (`shell.render.blur`)

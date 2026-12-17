@@ -1,5 +1,5 @@
 <template>
-    <popover class="sorbet-pop" open={notes_open} anchor-ref="sorbetNotes" anchor="bottom" gravity="bottom" offset-y="14" open-on="click" grab="click" onopenchange={onNotesOpen} aria-label={t("notes.title")}>
+    <popover class="sorbet-pop" open={notes_open} anchor-ref="sorbetNotes" anchor="bottom-right" gravity="bottom-left" offset-y="80" open-on="click" grab="click" onopenchange={onNotesOpen} aria-label={t("notes.title")}>
         <column class="sorbet-card sorbet-notes-card">
             <row class="sorbet-card-head">
                 <text class="sorbet-card-title">{t("notes.title")}</text>
@@ -37,8 +37,8 @@ local notifications = require("mesh.notifications")
 notes_open = false
 
 effect(function()
-    notes_ready = notifications.available == true
-    dnd = notes_ready and notifications.dnd == true
+    notes_ready = notifications.available
+    dnd = notes_ready and notifications.dnd
     local list = {}
     for _, note in (notes_ready and notifications.notifications or {}) do
         list[#list + 1] = {

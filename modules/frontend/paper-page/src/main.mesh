@@ -66,13 +66,14 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 
 local function optional(name)
     local ok, service = pcall(require, name)
     return ok and service or nil
 end
 
-local media = optional("mesh.media")
+local media = require("@mesh/media/model")
 local notifications = optional("mesh.notifications")
 local weather = optional("mesh.weather")
 
@@ -131,30 +132,31 @@ effect(function()
         weather_label = ""
         return
     end
-    local place = weather.location or ""
+    local place = weather.location
     weather_label = t(place ~= "" and "weather.line" or "weather.line_here", {
-        temperature = string.format("%d°", math.floor((weather.temperature or 0) + 0.5)),
-        condition = t("weather." .. (weather.condition or "clear")),
-        place = weather.location or "",
+        temperature = string.format("%d°", math.floor(weather.temperature + 0.5)),
+        condition = t("weather." .. weather.condition),
+        place = weather.location,
     })
 end)
 
 effect(function()
-    if media == nil or media.available ~= true or (media.title or "") == "" then
+    local track = media.now_playing()
+    if not track.has_track then
         listening_label = t("listening.none")
         return
     end
-    local artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
-    local key = media.state == "playing" and "listening.playing" or "listening.paused"
-    listening_label = t(key, { title = media.title, artist = artist })
+    local artist = track.artist ~= "" and track.artist or track.player
+    local key = track.playing and "listening.playing" or "listening.paused"
+    listening_label = t(key, { title = track.title, artist = artist })
 end)
 
 effect(function()
     local list = {}
-    if notifications ~= nil and notifications.available == true then
-        for _, note in notifications.notifications or {} do
+    if notifications ~= nil and notifications.available then
+        for _, note in notifications.notifications do
             if #list >= 4 then break end
-            local ok, stamp = pcall(os.date, "%H:%M", math.floor(note.time or 0))
+            local ok, stamp = pcall(mesh.locale.format_time, math.floor(note.time or 0))
             list[#list + 1] = {
                 id = note.id,
                 time = ok and stamp or "",
@@ -167,40 +169,29 @@ end)
 
 -- ISO 8601 week: the week holding the year's first Thursday is week 1.
 local function isoWeek(parts)
-    local weekday = (parts.wday + 5) % 7 + 1
-    local week = math.floor((parts.yday - weekday + 10) / 7)
+    local weekday = (parts.weekday + 5) % 7 + 1
+    local week = math.floor((parts.yearday - weekday + 10) / 7)
     if week < 1 then return 52 end
-    if week == 53 then
-        local yearDays = (parts.year % 4 == 0 and (parts.year % 100 ~= 0 or parts.year % 400 == 0)) and 366 or 365
-        if yearDays - parts.yday < 4 - weekday then return 1 end
+    if week == 53 and parts.days_in_year - parts.yearday < 4 - weekday then
+        return 1
     end
     return week
 end
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        hour = string.format("%02d", parts.hour)
-        minute = string.format("%02d", parts.min)
-        local yearDays = (parts.year % 4 == 0 and (parts.year % 100 ~= 0 or parts.year % 400 == 0)) and 366 or 365
-        almanac_label = t("almanac", {
-            week = tostring(isoWeek(parts)),
-            day = tostring(parts.yday),
-            left = tostring(yearDays - parts.yday),
-        })
-    end
-    date_label = mesh.locale.format_date(now, "full")
-    return ok and parts and parts.sec or 0
+    local parts = clock_model.parts()
+    hour = parts.hh
+    minute = parts.mm
+    almanac_label = t("almanac", {
+        week = tostring(isoWeek(parts)),
+        day = tostring(parts.yearday),
+        left = tostring(parts.days_in_year - parts.yearday),
+    })
+    date_label = mesh.locale.format_date(parts.now, "full")
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
 function onDraft(event)
     draft = tostring(type(event) == "table" and event.value or event or "")

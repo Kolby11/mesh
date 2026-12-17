@@ -31,11 +31,24 @@ pub enum KeyboardMode {
 /// `Window` is an ordinary `xdg_toplevel`. They size in opposite directions: a
 /// layer surface tells the compositor its CSS-measured size, a window is *told*
 /// its size by configure. See `docs/spec/01-module-system.md`.
+///
+/// `Lock` is an `ext_session_lock_surface_v1`: it exists only while the core
+/// session lock is held, covers one whole output, and is told its size like a
+/// window. Only the session-lock authority maps it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SurfaceRole {
     #[default]
     Layer,
     Window,
+    Lock,
+}
+
+impl SurfaceRole {
+    /// Whether the compositor decides this surface's size by configure
+    /// instead of the client requesting it.
+    pub const fn is_compositor_sized(self) -> bool {
+        matches!(self, Self::Window | Self::Lock)
+    }
 }
 
 /// MESH paints its own chrome, so `Client` is the default. Either way the
@@ -84,6 +97,14 @@ pub struct WindowStates {
     /// Any edge abuts a screen edge or neighbour, so rounded corners and outer
     /// shadows are wrong.
     pub tiled: bool,
+}
+
+impl WindowStates {
+    /// Neither maximized, fullscreen nor tiled: the window floats free of the
+    /// output edges and its neighbours.
+    pub fn floating(&self) -> bool {
+        !(self.maximized || self.fullscreen || self.tiled)
+    }
 }
 
 /// Abstracted shell surface that maps to compositor-specific protocols.

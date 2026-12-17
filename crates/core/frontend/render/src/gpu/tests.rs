@@ -226,7 +226,7 @@ mod painter_parity {
         let mut card = node(2, "box", rect(10.0, 8.0, 140.0, 56.0), rgb("#2c3a4c"));
         card.computed_style.border_radius = Corners::all(10.0);
         card.computed_style.border_width = Edges::all(1.5);
-        card.computed_style.border_color = rgb("#6d8db0");
+        card.computed_style.border_color = rgb("#6d8db0").into();
         card.computed_style.box_shadow = BoxShadow {
             offset_x: 0.0,
             offset_y: 3.0,
@@ -556,6 +556,45 @@ mod painter_parity {
     }
 
     #[test]
+    fn text_shadow_paints_alike_on_gpu_and_recorded_scenes() {
+        let mut root = node(1, "box", rect(0.0, 0.0, 160.0, 120.0), Color::TRANSPARENT);
+        let mut label = text(2, "HHHH", rect(10.0, 10.0, 60.0, 30.0), rgb("#ffffff"));
+        label.computed_style.font_size = 20.0;
+        label.computed_style.text_shadows = std::sync::Arc::from([
+            mesh_core_elements::TextShadow {
+                offset_x: 70.0,
+                offset_y: 60.0,
+                blur_radius: 0.0,
+                color: rgb("#00ff00"),
+                follows_color: false,
+            },
+            mesh_core_elements::TextShadow {
+                offset_x: 0.0,
+                offset_y: 60.0,
+                blur_radius: 3.0,
+                color: rgb("#ff0000"),
+                follows_color: false,
+            },
+        ]);
+        root.children.push(label);
+        let cpu = assert_full_paint_parity(
+            "text shadow",
+            &root,
+            Budget {
+                differing_per_mille: 5,
+                worst: 16,
+            },
+        );
+        let count = |x: std::ops::Range<u32>, y: std::ops::Range<u32>, test: fn(Color) -> bool| {
+            x.flat_map(|x| y.clone().map(move |y| (x, y)))
+                .filter(|&(x, y)| test(cpu.get_pixel(x, y)))
+                .count()
+        };
+        assert!(count(80..140, 70..100, |pixel| pixel.g > 200 && pixel.r < 50) > 20);
+        assert!(count(10..70, 70..100, |pixel| pixel.r > 40 && pixel.g < 50) > 20);
+    }
+
+    #[test]
     fn icon_grid_paints_alike_on_gpu() {
         let _ = assert_full_paint_parity(
             "icon grid",
@@ -783,7 +822,7 @@ mod frame_cost {
                 card.computed_style.background_color = color(40, 50, 70, 230);
                 card.computed_style.border_radius = Corners::all(12.0);
                 card.computed_style.border_width = Edges::all(1.0);
-                card.computed_style.border_color = color(120, 150, 190, 255);
+                card.computed_style.border_color = color(120, 150, 190, 255).into();
                 card.computed_style.box_shadow = BoxShadow {
                     offset_x: 0.0,
                     offset_y: 4.0,

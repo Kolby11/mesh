@@ -1,0 +1,332 @@
+<template>
+    <row class="dos-screen" aria-label={t("screen.label")}>
+        <column class="dos-frame dos-frame-apps">
+            <column class="dos-frame-inner">
+                <row class="dos-head" aria-hidden="true">
+                    <text class="dos-col dos-col-name dos-head-text">{t("screen.col_name")}</text>
+                    <text class="dos-col dos-col-ext dos-head-text">{t("screen.col_ext")}</text>
+                    <text class="dos-col dos-col-state dos-head-text">{t("screen.col_state")}</text>
+                    <text class="dos-col dos-col-title dos-head-text">{t("screen.col_title")}</text>
+                </row>
+                <scroll-area class="dos-files">
+                    <column class="dos-file-list" role="menu" aria-label={t("screen.apps_title")}>
+                        {#for file in files key={file.id} window=24}
+                            <button class="dos-file" role="menuitem" onclick={onLaunch(file.id)} aria-label={file.label}>
+                                <text class="dos-col dos-col-name">{file.base}</text>
+                                <text class="dos-col dos-col-ext">EXE</text>
+                                <text class="dos-col dos-col-state" class:dos-running={file.running}>{file.state}</text>
+                                <text class="dos-col dos-col-title">{file.name}</text>
+                            </button>
+                        {/for}
+                    </column>
+                </scroll-area>
+                <text class="dos-empty" hidden={#files > 0}>{t("screen.no_apps")}</text>
+                <box class="dos-rule" aria-hidden="true" />
+                <text class="dos-foot">{t("screen.files", { count = tostring(#files) })}</text>
+            </column>
+            <text class="dos-frame-title">{t("screen.apps_title")}</text>
+        </column>
+
+        <column class="dos-frame dos-frame-system">
+            <column class="dos-frame-inner">
+                <column class="dos-facts">
+                    {#for fact in facts key={fact.id}}
+                        <row class="dos-fact">
+                            <text class="dos-fact-name">{fact.name}</text>
+                            <text class="dos-fact-value" class:dos-alarm={fact.alarm} font-features="tnum">{fact.value}</text>
+                        </row>
+                    {/for}
+                </column>
+                <box class="dos-rule" aria-hidden="true" />
+                <text class="dos-section">{t("screen.workspaces")}</text>
+                <column class="dos-ws-list" role="menu" aria-label={t("screen.workspaces")}>
+                    {#for workspace in workspaces key={workspace.id}}
+                        <button class="dos-file" role="menuitem" onclick={onWorkspace(workspace.id)} aria-label={workspace.label}>
+                            <text class="dos-col dos-col-name">{workspace.base}</text>
+                            <text class="dos-col dos-col-dir">{t("screen.dir")}</text>
+                            <text class="dos-col dos-col-windows">{workspace.windows}</text>
+                            <text class="dos-col dos-col-title" class:dos-running={workspace.active}>{workspace.note}</text>
+                        </button>
+                    {/for}
+                </column>
+                <box class="dos-spring" />
+                <box class="dos-rule" aria-hidden="true" />
+                <text class="dos-foot dos-hint">{t("screen.hint")}</text>
+            </column>
+            <text class="dos-frame-title">{t("screen.system_title")}</text>
+        </column>
+    </row>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local apps = optional("mesh.apps")
+local wm = optional("mesh.wm")
+local audio = require("@mesh/audio/model")
+local power = require("@mesh/power/model")
+local network = require("@mesh/network/model")
+local system = optional("mesh.system")
+local notifications = optional("mesh.notifications")
+
+local function meter(percent)
+    local filled = math.clamp(math.floor((percent or 0) / 10 + 0.5), 0, 10)
+    return string.rep("█", filled) .. string.rep("░", 10 - filled)
+end
+
+-- An application name as an eight-character file name: letters and digits
+-- only, upper case, like a directory listing of the time.
+local function base_name(name)
+    local plain = string.gsub(mesh.locale.upper(name or ""), "[^%w]", "")
+    if plain == "" then plain = "PROGRAM" end
+    return string.sub(plain, 1, 8)
+end
+
+files = computed(function()
+    local source = {}
+    if apps ~= nil then
+        local installed = apps.installed
+        source = #installed > 0 and installed or apps.apps
+    end
+    local running_label = t("screen.running")
+    local rows = {}
+    for _, app in source do
+        local name = app.name or app.id or ""
+        rows[#rows + 1] = {
+            id = app.id,
+            name = name,
+            base = base_name(name),
+            running = app.running == true,
+            state = app.running == true and running_label or "",
+            label = t("screen.launch", { name = name }),
+        }
+    end
+    return rows
+end)
+
+workspaces = computed(function()
+    local counts = {}
+    local highest = 4
+    local active = 1
+    if wm ~= nil and wm.available then
+        active = wm.active_workspace
+        for _, workspace in wm.workspaces do
+            if workspace.id > 0 then
+                counts[workspace.id] = workspace.windows or 0
+                if counts[workspace.id] > 0 then highest = math.max(highest, math.min(workspace.id, 9)) end
+            end
+        end
+        highest = math.max(highest, math.min(active, 9))
+    end
+    local list = {}
+    for id = 1, highest do
+        list[#list + 1] = {
+            id = id,
+            base = "WS" .. tostring(id),
+            windows = t("screen.windows", { count = tostring(counts[id] or 0) }),
+            active = id == active,
+            note = id == active and t("screen.current") or "",
+            label = t("status.workspace", { id = tostring(id) }),
+        }
+    end
+    return list
+end)
+
+now = os.time()
+task.every(60000, function() now = os.time() end, { align = "minute" })
+
+local function gigabytes(bytes)
+    return string.format("%.1f", (bytes or 0) / 1073741824)
+end
+
+facts = computed(function()
+    local rows = {
+        { id = "date", name = t("screen.date"), value = mesh.locale.format_date(now, "full") },
+        { id = "time", name = t("screen.time"), value = mesh.locale.format_time(now) },
+    }
+    local cell = power.battery()
+    if cell.present then
+        rows[#rows + 1] = {
+            id = "battery", name = t("screen.battery"),
+            value = string.format("%s %3d%%%s", meter(cell.percent), cell.percent, cell.charging and ("  " .. t("screen.charging")) or ""),
+            alarm = cell.low,
+        }
+    else
+        rows[#rows + 1] = { id = "battery", name = t("screen.battery"), value = t("screen.ac") }
+    end
+    local output = audio.volume()
+    if output.available then
+        rows[#rows + 1] = {
+            id = "volume", name = t("screen.volume"),
+            value = string.format("%s %3d%%%s", meter(output.level), output.percent, output.muted and ("  " .. t("screen.muted")) or ""),
+        }
+    end
+    local link = network.status()
+    if link.connected then
+        local value = link.kind == "ethernet" and t("screen.wired")
+            or string.format("%s %3d%%  %s", meter(link.strength), link.strength, link.ssid)
+        rows[#rows + 1] = { id = "network", name = t("screen.network"), value = value }
+    else
+        rows[#rows + 1] = { id = "network", name = t("screen.network"), value = t("screen.offline") }
+    end
+    if system ~= nil and system.available then
+        rows[#rows + 1] = { id = "cpu", name = t("screen.processor"), value = string.format("%s %3d%%", meter(system.cpu), math.floor(system.cpu + 0.5)) }
+        if system.memory_total > 0 then
+            rows[#rows + 1] = {
+                id = "memory", name = t("screen.memory"),
+                value = meter(system.memory_used / system.memory_total * 100) .. "  "
+                    .. t("screen.of", { used = gigabytes(system.memory_used), total = gigabytes(system.memory_total) }),
+            }
+        end
+        if system.disk_total > 0 then
+            rows[#rows + 1] = {
+                id = "disk", name = t("screen.disk"),
+                value = meter(system.disk_used / system.disk_total * 100) .. "  "
+                    .. t("screen.of", { used = gigabytes(system.disk_used), total = gigabytes(system.disk_total) }),
+            }
+        end
+    end
+    local count = notifications ~= nil and notifications.available and #notifications.notifications or 0
+    rows[#rows + 1] = { id = "messages", name = t("screen.messages"), value = count > 0 and tostring(count) or t("screen.none") }
+    return rows
+end)
+
+function onLaunch(id)
+    if apps ~= nil then apps.activate(id) end
+end
+
+function onWorkspace(id)
+    if wm ~= nil and wm.available then wm.focus_workspace(id) end
+end
+</script>
+
+<style>
+    /* The text screen between the status line and the command line, which
+    are separate surfaces over this one. */
+    .dos-screen {
+        width: 100%;
+        height: 100%;
+        padding: 44px 16px 74px 16px;
+        gap: 14px;
+        background: var(--dos-screen);
+        color: var(--dos-ink);
+        font-family: var(--typography-family);
+        font-size: 18px;
+    }
+
+    /* A double-line frame drawn as two nested rules. */
+    .dos-frame {
+        position: relative;
+        flex-grow: 1;
+        flex-basis: 0;
+        min-width: 0;
+        height: 100%;
+        padding: 3px;
+        border: 2px solid var(--dos-frame);
+        border-radius: 0;
+        background: var(--dos-screen);
+    }
+
+    .dos-frame-inner {
+        width: 100%;
+        height: 100%;
+        padding: 14px 12px 8px 12px;
+        gap: 2px;
+        border: 2px solid var(--dos-frame);
+        border-radius: 0;
+    }
+
+    .dos-frame-title {
+        position: absolute;
+        left: 28px;
+        top: -13px;
+        height: 24px;
+        padding: 0 10px;
+        font-size: 18px;
+        background: var(--dos-screen);
+        color: var(--dos-ink-bright);
+    }
+
+    .dos-head { width: 100%; height: 24px; gap: 0; align-items: center; padding: 0 6px; }
+    .dos-head-text { color: var(--dos-title); }
+
+    .dos-files {
+        width: 100%;
+        flex-grow: 1;
+        flex-basis: 0;
+        min-height: 0;
+    }
+
+    .dos-file-list,
+    .dos-ws-list { width: 100%; gap: 0; }
+
+    .dos-file {
+        width: 100%;
+        height: 24px;
+        padding: 0 6px;
+        gap: 0;
+        align-items: center;
+        justify-content: flex-start;
+        border-width: 0;
+        border-radius: 0;
+        background: transparent;
+        color: var(--dos-frame);
+        transition: none;
+    }
+
+    .dos-file:hover,
+    .dos-file:focus-visible {
+        background: var(--dos-select);
+        color: var(--dos-select-ink);
+    }
+
+    .dos-col {
+        height: 22px;
+        flex-shrink: 0;
+        overflow: hidden;
+        font-size: 18px;
+        color: inherit;
+    }
+
+    .dos-col-name { width: 110px; }
+    .dos-col-ext { width: 60px; }
+    .dos-col-dir { width: 80px; }
+    .dos-col-state { width: 70px; }
+    .dos-col-windows { width: 150px; }
+    .dos-col-title { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; }
+    .dos-running { color: var(--dos-exec); }
+
+    .dos-empty { height: 24px; padding: 0 6px; color: var(--dos-ink); }
+
+    .dos-rule {
+        width: 100%;
+        height: 2px;
+        margin: 6px 0;
+        flex-shrink: 0;
+        background: var(--dos-frame);
+    }
+
+    .dos-foot {
+        height: 24px;
+        padding: 0 6px;
+        flex-shrink: 0;
+        font-size: 18px;
+        color: var(--dos-ink-bright);
+    }
+
+    .dos-hint { height: fit; color: var(--dos-ink); }
+
+    .dos-facts { width: 100%; gap: 0; }
+    .dos-fact { width: 100%; height: 24px; padding: 0 6px; align-items: center; }
+    .dos-fact-name { width: 130px; height: 22px; flex-shrink: 0; font-size: 18px; color: var(--dos-title); }
+    .dos-fact-value { height: 22px; flex-grow: 1; min-width: 0; overflow: hidden; font-size: 18px; color: var(--dos-ink-bright); }
+    .dos-alarm { color: var(--dos-alarm); }
+
+    .dos-section { height: 24px; padding: 0 6px; font-size: 18px; color: var(--dos-title); }
+    .dos-spring { flex-grow: 1; }
+</style>

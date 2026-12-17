@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 3,
+  "revision": 1,
+  "from": {
+    "module": "@mesh/prompt-desktop"
+  },
+  "roots": {},
+  "backgroundServices": [],
+  "providers": {},
+  "resources": {
+    "theme": "@mesh/prompt"
+  },
+  "nodeSlots": {},
+  "settings": {
+    "shell": {
+      "theme": {
+        "active": "@mesh/prompt:prompt"
+      },
+      "fonts": {
+        "ui_family": "UbuntuMono Nerd Font Mono"
+      }
+    }
+  }
+}

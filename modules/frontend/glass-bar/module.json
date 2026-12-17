@@ -54,15 +54,21 @@
         "service.notifications.control"
       ],
       "modules": {
+        "@mesh/media": ">=0.1.0",
+        "@mesh/network": ">=0.1.0",
+        "@mesh/clock": ">=0.1.0",
+        "@mesh/power": ">=0.1.0",
+        "@mesh/brightness": ">=0.1.0",
         "@mesh/app-launcher": ">=0.1.0",
         "@mesh/glass-material": ">=0.1.0",
         "@mesh/profile-switcher": ">=0.1.0",
-        "@mesh/volume-presentation": ">=0.1.0"
+        "@mesh/audio": ">=0.1.0"
       }
     },
     "icons": {
       "overrides": {
         "settings": "material-rounded/settings",
+        "configure": "material-rounded/configure",
         "media-playback-start": "material-rounded/media-playback-start",
         "media-playback-pause": "material-rounded/media-playback-pause",
         "media-skip-backward": "material-rounded/media-skip-backward",
@@ -95,6 +101,8 @@
     },
     "entry": "src/main.mesh",
     "surface": {
+      "shell_role": "dock",
+      "aliases": ["bar"],
       "anchor": "top",
       "layer": "top",
       "keyboard_mode": "on_demand",

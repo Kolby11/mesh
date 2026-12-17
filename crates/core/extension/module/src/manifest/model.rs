@@ -747,6 +747,10 @@ pub struct ExtensionSection {
 pub struct ExportsSection {
     #[serde(default)]
     pub component: Option<ComponentExport>,
+    /// Named component exports (`mesh.provides.components`), from export name
+    /// to the entry file relative to the module.
+    #[serde(default)]
+    pub components: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -819,6 +823,12 @@ pub struct SurfaceLayoutSection {
     /// toplevel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
+    /// What the surface is to the user (`"dock"`, `"panel"`,
+    /// `"notifications"`, `"dashboard"`), as opposed to `role`, its protocol
+    /// role. A composition or profile root overrides it with its own `role`.
+    /// Author-only: never a user setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell_role: Option<crate::package::ShellRole>,
     /// Whether the surface may move between roles while running ("pop out" a
     /// panel widget into a window and dock it back).
     ///
@@ -828,6 +838,18 @@ pub struct SurfaceLayoutSection {
     /// in the other, so the author opts in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub promotable: Option<bool>,
+    /// Well-known names (`launcher`, `control-center`, …) that surface IPC
+    /// commands accept in place of the module or instance id, so a compositor
+    /// keybind keeps working whichever profile provides the surface. A name
+    /// addresses every active root surface that declares it. Author-only:
+    /// never a user setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aliases: Option<Vec<String>>,
+    /// Mutually exclusive overlays: showing a root surface hides every other
+    /// visible root surface whose manifest names the same group. Author-only:
+    /// never a user setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exclusive_group: Option<String>,
     /// Screen edge: "top" | "bottom" | "left" | "right"
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<String>,
@@ -911,7 +933,7 @@ impl SurfaceLayoutSection {
 /// These parsers intentionally live with the manifest model rather than in a
 /// runtime resolver so graph validation and every downstream consumer agree on
 /// aliases and the normalized values.
-pub const SURFACE_ROLE_VALUES: &[&str] = &["layer", "window"];
+pub const SURFACE_ROLE_VALUES: &[&str] = &["layer", "window", "lock"];
 pub const WINDOW_DECORATIONS_VALUES: &[&str] = &["client", "server"];
 pub const SURFACE_EDGE_VALUES: &[&str] = &["top", "bottom", "left", "right"];
 pub const SURFACE_LAYER_VALUES: &[&str] = &["background", "bottom", "top", "overlay"];
@@ -921,6 +943,7 @@ pub fn canonical_surface_role(value: &str) -> Option<&'static str> {
     match value.trim().to_ascii_lowercase().as_str() {
         "layer" => Some("layer"),
         "window" | "toplevel" => Some("window"),
+        "lock" => Some("lock"),
         _ => None,
     }
 }

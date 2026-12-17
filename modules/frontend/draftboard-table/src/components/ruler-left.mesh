@@ -17,13 +17,14 @@
 
             <box class="dl-grow" />
 
-            <column class="dl-reading" title={network_hint} aria-label={network_hint}>
+            <button class="dl-reading dl-key" onclick={openSettings} title={network_hint .. ". " .. t("ruler.settings_hint")} aria-label={network_hint .. ". " .. t("ruler.settings_hint")}>
                 <icon class="dl-glyph" name={network_glyph} size="18" />
                 <text class="dl-value">{network_label}</text>
-            </column>
-            <button class="dl-reading dl-key" onclick={onMute} onscroll={onVolumeScroll} disabled={not audio_ready} title={volume_hint} aria-label={volume_hint}>
+            </button>
+            <button class="dl-reading dl-key" ref="volumeButton" onclick={onMute} onscroll={onVolumeScroll} aria-haspopup="true" title={volume_hint} aria-label={volume_hint}>
                 <icon class="dl-glyph" name={volume_glyph} size="18" />
                 <text class="dl-value">{volume_label}</text>
+                <AudioPopover side="right" blur_background="var(--board-paper-hi)" />
             </button>
             <column class="dl-reading" title={battery_hint} aria-label={battery_hint}>
                 <icon class="dl-glyph" class:dl-alert={battery_low} name={battery_glyph} size="18" />
@@ -31,10 +32,14 @@
             </column>
             <button class="dl-reading dl-key" class:dl-key-on={dnd} onclick={onQuiet} aria-pressed={dnd} title={notes_hint} aria-label={notes_hint}>
                 <box class="dl-pin" class:dl-pin-quiet={dnd} />
-                <text class="dl-value">{notes_label}</text>
+                <text class="dl-value" class:dl-value-on={dnd}>{notes_label}</text>
+            </button>
+            <button class="dl-reading dl-key" onclick={openSettings} title={t("ruler.settings_hint")} aria-label={t("ruler.settings_hint")}>
+                <icon class="dl-glyph" name="settings" size="18" />
+                <text class="dl-value">{t("ruler.settings")}</text>
             </button>
             <box class="dl-switcher">
-                <ProfileSwitcher side="right" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-high)" />
+                <ProfileSwitcher side="right" trigger_color="var(--board-ink)" trigger_hover="var(--board-acrylic-shade)" />
             </box>
         </column>
 
@@ -50,11 +55,12 @@
 <script lang="luau">
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local Launcher = require("@mesh/app-launcher")
+local AudioPopover = require("@mesh/audio-popover")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
-local network = require("mesh.network")
-local power = require("mesh.power")
-local audio = require("mesh.audio")
+local network = require("@mesh/network/model")
+local power = require("@mesh/power/model")
+local audio = require("@mesh/audio/model")
 local notifications = require("mesh.notifications")
 
 local SLOTS = 5
@@ -93,7 +99,7 @@ effect(function()
     local highest = SLOTS
     local active = wm.available and wm.active_workspace or 1
     if wm.available then
-        for _, workspace in wm.workspaces or {} do
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 highest = math.max(highest, math.min(workspace.id, 9))
@@ -114,70 +120,54 @@ effect(function()
 end)
 
 effect(function()
-    if network.available ~= true or network.kind == "none" or network.kind == nil then
-        network_glyph = "network-wireless-offline"
+    local link = network.status()
+    network_glyph = link.icon
+    if not link.connected then
         network_label = t("ruler.offline")
         network_hint = t("ruler.offline_hint")
-    elseif network.kind == "ethernet" then
-        network_glyph = "network-wired"
+    elseif link.kind == "ethernet" then
         network_label = t("ruler.wired")
         network_hint = t("ruler.wired_hint")
     else
-        local signal = network.signal or 0
-        network_glyph = signal >= 66 and "network-wireless-signal-excellent"
-            or signal >= 33 and "network-wireless-signal-ok"
-            or "network-wireless-signal-weak"
-        network_label = tostring(signal) .. "%"
-        local name = (network.ssid or "") ~= "" and network.ssid or "Wi-Fi"
-        network_hint = t("ruler.wifi_hint", { name = name, signal = tostring(signal) })
+        network_label = tostring(link.strength) .. "%"
+        local name = link.ssid ~= "" and link.ssid or "Wi-Fi"
+        network_hint = t("ruler.wifi_hint", { name = name, signal = tostring(link.strength) })
     end
 end)
 
 effect(function()
-    audio_ready = audio.available == true
+    local output = audio.volume()
+    audio_ready = output.available
+    volume_glyph = output.icon
     if not audio_ready then
-        volume_glyph = "audio-volume-muted"
         volume_label = "—"
         volume_hint = t("ruler.volume_unavailable")
         return
     end
-    local level = math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 100)
-    if audio.muted or level == 0 then
-        volume_glyph = "audio-volume-muted"
-    elseif level < 34 then
-        volume_glyph = "audio-volume-low"
-    elseif level < 67 then
-        volume_glyph = "audio-volume-medium"
-    else
-        volume_glyph = "audio-volume-high"
-    end
-    volume_label = audio.muted and t("ruler.muted") or (tostring(level) .. "%")
-    volume_hint = audio.muted and t("ruler.volume_muted_hint") or t("ruler.volume_hint", { value = tostring(level) })
+    local level = output.percent
+    volume_label = output.muted and t("ruler.muted") or (tostring(level) .. "%")
+    volume_hint = output.muted and t("ruler.volume_muted_hint") or t("ruler.volume_hint", { value = tostring(level) })
 end)
 
 effect(function()
-    if power.available ~= true or ((power.level or 0) <= 0 and not power.charging) then
+    local cell = power.battery()
+    battery_low = cell.low
+    if not cell.present then
         battery_glyph = "battery-full-charging"
         battery_label = t("ruler.mains")
         battery_hint = t("ruler.mains_hint")
-        battery_low = false
         return
     end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
-    battery_low = level <= 15 and not power.charging
-    battery_glyph = power.charging and "battery-full-charging"
-        or level >= 90 and "battery-full"
-        or level >= 50 and "battery-good"
-        or level >= 20 and "battery-low"
-        or "battery-caution"
+    local level = cell.percent
+    battery_glyph = cell.icon
     battery_label = tostring(level) .. "%"
-    battery_hint = t(power.charging and "ruler.battery_charging" or "ruler.battery", { value = tostring(level) })
+    battery_hint = t(cell.charging and "ruler.battery_charging" or "ruler.battery", { value = tostring(level) })
 end)
 
 effect(function()
-    local count = #(notifications.notifications or {})
-    dnd = notifications.dnd == true
-    notes_label = tostring(count)
+    local count = #notifications.notifications
+    dnd = notifications.dnd
+    notes_label = dnd and t("ruler.quiet") or tostring(count)
     notes_hint = dnd and t("ruler.quiet_on_hint") or t("ruler.notes_hint", { count = tostring(count) })
 end)
 
@@ -186,17 +176,20 @@ function onSheet(id)
 end
 
 function onMute()
-    if audio_ready then audio.toggle_mute() end
+    audio.toggle_mute()
 end
 
 function onVolumeScroll(event)
-    if not audio_ready then return end
     local delta = event and event.delta and event.delta.y or 0
     if delta < 0 then
-        audio.volume_up()
+        audio.raise()
     elseif delta > 0 then
-        audio.volume_down()
+        audio.lower()
     end
+end
+
+function openSettings()
+    mesh.shell.show_surface("@mesh/settings")
 end
 
 function onQuiet()
@@ -284,7 +277,11 @@ end
     .dl-key:hover { background: var(--board-acrylic-shade); }
     .dl-key:active { background: var(--board-acrylic-edge); }
     .dl-key:disabled { opacity: 0.55; }
-    .dl-key-on { background: var(--board-acrylic-shade); }
+    .dl-key-on {
+        border-width: 1px;
+        border-style: solid;
+        border-color: var(--board-red);
+    }
 
     .dl-compass {
         width: 42px;
@@ -331,6 +328,7 @@ end
     }
 
     .dl-alert { color: var(--board-red); }
+    .dl-value-on { color: var(--board-red); }
 
     .dl-pin {
         width: 14px;

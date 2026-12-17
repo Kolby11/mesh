@@ -2,6 +2,19 @@ use super::super::*;
 use mesh_core_elements::Prop;
 use mesh_core_elements::style::{Overflow, TextAlign, TextDirection, TextOverflow};
 
+/// How long a keyboard reveal keeps following the focused control's focus
+/// transitions; it stops there so an endless animation cannot pin the scroll.
+const FOCUS_REVEAL_SETTLE: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// A keyboard-focused control to scroll into view again once the frame that
+/// styles its focus ring has painted.
+#[derive(Debug)]
+pub(in crate::component) struct FocusReveal {
+    key: String,
+    started: std::time::Instant,
+    awaiting_frame: bool,
+}
+
 impl FrontendSurfaceComponent {
     pub(in crate::component) fn set_focus_target(
         &mut self,
@@ -36,6 +49,7 @@ impl FrontendSurfaceComponent {
         next_key: Option<String>,
         focus_visible: bool,
     ) -> Result<Vec<CoreRequest>, ComponentError> {
+        self.unshown_auto_focus = None;
         let previous_key = self.focused_key.clone();
         let mut requests = Vec::new();
         if previous_key != next_key {
@@ -58,6 +72,30 @@ impl FrontendSurfaceComponent {
         self.focus_visible_key = if focus_visible { next_key } else { None };
         self.focus_visible_id = if focus_visible { self.focused_id } else { None };
         Ok(requests)
+    }
+
+    /// Tab onto a control that auto focus seeded without a ring shows that
+    /// control instead of moving past it, as a first Tab with nothing focused
+    /// would. An editable field is excluded: its caret already shows focus.
+    pub(super) fn reveal_unshown_auto_focus(&mut self, tree: &WidgetNode, backward: bool) -> bool {
+        let Some(key) = self.unshown_auto_focus.take() else {
+            return false;
+        };
+        if backward
+            || self.focus_visible_key.is_some()
+            || self.focused_key.as_deref() != Some(key.as_str())
+            || is_editable_input_key(tree, &key)
+            || !node_can_receive_interaction(tree, &key, InteractionTarget::Focus)
+        {
+            return false;
+        }
+        let mut transaction = self.interaction_state.begin();
+        transaction.focus(self.focused_id, true);
+        self.commit_interaction_delta(transaction);
+        self.focus_visible_key = Some(key.clone());
+        self.focus_visible_id = self.focused_id;
+        self.reveal_keyboard_focus(tree, &key);
+        true
     }
 
     pub(super) fn advance_keyboard_focus(
@@ -87,13 +125,30 @@ impl FrontendSurfaceComponent {
     }
 
     /// Scroll each scrollable ancestor just enough to show a control that
-    /// keyboard traversal reached outside its viewport.
+    /// keyboard traversal reached outside its viewport, with its focus ring.
     pub(in crate::component) fn reveal_keyboard_focus(&mut self, tree: &WidgetNode, key: &str) {
+        self.scroll_focus_into_view(tree, key);
+        self.focus_reveal_after_frame = Some(FocusReveal {
+            key: key.to_owned(),
+            started: mesh_core_scripting::clock::now(),
+            awaiting_frame: true,
+        });
+    }
+
+    fn scroll_focus_into_view(&mut self, tree: &WidgetNode, key: &str) {
         let options = serde_json::json!({ "smooth": true, "duration": 160 });
         let mut moved = false;
         // The parent surface can clip the entire child popup.
         let root = self.disclosures.open_popup_for(tree, key).unwrap_or(tree);
-        for (container, target) in scroll_into_view_offsets(root, key, &self.scroll_offsets) {
+        // Measure from where running scroll animations will settle, so a
+        // later reveal neither restarts nor cancels one already on its way.
+        let mut settled = self.scroll_offsets.clone();
+        settled.extend(
+            self.scroll_animations
+                .iter()
+                .map(|(container, animation)| (*container, animation.target)),
+        );
+        for (container, target) in scroll_into_view_offsets(root, key, &settled) {
             let current = self
                 .scroll_offsets
                 .get(&container)
@@ -106,30 +161,51 @@ impl FrontendSurfaceComponent {
         }
     }
 
+    pub(in crate::component) fn focus_reveal_frame_painted(&mut self) {
+        if let Some(reveal) = self.focus_reveal_after_frame.as_mut() {
+            reveal.awaiting_frame = false;
+        }
+    }
+
+    pub(in crate::component) fn focus_reveal_due(&self) -> bool {
+        self.focus_reveal_after_frame
+            .as_ref()
+            .is_some_and(|reveal| !reveal.awaiting_frame)
+    }
+
+    /// Repeat the reveal against the painted tree, whose focused control now
+    /// carries its focus-visible outline, and again after each frame while
+    /// its focus transitions (a hover scale, say) are still growing it.
+    pub(in crate::component) fn settle_focus_reveal(&mut self, now: std::time::Instant) {
+        if !self.focus_reveal_due() {
+            return;
+        }
+        let Some(mut reveal) = self.focus_reveal_after_frame.take() else {
+            return;
+        };
+        if self.focused_key.as_deref() != Some(reveal.key.as_str()) {
+            return;
+        }
+        if let Some(tree) = self.last_tree.take() {
+            self.scroll_focus_into_view(&tree, &reveal.key);
+            self.last_tree = Some(tree);
+        }
+        if self.transitions.has_active(now)
+            && now.saturating_duration_since(reveal.started) < FOCUS_REVEAL_SETTLE
+        {
+            reveal.awaiting_frame = true;
+            self.focus_reveal_after_frame = Some(reveal);
+        }
+    }
+
     pub(super) fn pointer_focus_visible_for_key(&self, tree: &WidgetNode, key: &str) -> bool {
-        // Native focusable widgets that benefit from a focus indicator after
-        // a pointer click: input (typing), slider (arrow keys), checkbox /
-        // switch (Space toggle). Buttons activate immediately on click so a
-        // focus ring is noise rather than help.
-        find_node_by_key(tree, key).is_some_and(|node| {
-            matches!(node.tag.as_str(), "input" | "slider")
-                || node_is_source(
-                    node,
-                    &[
-                        "select",
-                        "option",
-                        "checkbox",
-                        "switch",
-                        "radio",
-                        "menu",
-                        "menu-item",
-                        "command-item",
-                        "preference-row",
-                        "tab",
-                        "list-item",
-                    ],
-                )
-        })
+        // A click shows the ring only where the next step is keyboard work:
+        // typing into an input, or arrow keys on a slider. Controls a click
+        // has already operated (buttons, tabs, options, checkboxes, list and
+        // menu items) stay ringless, as in browsers; any key pressed on them
+        // afterwards lights the ring.
+        find_node_by_key(tree, key)
+            .is_some_and(|node| matches!(node.tag.as_str(), "input" | "slider"))
     }
 
     /// Tab handling that knows about cross-surface focus transfer:
@@ -336,6 +412,7 @@ impl FrontendSurfaceComponent {
             let mut transaction = self.interaction_state.begin();
             transaction.focus(node_id, false);
             self.commit_interaction_delta(transaction);
+            self.unshown_auto_focus = Some(first.clone());
             self.focused_key = Some(first);
             self.focus_visible_key = None;
             self.focused_id = self.focused_key.as_deref().map(runtime_node_id_for_key);
@@ -379,6 +456,7 @@ impl FrontendSurfaceComponent {
 
         let style = &node.computed_style;
         if style.text_overflow == TextOverflow::Ellipsis
+            || style.line_clamp.is_some()
             || style.overflow_x != Overflow::Visible
             || style.overflow_y != Overflow::Visible
         {

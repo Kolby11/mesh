@@ -321,6 +321,68 @@ function update() label = "after" end
 }
 
 #[test]
+fn computed_global_change_patches_only_the_bindings_that_read_it() {
+    let mut component = test_frontend_component(
+        r#"
+<script lang="luau">
+query = "a"
+other = "fixed"
+label = computed(function() return "query " .. query end)
+function update() query = "b" end
+</script>
+<template>
+  <column>
+    <text>{label}</text>
+    <text>{other}</text>
+    <text>unchanged row two</text>
+  </column>
+</template>
+"#,
+    );
+    let theme = default_theme();
+    let mut buffer = PixelBuffer::new(640, 160);
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(640, 160), &mut buffer, 1.0)
+        .unwrap();
+    while component.wants_render() {
+        component
+            .paint_raster(&theme, SurfaceExtent::unpadded(640, 160), &mut buffer, 1.0)
+            .unwrap();
+    }
+
+    component.call_namespaced_handler("update", &[]).unwrap();
+    assert_eq!(
+        component
+            .runtimes
+            .lock()
+            .unwrap()
+            .get(component.id())
+            .unwrap()
+            .script_ctx
+            .state()
+            .get("label"),
+        Some(serde_json::json!("query b"))
+    );
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(640, 160), &mut buffer, 1.0)
+        .unwrap();
+    let snapshot = component
+        .take_invalidation_snapshot()
+        .expect("handler paint records invalidation");
+
+    assert_eq!(snapshot.component.script_narrow, 0);
+    assert_eq!(snapshot.patched_node_count, 1);
+    assert!(!snapshot.full_rebuild);
+    assert!(snapshot.paint.damage_area < snapshot.paint.surface_area);
+    let mut rebuilt = PixelBuffer::new(640, 160);
+    component.invalidate_script_state();
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(640, 160), &mut rebuilt, 1.0)
+        .unwrap();
+    assert_eq!(buffer.data(), rebuilt.data());
+}
+
+#[test]
 fn keyed_loop_bindings_capture_locals_and_reconcile_collection_writes() {
     let source = r#"
 <script lang="luau">
@@ -1003,7 +1065,8 @@ surface { width: 200px; height: 80px; }
 </style>
 "#,
                     )
-                    .unwrap(),
+                    .unwrap()
+                    .into(),
                     public_props: Default::default(),
                     local_components: HashMap::new(),
                     module_component_imports: HashMap::new(),
@@ -1058,7 +1121,8 @@ surface { width: 200px; height: 80px; }
 </style>
 "#,
         )
-        .unwrap(),
+        .unwrap()
+        .into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),
@@ -2022,6 +2086,142 @@ fn source_reload_recompiles_contributions_consumed_from_other_modules() {
 }
 
 #[test]
+fn source_reload_recompiles_modules_imported_by_slotted_contributions() {
+    use crate::component::catalog::{
+        FrontendCatalog, FrontendCatalogEntry, ResolvedExtensionPointContribution,
+        contribution_entry_key, extension_point_key,
+    };
+    use mesh_core_component::template::{AttributeValue, TemplateNode};
+    use mesh_core_frontend::{compile_frontend_entrypoint, compile_frontend_module};
+    use std::path::PathBuf;
+
+    fn static_content(compiled: &CompiledFrontendModule) -> Option<String> {
+        let root = compiled.component.template.as_ref()?.root.first()?;
+        let TemplateNode::Element(root) = root else {
+            return None;
+        };
+        let attribute = root
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == "content")?;
+        match &attribute.value {
+            AttributeValue::Static(value) => Some(value.clone()),
+            _ => None,
+        }
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let host_dir = temp.path().join("host");
+    let widget_dir = temp.path().join("widget");
+    let popover_dir = temp.path().join("popover");
+    for dir in [&host_dir, &widget_dir, &popover_dir] {
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+    }
+    std::fs::write(
+        host_dir.join("src/main.mesh"),
+        "<template><slot extension-point=\"test.bar.item\" /></template>",
+    )
+    .unwrap();
+    std::fs::write(
+        widget_dir.join("src/main.mesh"),
+        "<template><box><LangMenu /></box></template>\n\
+         <script lang=\"luau\">\nlocal LangMenu = require(\"@mesh/test-popover\")\n</script>\n",
+    )
+    .unwrap();
+    let popover_path = popover_dir.join("src/main.mesh");
+    std::fs::write(&popover_path, "<template><text content=\"before\" /></template>").unwrap();
+
+    let host_id = "@test/bar-host";
+    let widget_id = "@test/bar-widget";
+    let popover_id = "@mesh/test-popover";
+    let host_manifest = minimal_test_manifest(host_id);
+    let mut widget_manifest = minimal_test_manifest(widget_id);
+    widget_manifest.package.module_type = mesh_core_module::ModuleType::Widget;
+    widget_manifest.dependencies.modules.insert(
+        popover_id.into(),
+        mesh_core_module::manifest::DependencySpec::Simple(">=0.1.0".into()),
+    );
+    widget_manifest.extension_point_contributions.insert(
+        "test.bar.item".into(),
+        vec![mesh_core_module::manifest::ExtensionPointContribution {
+            id: "item".into(),
+            entry: "src/main.mesh".into(),
+            order: Some(0),
+            props: Default::default(),
+        }],
+    );
+    let mut popover_manifest = minimal_test_manifest(popover_id);
+    popover_manifest.package.module_type = mesh_core_module::ModuleType::Component;
+
+    let host_compiled = compile_frontend_module(&host_manifest, &host_dir).unwrap();
+    let widget_compiled = compile_frontend_module(&widget_manifest, &widget_dir).unwrap();
+    let contribution =
+        compile_frontend_entrypoint(&widget_manifest, &widget_dir, "src/main.mesh").unwrap();
+    let popover_compiled = compile_frontend_module(&popover_manifest, &popover_dir).unwrap();
+    assert_eq!(
+        contribution.module_component_imports.get("LangMenu").map(String::as_str),
+        Some(popover_id)
+    );
+    let entry = |dir: &PathBuf, compiled: CompiledFrontendModule| FrontendCatalogEntry {
+        module_dir: dir.clone(),
+        compiled: compiled.into(),
+    };
+    let catalog = FrontendCatalog {
+        modules: HashMap::from([
+            (host_id.into(), entry(&host_dir, host_compiled.clone())),
+            (widget_id.into(), entry(&widget_dir, widget_compiled)),
+            (popover_id.into(), entry(&popover_dir, popover_compiled)),
+        ]),
+        diagnostics: Default::default(),
+        extension_point_contributions: HashMap::from([(
+            extension_point_key(host_id, "test.bar.item"),
+            vec![ResolvedExtensionPointContribution {
+                source_module_id: widget_id.into(),
+                contribution_id: "item".into(),
+                order: 0,
+                props_fingerprint: 0,
+                props: Default::default(),
+            }],
+        )]),
+        extension_point_entries: HashMap::from([(
+            contribution_entry_key(widget_id, "item"),
+            contribution.into(),
+        )]),
+        node_slot_placements: Default::default(),
+        dependency_forks: Default::default(),
+    };
+    let mut component = FrontendSurfaceComponent::new_for_test(
+        host_compiled,
+        host_dir.clone(),
+        catalog,
+        mesh_core_service::InterfaceCatalog::default(),
+        test_settings_store(),
+    );
+    component
+        .mount(ComponentContext {
+            component_id: host_id.into(),
+            surface_id: host_id.into(),
+            diagnostics: Diagnostics::new(host_id),
+        })
+        .unwrap();
+
+    assert!(
+        component.watched_source_paths().contains(&popover_path),
+        "a host must watch the modules its slotted contributions import"
+    );
+
+    std::fs::write(&popover_path, "<template><text content=\"after\" /></template>").unwrap();
+    assert!(component.reload_source().unwrap());
+
+    let state = component.frontend_catalog_handle.snapshot();
+    assert!(state.changed_modules.contains(popover_id));
+    assert_eq!(
+        static_content(&state.catalog.module(popover_id).unwrap().compiled),
+        Some("after".into())
+    );
+}
+
+#[test]
 fn contribution_only_import_dependency_invalidates_its_host() {
     use crate::component::catalog::{
         FrontendCatalog, FrontendCatalogEntry, FrontendCatalogHandle,
@@ -2039,7 +2239,9 @@ fn contribution_only_import_dependency_invalidates_its_host() {
         CompiledFrontendModule {
             manifest: minimal_test_manifest(module_id),
             source_path: format!("{module_id}/src/main.mesh").into(),
-            component: parse_component("<template><text /></template>").unwrap(),
+            component: parse_component("<template><text /></template>")
+                .unwrap()
+                .into(),
             public_props: Default::default(),
             local_components: HashMap::new(),
             module_component_imports,
@@ -2134,7 +2336,9 @@ fn profile_fork_mapping_changes_component_lookup_and_invalidates_consumers() {
         compiled: CompiledFrontendModule {
             manifest,
             source_path: "src/main.mesh".into(),
-            component: parse_component("<template><text /></template>").unwrap(),
+            component: parse_component("<template><text /></template>")
+                .unwrap()
+                .into(),
             public_props: Default::default(),
             local_components: Default::default(),
             module_component_imports: imports,
@@ -2704,6 +2908,64 @@ function mutate() items[3].color = "#00ff00" end
     }
 }
 
+/// A keyed list whose items repeat their own keyed rows leaves unchanged
+/// items in place when another member changes; a changed item, whose inner
+/// rows may now differ in number, rebuilds and shows the new rows.
+#[test]
+fn nested_keyed_list_patches_unchanged_items_and_rebuilds_changed_ones() {
+    let source = r##"
+<script lang="luau">
+cards = {}
+for i = 1, 3 do
+    cards[i] = { id = i, title = "Card " .. i, actions = { { key = "a", label = "Open" } } }
+end
+caption = "one"
+function retitle() caption = "two"; cards = table.clone(cards) end
+function grow()
+    local next = table.clone(cards)
+    next[2] = { id = 2, title = "Card 2", actions = { { key = "a", label = "Open" }, { key = "b", label = "Close" } } }
+    cards = next
+end
+</script>
+<template><column style="width: 320px; height: 200px">
+<text style:color={caption == "one" and "#ff0000" or "#00ff00"}>{caption}</text>
+{#for card in cards key={card.id}}<column><text>{card.title}</text><row>{#for action in card.actions key={action.key}}<text>{action.label}</text>{/for}</row></column>{/for}
+</column></template>
+"##;
+    let mut component = test_frontend_component(source);
+    let theme = default_theme();
+    let extent = SurfaceExtent::unpadded(320, 200);
+    let mut pixels = PixelBuffer::new(320, 200);
+    component
+        .paint_raster(&theme, extent, &mut pixels, 1.0)
+        .unwrap();
+    component.set_profiling_enabled(true);
+    let _ = component.take_profiling_records();
+    component.call_namespaced_handler("retitle", &[]).unwrap();
+    component
+        .paint_raster(&theme, extent, &mut pixels, 1.0)
+        .unwrap();
+    let snapshot = component.take_invalidation_snapshot().unwrap();
+    assert!(!snapshot.full_rebuild, "{snapshot:?}");
+    assert!(
+        component
+            .take_profiling_records()
+            .iter()
+            .all(|record| record.stage != mesh_core_debug::ProfilingStage::TreeBuild)
+    );
+
+    component.call_namespaced_handler("grow", &[]).unwrap();
+    component
+        .paint_raster(&theme, extent, &mut pixels, 1.0)
+        .unwrap();
+    let texts = rendered_text(&component);
+    assert_eq!(
+        texts.iter().filter(|text| text.as_str() == "Close").count(),
+        1,
+        "{texts:?}"
+    );
+}
+
 /// A pointer-enter handler runs while input dispatch holds the retained tree.
 /// Its write to a keyed list still patches the items once the tree is back,
 /// and the patched items' handlers capture the refreshed item.
@@ -3025,6 +3287,9 @@ fn patched_frame_layout_visits_scale_with_the_patch() {
         out.push((node.mesh_key().unwrap_or_default().to_string(), node.layout));
         node.children.iter().for_each(|child| layouts(child, out));
     }
+    // The height change animates the painted boxes; both surfaces must paint
+    // at the same frame time for their pixels to match.
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let theme = default_theme();
     let extent = SurfaceExtent::unpadded(320, 100);
     let mut per_size = Vec::new();

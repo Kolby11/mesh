@@ -147,8 +147,9 @@ impl<'a> StyleResolver<'a> {
         if !reuse_node {
             node.finalized_accessibility_valid = false;
         }
-        if !reuse_node && !preserve_synthetic_surface_style(node, parent_style) {
-            let attrs = StyleNodeAttrs::from_node(node);
+        let node_context = node_context(node, parent_style);
+        if !reuse_node && !preserve_synthetic_surface_style(node, parent_style, node_context) {
+            let attrs = StyleNodeAttrs::from_node(node).with_context(node_context);
             node.computed_style = self.resolve_node_style_with_attrs_indexed_inner(
                 rules,
                 index,
@@ -193,8 +194,9 @@ impl<'a> StyleResolver<'a> {
         if !reuse_node {
             node.finalized_accessibility_valid = false;
         }
-        if !reuse_node && !preserve_synthetic_surface_style(node, parent_style) {
-            let attrs = StyleNodeAttrs::from_node(node);
+        let node_context = node_context(node, parent_style);
+        if !reuse_node && !preserve_synthetic_surface_style(node, parent_style, node_context) {
+            let attrs = StyleNodeAttrs::from_node(node).with_context(node_context);
             node.computed_style = self.resolve_node_style_with_attrs_indexed_inner(
                 rules,
                 index,
@@ -364,8 +366,9 @@ impl<'a> StyleResolver<'a> {
             node.finalized_accessibility_valid = false;
             let previous_inherited = ParentInheritedStyle::from(&node.computed_style);
             let previous_style = (!*layout_changed).then(|| node.computed_style.clone());
-            if !preserve_synthetic_surface_style(node, parent_style) {
-                let attrs = StyleNodeAttrs::from_node(node);
+            let node_context = node_context(node, parent_style);
+            if !preserve_synthetic_surface_style(node, parent_style, node_context) {
+                let attrs = StyleNodeAttrs::from_node(node).with_context(node_context);
                 node.computed_style = self.resolve_node_style_with_attrs_indexed_inner(
                     rules,
                     index,
@@ -500,12 +503,13 @@ impl<'a> StyleResolver<'a> {
         if should_restyle && !reuse_node {
             node.finalized_accessibility_valid = false;
             let previous_inherited = ParentInheritedStyle::from(&node.computed_style);
-            if !preserve_synthetic_surface_style(node, parent_style) {
+            let node_context = node_context(node, parent_style);
+            if !preserve_synthetic_surface_style(node, parent_style, node_context) {
                 // Recompute this node's style.
                 // For target nodes: apply new pseudo-class rules.
                 // For descendants of targets: inherit updated values from the
                 // restyled ancestor.
-                let attrs = StyleNodeAttrs::from_node(node);
+                let attrs = StyleNodeAttrs::from_node(node).with_context(node_context);
                 node.computed_style = self.resolve_node_style_with_attrs_indexed_inner(
                     rules,
                     index,
@@ -592,8 +596,9 @@ impl<'a> StyleResolver<'a> {
         if should_restyle && !reuse_node {
             node.finalized_accessibility_valid = false;
             let previous_inherited = ParentInheritedStyle::from(&node.computed_style);
-            if !preserve_synthetic_surface_style(node, parent_style) {
-                let attrs = StyleNodeAttrs::from_node(node);
+            let node_context = node_context(node, parent_style);
+            if !preserve_synthetic_surface_style(node, parent_style, node_context) {
+                let attrs = StyleNodeAttrs::from_node(node).with_context(node_context);
                 node.computed_style = self.resolve_node_style_with_attrs_indexed_inner(
                     rules,
                     index,
@@ -845,21 +850,50 @@ struct ControlPartScope<'a> {
     context: StyleContext,
 }
 
+/// The context set `node` resolves in: its parent's with its own writes
+/// applied. A node restyled without its parent keeps the set an earlier pass
+/// gave it, unless it writes context itself; a writer with no parent is a
+/// tree root and starts from the contract defaults.
+fn node_context(
+    node: &crate::tree::WidgetNode,
+    parent_style: Option<&ParentInheritedStyle>,
+) -> mesh_core_theme::ContextSetId {
+    let writes = node.context_writes();
+    match parent_style {
+        Some(parent) => parent.context.derive(writes),
+        None if writes.is_none() => node.computed_style.context,
+        None => mesh_core_theme::ContextSetId::DEFAULT.derive(writes),
+    }
+}
+
 /// Embedded component instances use a synthetic `surface` node to retain
 /// instance identity and slot provenance. Its compiler-assigned layout style
 /// is structural, not author CSS, so a normal restyle must not replace it.
 /// Inherited variables and text values still cross the wrapper boundary for
-/// the authored contribution subtree below it.
+/// the authored contribution subtree below it, together with the instance's
+/// own props, which the compiler declares inline on the wrapper.
 fn preserve_synthetic_surface_style(
     node: &mut crate::tree::WidgetNode,
     parent_style: Option<&ParentInheritedStyle>,
+    node_context: mesh_core_theme::ContextSetId,
 ) -> bool {
     if node.tag != "surface" {
         return false;
     }
+    node.computed_style.context = node_context;
 
     if let Some(parent_style) = parent_style {
-        node.computed_style.custom_properties = parent_style.custom_properties.clone();
+        let mut variables = VariableScope::new(parent_style.custom_properties.clone());
+        if let Some(inline) = node.attributes.get(crate::Prop::Style)
+            && let CachedInlineStyle::Declarations(declarations) = cached_inline_style(inline)
+        {
+            for declaration in declarations.iter() {
+                if let IndexedProperty::Custom(property) = &declaration.property {
+                    variables.insert_variable(property, &declaration.value);
+                }
+            }
+        }
+        node.computed_style.custom_properties = variables.finish();
         inherit_retained_text_style(&mut node.computed_style, parent_style);
     }
     true

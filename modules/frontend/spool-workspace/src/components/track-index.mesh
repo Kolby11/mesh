@@ -11,19 +11,19 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local ok, media = pcall(require, "mesh.media")
+local media = require("@mesh/media/model")
 pads = {{percent = 0}, {percent = 25}, {percent = 50}, {percent = 75}}
 seekable = false
 
-if ok then
-    effect(function()
-        seekable = media.available == true and (media.length or 0) > 0
-    end)
-end
+effect(function()
+    local track = media.now_playing()
+    seekable = track.available and track.length > 0
+end)
 
 function jump(percent)
-    if ok and media.available and (media.length or 0) > 0 then
-        media.seek(media.length * percent / 100)
+    local length = media.now_playing().length
+    if length > 0 then
+        media.seek(length * percent / 100)
     end
 end
 </script>

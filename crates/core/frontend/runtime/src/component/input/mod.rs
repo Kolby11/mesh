@@ -1,6 +1,9 @@
 use super::*;
 
+mod deferred_focus;
 mod focus;
+pub(in crate::component) use deferred_focus::DeferredScriptFocus;
+pub(in crate::component) use focus::FocusReveal;
 mod keyboard;
 pub(in crate::component) use keyboard::KeyHintState;
 mod widgets;
@@ -56,13 +59,30 @@ impl FrontendSurfaceComponent {
             .map(|(_, _, target)| *target);
         let target = cached.unwrap_or_else(|| {
             let target = is_input_key(tree, focused_key)
-                .then(|| find_node_by_key(tree, focused_key).map(|node| node.id))
+                .then(|| {
+                    find_node_by_key(tree, focused_key).map(|node| {
+                        let masked = node
+                            .attributes
+                            .get(mesh_core_elements::Prop::Type)
+                            .is_some_and(|value| value == "password");
+                        (node.id, masked)
+                    })
+                })
                 .flatten();
             *self.text_input_target.borrow_mut() =
                 Some((generation, focused_key.to_owned(), target));
             target
         });
-        let node_id = target?;
+        let (node_id, masked) = target?;
+        // A password never leaves the process as surrounding text: the input
+        // method would otherwise see every character typed into it.
+        if masked {
+            return Some(mesh_core_frontend_shell_adapter::TextInputState {
+                surrounding_text: String::new(),
+                cursor: 0,
+                anchor: 0,
+            });
+        }
         let surrounding_text = self.input_values.get(&node_id).cloned().unwrap_or_default();
         let cursor = self
             .input_cursors
@@ -189,6 +209,9 @@ impl FrontendSurfaceComponent {
         if !self.visible {
             return Ok(Vec::new());
         }
+        let Some(input) = self.hold_input_for_deferred_focus(input) else {
+            return Ok(Vec::new());
+        };
 
         self.child_hover_interactive = None;
         let tree = self
@@ -196,6 +219,7 @@ impl FrontendSurfaceComponent {
             .take()
             .unwrap_or_else(|| self.build_tree(theme, width, height));
         let held = self.begin_held_tree_dispatch();
+        self.dispatching_key_press = matches!(input, ComponentInput::KeyPressed { .. });
         let result = self.handle_component_input_with_tree(&tree, input);
         debug_assert!(
             self.last_tree.is_none(),
@@ -203,9 +227,12 @@ impl FrontendSurfaceComponent {
         );
         self.last_tree = Some(tree);
         self.end_held_tree_dispatch(held);
-        let mut requests = result?;
-        requests.extend(self.apply_element_actions()?);
-        Ok(requests)
+        let requests = result.and_then(|mut requests| {
+            requests.extend(self.apply_element_actions()?);
+            Ok(requests)
+        });
+        self.dispatching_key_press = false;
+        requests
     }
 
     pub(in crate::component) fn dispatch_child_surface_input(
@@ -258,6 +285,11 @@ impl FrontendSurfaceComponent {
             requests.extend(
                 self.handle_component_input_with_tree(tree, ComponentInput::PointerMove { x, y })?,
             );
+        }
+        if matches!(input, ComponentInput::PointerButton { pressed: true, .. }) {
+            // A press acts on the control; its tooltip has done its job and
+            // must not linger over whatever the press opens.
+            self.dismiss_hovered_tooltip();
         }
         if matches!(input, ComponentInput::KeyPressed { .. } | ComponentInput::PointerButton { pressed: true, .. }) {
             let focus = matches!(input, ComponentInput::KeyPressed { .. })
@@ -491,6 +523,7 @@ impl FrontendSurfaceComponent {
 
                         if target.node.tag == "slider" {
                             self.active_slider_id = Some(target.node.id);
+                            self.slider_press_glides = true;
                             self.update_slider_from_resolved_press(
                                 target.node,
                                 target.bounds,
@@ -699,9 +732,14 @@ impl FrontendSurfaceComponent {
                         }
                         collect_parts(slider, &mut self.slider_snap_nodes);
                     }
+                    let before = self.slider_value(tree, &slider_key);
                     self.update_slider_from_position(tree, &slider_key, x, y);
                     let mut requests = Vec::new();
-                    if let Some(value) = self.slider_value(tree, &slider_key) {
+                    let value = self.slider_value(tree, &slider_key);
+                    if value != before {
+                        self.slider_press_glides = false;
+                    }
+                    if let Some(value) = value {
                         if find_event_handler(tree, &slider_key, "change").is_some() {
                             requests.extend(self.call_node_handler(
                                 tree,
@@ -793,11 +831,11 @@ impl FrontendSurfaceComponent {
                     // tooltip owner and descendants that inherit that tooltip.
                     if same_tooltip_owner {
                         if self.hover_start.is_none() {
-                            self.hover_start = Some(std::time::Instant::now());
+                            self.hover_start = Some(mesh_core_scripting::clock::now());
                             self.tooltip_visible = false;
                         }
                     } else {
-                        self.hover_start = next_tooltip.map(|_| std::time::Instant::now());
+                        self.hover_start = next_tooltip.map(|_| mesh_core_scripting::clock::now());
                         self.tooltip_visible = false;
                         self.tooltip_appeared_at = None;
                     }
@@ -901,7 +939,7 @@ impl FrontendSurfaceComponent {
                 // the existing continuous-scroll behavior.
                 if let Some(scroll_hit) = find_scrollable_at_with_limits(tree, x, y) {
                     self.claim_scroll_owner(scroll_hit.node_id);
-                    let now = Instant::now();
+                    let now = mesh_core_scripting::clock::now();
                     self.scroll_animations.remove(&scroll_hit.node_id);
                     let published = self
                         .scroll_offsets

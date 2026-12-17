@@ -54,6 +54,9 @@ pub struct TextMeasureContext<'a> {
     pub line_height: f32,
     pub text_direction: TextDirection,
     pub white_space: WhiteSpace,
+    /// The most wrapped lines the measured size may hold; `None` is
+    /// unlimited. Lines past the limit add neither width nor height.
+    pub max_lines: Option<u32>,
     /// Optional language tag used by the shaping backend. An empty value
     /// means that the backend's current locale applies.
     pub language: &'a str,
@@ -85,6 +88,7 @@ impl<'a> TextMeasureContext<'a> {
             line_height,
             text_direction: TextDirection::Ltr,
             white_space: WhiteSpace::Normal,
+            max_lines: None,
             language: "",
             shaping_features: "",
             max_width,
@@ -212,6 +216,7 @@ struct TextMeasureKey {
     line_height: u32,
     text_direction: TextDirection,
     white_space: WhiteSpace,
+    max_lines: Option<u32>,
     language: Arc<str>,
     shaping_features: Arc<str>,
     max_width: Option<u32>,
@@ -254,6 +259,7 @@ pub struct PerSurfaceLayoutState {
     /// alongside the retained Taffy nodes avoids rebuilding text content and
     /// style contexts on every layout-dirty frame.
     text_nodes: HashMap<NodeId, TextMeasureData>,
+    component_wrappers: lowering::ComponentWrapperStyles,
     /// Revisions used by the last successful layout pass. A revision change
     /// invalidates intrinsic text geometry even when no node dirty flag was
     /// emitted by the caller.
@@ -291,6 +297,7 @@ impl PerSurfaceLayoutState {
             node_map: HashMap::new(),
             stable_node_ids: HashSet::new(),
             text_nodes: HashMap::new(),
+            component_wrappers: HashMap::new(),
             text_measure_revisions: TextMeasureRevisions::default(),
             last_available: (0.0, 0.0),
             valid: false,
@@ -382,7 +389,14 @@ impl LayoutEngine {
         let mut node_map = HashMap::new();
         let mut text_nodes = HashMap::new();
 
-        match build_taffy_tree(root, &mut tree, &mut node_map, &mut text_nodes, &mut report) {
+        match build_taffy_tree(
+            root,
+            &mut tree,
+            &mut node_map,
+            &mut text_nodes,
+            &mut HashMap::new(),
+            &mut report,
+        ) {
             Ok(root_id) => {
                 let available_space = TaffySize {
                     width: TaffyAvailableSpace::Definite(available_width),
@@ -392,10 +406,11 @@ impl LayoutEngine {
                 if let Err(error) = tree.compute_layout_with_measure(
                     root_id,
                     available_space,
-                    |known_dimensions, available_space, _node_id, context, _style| {
+                    |known_dimensions, available_space, _node_id, context, style| {
                         measure_taffy_node(
                             known_dimensions,
                             available_space,
+                            style,
                             context.map(|node_id| *node_id),
                             &text_nodes,
                             intrinsic_cache,
@@ -691,11 +706,18 @@ impl LayoutEngine {
             // nodes omitted from a sparse dirty snapshot. Synchronize the
             // complete retained tree and mark it dirty so Taffy cannot reuse
             // its prior intrinsic result.
-            update_retained_node_styles(root, state, true, None, &mut report)
+            update_retained_node_styles(root, false, state, true, None, &mut report)
         } else if let Some(dirty_node_snapshots) = dirty_node_snapshots {
             update_retained_node_snapshots(state, dirty_layout, dirty_node_snapshots, &mut report)
         } else {
-            update_retained_node_styles(root, state, dirty_layout, dirty_node_ids, &mut report)
+            update_retained_node_styles(
+                root,
+                false,
+                state,
+                dirty_layout,
+                dirty_node_ids,
+                &mut report,
+            )
         };
         if let Err(error) = synchronization {
             tracing::warn!(
@@ -745,10 +767,11 @@ impl LayoutEngine {
             if let Err(error) = tree.compute_layout_with_measure(
                 root_id,
                 available_space,
-                |known_dimensions, available_space, _node_id, context, _style| {
+                |known_dimensions, available_space, _node_id, context, style| {
                     measure_taffy_node(
                         known_dimensions,
                         available_space,
+                        style,
                         context.map(|node_id| *node_id),
                         text_nodes,
                         intrinsic_cache,

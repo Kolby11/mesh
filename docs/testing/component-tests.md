@@ -1,0 +1,176 @@
+# Component tests
+
+A module can carry tests for its components in `tests/**/*.test.luau`. Run
+them with:
+
+```bash
+mesh-shell test                          # the module in the current directory; at the repo root, every module with tests/
+mesh-shell test modules/frontend/volume-widget
+mesh-shell test @mesh/volume-widget      # a module id from the root graph
+mesh-shell test . --filter mute          # tests whose name contains "mute"
+mesh-shell test . --json                 # machine-readable results
+```
+
+Each test prints `ok` or `FAIL` with its time; a failure shows the file and
+line of the failed expectation. The command exits 1 when any test fails.
+
+The module is mounted from a root graph: `MESH_MODULE_GRAPH_PATH` when set,
+else the `config/module.json` of the checkout holding the working directory,
+so running from a git worktree tests that worktree's modules. A module
+directory must be the one that graph installs; a copy the graph does not
+install is refused rather than tested against the original's sources. A
+directory holding only `tests/` runs those tests against the installed
+module.
+
+## What a test runs against
+
+Every `h.mount()` builds a private headless shell: the real module graph,
+compiler, theme, locale, icons and capability grants, with the module under
+test as the only root. Nothing touches the running desktop or your settings:
+
+- **No backends.** Provider modules never start. Every interface the shell
+  does not provide itself is served by a stand-in whose state you set with
+  `h.service` and whose calls you read with `ui:calls`. Interfaces the shell
+  provides (`mesh.settings`, `mesh.theme`, `mesh.packages`, …) are the real
+  ones over a private settings file.
+- **Held time.** The clock does not move unless the test calls
+  `h.advance(ms)`, which runs `task.delay`/`task.every` callbacks,
+  transitions and animations frame by frame. `os.time()`, `os.date()`,
+  JavaScript's `Date.now()` and `new Date()` read the same held clock;
+  `h.now()` returns it in seconds, for timestamps a service publishes.
+- **Semantic input.** Tests find elements by `ref`, role, accessible name,
+  text, class or tag, and act on them the way `refs.<name>` actions do: a
+  click goes through the same dispatch as a pointer release, focus moves
+  real keyboard focus.
+
+The module must be part of the root graph (`mesh-shell list`). A
+component-only module mounts as a root of its own; it has no placement, so
+geometry reflects its intrinsic size.
+
+## Writing a test
+
+```luau
+local test = require("mesh.test")
+
+test("clicking mutes through the audio service", function(h)
+    local ui = h.mount({ services = { ["mesh.audio"] = { percent = 42, muted = false } } })
+    ui:find({ ref = "volumeButton" }):click()
+    local calls = ui:calls("mesh.audio")
+    h.expect(calls).count(1)
+    h.expect(calls[1].method).equals("set_muted")
+end)
+```
+
+A test file may `require` only `"mesh.test"`. Each test gets a fresh shell.
+
+### `h` — the harness
+
+| Call | Does |
+| --- | --- |
+| `h.mount(options?)` | Mounts the module and returns `ui`. Options: `services` (initial stand-in state per interface), `props` (the module's global props), `settings` (private profile settings, e.g. `{ shell = { i18n = { locale = "sk" } } }`), `theme` (theme module id), `icons` (icon pack chain; defaults to the module's `mesh.uses.resources.icons`), `output` (`{ width, height }` of the output the surface is on, 1920×1080 by default; `@container` queries see it until the surface is measured, after which they see the surface's own size, as in a running shell), `entrypoint`. |
+| `h.service(interface, state)` | Merges `state` into the stand-in's state and publishes it. Fields you never set read their contract defaults; `available` is `true` once the stand-in has published. To remove a field, set it to `h.none` (a Luau table cannot hold `nil`). |
+| `h.emit(interface, event, payload)` | Delivers an interface event. |
+| `h.reply(interface, method, result)` | Answers later calls of that method with `result` instead of `{ ok = true }`. |
+| `h.advance(ms)` | Moves held time forward, rendering each 16 ms frame. |
+| `h.expect(value)` | Starts an expectation (below). |
+
+### `ui` — the mounted surface
+
+| Call | Returns |
+| --- | --- |
+| `ui:text()` | Every displayed `<text>` content, in document order. |
+| `ui:find(query)` | The one matching element; fails when none or several match. |
+| `ui:query(query)` | The one matching element or `nil`; fails when several match. |
+| `ui:all(query)` | Every matching element. |
+| `ui:calls(interface?)` | Service calls in order, to stand-ins and to the shell's own services alike: `{ interface, method, args, status }`. `status` is `completed`, `queued` (a shell-provided call still in flight), or the rejection the shell applied (`capability_denied`, `invalid_service_command_payload`, …): stand-ins never bypass the capability and contract checks. |
+| `ui:diagnostics()` | Active diagnostics of the module: `{ code, severity, message }`. |
+| `ui:press(key, mods?)` | Presses and releases `key` on the surface's focused element, through the shell's real keyboard path. `key` is a DOM key name (`Enter`, `Tab`, `Escape`, `ArrowDown`, `a`); `mods` is `{ ctrl, shift, alt }`. |
+| `ui:type(text)` | Delivers `text` as committed text input to the focused element, as an input method does; `oninput` fires. |
+| `ui:hover(x, y)`, `ui:tap(x, y)`, `ui:wheel(x, y, dy, dx?)`, `ui:leave()` | Real pointer input at surface coordinates (the space of `rect`): a move, a primary-button press and release, a wheel turn (positive `dy` scrolls down) or the pointer leaving the surface. They go through hit testing, hover state, `open-on="hover"` and click-opened popovers, unlike `el:click()`, which activates the element directly. |
+
+A query is a table of fields that must all match, or a string as shorthand
+for `{ name = "…" }`:
+
+| Field | Matches |
+| --- | --- |
+| `ref` | The element's `ref` attribute. |
+| `role` | Its semantic role: `button`, `slider`, `text-input`, `checkbox`, … |
+| `name` | Its exact accessible name, as assistive technology reads it ([09](../spec/09-accessibility.md)): visible text first, then `label`, then `aria-label`. Read `attrs["aria-label"]` to check the attribute itself. |
+| `text` | A `<text>` element whose content contains the string. |
+| `class`, `tag`, `key` | A class, the tag, or the element's runtime key. |
+| `hidden = true` | Also elements that are hidden or not displayed. |
+
+### Elements
+
+An element is a snapshot: `key`, `tag`, `role`, `name`, `text`, `classes`,
+`ref`, `rect` (`{ x, y, width, height }` in surface coordinates, logical pixels), `visible`,
+`focusable`, `focused`, `disabled`, `checked`, `expanded`, `selected`,
+`pressed`, `value` and `attrs`. Find it again after an action to read new
+state. Actions: `el:click()`, `el:focus()`, `el:blur()`, `el:press(key,
+mods?)` and `el:type(text)` (focus it, then as `ui:press`/`ui:type`), `el:set_value(v)`
+(like assigning `refs.x.value`, it fires no `oninput`), `el:scroll_to(top,
+left?)`, `el:scroll_into_view()`, and the pointer at the element's centre:
+`el:hover()`, `el:tap()`, `el:wheel(dy, dx?)`.
+
+### Measuring the work an action causes
+
+`ui:measure(label, fn, { runs = 10, warmup = 2 })` calls `fn` `warmup +
+runs` times. Before each call it lets the surface settle; after it, it
+renders until the surface is idle again and records what the shell did for
+this surface in between. `fn` must be repeatable: toggle a value rather than
+set it once. It returns, and `mesh-shell test` prints, the spread of each
+metric across the measured runs as `{ min, median, max }`:
+
+| Field | Is |
+| --- | --- |
+| `frames` | Frames the surface rendered. |
+| `render_ms` | Shell time rendering the surface: script effects, build, style, layout and paint. |
+| `stages_ms.<stage>` | Time per stage (`tree_build`, `style_restyle`, `layout`, `retained_display_list_update`, `paint`, …); a stage that took no measurable time is absent. |
+| `visits` | Nodes examined over all passes. |
+| `node_visits.<pass>` | Nodes examined per pass (`layout_producer`, `restyle_scan`, `binding_patch`, …); a pass that examined nothing is absent. |
+
+```luau
+test("a level change repaints without rebuilding the widget", function(h)
+    local ui = h.mount({ services = { ["mesh.audio"] = { percent = 42 } } })
+    local level = 42
+    local m = ui:measure("level change", function()
+        level = if level == 42 then 43 else 42
+        h.service("mesh.audio", { percent = level })
+    end)
+    h.expect(m.frames.max).equals(1)
+    h.expect(m.stages_ms.tree_build).equals(nil)
+end)
+```
+
+Budget counts (frames, visits, which stages ran) rather than milliseconds:
+counts are the same on every machine and in debug and release builds, while
+times are only comparable on one machine and build. Times are what to read
+when a count changes.
+
+### Pixels
+
+`ui:screenshot(path)` writes the surface's last painted frame as a PNG.
+`ui:expect_image(path, { tolerance = 2, max_diff_ratio = 0 })` compares the
+frame with the reference image at `path`:
+
+- When the reference does not exist yet, it is written and the check passes;
+  commit it with the test.
+- A pixel differs when any channel (straight-alpha RGBA) differs by more
+  than `tolerance`; the check fails when more than `max_diff_ratio` of the
+  pixels differ, or the size changed. The failing frame is written next to
+  the reference as `<name>.actual.png`, and the message says how many
+  pixels differ.
+- `mesh-shell test --update-images` rewrites every reference it reaches.
+
+Paths are relative to the module directory and must stay inside it, e.g.
+`tests/images/muted.png`. Frames are rendered on the CPU at scale 1, so they
+are stable on one machine; text depends on the installed fonts, so prefer
+images of icons, shapes and colors, and assert text with `ui:text()`.
+
+### Expectations
+
+`h.expect(v)` returns an object whose checks raise an error naming both
+values: `equals(x)` (deep), `differs(x)`, `contains(x)` (substring, or a list
+item, or a list item containing the substring), `lacks(x)`, `count(n)`,
+`exists()`, `missing()`, `truthy()`, `falsy()`, `above(n)`, `below(n)`,
+`matches(pattern)`. Checks chain: `h.expect(name).contains("42").lacks("%%")`.

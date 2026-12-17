@@ -20,8 +20,16 @@
         "mesh.system": ">=1.0"
       },
       "modules": {
+        "@mesh/media": ">=0.1.0",
+        "@mesh/network": ">=0.1.0",
+        "@mesh/clock": ">=0.1.0",
+        "@mesh/power": ">=0.1.0",
+        "@mesh/audio": ">=0.1.0",
         "@mesh/app-launcher": ">=0.1.0",
-        "@mesh/profile-switcher": ">=0.1.0"
+        "@mesh/profile-switcher": ">=0.1.0",
+        "@mesh/audio-popover": ">=0.1.0",
+        "@mesh/brightness-widget": ">=0.1.0",
+        "@mesh/dnd-widget": ">=0.1.0"
       },
       "resources": {
         "icons": [
@@ -52,7 +60,7 @@
         "sheet.paper": "#14467a",
         "sheet.paper.edge": "#0b2c55",
         "sheet.ink": "#eef6ff",
-        "sheet.ink.faint": "rgba(238, 246, 255, 0.42)",
+        "sheet.ink.faint": "rgba(238, 246, 255, 0.62)",
         "sheet.grid": "#dcefff",
         "sheet.redline": "#ff8a78"
       }

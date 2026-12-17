@@ -1,7 +1,7 @@
 use mesh_core_elements::Prop;
 use std::sync::Arc;
 
-use mesh_core_elements::style::{BackgroundPaint, BlendMode, Color, Edges};
+use mesh_core_elements::style::{BackgroundPaint, BlendMode, Color};
 use mesh_core_elements::{
     AffineClipStack, AffineTransform, LayoutRect, WidgetNode, paint_node_layout_bounds,
 };
@@ -69,6 +69,8 @@ pub(super) fn build_paint_node_with_previous_transform_and_clips(
             resource_revision: mesh_core_resources::resource_revision(),
             background_color: node.computed_style.background_color,
             background_paint: node.computed_style.background_paint.clone(),
+            background_size: node.computed_style.background_size,
+            background_repeat: node.computed_style.background_repeat,
             background_image_alpha: 255,
             border_color: node.computed_style.border_color,
             border_width: node.computed_style.border_width,
@@ -86,6 +88,7 @@ pub(super) fn build_paint_node_with_previous_transform_and_clips(
             line_height: node.computed_style.line_height,
             text_align: node.computed_style.text_align,
             text_overflow: node.computed_style.text_overflow,
+            line_clamp: node.computed_style.line_clamp,
             text_direction: node.computed_style.text_direction,
             white_space: node.computed_style.white_space,
             language: node
@@ -93,14 +96,15 @@ pub(super) fn build_paint_node_with_previous_transform_and_clips(
                 .get(Prop::Lang)
                 .map(|value| Arc::from(value.as_str()))
                 .unwrap_or_default(),
-            shaping_features: node
-                .attributes
-                .get(Prop::FontFeatures)
-                .map(|value| Arc::from(value.as_str()))
-                .unwrap_or_default(),
+            shaping_features: Arc::from(node.shaping_features()),
             opacity: node.computed_style.opacity,
             box_shadow: node.computed_style.box_shadow,
             additional_box_shadows: node.computed_style.additional_box_shadows.clone(),
+            text_shadows: if node.tag == "text" {
+                node.computed_style.text_shadows.clone()
+            } else {
+                mesh_core_elements::TextShadow::empty_list()
+            },
             outline: node.computed_style.outline,
             filter: node.computed_style.filter,
             material: build_material(
@@ -109,6 +113,8 @@ pub(super) fn build_paint_node_with_previous_transform_and_clips(
             ),
             backdrop_filter: node.computed_style.backdrop_filter,
             mix_blend_mode: node.computed_style.mix_blend_mode,
+            mask_image: node.computed_style.mask_image.clone(),
+            scroll_fade: node.computed_style.scroll_fade,
             icon_fill: node.computed_style.icon_fill,
             icon_weight: node.computed_style.icon_weight,
             icon_grade: node.computed_style.icon_grade,
@@ -148,7 +154,7 @@ fn can_fold_fill_opacity(node: &DisplayPaintNode) -> bool {
         && (matches!(style.background_paint, BackgroundPaint::None)
             || (style.background_color.a == 0
                 && matches!(style.background_paint, BackgroundPaint::Image(_))))
-        && (style.border_color.a == 0 || style.border_width == Edges::zero())
+        && !style.border_color.paints(&style.border_width)
         && style.box_shadow.is_none()
         && style.additional_box_shadows.is_empty()
         && style.outline.is_none()
@@ -224,10 +230,12 @@ pub(super) fn build_paint_content_with_previous(
     match node.tag.as_str() {
         "text" => DisplayPaintContent::Text(DisplayTextPaint {
             text: retained_display_str(
-                node.attributes
-                    .get(Prop::Text)
-                    .or_else(|| node.attributes.get(Prop::Content))
-                    .map_or("", String::as_str),
+                &node.shaped_text(
+                    node.attributes
+                        .get(Prop::Text)
+                        .or_else(|| node.attributes.get(Prop::Content))
+                        .map_or("", String::as_str),
+                ),
                 match previous {
                     Some(DisplayPaintContent::Text(text)) => Some(&text.text),
                     _ => None,
@@ -266,16 +274,18 @@ pub(super) fn build_paint_content_with_previous(
                 focused: node.state.contains(mesh_core_elements::NodeState::FOCUSED),
             })
         }
+        // An empty `name` or `src` names no icon: it paints nothing rather
+        // than resolving "" to the missing-icon glyph and its warning.
         "icon" => DisplayPaintContent::Icon(DisplayIconPaint {
             src: retained_optional_display_str(
-                node.attributes.get(Prop::Src).map(String::as_str),
+                non_empty_attribute(node, Prop::Src),
                 match previous {
                     Some(DisplayPaintContent::Icon(icon)) => icon.src.as_ref(),
                     _ => None,
                 },
             ),
             name: retained_optional_display_str(
-                node.attributes.get(Prop::Name).map(String::as_str),
+                non_empty_attribute(node, Prop::Name),
                 match previous {
                     Some(DisplayPaintContent::Icon(icon)) => icon.name.as_ref(),
                     _ => None,
@@ -344,6 +354,13 @@ pub(super) fn retained_display_str(value: &str, previous: Option<&Arc<str>>) -> 
         Some(previous) if previous.as_ref() == value => Arc::clone(previous),
         _ => Arc::from(value),
     }
+}
+
+fn non_empty_attribute(node: &WidgetNode, prop: Prop) -> Option<&str> {
+    node.attributes
+        .get(prop)
+        .map(String::as_str)
+        .filter(|value| !value.is_empty())
 }
 
 pub(super) fn retained_optional_display_str(

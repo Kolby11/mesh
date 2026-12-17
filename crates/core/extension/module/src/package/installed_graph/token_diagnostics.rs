@@ -146,13 +146,28 @@ pub(super) fn diagnose(
                 ),
                 _ => {}
             }
+            if let Some(context) = &theme.context {
+                for error in mesh_core_theme::ContextWrites::from_json(context).1 {
+                    record(
+                        module,
+                        error.code(),
+                        &format!("{}:context", theme.id),
+                        format!("theme '{}' context: {error}", theme.id),
+                        diagnostics,
+                    );
+                }
+            }
             let mut modes = theme.modes.iter().collect::<Vec<_>>();
             modes.sort();
             for (mode, path) in modes {
                 let Some(source) = read_theme_source(root, path) else {
                     continue;
                 };
-                let usage = css_token_usage(&source);
+                let inherited = inherited_theme_sources(modules, module, theme, mode);
+                let mut usage = css_token_usage(&source);
+                for base in &inherited {
+                    usage.declarations.extend(css_token_usage(base).declarations);
+                }
                 for read in usage.references {
                     if !is_standard_token(&read.name)
                         && !is_private_token(&read.name)
@@ -173,7 +188,13 @@ pub(super) fn diagnose(
                 if let Some(version) =
                     declared_version.filter(|version| is_supported_token_contract(version))
                 {
-                    if let Ok(missing) = missing_semantic_tokens(&source, version) {
+                    let composed = inherited
+                        .iter()
+                        .map(String::as_str)
+                        .chain([source.as_str()])
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    if let Ok(missing) = missing_semantic_tokens(&composed, version) {
                         if !missing.is_empty() {
                             record(
                                 module,
@@ -228,6 +249,54 @@ pub(super) fn diagnose(
     }
 }
 
+/// CSS of every theme `theme` extends for `mode`, base first. Each base
+/// contributes its same-named mode or its default mode; the walk stops at a
+/// missing base or a cycle, which the graph reports separately.
+fn inherited_theme_sources(
+    modules: &HashMap<String, InstalledModuleNode>,
+    module: &InstalledModuleNode,
+    theme: &super::super::ThemeContribution,
+    mode: &str,
+) -> Vec<String> {
+    let mut sources = Vec::new();
+    let mut seen = BTreeSet::from([format!("{}:{}", module.id, theme.id)]);
+    let mut parent = theme.extends.clone();
+    while let Some(scoped) = parent.take() {
+        let Some((module_id, theme_id)) = mesh_core_theme::parse_scoped_theme_id(&scoped) else {
+            break;
+        };
+        if !seen.insert(scoped.clone()) {
+            break;
+        }
+        let Some(owner) = modules.get(module_id) else {
+            break;
+        };
+        let Some(base) = owner
+            .manifest
+            .mesh
+            .contributes
+            .themes
+            .iter()
+            .find(|candidate| candidate.id == theme_id)
+        else {
+            break;
+        };
+        let path = base.modes.get(mode).or_else(|| {
+            base.default_mode
+                .as_ref()
+                .and_then(|default| base.modes.get(default))
+                .or_else(|| base.modes.iter().min_by_key(|(name, _)| *name).map(|(_, path)| path))
+        });
+        let root = owner.manifest_path.parent().unwrap_or(Path::new("."));
+        if let Some(source) = path.and_then(|path| read_theme_source(root, path)) {
+            sources.push(source);
+        }
+        parent = base.extends.clone();
+    }
+    sources.reverse();
+    sources
+}
+
 fn read_theme_source(root: &Path, path: &str) -> Option<String> {
     ThemeSourceHandle::new(root, path)
         .ok()?
@@ -271,6 +340,7 @@ pub struct ThemeCoverageSelector {
 pub(super) fn theme_coverage(
     modules: &HashMap<String, InstalledModuleNode>,
     descriptor: &mesh_core_theme::ThemePackDescriptor,
+    lineage: &[&mesh_core_theme::ThemePackDescriptor],
 ) -> ThemeCoverage {
     let owner = modules.get(&descriptor.owner_module);
     let token_contract = owner.and_then(|owner| {
@@ -285,11 +355,17 @@ pub(super) fn theme_coverage(
     });
     let mut targeted = BTreeMap::<String, (BTreeSet<String>, BTreeSet<String>)>::new();
     let mut internal = BTreeSet::new();
-    for mode in descriptor.modes.values() {
-        let Ok(source) = mode
-            .source
-            .read_utf8_bounded(DEFAULT_MAX_THEME_SOURCE_BYTES)
-        else {
+    // `@module` blocks a theme inherits through `extends` tune modules as
+    // much as its own do.
+    let sources = descriptor.modes.values().flat_map(|mode| {
+        lineage
+            .iter()
+            .filter(|base| base.id != descriptor.id)
+            .map(|base| &base.inherited_mode(&mode.name).source)
+            .chain([&mode.source])
+    });
+    for source in sources {
+        let Ok(source) = source.read_utf8_bounded(DEFAULT_MAX_THEME_SOURCE_BYTES) else {
             continue;
         };
         let Ok(targets) = theme_module_targets(&source) else {

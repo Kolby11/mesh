@@ -459,3 +459,38 @@ fn unchanged_javascript_models_still_deliver_requests_and_nested_changes() {
     ctx.call_handler("dispatch", &[json!("change")]).unwrap();
     assert_eq!(model(&ctx)["rows"][0]["id"], 2);
 }
+
+#[cfg(feature = "manual-clock")]
+#[test]
+fn date_follows_the_held_shell_clock() {
+    let start = std::time::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+    let clock = crate::clock::ManualClock::hold_at(start);
+    let mut ctx = mount(
+        r#"
+        let model = { now: 0, made: 0, iso: "", parsed: 0, isDate: false };
+        function sample() {
+            const made = new Date();
+            model = {
+                now: Date.now(),
+                made: made.getTime(),
+                iso: made.toISOString(),
+                parsed: new Date(Date.UTC(2021, 0, 3)).getTime(),
+                isDate: made instanceof Date && typeof Date() === "string",
+            };
+        }
+        sample();
+        function dispatch() { sample(); }
+        "#,
+        &[],
+    )
+    .unwrap();
+    assert_eq!(model(&ctx)["now"], json!(1_800_000_000_000u64));
+    assert_eq!(model(&ctx)["made"], json!(1_800_000_000_000u64));
+    assert_eq!(model(&ctx)["iso"], json!("2027-01-15T08:00:00.000Z"));
+    assert_eq!(model(&ctx)["parsed"], json!(1_609_632_000_000u64));
+    assert_eq!(model(&ctx)["isDate"], json!(true));
+
+    clock.advance(Duration::from_millis(1500));
+    ctx.call_handler("dispatch", &[]).unwrap();
+    assert_eq!(model(&ctx)["now"], json!(1_800_000_001_500u64));
+}

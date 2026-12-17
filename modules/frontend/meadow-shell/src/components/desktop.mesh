@@ -1,0 +1,147 @@
+<template>
+    <box class="mw-desktop" aria-label={t("desktop.label")}>
+        <box class="mw-sun" aria-hidden="true" />
+        <shape class="mw-cloud mw-cloud-a" type="path" view-box="0 0 100 40" d={CLOUD} aria-hidden="true" />
+        <shape class="mw-cloud mw-cloud-b" type="path" view-box="0 0 100 40" d={CLOUD} aria-hidden="true" />
+        <shape class="mw-cloud mw-cloud-c" type="path" view-box="0 0 100 40" d={CLOUD} aria-hidden="true" />
+        <shape class="mw-hill mw-hill-far" type="path" d="M0,46 C16,20 36,10 56,26 C72,39 88,34 100,18 L100,100 L0,100 Z" aria-hidden="true" />
+        <shape class="mw-hill mw-hill-near" type="path" d="M0,52 C24,24 46,32 66,54 C80,69 92,62 100,54 L100,100 L0,100 Z" aria-hidden="true" />
+        <shape class="mw-hill mw-hill-shade" type="path" d="M40,100 C54,74 70,62 100,54 L100,100 Z" aria-hidden="true" />
+
+        <column class="mw-icons">
+            <button class="mw-shortcut" onclick={onSettings} aria-label={t("desktop.settings")}>
+                <icon class="mw-shortcut-glyph" name="settings" size="44" />
+                <text class="mw-shortcut-name">{t("desktop.settings")}</text>
+            </button>
+            {#for app in shortcuts key={app.id}}
+                <button class="mw-shortcut" onclick={onLaunch(app.id)} aria-label={app.label}>
+                    {#if app.has_file}
+                        <image class="mw-shortcut-art" src={app.icon} alt="" />
+                    {:else}
+                        <icon class="mw-shortcut-glyph" name="application-x-executable" size="44" />
+                    {/if}
+                    <text class="mw-shortcut-name">{app.name}</text>
+                </button>
+            {/for}
+        </column>
+    </box>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+
+local ok, apps = pcall(require, "mesh.apps")
+if not ok then apps = nil end
+
+CLOUD = "M8,36 A9,9 0 0 1 14,19 A13,13 0 0 1 38,12 A17,17 0 0 1 70,13 A12,12 0 0 1 90,24 A7,7 0 0 1 92,36 Z"
+
+local MAX_SHORTCUTS = 6
+
+shortcuts = computed(function()
+    local list = {}
+    if apps ~= nil and apps.available then
+        for _, app in apps.apps do
+            if app.pinned and #list < MAX_SHORTCUTS then
+                list[#list + 1] = {
+                    id = app.id,
+                    name = app.name,
+                    icon = app.icon,
+                    has_file = string.sub(app.icon or "", 1, 1) == "/",
+                    label = t("desktop.open", { name = app.name }),
+                }
+            end
+        end
+    end
+    return list
+end)
+
+function onLaunch(id)
+    if apps ~= nil then apps.activate(id) end
+end
+
+function onSettings()
+    pcall(mesh.shell.toggle_surface, "@mesh/settings")
+end
+</script>
+
+<style>
+    /* A painted scene: sky, a low sun, three clouds and two rolling hills,
+    all gradients and vector paths. */
+    .mw-desktop {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--meadow-sky);
+        font-family: var(--typography-family);
+    }
+
+    .mw-sun {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+        background: var(--meadow-sun);
+    }
+
+    .mw-cloud {
+        position: absolute;
+        background: var(--meadow-cloud);
+        opacity: 0.92;
+    }
+
+    .mw-cloud-a { left: 9%; top: 12%; width: 380px; height: 130px; }
+    .mw-cloud-b { left: 46%; top: 24%; width: 260px; height: 86px; opacity: 0.8; }
+    .mw-cloud-c { left: 68%; top: 38%; width: 190px; height: 60px; opacity: 0.7; }
+
+    .mw-hill {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        width: 100%;
+    }
+
+    .mw-hill-far { height: 52%; background: var(--meadow-hill-far); }
+    .mw-hill-near { height: 44%; background: var(--meadow-hill-near); }
+    .mw-hill-shade { height: 44%; background: var(--meadow-hill-shade); opacity: 0.35; }
+
+    .mw-icons {
+        position: absolute;
+        left: 14px;
+        top: 14px;
+        gap: 10px;
+        align-items: center;
+    }
+
+    .mw-shortcut {
+        width: 96px;
+        padding: 6px 4px;
+        gap: 4px;
+        flex-direction: column;
+        align-items: center;
+        border-width: 1px;
+        border-color: transparent;
+        border-radius: 3px;
+        background: transparent;
+        color: var(--meadow-desktop-ink);
+        transition: none;
+    }
+
+    .mw-shortcut:hover,
+    .mw-shortcut:focus-visible {
+        background: var(--meadow-desktop-select);
+    }
+
+    .mw-shortcut-art { width: 44px; height: 44px; }
+    .mw-shortcut-glyph { width: 44px; height: 44px; color: var(--meadow-desktop-ink); }
+
+    .mw-shortcut-name {
+        width: 100%;
+        text-align: center;
+        line-clamp: 2;
+        font-size: 13px;
+        color: var(--meadow-desktop-ink);
+        text-shadow: 1px 1px 2px var(--meadow-shadow);
+    }
+</style>

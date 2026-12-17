@@ -5,6 +5,9 @@ pub(in crate::component) struct RetainedTreeDirtySummary {
     pub(in crate::component) inserted: usize,
     pub(in crate::component) removed: usize,
     pub(in crate::component) layout: usize,
+    /// Of `layout`, the nodes whose painted box moved while their final
+    /// layout and scroll state stayed: a layout animation's own frames.
+    pub(in crate::component) painted_box_only: usize,
     pub(in crate::component) style: usize,
     pub(in crate::component) attributes: usize,
     pub(in crate::component) children: usize,
@@ -328,12 +331,15 @@ impl RetainedWidgetTree {
     /// Synchronize producer-reported nodes and subtrees through the previous
     /// frame's paths. Geometry changes must include every moved node, including
     /// siblings; topology changes require `synchronize_rebuilt_tree` instead.
+    /// Nodes in `geometry_only` changed nothing but their painted geometry and
+    /// keep their other fingerprints.
     pub(in crate::component) fn synchronize_changes(
         &mut self,
         root: &WidgetNode,
         snapshot: &mesh_core_elements::FrameSnapshot,
         dirty: &mesh_core_elements::FrameDirty,
         subtrees: &HashSet<NodeId>,
+        geometry_only: &HashSet<NodeId>,
     ) -> RetainedTreeDirtySummary {
         let ids: HashSet<NodeId> = dirty
             .iter()
@@ -369,7 +375,7 @@ impl RetainedWidgetTree {
                 select(node, &mut selected);
                 subtree_path = Some(path);
             } else {
-                selected.push((node, false));
+                selected.push((node, geometry_only.contains(&node.id)));
             }
         }
         if selected.iter().any(|(node, _)| {
@@ -713,7 +719,7 @@ pub(super) struct RetainedNodeSnapshot {
     pub(super) last_seen_epoch: u64,
 }
 
-pub(super) type LayoutFingerprint = (u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32);
+pub(super) type LayoutFingerprint = [u32; 14];
 
 impl RetainedNodeSnapshot {
     pub(super) fn diff_flags(&self, next: &Self) -> (RetainedNodeDirtyFlags, u32) {
@@ -838,6 +844,14 @@ pub(super) fn update_retained_node(
                 }
                 if !flags.is_empty() {
                     dirty.add_flags(flags);
+                    if flags.contains(RetainedNodeDirtyFlags::LAYOUT)
+                        && super::fingerprint::only_painted_box_differs(
+                            &previous.layout,
+                            &next.layout,
+                        )
+                    {
+                        dirty.painted_box_only += 1;
+                    }
                     dirty.changed_state_bits |= node_state_bits;
                     dirty_slots.insert(previous_key, flags);
                     dirty_node_ids.insert(node.id);

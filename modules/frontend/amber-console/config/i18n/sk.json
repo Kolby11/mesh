@@ -61,5 +61,8 @@
   "prompt.poweroff_line": "H  ZASTAVIŤ SYSTÉM",
   "prompt.power_foot": "VYBERTE OPERÁCIU",
   "prompt.power_unavailable": "SLUŽBA RELÁCIE JE OFFLINE",
-  "prompt.position": "  ·  {index}/{count}"
+  "prompt.position": "  ·  {index}/{count}",
+  "prompt.shell_key": "SHELL",
+  "keybind.shell.label": "Shell",
+  "keybind.shell.description": "Prepnúť profil shellu"
 }

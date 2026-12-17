@@ -11,7 +11,8 @@
         "@mesh/folio-spread": ">=0.1.0",
         "@mesh/folio-footnotes": ">=0.1.0",
         "@mesh/glass-notifications": ">=0.1.0",
-        "@mesh/settings": ">=0.1.0"
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0"
       }
     },
     "compose": {
@@ -35,6 +36,11 @@
           "module": "@mesh/settings",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
         }
       },
       "settings": {
@@ -42,6 +48,10 @@
           "fonts": {
             "ui_family": "TeX Gyre Bonum"
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       },
       "providers": {
@@ -49,9 +59,6 @@
         "mesh.media": "@mesh/mpris-media",
         "mesh.network": "@mesh/networkmanager-network",
         "mesh.power": "@mesh/upower-power",
-        "mesh.apps": "@mesh/hyprland-apps",
-        "mesh.wm": "@mesh/hyprland-wm",
-        "mesh.notifications": "@mesh/freedesktop-notifications",
         "mesh.system": "@mesh/proc-system",
         "mesh.device": "@mesh/device-info",
         "mesh.session": "@mesh/systemd-session",
@@ -62,6 +69,7 @@
       },
       "resources": {
         "theme": "@mesh/gruvbox-folio",
+        "themeBinding": "paired",
         "icons": [
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"
@@ -76,7 +84,8 @@
         "@mesh/hypridle-idle",
         "@mesh/nmcli-network-details",
         "@mesh/sysfs-hardware",
-        "@mesh/wpctl-audio-devices"
+        "@mesh/wpctl-audio-devices",
+        "@mesh/hyprland-config"
       ]
     }
   }

@@ -13,6 +13,7 @@
         "mesh.system": ">=1.0"
       },
       "modules": {
+        "@mesh/media": ">=0.1.0",
         "@mesh/glass-material": ">=0.1.0"
       },
       "resources": {

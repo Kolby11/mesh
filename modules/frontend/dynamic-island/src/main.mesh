@@ -1,0 +1,767 @@
+<template>
+    <column class="stage" keybind="previous_panel" onkeybind={previousPanel}>
+        <box class="edge" style:width={COMPACT_W .. "px"} onmouseenter={onEdgeEnter} onmouseleave={onEdgeLeave} aria-hidden="true" />
+        <box class={island_class} style:width={size_w .. "px"} style:height={size_h .. "px"} onscroll={onIslandScroll} keybind="close" onkeybind={closePanel} aria-label={t("island.label")}>
+            <box class={face_layer_class} style:left={face_left .. "px"} keybind="next_panel" onkeybind={nextPanel}>
+                {#for slot in face_slots key={slot.key}}
+                    <box class={slot.class}>
+                        {#if slot.face == "event"}
+                            <EventFace kind={event_kind} icon={event_icon} title={event_title} detail={event_detail} value={event_value} />
+                        {:else if slot.face == "media"}
+                            <MediaFace onopen={openPanel} />
+                        {:else if slot.face == "notifications"}
+                            <NotificationsFace onopen={openPanel} />
+                        {:else if slot.face == "clock"}
+                            <ClockFace tools={tools} onopen={openPanel} ontoggle={toggleTool} />
+                        {:else}
+                            <StatusFace tabs={quick_tabs} tabs_open={tabs_open} onopen={openPanel} ontabs={toggleTabs} />
+                        {/if}
+                    </box>
+                {/for}
+            </box>
+            {#for view in panel_views key={view.key}}
+                <column class={view.class} style:left={view.left .. "px"} style:width={(view.w - 2) .. "px"} style:height={(view.h - 2) .. "px"}>
+                    {#if view.panel == "home"}
+                        <HomePanel tools={tools} onopen={openPanel} />
+                    {:else if view.panel == "media"}
+                        <MediaPanel />
+                    {:else if view.panel == "notifications"}
+                        <NotificationsPanel />
+                    {:else if view.panel == "controls"}
+                        <ControlsPanel page={controls_page} onresize={resizePanel} onopen={openPanel} />
+                    {:else if view.panel == "clock"}
+                        <ClockPanel tools={tools} ontoggle={toggleTool} onreset={resetTool} onpreset={startTimer} ontab={selectTool} />
+                    {:else if view.panel == "calendar"}
+                        <CalendarPanel />
+                    {:else if view.panel == "weather"}
+                        <WeatherPanel />
+                    {:else if view.panel == "search"}
+                        <SearchPanel onresize={resizePanel} onclose={closePanel} />
+                    {:else if view.panel == "launcher"}
+                        <LauncherPanel onresize={resizePanel} onclose={closePanel} />
+                    {:else if view.panel == "resources"}
+                        <ResourcesPanel />
+                    {:else if view.panel == "workspaces"}
+                        <WorkspacesPanel onclose={closePanel} />
+                    {:else if view.panel == "wallpaper"}
+                        <WallpaperPanel />
+                    {:else if view.panel == "capture"}
+                        <CapturePanel />
+                    {:else if view.panel == "system"}
+                        <SystemPanel onopen={openPanel} />
+                    {/if}
+                </column>
+            {/for}
+        </box>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local audio = require("@mesh/audio/model")
+local brightness = require("@mesh/brightness/model")
+local media = require("@mesh/media/model")
+local ok_notifications, notifications = pcall(require, "mesh.notifications")
+local ok_wm, wm = pcall(require, "mesh.wm")
+local ok_recorder, recorder = pcall(require, "mesh.recorder")
+local ok_theme, theme = pcall(require, "mesh.theme")
+
+local StatusFace = require("./faces/status.mesh")
+local EventFace = require("./faces/event.mesh")
+local MediaFace = require("./faces/media.mesh")
+local NotificationsFace = require("./faces/notifications.mesh")
+local ClockFace = require("./faces/clock.mesh")
+local HomePanel = require("./panels/home.mesh")
+local MediaPanel = require("./panels/media.mesh")
+local NotificationsPanel = require("./panels/notifications.mesh")
+local ControlsPanel = require("./panels/controls.mesh")
+local ClockPanel = require("./panels/clock.mesh")
+local CalendarPanel = require("./panels/calendar.mesh")
+local WeatherPanel = require("./panels/weather.mesh")
+local SearchPanel = require("./panels/search.mesh")
+local LauncherPanel = require("./panels/launcher.mesh")
+local ResourcesPanel = require("./panels/resources.mesh")
+local WorkspacesPanel = require("./panels/workspaces.mesh")
+local WallpaperPanel = require("./panels/wallpaper.mesh")
+local CapturePanel = require("./panels/capture.mesh")
+local SystemPanel = require("./panels/system.mesh")
+
+COMPACT_W = 610
+local COMPACT_H = 48
+-- Panel sizes include the 12 px margin the reference island keeps around
+-- every panel. Panels that change size while open report it through
+-- `resizePanel`.
+local PANELS = {
+    home = { w = 632, h = 392 },
+    workspaces = { w = 720, h = 400 },
+    media = { w = 840, h = 450 },
+    notifications = { w = 620, h = 540 },
+    controls = { w = 610, h = 376 },
+    calendar = { w = 620, h = 560 },
+    clock = { w = 680, h = 520 },
+    weather = { w = 1000, h = 660 },
+    resources = { w = 760, h = 600 },
+    wallpaper = { w = 920, h = 518 },
+    capture = { w = 560, h = 390 },
+    search = { w = 610, h = 48 },
+    launcher = { w = 654, h = 316 },
+    system = { w = 690, h = 310 },
+}
+-- Tab order: switching to a panel later in it slides the new content in
+-- from the right, an earlier one from the left.
+local ORDER = { "home", "workspaces", "media", "notifications", "controls", "calendar", "clock",
+    "weather", "resources", "wallpaper", "capture", "search", "system", "launcher" }
+local FACES = { "status", "media", "notifications", "clock" }
+local FACE_PANEL = { status = "home", media = "media", notifications = "notifications", clock = "clock" }
+-- Timings from the reference island; the CSS holds the matching curves.
+local FACE_OUT_MS = 480
+local UNLOAD_MS = 520
+local SWAP_MS = 460
+local EVENT_MS = 1800
+local NOTIFICATION_EVENT_MS = 5000
+local EDGE_OPEN_MS = 650
+local WHEEL_GAP_MS = 260
+
+quick_tabs = { "home", "workspaces", "media", "notifications", "controls", "calendar", "clock",
+    "weather", "resources", "wallpaper", "capture", "search", "launcher", "system" }
+
+expanded = false
+panel = ""
+panel_views = {}
+size_w = COMPACT_W
+size_h = COMPACT_H
+face_left = 0
+island_class = "island"
+face_layer_class = "face-layer"
+face_slots = { { key = "face-1", face = "status", class = "face" } }
+tabs_open = false
+controls_page = "main"
+
+event_kind = ""
+event_icon = ""
+event_title = ""
+event_detail = ""
+event_value = -1
+
+tools = {
+    tab = "timer",
+    timer_total = 300,
+    timer_left = 300,
+    timer_running = false,
+    stopwatch = 0,
+    stopwatch_running = false,
+}
+
+local face_index = 1
+local face_serial = 1
+local view_serial = 0
+local sizes = {}
+local swapping = false
+local unload_task = nil
+local swap_task = nil
+local event_task = nil
+local face_task = nil
+local edge_task = nil
+local last_wheel = 0
+local tool_task = nil
+
+local function now_ms()
+    return os.clock() * 1000
+end
+
+local function panel_size(name)
+    local size = sizes[name] or PANELS[name]
+    return size.w, size.h
+end
+
+local function refresh()
+    if expanded and panel ~= "" then
+        size_w, size_h = panel_size(panel)
+    else
+        size_w, size_h = COMPACT_W, COMPACT_H
+    end
+    -- Layers sit inside the island's 1px border, two pixels smaller than the
+    -- size they stand for; any overflow would make the island wheel-scrollable.
+    face_left = math.floor((size_w - COMPACT_W) / 2)
+    local views = {}
+    for _, view in panel_views do
+        local copy = table.clone(view)
+        copy.left = math.floor((size_w - copy.w) / 2)
+        table.insert(views, copy)
+    end
+    panel_views = views
+    local classes = { "island" }
+    if expanded then table.insert(classes, "island-open") end
+    if swapping then table.insert(classes, "island-swap") end
+    island_class = table.concat(classes, " ")
+end
+
+local function current_face()
+    return FACES[face_index] or "status"
+end
+
+-- Replaces the face shown on the compact island: the outgoing face slides
+-- left and fades while the incoming one slides in from the right.
+local function show_face(name)
+    local last = face_slots[#face_slots]
+    if last and last.face == name and last.class ~= "face face-out" then return end
+    local slots = {}
+    for _, slot in face_slots do
+        if slot.class ~= "face face-out" then
+            table.insert(slots, { key = slot.key, face = slot.face, class = "face face-out" })
+        end
+    end
+    face_serial += 1
+    table.insert(slots, { key = "face-" .. face_serial, face = name, class = "face face-in" })
+    face_slots = slots
+    if face_task then task.cancel(face_task) end
+    face_task = task.delay(FACE_OUT_MS, function()
+        face_task = nil
+        local kept = {}
+        for _, slot in face_slots do
+            if slot.class ~= "face face-out" then table.insert(kept, slot) end
+        end
+        face_slots = kept
+    end)
+end
+
+local function clear_event()
+    if event_task then
+        task.cancel(event_task)
+        event_task = nil
+    end
+    if event_kind ~= "" then
+        event_kind = ""
+        show_face(current_face())
+    end
+end
+
+-- A live activity: the compact face gives way to an icon, a title, a detail
+-- line and an optional level for `ms`, then the selected face returns.
+function showEvent(kind, icon, title, detail, value, ms)
+    if expanded then return end
+    event_icon, event_title, event_detail = icon, title, detail
+    event_value = value or -1
+    if event_kind ~= kind then
+        event_kind = kind
+        show_face("event")
+    end
+    if event_task then task.cancel(event_task) end
+    event_task = task.delay(ms or EVENT_MS, function()
+        event_task = nil
+        clear_event()
+    end)
+end
+
+-- Classes for the incoming and outgoing content of a panel switch: both
+-- slide the same way, the old content out while the new one comes in.
+local function slide_classes(from, to)
+    local a = table.find(ORDER, from) or 0
+    local b = table.find(ORDER, to) or 0
+    if b >= a then
+        return "panel-view panel-swap-right", "panel-view panel-leave-left"
+    end
+    return "panel-view panel-swap-left", "panel-view panel-leave-right"
+end
+
+local function is_leaving(view)
+    return string.find(view.class, "panel-leave", 1, true) ~= nil
+end
+
+function openPanel(name, page)
+    if not PANELS[name] then return end
+    if name == "controls" then controls_page = page or "main" end
+    if expanded and panel == name then return end
+    if edge_task then
+        task.cancel(edge_task)
+        edge_task = nil
+    end
+    if event_task then
+        task.cancel(event_task)
+        event_task = nil
+    end
+    event_kind = ""
+    tabs_open = false
+    if unload_task then
+        task.cancel(unload_task)
+        unload_task = nil
+    end
+    local w, h = panel_size(name)
+    view_serial += 1
+    local class = "panel-view panel-in"
+    local views = {}
+    if expanded and panel ~= "" then
+        local leave
+        class, leave = slide_classes(panel, name)
+        for _, view in panel_views do
+            if view.panel == panel and not is_leaving(view) then
+                local copy = table.clone(view)
+                copy.class = leave
+                table.insert(views, copy)
+            end
+        end
+        swapping = true
+        if swap_task then task.cancel(swap_task) end
+        swap_task = task.delay(SWAP_MS, function()
+            swap_task = nil
+            swapping = false
+            local kept = {}
+            for _, view in panel_views do
+                if not is_leaving(view) then table.insert(kept, view) end
+            end
+            panel_views = kept
+            refresh()
+        end)
+    end
+    panel = name
+    table.insert(views, { key = "view-" .. view_serial, panel = name, class = class, w = w, h = h, left = 0 })
+    panel_views = views
+    expanded = true
+    face_layer_class = "face-layer face-away"
+    refresh()
+end
+
+function closePanel()
+    if not expanded then return end
+    expanded = false
+    swapping = false
+    local views = {}
+    for _, view in panel_views do
+        if not is_leaving(view) then
+            local copy = table.clone(view)
+            copy.class = "panel-view panel-out"
+            table.insert(views, copy)
+        end
+    end
+    panel_views = views
+    face_layer_class = "face-layer face-return"
+    refresh()
+    unload_task = task.delay(UNLOAD_MS, function()
+        unload_task = nil
+        if not expanded then
+            panel_views = {}
+            panel = ""
+            sizes = {}
+            face_layer_class = "face-layer"
+        end
+    end)
+end
+
+function togglePanel(name)
+    if expanded and panel == name then closePanel() else openPanel(name) end
+end
+
+-- A panel whose content changes size while open (Controls pages, search
+-- results, the app grid) asks for its new size here.
+function resizePanel(name, w, h)
+    if not PANELS[name] then return end
+    local width = math.max(COMPACT_W, math.floor(w))
+    local height = math.max(COMPACT_H, math.floor(h))
+    local current = sizes[name] or PANELS[name]
+    if current.w == width and current.h == height then return end
+    sizes[name] = { w = width, h = height }
+    local views = {}
+    for _, view in panel_views do
+        local copy = table.clone(view)
+        if copy.panel == name and not string.find(copy.class, "panel-out", 1, true) then
+            copy.w, copy.h = width, height
+        end
+        table.insert(views, copy)
+    end
+    panel_views = views
+    if expanded and panel == name then
+        swapping = true
+        if swap_task then task.cancel(swap_task) end
+        swap_task = task.delay(SWAP_MS, function()
+            swap_task = nil
+            swapping = false
+            refresh()
+        end)
+    end
+    refresh()
+end
+
+local function step_panel(step)
+    local index = table.find(ORDER, panel) or 1
+    openPanel(ORDER[((index - 1 + step) % #ORDER) + 1])
+end
+
+function nextPanel()
+    step_panel(1)
+end
+
+function previousPanel()
+    step_panel(-1)
+end
+
+function toggleTabs()
+    if expanded then return end
+    tabs_open = not tabs_open
+end
+
+function onIslandScroll(event)
+    if expanded then return end
+    local delta = event and event.delta or {}
+    local dy = tonumber(delta.y) or 0
+    if dy == 0 then dy = tonumber(delta.x) or 0 end
+    if dy == 0 then return end
+    local now = now_ms()
+    if now - last_wheel < WHEEL_GAP_MS then return end
+    last_wheel = now
+    clear_event()
+    tabs_open = false
+    face_index = ((face_index - 1 + (dy > 0 and 1 or -1)) % #FACES) + 1
+    show_face(current_face())
+end
+
+function onEdgeEnter()
+    if expanded or edge_task then return end
+    edge_task = task.delay(EDGE_OPEN_MS, function()
+        edge_task = nil
+        openPanel(FACE_PANEL[current_face()] or "home")
+    end)
+end
+
+function onEdgeLeave()
+    if edge_task then
+        task.cancel(edge_task)
+        edge_task = nil
+    end
+end
+
+-- Timer and stopwatch keep running while their panel is closed; the clock
+-- face, Home and the Clock panel all read `tools`.
+local function update_tools(changes)
+    local next_tools = table.clone(tools)
+    for key, value in changes do next_tools[key] = value end
+    tools = next_tools
+end
+
+local function tool_tick()
+    local changes = {}
+    if tools.timer_running then
+        local left = math.max(0, tools.timer_left - 1)
+        changes.timer_left = left
+        if left == 0 then
+            changes.timer_running = false
+            showEvent("timer", "timer", t("event.timer_done"), t("event.timer_done_detail"), -1, 4000)
+        end
+    end
+    if tools.stopwatch_running then
+        changes.stopwatch = tools.stopwatch + 1
+    end
+    update_tools(changes)
+    if not (tools.timer_running or tools.stopwatch_running) and tool_task then
+        task.cancel(tool_task)
+        tool_task = nil
+    end
+end
+
+local function ensure_ticking()
+    if (tools.timer_running or tools.stopwatch_running) and not tool_task then
+        tool_task = task.every(1000, tool_tick)
+    end
+end
+
+function selectTool(name)
+    update_tools({ tab = name })
+end
+
+function toggleTool(name)
+    local which = name or tools.tab
+    if which == "timer" then
+        if tools.timer_left <= 0 then
+            update_tools({ timer_left = tools.timer_total })
+        end
+        update_tools({ timer_running = not tools.timer_running, tab = "timer" })
+    else
+        update_tools({ stopwatch_running = not tools.stopwatch_running, tab = "stopwatch" })
+    end
+    ensure_ticking()
+end
+
+function resetTool(name)
+    if (name or tools.tab) == "timer" then
+        update_tools({ timer_running = false, timer_left = tools.timer_total })
+    else
+        update_tools({ stopwatch_running = false, stopwatch = 0 })
+    end
+end
+
+function startTimer(seconds)
+    local total = math.max(1, math.floor(tonumber(seconds) or 300))
+    update_tools({ tab = "timer", timer_total = total, timer_left = total, timer_running = true })
+    ensure_ticking()
+end
+
+-- Live activities from the services. The first reading of each is the
+-- starting state, not a change.
+local last_volume, last_mute, last_brightness, last_workspace, last_title
+
+effect(function()
+    local output = audio.volume()
+    if not output.available then
+        last_volume = nil
+        return
+    end
+    local value, mute = output.percent, output.muted
+    if last_volume ~= nil and (last_volume ~= value or last_mute ~= mute) then
+        showEvent("volume", output.icon, t("event.volume"),
+            mute and t("event.muted") or (tostring(value) .. "%"), output.level / 100)
+    end
+    last_volume, last_mute = value, mute
+end)
+
+effect(function()
+    local backlight = brightness.level()
+    if not backlight.available then
+        last_brightness = nil
+        return
+    end
+    local value = backlight.percent
+    if last_brightness ~= nil and last_brightness ~= value then
+        showEvent("brightness", "display-brightness-high", t("event.brightness"), tostring(value) .. "%", value / 100)
+    end
+    last_brightness = value
+end)
+
+if ok_wm then
+    effect(function()
+        if not wm.available then
+            last_workspace = nil
+            return
+        end
+        local id = wm.active_workspace
+        if last_workspace ~= nil and last_workspace ~= id then
+            local name = tostring(id)
+            for _, workspace in wm.workspaces do
+                if workspace.id == id and workspace.name ~= "" then name = workspace.name end
+            end
+            showEvent("workspace", "view-grid", t("event.workspace"), t("event.workspace_detail", { name = name }), -1)
+        end
+        last_workspace = id
+    end)
+end
+
+effect(function()
+    local track = media.now_playing()
+    if not track.available then
+        last_title = nil
+        return
+    end
+    local title = track.title
+    if last_title ~= nil and title ~= "" and title ~= last_title then
+        local progress = track.length > 0 and track.progress or -1
+        showEvent("media", "audio-x-generic", title, track.artist ~= "" and track.artist or t("event.now_playing"), progress)
+    end
+    last_title = title
+end)
+
+if ok_notifications and notifications.PopupShown then
+    notifications.PopupShown:on(function(popup)
+        if not notifications.available or notifications.dnd then return end
+        for _, item in notifications.notifications do
+            if item.id == popup.id then
+                local detail = item.body ~= "" and item.body or item.app_name
+                showEvent("notification", "notifications", item.summary ~= "" and item.summary or item.app_name,
+                    detail, -1, NOTIFICATION_EVENT_MS)
+                return
+            end
+        end
+    end)
+end
+
+if ok_recorder then
+    local last_recording = nil
+    effect(function()
+        if not recorder.available then return end
+        local recording = recorder.recording
+        if last_recording ~= nil and recording ~= last_recording then
+            showEvent("recording", "media-record", recording and t("event.recording") or t("event.recording_stopped"),
+                recording and t("event.recording_detail") or t("event.recording_saved"), -1)
+        end
+        last_recording = recording
+    end)
+end
+
+-- The island's compositor glass follows the theme, as in the Glass bar.
+if ok_theme and ok_wm then
+    effect(function()
+        local wanted = theme.compositor_glass
+        if wm.available and wanted ~= nil then wm.set_glass_enabled(wanted) end
+    end)
+end
+
+refresh()
+</script>
+
+<style>
+    .stage {
+        width: 100%;
+        height: 684px;
+        max-height: 100%;
+        align-items: center;
+        pointer-events: none;
+        exclusive-zone: none;
+        background: transparent;
+        font-family: var(--island-font);
+    }
+
+    .edge {
+        position: absolute;
+        top: 0px;
+        height: 6px;
+        pointer-events: auto;
+    }
+
+    /* The one morphing surface. Its size changes are laid out once and
+       painted along the way by the layout animation, timed by the box
+       transition below: 560 ms opening, 440 ms closing and 460 ms between
+       panels, all on the reference's smooth curve. */
+    .island {
+        margin-top: 6px;
+        flex-shrink: 0;
+        overflow: hidden;
+        pointer-events: auto;
+        border-radius: var(--island-radius);
+        border: 1px solid var(--island-border);
+        background: var(--island-fill);
+        backdrop-filter: var(--island-backdrop);
+        box-shadow: var(--island-shadow);
+        color: var(--island-text);
+        transition: width 440ms cubic-bezier(0.22, 1, 0.36, 1), height 440ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 440ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .island.island-open {
+        transition: width 560ms cubic-bezier(0.22, 1, 0.36, 1), height 560ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 560ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .island.island-swap {
+        transition: width 460ms cubic-bezier(0.22, 1, 0.36, 1), height 460ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 460ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .face-layer {
+        position: absolute;
+        top: 0px;
+        width: 608px;
+        height: 46px;
+        opacity: 1;
+        transform: scale(1);
+        transform-origin: 50% 0%;
+        transition: opacity 200ms cubic-bezier(0.33, 1, 0.68, 1), transform 440ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Opening: the compact face shrinks away into the growing panel. */
+    .face-layer.face-away {
+        opacity: 0;
+        transform: scale(0.94);
+        pointer-events: none;
+        transition: opacity 120ms linear, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Closing: it settles from slightly larger as the surface contracts. */
+    .face-layer.face-return {
+        animation: face-settle 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    @keyframes face-settle {
+        0% { opacity: 0; transform: scale(1.1); }
+        30% { opacity: 0; }
+        100% { opacity: 1; transform: scale(1); }
+    }
+
+    .face {
+        position: absolute;
+        top: 0px;
+        left: 0px;
+        width: 100%;
+        height: 100%;
+        opacity: 1;
+        transform: translateX(0px);
+    }
+
+    .face.face-in {
+        animation: face-slide-in 540ms cubic-bezier(0.33, 1, 0.68, 1) both, face-fade-in 440ms cubic-bezier(0.33, 1, 0.68, 1) both;
+    }
+
+    .face.face-out {
+        opacity: 0;
+        transform: translateX(-22px);
+        pointer-events: none;
+        transition: transform 480ms cubic-bezier(0.65, 0, 0.35, 1), opacity 380ms cubic-bezier(0.33, 1, 0.68, 1);
+    }
+
+    @keyframes face-slide-in {
+        0% { transform: translateX(22px); }
+        100% { transform: translateX(0px); }
+    }
+
+    @keyframes face-fade-in {
+        0% { opacity: 0; }
+        100% { opacity: 1; }
+    }
+
+    .panel-view {
+        position: absolute;
+        top: 0px;
+        padding: 12px;
+        transform-origin: 50% 0%;
+    }
+
+    /* Content drops in from the island edge while the surface grows. */
+    .panel-view.panel-in {
+        animation: panel-reveal 420ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
+    }
+
+    .panel-view.panel-out {
+        opacity: 0;
+        transform: translateY(-12px) scale(0.94);
+        pointer-events: none;
+        transition: opacity 200ms cubic-bezier(0.3, 0, 0.8, 0.15), transform 260ms cubic-bezier(0.3, 0, 0.8, 0.15);
+    }
+
+    .panel-view.panel-swap-right {
+        animation: panel-swap-right 420ms cubic-bezier(0.05, 0.7, 0.1, 1) both;
+    }
+
+    .panel-view.panel-swap-left {
+        animation: panel-swap-left 420ms cubic-bezier(0.05, 0.7, 0.1, 1) both;
+    }
+
+    /* The content being replaced leaves the way the new content travels and
+       is gone before the new content settles. */
+    .panel-view.panel-leave-left {
+        pointer-events: none;
+        animation: panel-leave-left 220ms cubic-bezier(0.3, 0, 0.8, 0.15) both;
+    }
+
+    .panel-view.panel-leave-right {
+        pointer-events: none;
+        animation: panel-leave-right 220ms cubic-bezier(0.3, 0, 0.8, 0.15) both;
+    }
+
+    @keyframes panel-leave-left {
+        0% { opacity: 1; transform: translateX(0px); }
+        100% { opacity: 0; transform: translateX(-24px); }
+    }
+
+    @keyframes panel-leave-right {
+        0% { opacity: 1; transform: translateX(0px); }
+        100% { opacity: 0; transform: translateX(24px); }
+    }
+
+    @keyframes panel-reveal {
+        0% { opacity: 0; transform: translateY(-12px) scale(0.94); }
+        100% { opacity: 1; transform: translateY(0px) scale(1); }
+    }
+
+    @keyframes panel-swap-right {
+        0% { opacity: 0.35; transform: translateX(24px); }
+        100% { opacity: 1; transform: translateX(0px); }
+    }
+
+    @keyframes panel-swap-left {
+        0% { opacity: 0.35; transform: translateX(-24px); }
+        100% { opacity: 1; transform: translateX(0px); }
+    }
+</style>

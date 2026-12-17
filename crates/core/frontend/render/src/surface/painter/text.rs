@@ -334,6 +334,17 @@ pub(super) trait TextRenderCache {
             max_width,
         )
     }
+
+    /// Byte offsets of each visual line's start when `text` wraps at
+    /// `max_width`; `None` when the backend cannot report them.
+    fn wrapped_line_starts_with_text_style(
+        &self,
+        _text: &str,
+        _style: TextPaintStyle<'_>,
+        _max_width: f32,
+    ) -> Option<Vec<usize>> {
+        None
+    }
 }
 
 impl TextRenderCache for TextRenderer {
@@ -658,6 +669,15 @@ impl TextRenderCache for TextRenderer {
         max_width: f32,
     ) -> Option<String> {
         TextRenderer::truncate_with_ellipsis_shaped_with_text_style(self, text, style, max_width)
+    }
+
+    fn wrapped_line_starts_with_text_style(
+        &self,
+        text: &str,
+        style: TextPaintStyle<'_>,
+        max_width: f32,
+    ) -> Option<Vec<usize>> {
+        TextRenderer::wrapped_line_starts_with_text_style(self, text, style, max_width)
     }
 }
 
@@ -986,6 +1006,15 @@ impl TextRenderCache for SharedTextMeasurer {
             self, text, style, max_width,
         )
     }
+
+    fn wrapped_line_starts_with_text_style(
+        &self,
+        text: &str,
+        style: TextPaintStyle<'_>,
+        max_width: f32,
+    ) -> Option<Vec<usize>> {
+        SharedTextMeasurer::wrapped_line_starts_with_text_style(self, text, style, max_width)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1132,6 +1161,9 @@ fn insert_ellipsis_cache_entry(
 }
 
 impl FrontendRenderEngine {
+    /// `clip` bounds the glyphs; `shadow_clip`, the clip outside the node's
+    /// box, bounds its `text-shadow`s, which paint past the box like CSS.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn render_display_text_node(
         &self,
         node: &DisplayPaintNode,
@@ -1141,6 +1173,7 @@ impl FrontendRenderEngine {
         x: i32,
         y: i32,
         clip: ClipRect,
+        shadow_clip: ClipRect,
     ) {
         let style = &node.style;
         if text.text.is_empty() {
@@ -1163,6 +1196,13 @@ impl FrontendRenderEngine {
             });
             if let Some(path) = path {
                 session.with_canvas(|canvas| {
+                    let shadows = &style.text_shadows;
+                    with_text_shadow_layer(canvas, shadows, scale, shadow_clip, |canvas| {
+                        self.text_renderer.render_on_path(
+                            &text.text, text_style, effective_align, style.color, canvas, &path,
+                            clip_to_tuple(clip),
+                        );
+                    });
                     self.text_renderer.render_on_path(
                         &text.text, text_style, effective_align, style.color, canvas, &path,
                         clip_to_tuple(clip),
@@ -1172,23 +1212,33 @@ impl FrontendRenderEngine {
             return;
         }
 
+        let inner_height = ((node.paint_height() - style.padding.vertical()) * scale).max(0.0);
         let display_text: std::borrow::Cow<'_, str> =
-            if style.text_overflow == TextOverflow::Ellipsis && inner_width > 0.0 {
-                let (text_width, _) = self
-                    .text_renderer
-                    .measure_text_style(&text.text, text_style, None);
-                if text_width > inner_width {
-                    std::borrow::Cow::Owned(truncate_with_ellipsis_with_text_style(
-                        &self.text_renderer,
-                        &text.text,
-                        text_style,
-                        inner_width,
-                    ))
-                } else {
-                    std::borrow::Cow::Borrowed(text.text.as_ref())
+            match painted_line_limit(style, text_style, inner_height) {
+                Some(1) if inner_width > 0.0 => {
+                    let (text_width, _) = self
+                        .text_renderer
+                        .measure_text_style(&text.text, text_style, None);
+                    if text_width > inner_width {
+                        std::borrow::Cow::Owned(truncate_with_ellipsis_with_text_style(
+                            &self.text_renderer,
+                            &text.text,
+                            text_style,
+                            inner_width,
+                        ))
+                    } else {
+                        std::borrow::Cow::Borrowed(text.text.as_ref())
+                    }
                 }
-            } else {
-                std::borrow::Cow::Borrowed(text.text.as_ref())
+                Some(lines) if inner_width > 0.0 => clamp_lines_with_ellipsis(
+                    &self.text_renderer,
+                    &text.text,
+                    text_style,
+                    inner_width,
+                    lines,
+                )
+                .map_or(std::borrow::Cow::Borrowed(text.text.as_ref()), std::borrow::Cow::Owned),
+                _ => std::borrow::Cow::Borrowed(text.text.as_ref()),
             };
 
         let render_max_width = Some(inner_width);
@@ -1202,6 +1252,25 @@ impl FrontendRenderEngine {
             scale,
             y,
         );
+
+        if !style.text_shadows.is_empty() {
+            session.with_canvas(|canvas| {
+                let shadows = &style.text_shadows;
+                with_text_shadow_layer(canvas, shadows, scale, shadow_clip, |canvas| {
+                    self.text_renderer.render_clipped_on_canvas_with_text_style(
+                        &display_text,
+                        text_style,
+                        effective_align,
+                        style.color,
+                        canvas,
+                        tx,
+                        ty,
+                        clip_to_tuple(clip),
+                        render_max_width,
+                    );
+                });
+            });
+        }
 
         if let Some(selection) = selection_geometry_for_display(
             &self.text_renderer,
@@ -1655,6 +1724,66 @@ impl FrontendRenderEngine {
     }
 }
 
+/// Paints the shadows `draw`'s glyphs cast, without the glyphs: `draw` runs
+/// inside a layer whose filter keeps only the offset, blurred, recoloured
+/// copies. The first shadow ends on top, as in CSS.
+fn with_text_shadow_layer(
+    canvas: &Canvas,
+    shadows: &[mesh_core_elements::TextShadow],
+    scale: f32,
+    clip: ClipRect,
+    draw: impl FnOnce(&Canvas),
+) {
+    if clip.width <= 0 || clip.height <= 0 {
+        return;
+    }
+    let layers = shadows
+        .iter()
+        .rev()
+        .filter(|shadow| shadow.paints())
+        .map(|shadow| {
+            let sigma = if shadow.blur_radius > 0.0 {
+                super::backend::blur_radius_to_sigma(shadow.blur_radius * scale)
+            } else {
+                0.0
+            };
+            let color = shadow.color;
+            skia_safe::image_filters::drop_shadow_only(
+                (shadow.offset_x * scale, shadow.offset_y * scale),
+                (sigma, sigma),
+                skia_safe::Color::from_argb(color.a, color.r, color.g, color.b),
+                None,
+                None,
+                None,
+            )
+        })
+        .collect::<Vec<_>>();
+    let filter = match layers.len() {
+        0 => return,
+        1 => layers.into_iter().next().flatten(),
+        _ => skia_safe::image_filters::merge(layers, None),
+    };
+    let Some(filter) = filter else {
+        return;
+    };
+    let save_count = canvas.save();
+    canvas.clip_rect(
+        skia_safe::Rect::from_xywh(
+            clip.x as f32,
+            clip.y as f32,
+            clip.width as f32,
+            clip.height as f32,
+        ),
+        None,
+        false,
+    );
+    let mut paint = skia_safe::Paint::default();
+    paint.set_image_filter(filter);
+    canvas.save_layer(&skia_safe::canvas::SaveLayerRec::default().paint(&paint));
+    draw(canvas);
+    canvas.restore_to_count(save_count);
+}
+
 fn with_opacity(color: Color, opacity: f32) -> Color {
     Color {
         a: (color.a as f32 * opacity) as u8,
@@ -1748,7 +1877,6 @@ fn centered_text_origin_y_with_font_style(
     scale: f32,
     y: i32,
 ) -> u32 {
-    let inner_height = ((layout_height - padding.vertical()) * scale).max(0.0);
     let (_, measured_height) = renderer.measure_styled_with_font_style(
         text,
         font_family,
@@ -1759,8 +1887,7 @@ fn centered_text_origin_y_with_font_style(
         max_width,
     );
     let text_height = measured_height.max((font_size).max(8.0));
-    let centered_offset = ((inner_height - text_height) / 2.0).max(0.0);
-    (y + (padding.top * scale + centered_offset).round() as i32).max(0) as u32
+    (y + line_box_top(layout_height, padding, text_height, scale).round() as i32).max(0) as u32
 }
 
 fn centered_text_origin_y_with_text_style(
@@ -1773,11 +1900,25 @@ fn centered_text_origin_y_with_text_style(
     scale: f32,
     y: i32,
 ) -> u32 {
-    let inner_height = ((layout_height - padding.vertical()) * scale).max(0.0);
     let (_, measured_height) = renderer.measure_text_style(text, style, max_width);
     let text_height = measured_height.max((style.font_size).max(8.0));
-    let centered_offset = ((inner_height - text_height) / 2.0).max(0.0);
-    (y + (padding.top * scale + centered_offset).round() as i32).max(0) as u32
+    (y + line_box_top(layout_height, padding, text_height, scale).round() as i32).max(0) as u32
+}
+
+/// Where text `text_height` device pixels tall starts below the top of a box
+/// `layout_height` tall: centred in the content box. Glyphs are clipped to the
+/// box, so text taller than the content box moves up into the top padding
+/// until its descenders fit inside the box, instead of overflowing it as CSS
+/// would.
+fn line_box_top(layout_height: f32, padding: Edges, text_height: f32, scale: f32) -> f32 {
+    let inner_height = ((layout_height - padding.vertical()) * scale).max(0.0);
+    let content_top = padding.top * scale;
+    let room = inner_height - text_height;
+    if room >= 0.0 {
+        content_top + room / 2.0
+    } else {
+        content_top.min(layout_height * scale - text_height).max(0.0)
+    }
 }
 
 #[cfg(test)]
@@ -1807,6 +1948,59 @@ pub(super) fn truncate_with_ellipsis(
         },
         max_width,
     )
+}
+
+/// The most lines a text node paints, the last ending in an ellipsis when
+/// more text follows: its `line-clamp` (at most the lines its content box
+/// holds), or one line for `text-overflow: ellipsis` or unwrapped text.
+fn painted_line_limit(
+    style: &DisplayPaintStyle,
+    text_style: TextPaintStyle<'_>,
+    inner_height: f32,
+) -> Option<usize> {
+    let ellipsis = style.text_overflow == TextOverflow::Ellipsis;
+    let Some(clamp) = style.line_clamp else {
+        return ellipsis.then_some(1);
+    };
+    if style.white_space == WhiteSpace::Nowrap {
+        return Some(1);
+    }
+    // Matches the line box the text engine lays out.
+    let line = (text_style.font_size * text_style.line_height.max(1.0)).max(1.0);
+    let fitting = ((inner_height + 0.5) / line).floor().max(1.0) as usize;
+    Some((clamp as usize).min(fitting))
+}
+
+/// `text` cut to its first `max_lines` lines at `max_width`, the last line
+/// holding as much of the remaining paragraph as fits before an ellipsis.
+/// `None` when the text already fits or its line starts are unknown.
+fn clamp_lines_with_ellipsis(
+    renderer: &impl TextRenderCache,
+    text: &str,
+    style: TextPaintStyle<'_>,
+    max_width: f32,
+    max_lines: usize,
+) -> Option<String> {
+    let starts = renderer.wrapped_line_starts_with_text_style(text, style, max_width)?;
+    if starts.len() <= max_lines {
+        return None;
+    }
+    let last = starts[max_lines - 1];
+    let paragraph_end = text[last..]
+        .find(['\r', '\n'])
+        .map_or(text.len(), |offset| last + offset);
+    let tail = truncate_with_ellipsis_with_text_style(
+        renderer,
+        text[last..paragraph_end].trim_end(),
+        style,
+        max_width,
+    );
+    // The kept lines end at a hard break so they wrap exactly as before.
+    let head = text[..last].trim_end();
+    if head.is_empty() {
+        return Some(tail);
+    }
+    Some(format!("{head}\n{tail}"))
 }
 
 fn truncate_with_ellipsis_with_text_style(
@@ -1907,6 +2101,7 @@ fn selection_geometry_for_display(
     let style = &node.style;
     if display_text.is_empty()
         || style.text_overflow == TextOverflow::Ellipsis
+        || style.line_clamp.is_some()
         || style.overflow_x != Overflow::Visible
         || style.overflow_y != Overflow::Visible
     {
@@ -1943,6 +2138,56 @@ fn selection_geometry_for_display(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn plain_style() -> TextPaintStyle<'static> {
+        TextPaintStyle {
+            font_family: "Inter",
+            font_size: 14.0,
+            font_weight: 400,
+            font_style: FontStyle::Normal,
+            letter_spacing: 0.0,
+            line_height: 1.4,
+            text_direction: TextDirection::Ltr,
+            white_space: WhiteSpace::Normal,
+            language: "",
+            shaping_features: "",
+        }
+    }
+
+    #[test]
+    fn a_line_clamp_ends_its_last_kept_line_in_an_ellipsis() {
+        let renderer = TextRenderer::new();
+        let style = plain_style();
+        let text = "alpha beta gamma delta epsilon zeta eta theta iota kappa";
+        let (width, _) = renderer.measure_text_style("alpha beta gamma", style, None);
+        let max_width = width.ceil() + 2.0;
+        let (_, full_height) = renderer.measure_text_style(text, style, Some(max_width));
+        let line = 14.0 * 1.4;
+        assert!(full_height > 2.5 * line, "fixture must wrap past two lines");
+
+        let clamped = clamp_lines_with_ellipsis(&renderer, text, style, max_width, 2)
+            .expect("text longer than two lines is clamped");
+
+        assert!(clamped.starts_with("alpha beta"), "{clamped:?}");
+        assert!(clamped.ends_with('…'), "{clamped:?}");
+        assert_eq!(clamped.matches('\n').count(), 1, "{clamped:?}");
+        let (_, height) = renderer.measure_text_style(&clamped, style, Some(max_width));
+        assert!(height < 2.5 * line, "clamped text paints two lines: {clamped:?}");
+        assert_eq!(
+            clamp_lines_with_ellipsis(&renderer, "alpha", style, max_width, 2),
+            None
+        );
+    }
+
+    #[test]
+    fn line_box_top_centres_in_the_content_box_and_overflows_into_the_padding() {
+        let padding = Edges { top: 4.0, bottom: 4.0, left: 0.0, right: 0.0 };
+        assert_eq!(line_box_top(40.0, padding, 16.0, 1.0), 12.0);
+        assert_eq!(line_box_top(20.0, padding, 12.0, 1.0), 4.0);
+        assert_eq!(line_box_top(20.0, padding, 18.0, 1.0), 2.0);
+        assert_eq!(line_box_top(20.0, padding, 36.0, 2.0), 4.0);
+        assert_eq!(line_box_top(20.0, padding, 30.0, 1.0), 0.0);
+    }
 
     #[test]
     fn centered_text_origin_offsets_short_text_inside_tall_box() {

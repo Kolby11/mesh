@@ -9,7 +9,9 @@
       "modules": {
         "@mesh/material-workspace": ">=0.1.0",
         "@mesh/material": ">=0.1.0",
-        "@mesh/settings": ">=0.1.0"
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0",
+        "@mesh/glass-notifications": ">=0.1.0"
       }
     },
     "compose": {
@@ -23,15 +25,31 @@
           "module": "@mesh/settings",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/glass-notifications#default": {
+          "module": "@mesh/glass-notifications",
+          "entrypoint": "main",
+          "active": true
+        }
+      },
+      "settings": {
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       },
       "providers": {
+        "mesh.device": "@mesh/device-info",
         "mesh.audio": "@mesh/pipewire-audio",
         "mesh.brightness": "@mesh/backlight-brightness",
         "mesh.media": "@mesh/mpris-media",
         "mesh.weather": "@mesh/open-meteo-weather",
         "mesh.network": "@mesh/networkmanager-network",
-        "mesh.apps": "@mesh/hyprland-apps",
         "mesh.recorder": "@mesh/wf-recorder",
         "mesh.notifications": "@mesh/freedesktop-notifications",
         "mesh.system": "@mesh/proc-system",
@@ -55,7 +73,8 @@
         "@mesh/hypridle-idle",
         "@mesh/nmcli-network-details",
         "@mesh/sysfs-hardware",
-        "@mesh/wpctl-audio-devices"
+        "@mesh/wpctl-audio-devices",
+        "@mesh/hyprland-config"
       ]
     }
   }

@@ -1,0 +1,142 @@
+{
+  "name": "@mesh/meadow-shell",
+  "version": "0.1.0",
+  "description": "A desktop inspired by early-2000s computers: a blue taskbar with a green start button, quick-launch icons, a strip of task buttons and a notification area with a clock; a two-column start menu with a user tile, pinned and running applications, system links, and lock and turn-off buttons; and a painted sky-and-hills desktop with shortcut icons.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "modules": {
+        "@mesh/network": ">=0.1.0",
+        "@mesh/power": ">=0.1.0",
+        "@mesh/audio": ">=0.1.0",
+        "@mesh/profile-switcher": ">=0.1.0"
+      },
+      "optionalInterfaces": {
+        "mesh.apps": ">=1.0",
+        "mesh.wm": ">=1.2",
+        "mesh.audio": ">=1.0",
+        "mesh.power": ">=1.0",
+        "mesh.network": ">=1.0",
+        "mesh.notifications": ">=1.0",
+        "mesh.session": ">=1.0",
+        "mesh.session-lock": ">=1.0"
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.apps.read",
+        "service.apps.launch",
+        "service.wm.read",
+        "service.wm.control",
+        "service.audio.read",
+        "service.audio.control",
+        "service.power.read",
+        "service.network.read",
+        "service.notifications.read",
+        "service.notifications.control",
+        "service.session.read",
+        "service.session.control",
+        "service.session-lock.read",
+        "service.session-lock.control",
+        "service.packages.read",
+        "service.packages.control"
+      ],
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "interfaces": {
+        "mesh.packages": ">=1.0"
+      }
+    },
+    "theme": {
+      "tokens": {
+        "meadow.bar": "linear-gradient(to bottom, #5a98f2 0%, #2f6fe0 7%, #2863d8 45%, #2259cc 90%, #173f9e 100%)",
+        "meadow.bar.edge": "#0f3a94",
+        "meadow.ink": "#ffffff",
+        "meadow.start": "linear-gradient(to bottom, #7fd07a 0%, #45a842 10%, #379a35 50%, #2f8c2e 88%, #1f6f20 100%)",
+        "meadow.start.hover": "linear-gradient(to bottom, #9be096 0%, #55bb52 10%, #43ab41 50%, #399c38 88%, #257a26 100%)",
+        "meadow.start.pressed": "linear-gradient(to bottom, #1f6f20 0%, #2a842a 30%, #2f8c2e 100%)",
+        "meadow.start.edge": "#1a5c1b",
+        "meadow.petal": "#ffffff",
+        "meadow.pollen": "#ffd23e",
+        "meadow.task": "linear-gradient(to bottom, #6fa8f8 0%, #3f80ec 12%, #3877e6 60%, #2f6adb 100%)",
+        "meadow.task.hover": "linear-gradient(to bottom, #8cbcff 0%, #5593f5 12%, #4a88ee 60%, #3f7ae6 100%)",
+        "meadow.task.active": "linear-gradient(to bottom, #1a47a8 0%, #2356c0 20%, #2a61cf 100%)",
+        "meadow.task.edge": "#1a4fb4",
+        "meadow.tray": "linear-gradient(to bottom, #4cc0f8 0%, #1e9ae8 8%, #1790e0 50%, #1283d2 90%, #0b65ae 100%)",
+        "meadow.tray.edge": "#0b5aa0",
+        "meadow.tray.hover": "#ffffff40",
+        "meadow.menu.frame": "#2a62d8",
+        "meadow.menu.head": "linear-gradient(to bottom, #5a98f2 0%, #2f6fe0 12%, #2259cc 100%)",
+        "meadow.menu.rule": "linear-gradient(to right, transparent, #f5a833 50%, transparent)",
+        "meadow.menu.left": "#ffffff",
+        "meadow.menu.left.ink": "#1c1c1c",
+        "meadow.menu.left.muted": "#6b6b6b",
+        "meadow.menu.right": "#d6e6fb",
+        "meadow.menu.right.ink": "#12357c",
+        "meadow.menu.right.edge": "#9dbdee",
+        "meadow.menu.rule.soft": "#d4d2c4",
+        "meadow.menu.select": "#2f6fd8",
+        "meadow.menu.select.ink": "#ffffff",
+        "meadow.go": "linear-gradient(to bottom, #6fd06a, #2f962d)",
+        "meadow.button.lock": "linear-gradient(to bottom, #ffd36b, #e89a1a)",
+        "meadow.button.off": "linear-gradient(to bottom, #f58a6c, #d23c22)",
+        "meadow.button.restart": "linear-gradient(to bottom, #7fd67a, #2f9a2d)",
+        "meadow.button.standby": "linear-gradient(to bottom, #ffe27a, #e8b01a)",
+        "meadow.avatar": "linear-gradient(to bottom right, #ffe9a8, #f5a833)",
+        "meadow.avatar.ink": "#7a4a00",
+        "meadow.sky": "linear-gradient(to bottom, #1f6ad8 0%, #3f8eea 30%, #86c1f6 62%, #d6ecfc 86%, #f2f9fe 100%)",
+        "meadow.sun": "radial-gradient(circle at 80% 18%, #fffef0 0%, #fff6c0 3%, #fff0a060 9%, #fff0a000 22%)",
+        "meadow.cloud": "linear-gradient(to bottom, #ffffff, #e6f1fb)",
+        "meadow.hill.far": "linear-gradient(to bottom, #a6dc6a 0%, #7cc247 40%, #5aa633 100%)",
+        "meadow.hill.near": "linear-gradient(to bottom, #86d04a 0%, #5cb030 35%, #3f8f22 80%, #2f7819 100%)",
+        "meadow.hill.shade": "linear-gradient(to bottom, #4f9e2a, #2f7819)",
+        "meadow.desktop.ink": "#ffffff",
+        "meadow.desktop.select": "#2f6fd880",
+        "meadow.shadow": "#0a245a",
+        "meadow.gloss": "#ffffff66",
+        "meadow.shade": "#00000059"
+      }
+    },
+    "surface": {
+      "anchor": "bottom",
+      "layer": "top",
+      "keyboard_mode": "on_demand",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Meadow"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "toolbar"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    }
+  }
+}

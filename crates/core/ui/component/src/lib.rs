@@ -22,8 +22,8 @@ pub use token_usage::{ThemeTokenRead, unknown_theme_token_reads};
 pub mod template;
 
 pub use parser::{
-    ParseError, parse_component, parse_inline_style, parse_luau_script, parse_prop_declarations,
-    referenced_identifiers,
+    ParseError, parse_component, parse_component_shared, parse_inline_style, parse_luau_script,
+    parse_prop_declarations, referenced_identifiers,
 };
 pub use style::*;
 pub use template::*;
@@ -66,6 +66,11 @@ pub enum ComponentImportTarget {
     ComponentLocal(String),
     /// A frontend module ID, such as `@mesh/volume-bar`.
     ComponentModule(String),
+    /// A path below a module, such as `@mesh/audio/mixer`, bound to a name
+    /// that can be a component tag. The parser cannot see manifests: the
+    /// path is a named component export when the module declares one, and a
+    /// Luau library file otherwise.
+    ModulePath { module: String, path: String },
     /// A MESH interface API, such as `mesh.audio` with an optional version requirement.
     InterfaceApi {
         interface: String,
@@ -90,6 +95,32 @@ pub struct ComponentFile {
     /// Every template expression, deduplicated and compiled once while the
     /// component is parsed. Renderers and the Luau runtime share these values.
     pub template_expressions: Vec<SharedCompiledExpression>,
+    /// Where each of `template_expressions` first appears, by index; `None`
+    /// for an expression whose attribute carries no span.
+    pub template_expression_positions: Vec<Option<SourcePosition>>,
+}
+
+/// A 1-based line and column (counted in characters) in a `.mesh` source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SourcePosition {
+    pub line: usize,
+    pub column: usize,
+}
+
+impl SourcePosition {
+    /// The position of byte `offset` in `source`, clamped to its length.
+    pub fn at(source: &str, offset: usize) -> Self {
+        let mut offset = offset.min(source.len());
+        while !source.is_char_boundary(offset) {
+            offset -= 1;
+        }
+        let before = &source[..offset];
+        let line_start = before.rfind('\n').map_or(0, |newline| newline + 1);
+        Self {
+            line: before.matches('\n').count() + 1,
+            column: before[line_start..].chars().count() + 1,
+        }
+    }
 }
 
 /// A half-open byte range into the original `.mesh` source.
@@ -871,6 +902,8 @@ pub struct ScriptBlock {
     pub metadata: ScriptMetadata,
     /// The script body in the owning `.mesh` source.
     pub span: SourceSpan,
+    /// The 1-based `.mesh` line holding the first byte of `source`.
+    pub line: usize,
 }
 
 /// Metadata collected from a Luau script by the component parser.
@@ -999,6 +1032,18 @@ mod prop_value_conversion_tests {
             json_to_prop_value_ref(&serde_json::Value::Null),
             Err(JsonPropValueError::Null)
         );
+    }
+
+    #[test]
+    fn module_qualified_token_references_are_css_values() {
+        for value in [
+            r"var(--\@mesh\/tapedeck-deck\.deck\.metal)",
+            r"var(--\@acme\/panel\.v2\.glass\.tint, #fff)",
+        ] {
+            assert!(is_css_color_value(value), "{value}");
+            assert!(is_css_size_value(value), "{value}");
+        }
+        assert!(!is_css_color_value("var(--@mesh/deck.metal)"));
     }
 
     #[test]

@@ -22,7 +22,7 @@
         "ui_family": "Gabarito"
       },
       "icons": {
-        "default_pack": "Papirus"
+        "default_pack": "Papirus-Dark"
       },
       "theme": {
         "active": "@mesh/spool:spool"

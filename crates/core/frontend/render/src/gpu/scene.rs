@@ -102,6 +102,37 @@ pub enum GpuSceneError {
     Descriptor(std::io::Error),
     BuffersBusy,
     ResourceBudget,
+    /// Raised by [`GpuSceneRenderer::inject_fault`]; never by a real device.
+    Injected,
+}
+
+/// A fault planted in the worker to exercise recovery without a broken
+/// device. `render` counts from 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InjectedFault {
+    /// Sleep this long before the render.
+    Stall {
+        render: u64,
+        duration: std::time::Duration,
+    },
+    /// Fail the render with [`GpuSceneError::Injected`].
+    Error { render: u64 },
+}
+
+impl InjectedFault {
+    /// Parse `stall:<render>:<milliseconds>` or `error:<render>`.
+    pub fn parse(spec: &str) -> Option<Self> {
+        let mut parts = spec.split(':');
+        let fault = match (parts.next()?, parts.next()?.parse().ok()?, parts.next()) {
+            ("stall", render, Some(milliseconds)) => Self::Stall {
+                render,
+                duration: std::time::Duration::from_millis(milliseconds.parse().ok()?),
+            },
+            ("error", render, None) => Self::Error { render },
+            _ => return None,
+        };
+        parts.next().is_none().then_some(fault)
+    }
 }
 
 impl std::fmt::Display for GpuSceneError {
@@ -111,6 +142,7 @@ impl std::fmt::Display for GpuSceneError {
             Self::Descriptor(error) => error.fmt(f),
             Self::BuffersBusy => f.write_str("all scene buffers are leased"),
             Self::ResourceBudget => f.write_str("GPU scene byte budget exhausted"),
+            Self::Injected => f.write_str("injected GPU fault"),
         }
     }
 }
@@ -183,6 +215,8 @@ pub struct GpuSceneRenderer {
     context: GpuContext,
     budget: mesh_core_resources::ResourceByteBudget,
     size_classes: bool,
+    injected_fault: Option<InjectedFault>,
+    renders: u64,
     #[cfg(test)]
     rasterizations: usize,
 }
@@ -211,9 +245,16 @@ impl GpuSceneRenderer {
             context,
             budget: mesh_core_resources::ResourceByteBudget::new(512 * 1024 * 1024),
             size_classes,
+            injected_fault: None,
+            renders: 0,
             #[cfg(test)]
             rasterizations: 0,
         })
+    }
+
+    /// Plant one fault for recovery tests; see [`InjectedFault`].
+    pub fn inject_fault(&mut self, fault: InjectedFault) {
+        self.injected_fault = Some(fault);
     }
 
     #[cfg(test)]
@@ -312,6 +353,16 @@ impl SceneRenderer for GpuSceneRenderer {
         &mut self,
         frame: &SceneFrame<PreparedScene>,
     ) -> Result<GpuSceneOutput, GpuSceneError> {
+        self.renders += 1;
+        match self.injected_fault {
+            Some(InjectedFault::Stall { render, duration }) if render == self.renders => {
+                std::thread::sleep(duration);
+            }
+            Some(InjectedFault::Error { render }) if render == self.renders => {
+                return Err(GpuSceneError::Injected);
+            }
+            _ => {}
+        }
         let snapshot = frame.snapshot();
         self.residency.prepare(
             snapshot.surface(),
@@ -538,6 +589,24 @@ mod tests {
         id: 1,
         incarnation: 1,
     };
+
+    #[test]
+    fn injected_faults_parse_strictly() {
+        assert_eq!(
+            InjectedFault::parse("stall:3:2500"),
+            Some(InjectedFault::Stall {
+                render: 3,
+                duration: std::time::Duration::from_millis(2500),
+            })
+        );
+        assert_eq!(
+            InjectedFault::parse("error:7"),
+            Some(InjectedFault::Error { render: 7 })
+        );
+        for invalid in ["", "stall", "stall:3", "stall:3:x", "error:7:1", "stall:3:1:2", "hang:1"] {
+            assert_eq!(InjectedFault::parse(invalid), None, "{invalid}");
+        }
+    }
 
     #[test]
     fn removed_surfaces_release_only_their_own_uploads() {

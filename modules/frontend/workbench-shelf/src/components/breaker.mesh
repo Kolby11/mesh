@@ -41,7 +41,7 @@ pending = ""
 ask_text = ""
 
 effect(function()
-    ready = session ~= nil and session.available == true
+    ready = session ~= nil and session.available
 end)
 
 effect(function()

@@ -1,7 +1,7 @@
 {
   "name": "@mesh/zenith-bar",
   "version": "0.1.0",
-  "description": "Vertical bar forming the left edge of the Zenith frame: application launcher, workspace dots with a travelling active pill, the active window title, a stacked clock that opens the dashboard, network, Bluetooth and battery status, the shell switcher and a power button that opens the session menu.",
+  "description": "Vertical bar forming the left edge of the Zenith frame: application launcher, workspace dots with a travelling active pill, the active window title, a stacked clock that opens a calendar panel beside it, network, Bluetooth and battery status, the shell switcher and a power button that opens the session menu.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
@@ -14,12 +14,20 @@
       },
       "optionalInterfaces": {
         "mesh.apps": ">=1.0",
-        "mesh.bluetooth": ">=1.0"
+        "mesh.bluetooth": ">=1.0",
+        "mesh.weather": ">=1.0"
       },
       "modules": {
+        "@mesh/network": ">=0.1.0",
+        "@mesh/clock": ">=0.1.0",
+        "@mesh/bluetooth": ">=0.1.0",
+        "@mesh/power": ">=0.1.0",
         "@mesh/app-launcher": ">=0.1.0",
         "@mesh/glass-material": ">=0.1.0",
-        "@mesh/profile-switcher": ">=0.1.0"
+        "@mesh/profile-switcher": ">=0.1.0",
+        "@mesh/volume-widget": ">=0.1.0",
+        "@mesh/brightness-widget": ">=0.1.0",
+        "@mesh/dnd-widget": ">=0.1.0"
       },
       "resources": {
         "icons": [
@@ -36,10 +44,14 @@
         "service.wm.control",
         "service.network.read",
         "service.power.read",
-        "service.bluetooth.read"
+        "service.bluetooth.read",
+        "service.weather.read"
       ]
     },
     "surface": {
+      "aliases": [
+        "bar"
+      ],
       "anchor": "left",
       "layer": "top",
       "keyboard_mode": "on_demand",
@@ -62,8 +74,16 @@
     },
     "contributes": {
       "i18n": [
-        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
-        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
       ]
     }
   }

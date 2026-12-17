@@ -20,6 +20,7 @@
           class="qs-slider"
           value="{volume_percent}"
           onchange={onVolumeChange}
+          disabled={not volume_available}
           min="0"
           max="100"
           aria-label={t('qs.volume')}
@@ -33,6 +34,7 @@
           class="qs-slider"
           value="{brightness_level}"
           onchange={onBrightnessChange}
+          disabled={not brightness_available}
           min="0"
           max="100"
           aria-label={t('qs.brightness')}
@@ -45,16 +47,16 @@
       <row class="qs-section-row">
         <text class="qs-section-label">{t('qs.theme')}</text>
         <row class="qs-chip-row">
-          <button class="qs-chip" class:qs-chip-active={theme_is_dark} onclick={onThemeDark} disabled={dark_mode == nil}><text class="qs-chip-text">{t('qs.theme.dark')}</text></button>
-          <button class="qs-chip" class:qs-chip-active={not theme_is_dark} onclick={onThemeLight} disabled={light_mode == nil}><text class="qs-chip-text">{t('qs.theme.light')}</text></button>
+          <button class="qs-chip" class:qs-chip-active={theme_is_dark} aria-pressed={theme_is_dark} onclick={onThemeDark} disabled={dark_mode == nil}><text class="qs-chip-text">{t('qs.theme.dark')}</text></button>
+          <button class="qs-chip" class:qs-chip-active={not theme_is_dark} aria-pressed={not theme_is_dark} onclick={onThemeLight} disabled={light_mode == nil}><text class="qs-chip-text">{t('qs.theme.light')}</text></button>
         </row>
       </row>
 
       <row class="qs-section-row">
         <text class="qs-section-label">{t('qs.language')}</text>
         <row class="qs-chip-row">
-          <button class="qs-chip" class:qs-chip-active={not locale_is_sk} onclick={onLangEn}><text class="qs-chip-text">{t('qs.language.english')}</text></button>
-          <button class="qs-chip" class:qs-chip-active={locale_is_sk} onclick={onLangSk}><text class="qs-chip-text">{t('qs.language.slovak')}</text></button>
+          <button class="qs-chip" class:qs-chip-active={not locale_is_sk} aria-pressed={not locale_is_sk} onclick={onLangEn}><text class="qs-chip-text">{t('qs.language.english')}</text></button>
+          <button class="qs-chip" class:qs-chip-active={locale_is_sk} aria-pressed={locale_is_sk} onclick={onLangSk}><text class="qs-chip-text">{t('qs.language.slovak')}</text></button>
         </row>
       </row>
 
@@ -65,12 +67,14 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 open = false
+volume_available = false
 volume_percent   = 0
-volume_label     = "0%"
+volume_label     = ""
 volume_icon      = "audio-volume-muted"
 
-brightness_level = 100
-brightness_label = "100%"
+brightness_available = false
+brightness_level = 0
+brightness_label = ""
 
 theme_is_dark = true
 -- The active theme's mode for each color scheme; nil when it has none.
@@ -78,16 +82,9 @@ dark_mode = nil
 light_mode = nil
 locale_is_sk = false
 
-local audio      = require("mesh.audio")
-local brightness = require("mesh.brightness")
+local audio      = require("@mesh/audio/model")
+local brightness = require("@mesh/brightness/model")
 local theme      = require("mesh.theme")
-local volume     = require("@mesh/volume-presentation/volume")
-
-local function sync_volume(percent, muted)
-    volume_percent = percent
-    volume_label   = mesh.locale.format_percent(percent)
-    volume_icon    = volume.icon(percent, muted)
-end
 
 local function sync_theme(is_dark)
     theme_is_dark = is_dark
@@ -102,24 +99,82 @@ local function mode_with_scheme(modes, scheme)
     return nil
 end
 
+-- A large theme snapshot leaves `modes` out; it is then read from the
+-- snapshot's details (04, "Bounded service snapshots and details"). Mode
+-- names belong to the theme, so one read serves until the theme changes.
+local details_theme = nil
+local details_modes = nil
+
+local function read_detail_modes(revision)
+    for _ = 1, 3 do
+        local parts, offset = {}, 0
+        while offset ~= nil and offset ~= mesh.json.null do
+            local completion = theme.read_details(revision, offset, 4096):await()
+            local page = completion and completion.result or {}
+            if page.ok ~= true then
+                break
+            end
+            parts[#parts + 1] = page.data
+            offset = page.next_offset
+        end
+        if offset == nil or offset == mesh.json.null then
+            local decoded, full = pcall(mesh.json.decode, table.concat(parts))
+            return decoded and type(full) == "table" and full.modes or nil
+        end
+        local current = theme.details
+        if current == nil or current.revision == revision then
+            return nil
+        end
+        revision = current.revision
+    end
+    return nil
+end
+
+local function theme_modes()
+    if theme.modes ~= nil or theme.theme_id == nil then
+        return theme.modes
+    end
+    if details_theme == theme.theme_id then
+        return details_modes
+    end
+    local theme_id = theme.theme_id
+    local revision = theme.details and theme.details.revision
+    details_theme, details_modes = theme_id, nil
+    if revision ~= nil then
+        task.spawn(function()
+            local modes = read_detail_modes(revision)
+            if details_theme ~= theme_id then
+                return
+            end
+            details_modes = modes
+            dark_mode = mode_with_scheme(modes, "dark")
+            light_mode = mode_with_scheme(modes, "light")
+        end)
+    end
+    return nil
+end
+
 local function sync_lang(is_sk)
     locale_is_sk = is_sk
 end
 
 effect(function(self)
-    if audio and audio.available then
-        sync_volume(volume.percent(audio.percent), audio.muted or false)
-    end
+    local volume = audio.volume()
+    volume_available = volume.available
+    volume_percent = volume.percent
+    volume_label   = volume.text
+    volume_icon    = volume.icon
 
-    if brightness and brightness.level ~= nil then
-        brightness_level = math.max(0, math.min(100, math.floor(tonumber(brightness.level) or 100)))
-        brightness_label = mesh.locale.format_percent(brightness_level)
-    end
+    local backlight = brightness.level()
+    brightness_available = backlight.available
+    brightness_level = backlight.percent
+    brightness_label = backlight.text
 
     if theme then
         sync_theme(theme.is_dark ~= false)
-        dark_mode = mode_with_scheme(theme.modes, "dark")
-        light_mode = mode_with_scheme(theme.modes, "light")
+        local modes = theme_modes()
+        dark_mode = mode_with_scheme(modes, "dark")
+        light_mode = mode_with_scheme(modes, "light")
     end
 
     local locale = mesh.locale.current()
@@ -133,23 +188,11 @@ local function change_value(event)
 end
 
 function onVolumeChange(event)
-    local val = math.max(0, math.min(100, math.floor(tonumber(change_value(event)) or 0)))
-    sync_volume(val, false)
-    if audio and type(audio.set_volume) == "function" then
-        audio.set_volume("default", val)
-    end
+    audio.set(change_value(event))
 end
 
 function onBrightnessChange(event)
-    -- mesh.brightness is optional; without a provider the slider only
-    -- reflects local state and applies nothing.
-    if not brightness then
-        return
-    end
-    local val = math.max(0, math.min(100, math.floor(tonumber(change_value(event)) or 100)))
-    brightness_level = val
-    brightness_label = mesh.locale.format_percent(val)
-    brightness.set(val)
+    brightness.set(tonumber(change_value(event)) or 100)
 end
 
 -- Dark/Light switch the active theme's mode; they never change the theme.

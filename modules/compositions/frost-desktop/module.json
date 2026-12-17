@@ -1,0 +1,127 @@
+{
+  "name": "@mesh/frost-desktop",
+  "version": "0.1.0",
+  "description": "Frost desktop, inspired by late-2000s computers: a translucent taskbar with a round start button and large application buttons, a glass start menu with search, and an aurora desktop with clock and system gadgets.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "composition",
+    "uses": {
+      "modules": {
+        "@mesh/frost": ">=0.1.0",
+        "@mesh/frost-shell": ">=0.1.0",
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/glass-notifications": ">=0.1.0",
+        "@mesh/keybind-help": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0"
+      }
+    },
+    "compose": {
+      "roots": {
+        "@mesh/frost-shell#desktop": {
+          "module": "@mesh/frost-shell",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "top",
+            "layer": "background",
+            "keyboard_mode": "none",
+            "visible_on_start": true
+          }
+        },
+        "@mesh/frost-shell#taskbar": {
+          "module": "@mesh/frost-shell",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "bottom",
+            "layer": "top",
+            "keyboard_mode": "on_demand",
+            "visible_on_start": true
+          }
+        },
+        "@mesh/glass-notifications#default": {
+          "module": "@mesh/glass-notifications",
+          "entrypoint": "main",
+          "active": true,
+          "surface": {
+            "anchor": "right"
+          }
+        },
+        "@mesh/settings#default": {
+          "module": "@mesh/settings",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/keybind-help#default": {
+          "module": "@mesh/keybind-help",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
+        }
+      },
+      "providers": {
+        "mesh.device": "@mesh/device-info",
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.wm": "@mesh/hyprland-wm",
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.power": "@mesh/upower-power",
+        "mesh.audio": "@mesh/pipewire-audio",
+        "mesh.sounds": "@mesh/pipewire-sounds",
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.system": "@mesh/proc-system",
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.session": "@mesh/systemd-session"
+      },
+      "resources": {
+        "theme": "@mesh/frost",
+        "themeBinding": "paired",
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "backgroundServices": [
+        "@mesh/wallpaper-directory",
+        "@mesh/hyprland-display",
+        "@mesh/hyprland-input",
+        "@mesh/power-profiles-daemon",
+        "@mesh/timedatectl-time",
+        "@mesh/bluetoothctl-bluetooth",
+        "@mesh/hypridle-idle",
+        "@mesh/nmcli-network-details",
+        "@mesh/sysfs-hardware",
+        "@mesh/wpctl-audio-devices",
+        "@mesh/hyprland-config"
+      ],
+      "settings": {
+        "shell": {
+          "fonts": {
+            "ui_family": "DejaVu Sans"
+          }
+        },
+        "@mesh/frost-shell#desktop": {
+          "props": {
+            "global": {
+              "view": "desktop"
+            }
+          }
+        },
+        "@mesh/glass-notifications": {
+          "props": {
+            "global": {
+              "side_inset": "18px"
+            }
+          }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
+        }
+      }
+    }
+  }
+}

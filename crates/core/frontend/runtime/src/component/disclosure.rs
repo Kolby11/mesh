@@ -359,6 +359,14 @@ impl FrontendSurfaceComponent {
             .as_ref()
             .is_some_and(|(owner, _)| owner == trigger_key)
         {
+            self.dismiss_hovered_tooltip();
+        }
+    }
+
+    /// Hide the hovered element's tooltip, shown or pending, until the pointer
+    /// moves to another tooltip owner.
+    pub(super) fn dismiss_hovered_tooltip(&mut self) {
+        if self.hovered_tooltip.is_some() || self.tooltip_visible || self.hover_start.is_some() {
             self.hovered_tooltip = None;
             self.hover_start = None;
             self.tooltip_visible = false;
@@ -391,7 +399,7 @@ impl FrontendSurfaceComponent {
         previous_path: &[String],
         previous_pos: (f32, f32),
     ) -> Result<Vec<CoreRequest>, ComponentError> {
-        let now = Instant::now();
+        let now = mesh_core_scripting::clock::now();
         let mut opens = Vec::new();
         for (key, disclosure) in &mut self.disclosures.entries {
             if disclosure.open_on != PopoverOpenOn::Hover {
@@ -491,6 +499,31 @@ impl FrontendSurfaceComponent {
         Ok(requests)
     }
 
+    /// Close every open managed popover for a press on another component's
+    /// surface, which lies outside all of them.
+    pub(in crate::component) fn disclosure_pressed_elsewhere(
+        &mut self,
+        tree: &WidgetNode,
+    ) -> Result<Vec<CoreRequest>, ComponentError> {
+        self.disclosures.captured = None;
+        let open = self
+            .disclosures
+            .managed()
+            .filter(|(_, disclosure)| disclosure.open)
+            .map(|(key, _)| key.clone())
+            .collect::<Vec<_>>();
+        let mut requests = Vec::new();
+        for key in open {
+            requests.extend(self.set_disclosure_open(
+                tree,
+                &key,
+                false,
+                DisclosureReason::Outside,
+            )?);
+        }
+        Ok(requests)
+    }
+
     /// Release a press captured by a popup; hover intent resumes from the
     /// pointer's current position.
     pub(super) fn disclosure_pointer_released(&mut self) {
@@ -508,7 +541,7 @@ impl FrontendSurfaceComponent {
                 && disclosure.open
                 && !disclosure.pointer_inside
             {
-                disclosure.close_at = Some(Instant::now() + HOVER_INTENT_CLOSE_DELAY);
+                disclosure.close_at = Some(mesh_core_scripting::clock::now() + HOVER_INTENT_CLOSE_DELAY);
             }
         }
     }
@@ -573,7 +606,7 @@ impl FrontendSurfaceComponent {
             return Ok(None);
         };
         self.embedded_popover_return_focus = Some(trigger_key);
-        self.pending_embedded_popover_focus_restore = true;
+        self.pending_embedded_popover_focus_restore = Some(self.focus_visible_key.is_some());
         self.set_disclosure_open(tree, &popover_key, false, DisclosureReason::Escape)
             .map(Some)
     }
@@ -705,10 +738,16 @@ impl FrontendSurfaceComponent {
         // A popover the user opens takes focus however they opened it; one
         // that hover reveals leaves focus where it is.
         if open {
-            match reason {
-                DisclosureReason::Trigger => self.pending_embedded_popover_focus = Some(false),
-                DisclosureReason::Keyboard => self.pending_embedded_popover_focus = Some(true),
-                _ => {}
+            let visible = match reason {
+                DisclosureReason::Trigger => Some(false),
+                DisclosureReason::Keyboard => Some(true),
+                _ => None,
+            };
+            if let Some(visible) = visible {
+                self.pending_embedded_popover_focus = Some(super::PendingPopoverFocus {
+                    visible,
+                    popover_key: Some(popover_key.to_owned()),
+                });
             }
         }
         self.sync_expanded_triggers();

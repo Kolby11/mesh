@@ -15,7 +15,8 @@
           "optional": true
         },
         "@mesh/keybind-help": ">=0.1.0",
-        "@mesh/prism": ">=0.1.0"
+        "@mesh/prism": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0"
       }
     },
     "compose": {
@@ -39,9 +40,15 @@
         "@mesh/keybind-help#default": {
           "module": "@mesh/keybind-help",
           "entrypoint": "main"
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
         }
       },
       "providers": {
+        "mesh.device": "@mesh/device-info",
         "mesh.media": "@mesh/mpris-media",
         "mesh.wm": "@mesh/hyprland-wm",
         "mesh.network": "@mesh/networkmanager-network",
@@ -51,9 +58,6 @@
         "mesh.brightness": "@mesh/backlight-brightness",
         "mesh.system": "@mesh/proc-system",
         "mesh.notifications": "@mesh/freedesktop-notifications",
-        "mesh.apps": "@mesh/hyprland-apps",
-        "mesh.bluetooth": "@mesh/bluetoothctl-bluetooth",
-        "mesh.display": "@mesh/hyprland-display",
         "mesh.session": "@mesh/systemd-session"
       },
       "resources": {
@@ -73,13 +77,18 @@
         "@mesh/hypridle-idle",
         "@mesh/nmcli-network-details",
         "@mesh/sysfs-hardware",
-        "@mesh/wpctl-audio-devices"
+        "@mesh/wpctl-audio-devices",
+        "@mesh/hyprland-config"
       ],
       "settings": {
         "shell": {
           "fonts": {
             "ui_family": "Noto Sans"
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       }
     }

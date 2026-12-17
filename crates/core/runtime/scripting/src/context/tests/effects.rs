@@ -255,7 +255,10 @@ fn bundled_media_views_follow_position_and_reconcile_unacknowledged_seeks() {
         let mut catalog = mesh_core_service::InterfaceCatalog::default();
         catalog.register_contract(contract.clone());
         ctx.set_interface_catalog(catalog);
-        let mut media = json!({"available":true,"state":"playing","player":"test",
+        let mut libraries = crate::LuauLibraries::default();
+        libraries.insert("@mesh/media", &root.join("modules/frontend/media/lib"));
+        ctx.set_luau_libraries(libraries);
+        let mut media = json!({"available":true,"playback_state":"playing","player":"test",
             "title":"Track","artist":"Artist","album":"Album","position":42,
             "length":200,"updated_at":0});
         ctx.apply_service_payload("media", &media);
@@ -270,7 +273,7 @@ fn bundled_media_views_follow_position_and_reconcile_unacknowledged_seeks() {
             ctx.call_handler("onSeek", &[json!(100)]).unwrap();
             ctx.call_handler("onSeekRelease", &[json!(100)]).unwrap();
         }
-        media["state"] = json!("paused");
+        media["playback_state"] = json!("paused");
         media["position"] = json!(7);
         ctx.apply_service_payload("media", &media);
         assert!(ctx.run_reactive_effects().is_empty());
@@ -404,4 +407,225 @@ fn rerunning_filter_releases_its_previous_record_snapshot() {
     let rows = ctx.state().get_ref("rows").unwrap().as_array().unwrap();
     assert_eq!(rows.len(), 20);
     assert_eq!(rows[19]["title"].as_str().unwrap().as_ptr(), last);
+}
+
+fn table_effect_context(script: &str) -> ScriptContext {
+    let mut ctx = ScriptContext::new("@test/effect-table-writes", CapabilitySet::default()).unwrap();
+    ctx.load_script(script).unwrap();
+    assert!(ctx.run_reactive_effects().is_empty());
+    ctx
+}
+
+fn bump(ctx: &mut ScriptContext) {
+    ctx.call_handler("bump", &[]).unwrap();
+    assert!(ctx.run_reactive_effects().is_empty());
+}
+
+#[test]
+fn effects_rerun_when_another_effect_reassigns_a_table_they_read() {
+    let mut ctx = table_effect_context(
+        r#"
+source = 1
+rows = { "a" }
+effect(function() shown = table.concat(rows, ",") end)
+effect(function()
+    local next_rows = {}
+    for index = 1, source do next_rows[index] = "r" .. index end
+    rows = next_rows
+end)
+function bump() source = source + 1 end
+"#,
+    );
+    assert_eq!(ctx.state().get("shown"), Some(json!("r1")));
+    bump(&mut ctx);
+    assert_eq!(ctx.state().get("shown"), Some(json!("r1,r2")));
+}
+
+#[test]
+fn effects_rerun_when_a_later_flush_reassigns_a_table_they_read() {
+    let mut ctx = table_effect_context(
+        r#"
+source = 1
+rows = { "a" }
+effect(function()
+    local next_rows = {}
+    for index = 1, source do next_rows[index] = "r" .. index end
+    rows = next_rows
+end)
+effect(function() shown = table.concat(rows, ",") end)
+function bump() source = source + 1 end
+function replace() rows = { "x", "y" } end
+"#,
+    );
+    assert_eq!(ctx.state().get("shown"), Some(json!("r1")));
+    bump(&mut ctx);
+    assert_eq!(ctx.state().get("shown"), Some(json!("r1,r2")));
+    ctx.call_handler("replace", &[]).unwrap();
+    assert!(ctx.run_reactive_effects().is_empty());
+    assert_eq!(ctx.state().get("shown"), Some(json!("x,y")));
+}
+
+#[test]
+fn effects_rerun_when_a_table_they_read_is_reassigned_inside_a_helper() {
+    let mut ctx = table_effect_context(
+        r#"
+source = 1
+view = { label = "one", inner = { count = 1 } }
+local function describe() return view.label .. ":" .. view.inner.count end
+effect(function() view = { label = "n" .. source, inner = { count = source } } end)
+effect(function() shown = describe() end)
+function bump() source = source + 1 end
+"#,
+    );
+    assert_eq!(ctx.state().get("shown"), Some(json!("n1:1")));
+    bump(&mut ctx);
+    assert_eq!(ctx.state().get("shown"), Some(json!("n2:2")));
+}
+
+#[test]
+fn effects_rerun_when_another_effect_edits_a_table_they_read_in_place() {
+    let mut ctx = table_effect_context(
+        r#"
+source = 1
+view = { label = "one", inner = { count = 1 }, list = {} }
+effect(function()
+    shown = view.label .. ":" .. view.inner.count .. ":" .. #view.list
+end)
+effect(function()
+    view.label = "n" .. source
+    view.inner.count = source
+    table.insert(view.list, source)
+end)
+function bump() source = source + 1 end
+"#,
+    );
+    assert_eq!(ctx.state().get("shown"), Some(json!("n1:1:1")));
+    bump(&mut ctx);
+    assert_eq!(ctx.state().get("shown"), Some(json!("n2:2:2")));
+}
+
+#[test]
+fn effects_see_a_table_global_first_assigned_by_another_effect() {
+    let mut ctx = table_effect_context(
+        r#"
+source = 1
+effect(function() shown = rows and #rows or -1 end)
+effect(function() rows = table.create(source, "r") end)
+function bump() source = source + 1 end
+"#,
+    );
+    assert_eq!(ctx.state().get("shown"), Some(json!(1)));
+    bump(&mut ctx);
+    assert_eq!(ctx.state().get("shown"), Some(json!(2)));
+}
+
+#[test]
+fn effects_that_rewrite_each_others_tables_stop_after_the_settle_limit() {
+    let mut ctx = ScriptContext::new("@test/effect-table-loop", CapabilitySet::default()).unwrap();
+    ctx.load_script(
+        r#"
+left = { 0 }
+right = { 0 }
+runs = 0
+effect(function() runs = runs + 1; left = { right[1] + 1 } end)
+effect(function() right = { left[1] + 1 } end)
+"#,
+    )
+    .unwrap();
+    let errors = ctx.run_reactive_effects();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].to_string().contains("did not settle"));
+    assert_eq!(ctx.state().get("runs"), Some(json!(8)));
+}
+
+#[test]
+fn an_effect_that_replaces_the_table_it_reads_does_not_rerun_itself() {
+    let mut ctx = table_effect_context(
+        r#"
+source = 1
+log = {}
+local runs = 0
+effect(function()
+    runs = runs + 1
+    local next_log = table.clone(log)
+    table.insert(next_log, source)
+    log = next_log
+    effect_runs = runs
+end)
+function bump() source = source + 1 end
+"#,
+    );
+    assert_eq!(ctx.state().get("effect_runs"), Some(json!(1)));
+    bump(&mut ctx);
+    assert_eq!(ctx.state().get("effect_runs"), Some(json!(2)));
+    assert_eq!(ctx.state().get("log"), Some(json!([1, 2])));
+}
+
+#[test]
+fn table_globals_return_to_the_environment_after_an_effect_reads_or_fails() {
+    let mut ctx =
+        ScriptContext::new("@test/effect-table-restore", CapabilitySet::default()).unwrap();
+    ctx.load_script(
+        r#"
+source = 1
+rows = { 1, 2 }
+other = { "x" }
+untouched = { "y" }
+effect(function()
+    local total = 0
+    for _ = 1, 3 do total += rows[1] end
+    shown = total
+    if source > 1 then error("boom") end
+    other = { "z" }
+end)
+function bump() source = source + 1 end
+function probe()
+    probed = #rows .. other[1] .. untouched[1]
+end
+"#,
+    )
+    .unwrap();
+    assert!(ctx.run_reactive_effects().is_empty());
+    ctx.call_handler("bump", &[]).unwrap();
+    assert_eq!(ctx.run_reactive_effects().len(), 1);
+    ctx.call_handler("probe", &[]).unwrap();
+    assert_eq!(ctx.state().get("probed"), Some(json!("2zy")));
+    assert_eq!(ctx.state().get("shown"), Some(json!(3)));
+}
+
+/// Per-run cost of a forced effect in a component with many compound
+/// globals: 32 small tables beside 16 top-level functions. `fixed` reads one
+/// scalar; `table_reads` reads a table global by name 300 times per run.
+#[test]
+#[ignore = "release-only effect run profile"]
+fn compound_global_effect_run_profile() {
+    const RUNS: usize = 2_000;
+    let mut globals = String::new();
+    for index in 0..32 {
+        if index < 16 {
+            globals.push_str(&format!("function handler_{index}() return {index} end\n"));
+        }
+        globals.push_str(&format!("table_{index} = {{ {index}, \"v{index}\" }}\n"));
+    }
+    for (shape, body) in [
+        ("fixed", "out = source * 2"),
+        (
+            "table_reads",
+            "local total = 0 for index = 1, 300 do total += table_3[1] + index end out = total + source",
+        ),
+    ] {
+        let mut ctx = table_effect_context(&format!(
+            "source = 0\nout = 0\n{globals}effect(function() {body} end)\nfunction bump() source = source + 1 end\n"
+        ));
+        for round in 0..5 {
+            let started = std::time::Instant::now();
+            for _ in 0..RUNS {
+                bump(&mut ctx);
+            }
+            let per_run = started.elapsed().as_secs_f64() * 1e6 / RUNS as f64;
+            eprintln!(
+                "MESH_PERF compound_global_effect {shape} round {round}: {per_run:.2} us/run"
+            );
+        }
+    }
 }

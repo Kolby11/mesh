@@ -9,7 +9,9 @@
 </props>
 
 <template>
-    <column class="widget" aria-label={t("picker.title")} keybind="close" onkeybind={onClose} onscroll={onScroll}>
+    <column class="overlay" onscroll={onScroll}>
+    <button class="scrim" onclick={onClose} aria-label={t("keybind.close")} tabindex="-1" data-tooltip-disabled="true" />
+    <column class="widget" aria-label={t("picker.title")} keybind="close" onkeybind={onClose}>
         <box class="track" hidden={not has_wallpapers} keybind="apply" onkeybind={onApply}>
             <box class="track" keybind="select" onkeybind={onApply}>
             <box class="track" keybind="page_previous" onkeybind={onPagePrevious}>
@@ -47,6 +49,7 @@
         <box class="caption" hidden={has_wallpapers}>
             <text class="caption-text">{empty_label}</text>
         </box>
+    </column>
     </column>
 </template>
 
@@ -102,7 +105,7 @@ empty_label = ""
 local two_finger_travel = 0
 
 local function list()
-    return wallpapers.wallpapers or {}
+    return wallpapers.wallpapers
 end
 
 local function wrap(position, count)
@@ -182,7 +185,7 @@ effect(function()
     local skew = props.skew
     has_wallpapers = count > 0
     empty_label = wallpapers.available
-        and t("picker.empty", { directory = wallpapers.directory or "" })
+        and t("picker.empty", { directory = wallpapers.directory })
         or t("picker.unavailable")
     if count == 0 then
         cards = {}
@@ -318,15 +321,35 @@ end
 </script>
 
 <style>
-    /* Content-sized and anchored to the top edge, so the compositor centres
-    it horizontally and windows stay usable around it. */
+    /* Spans the output below the bar, so a press anywhere outside the
+    carousel lands on the scrim and closes it, as Escape does. */
+    .overlay {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        justify-content: flex-start;
+        align-items: center;
+        exclusive-zone: none;
+        background: transparent;
+    }
+
+    .scrim {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        padding: 0;
+        border-radius: 0;
+        background: transparent;
+    }
+
     .widget {
         width: fit;
         margin-top: prop(offset_top);
         padding: 12px 24px 28px;
         gap: 14px;
         align-items: center;
-        exclusive-zone: none;
         background: transparent;
         opacity: 1;
         transform: translateY(0px) scale(1);

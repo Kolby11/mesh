@@ -1,0 +1,66 @@
+<template>
+    <column class="inbox-card" aria-label={t("inbox.title")}>
+        <row class="inbox-heading">
+            <icon class="inbox-glyph" name={dnd and "notifications-disabled" or "notifications"} size="22" />
+            <text class="inbox-label">{t("inbox.title")}</text>
+            <box class="inbox-space" />
+            <button class="inbox-dnd" class:inbox-dnd-on={dnd} onclick={onDnd} disabled={not ready} aria-pressed={dnd} title={dnd and t("inbox.dnd_off") or t("inbox.dnd_on")}>
+                <text>{dnd and t("inbox.quiet") or t("inbox.dnd")}</text>
+            </button>
+        </row>
+        <column class="inbox-list">
+            <text class="inbox-caption" hidden={latest[1] ~= nil}>{ready and t("inbox.empty") or t("inbox.unavailable")}</text>
+            {#for item in latest key={item.id}}
+                <row class="inbox-item">
+                    <text class="inbox-app">{item.app}</text>
+                    <text class="inbox-summary">{item.summary}</text>
+                </row>
+            {/for}
+        </column>
+        <text class="inbox-caption" hidden={count <= #latest}>{t("inbox.more", { count = tostring(count - #latest) })}</text>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local notifications = require("mesh.notifications")
+
+ready = false
+dnd = false
+count = 0
+latest = {}
+
+effect(function()
+    ready = notifications.available
+    dnd = ready and notifications.dnd
+    local list = ready and notifications.notifications or {}
+    count = #list
+    local shown = {}
+    for index = 1, math.min(3, #list) do
+        local item = list[index]
+        shown[index] = { id = item.id, app = item.app_name or "", summary = item.summary or "" }
+    end
+    latest = shown
+end)
+
+function onDnd()
+    if ready then notifications.set_dnd(not dnd) end
+end
+</script>
+
+<style>
+.inbox-card { width: 100%; height: 200px; padding: 22px; gap: 10px; border-radius: 23px; background: var(--color-surface); color: var(--color-on-surface); }
+.inbox-heading { width: 100%; gap: 10px; align-items: center; }
+.inbox-glyph { width: 22px; height: 22px; color: var(--color-on-surface); }
+.inbox-label { font-size: 12px; font-weight: 700; }
+.inbox-space { flex-grow: 1; }
+.inbox-dnd { padding: 4px 12px; border-radius: var(--radius-full); border: 1px solid var(--color-outline-variant); background: transparent; color: var(--color-on-surface-variant); font-size: 11px; }
+.inbox-dnd:hover { color: var(--color-on-surface); border-color: var(--color-outline); }
+.inbox-dnd-on { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); }
+.inbox-dnd-on:hover { color: var(--color-on-primary); }
+.inbox-list { width: 100%; flex-grow: 1; min-height: 0; gap: 6px; overflow-y: hidden; }
+.inbox-item { width: 100%; gap: 10px; align-items: center; }
+.inbox-app { width: 96px; flex-shrink: 0; font-size: 11px; color: var(--color-on-surface-variant); text-overflow: ellipsis; }
+.inbox-summary { flex-grow: 1; min-width: 0; font-size: 13px; text-overflow: ellipsis; }
+.inbox-caption { font-size: 12px; white-space: normal; color: var(--color-on-surface-variant); }
+</style>

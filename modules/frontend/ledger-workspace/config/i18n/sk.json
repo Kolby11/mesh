@@ -61,5 +61,7 @@
   "foot.settings": "Nastavenia",
   "tabs.label": "Pracovné plochy",
   "tabs.workspace": "Plocha {id}",
-  "ledger.carried": "Prenesené na list {n}"
+  "ledger.carried": "Prenesené na list {n}",
+  "entry.network_hint": "Otvoriť nastavenia siete",
+  "unit.hours": "h"
 }

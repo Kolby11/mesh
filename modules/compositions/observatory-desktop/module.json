@@ -16,7 +16,8 @@
         },
         "@mesh/keybind-help": ">=0.1.0",
         "@mesh/observatory": ">=0.1.0",
-        "@mesh/observatory-instruments": ">=0.1.0"
+        "@mesh/observatory-instruments": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0"
       }
     },
     "compose": {
@@ -50,9 +51,15 @@
             "keyboard_mode": "on_demand",
             "visible_on_start": true
           }
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
         }
       },
       "providers": {
+        "mesh.device": "@mesh/device-info",
         "mesh.sounds": "@mesh/pipewire-sounds",
         "mesh.media": "@mesh/mpris-media",
         "mesh.wm": "@mesh/hyprland-wm",
@@ -62,9 +69,6 @@
         "mesh.brightness": "@mesh/backlight-brightness",
         "mesh.system": "@mesh/proc-system",
         "mesh.notifications": "@mesh/freedesktop-notifications",
-        "mesh.apps": "@mesh/hyprland-apps",
-        "mesh.bluetooth": "@mesh/bluetoothctl-bluetooth",
-        "mesh.display": "@mesh/hyprland-display",
         "mesh.session": "@mesh/systemd-session",
         "mesh.weather": "@mesh/open-meteo-weather"
       },
@@ -85,13 +89,18 @@
         "@mesh/hypridle-idle",
         "@mesh/nmcli-network-details",
         "@mesh/sysfs-hardware",
-        "@mesh/wpctl-audio-devices"
+        "@mesh/wpctl-audio-devices",
+        "@mesh/hyprland-config"
       ],
       "settings": {
         "shell": {
           "fonts": {
             "ui_family": "Noto Sans"
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       }
     }

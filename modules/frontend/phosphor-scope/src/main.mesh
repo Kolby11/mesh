@@ -102,7 +102,7 @@ local function optional(name)
 end
 
 local wm = optional("mesh.wm")
-local media = optional("mesh.media")
+local media = require("@mesh/media/model")
 local system = optional("mesh.system")
 local visualizer = optional("mesh.visualizer")
 
@@ -157,10 +157,10 @@ effect(function()
     local occupied = {}
     local highest = SLOTS
     local active = 1
-    local ready = wm ~= nil and wm.available == true
+    local ready = wm ~= nil and wm.available
     if ready then
-        active = wm.active_workspace or 1
-        for _, workspace in wm.workspaces or {} do
+        active = wm.active_workspace
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 then
                 occupied[workspace.id] = workspace.windows or 0
                 highest = math.max(highest, math.min(workspace.id, 10))
@@ -204,7 +204,7 @@ effect(function()
         cpu_label = t("scope.ch2_offline")
         return
     end
-    local history = system.cpu_history or {}
+    local history = system.cpu_history
     local count = #history
     if count < 2 then
         cpu_points = "0,92 100,92"
@@ -217,7 +217,7 @@ effect(function()
         end
         cpu_points = table.concat(points, " ")
     end
-    cpu_label = t("scope.ch2", { value = string.format("%d", math.floor((system.cpu or 0) + 0.5)) })
+    cpu_label = t("scope.ch2", { value = string.format("%d", math.floor(system.cpu + 0.5)) })
 end)
 
 media_ready = false
@@ -227,13 +227,6 @@ track_artist = ""
 time_label = ""
 trigger_left = "0%"
 wave_points = "0,50 100,50"
-
--- The proxy's `state` member is the whole state table, which shadows the
--- media contract's own `state` field; read that field from the table.
-local function media_status()
-    local snapshot = media.state
-    return type(snapshot) == "table" and snapshot.state or snapshot
-end
 
 local function clockface(seconds)
     seconds = math.max(0, math.floor(seconds or 0))
@@ -274,22 +267,19 @@ local function draw_time()
         trigger_left = "0%"
         return
     end
-    local position = media.position or 0
-    if playing and (media.updated_at or 0) > 0 then
-        position += os.time() - media.updated_at
-    end
-    local length = media.length or 0
-    if length > 0 then position = math.min(position, length) end
+    local track = media.now_playing()
+    local position, length = track.position, track.length
     time_label = clockface(position) .. " / " .. (length > 0 and clockface(length) or "--:--")
     trigger_left = length > 0 and string.format("%.2f%%", position / length * 100) or "0%"
 end
 
 local wave_task = nil
 effect(function()
-    media_ready = media ~= nil and media.available == true and (media.title or "") ~= ""
-    playing = media_ready and media_status() == "playing"
-    track_title = media_ready and (media.title or "") or t("scope.no_signal")
-    local artist = media_ready and (media.artist or "") or ""
+    local track = media.now_playing()
+    media_ready = track.has_track
+    playing = track.playing
+    track_title = media_ready and track.title or t("scope.no_signal")
+    local artist = media_ready and track.artist or ""
     track_artist = media_ready and (artist ~= "" and artist or t("scope.unknown_artist")) or t("scope.no_signal_hint")
     draw_time()
     draw_wave()
@@ -300,17 +290,14 @@ effect(function()
     -- The trace only animates while a track plays, at a deliberate eight
     -- frames per second; a paused scope holds a still line and costs nothing.
     if playing then
-        wave_task = task.spawn(function()
-            local ticks_since_time = 0
-            while true do
-                task.sleep(125)
-                phase += 0.55
-                draw_wave()
-                ticks_since_time += 1
-                if ticks_since_time >= 8 then
-                    ticks_since_time = 0
-                    draw_time()
-                end
+        local ticks_since_time = 0
+        wave_task = task.every(125, function()
+            phase += 0.55
+            draw_wave()
+            ticks_since_time += 1
+            if ticks_since_time >= 8 then
+                ticks_since_time = 0
+                draw_time()
             end
         end)
     end
@@ -320,7 +307,7 @@ function onWorkspace(id)
     if wm ~= nil and wm.available then wm.focus_workspace(id) end
 end
 
-function onPlayPause() if media_ready then media.play_pause() end end
+function onPlayPause() if media_ready then media.toggle() end end
 function onNext() if media_ready then media.next() end end
 function onPrevious() if media_ready then media.previous() end end
 </script>
@@ -381,7 +368,7 @@ function onPrevious() if media_ready then media.previous() end end
         height: 16px;
         font-size: 11px;
         letter-spacing: 3px;
-        color: var(--crt-phosphor-dim);
+        color: var(--crt-phosphor-muted);
     }
 
     .ps-rule {
@@ -448,7 +435,8 @@ function onPrevious() if media_ready then media.previous() end end
     }
 
     /* The sweep turns in coarse steps (fifteen degrees, twice a second), a
-    radar refresh rather than a 60 fps animation. */
+    radar refresh rather than a 60 fps animation. steps() applies to each
+    keyframe interval, so six per quarter turn is 24 per revolution. */
     .ps-sweep {
         position: absolute;
         left: 0;
@@ -457,7 +445,7 @@ function onPrevious() if media_ready then media.previous() end end
         height: 600px;
         pointer-events: none;
         transform: rotate(0deg);
-        animation: ps-sweep 12000ms steps(24) infinite;
+        animation: ps-sweep 12000ms steps(6) infinite;
     }
 
     .ps-sweep-wedge {
@@ -544,8 +532,9 @@ function onPrevious() if media_ready then media.previous() end end
     .ps-blip-on {
         border-color: var(--crt-phosphor-bright);
         box-shadow: 0 0 18px 4px var(--crt-halo);
-        /* Stepped like the sweep: a continuous pulse would repaint every frame. */
-        animation: ps-ping 2400ms steps(4) infinite;
+        /* Stepped like the sweep: a continuous pulse would repaint every frame.
+        Two steps per keyframe interval, four per cycle. */
+        animation: ps-ping 2400ms steps(2) infinite;
     }
 
     @keyframes ps-ping {
@@ -559,20 +548,26 @@ function onPrevious() if media_ready then media.previous() end end
         height: 14px;
         font-size: 11px;
         letter-spacing: 1px;
-        color: var(--crt-phosphor-dim);
+        color: var(--crt-phosphor-muted);
     }
 
     .ps-blip-tag-on { color: var(--crt-phosphor-bright); }
 
+    /* The sweep edge starts at the centre, so the readout sits on its own
+    dark hub disc, painted above the sweep, instead of being struck through. */
     .ps-radar-hub {
         position: absolute;
-        left: 240px;
-        top: 255px;
-        width: 120px;
-        height: 90px;
+        left: 236px;
+        top: 236px;
+        width: 128px;
+        height: 128px;
         gap: 0;
         align-items: center;
         justify-content: center;
+        border-radius: 9999px;
+        border: 1px solid var(--crt-phosphor-dim);
+        background: radial-gradient(circle at 50% 50%, var(--crt-screen-glow) 0%, var(--crt-screen) 80%);
+        box-shadow: 0 0 18px 2px var(--crt-vignette);
     }
 
     .ps-hub-big {
@@ -644,7 +639,7 @@ function onPrevious() if media_ready then media.previous() end end
         font-size: 11px;
         font-weight: 700;
         letter-spacing: 3px;
-        color: var(--crt-phosphor-dim);
+        color: var(--crt-phosphor-muted);
     }
 
     .ps-scope-mode {

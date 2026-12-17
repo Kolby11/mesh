@@ -40,7 +40,12 @@ Recorded drawables freeze their records at scene finalization, retaining small
 node drawings instead of allowing Skia to inline them into the parent recording.
 The cache admits at most 4,096 nodes and 16 MiB of picture storage plus uniquely
 counted raster images (charged at four bytes per pixel); insertion evicts oldest
-entries. Scale, clip and owner changes miss the cache. Resource revisions,
+entries. Scale, clip and owner changes miss the cache. A node whose new
+payload differs only in position (a box a layout animation moves) keeps its
+recording when its device size and its clip relative to its own origin are
+unchanged; the scene replays it under the whole-pixel translation. Nodes that
+read their surface position (affine paint, scroll content, backdrops,
+materials, filters, render sources) record again. Resource revisions,
 newly published asset pages and font database/alias changes invalidate its
 entries. Each parent or promoted surface tracks the asynchronous requests made
 while it paints. Its cache admits recordings when those requests have settled,
@@ -60,13 +65,20 @@ terminal missing fallback is ready. Queue-pressure retries keep consumer
 subscriptions; the no-worker/no-completion path retains synchronous fallback.
 Prepared font bytes remain owned by bindings; result-cache limits charge the
 cached target metadata rather than charging shared font data once per glyph.
+Icon-pack fonts are private read-only mappings of the validated file, so only
+the pages glyph rasterization touches become resident. A mapping keeps the
+inode it opened when the file is replaced by rename; re-preparation of the
+unchanged file (same device, inode, size, mtime and ctime) keeps the live
+mapping.
 
 Icon content applies its resolved node clip to file, glyph and fallback drawing,
 including when hovered transforms move a scroll subtree onto the affine path.
 
 Scroll scopes retain source-over opacity groups with their content and
 select each group as a complete replay span. CPU pixel shifting also requires a
-stationary backdrop that is uniform along the displacement. The full viewport
+stationary backdrop that is uniform along the displacement. The scroll owner's
+own opacity or mask group may shift; a mask's partial bands across the motion
+are replayed with the rows their old pixels moved into. The full viewport
 stays in presentation damage while replay can cover only exposed strips and
 anchored edges.
 
@@ -136,9 +148,13 @@ recording or raster. The frame stays in flight; the shell receives no failed
 completion for this transient condition. Parked frames and completed children
 waiting for their parent do not consume the worker timeout. Newer submissions,
 removal and shutdown discard stale retries; other surfaces remain runnable.
-GPU errors switch subsequent canvases to SHM with a full repaint. The CLI enables
+GPU faults follow the policy in [GPU fault recovery](#gpu-fault-recovery). The CLI enables
 GPU presentation by default when compositor device feedback and export support
-are available; `MESH_RENDER_GPU=0` selects SHM. Debug overlays and the dev-window
+are available; `MESH_RENDER_GPU=0` selects SHM. Before it starts any thread,
+`mesh-shell start` asks the compositor for its main device over a short-lived
+Wayland connection and sets `__EGL_VENDOR_LIBRARY_FILENAMES` to that driver's
+glvnd vendor (NVIDIA's for `nvidia`, Mesa's otherwise), so EGL device enumeration
+does not open or wake another GPU; a user-set vendor variable wins. Debug overlays and the dev-window
 backend use CPU pixels. Hyprland presentation has been checked live with the AMD
 780M as the main device; NVIDIA export and offscreen rendering are tested, but
 NVIDIA as compositor main device and other compositor imports remain live checks.
@@ -168,8 +184,36 @@ order, and a popup never commits before a parent whose frame is still pending.
 A frame that does not reach the compositor (superseded or removed canvas,
 recreated compositor object, hidden surface, busy buffers, GPU error) is
 reported through `take_scene_completions`; the shell repaints the whole surface.
-A worker silent for two seconds disables GPU presentation. The worker sleeps
-when idle. Scroll layer caching and blur caches remain follow-ups in the backlog.
+The worker sleeps when idle. Scroll layer caching and blur caches remain
+follow-ups in the backlog.
+
+## GPU fault recovery
+
+A runtime fault never disables the GPU path on its own. `GpuHealth`
+(`presentation/src/wayland_surface/backend/gpu_health.rs`) classifies it:
+
+| Fault | Examples | Response |
+| --- | --- | --- |
+| Stall | the worker finished no render for two seconds while frames were queued | Suspend; the same worker and context resume once it is idle again |
+| Frame | byte budget exhausted, target allocation failed, surface capacity, incomplete recording | The first one repaints that frame on the GPU; a repeat suspends and resumes the same worker |
+| Device | EGL or Ganesh error, dmabuf export or descriptor failure, compositor rejects the format, worker exited | Suspend; a new worker and context start off the UI thread |
+
+The stall clock restarts whenever the worker finishes any render, so a frame
+queued behind other surfaces on a loaded machine is not a stall. While
+suspended, surfaces paint on the CPU; every frame in flight is reported
+unpresented and repaints in full. The retry waits 1 s, doubling per fault up
+to 30 s, and happens on the next paint or render-path query after that. Sixty
+fault-free seconds on the GPU clear the count. Only frame and device faults
+count toward giving up: once four of them have suspended the path without such
+a healthy period, the next disables the GPU path for the session and logs `GPU disabled for this session` at error
+level with the last reason. Stalls back off but never disable. A canvas that
+outlives a replaced worker is adopted by the new one on its next submission
+and replays in full. A startup gate that fails still selects CPU/SHM for the
+session.
+
+`MESH_GPU_INJECT_FAULT=stall:<render>:<ms>` or `error:<render>` plants one
+fault in the first scene worker of the process (renders count from 1), for
+recovery tests.
 
 ## Render path selection
 
@@ -178,8 +222,12 @@ line at info level naming the active path and why. GPU needs a compositor with
 `zwp_linux_dmabuf_v1` v4 feedback naming a main device, an EGL/Ganesh context and
 dmabuf export on that device, and a format/modifier the compositor imports; any
 failed gate selects CPU/SHM with the reason (also `MESH_RENDER_GPU=0`). A GPU
-error at runtime disables the path and logs the cause; surfaces then paint on the
-CPU. `PresentationEngine::render_path` returns the same text.
+fault at runtime logs `GPU suspended (<reason>); retrying in <n>s` at warn level
+and `render path: GPU (...), resumed after: <reason>` (or `restarted after`) when
+the path returns. `PresentationEngine::render_path` returns the current text and
+`render_path_report` the state, reason, retry delay and fault history; the
+running shell answers both through `mesh-shell debug render-path`
+([11 §4.2](spec/11-automation-ipc.md)).
 
 ## Adapter boundaries
 

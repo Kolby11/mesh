@@ -40,6 +40,7 @@
   "ruler.battery": "Batéria {value} %",
   "ruler.battery_charging": "Nabíja sa, {value} %",
   "ruler.notes_hint": "{count} upozornení. Kliknutím pozdržíte",
+  "ruler.quiet": "ticho",
   "ruler.quiet_on_hint": "Upozornenia sú pozdržané. Kliknutím ich uvoľníte",
   "weekday.1": "Ne",
   "weekday.2": "Po",
@@ -49,5 +50,7 @@
   "weekday.6": "Pi",
   "weekday.7": "So",
   "ruler.apps_short": "APKY",
-  "plan.label": "PÔDORYS · PODLAŽIE 01 · 1:100"
+  "plan.label": "PÔDORYS · PODLAŽIE 01 · 1:100",
+  "ruler.settings": "NAST.",
+  "ruler.settings_hint": "Otvoriť Nastavenia"
 }

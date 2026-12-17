@@ -1,6 +1,15 @@
 <props>
 {
-    side = { type = "enum", options = { "bottom", "right" }, default = "bottom" },
+    side = { type = "enum", options = { "bottom", "top", "right" }, default = "bottom" },
+    surface = { type = "color", default = "var(--effect-backdrop-blur-popup-background)", label = "Menu background" },
+    outline = { type = "color", default = "var(--color-outline-variant)", label = "Menu border" },
+    radius = { type = "size", default = "var(--radius-lg)", label = "Menu corner radius" },
+    ink = { type = "color", default = "var(--color-on-surface)", label = "Row text" },
+    muted_ink = { type = "color", default = "var(--color-on-surface-variant)", label = "Secondary text" },
+    row_hover = { type = "color", default = "var(--color-surface-container-high)", label = "Row hover background" },
+    row_radius = { type = "size", default = "var(--radius-md)", label = "Row corner radius" },
+    accent = { type = "color", default = "var(--color-primary)", label = "Active row background" },
+    on_accent = { type = "color", default = "var(--color-on-primary)", label = "Active row text" },
 }
 </props>
 
@@ -10,13 +19,15 @@
         class="menu-shell"
         aria-label={t("switch")}
         anchor-ref="profileButton"
-        anchor={props.side}
-        gravity={props.side}
+        anchor={props.side == "right" and "top-right" or props.side}
+        gravity={props.side == "right" and "bottom-right" or props.side}
         offset-x={props.side == "right" and 8 or 0}
-        offset-y={props.side == "bottom" and 8 or 0}
+        offset-y={props.side == "bottom" and 8 or props.side == "top" and -8 or 0}
         open-on="click"
     >
-        <column class="menu">
+        <column
+            class="menu"
+        >
             <row class="menu-heading">
                 <text class="menu-title">{t("title")}</text>
                 {#if searchable and query ~= ""}
@@ -24,8 +35,9 @@
                 {/if}
             </row>
             {#if searchable}<input ref="profileFilter" class="filter" value={query} oninput={onFilter} onkeydown={onFilterKey} aria-label={t("filter")} placeholder={t("filter")} />{/if}
-            {#if empty}<text class="empty">{t("empty")}</text>{/if}
+            {#if status_text ~= ""}<text class="status" class:status-error={status_error} role="status">{status_text}</text>{/if}
             <scroll-area class="results" style={list_style} aria-label={t("profiles")}>
+                {#if empty}<text class="empty" role="status">{t("empty")}</text>{/if}
                 <column class="rows" role="menu" aria-label={t("profiles")}>
                     {#for profile in profiles key={profile.id}}
                         <button
@@ -60,16 +72,27 @@ query = ""
 searchable = false
 empty = false
 list_style = "height: 0px;"
+status_text = ""
+status_error = false
 
 -- The profile this menu asked for, shown as pending until the transactional
 -- switch commits and `active_profile` reports it.
 local requested = nil
 local requested_from = nil
 local was_open = false
+local switch_token = nil
+-- A committed switch replaces the shell within seconds even on a loaded
+-- machine; past this the request is reported as not taken.
+local SWITCH_TIMEOUT_MS = 30000
 
+-- Matches the Settings Shell Layout cards, so a profile reads the same in both.
+local ACRONYMS = { crt = "CRT", ui = "UI", os = "OS" }
 local function label(id)
-    local spaced = string.gsub(id, "[-_]", " ")
-    return string.upper(string.sub(spaced, 1, 1)) .. string.sub(spaced, 2)
+    local words = {}
+    for word in string.gmatch(id, "[^-_%s]+") do
+        words[#words + 1] = ACRONYMS[word] or (string.upper(string.sub(word, 1, 1)) .. string.sub(word, 2))
+    end
+    return #words > 0 and table.concat(words, " ") or id
 end
 
 local function searchWords(text)
@@ -93,10 +116,17 @@ effect(function()
     -- it, or when the menu is reopened after a switch that never took effect.
     local reopened = open and not was_open
     was_open = open
-    if reopened then query = "" end
+    if reopened then
+        query = ""
+        status_text = ""
+        status_error = false
+    end
     if requested ~= nil and (requested == active or active ~= requested_from or reopened) then
+        if requested == active and open then open = false end
         requested = nil
         requested_from = nil
+        switch_token = nil
+        if not reopened then status_text = "" end
     end
     local list = {}
     local installed = packages.profiles or {}
@@ -121,7 +151,10 @@ effect(function()
     end
     profiles = list
     empty = #list == 0
-    list_style = string.format("height: %dpx;", math.min(6, #list)*40)
+    -- A searchable list keeps the height it opened with while filtering: a
+    -- shrinking popup would be repositioned by the compositor, often off-screen.
+    local visible_rows = searchable and 6 or math.max(1, #list)
+    list_style = string.format("height: %dpx;", visible_rows * 40)
 end)
 
 function onFilter(value)
@@ -142,14 +175,65 @@ function onRowKey(event)
     end
 end
 
-function onSwitch(id)
+-- The core reports rejections as English diagnostics; the menu names the
+-- kind of problem in the user's language and leaves the detail to the log.
+local function reasonText(reason)
+    local lower = string.lower(reason)
+    if string.find(lower, "not installed", 1, true) or string.find(lower, "not an installed", 1, true) then
+        return t("switch-reason-missing")
+    end
+    if string.find(lower, "manifest", 1, true) or string.find(lower, "invalid", 1, true) then
+        return t("switch-reason-invalid")
+    end
+    return t("switch-reason-other")
+end
+
+local function failSwitch(token, id, reason, localized)
+    if switch_token ~= token then return end
+    switch_token = nil
+    requested = nil
+    requested_from = nil
+    status_error = true
+    local message = t("switch-failed", {name = label(id)})
+    if type(reason) == "string" and reason ~= "" then
+        message = message .. " " .. (localized and reason or reasonText(reason))
+    end
+    status_text = message
+end
+
+-- The menu stays open while the switch prepares, so a rejected switch is
+-- reported where it was asked for instead of the menu vanishing.
+function toggle()
+    open = not open
+end
+
+function close()
     open = false
+end
+
+function onSwitch(id)
     if id == packages.active_profile then
+        open = false
         return
     end
     requested = id
     requested_from = packages.active_profile or ""
-    packages.switch_profile(id)
+    status_error = false
+    status_text = t("switching", {name = label(id)})
+    local token = {}
+    switch_token = token
+    local call = packages.switch_profile(id)
+    task.spawn(function()
+        local snapshot = call:await()
+        if snapshot and snapshot.done and snapshot.status ~= "applied" then
+            local result = snapshot.result
+            failSwitch(token, id, type(result) == "table" and result.error or nil)
+        end
+    end)
+    task.spawn(function()
+        task.sleep(SWITCH_TIMEOUT_MS)
+        failSwitch(token, id, t("switch-kept", {name = label(requested_from or "")}), true)
+    end)
 end
 function onFilterKey(event)
     if not event or not open or not searchable or #profiles == 0 then return end
@@ -186,12 +270,12 @@ end
     }
 
     .menu {
-        min-width: 200px;
+        width: 240px;
         gap: 4px;
         padding: 10px;
-        border-radius: var(--radius-lg);
-        border: 1px solid var(--color-outline-variant);
-        background: var(--effect-backdrop-blur-popup-background);
+        border-radius: prop(radius);
+        border: 1px solid prop(outline);
+        background: prop(surface);
         backdrop-filter: blur(var(--effect-backdrop-blur-popup-radius));
         box-shadow: var(--shadow-umbra-lg);
         animation: menu-in 220 cubic-bezier(0.05, 0.7, 0.1, 1) both;
@@ -199,7 +283,39 @@ end
 
     .results, .filter, .rows { width: 100%; }
     .rows { gap: 4px; }
-    .empty { color: var(--color-on-surface-variant); }
+    .empty {
+        height: 20px;
+        margin: 8px 10px;
+        color: prop(muted_ink);
+    }
+
+    /* The bottom margin keeps the platform focus ring (2px outline at a 2px
+    offset) clear of the results, which paint above the input. */
+    .filter {
+        margin-bottom: 4px;
+        border-width: 1px;
+        border-style: solid;
+        border-color: prop(outline);
+        border-radius: prop(row_radius);
+        background: prop(surface);
+        color: prop(ink);
+    }
+
+    .filter::placeholder { color: prop(muted_ink); }
+
+    .status {
+        width: 100%;
+        height: auto;
+        padding: 4px 8px;
+        white-space: normal;
+        font-size: var(--typography-size-sm);
+        color: prop(muted_ink);
+    }
+    .status-error {
+        border-radius: var(--radius-md);
+        background: var(--color-error-container);
+        color: var(--color-on-error-container);
+    }
 
     .menu-heading { width: 100%; height: 24px; justify-content: space-between; align-items: center; }
 
@@ -211,18 +327,20 @@ end
         border-radius: var(--radius-full);
         background: transparent;
         font-size: var(--typography-size-xs);
-        color: var(--color-primary);
+        color: prop(accent);
     }
 
-    .clear:hover { background: var(--color-surface-container-high); }
+    .clear:hover { background: prop(row_hover); }
 
     .menu-title {
-        flex-shrink: 0;
+        flex-shrink: 1;
+        min-width: 0;
         height: 20px;
+        text-overflow: ellipsis;
         padding-inline: 8px;
         font-size: var(--typography-size-xs);
         font-weight: 600;
-        color: var(--color-on-surface-variant);
+        color: prop(muted_ink);
     }
 
     .row {
@@ -231,12 +349,12 @@ end
         padding: 0 10px;
         justify-content: space-between;
         align-items: center;
-        border-radius: var(--radius-md);
+        border-radius: prop(row_radius);
         border-width: 1px;
         border-style: solid;
         border-color: transparent;
         background: transparent;
-        color: var(--color-on-surface);
+        color: prop(ink);
         transform: scale(1);
         transition-property: transform, background-color, border-color, color;
         transition-duration: var(--animation-duration-short);
@@ -246,7 +364,7 @@ end
     /* Rows span the popover, so hover fills rather than scales (a scaled row
     would clip at the menu edge); focus and press match every other control. */
     .row:hover {
-        background: var(--color-surface-container-high);
+        background: prop(row_hover);
     }
 
     .row:active {
@@ -256,8 +374,8 @@ end
 
     .row-active,
     .row-active:hover {
-        background: var(--color-primary);
-        color: var(--color-on-primary);
+        background: prop(accent);
+        color: prop(on_accent);
     }
 
     .row-pending {
@@ -265,7 +383,10 @@ end
     }
 
     .row-label {
+        flex-shrink: 1;
+        min-width: 0;
         height: 20px;
+        text-overflow: ellipsis;
         font-size: var(--typography-size-md);
         font-weight: 500;
         color: inherit;

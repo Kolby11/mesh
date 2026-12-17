@@ -33,6 +33,102 @@ fn kept_backends_receive_the_committed_ambient_context_without_restarting() {
 }
 
 #[test]
+fn theme_tokens_reach_only_backends_granted_theme_read() {
+    let shell = Shell::new();
+    let candidate = |capabilities: &[&str]| BackendLaunchCandidate {
+        module_id: "@test/compositor".to_string(),
+        interface: "mesh.compositor".to_string(),
+        service_name: "compositor".to_string(),
+        entrypoint_path: std::path::PathBuf::from("src/main.luau"),
+        script_name: "@test/compositor/main.luau".to_string(),
+        script_source: String::new(),
+        capabilities: mesh_core_capability::CapabilitySet::from_ids(
+            capabilities.iter().map(|id| id.to_string()),
+        ),
+        settings: serde_json::json!({}),
+        command_registry: None,
+        event_registry: None,
+        demand: Default::default(),
+    };
+
+    let mut reader = candidate(&["theme.read"]);
+    shell.apply_shell_runtime_settings(&mut reader);
+    let tokens = reader.settings["__shell"]["theme_tokens"]
+        .as_object()
+        .expect("theme.read providers receive the token map");
+    assert_eq!(tokens.len(), shell.theme.active_snapshot().tokens.len());
+
+    let mut other = candidate(&[]);
+    shell.apply_shell_runtime_settings(&mut other);
+    assert!(other.settings["__shell"].get("theme_tokens").is_none());
+}
+
+#[test]
+fn activation_candidates_receive_the_candidate_theme_tokens() {
+    let candidate = |capabilities: &[&str]| BackendLaunchCandidate {
+        module_id: "@test/compositor".to_string(),
+        interface: "mesh.compositor".to_string(),
+        service_name: "compositor".to_string(),
+        entrypoint_path: std::path::PathBuf::from("src/main.luau"),
+        script_name: "@test/compositor/main.luau".to_string(),
+        script_source: String::new(),
+        capabilities: mesh_core_capability::CapabilitySet::from_ids(
+            capabilities.iter().map(|id| id.to_string()),
+        ),
+        settings: serde_json::json!({}),
+        command_registry: None,
+        event_registry: None,
+        demand: Default::default(),
+    };
+    let mut engine = mesh_core_theme::ThemeEngine::new(mesh_core_theme::default_theme());
+    engine.update_active(|active| {
+        active.id = "@test/square:square".into();
+        active.tokens_mut().insert(
+            "window.radius".into(),
+            mesh_core_theme::TokenValue::String("0px".into()),
+        );
+    });
+
+    let mut reader = candidate(&["theme.read"]);
+    Shell::apply_ambient_settings(&mut reader, &engine, "sk");
+    let ambient = &reader.settings["__shell"];
+    assert_eq!(ambient["theme"], "@test/square:square");
+    assert_eq!(ambient["locale"], "sk");
+    assert_eq!(ambient["theme_tokens"]["window.radius"], "0px");
+
+    let mut other = candidate(&[]);
+    Shell::apply_ambient_settings(&mut other, &engine, "sk");
+    assert!(other.settings["__shell"].get("theme_tokens").is_none());
+}
+
+#[test]
+fn refreshed_ambient_context_keeps_each_generation_token_projection() {
+    let runtime = Runtime::new().unwrap();
+    let mut shell = Shell::new();
+    let (reader, _) = backend_runtime_slot(&runtime, "mesh.compositor", "@test/compositor");
+    reader.settings_tx.send_replace(serde_json::json!({
+        "__shell": {"theme": "previous", "theme_tokens": {}}
+    }));
+    let (other, _) = backend_runtime_slot(&runtime, AUDIO_INTERFACE, AUDIO_PRIMARY);
+    other
+        .settings_tx
+        .send_replace(serde_json::json!({"__shell": {"theme": "previous"}}));
+    let reader_rx = reader.settings_tx.subscribe();
+    let other_rx = other.settings_tx.subscribe();
+    shell.backend_runtimes.insert("mesh.compositor".into(), reader);
+    shell.backend_runtimes.insert(AUDIO_INTERFACE.into(), other);
+
+    shell.refresh_backend_ambient_context();
+
+    let tokens = reader_rx.borrow()["__shell"]["theme_tokens"].clone();
+    assert_eq!(
+        tokens.as_object().map(|map| map.len()),
+        Some(shell.theme.active_snapshot().tokens.len())
+    );
+    assert!(other_rx.borrow()["__shell"].get("theme_tokens").is_none());
+}
+
+#[test]
 fn namespace_updates_reach_active_and_staged_slots_with_their_ambient_context() {
     let runtime = Runtime::new().unwrap();
     let mut shell = Shell::new();
@@ -939,7 +1035,8 @@ fn backend_lifecycle_rejects_escaping_backend_entrypoint_before_read() {
         ],
     );
     let (_dir, mut module) = module_instance("@mesh/backend", None);
-    module.manifest.entrypoints.main = Some("../outside.luau".into());
+    let manifest = std::sync::Arc::make_mut(&mut module.manifest);
+    manifest.entrypoints.main = Some("../outside.luau".into());
     let modules = HashMap::from([("@mesh/backend".to_string(), module)]);
 
     let (candidates, statuses) = backend_launch_candidates_from_graph(
@@ -990,7 +1087,8 @@ fn backend_lifecycle_rejects_symlinked_backend_entrypoint_before_read() {
         module.path.join("escape.luau"),
     )
     .unwrap();
-    module.manifest.entrypoints.main = Some("escape.luau".into());
+    let manifest = std::sync::Arc::make_mut(&mut module.manifest);
+    manifest.entrypoints.main = Some("escape.luau".into());
     let modules = HashMap::from([("@mesh/backend".to_string(), module)]);
 
     let (candidates, statuses) = backend_launch_candidates_from_graph(
@@ -1329,6 +1427,69 @@ fn stateful_provider_waits_for_valid_initial_snapshot_before_activation() {
     assert_eq!(
         shell.latest_service_state["mesh.audio"].state["percent"],
         serde_json::json!(55.0)
+    );
+}
+
+#[test]
+fn snapshots_queued_before_a_profile_commit_reach_the_committed_runtime() {
+    let runtime = Runtime::new().unwrap();
+    let mut shell = Shell::new();
+    shell
+        .interfaces
+        .register_contract(test_contract("mesh.audio"));
+    let (slot, _rx) = backend_runtime_slot(&runtime, "mesh.audio", "@mesh/new-audio");
+    *slot.identity.write().unwrap() = BackendIdentity::new(3, 2);
+    shell.replace_backend_runtime("mesh.audio".to_string(), slot);
+    let send = |shell: &mut Shell, provider_id: &str, identity, percent: f64| {
+        shell
+            .handle_shell_message(
+                &mut VecDeque::new(),
+                super::types::ShellMessage::BackendServiceUpdate {
+                    interface: "mesh.audio".to_string(),
+                    provider_id: provider_id.to_string(),
+                    identity,
+                    event: service_update(
+                        "mesh.audio",
+                        "@mesh/new-audio",
+                        serde_json::json!({ "available": true, "percent": percent, "muted": false }),
+                    ),
+                },
+            )
+            .unwrap();
+        shell
+            .latest_service_state
+            .get("mesh.audio")
+            .map(|latest| latest.state["percent"].clone())
+    };
+
+    // Queued by the candidate bridge before the switch committed.
+    assert_eq!(
+        send(
+            &mut shell,
+            "@mesh/profile-candidate/glass/mesh.audio/@mesh/new-audio",
+            BackendIdentity::new(3, 2),
+            40.0,
+        ),
+        Some(serde_json::json!(40.0))
+    );
+    // Queued by a kept runtime before the commit retagged its activation.
+    assert_eq!(
+        send(&mut shell, "@mesh/new-audio", BackendIdentity::new(2, 2), 45.0),
+        Some(serde_json::json!(45.0))
+    );
+    // Another incarnation, or another provider's candidate, stays rejected.
+    assert_eq!(
+        send(&mut shell, "@mesh/new-audio", BackendIdentity::new(3, 1), 50.0),
+        Some(serde_json::json!(45.0))
+    );
+    assert_eq!(
+        send(
+            &mut shell,
+            "@mesh/profile-candidate/glass/mesh.audio/@mesh/old-audio",
+            BackendIdentity::new(3, 2),
+            55.0,
+        ),
+        Some(serde_json::json!(45.0))
     );
 }
 
@@ -1763,8 +1924,21 @@ fn frontend_module_activation_mounts_shipped_surface_live() {
         .as_ref()
         .expect("settings surface should be configured through the shell renderer");
     // Before an output is reported, Settings requests its default CSS extent.
-    // Tooltips use separate popups on this backend and need no overlay reserve.
-    assert_eq!(config.surface_size(), (1280, 880));
+    // Tooltips use separate popups on this backend and need no overlay reserve;
+    // the buffer grows only by the transparent room for the card's shadow.
+    assert_eq!(config.content_size(), (1280, 880));
+    let padding = config.padding();
+    assert!(
+        padding.bottom > 0 && padding.left > 0,
+        "the root shadow gets room below and on the free side: {padding:?}"
+    );
+    assert_eq!(
+        config.surface_size(),
+        (
+            1280 + padding.left + padding.right,
+            880 + padding.top + padding.bottom
+        )
+    );
     assert_eq!(config.role, mesh_core_wayland::SurfaceRole::Layer);
 }
 

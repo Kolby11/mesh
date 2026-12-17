@@ -39,8 +39,8 @@ local function tick()
 end
 
 effect(function()
-    if weather.available and weather.temperature ~= nil then
-        local parts = {tostring(math.round(weather.temperature)) .. " °" .. (weather.unit or "C")}
+    if weather.available then
+        local parts = {tostring(math.round(weather.temperature)) .. " °" .. weather.unit}
         if weather.condition and weather.condition ~= "" then
             parts[#parts + 1] = t("weather." .. weather.condition)
         end
@@ -55,12 +55,7 @@ end)
 
 if props.layout == "floating" or props.layout == "paper" then
     tick()
-    task.spawn(function()
-        while true do
-            task.sleep(1000)
-            tick()
-        end
-    end)
+    task.every(60000, tick, { align = "minute" })
 end
 </script>
 

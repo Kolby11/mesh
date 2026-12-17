@@ -144,8 +144,9 @@
 <script lang="luau">
 local Sketch = require("./components/sketch.mesh")
 local MarginColumn = require("./components/margin.mesh")
+local clock_model = require("@mesh/clock/model")
 local t = import("mesh.i18n", "t")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 local notifications = require("mesh.notifications")
 
 rings = {}
@@ -297,37 +298,22 @@ local function refresh_calendar(now)
 end
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        time_label = string.format("%02d:%02d", parts.hour, parts.min)
-        refresh_calendar(now)
-    end
-    if ok and parts then
-        date_label = t("date.line", { weekday = t("weekday_full." .. tostring(parts.wday)), day = tostring(parts.day), month = string.lower(t("month." .. tostring(parts.month))) })
-    end
-    return ok and parts and parts.sec or 0
-end
-
-local function format_clock(seconds)
-    seconds = math.max(0, math.floor(seconds or 0))
-    return string.format("%d:%02d", seconds // 60, seconds % 60)
+    local parts = clock_model.parts()
+    time_label = parts.time
+    refresh_calendar(parts.now)
+    date_label = t("date.line", { weekday = t("weekday_full." .. tostring(parts.weekday)), day = tostring(parts.day), month = string.lower(t("month." .. tostring(parts.month))) })
 end
 
 local function refresh_progress()
-    local length = media.length or 0
+    local track = media.now_playing()
+    local position, length = track.position, track.length
     if not media_ready or length <= 0 then
         progress_width = "0px"
         progress_label = ""
         return
     end
-    local position = media.position or 0
-    if media.state.state == "playing" and (media.updated_at or 0) > 0 then
-        position += math.max(0, os.time() - media.updated_at)
-    end
-    position = math.clamp(position, 0, length)
     progress_width = string.format("%dpx", math.floor(260 * position / length + 0.5))
-    progress_label = format_clock(position) .. " / " .. format_clock(length)
+    progress_label = media.duration(position) .. " / " .. media.duration(length)
 end
 
 local function measure()
@@ -342,12 +328,13 @@ end
 
 if props.part == "page" then
     effect(function()
-        media_ready = media.available == true and (media.title or "") ~= ""
-        playing = media_ready and media.state.state == "playing"
+        local track = media.now_playing()
+        media_ready = track.has_track
+        playing = track.playing
         if media_ready then
             media_lead = playing and t("media.lead_playing") or t("media.lead_paused")
-            media_title = media.title
-            media_artist = (media.artist or "") ~= "" and media.artist or t("media.unknown_artist")
+            media_title = track.title
+            media_artist = track.artist ~= "" and track.artist or t("media.unknown_artist")
         else
             media_lead = t("media.lead_silent")
             media_title = t("media.silent_title")
@@ -358,7 +345,7 @@ if props.part == "page" then
 
     effect(function()
         local list = {}
-        local items = notifications.notifications or {}
+        local items = notifications.notifications
         for index, item in items do
             if index > 5 then break end
             local summary = (item.summary or "") ~= "" and item.summary or (item.app_name or "")
@@ -373,23 +360,13 @@ if props.part == "page" then
         notes = list
         notes_count = #items
         notes_count_label = #items > 5 and t("notes.more", { count = tostring(#items - 5) }) or ""
-        dnd = notifications.dnd == true
+        dnd = notifications.dnd
     end)
 
-    local second = tick()
-    task.spawn(function()
-        while true do
-            task.sleep((60 - second) * 1000)
-            second = tick()
-        end
-    end)
+    tick()
+    task.every(60000, tick, { align = "minute" })
 
-    task.spawn(function()
-        while true do
-            task.sleep(1000)
-            if playing then refresh_progress() end
-        end
-    end)
+    task.every(1000, function() if playing then refresh_progress() end end)
 
     task.spawn(function()
         for _ = 1, 40 do
@@ -408,7 +385,7 @@ function onPrevious()
 end
 
 function onPlayPause()
-    if media_ready then media.play_pause() end
+    if media_ready then media.toggle() end
 end
 
 function onNext()

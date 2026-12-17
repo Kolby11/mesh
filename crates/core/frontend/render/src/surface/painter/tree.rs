@@ -7,7 +7,7 @@ use crate::display_list::{
     NamedRenderSource, RetainedDisplayList, SelectedDisplayListPaint,
 };
 use mesh_core_elements::AffineTransform;
-use mesh_core_elements::style::{Corners, Edges, Outline};
+use mesh_core_elements::style::{Corners, Edges, GradientGeometry, Outline};
 use smallvec::SmallVec;
 
 use super::*;
@@ -1098,6 +1098,10 @@ impl FrontendRenderEngine {
                     PainterBlendMode::from_style(command.node.style.mix_blend_mode),
                 );
                 layer.backdrop_root = root;
+                layer.mask = command
+                    .node
+                    .has_mask()
+                    .then(|| display_node_mask(&command.node, scale));
                 if self.paint_backend_supports_backdrop_blur()
                     && command.node.group_backdrop.is_some_and(has_backdrop_input)
                 {
@@ -1181,15 +1185,25 @@ impl FrontendRenderEngine {
                 if let Some(cache) = session.scene_cache.clone()
                     && let Some(origin) = origin
                 {
-                    let cache_clip = (clip.x, clip.y, clip.width, clip.height);
-                    let cached = cache.borrow_mut().get(
-                        &command.node,
-                        scale.to_bits(),
-                        cache_clip,
+                    let key = crate::prepared_scene::NodePaintKey {
+                        scale: scale.to_bits(),
+                        bounds: (
+                            node_bounds.x,
+                            node_bounds.y,
+                            node_bounds.width,
+                            node_bounds.height,
+                        ),
+                        clip: (
+                            clip.x - node_bounds.x,
+                            clip.y - node_bounds.y,
+                            clip.width,
+                            clip.height,
+                        ),
                         origin,
-                        module_id,
-                    );
-                    let recording = cached.unwrap_or_else(|| {
+                        module: module_id.map(str::to_owned),
+                    };
+                    let cached = cache.borrow_mut().get(&command.node, &key);
+                    let (recording, offset) = cached.unwrap_or_else(|| {
                         let epoch = (
                             crate::prepared_scene::resource_completion_epoch(),
                             crate::surface::completion_snapshot(),
@@ -1236,18 +1250,8 @@ impl FrontendRenderEngine {
                             drawable: std::cell::RefCell::new(drawable),
                             images: images.borrow().values().cloned().collect(),
                         });
-                        cache.borrow_mut().insert(
-                            &command.node,
-                            crate::prepared_scene::NodePaintKey {
-                                scale: scale.to_bits(),
-                                clip: cache_clip,
-                                origin,
-                                module: module_id.map(str::to_owned),
-                            },
-                            recording.clone(),
-                            epoch,
-                        );
-                        recording
+                        cache.borrow_mut().insert(&command.node, key, recording.clone(), epoch);
+                        (recording, (0, 0))
                     });
                     session.with_canvas(|canvas| {
                         for image in &recording.images {
@@ -1255,7 +1259,12 @@ impl FrontendRenderEngine {
                         }
                         // Skia inlines small pictures into recording canvases. A drawable
                         // keeps one reference here and freezes its immutable record at snapshot.
-                        canvas.draw_drawable(&mut recording.drawable.borrow_mut(), None);
+                        if offset == (0, 0) {
+                            canvas.draw_drawable(&mut recording.drawable.borrow_mut(), None);
+                        } else {
+                            let matrix = skia_safe::Matrix::translate((offset.0 as f32, offset.1 as f32));
+                            canvas.draw_drawable(&mut recording.drawable.borrow_mut(), Some(&matrix));
+                        }
                     });
                 } else {
                     self.render_display_node_self(
@@ -1469,7 +1478,7 @@ impl FrontendRenderEngine {
 
         match &node.content {
             DisplayPaintContent::Text(text) => {
-                self.render_display_text_node(node, text, session, scale, x, y, node_clip);
+                self.render_display_text_node(node, text, session, scale, x, y, node_clip, clip);
             }
             DisplayPaintContent::Input(input) => {
                 self.render_display_input_node(node, input, session, scale, x, y, node_clip);
@@ -1702,6 +1711,11 @@ fn push_box_commands(
     push_background_paint_command(
         commands,
         &style.background_paint,
+        BackgroundTiling {
+            size: style.background_size,
+            repeat: style.background_repeat,
+            scale,
+        },
         style.background_image_alpha,
         bounds,
         paint_radii,
@@ -1764,22 +1778,28 @@ fn push_scoop_border_commands(
     radii: Corners,
     clip: ClipRect,
 ) {
-    if style.border_color.a == 0 {
-        return;
-    }
     let radii =
         crate::shape_geometry::normalize_corners(bounds.width as f32, bounds.height as f32, radii);
     let widths = &style.border_width;
+    let colors = style.border_color;
     let (left, top) = (bounds.x as f32, bounds.y as f32);
     let (right, bottom) = (left + bounds.width as f32, top + bounds.height as f32);
     let shapes = style.corner_shape;
-    for (shape, radius, cx, cy, width) in [
+    // A scooped arc is one stroke, so it takes the color of the wider of the
+    // two sides meeting there.
+    let wider = |block: (f32, Color), inline: (f32, Color)| {
+        if inline.0 > block.0 { inline.1 } else { block.1 }
+    };
+    let (top_side, right_side) = ((widths.top, colors.top), (widths.right, colors.right));
+    let (bottom_side, left_side) = ((widths.bottom, colors.bottom), (widths.left, colors.left));
+    for (shape, radius, cx, cy, width, color) in [
         (
             shapes.top_left,
             radii.top_left,
             left,
             top,
             (widths.top + widths.left) / 2.0,
+            wider(top_side, left_side),
         ),
         (
             shapes.top_right,
@@ -1787,6 +1807,7 @@ fn push_scoop_border_commands(
             right,
             top,
             (widths.top + widths.right) / 2.0,
+            wider(top_side, right_side),
         ),
         (
             shapes.bottom_right,
@@ -1794,6 +1815,7 @@ fn push_scoop_border_commands(
             right,
             bottom,
             (widths.bottom + widths.right) / 2.0,
+            wider(bottom_side, right_side),
         ),
         (
             shapes.bottom_left,
@@ -1801,15 +1823,20 @@ fn push_scoop_border_commands(
             left,
             bottom,
             (widths.bottom + widths.left) / 2.0,
+            wider(bottom_side, left_side),
         ),
     ] {
         let width = width * scale;
-        if shape != mesh_core_elements::style::CornerShape::Scoop || radius <= 0.0 || width <= 0.0 {
+        if shape != mesh_core_elements::style::CornerShape::Scoop
+            || radius <= 0.0
+            || width <= 0.0
+            || color.a == 0
+        {
             continue;
         }
         commands.push(PainterCommand::DrawPath {
             path: circle_path(cx, cy, radius + width / 2.0),
-            paint: PainterPaint::stroke(style.border_color, width),
+            paint: PainterPaint::stroke(color, width),
             clip,
         });
     }
@@ -1952,6 +1979,11 @@ fn shape_commands(
             push_background_paint_command(
                 commands,
                 &style.background_paint,
+                BackgroundTiling {
+                    size: style.background_size,
+                    repeat: style.background_repeat,
+                    scale,
+                },
                 style.background_image_alpha,
                 bounds,
                 Corners::zero(),
@@ -1961,10 +1993,10 @@ fn shape_commands(
         }
     }
     let stroke_width = style.border_width.top * scale;
-    if stroke_width > 0.0 && style.border_color.a > 0 {
+    if stroke_width > 0.0 && style.border_color.top.a > 0 {
         commands.push(PainterCommand::DrawPath {
             path: path.clone(),
-            paint: PainterPaint::stroke(style.border_color, stroke_width),
+            paint: PainterPaint::stroke(style.border_color.top, stroke_width),
             clip: node_clip,
         });
     }
@@ -1976,6 +2008,7 @@ fn shape_commands(
             color: style.outline.color,
             width: style.outline.width * scale,
             gap: style.outline.offset.max(0.0) * scale,
+            filled: shape.is_filled(),
             clip,
         });
     }
@@ -2079,14 +2112,96 @@ fn push_fill_shape_command(
     }
 }
 
+/// How `background-size` and `background-repeat` lay out a background.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct BackgroundTiling {
+    pub(super) size: mesh_core_elements::style::BackgroundSize,
+    pub(super) repeat: mesh_core_elements::style::BackgroundRepeat,
+    /// Device pixels per logical pixel.
+    pub(super) scale: f32,
+}
+
+impl BackgroundTiling {
+    /// Whether one tile covers `rect` whatever the image's own size, so the
+    /// background draws untiled.
+    fn covers(self, rect: ClipRect, intrinsic_matters: bool) -> bool {
+        use mesh_core_elements::style::{BackgroundLength, BackgroundSize};
+        if intrinsic_matters
+            && !matches!(
+                self.size,
+                BackgroundSize::Explicit { width, height }
+                    if width != BackgroundLength::Auto && height != BackgroundLength::Auto
+            )
+        {
+            return false;
+        }
+        super::background_tiling::tile_layout(
+            (rect.width as f32, rect.height as f32),
+            None,
+            self.size,
+            self.repeat,
+            self.scale,
+        )
+        .is_none_or(|layout| layout.covers_box(rect.width as f32, rect.height as f32))
+    }
+}
+
+/// The gradient a legacy evenly spaced `to bottom` variant draws.
+fn vertical_style_gradient(colors: &[Color]) -> mesh_core_elements::style::StyleGradient {
+    let last = colors.len().saturating_sub(1).max(1) as f32;
+    mesh_core_elements::style::StyleGradient {
+        geometry: GradientGeometry::Linear {
+            angle_degrees: 180.0,
+        },
+        stops: colors
+            .iter()
+            .enumerate()
+            .map(|(index, &color)| mesh_core_elements::style::GradientStop {
+                color,
+                position: index as f32 / last,
+            })
+            .collect(),
+    }
+}
+
 pub(super) fn push_background_paint_command(
     commands: &mut Vec<PainterCommand>,
     paint: &BackgroundPaint,
+    tiling: BackgroundTiling,
     image_alpha: u8,
     rect: ClipRect,
     radii: Corners,
     clip: ClipRect,
 ) {
+    let intrinsic_matters = matches!(paint, BackgroundPaint::Image(_));
+    if *paint != BackgroundPaint::None && !tiling.covers(rect, intrinsic_matters) {
+        let source = match paint {
+            BackgroundPaint::None => return,
+            BackgroundPaint::Image(source) => TiledBackgroundSource::Image(PainterImage {
+                source: PainterImageSource::Path(source.path.clone()),
+            }),
+            BackgroundPaint::LinearGradient(gradient) => TiledBackgroundSource::Gradient(
+                vertical_style_gradient(&[gradient.from, gradient.to]),
+            ),
+            BackgroundPaint::MultiStopLinearGradient(colors) => {
+                TiledBackgroundSource::Gradient(vertical_style_gradient(colors))
+            }
+            BackgroundPaint::Gradient(gradient) => TiledBackgroundSource::Gradient(gradient.clone()),
+        };
+        commands.push(PainterCommand::DrawTiledBackground {
+            background: TiledBackground {
+                source,
+                size: tiling.size,
+                repeat: tiling.repeat,
+                scale: tiling.scale,
+                alpha: image_alpha,
+            },
+            rect,
+            radii,
+            clip,
+        });
+        return;
+    }
     match paint {
         BackgroundPaint::None => {}
         BackgroundPaint::Image(source) => {
@@ -2154,20 +2269,11 @@ pub(super) fn push_border_commands(
     bounds: ClipRect,
     border_widths: &Edges,
     radii: Corners,
-    color: Color,
+    colors: mesh_core_elements::style::BorderColors,
     scale: f32,
     clip: ClipRect,
 ) {
-    if color.a == 0
-        || [
-            border_widths.top,
-            border_widths.right,
-            border_widths.bottom,
-            border_widths.left,
-        ]
-        .iter()
-        .all(|width| *width <= 0.0)
-    {
+    if !colors.paints(border_widths) {
         return;
     }
     let widths = Edges {
@@ -2176,6 +2282,10 @@ pub(super) fn push_border_commands(
         bottom: (border_widths.bottom * scale).max(0.0),
         left: (border_widths.left * scale).max(0.0),
     };
+    let Some(color) = colors.uniform(border_widths) else {
+        push_border_side_commands(commands, bounds, widths, radii, colors, clip);
+        return;
+    };
     commands.push(PainterCommand::DrawBorder {
         rect: bounds,
         radii,
@@ -2183,6 +2293,99 @@ pub(super) fn push_border_commands(
         paint: PainterPaint::fill(color),
         clip,
     });
+}
+
+/// Borders whose visible sides differ in color. Each distinct color draws the
+/// whole border ring clipped to its sides' regions, which meet along the CSS
+/// mitre line from the outer corner through the padding-box corner. The line
+/// runs on past the inner corner arc so a rounded corner splits along it too.
+fn push_border_side_commands(
+    commands: &mut Vec<PainterCommand>,
+    bounds: ClipRect,
+    widths: Edges,
+    radii: Corners,
+    colors: mesh_core_elements::style::BorderColors,
+    clip: ClipRect,
+) {
+    let (x0, y0) = (bounds.x as f32, bounds.y as f32);
+    let (x1, y1) = (x0 + bounds.width as f32, y0 + bounds.height as f32);
+    let (center_x, center_y) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    // The far end of a corner's mitre line: past the inner corner arc by a
+    // pixel, so the region's inner edge never trims the ring's own edge
+    // coverage, and never beyond the box centre, so regions cannot cross.
+    let mitre_end = |corner_x: f32, corner_y: f32, inline: f32, block: f32, radius: f32| {
+        let (sign_x, sign_y) = (
+            if corner_x < center_x { 1.0 } else { -1.0 },
+            if corner_y < center_y { 1.0 } else { -1.0 },
+        );
+        let inner_radius = (radius - inline.max(block)).max(0.0);
+        let shorter = match (inline > 0.0, block > 0.0) {
+            (true, true) => inline.min(block),
+            _ => inline.max(block),
+        };
+        if shorter <= 0.0 {
+            return (corner_x, corner_y);
+        }
+        let mut reach = 1.0 + (inner_radius + 1.0) / shorter;
+        if inline > 0.0 {
+            reach = reach.min((center_x - corner_x).abs() / inline);
+        }
+        if block > 0.0 {
+            reach = reach.min((center_y - corner_y).abs() / block);
+        }
+        (
+            corner_x + sign_x * inline * reach,
+            corner_y + sign_y * block * reach,
+        )
+    };
+    let top_left = mitre_end(x0, y0, widths.left, widths.top, radii.top_left);
+    let top_right = mitre_end(x1, y0, widths.right, widths.top, radii.top_right);
+    let bottom_right = mitre_end(x1, y1, widths.right, widths.bottom, radii.bottom_right);
+    let bottom_left = mitre_end(x0, y1, widths.left, widths.bottom, radii.bottom_left);
+    let sides = [
+        (widths.top, colors.top, [(x0, y0), (x1, y0), top_right, top_left]),
+        (widths.right, colors.right, [(x1, y0), (x1, y1), bottom_right, top_right]),
+        (widths.bottom, colors.bottom, [(x1, y1), (x0, y1), bottom_left, bottom_right]),
+        (widths.left, colors.left, [(x0, y1), (x0, y0), top_left, bottom_left]),
+    ];
+    let paints = |width: f32, color: Color| width > 0.0 && color.a > 0;
+    for (index, &(width, color, _)) in sides.iter().enumerate() {
+        if !paints(width, color)
+            || sides[..index]
+                .iter()
+                .any(|&(width, earlier, _)| paints(width, earlier) && earlier == color)
+        {
+            continue;
+        }
+        let mut elements = Vec::new();
+        for (_, _, region) in sides
+            .iter()
+            .filter(|&&(width, other, _)| paints(width, other) && other == color)
+        {
+            elements.push(PainterPathElement::MoveTo(region[0].0, region[0].1));
+            elements.extend(
+                region[1..]
+                    .iter()
+                    .map(|&(x, y)| PainterPathElement::LineTo(x, y)),
+            );
+            elements.push(PainterPathElement::Close);
+        }
+        commands.push(PainterCommand::PushPathClip {
+            path: PainterPath {
+                elements,
+                ..PainterPath::default()
+            },
+            clip,
+        });
+        commands.push(PainterCommand::DrawBorder {
+            rect: bounds,
+            radii,
+            widths,
+            paint: PainterPaint::fill(color),
+            clip,
+        });
+        commands.push(PainterCommand::PopClip);
+    }
 }
 
 fn scale_corners(corners: Corners, scale: f32) -> Corners {
@@ -2211,6 +2414,46 @@ fn scaled_visual_filter(filter: VisualFilter, scale: f32) -> VisualFilter {
         dispersion: filter.dispersion,
         grain: filter.grain,
         reflection: filter.reflection,
+    }
+}
+
+/// The node's `mask-image` and `scroll-fade` over its border box. A scroll
+/// fade covers only the edges with content scrolled past them, growing with
+/// the scroll distance up to the authored length.
+fn display_node_mask(node: &DisplayPaintNode, scale: f32) -> super::backend::PainterMask {
+    let (transform, width, height) = if node.requires_affine_paint() {
+        (
+            crate::shape_geometry::device_transform(node.transform, scale),
+            node.local_layout.width * scale,
+            node.local_layout.height * scale,
+        )
+    } else {
+        let bounds = scaled_display_node_bounds(node, scale);
+        (
+            AffineTransform::translation(bounds.x as f32, bounds.y as f32),
+            bounds.width as f32,
+            bounds.height as f32,
+        )
+    };
+    let fade = node.style.scroll_fade;
+    let scroll = node.scrollbars;
+    let edge = |distance: f32| (fade.min(distance.max(0.0))) * scale;
+    super::backend::PainterMask {
+        transform,
+        width,
+        height,
+        scale,
+        image: node.style.mask_image.clone(),
+        fade: if fade > 0.0 {
+            [
+                edge(scroll.scroll_y),
+                edge(scroll.max_x - scroll.scroll_x),
+                edge(scroll.max_y - scroll.scroll_y),
+                edge(scroll.scroll_x),
+            ]
+        } else {
+            [0.0; 4]
+        },
     }
 }
 

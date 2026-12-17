@@ -132,6 +132,7 @@ fn custom_properties_inherit_through_initial_style_resolution() {
                 value: StyleValue::Literal("#123456".into()),
             }],
             container_query: None,
+            context: None,
         },
         StyleRule {
             selector: Selector::Tag("text".into()),
@@ -140,6 +141,7 @@ fn custom_properties_inherit_through_initial_style_resolution() {
                 value: StyleValue::Var("--accent".into()),
             }],
             container_query: None,
+            context: None,
         },
     ];
     let index = StyleRuleIndex::new(&rules);
@@ -211,7 +213,10 @@ fn typed_theme_values_are_shared_across_resolvers_and_detach_after_mutation() {
         panic!("expected string");
     };
     assert_eq!(first_value.as_ptr(), second_value.as_ptr());
-    assert_eq!(second_value.color, Color::from_css("#123456").unwrap());
+    assert_eq!(
+        second_value.color,
+        crate::style::parse::ColorValue::Color(Color::from_css("#123456").unwrap())
+    );
     assert_eq!(
         second.resolve_number_with_variables(
             &StyleValue::Var("--spacing-base".into()),
@@ -290,6 +295,7 @@ fn user_part_cascade_respects_module_and_explicit_exposure() {
             value: StyleValue::Literal(".8".into()),
         }],
         container_query: None,
+        context: None,
     }];
     let index = StyleRuleIndex::new(&rules);
     let resolver = StyleResolver::new(&theme);

@@ -15,6 +15,10 @@ const MAX_LIBRARY_SOURCE_BYTES: u64 = 1024 * 1024;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LuauLibraries {
     roots: BTreeMap<String, PathBuf>,
+    /// `@scope/name/export` specifiers the requiring component imports as
+    /// named component exports. They share the library path shape and are
+    /// resolved first.
+    components: std::collections::BTreeSet<String>,
 }
 
 impl LuauLibraries {
@@ -22,8 +26,18 @@ impl LuauLibraries {
         self.roots.insert(namespace.into(), root.into());
     }
 
+    /// Mark `specifier` (`@scope/name/export`) as a component definition, so
+    /// `require` returns one instead of loading a library file.
+    pub fn insert_component(&mut self, specifier: impl Into<String>) {
+        self.components.insert(specifier.into());
+    }
+
+    pub(super) fn is_component(&self, specifier: &str) -> bool {
+        self.components.contains(specifier)
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.roots.is_empty()
+        self.roots.is_empty() && self.components.is_empty()
     }
 
     /// The file a library specifier names, or `None` when `spec` is not a

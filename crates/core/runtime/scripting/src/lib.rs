@@ -1,4 +1,5 @@
 pub mod backend;
+pub mod clock;
 /// Luau scripting bridge for MESH.
 ///
 /// This crate embeds Luau and injects host APIs for frontend component scripts
@@ -33,7 +34,8 @@ pub use backend::{
 };
 pub use context::{
     ElementAction, LocaleBoundState, LuauLibraries, PublishedEvent, ScriptContext, ScriptDiagnostic,
-    ScriptDiagnosticCategory, ScriptError, ScriptInterfaceImport, ScriptState, SurfaceVm,
+    ScriptDiagnosticCategory, ScriptError, ScriptInterfaceImport, ScriptOrigin, ScriptState,
+    SurfaceVm,
     observation_item_hash, service_observation_revision, task_schedule_revision,
 };
 pub use operation::{OperationRegistry, OperationRejection, ShellOperation};

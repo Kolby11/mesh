@@ -70,6 +70,10 @@ fn host_selector_matches(selector: &Selector, attrs: &StyleNodeAttrs) -> bool {
             tag_matches && state_matches
         }
         Selector::Compound(parts) => parts.iter().all(|s| host_selector_matches(s, attrs)),
+        Selector::Module(module) => match attrs.module_scope {
+            Some(scope) => scope == module,
+            None => attrs.module_id == Some(module.as_str()),
+        },
         // A part cannot host another part.
         Selector::PseudoElement(..) => false,
     }
@@ -84,6 +88,10 @@ pub(super) fn rule_matches_attrs(
         && rule
             .container_query
             .is_none_or(|query| query.matches(context.container_width, context.container_height))
+        && rule
+            .context
+            .as_ref()
+            .is_none_or(|condition| condition.matches(attrs.context))
 }
 
 /// [`rule_matches_attrs`] for a host's own dependencies: a `host::part`
@@ -97,6 +105,10 @@ pub(super) fn rule_matches_host(
         && rule
             .container_query
             .is_none_or(|query| query.matches(context.container_width, context.container_height))
+        && rule
+            .context
+            .as_ref()
+            .is_none_or(|condition| condition.matches(attrs.context))
 }
 
 pub(super) fn inherit_retained_text_style(
@@ -105,7 +117,7 @@ pub(super) fn inherit_retained_text_style(
 ) {
     let explicit = style.explicit_properties;
     let mut inherited = StylePropertyMask::default();
-    if !explicit.color {
+    if !explicit.color || style.current_color.color {
         style.color = parent.color;
         inherited.color = true;
     }
@@ -141,7 +153,21 @@ pub(super) fn inherit_retained_text_style(
         style.text_direction = parent.text_direction;
         inherited.text_direction = true;
     }
+    if !explicit.text_shadow {
+        style.text_shadows = parent.text_shadows.clone();
+        inherited.text_shadow = true;
+    }
+    if !explicit.text_transform {
+        style.text_transform = parent.text_transform;
+        inherited.text_transform = true;
+    }
+    if !explicit.font_feature_settings {
+        style.font_feature_settings = parent.font_feature_settings.clone();
+        inherited.font_feature_settings = true;
+    }
     style.inherited_properties = inherited;
+    style.resolve_em_gaps();
+    style.resolve_current_color();
 }
 
 pub(super) fn selector_index_key(selector: &Selector) -> Option<SelectorIndexKey<'_>> {
@@ -161,13 +187,13 @@ pub(super) fn selector_index_key(selector: &Selector) -> Option<SelectorIndexKey
                     Selector::State(_, state) if best.is_none() => {
                         best = Some(SelectorIndexKey::State(state));
                     }
-                    Selector::Universal => {}
+                    Selector::Universal | Selector::Module(_) => {}
                     Selector::Tag(_) | Selector::State(_, _) => {}
                     Selector::Compound(_) | Selector::PseudoElement(..) => return None,
                 }
             }
             best
         }
-        Selector::Universal => None,
+        Selector::Universal | Selector::Module(_) => None,
     }
 }

@@ -1,0 +1,109 @@
+<template>
+    <column class="sy-system">
+        <row class="sy-actions">
+            {#for action in actions key={action.id}}
+                <button class={action.class} onclick={press(action.id)} disabled={not action.available} aria-label={action.label}>
+                    <icon class="sy-action-glyph" name={action.icon} size="28" />
+                    <column class="sy-action-copy">
+                        <text class="sy-action-label">{action.label}</text>
+                        <text class="sy-action-detail">{action.detail}</text>
+                    </column>
+                </button>
+            {/for}
+        </row>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ok, session = pcall(require, "mesh.session")
+
+onopen = nil
+actions = {}
+armed = ""
+
+local CONFIRM_MS = 3000
+local disarm_task = nil
+
+local ACTIONS = {
+    { id = "suspend", icon = "system-suspend", confirm = false },
+    { id = "reboot", icon = "system-reboot", confirm = true },
+    { id = "poweroff", icon = "system-shutdown", confirm = true },
+    { id = "resources", icon = "utilities-system-monitor", confirm = false },
+}
+
+effect(function()
+    local available = ok and session.available
+    local list = {}
+    for _, action in ACTIONS do
+        local is_armed = armed == action.id
+        table.insert(list, {
+            id = action.id,
+            icon = action.icon,
+            available = action.id == "resources" or available,
+            label = t("system." .. action.id),
+            detail = is_armed and t("system.confirm") or t("system." .. action.id .. "_detail"),
+            class = is_armed and "sy-action sy-action-armed" or "sy-action",
+        })
+    end
+    actions = list
+end)
+
+local function run(id)
+    if id == "suspend" then session.suspend()
+    elseif id == "reboot" then session.reboot()
+    elseif id == "poweroff" then session.poweroff()
+    end
+end
+
+function press(id)
+    if id == "resources" then
+        if onopen then onopen("resources") end
+        return
+    end
+    local action
+    for _, entry in ACTIONS do
+        if entry.id == id then action = entry end
+    end
+    if not action then return end
+    -- Destructive actions take a second press within a few seconds.
+    if action.confirm and armed ~= id then
+        armed = id
+        if disarm_task then task.cancel(disarm_task) end
+        disarm_task = task.delay(CONFIRM_MS, function()
+            disarm_task = nil
+            armed = ""
+        end)
+        return
+    end
+    armed = ""
+    run(id)
+end
+</script>
+
+<style>
+    .sy-system { width: 100%; height: 100%; padding: 4px; }
+    .sy-actions { gap: 10px; flex-wrap: wrap; }
+
+    .sy-action {
+        width: 321px;
+        flex-shrink: 0;
+        height: 128px;
+        gap: 16px;
+        padding: 0 22px;
+        align-items: center;
+        justify-content: flex-start;
+        border-radius: var(--island-tile-radius);
+        background: var(--island-tile);
+        color: var(--island-text);
+        transition: background-color 180ms cubic-bezier(0.2, 0, 0, 1), color 180ms cubic-bezier(0.2, 0, 0, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .sy-action:hover { background: var(--island-tile-hover); }
+    .sy-action:active { transform: scale(0.97); }
+    .sy-action.sy-action-armed { background: var(--color-error); color: var(--color-on-error); }
+    .sy-action-glyph { width: 28px; height: 28px; color: inherit; }
+    .sy-action-copy { gap: 2px; }
+    .sy-action-label { height: auto; font-size: 18px; font-weight: 700; color: inherit; }
+    .sy-action-detail { font-size: 12px; color: inherit; opacity: 0.75; }
+</style>

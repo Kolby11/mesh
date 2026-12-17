@@ -48,10 +48,14 @@
                 <button class="sorbet-icon-button" onclick={toggleMute} disabled={not audio_ready} aria-pressed={muted} aria-label={muted and t("volume.unmute") or t("volume.mute")} title={muted and t("volume.unmute") or t("volume.mute")}>
                     <icon class="sorbet-glyph" name={volume_icon} size="26" />
                 </button>
-                <text class="sorbet-figure">{volume}</text>
+                <text class="sorbet-figure">{volume_text}</text>
             </column>
             <row class="sorbet-detail sorbet-detail-row">
-                <slider class="sorbet-slider" value={volume} min="0" max="100" disabled={not audio_ready} onchange={setVolume} aria-label={t("volume.label")} />
+                {#if audio_ready}
+                    <slider class="sorbet-slider" value={volume} min="0" max="100" onchange={setVolume} aria-label={t("volume.label")} />
+                {:else}
+                    <text class="sorbet-volume-note">{t("volume.none")}</text>
+                {/if}
             </row>
         </row>
 
@@ -66,22 +70,30 @@
             </column>
         </column>
 
-        <button class="sorbet-bubble sorbet-b-apps" ref="glassLauncher" aria-haspopup="true" title={t("cluster.apps")} aria-label={t("cluster.apps")}>
+        <button class="sorbet-bubble sorbet-b-apps sorbet-labeled" ref="glassLauncher" aria-haspopup="true" title={t("cluster.apps")} aria-label={t("cluster.apps")}>
             <icon class="sorbet-glyph" name="applications-all" size="28" />
+            <text class="sorbet-caption">{t("cluster.apps_short")}</text>
             <Launcher side="left" />
         </button>
 
-        <button class="sorbet-bubble sorbet-b-notes" ref="sorbetNotes" aria-haspopup="true" title={notes_label} aria-label={notes_label}>
+        <button class="sorbet-bubble sorbet-b-notes sorbet-labeled" ref="sorbetNotes" aria-haspopup="true" title={notes_label} aria-label={notes_label}>
             <icon class="sorbet-glyph" name={dnd and "notifications-disabled" or "notifications"} size="26" />
+            <text class="sorbet-caption">{t("notes.short")}</text>
             <box class="sorbet-count" hidden={note_count == 0}><text class="sorbet-count-text">{note_count}</text></box>
         </button>
 
-        <button class="sorbet-bubble sorbet-b-power" ref="sorbetPower" aria-haspopup="true" title={t("power.title")} aria-label={t("power.title")}>
-            <icon class="sorbet-glyph" name="system-shutdown" size="24" />
+        <button class="sorbet-bubble sorbet-b-power sorbet-labeled" ref="sorbetPower" aria-haspopup="true" title={t("power.title")} aria-label={t("power.title")}>
+            <icon class="sorbet-glyph" name="system-shutdown" size="22" />
+            <text class="sorbet-caption">{t("power.short")}</text>
+        </button>
+
+        <button class="sorbet-bubble sorbet-b-settings sorbet-labeled" onclick={openSettings} title={t("cluster.settings")} aria-label={t("cluster.settings")}>
+            <icon class="sorbet-glyph" name="settings" size="22" />
+            <text class="sorbet-caption">{t("cluster.settings_short")}</text>
         </button>
 
         <box class="sorbet-bubble sorbet-b-profile">
-            <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-highest)" />
+            <ProfileSwitcher side="bottom" trigger_color="var(--sorbet-plum)" trigger_hover="var(--color-surface-container-highest)" />
         </box>
 
         <NotesPop />
@@ -96,10 +108,11 @@ local NotesPop = require("./pop-notes.mesh")
 local PowerPop = require("./pop-power.mesh")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
-local media = require("mesh.media")
-local audio = require("mesh.audio")
-local network = require("mesh.network")
-local power = require("mesh.power")
+local media = require("@mesh/media/model")
+local audio = require("@mesh/audio/model")
+local clock_model = require("@mesh/clock/model")
+local network = require("@mesh/network/model")
+local power = require("@mesh/power/model")
 local notifications = require("mesh.notifications")
 
 clock = "00:00"
@@ -109,28 +122,22 @@ year_label = ""
 date_label = ""
 
 local function tick()
-    local now = os.time()
-    local parts = os.date("*t", now)
-    clock = string.format("%02d:%02d", parts.hour, parts.min)
-    weekday = t("day." .. tostring(parts.wday))
-    month_day = mesh.locale.format_date(now, "month_day")
+    local parts = clock_model.parts()
+    clock = parts.time
+    weekday = t("day." .. tostring(parts.weekday))
+    month_day = mesh.locale.format_date(parts.now, "month_day")
     year_label = tostring(parts.year)
-    date_label = mesh.locale.format_date(now, "full")
+    date_label = mesh.locale.format_date(parts.now, "full")
 end
 tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - os.time() % 60) * 1000)
-        tick()
-    end
-end)
+task.every(60000, tick, { align = "minute" })
 
 
 effect(function()
     local active = wm.available and wm.active_workspace or 1
     local occupied = {}
     if wm.available then
-        for _, workspace in wm.workspaces or {} do
+        for _, workspace in wm.workspaces do
             occupied[workspace.id] = (workspace.windows or 0) > 0
         end
     end
@@ -143,52 +150,54 @@ effect(function()
 end)
 
 effect(function()
-    media_ready = media.available == true and (media.title or "") ~= ""
-    playing = media_ready and media.state.state == "playing"
-    track_title = media_ready and media.title or t("media.idle")
-    track_artist = media_ready and (media.artist or "") or t("media.idle_hint")
-    art = media_ready and (media.art_path or "") or ""
-    music_label = media_ready and t("media.now", { title = media.title }) or t("media.idle")
+    local track = media.now_playing()
+    media_ready = track.has_track
+    playing = track.playing
+    track_title = media_ready and track.title or t("media.idle")
+    track_artist = media_ready and track.artist or t("media.idle_hint")
+    art = media_ready and track.art or ""
+    music_label = media_ready and t("media.now", { title = track.title }) or t("media.idle")
 end)
 
 effect(function()
-    audio_ready = audio.available == true
-    volume = math.floor((audio.percent or 0) + 0.5)
-    muted = audio_ready and audio.muted == true
-    volume_icon = (not audio_ready or muted or volume == 0) and "audio-volume-muted"
-        or volume < 34 and "audio-volume-low" or volume < 67 and "audio-volume-medium" or "audio-volume-high"
-    volume_label = audio_ready and t("volume.value", { value = mesh.locale.format_percent(volume) }) or t("volume.none")
+    local output = audio.volume()
+    audio_ready = output.available
+    volume = output.percent
+    muted = output.muted
+    volume_icon = output.icon
+    volume_text = audio_ready and output.text or "–"
+    volume_label = audio_ready and t("volume.value", { value = output.text }) or t("volume.none")
 end)
 
 effect(function()
-    local online = network.available == true and network.kind ~= "none"
-    network_icon = not online and "network-wireless-offline" or network.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent"
-    network_label = not online and t("status.offline") or network.kind == "ethernet" and t("status.wired")
-        or ((network.ssid or "") ~= "" and network.ssid or t("status.wifi"))
-    local present = power.available == true and ((power.level or 0) > 0 or power.charging == true)
-    local level = present and math.clamp(math.floor((power.level or 0) + 0.5), 0, 100) or 0
-    battery_icon = not present and "battery-full-charging" or power.charging and "battery-full-charging"
-        or level >= 80 and "battery-full" or level >= 40 and "battery-good" or level >= 15 and "battery-low" or "battery-caution"
-    battery_label = present and t(power.charging and "status.charging" or "status.battery", { value = tostring(level) }) or t("status.mains")
+    local link = network.status()
+    network_icon = link.icon
+    network_label = not link.connected and t("status.offline") or link.kind == "ethernet" and t("status.wired")
+        or (link.ssid ~= "" and link.ssid or t("status.wifi"))
+    local cell = power.battery()
+    local present, level = cell.present, cell.percent
+    battery_icon = present and cell.icon or "battery-full-charging"
+    battery_label = present and t(cell.charging and "status.charging" or "status.battery", { value = tostring(level) }) or t("status.mains")
 end)
 
 effect(function()
-    local ready = notifications.available == true
-    dnd = ready and notifications.dnd == true
-    note_count = ready and #(notifications.notifications or {}) or 0
+    local ready = notifications.available
+    dnd = ready and notifications.dnd
+    note_count = ready and #notifications.notifications or 0
     notes_label = note_count > 0 and t("notes.count", { count = tostring(note_count) }) or t("notes.title")
 end)
 
 function focusSpace(id) if wm.available then wm.focus_workspace(id) end end
 function previous() if media_ready then media.previous() end end
-function playPause() if media_ready then media.play_pause() end end
+function playPause() if media_ready then media.toggle() end end
 function nextTrack() if media_ready then media.next() end end
-function toggleMute() if audio_ready then audio.toggle_mute() end end
-function setVolume(value) if audio_ready then audio.set_volume("default", value) end end
+function openSettings() mesh.shell.toggle_surface("@mesh/settings") end
+function toggleMute() audio.toggle_mute() end
+function setVolume(value) audio.set(value) end
 function onVolumeScroll(event)
     local dy = tonumber(event and event.delta and event.delta.y) or 0
-    if not audio_ready or dy == 0 then return end
-    audio.set_volume("default", math.clamp(volume + (dy < 0 and 5 or -5), 0, 100))
+    if dy == 0 then return end
+    audio.nudge(dy < 0 and 5 or -5)
 end
 </script>
 
@@ -238,6 +247,7 @@ end
     .sorbet-b-apps { right: 292px; top: 244px; width: 78px; height: 78px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-sky) 36%, var(--sorbet-sky-deep) 170%); animation-delay: 300ms; }
     .sorbet-b-notes { right: 152px; top: 268px; width: 76px; height: 76px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-peach) 30%, var(--sorbet-strawberry-deep) 150%); animation-delay: 360ms; }
     .sorbet-b-power { right: 44px; top: 306px; width: 64px; height: 64px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-lilac) 30%, var(--sorbet-plum-soft) 140%); animation-delay: 420ms; }
+    .sorbet-b-settings { right: 124px; top: 344px; width: 66px; height: 66px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-mint) 34%, var(--sorbet-mint-deep) 150%); animation-delay: 540ms; }
     .sorbet-b-profile { right: 236px; top: 326px; width: 60px; height: 60px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-cream) 40%, var(--sorbet-peach) 150%); animation-delay: 480ms; }
 
     .sorbet-face { flex-shrink: 0; gap: 0; justify-content: center; align-items: center; }
@@ -247,7 +257,9 @@ end
     .sorbet-face-volume { width: 92px; height: 92px; gap: 0; }
     .sorbet-face-status { width: 80px; height: 80px; gap: 4px; }
     .sorbet-b-music, .sorbet-b-spaces, .sorbet-b-status { flex-direction: column; }
-    .sorbet-b-apps, .sorbet-b-notes, .sorbet-b-power, .sorbet-b-profile { justify-content: center; align-items: center; overflow: visible; }
+    .sorbet-b-apps, .sorbet-b-notes, .sorbet-b-power, .sorbet-b-settings, .sorbet-b-profile { justify-content: center; align-items: center; overflow: visible; }
+    .sorbet-labeled { flex-direction: column; gap: 0; }
+    .sorbet-caption { height: 15px; font-size: 12px; font-weight: 800; color: var(--sorbet-plum); }
     .sorbet-b-clock:hover { width: 330px; }
     .sorbet-b-music:hover { width: 270px; height: 268px; border-radius: 64px; align-items: center; }
     .sorbet-b-spaces:hover { width: 290px; height: 166px; border-radius: 56px; align-items: center; }
@@ -259,6 +271,7 @@ end
     .sorbet-detail { gap: 2px; min-width: 0; flex-shrink: 0; height: 162px; justify-content: center; }
     .sorbet-detail-card { width: 264px; height: fit; gap: 2px; align-items: center; }
     .sorbet-detail-small { width: 150px; }
+    .sorbet-volume-note { font-size: 17px; font-weight: 800; color: var(--sorbet-plum); }
     .sorbet-detail-row { width: 210px; height: 92px; flex-direction: row; align-items: center; gap: 8px; }
     @keyframes sorbet-fade {
         0% { opacity: 0; transform: translateX(10px); }

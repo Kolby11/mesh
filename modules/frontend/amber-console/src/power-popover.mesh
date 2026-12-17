@@ -19,8 +19,16 @@ open = false
 ready = false
 
 effect(function()
-    ready = session ~= nil and session.available == true
+    ready = session ~= nil and session.available
 end)
+
+function toggle()
+    open = not open
+end
+
+function close()
+    open = false
+end
 
 local function run(action)
     open = false

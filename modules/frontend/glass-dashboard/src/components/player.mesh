@@ -9,7 +9,7 @@
         <text class="title">{title}</text>
         <text class="artist">{artist}</text>
         <row class="spectrum" aria-hidden="true">
-            <shape type="bars" class="spectrum-bars" values={visualizer.active == true and visualizer.bars or nil} min="0.0909" />
+            <shape type="bars" class="spectrum-bars" values={visualizer.active and visualizer.bars or nil} min="0.0909" />
         </row>
         <row class="progress">
             <text class="time">{position_text}</text>
@@ -32,7 +32,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 -- The spectrum binds the service's levels directly: one node, no per-bar state.
 visualizer = require("mesh.visualizer")
 
@@ -51,57 +51,45 @@ local function clock(seconds)
     return string.format("%02d:%02d", seconds // 60, seconds % 60)
 end
 
-local function position_now()
-    local value = media.position or 0
-    local sampled_at = tonumber(media.updated_at) or 0
-    if media.state.state == "playing" and sampled_at > 0 then
-        value += math.max(0, os.time() - sampled_at)
-    end
-    local total = media.length or 0
-    return total > 0 and math.min(value, total) or value
-end
-
 local function update_progress()
-    position = math.floor(position_now())
+    position = math.floor(media.position())
     position_text = clock(position)
 end
 
 -- Position advances once a second only while playing, so an idle dashboard
 -- does not wake.
-local ticking = false
+local ticker = nil
 local function tick_while_playing()
-    if ticking then return end
-    ticking = true
-    task.spawn(function()
-        while playing do
-            task.sleep(1000)
-            if playing then update_progress() end
+    if ticker then return end
+    ticker = task.every(1000, function()
+        if playing then
+            update_progress()
+        else
+            ticker:cancel()
+            ticker = nil
         end
-        ticking = false
     end)
 end
 
 effect(function()
-    has_track = media.available == true and (media.title or "") ~= ""
-    playing = has_track and media.state.state == "playing"
-    title = has_track and media.title or t("player.idle")
-    artist = has_track and (media.artist or "") or ""
-    art = has_track and (media.art_path or "") or ""
-    length = math.max(1, math.floor(media.length or 0))
-    length_text = clock(media.length)
+    local track = media.now_playing()
+    has_track = track.has_track
+    playing = track.playing
+    title = has_track and track.title or t("player.idle")
+    artist = has_track and track.artist or ""
+    art = has_track and track.art or ""
+    length = math.max(1, math.floor(track.length))
+    length_text = clock(track.length)
     update_progress()
     if playing then tick_while_playing() end
 end)
 
 function onSeek(value)
-    local target = tonumber(type(value) == "table" and value.value or value)
-    if target then
-        media.seek(target)
-    end
+    media.seek(type(value) == "table" and value.value or value)
 end
 
 function onPrevious() media.previous() end
-function onToggle() media.play_pause() end
+function onToggle() media.toggle() end
 function onNext() media.next() end
 </script>
 

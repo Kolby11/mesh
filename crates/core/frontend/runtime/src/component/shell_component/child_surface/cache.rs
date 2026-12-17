@@ -284,7 +284,17 @@ impl ChildSurfaceCache {
             {
                 self.requests.extend(root.explicit.iter().cloned());
             }
+            // An overflow copy paints its node's whole subtree, so escaping
+            // descendants of a copied node get no copy of their own. Paths
+            // are in tree order: a copied ancestor precedes its descendants.
+            let mut copied: Option<&[usize]> = None;
             for candidate in &ordered {
+                if candidate.overflow.is_empty()
+                    || copied.is_some_and(|ancestor| candidate.path.starts_with(ancestor))
+                {
+                    continue;
+                }
+                copied = Some(&candidate.path);
                 self.requests.extend(candidate.overflow.iter().cloned());
             }
             for candidate in &ordered {

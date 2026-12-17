@@ -1,0 +1,273 @@
+{
+  "name": "@mesh/hyprland-config",
+  "version": "0.1.0",
+  "description": "Opt-in Hyprland integration: binds keys to MESH actions, takes window decoration from the active theme's window look (--window-* tokens) and animations from its motion tokens, and drives the hyprglass plugin for MESH's glass layers, written to a MESH-owned Lua include. Per-theme overrides live in `themes`.",
+  "private": true,
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "backend",
+    "uses": {
+      "capabilities": [
+        "theme.read",
+        "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$HYPRLAND_INSTANCE_SIGNATURE\\\"\"]",
+        "exec.argv:sh:[\"-c\",\"d=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/mesh\\\"\\nmkdir -p \\\"$d\\\" && printf '%s' \\\"$1\\\" > \\\"$d/generated.lua.tmp\\\" && mv -f \\\"$d/generated.lua.tmp\\\" \\\"$d/generated.lua\\\" && printf '%s' \\\"$d/generated.lua\\\"\",\"sh\",\"*\"]",
+        "exec.argv:sh:[\"-c\",\"c=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr\\\"\\nprintf '%s' \\\"$c/mesh/generated.lua\\\"\\ngrep -qsF 'hypr/mesh/generated.lua' \\\"$c/hyprland.lua\\\"\"]",
+        "exec.argv:sh:[\"-c\",\"f=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.lua\\\"\\n[ -f \\\"$f\\\" ] || exit 3\\ngrep -qsF 'hypr/mesh/generated.lua' \\\"$f\\\" && exit 0\\ncat >> \\\"$f\\\" <<'EOF'\\n\\n-- Added by MESH: load the compositor settings MESH generates. Delete these lines to opt out.\\ndo local path = (os.getenv(\\\"XDG_CONFIG_HOME\\\") or (os.getenv(\\\"HOME\\\") .. \\\"/.config\\\")) .. \\\"/hypr/mesh/generated.lua\\\"; local file = io.open(path, \\\"r\\\"); if file then file:close(); dofile(path) end end\\nEOF\"]",
+        "exec.argv:hyprctl:[\"eval\",\"*\"]",
+        "exec.argv:sh:[\"-c\",\"for f in \\\"$HYPRGLASS_PLUGIN\\\" /run/current-system/sw/lib/hyprglass.so \\\"/etc/profiles/per-user/$USER/lib/hyprglass.so\\\" \\\"$HOME/.nix-profile/lib/hyprglass.so\\\" /usr/lib/hyprland/plugins/hyprglass.so /usr/local/lib/hyprland/plugins/hyprglass.so; do\\n[ -n \\\"$f\\\" ] && [ -f \\\"$f\\\" ] && { printf '%s' \\\"$f\\\"; exit 0; }\\ndone\\nexit 1\"]",
+        "exec.argv:hyprctl:[\"-j\",\"plugin\",\"list\"]",
+        "exec.argv:hyprctl:[\"plugin\",\"load\",\"*\"]",
+        "exec.argv:hyprctl:[\"plugin\",\"unload\",\"*\"]"
+      ],
+      "binaries": [
+        {
+          "name": "hyprctl",
+          "reason": "Apply the generated configuration without a reload.",
+          "packages": {
+            "arch": "hyprland",
+            "nixos": "hyprland"
+          }
+        }
+      ],
+      "modules": {
+        "@mesh/compositor-interface": "^1.2.0"
+      }
+    },
+    "entry": "src/main.luau",
+    "implements": [
+      {
+        "interface": "mesh.compositor",
+        "version": "1.2",
+        "provider": "hyprland-config",
+        "label": "Hyprland configuration",
+        "priority": 100
+      }
+    ],
+    "provides": {
+      "settings": {
+        "namespace": "@mesh/hyprland-config",
+        "schema": {
+          "enabled": {
+            "type": "boolean",
+            "default": false,
+            "description": "Manage part of Hyprland's configuration from MESH. Off: MESH writes nothing to the compositor."
+          },
+          "keybinds": {
+            "type": "boolean",
+            "default": true,
+            "description": "Bind keys to MESH actions (bind_* settings)."
+          },
+          "colors": {
+            "type": "boolean",
+            "default": true,
+            "description": "Border and shadow colors from the theme's window look, and the background color."
+          },
+          "decoration": {
+            "type": "boolean",
+            "default": true,
+            "description": "Rounding, border width, gaps, blur and shadow geometry from the theme's window look (--window-* tokens)."
+          },
+          "animations": {
+            "type": "boolean",
+            "default": false,
+            "description": "Window and workspace animation curves and durations from the active theme."
+          },
+          "rendering": {
+            "type": "boolean",
+            "default": false,
+            "description": "Window opacity and dimming, and layer rules for MESH surfaces (no compositor animation, blur for blur-opted surfaces)."
+          },
+          "glass": {
+            "type": "boolean",
+            "default": false,
+            "description": "Liquid glass behind MESH's glass surfaces through the hyprglass plugin: MESH loads the plugin, defines the mesh presets and binds its layers. Off: MESH unloads the plugin if it loaded it."
+          },
+          "live_apply": {
+            "type": "boolean",
+            "default": true,
+            "description": "Apply changes at once with hyprctl eval; otherwise only the include file changes."
+          },
+          "command": {
+            "type": "string",
+            "default": "mesh-shell",
+            "description": "mesh-shell executable the binds run (a name on PATH or an absolute path)."
+          },
+          "bind_launcher": {
+            "type": "string",
+            "default": "SUPER + D",
+            "description": "Toggle launcher: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell surface toggle launcher`."
+          },
+          "bind_control_center": {
+            "type": "string",
+            "default": "SUPER + A",
+            "description": "Toggle control center: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell surface toggle control-center`."
+          },
+          "bind_notifications": {
+            "type": "string",
+            "default": "SUPER + SHIFT + N",
+            "description": "Toggle notifications: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell surface toggle notifications`."
+          },
+          "bind_cheatsheet": {
+            "type": "string",
+            "default": "SUPER + Slash",
+            "description": "Toggle cheatsheet: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell surface toggle cheatsheet`."
+          },
+          "bind_keybinds": {
+            "type": "string",
+            "default": "SUPER + F1",
+            "description": "Toggle keybind help: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell keys help`."
+          },
+          "bind_settings": {
+            "type": "string",
+            "default": "SUPER + I",
+            "description": "Toggle settings: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell surface toggle settings`."
+          },
+          "bind_session": {
+            "type": "string",
+            "default": "SUPER + Escape",
+            "description": "Toggle session menu: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell surface toggle session`."
+          },
+          "bind_wallpapers": {
+            "type": "string",
+            "default": "CTRL + SUPER + T",
+            "description": "Toggle wallpaper picker: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell surface toggle wallpapers`."
+          },
+          "bind_bar": {
+            "type": "string",
+            "default": "SUPER + J",
+            "description": "Toggle bar: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell surface toggle bar`."
+          },
+          "bind_profile_next": {
+            "type": "string",
+            "default": "CTRL + SUPER + P",
+            "description": "Switch to the next profile: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell profile next`."
+          },
+          "bind_inspector": {
+            "type": "string",
+            "default": "",
+            "description": "Toggle inspector: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell surface toggle inspector`."
+          },
+          "extra_binds": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "More binds: key chord -> mesh-shell arguments, e.g. {\"SUPER + O\": \"surface toggle @mesh/glass-widgets\"}."
+          },
+          "window": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Your own window look. Each value set here replaces the theme's (--window-* tokens); an empty object follows the theme.",
+            "properties": {
+              "rounding": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 64,
+                "description": "Window corner radius in pixels (--window-radius)."
+              },
+              "border_size": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 16,
+                "description": "Window border width in pixels (--window-border-width)."
+              },
+              "gaps_in": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 64,
+                "description": "Gap between windows in pixels (--window-gap-inner)."
+              },
+              "gaps_out": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 128,
+                "description": "Gap to the screen edge in pixels (--window-gap-outer)."
+              },
+              "active_border": {
+                "type": "string",
+                "description": "Focused window border color, CSS (--window-border-active)."
+              },
+              "inactive_border": {
+                "type": "string",
+                "description": "Unfocused window border color, CSS (--window-border-inactive)."
+              },
+              "shadow": {
+                "type": "boolean",
+                "description": "Draw a window shadow (--window-shadow other than none)."
+              },
+              "shadow_color": {
+                "type": "string",
+                "description": "Window shadow color, CSS."
+              },
+              "shadow_range": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 200,
+                "description": "Window shadow range in pixels."
+              },
+              "blur": {
+                "type": "boolean",
+                "description": "Blur behind translucent windows (--window-blur above 0)."
+              },
+              "blur_size": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 40,
+                "description": "Blur size; unset derives it from --window-blur."
+              },
+              "blur_passes": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 6,
+                "description": "Blur passes; unset derives them from --window-blur."
+              }
+            }
+          },
+          "active_opacity": {
+            "type": "number",
+            "description": "Focused window opacity, 0.1-1 (rendering)."
+          },
+          "inactive_opacity": {
+            "type": "number",
+            "description": "Unfocused window opacity, 0.1-1 (rendering)."
+          },
+          "dim_inactive": {
+            "type": "boolean",
+            "description": "Dim unfocused windows (rendering)."
+          },
+          "dim_strength": {
+            "type": "number",
+            "description": "How much to dim unfocused windows, 0-1 (rendering)."
+          },
+          "animation_speed": {
+            "type": "number",
+            "description": "Animation speed multiplier; 2 plays theme durations twice as fast (animations)."
+          },
+          "glass_plugin": {
+            "type": "string",
+            "description": "Path to hyprglass.so; unset searches $HYPRGLASS_PLUGIN, the NixOS system and user profiles and /usr/lib/hyprland/plugins."
+          },
+          "glass_blur": {
+            "type": "number",
+            "description": "Base hyprglass blur strength, 0-2 (glass); unset is 0.15."
+          },
+          "glass_refraction": {
+            "type": "number",
+            "description": "Base hyprglass refraction strength, 0-1 (glass); unset is 0.4."
+          },
+          "glass_edge": {
+            "type": "number",
+            "description": "Lens edge band of cards in pixels, 4-64 (glass); pills and the dashboard scale with it. Unset is 22."
+          },
+          "themes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            },
+            "description": "Per-theme overrides, keyed by theme id: any setting here except enabled, e.g. {\"@mesh/liquid-glass:liquid-glass\": {\"glass\": true, \"window\": {\"rounding\": 22}, \"bind_launcher\": \"SUPER + Space\"}}. Applied while that theme is active; `window` values lie over the profile's one by one."
+          }
+        }
+      }
+    }
+  }
+}

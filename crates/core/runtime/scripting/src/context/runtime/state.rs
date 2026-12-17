@@ -4,7 +4,6 @@ use super::super::lookup::{lua_err, map_lua_error};
 use super::super::proxy::{
     channel_subscribers, dispatch_event_subscribers, interface_event_channel,
 };
-use super::sync::{record_changed_items, record_changed_public_member};
 use super::*;
 use mesh_core_elements::VariableStore;
 use mlua::{LuaSerdeExt, Value as LuaValue};
@@ -180,6 +179,21 @@ impl ScriptContext {
         Ok(())
     }
 
+    /// Seed a host-owned table the script may read but never write: an
+    /// assignment into it raises a Luau error instead of diverging from the
+    /// value the host renders with.
+    pub fn seed_readonly_context_global(
+        &mut self,
+        name: &str,
+        value: Value,
+    ) -> Result<(), ScriptError> {
+        self.seed_context_global(name, value)?;
+        if let mlua::Value::Table(table) = self.env().raw_get(name).map_err(map_lua_error)? {
+            table.set_readonly(true);
+        }
+        Ok(())
+    }
+
     /// Set a public member on *this component's* `_ENV`, alongside the script's
     /// own bare assignments. Unlike [`Self::seed_context_global`], it
     /// participates in reactive synchronization — for pushing a value into a
@@ -196,8 +210,7 @@ impl ScriptContext {
         let generation = self.state.mutation_generation();
         self.state.set(name.to_string(), value);
         if self.state.mutation_generation() != generation {
-            record_changed_public_member(&mut self.changed_public_members, name);
-            record_changed_items(&mut self.changed_list_items, name, None);
+            self.record_member_change(name, None);
         }
         if name == "props" {
             self.attach_prop_introspection()?;
@@ -286,8 +299,7 @@ impl ScriptContext {
             let generation = self.state.mutation_generation();
             self.state.set(name.clone(), value);
             if self.state.mutation_generation() != generation {
-                record_changed_public_member(&mut self.changed_public_members, &name);
-                record_changed_items(&mut self.changed_list_items, &name, None);
+                self.record_member_change(&name, None);
             }
         }
         if republished_props {

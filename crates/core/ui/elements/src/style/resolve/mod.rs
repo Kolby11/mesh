@@ -27,6 +27,7 @@ pub use matching::selector_matches_attrs;
 pub(super) use value::ResolutionContext;
 
 pub(crate) use cache::FinalizedStyle;
+pub use cache::{AmbientContextGuard, ambient_context, retain_latest_theme_style_caches};
 use cache::*;
 
 /// Resolves style values against a theme's design tokens.
@@ -145,6 +146,7 @@ impl<'a> StyleResolver<'a> {
                         selector: rule.selector.clone(),
                         declarations: Vec::new(),
                         container_query: None,
+                        context: None,
                     })
                     .collect::<Vec<_>>();
                 let index = StyleRuleIndex::new(&rules);

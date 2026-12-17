@@ -43,24 +43,26 @@ const SCHEMA_VERSION_KEY: &str = "schemaVersion";
 const REVISION_KEY: &str = "revision";
 static TEMP_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-/// A schema registered by the owner of one settings namespace.
+/// A schema registered by the owner of one settings namespace. Namespaces
+/// with the same document (every module without its own settings shares the
+/// module fields) may share one allocation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SettingsNamespaceSchema {
     pub namespace: String,
     pub owner: String,
-    pub schema: JsonValue,
+    pub schema: Arc<JsonValue>,
 }
 
 impl SettingsNamespaceSchema {
     pub fn new(
         namespace: impl Into<String>,
         owner: impl Into<String>,
-        schema: JsonValue,
+        schema: impl Into<Arc<JsonValue>>,
     ) -> Result<Self, SettingsSchemaError> {
         let candidate = Self {
             namespace: namespace.into(),
             owner: owner.into(),
-            schema,
+            schema: schema.into(),
         };
         candidate.validate()?;
         Ok(candidate)
@@ -105,10 +107,10 @@ impl SettingsNamespaceSchema {
             .as_object()
             .is_some_and(|schema| !schema.contains_key("type"))
         {
-            self.schema = serde_json::json!({
+            self.schema = Arc::new(serde_json::json!({
                 "type": "object",
-                "properties": self.schema,
-            });
+                "properties": (*self.schema).clone(),
+            }));
         }
         self
     }
@@ -252,6 +254,13 @@ impl SettingsStore {
         self.revision
     }
 
+    /// Report a finding about the document that validation cannot see, such
+    /// as a preference the active layout cannot honour.
+    pub fn push_document_diagnostic(&mut self, diagnostic: SettingsDiagnostic) {
+        self.document_diagnostics.push(diagnostic.clone());
+        self.diagnostics.push(diagnostic);
+    }
+
     /// Everything rejected while resolving the shell namespace, file top
     /// level, and owner-registered namespaces.
     pub fn diagnostics(&self) -> &[SettingsDiagnostic] {
@@ -341,6 +350,20 @@ impl SettingsStore {
     pub fn merge_namespace(&mut self, name: &str, value: &JsonValue) {
         let mut current = self.stored(name);
         merge_json(&mut current, value);
+        self.set_namespace(name, current);
+    }
+
+    /// Replace one top-level field of a namespace as a whole, keeping its
+    /// other stored keys. Unlike [`Self::merge_namespace`], an object value
+    /// drops keys the stored object had and the new one lacks.
+    pub fn set_namespace_field(&mut self, name: &str, field: &str, value: JsonValue) {
+        let mut current = self.stored(name);
+        if !current.is_object() {
+            current = JsonValue::Object(JsonMap::new());
+        }
+        if let Some(fields) = current.as_object_mut() {
+            fields.insert(field.to_owned(), value);
+        }
         self.set_namespace(name, current);
     }
 

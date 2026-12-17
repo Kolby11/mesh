@@ -15,12 +15,14 @@ pub(super) fn compute_fresh_retained_layout(
     state.node_map.clear();
     state.stable_node_ids.clear();
     state.text_nodes.clear();
+    state.component_wrappers.clear();
 
     match build_taffy_tree(
         root,
         &mut state.tree,
         &mut state.node_map,
         &mut state.text_nodes,
+        &mut state.component_wrappers,
         &mut report,
     ) {
         Ok(root_id) => {
@@ -30,10 +32,11 @@ pub(super) fn compute_fresh_retained_layout(
             if let Err(error) = tree.compute_layout_with_measure(
                 root_id,
                 available_space,
-                |known_dimensions, available_space, _node_id, context, _style| {
+                |known_dimensions, available_space, _node_id, context, style| {
                     measure_taffy_node(
                         known_dimensions,
                         available_space,
+                        style,
                         context.map(|node_id| *node_id),
                         text_nodes,
                         intrinsic_cache,
@@ -92,7 +95,8 @@ pub(super) fn compute_structural_retained_layout(
         .map(|(_, taffy_id)| *taffy_id)
         .collect::<HashSet<_>>();
 
-    match reconcile_retained_taffy_node(root, state, &mut report) {
+    state.component_wrappers.clear();
+    match reconcile_retained_taffy_node(root, false, state, &mut report) {
         Ok(root_id) => {
             let stale_roots = obsolete_taffy_ids
                 .iter()
@@ -130,10 +134,11 @@ pub(super) fn compute_structural_retained_layout(
             if let Err(error) = tree.compute_layout_with_measure(
                 root_id,
                 available_space,
-                |known_dimensions, available_space, _node_id, context, _style| {
+                |known_dimensions, available_space, _node_id, context, style| {
                     measure_taffy_node(
                         known_dimensions,
                         available_space,
+                        style,
                         context.map(|node_id| *node_id),
                         text_nodes,
                         intrinsic_cache,
@@ -171,11 +176,13 @@ pub(super) fn compute_structural_retained_layout(
 
 pub(super) fn reconcile_retained_taffy_node(
     node: &WidgetNode,
+    in_component_wrapper: bool,
     state: &mut PerSurfaceLayoutState,
     report: &mut TaffyLayoutReport,
 ) -> Result<TaffyNodeId, taffy::TaffyError> {
     crate::frame_work::visit(crate::frame_work::Pass::LayoutBuild);
-    let style = taffy_style_for_node(node, report);
+    let style = taffy_style_for_node(node, in_component_wrapper, report);
+    let proxies = proxies_component_root(node);
     let retained = node.has_mesh_key() && state.stable_node_ids.contains(&node.id);
     let taffy_id = if retained {
         if let Some(existing) = state.node_map.get(&node.id).copied() {
@@ -196,11 +203,14 @@ pub(super) fn reconcile_retained_taffy_node(
 
     update_text_context(node, &mut state.tree, taffy_id, &mut state.text_nodes)?;
     state.node_map.insert(node.id, taffy_id);
+    if proxies {
+        remember_component_wrapper(node, taffy_id, state);
+    }
 
     let child_ids = node
         .children
         .iter()
-        .map(|child| reconcile_retained_taffy_node(child, state, report))
+        .map(|child| reconcile_retained_taffy_node(child, proxies, state, report))
         .collect::<Result<Vec<_>, _>>()?;
     if state.tree.children(taffy_id)? != child_ids {
         state.tree.set_children(taffy_id, &child_ids)?;
@@ -210,16 +220,23 @@ pub(super) fn reconcile_retained_taffy_node(
 
 pub(super) fn update_retained_node_styles(
     node: &WidgetNode,
+    in_component_wrapper: bool,
     state: &mut PerSurfaceLayoutState,
     mark_dirty: bool,
     dirty_node_ids: Option<&HashSet<NodeId>>,
     report: &mut TaffyLayoutReport,
 ) -> Result<(), taffy::TaffyError> {
     crate::frame_work::visit(crate::frame_work::Pass::LayoutSync);
+    let proxies = proxies_component_root(node);
     if let Some(taffy_id) = retained_taffy_id(node, state) {
-        let node_dirty = dirty_node_ids.is_none_or(|ids| ids.contains(&node.id));
+        let node_dirty = dirty_node_ids.is_none_or(|ids| {
+            ids.contains(&node.id) || (proxies && component_root_dirty(&node.children[0], ids))
+        });
         if node_dirty {
-            let style = taffy_style_for_node(node, report);
+            if proxies {
+                remember_component_wrapper(node, taffy_id, state);
+            }
+            let style = taffy_style_for_node(node, in_component_wrapper, report);
             if let Err(error) = state.tree.set_style(taffy_id, style) {
                 tracing::warn!(
                     target: "mesh::layout",
@@ -241,7 +258,60 @@ pub(super) fn update_retained_node_styles(
     }
 
     for child in &node.children {
-        update_retained_node_styles(child, state, mark_dirty, dirty_node_ids, report)?;
+        update_retained_node_styles(child, proxies, state, mark_dirty, dirty_node_ids, report)?;
+    }
+    Ok(())
+}
+
+/// Whether `root`'s item style, which its wrapper hoists, may have changed.
+fn component_root_dirty(root: &WidgetNode, ids: &HashSet<NodeId>) -> bool {
+    ids.contains(&root.id)
+        || (proxies_component_root(root) && component_root_dirty(&root.children[0], ids))
+}
+
+fn remember_component_wrapper(
+    node: &WidgetNode,
+    taffy_id: TaffyNodeId,
+    state: &mut PerSurfaceLayoutState,
+) {
+    state.component_wrappers.insert(
+        taffy_id,
+        own_taffy_style(node, &mut TaffyLayoutReport::default()),
+    );
+}
+
+fn has_component_wrapper_parent(state: &PerSurfaceLayoutState, taffy_id: TaffyNodeId) -> bool {
+    state
+        .tree
+        .parent(taffy_id)
+        .is_some_and(|parent| state.component_wrappers.contains_key(&parent))
+}
+
+/// Re-hoist the wrappers above a component root whose item style changed,
+/// from their remembered own styles; the snapshots carry no ancestors.
+fn rehoist_component_wrappers(
+    state: &mut PerSurfaceLayoutState,
+    mut child: TaffyNodeId,
+    mut item: taffy_style::Style,
+    mark_dirty: bool,
+) -> Result<(), taffy::TaffyError> {
+    while let Some(wrapper) = state.tree.parent(child)
+        && let Some(own) = state.component_wrappers.get(&wrapper)
+    {
+        let mut wrapper_item = own.clone();
+        hoist_component_root(&mut wrapper_item, &item);
+        let mut style = wrapper_item.clone();
+        if has_component_wrapper_parent(state, wrapper) {
+            fill_component_wrapper(&mut style);
+        }
+        if state.tree.style(wrapper)? != &style {
+            state.tree.set_style(wrapper, style)?;
+            if mark_dirty {
+                state.tree.mark_dirty(wrapper)?;
+            }
+        }
+        item = wrapper_item;
+        child = wrapper;
     }
     Ok(())
 }
@@ -263,7 +333,14 @@ pub(super) fn update_retained_node_snapshots(
         let Some(taffy_id) = retained_taffy_id(node, state) else {
             continue;
         };
-        let style = taffy_style_for_node(node, report);
+        if proxies_component_root(node) {
+            remember_component_wrapper(node, taffy_id, state);
+        }
+        let item = item_taffy_style(node, report);
+        let mut style = item.clone();
+        if has_component_wrapper_parent(state, taffy_id) {
+            fill_component_wrapper(&mut style);
+        }
         if let Err(error) = state.tree.set_style(taffy_id, style) {
             tracing::warn!(
                 target: "mesh::layout",
@@ -281,6 +358,7 @@ pub(super) fn update_retained_node_snapshots(
             return Err(error);
         }
         update_text_context(node, &mut state.tree, taffy_id, &mut state.text_nodes)?;
+        rehoist_component_wrappers(state, taffy_id, item, mark_dirty)?;
     }
     Ok(())
 }
@@ -292,11 +370,13 @@ pub(super) fn update_text_context(
     text_nodes: &mut HashMap<NodeId, TextMeasureData>,
 ) -> Result<(), taffy::TaffyError> {
     if node.tag == "text" {
-        let content = node
-            .attributes
-            .get(Prop::Content)
-            .map(String::as_str)
-            .unwrap_or_default();
+        let content = node.shaped_text(
+            node.attributes
+                .get(Prop::Content)
+                .map(String::as_str)
+                .unwrap_or_default(),
+        );
+        let content = content.as_ref();
         let unchanged = text_nodes.get(&node.id).is_some_and(|existing| {
             existing.content.as_ref() == content
                 && existing.font_family == node.computed_style.font_family
@@ -307,18 +387,14 @@ pub(super) fn update_text_context(
                 && existing.line_height == node.computed_style.line_height
                 && existing.text_direction == node.computed_style.text_direction
                 && existing.white_space == node.computed_style.white_space
+                && existing.max_lines == node.computed_style.text_line_limit()
                 && existing.language.as_ref()
                     == node
                         .attributes
                         .get(Prop::Lang)
                         .map(String::as_str)
                         .unwrap_or_default()
-                && existing.shaping_features.as_ref()
-                    == node
-                        .attributes
-                        .get(Prop::FontFeatures)
-                        .map(String::as_str)
-                        .unwrap_or_default()
+                && existing.shaping_features.as_ref() == node.shaping_features()
         });
         if !unchanged {
             text_nodes.insert(
@@ -334,16 +410,13 @@ pub(super) fn update_text_context(
                     line_height: node.computed_style.line_height,
                     text_direction: node.computed_style.text_direction,
                     white_space: node.computed_style.white_space,
+                    max_lines: node.computed_style.text_line_limit(),
                     language: node
                         .attributes
                         .get(Prop::Lang)
                         .map(|value| Arc::from(value.as_str()))
                         .unwrap_or_default(),
-                    shaping_features: node
-                        .attributes
-                        .get(Prop::FontFeatures)
-                        .map(|value| Arc::from(value.as_str()))
-                        .unwrap_or_default(),
+                    shaping_features: Arc::from(node.shaping_features()),
                 },
             );
             // Taffy caches the old measurement until the node is dirtied;
@@ -374,11 +447,18 @@ pub(super) fn preserve_text_patch_geometry(
         let Some(id) = retained_taffy_id(node, state) else {
             return false;
         };
-        if node.tag != "text" || !node.children.is_empty() {
+        let mut report = TaffyLayoutReport::default();
+        let in_wrapper = has_component_wrapper_parent(state, id);
+        if state.tree.style(id).ok() != Some(&taffy_style_for_node(node, in_wrapper, &mut report)) {
             return false;
         }
-        let mut report = TaffyLayoutReport::default();
-        if state.tree.style(id).ok() != Some(&taffy_style_for_node(node, &mut report)) {
+        // Only text leaves are measured, so an element whose Taffy style is
+        // unchanged (a button whose `title` changed beside its text) brings no
+        // new layout input.
+        if node.tag != "text" && !state.text_nodes.contains_key(&node.id) {
+            continue;
+        }
+        if node.tag != "text" || !node.children.is_empty() {
             return false;
         }
         let Some(old) = state.text_nodes.get(&node.id) else {

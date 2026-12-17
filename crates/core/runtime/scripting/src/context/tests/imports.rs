@@ -221,6 +221,60 @@ end
 }
 
 #[test]
+fn weekday_and_month_names_follow_a_locale_switch_inside_effects() {
+    let caps = CapabilitySet::from_ids(["locale.read"]);
+    let mut ctx = ScriptContext::new("@mesh/locale-names-test", caps).unwrap();
+    let english = LocaleEngine::new("en");
+    ctx.set_i18n_translator(&english.module_translator("@mesh/locale-names-test"));
+    ctx.load_script(
+        r#"
+local locale = require("mesh.locale")
+-- Noon UTC is the same calendar day in every zone from UTC-12 to +11.
+local noon = 43200
+effect(function()
+    weekday = locale.format_weekday(noon)
+    weekday_short = locale.format_weekday(noon, "short")
+    month = locale.format_month(noon)
+    month_short = mesh.locale.format_month(noon, "short")
+    badge = locale.upper(weekday_short .. " " .. month_short)
+    lowered = mesh.locale.lower("ŠTVRTOK")
+end)
+function bad_weekday() return locale.format_weekday(noon, "narrow") end
+function bad_month() return locale.format_month("yesterday") end
+"#,
+    )
+    .unwrap();
+
+    let read = |ctx: &ScriptContext| {
+        [
+            "weekday",
+            "weekday_short",
+            "month",
+            "month_short",
+            "badge",
+            "lowered",
+        ]
+        .map(|name| ctx.state.get(name).unwrap_or_default())
+    };
+    assert!(ctx.run_reactive_effects().is_empty());
+    assert_eq!(
+        read(&ctx),
+        ["Thursday", "Thu", "January", "Jan", "THU JAN", "štvrtok"].map(serde_json::Value::from)
+    );
+
+    let slovak = LocaleEngine::with_fallback_locale("sk-SK", "en");
+    ctx.set_i18n_translator(&slovak.module_translator("@mesh/locale-names-test"));
+    assert!(ctx.run_reactive_effects().is_empty());
+    assert_eq!(
+        read(&ctx),
+        ["štvrtok", "št", "január", "jan", "ŠT JAN", "štvrtok"].map(serde_json::Value::from)
+    );
+
+    assert!(ctx.call_handler("bad_weekday", &[]).is_err());
+    assert!(ctx.call_handler("bad_month", &[]).is_err());
+}
+
+#[test]
 fn locale_current_reads_the_host_owned_translation_snapshot() {
     let caps = CapabilitySet::from_ids(["locale.read"]);
     let mut ctx = ScriptContext::new("@mesh/locale-test", caps).unwrap();
@@ -910,6 +964,50 @@ end
 }
 
 #[test]
+fn a_partial_payload_reads_contract_defaults_for_the_fields_it_lacks() {
+    let mut catalog = contract_only_bluetooth_catalog();
+    catalog.register_provider(mesh_core_service::InterfaceProvider {
+        interface: "mesh.bluetooth".into(),
+        version: Some("1.0".into()),
+        base_module: None,
+        provider_module: "@mesh/bluez".into(),
+        backend_name: "bluez".into(),
+        priority: 100,
+    });
+    let caps = CapabilitySet::from_ids(["service.bluetooth.read"]);
+    let mut ctx = ScriptContext::new("@mesh/settings", caps).unwrap();
+    ctx.set_interface_catalog(catalog);
+    ctx.load_script(
+        r#"
+local bluetooth = require("mesh.bluetooth")
+function read()
+    available = bluetooth.available
+    powered = bluetooth.powered
+    nested_powered = bluetooth.state.powered
+    adapter_is_nil = bluetooth.adapter == nil
+    snapshot = bluetooth.__mesh_snapshot()
+end
+"#,
+    )
+    .unwrap();
+    // The shell's lifecycle transition publishes `available` alone before the
+    // provider's first snapshot.
+    ctx.apply_service_payload("bluetooth", &serde_json::json!({ "available": true }));
+    ctx.call_handler("read", &[]).unwrap();
+
+    assert_eq!(ctx.state.get("available"), Some(Value::Bool(true)));
+    assert_eq!(ctx.state.get("powered"), Some(Value::Bool(false)));
+    assert_eq!(ctx.state.get("nested_powered"), Some(Value::Bool(false)));
+    assert_eq!(ctx.state.get("adapter_is_nil"), Some(Value::Bool(true)));
+    let snapshot: Value =
+        serde_json::from_str(ctx.state.get("snapshot").unwrap().as_str().unwrap()).unwrap();
+    assert_eq!(
+        snapshot["state"],
+        serde_json::json!({ "available": true, "powered": false })
+    );
+}
+
+#[test]
 fn absent_optional_import_binds_an_unavailable_proxy() {
     let caps = CapabilitySet::from_ids(["service.bluetooth.read"]);
     let mut ctx = ScriptContext::new("@mesh/settings", caps).unwrap();
@@ -994,7 +1092,7 @@ end
     ctx.call_handler("read_after", &[]).unwrap();
 
     assert_eq!(ctx.state.get("before"), Some(Value::Bool(false)));
-    assert_eq!(ctx.state.get("after"), None);
+    assert_eq!(ctx.state.get("after"), Some(Value::Bool(true)));
 }
 
 #[test]
@@ -1049,6 +1147,40 @@ escaped = pcall(require, "@alice/kit/../volume")
     assert_eq!(ctx.state.get("leaked"), Some(Value::Bool(true)));
     assert_eq!(ctx.state.get("undeclared"), Some(Value::Bool(false)));
     assert_eq!(ctx.state.get("escaped"), Some(Value::Bool(false)));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn named_component_export_resolves_before_a_library_file_of_the_same_name() {
+    let root =
+        std::env::temp_dir().join(format!("mesh-luau-component-export-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("mixer.luau"), "return { library = true }").unwrap();
+    std::fs::write(root.join("model.luau"), "return { library = true }").unwrap();
+    let mut libraries = LuauLibraries::default();
+    libraries.insert("@alice/audio", &root);
+    libraries.insert_component("@alice/audio/mixer");
+    libraries.insert_component("@bob/kit/view");
+    let mut ctx = ScriptContext::new("@alice/widget", CapabilitySet::default()).unwrap();
+    ctx.set_luau_libraries(libraries);
+    ctx.load_script(
+        r#"
+local Mixer = require("@alice/audio/mixer")
+mixer_is_component = Mixer.__mesh_component_definition == true and Mixer.library == nil
+mixer_source = Mixer.source
+model_is_library = require("@alice/audio/model").library == true
+view_is_component = require("@bob/kit/view").__mesh_component_definition == true
+"#,
+    )
+    .unwrap();
+
+    assert_eq!(ctx.state.get("mixer_is_component"), Some(Value::Bool(true)));
+    assert_eq!(
+        ctx.state.get("mixer_source"),
+        Some(Value::String("@alice/audio/mixer".into()))
+    );
+    assert_eq!(ctx.state.get("model_is_library"), Some(Value::Bool(true)));
+    assert_eq!(ctx.state.get("view_is_component"), Some(Value::Bool(true)));
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -1222,4 +1354,22 @@ nested_default = thermal.state.temperature
     assert_eq!(ctx.state.get("nested_hidden"), Some(Value::Bool(true)));
     assert_eq!(ctx.state.get("direct_default"), Some(Value::from(20)));
     assert_eq!(ctx.state.get("nested_default"), Some(Value::from(20)));
+}
+
+#[test]
+fn locale_hour_cycle_reports_the_effective_cycle() {
+    let caps = CapabilitySet::from_ids(["locale.read"]);
+    let mut ctx = ScriptContext::new("@mesh/locale-test", caps).unwrap();
+    ctx.load_script(
+        r#"
+cycle = ""
+function read_cycle()
+    cycle = mesh.locale.hour_cycle()
+end
+"#,
+    )
+    .unwrap();
+    ctx.call_handler("read_cycle", &[]).unwrap();
+    let cycle = ctx.state.get("cycle").unwrap();
+    assert!(cycle == serde_json::json!("h12") || cycle == serde_json::json!("h23"), "{cycle}");
 }

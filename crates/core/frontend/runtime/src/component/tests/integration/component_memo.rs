@@ -125,11 +125,11 @@ fn memo_surface(parent_src: &str, locals: &[(&str, &str)]) -> FrontendSurfaceCom
     let compiled = CompiledFrontendModule {
         manifest: minimal_test_manifest(PARENT_ID),
         source_path: PathBuf::from("src/main.mesh"),
-        component: parse_component(parent_src).unwrap(),
+        component: parse_component(parent_src).unwrap().into(),
         public_props: Default::default(),
         local_components: locals
             .iter()
-            .map(|(alias, src)| ((*alias).to_string(), parse_component(src).unwrap()))
+            .map(|(alias, src)| ((*alias).to_string(), parse_component(src).unwrap().into()))
             .collect(),
         module_component_imports: HashMap::new(),
         watched_paths: Vec::new(),
@@ -441,6 +441,10 @@ items = { { label = "first" }, { label = "second" } }
     component
         .paint_raster(&theme, SurfaceExtent::unpadded(240, 60), &mut initial, 1.0)
         .unwrap();
+    // Two loop-rendered roots overfill the surface measured from the first;
+    // their 22px text roots shrink to their content once, changing the
+    // container size the memo is keyed by.
+    rebuild(&mut component, 240, 60);
     rebuild(&mut component, 240, 60);
 
     assert_eq!(
@@ -528,6 +532,9 @@ items = { { id = "first", label = "First" }, { id = "second", label = "Second" }
     component
         .paint_raster(&theme, SurfaceExtent::unpadded(240, 60), &mut initial, 1.0)
         .unwrap();
+    // As in `loop_rendered_local_aliases_have_independent_positional_instances`,
+    // the overfull surface settles on the second rebuild.
+    rebuild(&mut component, 240, 60);
     rebuild(&mut component, 240, 60);
     let hits_before = component.component_memo_hit_count();
 
@@ -711,6 +718,13 @@ fn memo_slot_surface(contribution_count: usize) -> FrontendSurfaceComponent {
 /// A host whose slot holds one contribution per `(source module, local id,
 /// label)` entry, each rendering its label.
 fn slot_surface(entries: &[(String, String, String)]) -> FrontendSurfaceComponent {
+    slot_surface_with_widget_capabilities(entries, &[])
+}
+
+fn slot_surface_with_widget_capabilities(
+    entries: &[(String, String, String)],
+    widget_capabilities: &[&str],
+) -> FrontendSurfaceComponent {
     const POINT: &str = "test.memo.slot";
     let mut parent_manifest = minimal_test_manifest(PARENT_ID);
     parent_manifest.hosted_extension_points.insert(
@@ -723,7 +737,8 @@ fn slot_surface(entries: &[(String, String, String)]) -> FrontendSurfaceComponen
         component: parse_component(&format!(
             "<template><slot extension-point=\"{POINT}\"/></template>"
         ))
-        .unwrap(),
+        .unwrap()
+        .into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),
@@ -732,10 +747,16 @@ fn slot_surface(entries: &[(String, String, String)]) -> FrontendSurfaceComponen
     };
     let mut widget_manifest = minimal_test_manifest("@test/memo-slot-widget");
     widget_manifest.package.module_type = mesh_core_module::ModuleType::Widget;
+    widget_manifest
+        .capabilities
+        .required
+        .extend(widget_capabilities.iter().map(|capability| capability.to_string()));
     let contribution_compiled = CompiledFrontendModule {
         manifest: widget_manifest,
         source_path: PathBuf::from("src/main.mesh"),
-        component: parse_component("<template><text content=\"{label}\"/></template>").unwrap(),
+        component: parse_component("<template><text content=\"{label}\"/></template>")
+            .unwrap()
+            .into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),
@@ -829,6 +850,19 @@ fn equal_local_contribution_ids_from_different_modules_get_separate_instances() 
     assert!(keys.iter().any(|key| key.ends_with("/@alice/weather:status")), "{keys:?}");
     assert!(keys.iter().any(|key| key.ends_with("/@bob/battery:status")), "{keys:?}");
     assert!(keys.iter().any(|key| key.ends_with("/clock")), "{keys:?}");
+}
+
+#[test]
+fn slot_contribution_services_are_cached_for_the_host_surface() {
+    let entries = [("@test/memo-slot-widget", "status", "status")]
+        .map(|(source, id, label)| (source.to_string(), id.to_string(), label.to_string()));
+    let component =
+        slot_surface_with_widget_capabilities(&entries, &["service.mesh.packages.read"]);
+    assert!(
+        component.declared_service_names.contains("mesh.packages"),
+        "a slotted contribution's declared service must keep the host's payload cache warm: {:?}",
+        component.declared_service_names
+    );
 }
 
 #[test]
@@ -1101,7 +1135,8 @@ local MenuPopover = require("@mesh/menu-popover")
 </script>
 "#,
         )
-        .unwrap(),
+        .unwrap()
+        .into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::from([(
@@ -1114,7 +1149,7 @@ local MenuPopover = require("@mesh/menu-popover")
     let popover_compiled = CompiledFrontendModule {
         manifest: popover_manifest,
         source_path: PathBuf::from("src/main.mesh"),
-        component: parse_component(popover_src).unwrap(),
+        component: parse_component(popover_src).unwrap().into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),
@@ -1309,6 +1344,9 @@ box { transition: none; }
             assert_projection(a, b);
         }
     }
+    // `transition: none` does not stop layout animation, which samples the
+    // frame time; both surfaces must paint at the same time to match.
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut memo = memo_surface(SOURCE, &[("Child", CHILD)]);
     let mut fresh = memo_surface(SOURCE, &[("Child", CHILD)]);
     for _ in 0..3 {
@@ -1961,6 +1999,7 @@ fn memo_reuse_confirms_equal_fingerprints_by_value() {
         &instance,
         7,
         crate::component::memo::MemoPropsRef::Component(&stored, &calls),
+        None,
         10.0,
         10.0,
         component.memo_effect_marks(),
@@ -1971,6 +2010,7 @@ fn memo_reuse_confirms_equal_fingerprints_by_value() {
             &instance,
             7,
             crate::component::memo::MemoPropsRef::Component(props, &calls),
+            None,
             10.0,
             10.0,
         )

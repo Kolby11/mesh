@@ -1553,10 +1553,10 @@ fn sparse_fill_opacity_transitions_match_a_fresh_list() {
             2 => cell.children.clear(),
             3 => {
                 cell.computed_style.border_width = mesh_core_elements::style::Edges::all(2.0);
-                cell.computed_style.border_color = Color::from_hex("#ff7080").unwrap();
+                cell.computed_style.border_color = Color::from_hex("#ff7080").unwrap().into();
             }
             4 => cell.computed_style.opacity = 1.0,
-            5 => cell.computed_style.border_color = Color::TRANSPARENT,
+            5 => cell.computed_style.border_color = Color::TRANSPARENT.into(),
             6 => cell.computed_style.opacity = 0.625,
             7 => {
                 cell.computed_style.background_color = Color::TRANSPARENT;

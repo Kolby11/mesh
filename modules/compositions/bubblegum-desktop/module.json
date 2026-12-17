@@ -24,6 +24,14 @@
             }
           }
         },
+        "@mesh/profile-switcher": {
+          "props": {
+            "global": {
+              "menu_surface": "var(--color-surface)",
+              "menu_outline": "var(--color-outline)"
+            }
+          }
+        },
         "@mesh/glass-widgets": {
           "props": {
             "global": {
@@ -39,13 +47,6 @@
         "@mesh/glass-notifications#default": {
           "surface": {
             "anchor": "right"
-          }
-        },
-        "@mesh/glass-notifications": {
-          "props": {
-            "global": {
-              "right_aligned": true
-            }
           }
         }
       },

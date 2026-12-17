@@ -26,7 +26,27 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
     },
     CssProp {
         name: "border-color",
-        description: "Border color.",
+        description: "Border color: one to four colors in top, right, bottom, left order.",
+        values: &["transparent", "var()"],
+    },
+    CssProp {
+        name: "border-top-color",
+        description: "Top border color.",
+        values: &["transparent", "var()"],
+    },
+    CssProp {
+        name: "border-right-color",
+        description: "Right border color.",
+        values: &["transparent", "var()"],
+    },
+    CssProp {
+        name: "border-bottom-color",
+        description: "Bottom border color.",
+        values: &["transparent", "var()"],
+    },
+    CssProp {
+        name: "border-left-color",
+        description: "Left border color.",
         values: &["transparent", "var()"],
     },
     CssProp {
@@ -36,22 +56,22 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
     },
     CssProp {
         name: "border-top",
-        description: "Top border shorthand: width, style keyword, color. The color applies to every side.",
+        description: "Top border shorthand: width, style keyword, color for that side only.",
         values: &["none", "1px solid var(--color-outline)"],
     },
     CssProp {
         name: "border-right",
-        description: "Right border shorthand: width, style keyword, color. The color applies to every side.",
+        description: "Right border shorthand: width, style keyword, color for that side only.",
         values: &["none", "1px solid var(--color-outline)"],
     },
     CssProp {
         name: "border-bottom",
-        description: "Bottom border shorthand: width, style keyword, color. The color applies to every side.",
+        description: "Bottom border shorthand: width, style keyword, color for that side only.",
         values: &["none", "1px solid var(--color-outline)"],
     },
     CssProp {
         name: "border-left",
-        description: "Left border shorthand: width, style keyword, color. The color applies to every side.",
+        description: "Left border shorthand: width, style keyword, color for that side only.",
         values: &["none", "1px solid var(--color-outline)"],
     },
     CssProp {
@@ -85,9 +105,34 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
         values: &[],
     },
     CssProp {
+        name: "text-transform",
+        description: "Case mapping applied before the text is shaped and measured; inherited.",
+        values: &["none", "uppercase", "lowercase", "capitalize"],
+    },
+    CssProp {
+        name: "font-feature-settings",
+        description: "OpenType features such as \"tnum\" or \"tnum\", \"zero\"; inherited. The font-features attribute wins when both are set.",
+        values: &["normal", "\"tnum\"", "\"zero\"", "\"liga\" 0"],
+    },
+    CssProp {
+        name: "text-shadow",
+        description: "Comma-separated text shadows: offset-x offset-y [blur] [color]; inherited.",
+        values: &["none"],
+    },
+    CssProp {
         name: "text-overflow",
         description: "Text truncation behavior.",
         values: &["clip", "ellipsis"],
+    },
+    CssProp {
+        name: "line-clamp",
+        description: "Wrap to at most N lines; the last kept line ends in an ellipsis.",
+        values: &["none"],
+    },
+    CssProp {
+        name: "-webkit-line-clamp",
+        description: "Alias of line-clamp.",
+        values: &["none"],
     },
     CssProp {
         name: "line-height",
@@ -282,6 +327,16 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
         description: "Opacity (0.0 = invisible, 1.0 = fully visible).",
         values: &["0", "0.5", "1"],
     },
+    CssProp {
+        name: "mask-image",
+        description: "Alpha mask over the element and its descendants: none or one linear-gradient() whose stops take %, px or calc(% ± px).",
+        values: &["none", "linear-gradient()"],
+    },
+    CssProp {
+        name: "scroll-fade",
+        description: "Fades a scroll container's edges over this length, only where content is scrolled past them.",
+        values: &["none", "24px"],
+    },
     // Flexbox layout
     CssProp {
         name: "display",
@@ -386,12 +441,12 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
     },
     CssProp {
         name: "gap",
-        description: "Gap between flex children.",
+        description: "Gap between flex children: one or two lengths (row, column) in px or em of the node's font size.",
         values: &[],
     },
     CssProp {
         name: "column-gap",
-        description: "Horizontal gap between flex children.",
+        description: "Horizontal gap between flex children, in px or em of the node's font size.",
         values: &[],
     },
     CssProp {

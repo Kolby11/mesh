@@ -78,11 +78,15 @@ impl FrontendSurfaceComponent {
         if matches!(key.as_str(), "Tab") && !modifiers.ctrl && !modifiers.alt {
             self.clear_selection();
             self.invalidate_interaction_restyle();
+            if self.reveal_unshown_auto_focus(tree, modifiers.shift) {
+                return Ok(Vec::new());
+            }
             return self.handle_tab_with_cross_surface(tree, modifiers.shift);
         }
         if matches!(key.as_str(), "Escape") && !modifiers.ctrl && !modifiers.alt {
             if self.embedded_popover_return_focus.is_some() {
-                self.pending_embedded_popover_focus_restore = true;
+                self.pending_embedded_popover_focus_restore =
+                    Some(self.focus_visible_key.is_some());
             }
             if let Some(requests) = self.handle_escape_with_cross_surface()? {
                 self.clear_selection();
@@ -112,7 +116,9 @@ impl FrontendSurfaceComponent {
         // A key aimed at the focused element makes its focus visible. A lone
         // modifier is not: it is usually half of a compositor shortcut, and
         // lighting the ring on a button the pointer just clicked is noise.
-        if !is_modifier_key(&key) {
+        // Escape is not either: it dismisses, and lighting the ring on the
+        // trigger of a popover the pointer opened would be the same noise.
+        if !is_modifier_key(&key) && key != "Escape" {
             let mut transaction = self.interaction_state.begin();
             transaction.focus(self.focused_id, true);
             self.commit_interaction_delta(transaction);
@@ -481,7 +487,10 @@ impl FrontendSurfaceComponent {
             .get(Prop::AriaHaspopup)
             .is_some_and(|value| value == "true" || value == "menu")
         {
-            self.pending_embedded_popover_focus = Some(true);
+            self.pending_embedded_popover_focus = Some(crate::component::PendingPopoverFocus {
+                visible: true,
+                popover_key: None,
+            });
         }
         self.call_resolved_node_handler(target.node, "click", &[event])
     }
@@ -984,15 +993,15 @@ impl FrontendSurfaceComponent {
             "toggle" => self.key_hints.sticky = !self.key_hints.sticky,
             "hold" => {
                 self.key_hints.held = true;
-                self.key_hints.down_at = Some(std::time::Instant::now());
+                self.key_hints.down_at = Some(mesh_core_scripting::clock::now());
             }
             _ if self.key_hints.sticky => {
                 self.key_hints.sticky = false;
-                self.key_hints.down_at = Some(std::time::Instant::now());
+                self.key_hints.down_at = Some(mesh_core_scripting::clock::now());
             }
             _ => {
                 self.key_hints.held = true;
-                self.key_hints.down_at = Some(std::time::Instant::now());
+                self.key_hints.down_at = Some(mesh_core_scripting::clock::now());
             }
         }
         self.mark_key_hints_changed();

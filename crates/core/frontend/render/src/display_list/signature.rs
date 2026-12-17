@@ -5,7 +5,7 @@ use std::path::Path;
 #[cfg(test)]
 use mesh_core_elements::BoxShadow;
 use mesh_core_elements::style::{BackgroundPaint, Color, GradientGeometry};
-use mesh_core_elements::{AffineTransform, LayoutRect, WidgetNode};
+use mesh_core_elements::{AffineTransform, LayoutRect, TextShadow, WidgetNode};
 
 use crate::FractionalScale;
 use crate::paint_input::{PaintInput, PaintPrimitiveSlot};
@@ -79,11 +79,10 @@ pub(super) fn for_each_primitive_slot(
         emitted = true;
         visit(DisplayPrimitiveSlot::Background);
     }
-    if node.computed_style.border_color.a > 0
-        && (node.computed_style.border_width.top > 0.0
-            || node.computed_style.border_width.right > 0.0
-            || node.computed_style.border_width.bottom > 0.0
-            || node.computed_style.border_width.left > 0.0)
+    if node
+        .computed_style
+        .border_color
+        .paints(&node.computed_style.border_width)
     {
         emitted = true;
         visit(DisplayPrimitiveSlot::Border);
@@ -149,6 +148,7 @@ pub(super) fn visual_bounds_for_node_with_transform(
         },
         node.computed_style.box_shadow,
         &node.computed_style.additional_box_shadows,
+        super::build::painted_text_shadows(node),
         node.computed_style.outline.extent(),
         node.computed_style.filter.blur_radius,
     )
@@ -235,9 +235,13 @@ pub(super) fn hash_batch_material(
         DisplayPrimitiveSlot::Background => {
             hash_color(node.computed_style.background_color, hasher);
             hash_background_paint(&node.computed_style.background_paint, hasher);
+            node.computed_style.background_size.hash(hasher);
+            node.computed_style.background_repeat.hash(hasher);
         }
         DisplayPrimitiveSlot::Border => {
-            hash_color(node.computed_style.border_color, hasher);
+            for color in node.computed_style.border_color.sides() {
+                hash_color(color, hasher);
+            }
         }
         DisplayPrimitiveSlot::Icon => {
             hash_color(node.computed_style.color, hasher);
@@ -286,13 +290,28 @@ pub(super) fn hash_text_batch_material(node: &WidgetNode, hasher: &mut DisplaySi
     node.computed_style.font_weight.hash(hasher);
     std::mem::discriminant(&node.computed_style.font_style).hash(hasher);
     node.computed_style.letter_spacing.to_bits().hash(hasher);
+    node.computed_style.text_transform.hash(hasher);
+    node.computed_style.font_feature_settings.hash(hasher);
     node.computed_style.line_height.to_bits().hash(hasher);
     std::mem::discriminant(&node.computed_style.text_align).hash(hasher);
     std::mem::discriminant(&node.computed_style.text_direction).hash(hasher);
     std::mem::discriminant(&node.computed_style.white_space).hash(hasher);
+    for shadow in node.computed_style.text_shadows.iter() {
+        hash_text_shadow(*shadow, hasher);
+    }
     node.attributes.get(Prop::Lang).hash(hasher);
     node.attributes.get(Prop::FontFeatures).hash(hasher);
     mesh_core_resources::resource_revision().hash(hasher);
+}
+
+fn hash_text_shadow(shadow: TextShadow, hasher: &mut impl Hasher) {
+    shadow.offset_x.to_bits().hash(hasher);
+    shadow.offset_y.to_bits().hash(hasher);
+    shadow.blur_radius.to_bits().hash(hasher);
+    shadow.color.r.hash(hasher);
+    shadow.color.g.hash(hasher);
+    shadow.color.b.hash(hasher);
+    shadow.color.a.hash(hasher);
 }
 
 pub(super) fn hash_color(color: Color, hasher: &mut DisplaySignatureHasher) {
@@ -391,7 +410,10 @@ pub(super) fn batch_barrier(
         | DisplayPrimitiveSlot::Border
         | DisplayPrimitiveSlot::Generic => {}
     }
-    if node.computed_style.opacity < 1.0 {
+    if node.computed_style.opacity < 1.0
+        || node.computed_style.mask_image.is_some()
+        || node.computed_style.scroll_fade > 0.0
+    {
         return Some(DisplayBatchBarrier::Opacity);
     }
     if !node.computed_style.additional_box_shadows.is_empty()
@@ -418,7 +440,10 @@ pub(super) fn batch_barrier(
     }
     let translucent = match slot {
         DisplayPrimitiveSlot::Background => node.computed_style.background_color.a < 255,
-        DisplayPrimitiveSlot::Border => node.computed_style.border_color.a < 255,
+        DisplayPrimitiveSlot::Border => !node
+            .computed_style
+            .border_color
+            .is_opaque(&node.computed_style.border_width),
         DisplayPrimitiveSlot::Generic => false,
         DisplayPrimitiveSlot::Text | DisplayPrimitiveSlot::Icon => false,
     };

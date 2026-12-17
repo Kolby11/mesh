@@ -86,7 +86,11 @@ fn hash_material(style: &ComputedStyle) -> u64 {
     }
     hash_color(style.background_color, &mut hasher);
     hash_background_paint(&style.background_paint, &mut hasher);
-    hash_color(style.border_color, &mut hasher);
+    style.background_size.hash(&mut hasher);
+    style.background_repeat.hash(&mut hasher);
+    for color in style.border_color.sides() {
+        hash_color(color, &mut hasher);
+    }
     hash_edges(style.border_width, &mut hasher);
     hash_edges(style.padding, &mut hasher);
     hash_corners(style.border_radius, &mut hasher);
@@ -96,6 +100,8 @@ fn hash_material(style: &ComputedStyle) -> u64 {
     style.overflow_x.hash(&mut hasher);
     style.overflow_y.hash(&mut hasher);
     style.mix_blend_mode.hash(&mut hasher);
+    style.mask_image.hash(&mut hasher);
+    style.scroll_fade.to_bits().hash(&mut hasher);
     style.z_index.hash(&mut hasher);
     hash_box_shadow(style.box_shadow, &mut hasher);
     if !style.additional_box_shadows.is_empty() {
@@ -186,11 +192,13 @@ fn hash_primitive(node: &WidgetNode) -> u64 {
 
 fn text_input(node: &WidgetNode, previous: Option<&TextPaintInput>) -> TextPaintInput {
     let content = if node.tag == "text" {
+        let content = node
+            .attributes
+            .get(Prop::Text)
+            .or_else(|| node.attributes.get(Prop::Content))
+            .map(|content| node.shaped_text(content));
         retained_arc_str(
-            node.attributes
-                .get(Prop::Text)
-                .or_else(|| node.attributes.get(Prop::Content))
-                .map(String::as_str),
+            content.as_deref(),
             previous.and_then(|input| input.content.as_ref()),
         )
     } else {
@@ -202,6 +210,8 @@ fn text_input(node: &WidgetNode, previous: Option<&TextPaintInput>) -> TextPaint
         node.text_selection.hash(&mut hasher);
     }
     hash_attributes(node, &[Prop::Lang, Prop::FontFeatures], &mut hasher);
+    node.computed_style.text_transform.hash(&mut hasher);
+    node.computed_style.font_feature_settings.hash(&mut hasher);
     hash_color(node.computed_style.color, &mut hasher);
     node.computed_style.font_family.hash(&mut hasher);
     node.computed_style.font_size.to_bits().hash(&mut hasher);
@@ -210,12 +220,19 @@ fn text_input(node: &WidgetNode, previous: Option<&TextPaintInput>) -> TextPaint
     node.computed_style.font_style.hash(&mut hasher);
     node.computed_style.text_align.hash(&mut hasher);
     node.computed_style.text_overflow.hash(&mut hasher);
+    node.computed_style.line_clamp.hash(&mut hasher);
     node.computed_style.white_space.hash(&mut hasher);
     node.computed_style.text_direction.hash(&mut hasher);
     node.computed_style
         .letter_spacing
         .to_bits()
         .hash(&mut hasher);
+    for shadow in node.computed_style.text_shadows.iter() {
+        shadow.offset_x.to_bits().hash(&mut hasher);
+        shadow.offset_y.to_bits().hash(&mut hasher);
+        shadow.blur_radius.to_bits().hash(&mut hasher);
+        hash_color(shadow.color, &mut hasher);
+    }
     TextPaintInput {
         content,
         signature: hasher.finish(),

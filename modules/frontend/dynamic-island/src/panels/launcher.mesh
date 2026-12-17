@@ -1,0 +1,147 @@
+<template>
+    <column class="ln-launcher">
+        <row class="ln-head">
+            <text class="ln-heading">{heading}</text>
+            <button class="ln-all" onclick={toggleAll} aria-label={show_all and t("launcher.pinned") or t("launcher.all")}>
+                <icon class="ln-all-glyph" name={show_all and "view-grid" or "applications-all"} size="18" />
+                <text class="ln-all-text">{show_all and t("launcher.pinned") or t("launcher.all")}</text>
+            </button>
+        </row>
+        {#if #apps_list == 0}
+            <column class="ln-empty">
+                <text class="ln-empty-text">{t("launcher.empty")}</text>
+            </column>
+        {:else}
+            <scroll class="ln-grid-scroll">
+                <row class="ln-grid">
+                    {#for app in apps_list key={app.id}}
+                        <button class={"ln-tile"} onclick={launch(app.id)} aria-label={app.name} title={app.name}>
+                            <icon class="ln-tile-icon" name={app.icon} size="48" />
+                            <text class="ln-tile-name">{app.name}</text>
+                            <box class={app.running and "ln-dot ln-dot-on" or "ln-dot"} />
+                        </button>
+                    {/for}
+                </row>
+            </scroll>
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ok, apps = pcall(require, "mesh.apps")
+
+onresize = nil
+onclose = nil
+
+show_all = false
+heading = ""
+apps_list = {}
+
+local TILE_W = 150
+local TILE_H = 124
+local GAP = 10
+local PAD = 24
+local HEADER = 44
+local MAX_COLUMNS = 6
+local MAX_ROWS = 4
+local FALLBACK_COUNT = 8
+
+effect(function()
+    local list = {}
+    local seen = {}
+    if ok and apps.available then
+        local source = show_all and apps.installed or apps.apps
+        for _, app in source do
+            if not seen[app.id] and (show_all or app.pinned or app.running) then
+                seen[app.id] = true
+                table.insert(list, {
+                    id = app.id,
+                    name = app.name,
+                    icon = app.icon ~= "" and app.icon or "application-x-executable",
+                    running = app.running,
+                })
+            end
+        end
+        -- With nothing pinned or running, the first installed apps stand in.
+        if not show_all and #list == 0 then
+            for _, app in apps.installed do
+                if #list >= FALLBACK_COUNT then break end
+                table.insert(list, {
+                    id = app.id,
+                    name = app.name,
+                    icon = app.icon ~= "" and app.icon or "application-x-executable",
+                    running = app.running,
+                })
+            end
+        end
+        if show_all then
+            table.sort(list, function(a, b) return string.lower(a.name) < string.lower(b.name) end)
+        end
+    end
+    apps_list = list
+    heading = show_all and t("launcher.all") or t("panel.launcher")
+    -- The panel grows with the app count, as the reference grid does.
+    local count = math.max(1, #list)
+    local columns = math.clamp(count, 3, if show_all then MAX_COLUMNS else 4)
+    local rows = math.clamp(math.ceil(count / columns), 1, MAX_ROWS)
+    local width = math.max(560, columns * TILE_W + (columns - 1) * GAP + PAD + 8)
+    local height = rows * TILE_H + (rows - 1) * GAP + PAD + HEADER + 8
+    if onresize then onresize("launcher", width, height) end
+end)
+
+function toggleAll()
+    show_all = not show_all
+end
+
+function launch(id)
+    if ok and apps.available then apps.activate(id) end
+    if onclose then onclose() end
+end
+</script>
+
+<style>
+    .ln-launcher { width: 100%; height: 100%; gap: 10px; }
+    .ln-head { height: 34px; justify-content: space-between; align-items: center; padding: 0 4px; }
+    .ln-heading { height: auto; font-size: 18px; font-weight: 700; color: var(--island-text); }
+
+    .ln-all {
+        height: 30px;
+        padding: 0 12px;
+        gap: 6px;
+        align-items: center;
+        border-radius: 15px;
+        background: var(--island-tile);
+        color: var(--island-text);
+    }
+
+    .ln-all:hover { background: var(--island-tile-hover); }
+    .ln-all-glyph { width: 18px; height: 18px; color: inherit; }
+    .ln-all-text { font-size: 12px; font-weight: 600; color: inherit; }
+    .ln-empty { flex-grow: 1; align-items: center; justify-content: center; }
+    .ln-empty-text { font-size: 14px; color: var(--island-text-muted); }
+    .ln-grid-scroll { flex-grow: 1; }
+    .ln-grid { gap: 10px; flex-wrap: wrap; }
+
+    .ln-tile {
+        width: 150px;
+        flex-shrink: 0;
+        height: 124px;
+        flex-direction: column;
+        gap: 8px;
+        padding: 14px 8px 8px 8px;
+        align-items: center;
+        justify-content: flex-start;
+        border-radius: var(--island-tile-radius);
+        background: var(--island-tile);
+        color: var(--island-text);
+        transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .ln-tile:hover { background: var(--island-tile-hover); transform: scale(1.03); }
+    .ln-tile:active { transform: scale(0.97); }
+    .ln-tile-icon { width: 48px; height: 48px; }
+    .ln-tile-name { max-width: 134px; font-size: 13px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; color: inherit; }
+    .ln-dot { width: 5px; height: 5px; border-radius: 3px; background: transparent; }
+    .ln-dot.ln-dot-on { background: var(--island-accent); }
+</style>

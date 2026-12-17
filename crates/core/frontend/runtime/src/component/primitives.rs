@@ -339,7 +339,7 @@ impl FrontendSurfaceComponent {
         else {
             return Ok(None);
         };
-        let now = Instant::now();
+        let now = mesh_core_scripting::clock::now();
         let menu_key = menu.mesh_key().map(str::to_owned);
         if self.primitives.typeahead_menu != menu_key
             || self

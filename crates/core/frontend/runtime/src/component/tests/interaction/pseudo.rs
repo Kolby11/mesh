@@ -247,7 +247,7 @@ checkbox:checked {
     );
     assert_eq!(
         active_button.computed_style.border_color,
-        Color::from_hex("#303030").unwrap()
+        Color::from_hex("#303030").unwrap().into()
     );
 
     let checked_box = node_by_mesh_key(tree, "root/0/3");
@@ -486,6 +486,115 @@ fn keyboard_focus_visible_ignores_shortcut_modifiers_and_key_releases() {
     assert_eq!(component.focus_visible_key.as_deref(), Some("root/0"));
 }
 
+/// Settings' sidebar is a `<tabs>` group: clicking a tab selects it, so the
+/// click has already done the work and the ring would only linger.
+#[test]
+fn pointer_focus_on_tabs_and_choices_does_not_paint_a_ring() {
+    let mut component = test_frontend_component("<template><box /></template>");
+    let sources = [
+        "tab",
+        "checkbox",
+        "radio",
+        "list-item",
+        "menu-item",
+        "option",
+    ];
+    component.last_tree = Some(root_with(
+        sources
+            .iter()
+            .enumerate()
+            .map(|(index, source)| {
+                event_node_with_attrs(
+                    "button",
+                    &format!("root/{index}"),
+                    0.0,
+                    index as f32 * 24.0,
+                    80.0,
+                    20.0,
+                    &[("data-mesh-element", source)],
+                    &[],
+                )
+            })
+            .collect(),
+    ));
+
+    let theme = default_theme();
+    for (index, source) in sources.iter().enumerate() {
+        component
+            .handle_input(
+                &theme,
+                240,
+                160,
+                ComponentInput::PointerButton {
+                    button: 0x110,
+                    x: 8.0,
+                    y: index as f32 * 24.0 + 8.0,
+                    pressed: true,
+                },
+            )
+            .unwrap();
+        let key = format!("root/{index}");
+        assert_eq!(
+            component.focused_key.as_deref(),
+            Some(key.as_str()),
+            "{source}"
+        );
+        assert!(
+            component.focus_visible_key.is_none(),
+            "a clicked {source} shows no ring"
+        );
+    }
+
+    component
+        .handle_input(
+            &theme,
+            240,
+            160,
+            ComponentInput::KeyPressed {
+                key: "Down".into(),
+                modifiers: KeyModifiers::default(),
+            },
+        )
+        .unwrap();
+    assert!(
+        component.focus_visible_key.is_some(),
+        "a key afterwards still lights the ring"
+    );
+}
+
+/// Escape dismisses rather than navigates; after a click it must not light
+/// the ring on the clicked control.
+#[test]
+fn escape_after_a_click_does_not_paint_a_focus_ring() {
+    let mut component = test_frontend_component("<template><box /></template>");
+    component.last_tree = Some(root_with(vec![event_node(
+        "button",
+        "root/0",
+        0.0,
+        0.0,
+        80.0,
+        24.0,
+        &[],
+    )]));
+    let theme = default_theme();
+    for input in [
+        ComponentInput::PointerButton {
+            button: 0x110,
+            x: 8.0,
+            y: 8.0,
+            pressed: true,
+        },
+        ComponentInput::KeyPressed {
+            key: "Escape".into(),
+            modifiers: KeyModifiers::default(),
+        },
+    ] {
+        component.handle_input(&theme, 240, 160, input).unwrap();
+    }
+    assert_eq!(component.focused_key.as_deref(), Some("root/0"));
+    assert!(component.focus_visible_key.is_none());
+}
+
 #[test]
 fn surface_auto_focus_does_not_paint_a_focus_ring() {
     let mut component = test_frontend_component("<template><box /></template>");
@@ -503,6 +612,89 @@ fn surface_auto_focus_does_not_paint_a_focus_ring() {
 
     assert_eq!(component.focused_key.as_deref(), Some("root/0"));
     assert!(component.focus_visible_key.is_none());
+}
+
+fn auto_focused_column(first_tag: &str) -> FrontendSurfaceComponent {
+    let mut component = test_frontend_component("<template><box /></template>");
+    let tree = root_with(vec![
+        event_node(first_tag, "root/0", 0.0, 0.0, 80.0, 24.0, &[]),
+        event_node("button", "root/1", 0.0, 32.0, 80.0, 24.0, &[]),
+        event_node("button", "root/2", 0.0, 64.0, 80.0, 24.0, &[]),
+    ]);
+    component.pending_auto_focus = true;
+    component.apply_pending_auto_focus(&tree);
+    component.last_tree = Some(tree);
+    component
+}
+
+fn press_tab(component: &mut FrontendSurfaceComponent, shift: bool) {
+    let modifiers = KeyModifiers {
+        shift,
+        ..KeyModifiers::default()
+    };
+    component
+        .handle_input(
+            &default_theme(),
+            240,
+            160,
+            ComponentInput::KeyPressed {
+                key: "Tab".into(),
+                modifiers,
+            },
+        )
+        .unwrap();
+}
+
+/// Auto focus seeds the leading control without a ring; the first Tab must
+/// show that control rather than step past it unseen.
+#[test]
+fn first_tab_after_auto_focus_shows_the_leading_control() {
+    let mut component = auto_focused_column("button");
+    press_tab(&mut component, false);
+    assert_eq!(component.focused_key.as_deref(), Some("root/0"));
+    assert_eq!(component.focus_visible_key.as_deref(), Some("root/0"));
+    press_tab(&mut component, false);
+    assert_eq!(component.focused_key.as_deref(), Some("root/1"));
+    press_tab(&mut component, true);
+    assert_eq!(component.focused_key.as_deref(), Some("root/0"));
+}
+
+#[test]
+fn first_shift_tab_after_auto_focus_reaches_the_last_control() {
+    let mut component = auto_focused_column("button");
+    press_tab(&mut component, true);
+    assert_eq!(component.focused_key.as_deref(), Some("root/2"));
+    assert_eq!(component.focus_visible_key.as_deref(), Some("root/2"));
+}
+
+/// A caret already shows a focused field, so Tab leaves it as usual.
+#[test]
+fn first_tab_after_auto_focus_leaves_an_editable_field() {
+    let mut component = auto_focused_column("input");
+    assert_eq!(component.focused_key.as_deref(), Some("root/0"));
+    press_tab(&mut component, false);
+    assert_eq!(component.focused_key.as_deref(), Some("root/1"));
+}
+
+/// A click on the seeded control makes it the user's own focus: Tab moves on.
+#[test]
+fn tab_after_clicking_the_auto_focused_control_moves_on() {
+    let mut component = auto_focused_column("button");
+    component
+        .handle_input(
+            &default_theme(),
+            240,
+            160,
+            ComponentInput::PointerButton {
+                button: 0x110,
+                x: 8.0,
+                y: 8.0,
+                pressed: true,
+            },
+        )
+        .unwrap();
+    press_tab(&mut component, false);
+    assert_eq!(component.focused_key.as_deref(), Some("root/1"));
 }
 
 #[test]
@@ -1393,53 +1585,103 @@ slider:active::thumb { width: 48px; height: 30px; }
     assert!(component.wants_render(), "the running transition keeps frames coming");
 }
 
-#[test]
-fn slider_keyboard_value_changes_glide_then_settle() {
-    let mut component = test_frontend_component(
+/// A 200px-wide slider from 0 to 100 in steps of 10 at `value`, painted
+/// until it settles, with `extra_style` appended to its stylesheet.
+fn settled_slider(value: u32, extra_style: &str) -> FrontendSurfaceComponent {
+    let mut component = test_frontend_component(&format!(
         r#"
 <template>
   <row>
-    <slider min="0" max="100" step="10" value="40" />
+    <slider min="0" max="100" step="10" value="{value}" />
   </row>
 </template>
 <style>
-slider { width: 200px; height: 40px; padding: 0px; }
-slider::track { margin-left: 0px; margin-right: 0px; }
+row {{ padding: 0px; }}
+slider {{ width: 200px; height: 40px; padding: 0px; }}
+slider::track {{ margin: 0px; }}
+{extra_style}
 </style>
-"#,
-    );
-    let theme = default_theme();
+"#
+    ));
+    paint_slider(&mut component);
+    if component.wants_render() {
+        paint_slider(&mut component);
+    }
+    component
+}
+
+fn paint_slider(component: &mut FrontendSurfaceComponent) {
     let mut buffer = PixelBuffer::new(240, 80);
-    let mut paint = |component: &mut FrontendSurfaceComponent| {
-        component
-            .paint_raster(&theme, SurfaceExtent::unpadded(240, 80), &mut buffer, 1.0)
-            .unwrap();
-        if component.wants_render() {
-            component
-                .paint_raster(&theme, SurfaceExtent::unpadded(240, 80), &mut buffer, 1.0)
-                .unwrap();
+    component
+        .paint_raster(&default_theme(), SurfaceExtent::unpadded(240, 80), &mut buffer, 1.0)
+        .unwrap();
+}
+
+fn slider_part(component: &FrontendSurfaceComponent, wanted: mesh_core_elements::ControlPart) -> &WidgetNode {
+    fn find(node: &WidgetNode, wanted: mesh_core_elements::ControlPart) -> Option<&WidgetNode> {
+        if node.control_part() == Some(wanted) {
+            return Some(node);
         }
-    };
-    paint(&mut component);
-    let anchor_x = |component: &FrontendSurfaceComponent| {
-        fn find(node: &WidgetNode) -> Option<&WidgetNode> {
-            if node.control_part() == Some(mesh_core_elements::ControlPart::SliderAnchor) {
-                return Some(node);
-            }
-            node.children.iter().find_map(find)
-        }
-        let tree = component.last_tree.as_ref().unwrap();
-        let slider = &tree.children[0].children[0];
-        let anchor = find(tree).unwrap();
-        let anchor = anchor.paint_layout();
-        anchor.x + anchor.width / 2.0 - slider.layout.x
-    };
-    assert!((anchor_x(&component) - 80.0).abs() < 0.5, "{}", anchor_x(&component));
+        node.children.iter().find_map(|child| find(child, wanted))
+    }
+    find(component.last_tree.as_ref().unwrap(), wanted).unwrap()
+}
+
+/// Where a slider's value sits, from its left edge: the centre of the anchor
+/// the thumb is centred on, as painted and as laid out.
+fn slider_anchor_x(component: &FrontendSurfaceComponent) -> (f32, f32) {
+    let slider = first_node_by_tag(component.last_tree.as_ref().unwrap(), "slider").unwrap();
+    let anchor = slider_part(component, mesh_core_elements::ControlPart::SliderAnchor);
+    let painted = anchor.paint_layout();
+    (
+        painted.x + painted.width / 2.0 - slider.layout.x,
+        anchor.layout.x + anchor.layout.width / 2.0 - slider.layout.x,
+    )
+}
+
+/// The anchor's glide as the animator will paint it: its x at `before_end`
+/// ahead of the glide's end, measured from the slider's left edge.
+fn slider_glide_at(component: &FrontendSurfaceComponent, before_end: Duration) -> f32 {
+    let slider = first_node_by_tag(component.last_tree.as_ref().unwrap(), "slider").unwrap();
+    let anchor = slider_part(component, mesh_core_elements::ControlPart::SliderAnchor);
+    let end = component.layout_animator.next_deadline().expect("the value glides");
+    let rect = component
+        .layout_animator
+        .current(anchor.id, end - before_end)
+        .expect("the anchor glides");
+    rect.x + rect.width / 2.0 - slider.layout.x
+}
+
+fn press_slider(component: &mut FrontendSurfaceComponent, x: f32, pressed: bool) {
+    let slider = first_node_by_tag(component.last_tree.as_ref().unwrap(), "slider").unwrap();
+    let (left, y) = (slider.layout.x, slider.layout.y + 20.0);
+    component
+        .handle_input(
+            &default_theme(),
+            240,
+            80,
+            ComponentInput::PointerButton { button: 0x110, x: left + x, y, pressed },
+        )
+        .unwrap();
+}
+
+fn move_slider_pointer(component: &mut FrontendSurfaceComponent, x: f32) {
+    let slider = first_node_by_tag(component.last_tree.as_ref().unwrap(), "slider").unwrap();
+    let (left, y) = (slider.layout.x, slider.layout.y + 20.0);
+    component
+        .handle_input(&default_theme(), 240, 80, ComponentInput::PointerMove { x: left + x, y })
+        .unwrap();
+}
+
+#[test]
+fn slider_keyboard_value_changes_glide_then_settle() {
+    let mut component = settled_slider(40, "");
+    assert_eq!(slider_anchor_x(&component), (80.0, 80.0));
 
     component.focused_key = Some("root/0/0".into());
     component
         .handle_input(
-            &theme,
+            &default_theme(),
             240,
             80,
             ComponentInput::KeyPressed {
@@ -1448,12 +1690,134 @@ slider::track { margin-left: 0px; margin-right: 0px; }
             },
         )
         .unwrap();
-    paint(&mut component);
-    let initial = anchor_x(&component);
-    assert!((80.0..100.0).contains(&initial), "glide starts from the old value: {initial}");
-    std::thread::sleep(Duration::from_millis(400));
-    paint(&mut component);
-    assert!((anchor_x(&component) - 100.0).abs() < 0.5, "{}", anchor_x(&component));
+    paint_slider(&mut component);
+    let (painted, laid_out) = slider_anchor_x(&component);
+    assert_eq!(laid_out, 100.0, "layout lands on the new value at once");
+    assert!((80.0..100.0).contains(&painted), "the glide starts from the old value: {painted}");
+    // Without a slider transition the glide takes `--animation-duration-short`
+    // (150ms in the default theme).
+    assert!((slider_glide_at(&component, Duration::from_millis(151)) - 80.0).abs() < 0.01);
+    let midway = slider_glide_at(&component, Duration::from_millis(75));
+    assert!(midway > 81.0 && midway < 99.0, "the thumb passes between the values: {midway}");
+    assert!(component.wants_render(), "the glide keeps frames coming");
+
+    std::thread::sleep(Duration::from_millis(200));
+    paint_slider(&mut component);
+    assert_eq!(slider_anchor_x(&component), (100.0, 100.0));
+    assert!(component.layout_animator.is_idle());
+}
+
+#[test]
+fn slider_value_glide_takes_the_fill_transition_then_the_thumb_margin_glide() {
+    for (style, duration) in [
+        ("slider::fill { transition: width 400ms linear; }", 400),
+        ("slider::thumb { transition: margin 300ms linear; }", 300),
+    ] {
+        let mut component = settled_slider(40, style);
+        component.focused_key = Some("root/0/0".into());
+        component
+            .handle_input(
+                &default_theme(),
+                240,
+                80,
+                ComponentInput::KeyPressed {
+                    key: "ArrowRight".into(),
+                    modifiers: KeyModifiers::default(),
+                },
+            )
+            .unwrap();
+        paint_slider(&mut component);
+        let before_start = Duration::from_millis(duration + 1);
+        assert!((slider_glide_at(&component, before_start) - 80.0).abs() < 0.01, "{style}");
+        let half = Duration::from_millis(duration / 2);
+        assert!((slider_glide_at(&component, half) - 90.0).abs() < 0.01, "{style}");
+    }
+}
+
+#[test]
+fn slider_click_to_jump_glides_and_a_following_drag_tracks_the_pointer() {
+    let mut component = settled_slider(20, "");
+    press_slider(&mut component, 160.0, true);
+    paint_slider(&mut component);
+    let (painted, laid_out) = slider_anchor_x(&component);
+    assert_eq!(laid_out, 160.0);
+    assert!((40.0..160.0).contains(&painted), "the jump glides from the old value: {painted}");
+    let midway = slider_glide_at(&component, Duration::from_millis(75));
+    assert!(midway > 45.0 && midway < 155.0, "{midway}");
+    let thumb = slider_part(&component, mesh_core_elements::ControlPart::SliderThumb).id;
+    assert!(component.layout_animator.contains(thumb));
+
+    move_slider_pointer(&mut component, 100.0);
+    paint_slider(&mut component);
+    assert_eq!(slider_anchor_x(&component), (100.0, 100.0), "the drag cuts the glide short");
+    for part in [
+        mesh_core_elements::ControlPart::SliderFill,
+        mesh_core_elements::ControlPart::SliderLead,
+        mesh_core_elements::ControlPart::SliderAnchor,
+    ] {
+        let node = slider_part(&component, part);
+        assert!(!component.layout_animator.contains(node.id), "{part:?}");
+        assert_eq!(node.paint_layout(), node.layout, "{part:?}");
+    }
+    let thumb = slider_part(&component, mesh_core_elements::ControlPart::SliderThumb);
+    let painted = thumb.paint_layout();
+    let slider_x = first_node_by_tag(component.last_tree.as_ref().unwrap(), "slider").unwrap().layout.x;
+    assert_eq!(painted.x + painted.width / 2.0 - slider_x, 100.0, "the thumb is on the pointer");
+
+    move_slider_pointer(&mut component, 60.0);
+    paint_slider(&mut component);
+    assert_eq!(slider_anchor_x(&component), (60.0, 60.0));
+    press_slider(&mut component, 60.0, false);
+}
+
+#[test]
+fn slider_press_that_drags_before_painting_follows_the_pointer() {
+    let mut component = settled_slider(20, "");
+    press_slider(&mut component, 160.0, true);
+    move_slider_pointer(&mut component, 120.0);
+    paint_slider(&mut component);
+    assert_eq!(slider_anchor_x(&component), (120.0, 120.0));
+    let anchor = slider_part(&component, mesh_core_elements::ControlPart::SliderAnchor).id;
+    assert!(!component.layout_animator.contains(anchor));
+}
+
+#[test]
+fn slider_binding_writes_glide() {
+    let mut component = test_frontend_component(
+        r#"
+<template>
+  <row>
+    <slider min="0" max="100" value="{level}" />
+    <button onclick={jump}>Jump</button>
+  </row>
+</template>
+<script lang="luau">
+level = 20
+function jump() level = 70 end
+</script>
+<style>
+row { padding: 0px; }
+slider { width: 200px; height: 40px; padding: 0px; }
+slider::track { margin: 0px; }
+</style>
+"#,
+    );
+    paint_slider(&mut component);
+    if component.wants_render() {
+        paint_slider(&mut component);
+    }
+    assert_eq!(slider_anchor_x(&component), (40.0, 40.0));
+    let button = first_node_by_tag(component.last_tree.as_ref().unwrap(), "button").unwrap();
+    let key = button.mesh_key().unwrap().to_owned();
+    let tree = component.last_tree.take().unwrap();
+    component.call_node_handler(&tree, &key, "click", &[]).unwrap();
+    component.last_tree = Some(tree);
+    paint_slider(&mut component);
+    let (painted, laid_out) = slider_anchor_x(&component);
+    assert_eq!(laid_out, 140.0);
+    assert!((40.0..140.0).contains(&painted), "{painted}");
+    let midway = slider_glide_at(&component, Duration::from_millis(75));
+    assert!(midway > 45.0 && midway < 135.0, "{midway}");
 }
 
 #[test]

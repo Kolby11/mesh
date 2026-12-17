@@ -155,3 +155,15 @@ pub(super) fn cached_bytes() -> usize {
 pub(super) fn clear() {
     TILES.with(|tiles| tiles.borrow_mut().clear());
 }
+
+/// Drop rasters nothing else draws, and the first-sight markers. Returns
+/// the bytes released.
+pub(super) fn release_unreferenced() -> usize {
+    TILES.with(|cache| {
+        cache.borrow_mut().retain(|_, image| {
+            image
+                .as_ref()
+                .is_some_and(|image| !crate::surface::icon::image_is_unique(image))
+        })
+    })
+}

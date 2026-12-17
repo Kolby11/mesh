@@ -535,6 +535,19 @@ impl InstalledModuleGraph {
         let mut manual_diagnostics: Vec<ModuleGraphDiagnostic> = Vec::new();
         let mut trust_ineligible = std::collections::BTreeMap::new();
 
+        let mut source_digests = {
+            use rayon::prelude::*;
+            loaded_by_id
+                .par_iter()
+                .map(|(module_id, loaded)| {
+                    let digest = loaded
+                        .path
+                        .parent()
+                        .and_then(|root| super::super::lock::module_source_digest(root).ok());
+                    (module_id.clone(), digest)
+                })
+                .collect::<HashMap<_, _>>()
+        };
         for (module_id, entry) in &root.modules {
             let loaded = loaded_by_id.get(module_id).ok_or_else(|| {
                 ModuleManifestError::Validation(format!(
@@ -600,11 +613,8 @@ impl InstalledModuleGraph {
                 trust: assessment.tier,
                 manifest_path: loaded.path.clone(),
                 manifest_source: loaded.source,
-                manifest: loaded.manifest.clone(),
-                source_digest: loaded
-                    .path
-                    .parent()
-                    .and_then(|root| super::super::lock::module_source_digest(root).ok()),
+                manifest: Arc::new(loaded.manifest.clone()),
+                source_digest: source_digests.remove(module_id).flatten(),
             };
 
             graph_modules.insert(module_id.clone(), node);
@@ -648,7 +658,7 @@ impl InstalledModuleGraph {
             }
             let resolution = super::super::resolution::resolve_closure_with_ineligible(
                 enabled_ids.iter().map(String::as_str),
-                graph_modules.values().map(|module| &module.manifest),
+                graph_modules.values().map(|module| &*module.manifest),
                 &composition.dependency_forks,
                 &ineligible,
             );
@@ -984,9 +994,23 @@ impl InstalledModuleGraph {
 
         // Contributions are indexed only after module and interface/provider
         // compatibility has made its activation decisions.
+        let mut derived_props_schemas = {
+            use rayon::prelude::*;
+            graph_modules
+                .par_iter()
+                .filter(|(_, node)| node.enabled)
+                .map(|(module_id, node)| {
+                    (
+                        module_id.clone(),
+                        super::contributions::derived_props_schema(node),
+                    )
+                })
+                .collect::<HashMap<_, _>>()
+        };
         for node in graph_modules.values() {
             if node.enabled {
-                contributions.index_module(node)?;
+                let schema = derived_props_schemas.remove(&node.id).flatten();
+                contributions.index_module(node, schema)?;
             }
         }
 
@@ -1063,11 +1087,14 @@ impl InstalledModuleGraph {
                     ))
                 })
                 .and_then(|descriptor| descriptor.with_recommendations(theme.recommends.clone()))
+                .and_then(|descriptor| descriptor.with_extends(theme.extends.clone()))
+                .map(|descriptor| descriptor.with_context(theme.context.as_ref()))
                 .map_err(ModuleManifestError::Validation)
             })
             .collect::<Result<Vec<_>, _>>()?;
         let theme_catalog = ThemeCatalog::from_descriptors(theme_descriptors)
             .map_err(ModuleManifestError::Validation)?;
+        manual_diagnostics.extend(theme_extends_diagnostics(&theme_catalog, &graph_modules));
 
         let layout_entrypoint = match root.layout {
             Some(layout) => {
@@ -1299,7 +1326,7 @@ impl InstalledModuleGraph {
         };
         scan_mesh_files_recursive(dir)
             .into_iter()
-            .filter_map(|(_, source)| mesh_core_component::parse_component(&source).ok())
+            .filter_map(|(_, source)| mesh_core_component::parse_component_shared(&source).ok())
             .flat_map(|component| mesh_core_component::style_parts(&component))
             .collect()
     }
@@ -1374,10 +1401,12 @@ impl InstalledModuleGraph {
     /// How completely the catalogued theme `theme_id` tunes the enabled
     /// modules' styling hooks, or `None` when the catalog has no such theme.
     pub fn theme_coverage(&self, theme_id: &str) -> Option<super::ThemeCoverage> {
-        let descriptor = self.inventory.theme_catalog.get(theme_id)?;
+        let catalog = &self.inventory.theme_catalog;
+        let descriptor = catalog.get(theme_id)?;
         Some(super::token_diagnostics::theme_coverage(
             &self.inventory.modules,
             descriptor,
+            &catalog.lineage(&descriptor.id),
         ))
     }
 
@@ -1960,7 +1989,7 @@ impl InstalledModuleGraph {
             .files
             .into_iter()
             .filter_map(|(path, content)| {
-                mesh_core_component::parse_component(&content)
+                mesh_core_component::parse_component_shared(&content)
                     .err()
                     .map(|error| (path, error.to_string()))
             })
@@ -2213,7 +2242,9 @@ pub struct InstalledModuleNode {
     pub trust: TrustTier,
     pub manifest_path: PathBuf,
     pub manifest_source: ModuleManifestSource,
-    pub manifest: ModuleManifest,
+    /// Boxed behind a shared pointer so graph tables hold small nodes and
+    /// later graph generations can reuse an unchanged manifest.
+    pub manifest: Arc<ModuleManifest>,
     pub(crate) source_digest: Option<String>,
 }
 
@@ -2363,4 +2394,68 @@ fn build_interface_guidance(
             .then_with(|| a.module_id.cmp(&b.module_id))
     });
     guidance
+}
+
+/// Diagnostics for theme `extends` chains: a base that is not installed, a
+/// cycle, and a base in another module the theme module does not list in
+/// `mesh.uses.modules`. Each theme still loads with the part of its chain
+/// that resolves.
+fn theme_extends_diagnostics(
+    catalog: &ThemeCatalog,
+    modules: &HashMap<String, InstalledModuleNode>,
+) -> Vec<ModuleGraphDiagnostic> {
+    let mut diagnostics = Vec::new();
+    for descriptor in catalog.iter() {
+        let Some(parent) = &descriptor.extends else {
+            continue;
+        };
+        let diagnostic = |status: &str, message: String| ModuleGraphDiagnostic {
+            module_id: descriptor.owner_module.clone(),
+            contribution_id: Some(descriptor.id.clone()),
+            status: status.into(),
+            message,
+        };
+        let Some(base) = catalog.get(parent).filter(|base| &base.id == parent) else {
+            diagnostics.push(diagnostic(
+                "theme_extends_missing",
+                format!(
+                    "theme {} extends {parent}, which is not installed; it loads without that base",
+                    descriptor.id
+                ),
+            ));
+            continue;
+        };
+        let lineage = catalog.lineage(&descriptor.id);
+        if lineage.first().and_then(|root| root.extends.as_ref()).is_some_and(|root_parent| {
+            lineage.iter().any(|member| &member.id == root_parent)
+        }) {
+            let chain = lineage
+                .iter()
+                .rev()
+                .map(|member| member.id.as_str())
+                .collect::<Vec<_>>()
+                .join(" -> ");
+            diagnostics.push(diagnostic(
+                "theme_extends_cycle",
+                format!("theme {} is part of an extends cycle: {chain} -> {}", descriptor.id, descriptor.id),
+            ));
+            continue;
+        }
+        if base.owner_module != descriptor.owner_module
+            && !modules.get(&descriptor.owner_module).is_some_and(|owner| {
+                let mesh = &owner.manifest.mesh;
+                mesh.uses.modules.contains_key(&base.owner_module)
+                    || mesh.dependencies.modules.contains_key(&base.owner_module)
+            })
+        {
+            diagnostics.push(diagnostic(
+                "theme_extends_undeclared_module",
+                format!(
+                    "theme {} extends {parent}; add \"{}\" to mesh.uses.modules of {} so installs and removals see the dependency",
+                    descriptor.id, base.owner_module, descriptor.owner_module
+                ),
+            ));
+        }
+    }
+    diagnostics
 }

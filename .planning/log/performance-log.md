@@ -1584,6 +1584,10 @@ section noted.
 
 | Date | Experiment | Section | Result |
 | --- | --- | --- | --- |
+| 2026-12-16 | Compile every local component's Luau bytecode on rayon at mount, ahead of the first paint | startup | Headless glass, profiling build: glass-bar first `component.paint` 161–192 ms vs 135–186 ms without. See "Switch candidates start at request; GPU worker starts at connect" |
+| 2026-12-16 | Lift the two-arena malloc cap, or pad the heap top (`M_TOP_PAD` 64 MiB), for the first paint | startup | Headless glass, profiling build, 3 alternating runs: bar paint 145–180 vs 135–175 ms (default arenas) and 123–172 vs 150–162 ms (top pad); within noise |
+| 2026-12-16 | Run deferred declared-icon checks on a thread spawned at mount | startup | Headless glass, profiling build, interleaved: exec → all visible painted 1188–1232 ms vs 1040–1114 ms when the checks start after the first paint; the cold XDG lookups compete with the first frames' resource jobs. See "Declared-icon checks … leave startup and switch paths" |
+| 2026-12-14 | Full Luau collection of the shared frontend realm during idle reclaim | memory | Headless Desk → Glass → Desk ×2, profiling build, two sessions: the realm held only 3.2–8.7 MB and two collections freed 0.02–1.2 MB in 2–7 ms; RssAnon after two trips 180.0–184.0 MiB vs 172.2–173.6 without. Round-trip retention is not Luau garbage |
 | 2026-12-13 | mimalloc as the Rust global allocator (default and with immediate purge) | memory | Headless Glass, release: glibc 287/409/351 MB (settled/after debug overlay/after switches), mimalloc 499/624/598, purge-tuned 302/423/391 |
 | 2026-12-13 | Replace glibc malloc with jemalloc or mimalloc (`LD_PRELOAD`) to return free heap | memory | Headless Glass, release, settled/after debug-overlay cycle/after four switches: glibc 228/341/302 MB, jemalloc 274/383/338 MB; mimalloc crashed at start when preloaded |
 | 2026-12-09 | Closed-form `pow` for circle/squircle bezels; skip specular `pow` for circles; `tilt^5` by multiplication | rendering | Same-process SkSL variants on the 860x90 Liquid dock lens, release, 3 runs: 16.5–17.8 ms vs 16.2–17.7 ms. The closed-form profile drifts 3 levels from the `pow` reference (`refracted_bezel_matches_reference_on_sharp_color_boundaries` allows 1). A separate-binary A/B (17.4 → 14.2) was a build artefact. Reverted; lens tiles landed instead |
@@ -12258,6 +12262,16 @@ sizing still retained 35 until the runtime narrowed the window to the
 measured viewport. Settled counts were eight rows or 20 grid cells as
 before. Repeat list switches took slightly longer in these samples.
 
+### 2026-12-12 — Keep unrelated scripts out of graph discovery
+
+A class:on-selected directive in the settings preferences template triggered full component parsing during interface event discovery. Use the existing component block scanner to isolate Luau scripts for candidate sources and stream full_moon tokens to detect method names. Lexer errors defer to normal parsing. Only a validated component with resolved proxy metadata can report a subscription. Separately, entrypoints without the opening prefix for a props block cannot supply a derived settings schema. Skip that parse too. Both paths avoid populating the parse memo with cold files. First use may now pay the parse cost for files previously cached incidentally.
+
+Release module library, 16 codegen units, LTO off, counters off. shipped_module_graph_loads_repo_module_fixture loads the repository config and modules including process startup and exit. Eight alternating fresh pairs on CPU 6 after one discarded pair, filesystem warm. Memory is from two unpinned fresh heaptrack traces per side in ABBA order. Early event-filter comparison before fixing the unrelated Profile Switcher theme warning, 269.954–293.250 → 202.827–217.684 ms, medians 276.962 → 204.735 ms. 717,402–717,435 → 513,817–513,868 requests, 266,339,495–266,340,943 → 188,290,266–188,291,836 requested bytes, 32,062,706–32,558,839 → 14,985,136–15,744,725 peak live bytes.
+
+Final checkout, same workload and protocol. Adding the missing-props shortcut to the event filter gave 198.158–216.558 → 156.474–160.982 ms, medians 202.028 → 159.643 ms. 513,859–513,878 → 364,523–364,576 requests, 188,300,158–188,305,056 → 135,785,522–135,786,212 requested bytes and 14,802,802–14,867,258 → 13,683,135–13,683,501 peak live bytes.
+
+Both changes together against the original build using the same final module sources gave 265.187–284.782 → 153.518–171.114 ms, medians 269.403 → 156.702 ms. All eight pairs faster. 717,411–717,443 → 364,528–364,626 requests, 266,350,392–266,352,056 → 135,780,880–135,840,080 requested bytes and 32,142,419–32,488,883 → 13,681,849–13,682,539 peak live bytes. This measures graph loading only. 130 component tests and 392 module tests passed including comparison with unrestricted parsing of shipped files.
+
 ## 2026-12-13 — Paint-only binding patches keep interaction state
 
 A binding patch that changed only paint-class attributes still refreshed
@@ -12345,3 +12359,1066 @@ heaptrack cannot drive this workload: under it every Luau backend exceeds its
 sandbox frame-time budget at start, so the wallpaper backend fails and the
 picker reports that the folder cannot be read. The remaining ~45 MB is
 unattributed.
+
+## 2026-12-13 — Volume drags reach every volume control at once
+
+area: bound service state, Settings audio page
+
+Dragging volume in one place left other volume controls visibly behind. Two
+causes:
+
+- **The Settings slider wrote only on release.** Its `<slider>` had
+  `onrelease` and no `onchange`, so the bar, control center and OSD kept the
+  old value for the whole drag. It now writes on each whole-percent change;
+  the shell's 100 ms coalescing (2026-08-15 entry) still paces the backend,
+  and the `stateBinding` on `set_volume` publishes each value to every
+  observer in the same turn. The sound cue still plays on release.
+- **Each throttled drag step published an older value first.** A write parked
+  in the throttle window was answered `superseded`, which rolled the bound
+  field back to the window's leading-edge value and delivered it to every
+  observer before the replacing write published the new value. A superseded
+  write now publishes nothing; a later failure still rolls back past it.
+  `throttled_drag_publishes_each_step_once_and_rolls_back_past_superseded_writes`
+  saw `[50, 55, 50, 60, 50, 65]` before and `[50, 55, 60, 65]` after: one
+  delivery per step instead of two.
+
+**Measured.** Release build, `tools/headless-shell` Glass profile at
+1920×1080 scale 1, PipeWire state read live and writes blocked by the guard.
+A virtual pointer pressed the Settings volume thumb and held four steps of
+500 ms each; `grim` captured the bar pill and the Settings label in one
+region every 23 ms. Before: neither changed during the 2.0 s drag, and both
+changed at release. After: both changed in the same captured frame as each
+of the four steps. Dragging the control-center slider already updated the bar
+in the same frame before and after. Not yet checked on the live Hyprland
+session with real PipeWire writes.
+
+`settings_volume_slider_writes_while_dragging` fails against the old page.
+Shell `commands`/`service_state` slice: 49 passed. Frontend `real_surfaces`
+settings/glass/audio: 96 passed; `toasts_drop_from_the_top_and_stack_newest_first`
+also fails without this change, and
+`liquid_glass_launcher_keeps_results_viewport_with_many_apps` passed on rerun.
+
+## 2026-12-14 — EGL loads only the compositor GPU's vendor
+
+`eglQueryDevicesEXT` made libglvnd load and initialize every installed vendor,
+so on the hybrid laptop (AMD Phoenix iGPU drives Hyprland, RTX 4060 idle) the
+shell opened `/dev/nvidia0` and mapped the NVIDIA driver although every frame
+renders on the iGPU. `mesh-shell start` now asks the compositor for its dmabuf
+main device over a short-lived Wayland connection before any thread exists and
+sets `__EGL_VENDOR_LIBRARY_FILENAMES` to that driver's vendor file (Mesa for
+`amdgpu`, NVIDIA's for `nvidia`); a user-set vendor variable wins.
+
+Profiling build, `tools/headless-shell` Glass at 1920×1080 on the AMD render
+node, GPU path, sampled 20 s after start, the same binary with glvnd left to load
+every vendor (`__EGL_VENDOR_LIBRARY_DIRS` set, which the new code respects) vs
+with the restriction, two sessions each: VmRSS 334.1–334.6 → 298.8–299.8 MB
+(RssAnon 185.7–186.5 → 175.4–176.9, RssFile 147.6–148.8 → 122.9–123.4), open
+NVIDIA device descriptors 5 → 0, NVIDIA library mappings 50 → 0. The discrete GPU
+is no longer opened, so it can stay in runtime D3. Headless sessions already set
+the variable, so earlier headless numbers did not include this cost; the live
+shell did.
+
+## 2026-12-14 — Idle reclaim drops images nothing draws and hidden canvases
+
+Three things kept memory after a surface closed or the shell settled:
+
+- **Hidden surfaces kept their canvas.** A surface hidden after being shown
+  kept its scene canvas: node recordings, the images they draw and its GPU
+  targets. Hiding now drops the canvas; showing again records into a new one
+  (the retained tree and script state stay).
+- **The image and raster caches kept every decoded picture.** Idle reclaim
+  now removes cache entries whose Skia image has no other owner (no scene,
+  recording or upload holds it), so on-screen images keep their pixels and a
+  surface that shows again decodes what it needs. Wallpapers prewarmed for a
+  never-shown surface are released too.
+- **Skia's resource cache kept the wallpaper source's mipmaps** (a third of
+  the decoded source, 12.3 MB for 3840×2400) after the source pixels were
+  released, because Skia drops entries of a freed image only on its next cache
+  access. Idle reclaim purges it after releasing the source.
+
+Profiling build, `tools/headless-shell` Glass, 1920×1080, GPU path, RssAnon
+in MiB (KiB/1024), two sessions per binary:
+
+| Workload | Before | After |
+| --- | --- | --- |
+| Settled (15 s) | 186.5–187.4 | 174.2–177.3 |
+| Wallpaper picker open, 8 steps right | 245.3–256.6 | 254.0–255.2 |
+| 10 s after the picker closed | 241.8–242.1 | 197.3–199.7 |
+
+The reopened picker had painted all five visible cards 0.4 s after the toggle
+in both builds (screenshots). Whole-session check, same harness: open and close
+the dashboard, wallpaper picker, radial launcher and Settings, then the debug
+inspector: VmRSS settled 311–320 → 299–300 MB, after the four surfaces 374–382
+→ 330–341 MB, after the inspector 485–491 → 428–441 MB. Desk and Material
+were unchanged within noise (settled 211/225 MB both builds).
+
+## 2026-12-14 — Stylesheet lowering maps rule locations through a line index
+
+`line_column_to_offset` scanned the stylesheet from its first byte for every
+rule location it converted, so lowering was quadratic in stylesheet size; it
+was 3.7% of shell-process CPU samples during a Glass startup (profiling build,
+`perf record -F 1999`, headless). Lowering now builds the stylesheet's line
+starts once and looks each location up; other sources (substrings) still scan.
+
+Release test build with LTO off and 16 codegen units, every shipped `.css` file
+plus every `<style>` block in shipped `.mesh` files (226 sources, 1,137,770
+bytes) parsed and lowered uncached in one process, five alternating rounds on a
+loaded machine: scanning 87.8–100.9 ms, indexed 60.7–84.0 ms per pass. In the
+startup profile `line_column_to_offset` no longer appears.
+
+## 2026-12-14 — Nocturne's twinkling stars step together
+
+The six twinkling stars in `@mesh/nocturne-sky` run `steps(8)` over 9 s with
+delays that fell on five different phases of the 1,125 ms step, so the
+full-screen sky repainted about 4.4 times a second and the profile never went
+idle in the gallery sweep. The delays are now whole multiples of the step
+(stars still twinkle out of phase). Profiling build, headless Nocturne at
+1920×1080, GPU, shell CPU over 20 s after a 20 s settle, alternating runs:
+4.85–5.40% → 1.95–2.35%.
+
+## 2026-12-14 — radeonsi with ACO instead of LLVM (measured, not shipped)
+
+On the AMD Phoenix iGPU (Mesa 25.2.6) radeonsi compiles Skia's shaders with
+LLVM: heaptrack showed about 12 MB of live heap under `ac_compile_module_to_elf`,
+`ac_init_llvm_compiler` and the LLVM optimizers, and `libLLVM.so` had 40–60 MB
+of pages resident. Profiling build, headless Glass at 1920×1080, GPU, 20 s after
+start, the same binary with and without `AMD_DEBUG=useaco`, alternating: VmRSS
+299.2–309.1 → 268.2–268.7 MB (RssAnon 177.9–186.0 → 162.1–162.7, RssFile
+121.3–123.1 → 106.0). The desktop rendered the same in a screenshot. Not
+shipped: setting a driver debug variable for users is a product decision (see
+the backlog); the shell could set it in the same pre-thread step that picks the
+EGL vendor.
+
+## 2026-12-14 — Profile round trips after the idle-reclaim change
+
+Profiling build, headless at 1920×1080, GPU, start on Desk then switch
+Desk → Glass three times, sampling 15 s after each switch, VmRSS/RssAnon MiB,
+two sessions per binary. Before this branch: final Desk 360–366 / 240–247.
+With idle image release and hidden-canvas drop (merged with main): final Desk
+320–323 / 199–203; Glass visits 303–337. Desk starts at 209–214 / 98–104, so
+about 110 MB still stays after the first Glass visit; `malloc_info` at Desk
+after one Glass visit showed 199 MB of arena memory of which 62 MB was free, so
+roughly half is allocator slack and half live data.
+
+Tried and reverted: scheduling an idle reclaim when a profile handoff retires
+its components. Final Desk 317–322 / 197–202, the same as without it.
+
+## 2026-12-14 — Phosphor radar steps per keyframe interval
+
+`steps(n)` applies to each keyframe interval, not to the whole animation
+(CSS, and `KeyframeAnimation::sample_rule`). The radar sweep has quarter-turn
+stops, so `steps(24)` was 96 steps per 12 s revolution (8 repaints a second,
+3.75°), and the active contact's `ps-ping 2400ms steps(4)` over two intervals
+was 8 changes per cycle (3.3 a second). The "twice a second" in the module
+comment and in the 2026-12-13 entries was never true. Sweep `steps(6)` and
+ping `steps(2)` give the intended 24 steps per revolution (15°, every 500 ms)
+and four ping states per cycle.
+
+Release build, headless sway, GPU path, 1920×1080, pointer parked at (5, 600),
+10 s settle, three fresh sessions per variant, three 20 s windows each:
+before 5.0–5.4% CPU, after 2.3–2.6%. Both animations removed: 1.2% (one
+session), so the radar now costs about 1.3 points instead of 3.9. Switching
+Desk → Phosphor until `headless-shell wait-idle` passes: before 13–16 s,
+after 4 s (three sessions each). The main thread wakes about 16 times a second
+for about 3.7 painted frames.
+
+Per-step cost is unchanged: a profiling-build perf capture (15 s) put most of
+the main thread in full-tree passes a transform or opacity change forces
+(`collect_display_entries` with no sparse patch, `node_eligibility`, restyle,
+`normalize_accessibility_dirty`), about 3.5 ms CPU per frame across threads.
+Recording transformed nodes in local space (layout-animation stage 4) remains
+the fix for that.
+
+## 2026-12-14 — Clock ticks keep Taffy geometry when a button label changes
+
+Each Glass bar clock tick writes the seconds text and the `title`/`aria-label`
+of the button around it. The retained text-patch check accepted only text
+leaves in the dirty set, so the button sent every tick through Taffy
+(`layout_producer` 1,095 visits over the bar). An element that is not measured
+and whose Taffy style is unchanged now brings no new layout input; text leaves
+still compare every intrinsic probe.
+
+Release test binary, `probe_glass_bar_clock_tick` (temporary probe: glass-bar
+at 1920×100 into a scene canvas, startup animations finished, waits for each
+real one-second tick, script through scene recording), CPU 6, the same binary
+with the old check behind an environment switch, four alternating pairs of 12
+ticks: p50 1.413–1.570 → 1.286–1.479 ms. With profiling on, the Layout stage
+went 410 → 104 µs and `layout_producer` 1,095 → 0. The test
+`stable_text_patches_preserve_geometry_beside_non_layout_attribute_changes`
+checks zero producer visits and full-layout parity, and that a changed button
+width still lays out. Small in absolute terms: the tick's remaining ~1 ms is
+spread across script (~0.3 ms), scene recording of the pill's eight nodes and
+display-list repair, with no single pass dominating.
+
+## 2026-12-14 — Modules without settings share one settings schema
+
+`register_graph_settings_schemas` gave every installed module (225 in the
+checkout) its own JSON copy of the module namespace fields, so the settings
+store held ~4.7 MB of identical schema documents. A namespace schema is now an
+`Arc<serde_json::Value>`, and every module without contributed settings shares
+one document; modules with props still get their own merged copy.
+
+Profiling build, `tools/headless-shell` Desk at 1920×1080, GPU, gperftools heap
+profile (`LD_PRELOAD=libtcmalloc.so`, `HEAPPROFILESIGNAL`) dumped 30 s after the
+shell went idle, one session per binary (the count is deterministic): live
+bytes under `register_graph_settings_schemas` 4.79 → 0.20 MB, whole live heap
+76.7 → 73.0 MB. Config (67) and shell lib (508) tests pass.
+
+## 2026-12-14 — What a Glass visit leaves behind, and idle release of effect rasters
+
+**Where the round-trip memory goes.** heaptrack could not run a profile switch
+(its global lock spun the shell at 145% CPU for ten minutes without finishing
+startup), so the shell ran under gperftools' heap profiler instead
+(`LD_PRELOAD=libtcmalloc.so HEAPPROFILE=… HEAPPROFILESIGNAL=12`, sandbox frame
+budget raised by a local-only patch so backends start under it), dumping after
+`wait-idle` plus 30 s at each step of Desk → Glass → Desk → Glass → Desk.
+Live heap: Desk 76.4 MB, Glass 152.2, Desk 97.2, Glass 152.9, Desk 98.3. So
+nothing leaks per trip; the first visit leaves about 21 MB live, and the rest of
+the ~70 MB RssAnon growth is glibc keeping freed memory it cannot return. The
+21 MB, by allocation site: box-shadow rasters still in the 32 MiB
+`SHADOW_RASTER_CACHE` 7.2 MB, rounded-gradient rasters 2.2 MB, Luau objects
+3.2 MB, Glass modules' compiled catalog entries and parse cache 2.4 MB, the
+previous theme revision's shared component defaults 2.2 MB, glyph pages
+filled by Glass text 3 MB.
+
+**Change.** Idle reclaim (already scheduled after profile switches and
+visibility changes) now also runs on the painting thread before its worker
+trims the heap: shadow, rounded-gradient, glass lens-tile and rim rasters whose
+Skia image has no other owner are dropped (a later CPU paint rasterizes them
+again; recorded scenes keep theirs), and the shared theme value and component
+default caches keep only their most recent theme revision.
+
+Profiling build, `tools/headless-shell` at 1920×1080, GPU, start on Desk, then
+Glass, Desk, Glass, Desk, sampling 20 s after each switch, two sessions per
+binary (the after binary also has the shared settings schema, which accounts
+for the ~5 MB at Desk start), RssAnon MiB:
+
+| Step | Before | After |
+| --- | --- | --- |
+| Desk start | 102.9–104.7 | 98.2–98.5 |
+| Glass | 178.9–188.9 | 179.3–182.6 |
+| Desk after one trip | 168.8–181.5 | 162.9–163.0 |
+| Desk after two trips | 185.0–194.5 | 172.2–173.6 |
+
+VmRSS after two trips 305.6–315.0 → 292.7–294.1 MiB. Render (480), elements
+(380) and shell lib (508) tests pass; `idle_release_drops_only_effect_rasters_nothing_else_holds`
+checks that a raster still drawn elsewhere stays cached.
+
+Remaining: ~60 MB of allocator retention after the first trip. Glass's
+component and Luau allocations interleave with long-lived ones made during its
+session, so whole pages rarely free; `malloc_trim` already runs. Candidates are
+building a retiring profile's replacement before (not while) the old one is
+alive, or giving the shared Luau realm its own allocator region.
+
+## 2026-12-14 — Moved nodes replay their scene recordings (layout-animation stage 4, part)
+
+A layout animation gives every moved node a new display payload, so the scene
+node cache recorded each one again every frame. The cache now keys a recording
+by device size and clip relative to the node's own origin and replays a node
+whose payload differs only in position under the whole-pixel translation
+(`paints_like_translated` in `prepared_scene/node_cache.rs`). Nodes that read
+their surface position (affine paint, scroll content, backdrops, materials,
+filters, render sources) still record. Separately, painted-rect samples are
+marked PAINT only: they skip accessibility normalization and keep their
+retained style/attribute/state fingerprints.
+
+Release test binary (`lto = "thin"`, one codegen unit),
+`layout_animation_profile` (new; 40 keyed rows under a header whose height
+toggles 20 ↔ 120 px, 400×900 scene canvas, six toggles, 135–139 animation
+frames per run), CPU 6, three sequential runs each, machine shared with other
+builds (load average ~17), recording change only (the PAINT-only marking was
+not timed in release):
+
+| | before | after |
+| --- | --- | --- |
+| frame wall mean | 2.87–3.32 ms | 2.94–3.08 ms |
+| nodes recorded / reused per frame | 107.3 / 0 | 12.6 / 94.7 (92.7 translated) |
+| `paint_traversal` per frame | 1.49–1.70 ms | 0.95–1.00 ms |
+| `paint` per frame | 0.93–1.10 ms | 0.66–0.68 ms |
+| `render_object_sync` | 0.26–0.28 ms | 0.30–0.31 ms |
+| `retained_display_list_update` | 0.58–0.65 ms | 0.68–0.72 ms |
+
+The recording stages drop by about 0.8 ms per frame, but the frame's wall time
+did not move measurably in these runs; four alternating pairs taken under
+heavier load (average 21) gave 6.05–7.20 ms before and 4.49–5.99 ms after,
+too noisy to quote. The profile now also reports thread CPU time from
+`/proc/thread-self/schedstat`; rerun it on a quiet machine before claiming a
+frame-time win. With the PAINT-only marking, moving frames visit
+`accessibility_project` 0 times (123 before; asserted by
+`painted_rect_frames_skip_semantic_projection`). A flat perf profile of the
+recording-only build put the remaining cost in `RetainedDisplayList::update_inner`
+(every moved node is a dirty display entry, past the sparse-patch threshold),
+retained-fingerprint hashing (now skipped for painted-only nodes),
+`FrameSnapshot` capture and per-sample `lifecycle_node_by_id_mut` lookups.
+
+## 2026-12-15 — Effect read observation of table globals: measured, then made cheap
+
+`a47a1dd7` · area: scripting effects
+
+03524d51 moved every table global out of `_ENV` and back around each effect
+run, one mlua call per name that re-created the name string, and sent every
+read of a moved global through the Rust `__index` callback for the whole run.
+The names are now a cached Lua array moved in one raw-stack pass into a
+separate observed table; the first read or assignment of a name puts it back in
+`_ENV`, so later reads are raw, and one `lua_next` pass returns the rest. Which
+effects re-run is unchanged.
+
+Builds: HEAD; HEAD with only the observation call disabled (the pre-03524d51
+effect path, isolated from 54 later commits); HEAD plus the fix. Release,
+alternating runs, shared machine at load average 9–34.
+
+New ignored `compound_global_effect_run_profile`: one effect, 32 small table
+globals and 16 functions, 2,000 forced re-runs per sample, 25 samples per
+build. Reads one number: 152.4–225.4 µs/run (median 160.6) with observation,
+75.1–91.8 (78.2) without, 80.0–210.9 (84.5, one outlier) fixed. Reads a table
+global 300×: 252.3–296.1 (265.3), 84.5–98.0 (87.5), 90.6–101.8 (94.6).
+
+End to end the difference is inside noise in all three builds.
+`launcher_typing_profile` (glass-dock, 300 apps, "applic 21",
+`MESH_TYPING_ROUNDS=6`, median keystroke, 8 runs): 1.93–3.85 / 1.81–2.30 /
+1.87–2.37 ms. `glass_service_delivery_profile` (shipped Glass, shell-thread
+CPU, median of 5 rounds, 6 runs): visualizer 137.7–256.8 / 135.8–263.8 /
+139.7–274.2 µs per update; apps 1062.8–1867.1 / 1079.3–1873.8 / 1174.6–1854.8.
+
+Merged main: scripting lib 508 passed, 1 known failure.
+
+## 2026-12-15 — `scroll-fade` on Settings disables the scroll shift: reverted
+
+Release, `d9_settings_scroll_frame_gate` (shipped Settings, 60 touchpad frames
+plus momentum to offset 276, CPU raster), 5 runs each. Before (3f353712):
+p50 1.13–1.41 ms, p90 1.39–1.90 ms, 59/60 finger frames shifted. With
+`scroll-fade: 28px` on `.settings-scroll` and `20px` on `.sidebar-scroll`
+(c4c4b6fe): p50 8.94–9.44 ms, p90 10.13–10.80 ms, 0/60 shifted. The masked
+scroll repaints the whole viewport each frame. Settings' use was reverted;
+the mask feature stays. Next: shift retained content and repaint only the
+fade bands.
+
+## 2026-12-16 — Masked scrolls shift pixels; Settings scroll-fade restored
+
+`b9b90fd2`, `12350526` · area: scroll shift, mask-image/scroll-fade
+
+A scroll element that composites as its own group (opacity, `scroll-fade`, or a
+horizontal/vertical `mask-image` whose opaque part is one span) now plans the
+in-place pixel shift. The mask's partial bands across the motion are anchored,
+and a `scroll-fade` band covers the fade length before and after the scroll;
+the anchored-copy damage replays the rows the old band pixels moved into.
+Horizontal and vertical masks draw as a precomputed alpha strip sampled at
+pixel centres (the Skia gradient was relative to the repaint region, so a band
+repainted alone was one colour level off a full paint at 1.25×). Angled or
+split masks keep the viewport repaint; a non-solid backdrop under the viewport
+still falls back to full repaint as before.
+
+`d9_settings_scroll_frame_gate` (release, 920×900 Appearance page, 60 finger +
+30 momentum frames): fade before the fix p50 8.94–9.44 ms, 0/60 shifted (5
+runs); after p50 1.49–2.06 ms, p90 1.84–3.17 ms, 59/60 shifted (8 runs); no
+fade, same build, p50 1.42–1.55 ms, 59/60 (5 runs). Host load average 6–19.
+Parity: `scrolling_inside_a_masked_scroll_matches_a_full_paint` (19 offsets × 3
+scales) and `settings_scroll_repaints_match_full_paint` with the fade. Merged
+main: render lib 511 passed; frontend-runtime 863 / 17, all baseline.
+
+## 2026-12-16 — Icon-pack fonts are mapped instead of copied
+
+`e9563500` · area: resources, icons. Icon-pack preparation read each pack font
+into a Vec and copied it into an `Arc<[u8]>` kept for the session; the
+15,073,268-byte Material Symbols font was the largest live-heap site at Desk
+(14.7 of 73.1 MB, gperftools heap profile, all backends, locally raised frame
+budget) with a 30 MB transient on every preparation. Pack fonts are now private
+read-only mappings (`SharedBytes`, contained no-follow open); re-preparing an
+unchanged file keeps the mapping; 0.7–0.8 MiB of it is resident.
+
+Profiling build, `tools/headless-shell` 1920×1080, GPU, Glass → Desk → Glass →
+Desk, 20 s after wait-idle, 4 before / 3 after sessions, MiB:
+
+| Step | VmRSS before | after | RssAnon before | after |
+| --- | --- | --- | --- | --- |
+| Glass settled | 302.5–311.5 | 288.2–289.1 | 183.2–192.5 | 167.6–168.7 |
+| Desk | 290.8–311.7 | 272.1–276.0 | 170.7–192.1 | 150.7–154.6 |
+| Glass again | 331.2–346.8 | 317.4–321.0 | 210.5–226.3 | 195.1–198.7 |
+| Desk after round trip | 302.3–327.0 | 290.0–292.5 | 182.2–207.4 | 168.6–171.7 |
+
+RssFile +1.2 MiB. Remaining heap at Desk: Luau 14.9 MB (backends 11.8),
+compiled catalog 7.1 (parse-memo duplicate ASTs 3.9), glyph pages 5.1, Mesa
+shader compile and dmabuf ~9, module discovery and graph 8.3. RssFile: libLLVM
+57.6 MiB (Pss 8.2), mesh-shell text 37.8 MiB private, libgallium 14.7. Idle
+Glass ~8% CPU in headless sway, 22% of samples in polling helper processes
+(`pgrep`, `wpctl`, `hyprctl`). Shell lib 518, render lib 511, frontend 118+3.
+
+## 2026-12-16 — Shared parsed components, lazily grown glyph pages, boxed module manifests
+
+area: frontend compiler, render text/image pages, module graph. The component
+parse memo, the compiler's own parse cache and the compiled catalog each held a
+full copy of every parsed component, plus one per import alias. The memo now
+hands out `Arc<ComponentFile>` (`parse_component_shared`), compiled modules keep
+that allocation, and the compiler's duplicate cache is removed; a style with
+`url(` still gets its own absolutized copy. Glyph and image pages allocated all
+1024 rows from their first cell (a 4 MiB color page at Desk for icons); they now
+start at 64 rows and double. The installed graph's nodes and the shell's module
+instances hold their manifests behind `Arc`, so their tables no longer reserve
+several KiB per bucket.
+
+Profiling build, `tools/headless-shell` 1920×1080, GPU, Glass → Desk → Glass →
+Desk, 20 s after wait-idle, 5 sessions per build alternating builds, base main
+67e6020d, frame budget raised locally in all builds. RssAnon / VmRSS MiB:
+
+| Step | before | parse sharing + pages | + boxed manifests |
+| --- | --- | --- | --- |
+| Glass settled | 170.4–172.2 / 291.0–292.6 | 162.7–166.8 / 283.2–287.4 | 162.3–168.0 / 282.7–288.7 |
+| Desk | 155.2–160.0 / 276.4–281.3 | 142.0–147.6 / 263.2–268.8 | 140.8–146.7 / 262.0–267.9 |
+| Glass again | 201.6–207.1 / 323.7–329.2 | 187.5–189.4 / 309.7–311.5 | 183.4–190.0 / 305.6–312.2 |
+| Desk after round trip | 174.2–178.9 / 295.4–300.0 | 156.5–159.0 / 277.8–280.1 | 157.0–160.1 / 278.2–281.4 |
+
+gperftools live heap (one session per build; Desk start / Glass / Desk after
+trip): 60.34 / 152.40 / 77.20 → 53.42 / 144.17 / 68.80 → 51.72 / 142.51 / 68.05
+MB. Catalog compile 7.46 / 11.84 / 10.76 → 4.14 / 6.79 / 6.59; glyph pages
+5.25 / 5.41 / 5.35 → 0.33 / 0.71 / 0.43; graph module table 1.02 → 0.07, shell
+module-instance table 0.59 → <0.07. The boxed manifests are inside RSS noise.
+
+Evaluated, not changed: backend Luau VMs (17 at Desk). Luau's per-VM size-class
+pages hold ~15 MB and loaded chunks ~6.3 MB; shared bytecode would not reduce
+the per-VM function objects, backends run on separate threads so they cannot
+share a VM, and GC pacing is already tuned. mlua 0.11.6 installs its default
+`require` in every VM (1.15 MB total); removing it needs an mlua change.
+
+Tests: component 135, frontend 119, module 394, render 512, shell lib 518, lsp
+and cli pass; frontend-runtime 867 / 18 failing, all baseline plus the
+intermittent observatory showcase test, which also fails on main.
+
+## 2026-12-16 — Module-scoped component style rules
+
+Every rule in a surface's restyle set now carries an interned module scope
+(`ModuleScope`, compared by pointer); before, only imported modules' rules did,
+and they compared module-id strings. Candidate lookup is unchanged: the index
+still keys rules by class, tag, id or state, and the scope check rejects other
+modules' rules first.
+
+Release, `glass_dock_hover_animation_profile` (60 frames, 16 ms pacing), three
+processes per side, HEAD `bbb4aff5` vs this change: run mean 1.880–2.333 →
+2.271–2.307 ms, p50 1.717–1.947 → 1.842–1.845 ms, `style_restyle` per frame
+0.030–0.037 → 0.035–0.037 ms. Within noise. This workload restyles few nodes;
+there is no full-surface restyle gate. `navigation_hover_profile` no longer
+runs: it asserts four popover triggers and the navigation bar now has five
+(brightness), so it fails on HEAD as well.
+
+## 2026-12-16 — Hyprland providers stop polling outside Hyprland; audio-device retries back off
+
+area: backend providers (Luau). `hyprctl` cannot reach a compositor without
+`HYPRLAND_INSTANCE_SIGNATURE` (its own error: "can't send: no
+HYPRLAND_INSTANCE_SIGNATURE"), yet outside Hyprland `hyprland-display` kept its
+3 s poll with two `hyprctl` launches per tick while its interface had
+consumers (both profiles), and `hyprland-apps` retried `hyprctl clients` every 1–30 s forever.
+`hyprland-display`, `hyprland-input`, `hyprland-apps`, `hyprland-wm` and
+`hyprland-surface-geometry` now read the signature once in `start`; without it
+they report unavailable, set the poll interval to 0 and start no `hyprctl`
+(`hyprland-wm` still follows ext-workspace records, and no longer falls back to
+`hyprctl activewindow` without an instance, which would have run every 500 ms
+under a compositor that offers ext-workspace). `wpctl-audio-devices` without
+PipeWire re-subscribed and ran a failing `wpctl status` every 3 s; its retries
+now double from 3 s to 60 s until a read succeeds. `wf-recorder`'s check for a
+recorder started outside MESH runs `pgrep` every 30 s instead of 10 s. In a
+Hyprland session nothing else changes: the providers keep their event sockets,
+safety polls and command paths.
+
+Release build (same binary before and after; only Luau changed), base
+70565ffb, `tools/headless-shell` 1920×1080 headless sway (no Hyprland,
+PipeWire, UPower or NetworkManager; the session's `hyprctl` guard blocks every
+call and runs `bash` + `date`), each session 30 s after wait-idle, then 60 s.
+CPU is `/proc/<pid>/stat` utime+stime of mesh-shell plus reaped children
+(cutime+cstime), 3 sessions per profile; exec counts are successful `execve`
+calls under `strace -f --seccomp-bpf`, one separate session per profile.
+
+| Profile | CPU total before | after | children before | after | execs/min before | after |
+| --- | --- | --- | --- | --- | --- | --- |
+| Glass | 8.30–10.86% | 6.33–9.23% | 1.87–2.93% | 0.35–0.57% | 254 | 29 |
+| Desk | 1.95–2.53% | 0.18–0.90% | 1.50–1.98% | 0.10–0.13% | 215 | 15 |
+
+Glass's own-thread CPU (6–9%) is the shell's frame work and varies with host
+load from a parallel build; the reaped-children share is the measured effect.
+Before, 39 of Glass's 48 helper launches per minute were `hyprland-display`
+(`hyprctl monitors -j`, `hyprctl hyprsunset temperature`), plus 6 `pgrep` and
+4 `hyprctl clients`; after, 2 `pgrep`, 2 `df` (proc-system), 2 `wpctl`
+(pipewire-audio's 30 s unavailable poll), the `hyprland-keybinds` 60 s re-read
+(`sh` + 3 `cat`), `brightnessctl`, `playerctl` and the wallpaper listing
+remain. In Hyprland the idle spawns were already event-driven except that
+`pgrep` (now 2/min instead of 6) and the 60 s hyprsunset read; the rest is
+backlogged.
+
+## 2026-12-16 — Startup and profile-switch phase timeline
+
+The shell now logs `mesh_timeline` lines: startup phases measured from process
+start (read from `/proc/self/stat`, held until `run` so CLI queries log
+nothing), each surface's first paint, "all N visible surfaces painted" and
+"hidden surfaces prewarmed"; a profile switch logs candidate graph, resources,
+catalog, mounts, candidate backends, commit, incoming paint and retirement.
+
+Baseline (HEAD `0105e97d` plus the timeline only). Profiling build with
+`CARGO_PROFILE_PROFILING_LTO=false CARGO_PROFILE_PROFILING_CODEGEN_UNITS=16`,
+`tools/headless-shell` on sway headless, one 1920×1080 output, cold
+`restart <profile>`; the machine was shared with another lane's compiles, so
+ranges are wide. Exec → all visible surfaces painted, 5 runs each: glass
+1447–1925 ms, desk 3315–3736 ms, material 3040–3440 ms.
+
+Glass phases (typical run): `Shell::new` ~300 ms (authoring snapshot load for
+the profile 100–150, wallpaper decode 82–90), discovery ~150 (the same graph
+loaded again), theme 36, resolve ~135 (resource explanation snapshot), frontend
+load ~100, mount 280–415 (Settings alone 206, of which 115 declared-icon
+diagnostics), theme service sync 173–218 (`theme_coverage` parsing all 40
+themes' CSS, 567 KB), first paint 145–200. Desk and material add ~1.5 s in
+resolve (the resource explanation resolves every declared icon through cold
+XDG theme lookups on the shell thread) and ~1.2 s in mount (declared-icon
+diagnostics, same lookups).
+
+Switches, 5 rounds: glass→desk committed 2893–5467 ms, previous retired
+3340–6166 ms; desk→glass committed 1191–9369 ms (one outlier waited 8.2 s for
+candidate backends), retired 1701–10235 ms. Desk resources prepared 1.65 s
+(1.1 s resource explanation icon lookups); desk commit ~1.2 s (686 ms declared
+missing-icon diagnostics). Glass: backends ready 380–500 ms after start, commit
+300–900 ms.
+
+## 2026-12-16 — Declared-icon checks and resource explanations leave startup and switch paths
+
+Two consumers resolved every declared icon through cold XDG theme lookups on
+the shell thread before the first frame: mount-time `missing_required_icon` /
+`missing_optional_icon` diagnostics, and the resource explanation built with
+each prepared resource snapshot. Mounting now hands the shell a
+`DeclaredIconCheck` (lock-free `ModuleIconLookup` resolution plus the
+component's `Diagnostics` handle); the shell runs all of them on one
+`mesh-mount-check` thread once every visible surface has painted (and, during
+a switch, once the incoming surfaces have). The explanation keeps its base
+snapshot and a private icon registry and resolves icons on first request (or
+on a background thread when debugging is enabled).
+
+Same build and harness as the timeline entry. Desk startup, exec → all visible
+painted: 3315–3736 ms → 1009–1012 ms (2 runs at the intermediate step); the
+resolve phase fell from ~1.5 s to ~40 ms and mount from ~1.2 s to ~150 ms.
+Switch glass→desk committed 2893–5467 → 423–884 ms; desk→glass committed
+1191–9369 → 1137–1811 ms (3 rounds; the remaining glass time is waiting for
+its candidate backends).
+
+Where the deferred checks start, glass startup, 3 interleaved runs each on the
+final tree, exec → all visible painted: checks run inline at mount (the old
+placement) 1103–1321 ms; a thread spawned at mount 1188–1232 ms (2 quiet runs
+of 4); after first paint 1040–1114 ms. A thread spawned at mount competes with
+the first frames' icon and glyph jobs on the resource worker, so the checks
+wait for the first paint.
+
+## 2026-12-16 — Theme coverage parsed once per source, in parallel
+
+`full_theme_service_payload` reports `theme_coverage` for every installed
+theme, and each coverage parsed that theme's stylesheets with lightningcss
+(40 themes, 567 KB of CSS) on the shell thread, at startup, on every theme
+service publication and again for graph diagnostics. `theme_module_targets`
+now memoizes successful summaries by source text (process-wide, 128 entries),
+and the payload computes all coverages with rayon before building entries.
+
+Same build and harness. perf at 999 Hz over a glass startup: shell-thread
+samples under `full_theme_service_payload` 404 → 66. The "theme service
+synced" phase 173–218 ms → 150–163 ms (the rest is payload assembly and the
+other service syncs). Exec → all visible painted, glass, interleaved with the
+previous step: 1481–1767 → 1402–1760 ms, within this machine's noise.
+
+## 2026-12-16 — Startup loads the graph once; parallel graph indexing and wallpaper decode
+
+Resolving a profile with `from` loaded an authoring snapshot for the profile,
+and discovery then loaded the same graph again. Startup now keeps the graph
+(`startup_composition_with_graph`, same `load_authoring_snapshot` discovery
+used) and discovery takes it when nothing is committed yet. Graph assembly
+computes module source digests and each surface module's `<props>` schema
+(entrypoint parse) with rayon before the serial passes. The wallpaper the
+refraction backdrop samples decodes on `mesh-backdrop-load` while the graph
+loads; the first render and a theme reload join it first.
+
+Same build and harness. Glass `Shell::new` (exec → run) ~300 ms → 150–195 ms
+and discovery ~150 ms → ~45 ms.
+
+Cumulative, HEAD `0105e97d` plus the timeline vs this change, interleaved
+base/final, 5 cold `restart <profile>` runs each, exec → all visible painted
+(→ hidden surfaces prewarmed):
+
+| profile | before | after |
+| --- | --- | --- |
+| glass | 1412–1712 ms (2586–2994) | 979–1275 ms (1880–2092) |
+| desk | 3319–3600 ms (4370–4629) | 771–1049 ms (1706–1839) |
+| material | 3043–3418 ms (3962–4350) | 831–1213 ms (1649–2010) |
+
+Profile switches, 5 rounds of glass→desk→glass from a glass start, switch
+request → committed (→ previous profile retired):
+
+| switch | before | after |
+| --- | --- | --- |
+| → desk | 2971–3262 ms (3441–3726) | 441–692 ms (908–1216) |
+| → glass | 1247–1685 ms (1755–2186) | 1118–1356 ms (1632–1902) |
+
+What remains in the glass switch is its candidate backends: resources are
+prepared after 270–305 ms and the backends report ready 520–560 ms later in
+both builds. Startup's largest remaining phase is the first paint itself:
+430–580 ms from "core running" to the last visible surface, CPU-bound tree
+building and paint on the shell thread (perf: 94% under the components'
+`paint`, of which 44% `build_tree_with_surface_css_props_inner`) while the
+resource worker resolves the frames' cold XDG icon lookups.
+
+Tests: module 394, theme 64, shell-adapter 10 pass; shell lib 523 / 1 failing
+(`settings_scroll_frames_through_the_shell_stay_paint_only`, which fails the
+same way on `0105e97d`); frontend-runtime 871 / 18 failing, all in the known
+baseline list.
+
+## 2026-12-16 — Switch candidates start at request; GPU worker starts at connect
+
+**Profile switch.** Candidate providers used to start only after the
+candidate's resources were prepared, its catalog compiled and its frontends
+mounted, and the switch then waited for every one of them. They now start when
+the switch is requested (`launch_profile_candidates`, before the resource job
+is polled), so `start(self)` runs in parallel with resource preparation,
+catalog compilation and mounting. The commit happens when every candidate is
+ready, or `CANDIDATE_READY_WAIT` (250 ms) after they started. A provider still
+starting at that point is adopted: it serves contract defaults until its first
+snapshot, and its later readiness or failure goes through the active runtime's
+supervision. Readiness handlers commit only when every candidate is ready; the
+deadline is checked once per loop turn, after that turn's messages are drained,
+so a batch that arrives at the same time is counted before adoption. Cancelling
+or rejecting a switch during resource preparation stops the candidates it
+started. The candidate's wallpaper also decodes on `mesh-backdrop-load` from
+the request instead of synchronously inside the commit (`apply_backdrop_settings`
+cost ~155 ms of the commit for Glass's `silk-folds.jpeg`; it is now ~3 ms).
+
+Two defects found while measuring this, both fixed before the numbers below:
+a readiness message that committed mid-batch let the rest of the batch arrive
+after the retag and be dropped; and an adopted provider that had not yet
+reported inherited its predecessor's `Stopped` status (same module id, identity
+retagged at commit), which made every later message from it be ignored as
+coming from an inactive identity. Adoption now drops a status entry whose
+identity is not the adopted incarnation's.
+
+Per-provider ready time after start (HEAD build, 6 desk→glass switches,
+profiling build, headless sway 1920×1080): systemd-session and
+networkmanager-network 14–54 ms, hyprland-surface-geometry 30–76, cava-visualizer
+22–87, hyprland-keybinds 43–93, wf-recorder 55–90, proc-system 45–151,
+hyprland-config 68–148, mpris-media 137–243, open-meteo-weather 397–415 (two
+serial HTTP requests in `start`). Weather alone set the old wait.
+
+Switch to Glass, request → committed (→ incoming surfaces painted → previous
+profile retired), HEAD `0f34603a` vs this change, profiling build (LTO off, 16
+codegen units), headless sway, 6 glass→desk→glass rounds each, alternating
+builds in blocks of 3:
+
+| | committed | incoming painted | previous retired |
+| --- | --- | --- | --- |
+| before | 844–1264 ms (median 990) | 1047–1599 (1214) | 1362–1923 (1540) |
+| after | 618–910 ms (median 681) | 819–1231 (892) | 1135–1569 (1216) |
+
+After the change the candidates start at 168–257 ms and frontends are mounted
+at 349–560 ms; by then the 250 ms wait has usually elapsed, so the commit
+adopts whatever has reported (9 of 10 in 3 rounds, 0 of 10 in 3 when mounting
+held the shell thread past the providers' first reports). The commit itself is
+still 170–210 ms, mostly the theme publish (59–77 ms) and service seeding; the
+candidate graph load (`load_authoring_snapshot_for_profile`, 100–150 ms on the
+shell thread) is the largest phase before it.
+
+**First paint.** All five visible Glass surfaces paint in one turn. Under
+strace the shell thread waited ~275 ms on `mesh-scene-render` during that turn:
+`SceneRenderThread::spawn` blocks on EGL initialization and a probe on the
+first canvas request. `GpuPresenter::prestart` now spawns that initialization
+on `mesh-gpu-start` as soon as the dmabuf feedback roundtrip completes, and the
+first canvas request joins it. Glass startup, `startup: core running` → all
+visible surfaces painted, 6 cold `restart glass` runs each, interleaved:
+before 377–575 ms (one outlier at 1192 excluded), after 301–434 ms. The bar
+remains the dominant surface: `component.paint` 123–192 ms wall for 74–111 ms
+thread CPU. `/proc/thread-self/schedstat` shows <2 ms of run-queue delay,
+`getrusage` no major faults and ~13k minor faults, and the off-CPU remainder is
+futex waits on `mesh-helper-spawn` (backend `mesh.exec` forks: each `clone`
+takes ~10 ms under strace and holds the process mm) and `mesh-render-res`.
+Disabling `PR_SET_PDEATHSIG` did not change it (144–158 vs 149–173 ms), and a
+64 MiB `M_TOP_PAD` with a 256 MiB trim threshold gave 123–172 vs 150–162 ms,
+within noise.
+
+Rejected (measured, reverted):
+
+- Compiling every local component's Luau bytecode on rayon at mount so the
+  first paint loads cached bytecode: glass-bar `component.paint` 161–192 ms vs
+  135–186 ms without; the first paint does not wait on compilation enough for
+  the parallel work to show through the shell thread's other costs.
+- Default malloc arenas instead of the two-arena cap: bar paint 145–180 vs
+  135–175 ms, 3 alternating runs each.
+
+Tests: shell lib 525 pass (the `settings_scroll_frames_through_the_shell_stay_paint_only`
+failure seen on `0105e97d` no longer reproduces); module 399, presentation 125
+(128 with `gpu`), render 512 plus its integration tests pass; frontend-runtime
+871 / 18 failing, all in the known baseline list. No new test covers the
+deadline adoption path: shell tests suppress backends, and it was checked in
+the headless harness (no ignored messages from adopted providers after the two
+fixes above; services populated in a screenshot after the switch).
+
+## 2026-12-16 — Input-to-commit latency: popups present on configure, accessibility walks once
+
+**Tracer.** `MESH_INPUT_LATENCY=1` (commit `57913311`) logs each press, scroll,
+motion and key press with the profiling stages that follow it and every
+surface's first commit with its `wp_presentation` verdict
+([guide](../../docs/performance-profiling.md#input-to-commit-latency)). All
+numbers below are click (or scroll) → first commit of the opened surface, and
+→ presented.
+
+**What a popup open cost.** A warm Glass dock-launcher open (one sample,
+before) took 104 ms to commit: press frame 11.7 ms after waiting for the dock's
+frame callback; the creation frame 33 ms; the popup painted (7.2 ms) before its
+first configure arrived, so the present returned `NotReady`; that requested a
+parent repaint, which waited for the dock's next frame callback, rendered the
+shared tree again (21.8 ms) and repainted the popup (6.5 ms) before it
+committed. Desk's launcher and Glass's calendar showed the same pattern. In
+`perf` (12 Desk launcher opens) `normalize_accessibility_dirty` and
+`capture_dirty_split` were 25% and 7% of `paint_pass`: both walked from the
+root for every affected index, recomputing `NodeEligibility` along the way
+(O(N·depth) over the entering popover subtree).
+
+**Changes.**
+
+1. A child popup whose present returns `NotReady` keeps its painted canvas and
+   is flagged `present_deferred`; each render turn presents flagged popups that
+   are configured and unblocked without painting anything
+   (`present_deferred_child_frames`). The parent is no longer repainted.
+2. A parent with an entering popover whose popup is not yet created ignores its
+   own frame callback (buffer release and in-flight GPU scenes still gate it),
+   so the creation frame follows the press frame directly.
+3. `FrameSnapshot` resolves live eligibility once per affected index from its
+   parent's (`live_policies`, preorder) and only walks paths to fetch nodes.
+   Afterwards the two functions are 12% and 4.5% of `paint_pass`; the old
+   `live_node` (51% of the accessibility pass) is gone.
+
+**Measurement.** Profiling build (release + debuginfo), headless sway
+1920×1080 scale 1, GPU path, on a machine shared with other agents' builds
+(load 8–12). Two sessions ran at once, base (`57913311`, tracer only) and new,
+and every open alternated between them: 3 cold opens (first after restart)
+and 10 warm per popup and build. Median [range], ms; "AB" is an earlier paired
+run of changes 1–2 alone (warm medians, presented).
+
+| popup | | base commit | new commit | base presented | new presented | AB presented |
+| --- | --- | --- | --- | --- | --- | --- |
+| Glass dock launcher | warm | 51.3 [26.6–79.0] | 18.4 [13.6–31.2] | 68.0 [43.3–93.6] | 21.3 [19.5–37.2] | 65.8 → 30.2 |
+| | cold | 54.6 [44.7–62.8] | 17.1 [16.4–32.4] | 63.9 [54.9–71.3] | 20.2 [20.0–40.0] | |
+| Glass calendar | warm | 103.1 [42.6–175.3] | 64.1 [43.5–125.6] | 119.6 [59.4–180.1] | 72.7 [44.6–130.3] | 69.6 → 44.8 |
+| | cold | 50.5 [42.0–74.2] | 36.1 [36.0–36.2] | 58.5 [57.6–76.7] | 44.2 [39.6–45.0] | |
+| Glass control center | warm | 34.5 [17.8–42.3] | 29.4 [9.9–35.0] | 50.9 [24.8–58.8] | 30.9 [21.3–36.6] | 53.1 → 29.7 |
+| Glass dashboard (layer) | warm | 14.6 [10.0–27.5] | 19.4 [10.3–34.1] | 19.2 [18.5–44.8] | 31.2 [15.4–51.1] | 19.1 → 22.5 |
+| Glass radial (layer) | warm | 6.8 [5.5–16.1] | 9.5 [5.8–23.3] | 18.9 [14.2–33.2] | 19.2 [11.2–37.0] | 36.0 → 28.1 |
+| Glass Settings window | warm | 14.1 [9.7–24.4] | 12.4 [11.1–15.8] | 18.7 [11.9–35.6] | 18.5 [18.2–28.5] | 18.8 → 18.7 |
+| | cold | 61.9 [53.4–72.4] | 59.8 [54.0–82.1] | 63.0 [62.7–73.4] | 63.7 [60.8–83.4] | |
+| Desk launcher | warm | 37.0 [31.4–45.8] | 30.2 [22.1–34.1] | 53.7 [48.1–62.8] | 30.8 [22.8–34.8] | 117.8 → 72.3 |
+| | cold | 66.4 [45.9–81.7] | 37.2 [34.6–42.6] | 82.8 [62.2–97.8] | 38.0 [35.5–43.3] | |
+| Desk profile switcher | warm | 16.6 [14.4–20.2] | 14.0 [11.4–18.2] | 22.4 [21.7–23.8] | 22.7 [21.9–23.5] | 22.7 → 23.0 |
+| Desk Settings window | warm | 32.1 [16.9–75.6] | 30.5 [12.7–53.3] | 42.7 [20.3–77.9] | 48.4 [20.1–62.3] | 20.6 → 20.6 |
+| | cold | 100.1 [69.8–137.8] | 67.2 [65.8–80.9] | 106.9 [70.7–140.4] | 78.3 [74.4–82.5] | |
+
+Renders before the commit dropped by one for every promoted popup (Glass dock
+launcher 5 → 3–4, calendar and control center 5 → 4, Desk launcher and switcher
+5 → 4). The dashboard and radial are layer surfaces the changes do not touch;
+the dashboard's own render CPU per open is unchanged (168 ms summed over the
+2 s window either way) and the difference is within its spread. The switcher
+was already presented on the vblank after its commit, so committing earlier
+does not move its presented time.
+
+Scroll and hover (input → first commit of the surface under the pointer,
+2 paired runs, 12–32 samples each, p50 commit / presented): Glass Settings
+scroll 10.4 / 11.6 and 6.5 / 11.4 before, 14.6 / 23.4 and 11.2 / 18.3 after;
+dock-launcher scroll 6.2 / 12.6 and 4.9 / 11.9 before, 9.6 / 17.7 and
+6.1 / 16.5 after; Glass bar hover 4.6 / 15.1 and 3.5 / 14.0 before,
+3.2 / 13.9 and 1.9 / 13.1 after; Desk launcher and Settings scroll within
+1 ms. The Settings scroll medians are worse in both runs, but the Settings
+surface's render CPU per scroll interaction is lower after (`total_surface_render`
+summed per interaction: median 39.5 → 34.9 ms; paint traversal 8.7 → 7.7) and
+neither change runs on a toplevel without popups, so this reads as frame-phase
+noise; it needs a quiet-machine rerun before anyone builds on it.
+
+**Not done, and why.**
+
+- Reusing a hidden popup's `xdg_popup` across opens (Qt Quick keeps popup
+  windows): an `xdg_popup` grab can only be requested before its first
+  commit, and hiding destroys the role rather than detaching a buffer, so a reused
+  popup would open without a grab. Not attempted.
+- Prewarming the Settings window: already rejected for memory (+45 MiB heap,
+  see the earlier entry); warm Settings opens commit in 12–14 ms anyway.
+- The cold Glass Settings open measured 127 → 312 ms in one early sample
+  (render done at 127 ms); the paired cold runs commit at 54–82 ms and it did
+  not reproduce.
+
+**Remaining cost.** The creation frame: Desk launcher warm, the navigation
+bar's frame that rebuilds with the entering class takes ~41 ms (restyle 4.3,
+layout 7.2, the rest `finalize_tree` and the display-list update), then the
+popup paints in 4.5 ms and commits as its configure arrives. Backlog items
+filed for that and for tooltip `paint_generation` formatting.
+
+**Compositor caveat.** Change 1 waits on the compositor's first configure for
+the popup; sway answers within the same turn. Change 2 commits an extra
+parent buffer before the parent's frame callback. Both were measured only on
+headless sway and need a Hyprland check.
+
+Tests: shell lib 526 pass (new
+`popup_frame_painted_before_its_configure_presents_without_repainting`);
+elements 418; presentation 125; render lib 512; frontend-runtime 873 / 18
+failing, all in the known baseline list, and its other test targets pass.
+`closed_popover_subtree_is_skipped_until_it_opens_or_exits` still fails, at its
+first assertion: pressing `glassLauncher` in that fixture yields no child
+request at all (also with a paint before the apps update, and after ten more
+paints 60 ms apart), so it is a fixture or dock-launcher activation drift, not
+the dormant-subtree gap these changes touch.
+
+## 2026-12-16 — Idle CPU and memory per profile: cursor fade, metric republication, early poll wakes
+
+`idle` branch (`11e5e74b`, `1b744949`, `501fcde1`, merged with main `2ece0252`) · area: idle scheduling, layout animation, module styles
+
+**Report.** The owner's live shell (`target/release/mesh-shell start`, Hyprland,
+`amber-crt` profile with the Liquid Glass theme pinned) used 6.6% of a core on
+its main thread at rest (8.0% of a core in all, 30 s of `/proc` thread times,
+77 voluntary switches a second), 426 MiB RSS and 70 threads.
+
+**Workload.** Release build, `tools/headless-shell` (sway headless, 1920x1080,
+scale 1, GPU path, no UPower/NetworkManager/Hyprland). Per profile: restart the
+shell, wait 25 s, then 30 s of summed thread CPU time, the main thread's
+voluntary context switches and `/proc/<pid>/status`. One sample per profile and
+build; the before column is `7ef214b3`, the after column this branch after the
+merge. Other lanes were compiling during both sweeps, so sub-0.3% differences
+are noise, and profiles whose meters follow `mesh.system` (Cyanotype, Material,
+Prism, Observatory) animate more when the host is busier. `amber-crt-owner` is
+the owner's uncommitted profile document (Liquid Glass theme, Google Sans Flex,
+Papirus-Dark) copied into the worktree. Repeated samples of the three changed
+most: `amber-crt-owner` 7.60 / 8.23 / 10.67% before, 1.27 / 1.57% after;
+Material 3.27% before, 1.37 / 1.87% after; Cyanotype 4.73 / 5.87% before,
+1.53 / 2.80% after.
+
+| Profile | CPU before | CPU after | Main wakes/s | RSS / anon MiB before | after | Threads before | after |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| amber-crt | 1.57% | 1.33% | 9 → 9 | 218 / 106 | 217 / 107 | 58 | 56 |
+| amber-crt-owner | 8.23% | 1.27% | 107 → 9 | 218 / 104 | 219 / 108 | 59 | 56 |
+| bubblegum | 0.43% | 0.33% | 1 → 1 | 264 / 149 | 265 / 153 | 61 | 67 |
+| cyanotype | 5.87% | 1.53% | 34 → 19 | 229 / 115 | 236 / 126 | 67 | 60 |
+| desk | 0.07% | 0.10% | 0 → 0 | 214 / 106 | 212 / 105 | 60 | 60 |
+| draftboard | 0.23% | 0.17% | 1 → 1 | 244 / 126 | 243 / 128 | 66 | 66 |
+| glass | 0.83% | 0.77% | 3 → 3 | 288 / 169 | 280 / 165 | 67 | 57 |
+| graphite | 0.17% | 0.13% | 1 → 1 | 227 / 113 | 224 / 112 | 64 | 56 |
+| gruvbox-folio | 0.53% | 0.43% | 2 → 2 | 227 / 111 | 228 / 115 | 56 | 56 |
+| halo | 0.03% | 0.00% | 0 → 0 | 197 / 89 | 195 / 88 | 56 | 51 |
+| island | 0.17% | 0.10% | 1 → 1 | 198 / 89 | 199 / 91 | 59 | 56 |
+| kiln | 0.70% | 0.47% | 3 → 1 | 239 / 124 | 242 / 129 | 64 | 66 |
+| ledger | 0.43% | 0.43% | 2 → 1 | 224 / 108 | 227 / 114 | 56 | 60 |
+| liquid-glass | 0.43% | 0.47% | 1 → 1 | 275 / 158 | 279 / 165 | 59 | 59 |
+| material | 3.27% | 1.37% | 24 → 15 | 222 / 108 | 224 / 112 | 54 | 55 |
+| meridian | 0.10% | 0.07% | 0 → 0 | 214 / 101 | 215 / 105 | 54 | 55 |
+| nocturne | 1.50% | 1.30% | 13 → 13 | 218 / 104 | 217 / 106 | 55 | 57 |
+| observatory | 6.47% | 2.80% | 29 → 24 | 234 / 117 | 235 / 120 | 55 | 55 |
+| orbit | 0.43% | 0.40% | 1 → 1 | 218 / 104 | 219 / 107 | 57 | 57 |
+| paper | 0.03% | 0.03% | 0 → 0 | 200 / 87 | 202 / 92 | 53 | 53 |
+| phosphor | 3.87% | 1.77% | 23 → 13 | 225 / 108 | 228 / 113 | 56 | 62 |
+| pocket | 0.10% | 0.13% | 0 → 1 | 227 / 113 | 225 / 114 | 56 | 57 |
+| prism | 3.57% | 1.50% | 22 → 16 | 227 / 114 | 228 / 117 | 55 | 56 |
+| prose | 0.10% | 0.20% | 0 → 0 | 242 / 127 | 243 / 131 | 56 | 56 |
+| sorbet | 0.07% | 0.17% | 0 → 1 | 221 / 108 | 223 / 112 | 56 | 57 |
+| spool | 0.43% | 0.20% | 1 → 0 | 226 / 112 | 223 / 111 | 56 | 59 |
+| switchyard | 0.60% | 0.40% | 1 → 1 | 227 / 114 | 229 / 119 | 56 | 56 |
+| tapedeck | 0.23% | 0.07% | 0 → 0 | 225 / 110 | 225 / 112 | 55 | 56 |
+| workbench | 1.40% | 0.13% | 5 → 0 | 230 / 114 | 232 / 119 | 55 | 56 |
+| zenith | 0.40% | 0.40% | 0 → 0 | 215 / 106 | 213 / 104 | 56 | 56 |
+
+**Causes, with stage profiling (`debug profiling`) and `perf` on the headless process.**
+
+1. *Amber console cursor (the owner's 6.6%).* The cursor toggles a class every
+   530 ms. Amber CRT's own theme sets `transition: none`; under Liquid Glass
+   the inherited Material default (`opacity 280ms`) faded every blink, so the
+   console surface painted 358 frames in 10 s (18 with the profile's own
+   theme). Fixed in the module: `.pr-cursor { transition: none }`.
+2. *Element metrics rebuilt on every layout-animation frame.* A meter whose
+   width follows `mesh.system` glides for 240–420 ms after each 2 s poll. The
+   retained layout fingerprint includes the painted box, so each of those
+   frames counted as a layout change and rebuilt and fingerprinted the whole
+   surface's `elements`/`refs` JSON: `collect_element_metrics` was 34.7% of
+   main-thread samples on Material (1,999 Hz, 20 s), `total_surface_render`
+   2.29 ms a frame. The fingerprint now carries the final box and a frame that
+   changes painted boxes only publishes nothing. Material alone with this
+   change: 3.27% → 2.07%.
+3. *Frames that move no pixel.* Animator samples are fractional; a 2 px glide
+   over 280 ms painted about 17 frames. Samples now snap to device pixels and a
+   frame whose samples match what is painted changes no node. Material 2.07%
+   → 1.87%, Cyanotype 4.00% → 2.80% (same session, one sample each).
+4. *Early poll wakes.* `poll(2)` took the remaining time truncated to whole
+   milliseconds, returned up to 1 ms early and the loop spun through
+   zero-timeout polls until the deadline passed. Deadline wakes per 10 s:
+   Bubblegum 25 → 11, Amber CRT 88 → 20–22, Glass 32 → 11, Draftboard 42 → 13.
+   The remaining ones are real timers (`task.every` and service polls).
+
+**Not changed, now in the backlog.** Meters still glide after every poll
+(Observatory 2.8%, Cyanotype, Prism, Material 1.4–1.5%: about 2 ms of main
+thread per frame, most of it the full-surface repaint of moving boxes);
+Phosphor's and Nocturne's stepped `infinite` animations cost 1.3–1.8% at four
+frames a second. Timers were already minute-aligned, no visualizer runs at
+rest, and Luau GC did not appear in any profile.
+
+**Memory.** Headless RSS is 195–288 MiB, of which 87–169 MiB is anonymous and
+108–118 MiB file-backed (the binary's 34–36 MiB, libLLVM 47–53 MiB and
+libgallium 11–13 MiB, shared and reclaimable). Nothing here changes it. The
+live shell's 426 MiB was: `[heap]` 214 MiB resident plus 86 MiB swapped,
+78 MiB of a 99 MiB `wl_shm` pool, 47 MiB libLLVM, 42 MiB other anonymous,
+20 MiB binary. Two findings, neither fixed:
+
+- The live shell had no `mesh-scene-render`, `gl0` or `gdrv0` thread although
+  Mesa's shader threads existed and `/dev/dri/renderD129` (AMD; `renderD128` is
+  NVIDIA) was open: it was presenting through CPU/SHM. Its log goes to a
+  terminal and was not read.
+- Headless with `MESH_RENDER_GPU=0` at 2880x1800 scale 2, `amber-crt-owner`:
+  266 MiB RSS (179 anon, 45 SHM) before, 231 MiB (144 anon, 45 SHM) after, one
+  sample each; CPU 11.83% before and 11.23% after. In that mode the cursor fix
+  does not help: two blinks a second each repaint the Liquid Glass console
+  panel on the raster workers (91% of samples in `RasterReplay::run` →
+  `SkCanvas::drawRect`, the SkSL lens on the CPU), about 37 ms of worker time
+  a blink. The shell thread itself is at 2.2–2.3%.
+
+The live heap (300 MiB with swap) against 97–100 MiB headless matches the open
+profile-round-trip retention item; the session had switched profiles.
+
+**Tests.** `poll_timeout_ms` rounding, `only_painted_box_differs`,
+`samples_snap_edges_to_device_pixels` and the element-metrics gate case are
+new. After the merge: presentation 127 pass, shell lib 526 pass,
+frontend-runtime (`--features test-support`) 892 pass / 18 fail; the 18 names
+equal the set failing on `7ef214b3` (875 / 18). No test drives a whole
+layout-animation glide and counts presented frames.
+
+**Needs a live Hyprland check.** The cursor fix on the owner's session (expect
+the shell thread near 1%, or the CPU-raster cost above if it is still on SHM);
+why that session is on CPU/SHM; that meters and sliders still glide smoothly at
+fractional scale with pixel-snapped samples.
+
+## 2026-12-16 — Lane 1 (context sets, contract 1.3) against main; gate repaired
+
+Release, `nice -n 19`, machine load 2.5–4. `tools/check-performance` now passes `test-support` to every frontend-runtime run (it failed to compile since `task.every`) and the production icon test expects the symbolic preference (05 §6). The gate then stops at `finalized_memo_and_selector_dependency_profile`, which fails identically on main:
+
+| Metric (3 runs) | main 2ece0252 | lane-1 |
+| --- | --- | --- |
+| finalized memo speedup | 2.17–2.29× | not reached (asserts first in the same test) |
+| selector dependency index, 256 rules, 100k unmatched class changes | 462–465 ms (scan 315–322 ms, 0.68–0.70×) | 437–463 ms (scan 345–370 ms, 0.75–0.81×) |
+
+Lane 1 leaves the index cost unchanged. The pre-existing regression is a backlog item; benchmarks after this one in the gate were not reached.
+
+
+## 2026-12-16 — GPU faults suspend and retry instead of disabling the GPU path
+
+`gpufix` branch · area: presentation GPU path, scene worker, automation IPC
+
+**Report.** The owner's live shell had no `mesh-scene-render` thread although
+Mesa was loaded (idle entry above), and headless runs under compile load logged
+`render path: CPU/SHM, GPU disabled at runtime (buffer allocation failed: scene
+worker did not complete the frame)` twice.
+
+**Cause.** `GpuPresenter::disable` was permanent and every runtime failure
+called it: an incomplete recording, any `SceneSubmitError` (including surface
+capacity, which is transient while removed surfaces retire), any
+`GpuSceneError` other than busy buffers (including the byte budget), a rejected
+import, and a 2 s deadline. That deadline ran from each frame's submission, not
+from worker progress. The worker renders one surface at a time, so at startup
+or a profile switch the last queued surface waits behind every other surface's
+first frame (target allocation, shader compiles); on a machine loaded by
+compiles that exceeds 2 s with a healthy worker, and the session then stays on
+CPU/SHM. The live session's own log line was not available (it writes to a
+terminal), so this is the mechanism the code and the headless warnings show,
+not a reading of the live cause.
+
+**Change.** `gpu_health.rs` holds the policy (table in
+`docs/renderer-ownership.md`, "GPU fault recovery"): a stall suspends the path
+and resumes the same worker when it is idle; a first frame fault costs only
+that frame; device faults suspend and start a new worker off the UI thread.
+Backoff is 1 s doubling to 30 s, cleared by 60 fault-free seconds; only frame
+and device faults count toward disabling (four suspensions, then off, logged
+at error level). The stall clock restarts whenever the worker finishes any
+render. `shell:render_path` / `mesh-shell debug render-path` report the path,
+the reason and the fault history. `MESH_GPU_INJECT_FAULT` plants one fault.
+
+**Verification.** Release build, `tools/headless-shell up amber-crt`
+(sway headless, 1920x1080, scale 1, AMD render node `0xe281`), one run each:
+
+| Injection | Log | `shell:render_path` afterwards |
+| --- | --- | --- |
+| `stall:30:3000` | `GPU suspended (scene worker finished no frame for 2s); retrying in 1s`, then `resumed after` 1.17 s later | `gpu` / `active`, `faults: 1` |
+| `error:30` | `GPU suspended (injected GPU fault); retrying in 1s`, then `restarted after` 1.59 s later | `gpu` / `active`, `faults: 1`, one `mesh-scene-rend` thread |
+
+Before this change either fault left the session on CPU/SHM (the old binary
+has no injection hook, so that side is from the code, not a run). No frame
+timing was measured; the change is to recovery, not to steady-state cost.
+
+**Tests.** New: nine `gpu_health` policy tests, the scene thread's
+progress/idle test, the injected-fault parser test and the `shell:render_path`
+IPC test. Presentation (`--features gpu`) 139 pass, shell lib 528 pass, CLI 23
+pass, frontend-runtime (`--features test-support`) 892 pass / 18 fail, the same
+counts as main after the idle merge; this change touches no frontend-runtime
+code. No test drives the presenter's suspend and resume against a real worker;
+the headless runs above cover that.
+
+**Not changed.** A worker that never returns from a driver call keeps the path
+suspended for the session and still blocks shell exit on its join. Surfaces
+that fell back keep their CPU canvas until their next paint.
+
+**Needs a live Hyprland check.** Restart the owner's shell on this build and
+run `mesh-shell debug render-path` at rest and after a loaded stretch
+(backlog).
+
+## 2026-12-17 — Source-digest memo keyed by canonical path (component test mounts)
+
+**Change.** `module_tree_digest_excluding` keys its process-wide memo by the
+canonical module root instead of the path as spelled. Each `mesh-shell test`
+mount writes a private config in a new temp dir whose `modulesDir` climbs
+out with `..`, so every module path was spelled differently per mount; all
+231 source digests (SHA-256 over every module file, ~45% of perf samples in
+a mount) were recomputed every time, and the 512-entry memo was cleared after
+two mounts. Test: `tree_digest_memo_is_shared_by_every_spelling_of_a_path`
+(fails with the old key).
+
+**Measurement.** Debug build (`cargo build -p mesh-tools-cli`),
+`mesh-shell test modules/frontend/volume-widget`, 5 tests = 5 mounts against
+the repo's 231-module graph, 3 runs each.
+
+| | first test | each later test | file wall time |
+| --- | --- | --- | --- |
+| before | 1.23–1.39 s | 1.19–1.36 s | ~6.3 s |
+| after | 1.36–1.37 s | 0.53–0.57 s | 3.55–3.59 s |
+
+Phase timing (temporary instrumentation, removed): `discover_modules`
+950–1060 ms → 258–275 ms on later mounts. What remains per mount is resource
+preparation (~90 ms) and theme composition (~110 ms); the first mount still
+pays the full digest. Release was not re-measured (stage 1 release: 160–190
+ms per test, before this change).
+
+## 2026-12-17 — profile-report: CPU availability and indexed activity windows
+
+**Change** (`tools/profile-report`, audit 2026-11-06 §16). `read_perf` keeps
+`perf script`'s exit status and last stderr line; a failed decode or an
+unreadable sampling frequency (formerly a silent 499 Hz) now reports **CPU
+unavailable** with the reason, and a session without `perf.data` is labeled
+log-only; CPU columns read n/a in both instead of 0%. Activity windows are
+slices of time-sorted samples and stage rows (`Timeline`, `bisect`), with
+overlapping windows merged so counts stay exact, instead of scanning every
+sample per window. Tests: `tools/test-profile-report.py` (failed decode via a
+fake `perf`, n/a labeling, slice parity with a full scan).
+
+**Measurement.** Synthetic sessions, `report_segment` over every window,
+Python 3, 3 runs each (min–max):
+
+| samples / windows | before | after |
+| --- | --- | --- |
+| 10k / 100 | 0.36–0.40 s | 0.01–0.02 s |
+| 100k / 1k | 33.8–35.3 s | 0.14–0.18 s |
+| 1M / 1k | not run (≈ 10× the row above) | 1.66–1.74 s |
+
+## 2026-12-17 — Keyed lists with nested keyed loops skip unchanged items
+
+**Change.** A keyed `{#for}` whose body holds keyed loops of its own was not
+patchable, so any write to its source member, even one that left every item
+equal, rebuilt the surface. Such lists now enter the keyed patch path with a
+`nested` flag (`KeyedTemplateList::nested`, compiler `patchable_keyed_loop`):
+unchanged items stay in place; a changed item still rebuilds, since its inner
+loops may change length. Fifteen shipped modules nest loops this way
+(notification centres, calendars, settings prefs page, cheatsheet,
+keybind-help, …). Tests:
+`nested_keyed_list_patches_unchanged_items_and_rebuilds_changed_ones`
+(frontend-runtime) and glass-notifications "an unrelated service change
+leaves the toasts in place".
+
+**Measurement.** Release harness (`target/harness-rel`), glass-notifications
+with one toast, `mesh.notifications` `dnd` toggled, `ui:measure` 4 runs, 3
+invocations: before 0.51–0.56 ms with a full `tree_build`, 560 node visits;
+after 0.25–0.29 ms, no `tree_build`, 242 node visits (equal to the same
+module with the inner loop deleted). Verification: frontend-runtime failure
+set equals the baseline (after the theme-selector centring fix, a3ac2ae1);
+mesh-core-frontend 126 / 0; mesh-core-elements 426 / 0; 105 module tests.

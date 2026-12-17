@@ -46,7 +46,7 @@ session_available = false
 pending = ""
 
 effect(function()
-    session_available = session ~= nil and session.available == true
+    session_available = session ~= nil and session.available
 end)
 
 function onOpenChange(event)

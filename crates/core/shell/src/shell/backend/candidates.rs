@@ -254,6 +254,11 @@ pub(in crate::shell) fn launch_candidate_for_provider_with_capabilities<
         interface,
         #[cfg(test)]
         entrypoint_path,
+        script_name: format!(
+            "{}/{}",
+            provider.module_id,
+            entrypoint.trim_start_matches("./")
+        ),
         script_source,
         capabilities,
         settings,

@@ -749,6 +749,8 @@ pub(super) struct FocusRecordingState {
     pub(super) window_states: Vec<mesh_core_wayland::WindowStates>,
     /// Every role this surface was told it had been realized under, in order.
     pub(super) applied_roles: Vec<mesh_core_wayland::SurfaceRole>,
+    /// Primary presses the shell reported on other components' surfaces.
+    pub(super) presses_elsewhere: usize,
 }
 
 pub(super) struct FocusRecordingComponent {
@@ -907,6 +909,13 @@ impl super::types::ShellComponent for FocusRecordingComponent {
         self.state.lock().unwrap().releases += 1;
     }
 
+    fn pointer_pressed_on_other_surface(
+        &mut self,
+    ) -> Result<Vec<super::types::CoreRequest>, super::types::ComponentError> {
+        self.state.lock().unwrap().presses_elsewhere += 1;
+        Ok(Vec::new())
+    }
+
     fn register_popover_trigger(&mut self, trigger_key: String, popover_surface: String) {
         self.state
             .lock()
@@ -979,6 +988,8 @@ pub(super) struct PopoverHarnessState {
     pub(super) hide_transition_ms: u64,
     pub(super) paint_generation: Option<u64>,
     pub(super) present_damage: Option<Vec<mesh_core_render::DamageRect>>,
+    /// A second open popover, nested in the first, with the same placement.
+    pub(super) nested_node_key: Option<String>,
 }
 
 impl Default for PopoverHarnessState {
@@ -1003,6 +1014,7 @@ impl Default for PopoverHarnessState {
             hide_transition_ms: 0,
             paint_generation: None,
             present_damage: None,
+            nested_node_key: None,
         }
     }
 }
@@ -1116,15 +1128,18 @@ impl super::types::ShellComponent for PopoverHarnessComponent {
         if !state.open {
             return Vec::new();
         }
-        vec![super::types::ChildSurfaceRequest {
-            node_key: state.node_key.clone(),
-            kind: state.kind,
-            anchor_rect: state.anchor_rect,
-            content_size: state.content_size,
-            content_padding: state.content_padding,
-            placement: state.placement,
-            popover_trigger: state.popover_trigger.clone(),
-        }]
+        std::iter::once(&state.node_key)
+            .chain(state.nested_node_key.as_ref())
+            .map(|node_key| super::types::ChildSurfaceRequest {
+                node_key: node_key.clone(),
+                kind: state.kind,
+                anchor_rect: state.anchor_rect,
+                content_size: state.content_size,
+                content_padding: state.content_padding,
+                placement: state.placement,
+                popover_trigger: state.popover_trigger.clone(),
+            })
+            .collect()
     }
 
     fn set_child_surface_promoted(&mut self, node_key: &str, promoted: bool) -> bool {
@@ -1336,6 +1351,7 @@ impl super::types::ShellComponent for TransitionRecordingComponent {
 #[derive(Default)]
 pub(super) struct InputSizeRecordingState {
     pub(super) sizes: Vec<(u32, u32)>,
+    pub(super) leaves: usize,
 }
 
 pub(super) struct InputSizeRecordingComponent {
@@ -1423,9 +1439,14 @@ impl super::types::ShellComponent for InputSizeRecordingComponent {
         _theme: &mesh_core_theme::Theme,
         width: u32,
         height: u32,
-        _input: ComponentInput,
+        input: ComponentInput,
     ) -> Result<Vec<super::types::CoreRequest>, super::types::ComponentError> {
-        self.state.lock().unwrap().sizes.push((width, height));
+        let mut state = self.state.lock().unwrap();
+        if matches!(input, ComponentInput::PointerLeave) {
+            state.leaves += 1;
+        } else {
+            state.sizes.push((width, height));
+        }
         Ok(Vec::new())
     }
 
@@ -1953,4 +1974,76 @@ pub(super) fn manifest_section(manifest: &str, section: &str) -> String {
         }
     }
     output
+}
+
+/// A root component that records the services delivered to it.
+pub(super) struct NamedComponent {
+    pub(super) id: String,
+    pub(super) seen: Vec<String>,
+}
+
+impl NamedComponent {
+    pub(super) fn new(id: &str) -> Self {
+        Self {
+            id: id.to_string(),
+            seen: Vec::new(),
+        }
+    }
+}
+
+impl super::types::ShellComponent for NamedComponent {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn surface_id(&self) -> &str {
+        &self.id
+    }
+
+    fn mount(&mut self, _ctx: super::types::ComponentContext) -> Result<Vec<super::types::CoreRequest>, super::types::ComponentError> {
+        Ok(Vec::new())
+    }
+
+    fn handle_core_event(&mut self, _event: &super::types::CoreEvent) -> Result<Vec<super::types::CoreRequest>, super::types::ComponentError> {
+        Ok(Vec::new())
+    }
+
+    fn handle_service_event(
+        &mut self,
+        event: &ServiceEvent,
+    ) -> Result<Vec<super::types::CoreRequest>, super::types::ComponentError> {
+        if let ServiceEvent::Updated { service, .. } = event {
+            self.seen.push(service.clone());
+        }
+        Ok(Vec::new())
+    }
+
+    fn tick(&mut self) -> Result<Vec<super::types::CoreRequest>, super::types::ComponentError> {
+        Ok(Vec::new())
+    }
+
+    fn render(
+        &mut self,
+        _surface: &mut dyn mesh_core_wayland::ShellSurface,
+    ) -> Result<(), super::types::ComponentError> {
+        Ok(())
+    }
+
+    fn paint(
+        &mut self,
+        _theme: &mesh_core_theme::Theme,
+        _extent: super::types::SurfaceExtent,
+        _canvas: &mut mesh_core_render::SurfaceCanvas,
+        _scale: f32,
+    ) -> Result<(), super::types::ComponentError> {
+        Ok(())
+    }
+
+    fn wants_render(&self) -> bool {
+        false
+    }
+
+    fn theme_changed(&mut self) -> Result<(), super::types::ComponentError> {
+        Ok(())
+    }
 }

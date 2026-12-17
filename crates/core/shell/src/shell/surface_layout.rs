@@ -8,7 +8,7 @@ use mesh_core_config::ShellSettings;
 use mesh_core_module::package::{InstalledModuleGraph, ModuleKind};
 use mesh_core_theme::{
     Theme, ThemeDefaults, ThemeEngine, ThemeError, ThemeModule, ThemeModuleLayer, ThemeProvenance,
-    TokenValue, default_theme, load_theme_from_source, module_token_name,
+    TokenValue, default_theme, module_token_name,
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -56,11 +56,7 @@ pub(super) fn prepare_theme_for_graph(
     let mode_descriptor = descriptor.mode(&mode).ok_or_else(|| {
         ThemeError::Composition(format!("theme '{}' has no mode '{mode}'", descriptor.id))
     })?;
-    let pack = load_theme_from_source(
-        &mode_descriptor.source,
-        &descriptor.id,
-        descriptor.label.as_deref().unwrap_or(&descriptor.local_id),
-    )?;
+    let pack = graph.theme_catalog().load_pack(&descriptor.id, &mode)?;
     let base = default_theme();
     let module_layers = graph
         .modules_by_kind(ModuleKind::Library)
@@ -138,6 +134,17 @@ pub(super) fn prepare_theme_for_graph(
     for message in skipped_overrides {
         theme.push_user_override_diagnostic(message);
     }
+    // Lowest to highest: the design language, then the user's and the
+    // composition's keys, which profile resolution merged into the settings.
+    let mut root_context = descriptor.context.clone();
+    let (written, errors) = mesh_core_theme::ContextWrites::from_json(&serde_json::Value::Object(
+        settings.theme.context.clone(),
+    ));
+    for error in errors {
+        tracing::warn!("skipped shell.theme.context entry: {error}");
+    }
+    root_context.layer(&written);
+    theme.set_root_context(&root_context);
     for message in theme.user_override_diagnostics() {
         tracing::warn!("skipped user theme override: {message}");
     }
@@ -157,13 +164,7 @@ pub(super) fn prepare_theme_for_graph(
     let modified_at = std::fs::metadata(&path)
         .ok()
         .and_then(|metadata| metadata.modified().ok());
-    let fingerprint = mode_descriptor
-        .source
-        .fingerprint()
-        .map_err(|error| ThemeError::Source {
-            path: mode_descriptor.source.candidate_path(),
-            message: error.to_string(),
-        })?;
+    let fingerprint = graph.theme_catalog().pack_fingerprint(&descriptor.id, &mode)?;
     let revision = theme.revision();
     Ok((
         theme,
@@ -175,6 +176,20 @@ pub(super) fn prepare_theme_for_graph(
             revision,
         },
     ))
+}
+
+/// Compose one installed theme mode exactly as the shell would with default
+/// settings: no user token overrides, font choice or stylesheet. Tooling uses
+/// it to print the effective token set.
+pub fn compose_theme_for_inspection(
+    graph: &InstalledModuleGraph,
+    theme: &str,
+    mode: Option<&str>,
+) -> Result<Theme, ThemeError> {
+    let mut settings = ShellSettings::default();
+    settings.theme.active = theme.to_string();
+    settings.theme.mode = mode.map(str::to_owned);
+    prepare_theme_for_graph(&settings, graph).map(|(theme, _)| theme)
 }
 
 /// Prepare the graph-authorized theme catalog and selected snapshot together.
@@ -203,12 +218,10 @@ pub(super) fn prepare_theme_state_for_graph(
         let mode = descriptor
             .mode(&descriptor.default_mode)
             .expect("theme descriptor default mode was validated by the graph");
-        let mut theme = load_theme_from_source(
-            &mode.source,
-            &descriptor.id,
-            descriptor.label.as_deref().unwrap_or(&descriptor.local_id),
-        )
-        .unwrap_or_else(|_| {
+        let mut theme = graph
+            .theme_catalog()
+            .load_pack(&descriptor.id, &mode.name)
+            .unwrap_or_else(|_| {
             // Keep the graph identity discoverable while deferring an
             // inactive source's parse failure until the user selects it.
             Theme::new(

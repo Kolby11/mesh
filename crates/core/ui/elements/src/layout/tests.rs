@@ -141,6 +141,26 @@ impl TextMeasurer for RevisionedMeasurer {
 }
 
 #[test]
+fn text_transform_and_css_font_features_enter_the_text_measure_key() {
+    let mut node = WidgetNode::new("text");
+    node.attributes.insert(Prop::Content, "volume".into());
+    let revisions = TextMeasureRevisions::default();
+    let plain = TextMeasureData::from_node(&node);
+    let base = plain.measure_key(None, revisions);
+
+    node.computed_style.text_transform = crate::style::TextTransform::Uppercase;
+    let upper = TextMeasureData::from_node(&node);
+    assert_eq!(upper.content.as_ref(), "VOLUME");
+    assert_ne!(base, upper.measure_key(None, revisions));
+
+    node.computed_style.text_transform = crate::style::TextTransform::None;
+    node.computed_style.font_feature_settings = Arc::from("tnum");
+    let figures = TextMeasureData::from_node(&node);
+    assert_eq!(figures.shaping_features.as_ref(), "tnum");
+    assert_ne!(base, figures.measure_key(None, revisions));
+}
+
+#[test]
 fn text_measure_key_includes_all_shaping_inputs_and_revisions() {
     let mut data = TextMeasureData {
         probes: std::cell::RefCell::new(Some(Vec::new())),
@@ -153,6 +173,7 @@ fn text_measure_key_includes_all_shaping_inputs_and_revisions() {
         line_height: 1.4,
         text_direction: TextDirection::Ltr,
         white_space: WhiteSpace::Normal,
+        max_lines: None,
         language: Arc::from(""),
         shaping_features: Arc::from(""),
     };
@@ -171,6 +192,9 @@ fn text_measure_key_includes_all_shaping_inputs_and_revisions() {
     data.white_space = WhiteSpace::Nowrap;
     assert_ne!(base, data.measure_key(Some(120.0), revisions));
     data.white_space = WhiteSpace::Normal;
+    data.max_lines = Some(2);
+    assert_ne!(base, data.measure_key(Some(120.0), revisions));
+    data.max_lines = None;
     data.language = Arc::from("ar");
     assert_ne!(base, data.measure_key(Some(120.0), revisions));
     data.language = Arc::from("");
@@ -348,6 +372,48 @@ fn simple_row_layout() {
     assert_eq!(root.children[0].layout.width, 100.0);
     assert_eq!(root.children[1].layout.x, 100.0);
     assert_eq!(root.children[1].layout.width, 100.0);
+}
+
+#[test]
+fn an_input_with_auto_height_holds_one_line_of_its_text() {
+    let mut root = make_node("column", Dimension::Px(200.0), Dimension::Auto);
+    root.computed_style.direction = FlexDirection::Column;
+    root.computed_style.align_items = AlignItems::Start;
+
+    let input = |height, min_height| {
+        let mut node = make_node("input", Dimension::Px(100.0), height);
+        node.computed_style.min_height = min_height;
+        node.computed_style.font_size = 10.0;
+        node.computed_style.line_height = 1.5;
+        node.computed_style.padding = Edges::all(4.0);
+        node.computed_style.border_width = Edges::all(1.0);
+        node
+    };
+    let auto = input(Dimension::Auto, Dimension::Auto);
+    let taller = input(Dimension::Auto, Dimension::Px(40.0));
+    let fixed = input(Dimension::Px(12.0), Dimension::Auto);
+    root.children = vec![auto, taller, fixed].into();
+
+    LayoutEngine::compute(&mut root, 200.0, 300.0);
+
+    assert_eq!(root.children[0].layout.height, 25.0);
+    assert_eq!(root.children[1].layout.height, 40.0);
+    assert_eq!(root.children[2].layout.height, 12.0);
+    assert_eq!(root.layout.height, 77.0);
+}
+
+#[test]
+fn an_auto_height_input_still_stretches_across_its_row() {
+    let mut root = make_node("row", Dimension::Px(200.0), Dimension::Px(60.0));
+    root.computed_style.direction = FlexDirection::Row;
+    root.computed_style.align_items = AlignItems::Stretch;
+    let mut input = make_node("input", Dimension::Px(100.0), Dimension::Auto);
+    input.computed_style.font_size = 10.0;
+    root.children = vec![input].into();
+
+    LayoutEngine::compute(&mut root, 200.0, 60.0);
+
+    assert_eq!(root.children[0].layout.height, 60.0);
 }
 
 #[test]
@@ -2174,6 +2240,54 @@ fn stable_text_patches_preserve_geometry_only_for_equal_intrinsic_probes() {
     }
 }
 
+/// A clock tick changes its digits and the label of the button around them;
+/// the button's label is not a layout input, so geometry is still retained.
+#[test]
+fn stable_text_patches_preserve_geometry_beside_non_layout_attribute_changes() {
+    struct FixedWidth;
+    impl TextMeasurer for FixedWidth {
+        fn measure_text(&self, context: &TextMeasureContext<'_>) -> (f32, f32) {
+            (context.text.chars().count() as f32 * 8.0, 16.0)
+        }
+    }
+    let mut root = keyed_node("root", "row", Dimension::Px(200.0), Dimension::Px(40.0));
+    let mut button = keyed_node("root/button", "button", Dimension::Auto, Dimension::Auto);
+    let mut text = keyed_node("root/button/text", "text", Dimension::Auto, Dimension::Auto);
+    text.attributes.insert(Prop::Content, "12".into());
+    button.attributes.insert(Prop::Title, "12:00:12".into());
+    button.children.push(text);
+    root.children.push(button);
+    let mut state = PerSurfaceLayoutState::new();
+    let mut cache = IntrinsicLayoutCache::default();
+    LayoutEngine::compute_incremental(
+        &mut root, &mut state, 200.0, 40.0, true, true, &mut cache, Some(&FixedWidth),
+    );
+    for (turn, (digits, width)) in [("13", None), ("14", Some(90.0))].into_iter().enumerate() {
+        let snapshot = crate::FrameSnapshot::complete(&root, turn as u64, None).unwrap();
+        let button = &mut root.children[0];
+        button.attributes.insert(Prop::Title, format!("12:00:{digits}"));
+        if let Some(width) = width {
+            button.computed_style.width = Dimension::Px(width);
+        }
+        button.children[0].attributes.insert(Prop::Content, digits.into());
+        let dirty = HashSet::from([button.id, button.children[0].id]);
+        let work = crate::frame_work::Scope::new(true);
+        LayoutEngine::compute_incremental_for_stable_tree(
+            &mut root, &mut state, &snapshot, &dirty, 200.0, 40.0, &mut cache, Some(&FixedWidth),
+        );
+        if width.is_none() {
+            assert_eq!(work.snapshot()["layout_producer"], 0);
+            assert!(state.changed_nodes.as_ref().unwrap().is_empty());
+        } else {
+            assert!(work.snapshot()["layout_producer"] > 0);
+        }
+        drop(work);
+        let mut full = root.clone();
+        LayoutEngine::compute_with_measurer(&mut full, 200.0, 40.0, Some(&FixedWidth));
+        assert_layout_maps_eq(&keyed_layouts(&root), &keyed_layouts(&full));
+    }
+}
+
 /// Write-back rounds exactly as Taffy's own pass would: relative locations,
 /// and sizes at cumulative unrounded edges, including fractional padding.
 #[test]
@@ -2245,6 +2359,7 @@ fn write_back_rounding_matches_taffy_rounding() {
         &mut rounded,
         &mut node_map,
         &mut text_nodes,
+        &mut HashMap::new(),
         &mut TaffyLayoutReport::default(),
     )
     .unwrap();
@@ -2598,4 +2713,395 @@ fn percentage_insets_resolve_against_the_containing_block() {
     assert_eq!(root.children[1].layout.y, 20.0);
     assert_eq!(root.children[1].layout.width, 360.0);
     assert_eq!(root.children[1].layout.height, 160.0);
+}
+
+/// Wraps at character granularity: 8px per character, 16px per line.
+struct WrappingMeasurer;
+
+impl TextMeasurer for WrappingMeasurer {
+    fn measure_text(&self, context: &TextMeasureContext<'_>) -> (f32, f32) {
+        let natural = context.text.chars().count() as f32 * 8.0;
+        match context.max_width {
+            Some(max) if context.white_space != WhiteSpace::Nowrap && natural > max => {
+                let per_line = (max / 8.0).floor().max(1.0);
+                let lines = (context.text.chars().count() as f32 / per_line).ceil();
+                let lines = context
+                    .max_lines
+                    .map_or(lines, |limit| lines.min(limit as f32));
+                (per_line * 8.0, lines * 16.0)
+            }
+            _ => (natural, 16.0),
+        }
+    }
+}
+
+fn wrapping_label(max_width: f32) -> WidgetNode {
+    let mut text = make_node("text", Dimension::Auto, Dimension::Auto);
+    text.computed_style.max_width = Dimension::Px(max_width);
+    // 20 characters: 160px natural, two 80px lines.
+    text.attributes
+        .insert(Prop::Content, "Bluetooth Adapters!!".into());
+    text
+}
+
+#[test]
+fn auto_height_text_wrapped_by_max_width_in_a_centered_column_is_two_lines_tall() {
+    let mut slot = make_node("column", Dimension::Px(80.0), Dimension::Auto);
+    slot.computed_style.direction = FlexDirection::Column;
+    slot.computed_style.align_items = AlignItems::Center;
+    slot.children = vec![wrapping_label(80.0)].into();
+    let mut root = make_node("column", Dimension::Px(400.0), Dimension::Px(400.0));
+    root.computed_style.direction = FlexDirection::Column;
+    root.computed_style.align_items = AlignItems::Start;
+    root.children = vec![slot].into();
+
+    LayoutEngine::compute_with_measurer(&mut root, 400.0, 400.0, Some(&WrappingMeasurer));
+
+    let label = &root.children[0].children[0];
+    assert_eq!(label.layout.width, 80.0);
+    assert_eq!(label.layout.height, 32.0);
+    assert_eq!(root.children[0].layout.height, 32.0);
+}
+
+#[test]
+fn auto_height_text_wrapped_by_max_width_in_a_row_is_two_lines_tall() {
+    let mut root = make_node("row", Dimension::Px(400.0), Dimension::Px(400.0));
+    root.computed_style.direction = FlexDirection::Row;
+    root.computed_style.align_items = AlignItems::Start;
+    root.children = vec![wrapping_label(80.0)].into();
+
+    LayoutEngine::compute_with_measurer(&mut root, 400.0, 400.0, Some(&WrappingMeasurer));
+
+    let label = &root.children[0];
+    assert_eq!(label.layout.width, 80.0);
+    assert_eq!(label.layout.height, 32.0);
+}
+
+#[test]
+fn auto_height_text_wrapped_by_max_width_in_a_fit_content_column_is_two_lines_tall() {
+    let mut root = make_node("column", Dimension::Content, Dimension::Content);
+    root.computed_style.direction = FlexDirection::Column;
+    root.computed_style.align_items = AlignItems::Center;
+    root.children = vec![wrapping_label(80.0)].into();
+
+    LayoutEngine::compute_with_measurer(&mut root, 400.0, 400.0, Some(&WrappingMeasurer));
+
+    let label = &root.children[0];
+    assert_eq!(label.layout.width, 80.0);
+    assert_eq!(label.layout.height, 32.0);
+}
+
+#[test]
+fn auto_height_text_wrapped_by_max_width_in_a_content_sized_dock_is_two_lines_tall() {
+    let mut slot = make_node("column", Dimension::Px(80.0), Dimension::Auto);
+    slot.computed_style.direction = FlexDirection::Column;
+    slot.computed_style.align_items = AlignItems::Center;
+    slot.computed_style.gap = 8.0;
+    let button = make_node("button", Dimension::Px(62.0), Dimension::Px(62.0));
+    let mut label = wrapping_label(80.0);
+    label.computed_style.overflow_x = crate::style::Overflow::Hidden;
+    label.computed_style.overflow_y = crate::style::Overflow::Hidden;
+    slot.children = vec![button, label].into();
+    let mut dock = make_node("row", Dimension::Auto, Dimension::Auto);
+    dock.computed_style.direction = FlexDirection::Row;
+    dock.children = vec![slot].into();
+    let mut area = make_node("row", Dimension::Auto, Dimension::Auto);
+    area.computed_style.direction = FlexDirection::Row;
+    area.children = vec![dock].into();
+    let mut lock = make_node("column", Dimension::Auto, Dimension::Auto);
+    lock.computed_style.direction = FlexDirection::Column;
+    lock.children = vec![area].into();
+    let mut root = make_node("box", Dimension::Px(400.0), Dimension::Px(400.0));
+    root.children = vec![lock].into();
+
+    LayoutEngine::compute_with_measurer(&mut root, 400.0, 400.0, Some(&WrappingMeasurer));
+
+    let slot = &root.children[0].children[0].children[0].children[0];
+    assert_eq!(slot.children[1].layout.width, 80.0);
+    assert_eq!(slot.children[1].layout.height, 32.0);
+    assert_eq!(slot.layout.height, 62.0 + 8.0 + 32.0);
+}
+
+#[test]
+fn line_clamp_limits_the_measured_height_of_wrapped_text() {
+    let mut root = make_node("row", Dimension::Px(400.0), Dimension::Px(400.0));
+    root.computed_style.direction = FlexDirection::Row;
+    root.computed_style.align_items = AlignItems::Start;
+    let mut label = wrapping_label(80.0);
+    // 40 characters: four 80px lines, clamped to two.
+    label.attributes.insert(
+        Prop::Content,
+        "Bluetooth Adapters and a long tail text.".into(),
+    );
+    label.computed_style.line_clamp = Some(2);
+    root.children = vec![label].into();
+
+    LayoutEngine::compute_with_measurer(&mut root, 400.0, 400.0, Some(&WrappingMeasurer));
+
+    assert_eq!(root.children[0].layout.width, 80.0);
+    assert_eq!(root.children[0].layout.height, 32.0);
+}
+
+#[test]
+fn ellipsis_without_a_line_clamp_measures_one_line() {
+    let mut root = make_node("row", Dimension::Px(400.0), Dimension::Px(400.0));
+    root.computed_style.direction = FlexDirection::Row;
+    root.computed_style.align_items = AlignItems::Start;
+    let mut label = wrapping_label(80.0);
+    label.computed_style.text_overflow = crate::style::TextOverflow::Ellipsis;
+    root.children = vec![label].into();
+
+    LayoutEngine::compute_with_measurer(&mut root, 400.0, 400.0, Some(&WrappingMeasurer));
+
+    assert_eq!(root.children[0].layout.width, 80.0);
+    assert_eq!(root.children[0].layout.height, 16.0);
+}
+
+/// A row holding two embedded components: a local one (a default `box`
+/// wrapper) and an imported one (a `surface` wrapper styled as the compiler
+/// styles embedded roots). Each root is a 100px-high column with a 30px leaf.
+fn component_row(grow: f32) -> WidgetNode {
+    fn component(key: &str, wrapper_tag: &str, grow: f32) -> WidgetNode {
+        let mut wrapper = keyed_node(key, wrapper_tag, Dimension::Auto, Dimension::Auto);
+        if wrapper_tag == "surface" {
+            wrapper.computed_style.direction = FlexDirection::Column;
+            wrapper.computed_style.align_self = AlignSelf::Stretch;
+            wrapper.computed_style.justify_content = JustifyContent::Center;
+        }
+        wrapper.mark_component_wrapper();
+        let mut root = keyed_node(
+            &format!("{key}/root"),
+            "column",
+            Dimension::Auto,
+            Dimension::Px(100.0),
+        );
+        root.computed_style.direction = FlexDirection::Column;
+        root.computed_style.flex_grow = grow;
+        root.children = vec![keyed_node(
+            &format!("{key}/root/leaf"),
+            "box",
+            Dimension::Px(30.0),
+            Dimension::Px(20.0),
+        )]
+        .into();
+        wrapper.children = vec![root].into();
+        wrapper
+    }
+
+    let mut row = keyed_node("row", "row", Dimension::Px(500.0), Dimension::Px(200.0));
+    row.computed_style.direction = FlexDirection::Row;
+    row.children = vec![
+        component("row/local", "box", grow),
+        component("row/import", "surface", grow),
+    ]
+    .into();
+    row
+}
+
+#[test]
+fn component_root_flex_grow_splits_the_parent_row() {
+    let mut row = component_row(1.0);
+    LayoutEngine::compute(&mut row, 500.0, 200.0);
+
+    for wrapper in row.children.iter() {
+        let root = &wrapper.children[0];
+        assert_eq!(
+            (wrapper.layout.width, wrapper.layout.height),
+            (250.0, 100.0)
+        );
+        assert_eq!(
+            (
+                root.layout.x,
+                root.layout.y,
+                root.layout.width,
+                root.layout.height
+            ),
+            (wrapper.layout.x, wrapper.layout.y, 250.0, 100.0)
+        );
+    }
+    assert_eq!(row.children[1].layout.x, 250.0);
+}
+
+#[test]
+fn component_root_without_item_properties_keeps_its_content_size() {
+    let mut row = component_row(0.0);
+    LayoutEngine::compute(&mut row, 500.0, 200.0);
+
+    for wrapper in row.children.iter() {
+        assert_eq!(wrapper.layout.width, 30.0);
+        assert_eq!(wrapper.children[0].layout.width, 30.0);
+        assert_eq!(wrapper.children[0].layout.height, 100.0);
+    }
+}
+
+#[test]
+fn component_root_percent_size_and_margin_resolve_against_the_parent() {
+    let mut column = keyed_node(
+        "column",
+        "column",
+        Dimension::Px(400.0),
+        Dimension::Px(300.0),
+    );
+    column.computed_style.direction = FlexDirection::Column;
+    column.computed_style.align_items = AlignItems::Start;
+    let mut wrapper = keyed_node("column/wrapper", "box", Dimension::Auto, Dimension::Auto);
+    wrapper.mark_component_wrapper();
+    let mut root = keyed_node(
+        "column/wrapper/root",
+        "box",
+        Dimension::Percent(50.0),
+        Dimension::Percent(100.0),
+    );
+    root.computed_style.margin = Edges {
+        top: 0.0,
+        right: 0.0,
+        bottom: 0.0,
+        left: 10.0,
+    };
+    wrapper.children = vec![root].into();
+    column.children = vec![wrapper].into();
+
+    LayoutEngine::compute(&mut column, 400.0, 300.0);
+
+    let wrapper = &column.children[0];
+    let root = &wrapper.children[0];
+    assert_eq!(
+        (
+            wrapper.layout.x,
+            wrapper.layout.width,
+            wrapper.layout.height
+        ),
+        (10.0, 200.0, 300.0)
+    );
+    assert_eq!(
+        (root.layout.x, root.layout.width, root.layout.height),
+        (10.0, 200.0, 300.0)
+    );
+}
+
+#[test]
+fn nested_component_roots_hoist_through_every_wrapper() {
+    let mut row = keyed_node("row", "row", Dimension::Px(300.0), Dimension::Px(50.0));
+    row.computed_style.direction = FlexDirection::Row;
+    let mut outer = keyed_node("row/outer", "box", Dimension::Auto, Dimension::Auto);
+    outer.mark_component_wrapper();
+    let mut inner = keyed_node("row/outer/inner", "box", Dimension::Auto, Dimension::Auto);
+    inner.mark_component_wrapper();
+    let mut root = keyed_node(
+        "row/outer/inner/root",
+        "box",
+        Dimension::Auto,
+        Dimension::Auto,
+    );
+    root.computed_style.flex_grow = 1.0;
+    inner.children = vec![root].into();
+    outer.children = vec![inner].into();
+    row.children = vec![
+        outer,
+        keyed_node(
+            "row/fixed",
+            "box",
+            Dimension::Px(100.0),
+            Dimension::Px(10.0),
+        ),
+    ]
+    .into();
+
+    LayoutEngine::compute(&mut row, 300.0, 50.0);
+
+    let outer = &row.children[0];
+    assert_eq!(outer.layout.width, 200.0);
+    assert_eq!(outer.children[0].children[0].layout.width, 200.0);
+    assert_eq!(row.children[1].layout.x, 200.0);
+}
+
+#[test]
+fn component_wrapper_with_several_roots_keeps_its_own_style() {
+    let mut row = keyed_node("row", "row", Dimension::Px(300.0), Dimension::Px(50.0));
+    row.computed_style.direction = FlexDirection::Row;
+    let mut wrapper = keyed_node("row/wrapper", "box", Dimension::Auto, Dimension::Auto);
+    wrapper.mark_component_wrapper();
+    let mut first = keyed_node(
+        "row/wrapper/a",
+        "box",
+        Dimension::Px(20.0),
+        Dimension::Px(10.0),
+    );
+    first.computed_style.flex_grow = 1.0;
+    wrapper.children = vec![
+        first,
+        keyed_node(
+            "row/wrapper/b",
+            "box",
+            Dimension::Px(20.0),
+            Dimension::Px(10.0),
+        ),
+    ]
+    .into();
+    row.children = vec![wrapper].into();
+
+    LayoutEngine::compute(&mut row, 300.0, 50.0);
+
+    assert_eq!(row.children[0].layout.width, 40.0);
+}
+
+#[test]
+fn retained_layout_rehoists_a_component_root_changed_alone() {
+    for snapshots in [true, false] {
+        let mut retained = component_row(0.0);
+        let mut state = PerSurfaceLayoutState::default();
+        let mut cache = IntrinsicLayoutCache::default();
+        LayoutEngine::compute_incremental(
+            &mut retained,
+            &mut state,
+            500.0,
+            200.0,
+            false,
+            false,
+            &mut cache,
+            None,
+        );
+        assert_eq!(retained.children[0].layout.width, 30.0);
+
+        let mut changed = Vec::new();
+        for wrapper in retained.children.iter_mut() {
+            let root = &mut wrapper.children[0];
+            root.computed_style.flex_grow = 1.0;
+            changed.push(root.clone());
+        }
+        let ids = changed.iter().map(|node| node.id).collect::<HashSet<_>>();
+        if snapshots {
+            LayoutEngine::compute_incremental_with_dirty_node_snapshots(
+                &mut retained,
+                &mut state,
+                500.0,
+                200.0,
+                true,
+                false,
+                Some(&changed),
+                &mut cache,
+                None,
+            );
+        } else {
+            LayoutEngine::compute_incremental_with_dirty_nodes(
+                &mut retained,
+                &mut state,
+                500.0,
+                200.0,
+                true,
+                false,
+                Some(&ids),
+                &mut cache,
+                None,
+            );
+        }
+        let mut fresh = retained.clone();
+        LayoutEngine::compute(&mut fresh, 500.0, 200.0);
+
+        assert_eq!(
+            retained.children[0].layout.width, 250.0,
+            "snapshots: {snapshots}"
+        );
+        assert_layout_maps_eq(&keyed_layouts(&retained), &keyed_layouts(&fresh));
+    }
 }

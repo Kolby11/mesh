@@ -29,6 +29,7 @@
     },
     "entry": "src/main.mesh",
     "surface": {
+      "shell_role": "dock",
       "anchor": "bottom",
       "layer": "top",
       "keyboard_mode": "on_demand",

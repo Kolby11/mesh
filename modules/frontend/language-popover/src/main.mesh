@@ -16,13 +16,16 @@
         gravity="bottom"
         open-on="hover"
     >
-        <BubbleOptions
-            label={t('language.choose')}
-            items={items}
-            rotation={rotation}
-            onselect={onSelectOption}
-            onscroll={onOptionScroll}
-        />
+        <column class="language-stack">
+            <BubbleOptions
+                label={t('language.choose')}
+                items={items}
+                rotation={rotation}
+                onselect={onSelectOption}
+                onscroll={onOptionScroll}
+            />
+            <text class="language-caption">{t("language." .. selected_locale)}</text>
+        </column>
     </popover>
 </template>
 
@@ -285,6 +288,22 @@ end
         transform: translateY(0px) scale(1);
         transition: transform 220ms var(--animation-curves-bezier-emphasized-decelerate),
         opacity 180ms var(--animation-curves-bezier-standard);
+    }
+
+    /* The bubbles show only flags, so the language in use is named under
+    them. */
+    .language-stack {
+        align-items: center;
+        gap: 4px;
+    }
+
+    .language-caption {
+        padding: 2px 8px;
+        border-radius: var(--radius-full);
+        background-color: var(--effect-backdrop-blur-popup-background);
+        font-size: var(--typography-size-xs);
+        font-weight: 600;
+        color: var(--color-on-surface);
     }
 
     .language-popover-shell.mesh-surface-entering {

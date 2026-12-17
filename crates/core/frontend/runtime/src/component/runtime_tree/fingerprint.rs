@@ -119,11 +119,11 @@ pub(super) fn retained_snapshot_with_render(
     }
 }
 
-/// The painted box, scroll state, and the final size content lays out at.
+/// The painted box, scroll state, and the final box content lays out at.
 pub(super) fn layout_fingerprint(node: &WidgetNode) -> LayoutFingerprint {
     let layout = node.paint_layout();
     let scroll = node.resolved_scroll_metrics();
-    (
+    [
         layout.x.to_bits(),
         layout.y.to_bits(),
         layout.width.to_bits(),
@@ -136,7 +136,16 @@ pub(super) fn layout_fingerprint(node: &WidgetNode) -> LayoutFingerprint {
         scroll.content_height.to_bits(),
         node.layout.width.to_bits(),
         node.layout.height.to_bits(),
-    )
+        node.layout.x.to_bits(),
+        node.layout.y.to_bits(),
+    ]
+}
+
+/// Whether two fingerprints differ in the painted box alone: the final
+/// layout and the scroll state, which element metrics report, are equal.
+pub(super) fn only_painted_box_differs(previous: &LayoutFingerprint, next: &LayoutFingerprint) -> bool {
+    const PAINTED_BOX: usize = 4;
+    previous[..PAINTED_BOX] != next[..PAINTED_BOX] && previous[PAINTED_BOX..] == next[PAINTED_BOX..]
 }
 
 pub(super) fn style_fingerprint(style: &ComputedStyle) -> u64 {
@@ -211,7 +220,9 @@ pub(super) fn hash_style_fields(style: &ComputedStyle, hasher: &mut impl Hasher)
             }
         }
     }
-    hash_color(style.border_color, hasher);
+    for color in style.border_color.sides() {
+        hash_color(color, hasher);
+    }
     hash_corners(style.border_radius, hasher);
     style.corner_shape.hash(hasher);
     style.opacity.to_bits().hash(hasher);
@@ -235,14 +246,26 @@ pub(super) fn hash_style_fields(style: &ComputedStyle, hasher: &mut impl Hasher)
     style.font_family.hash(hasher);
     style.font_size.to_bits().hash(hasher);
     style.font_weight.hash(hasher);
+    style.background_size.hash(hasher);
+    style.background_repeat.hash(hasher);
     hash_color(style.color, hasher);
     style.text_align.hash(hasher);
     style.line_height.to_bits().hash(hasher);
     style.font_style.hash(hasher);
     style.letter_spacing.to_bits().hash(hasher);
+    style.text_transform.hash(hasher);
+    style.font_feature_settings.hash(hasher);
     style.text_overflow.hash(hasher);
+    style.line_clamp.hash(hasher);
     style.white_space.hash(hasher);
     style.text_direction.hash(hasher);
+    style.text_shadows.len().hash(hasher);
+    for shadow in style.text_shadows.iter() {
+        shadow.offset_x.to_bits().hash(hasher);
+        shadow.offset_y.to_bits().hash(hasher);
+        shadow.blur_radius.to_bits().hash(hasher);
+        hash_color(shadow.color, hasher);
+    }
     style.display.hash(hasher);
     std::mem::discriminant(&style.visibility).hash(hasher);
     style.direction.hash(hasher);
@@ -259,6 +282,8 @@ pub(super) fn hash_style_fields(style: &ComputedStyle, hasher: &mut impl Hasher)
     style.align_self.hash(hasher);
     style.position.hash(hasher);
     style.mix_blend_mode.hash(hasher);
+    style.mask_image.hash(hasher);
+    style.scroll_fade.to_bits().hash(hasher);
     style.z_index.hash(hasher);
     style.box_shadow.offset_x.to_bits().hash(hasher);
     style.box_shadow.offset_y.to_bits().hash(hasher);

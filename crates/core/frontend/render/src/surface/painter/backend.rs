@@ -293,6 +293,14 @@ thread_local! {
     );
 }
 
+/// Drop cached shadow and rounded-gradient rasters that no recording or
+/// scene still draws. Returns the bytes released.
+pub(crate) fn release_unreferenced_effect_rasters() -> usize {
+    let unreferenced = |image: &skia_safe::Image| crate::surface::icon::image_is_unique(image);
+    ROUNDED_GRADIENT_CACHE.with(|cache| cache.borrow_mut().retain(|_, image| !unreferenced(image)))
+        + SHADOW_RASTER_CACHE.with(|cache| cache.borrow_mut().retain(|_, image| !unreferenced(image)))
+}
+
 #[cfg(test)]
 pub(super) fn reset_gradient_shader_cache_for_tests() {
     GRADIENT_SHADER_CACHE.with(|cache| cache.borrow_mut().clear());
@@ -502,11 +510,15 @@ pub(crate) enum PainterCommand {
         paint: PainterPaint,
         clip: ClipRect,
     },
+    /// A ring `gap` to `gap + width` away from the path. For a `filled`
+    /// path it lies outside the filled region only, like a box outline; an
+    /// open or unfilled path is ringed on both sides of its contour.
     DrawPathOutline {
         path: PainterPath,
         color: Color,
         width: f32,
         gap: f32,
+        filled: bool,
         clip: ClipRect,
     },
     DrawImage {
@@ -523,6 +535,13 @@ pub(crate) enum PainterCommand {
     },
     DrawGradient {
         gradient: mesh_core_elements::style::StyleGradient,
+        rect: ClipRect,
+        radii: Corners,
+        clip: ClipRect,
+    },
+    /// A background image or gradient sized and repeated within `rect`.
+    DrawTiledBackground {
+        background: TiledBackground,
         rect: ClipRect,
         radii: Corners,
         clip: ClipRect,
@@ -596,6 +615,23 @@ pub(crate) struct PainterLayer {
     pub blur_quality: BlurQuality,
     pub material: Option<super::material::PainterMaterial>,
     pub clip_masks: Option<(Arc<[AffineClip]>, f32)>,
+    /// Alpha mask multiplied into the layer's pixels before it composites.
+    pub mask: Option<PainterMask>,
+}
+
+/// A `mask-image` gradient and/or `scroll-fade` edges over one box. Content
+/// outside the box is masked out, as with CSS `mask-clip: border-box`.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PainterMask {
+    /// Maps the box's local device pixels into the layer's device space.
+    pub transform: AffineTransform,
+    pub width: f32,
+    pub height: f32,
+    /// Device pixels per logical pixel, for the gradient's length stops.
+    pub scale: f32,
+    pub image: Option<Arc<mesh_core_elements::style::MaskImage>>,
+    /// Fade lengths at the top, right, bottom and left edges, in device pixels.
+    pub fade: [f32; 4],
 }
 
 impl PainterLayer {
@@ -611,6 +647,7 @@ impl PainterLayer {
             blur_quality: BlurQuality::default(),
             material: None,
             clip_masks: None,
+            mask: None,
         }
     }
 
@@ -630,16 +667,20 @@ impl PainterLayer {
             blur_quality,
             material: None,
             clip_masks: None,
+            mask: None,
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ActivePainterLayer {
     /// `None` when the backend declined the push; still recorded so the
     /// matching pop stays balanced.
     save_count: Option<usize>,
     device_backdrop_root: Option<Rect>,
+    /// The mask to apply on pop, with the save count just inside the layer,
+    /// whose matrix is the one the layer's content was drawn under.
+    mask: Option<(usize, PainterMask)>,
 }
 
 /// Layers opened by `PushLayer` and not yet closed. Owned by the render engine
@@ -753,6 +794,22 @@ pub(crate) enum PainterPathElement {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PainterImage {
     pub source: PainterImageSource,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum TiledBackgroundSource {
+    Image(PainterImage),
+    Gradient(mesh_core_elements::style::StyleGradient),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct TiledBackground {
+    pub source: TiledBackgroundSource,
+    pub size: mesh_core_elements::style::BackgroundSize,
+    pub repeat: mesh_core_elements::style::BackgroundRepeat,
+    /// Device pixels per logical pixel, for `px` sizes and image sizes.
+    pub scale: f32,
+    pub alpha: u8,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1063,6 +1120,10 @@ impl SkiaPaintBackend {
                     if let Some(layer) = layer_stack.pop()
                         && let Some(save_count) = layer.save_count
                     {
+                        if let Some((inside, mask)) = &layer.mask {
+                            canvas.restore_to_count(*inside);
+                            apply_layer_mask(canvas, mask);
+                        }
                         canvas.restore_to_count(save_count);
                     }
                 }
@@ -1110,9 +1171,9 @@ impl SkiaPaintBackend {
                     let paint = *paint;
                     self.draw_path_command(canvas, path, paint, effective_clip(*clip, &clip_stack));
                 }
-                PainterCommand::DrawPathOutline { path, color, width, gap, clip } => {
+                PainterCommand::DrawPathOutline { path, color, width, gap, filled, clip } => {
                     self.draw_path_outline_command(
-                        canvas, path, *color, *width, *gap, effective_clip(*clip, &clip_stack),
+                        canvas, path, *color, *width, *gap, *filled, effective_clip(*clip, &clip_stack),
                     );
                 }
                 PainterCommand::DrawImage {
@@ -1157,6 +1218,21 @@ impl SkiaPaintBackend {
                         *rect,
                         *radii,
                         effective_clip(*clip, &clip_stack),
+                    );
+                }
+                PainterCommand::DrawTiledBackground {
+                    background,
+                    rect,
+                    radii,
+                    clip,
+                } => {
+                    self.draw_tiled_background_command(
+                        canvas,
+                        background,
+                        *rect,
+                        *radii,
+                        effective_clip(*clip, &clip_stack),
+                        diagnostics,
                     );
                 }
                 PainterCommand::DrawShadow {
@@ -1315,6 +1391,7 @@ impl SkiaPaintBackend {
             return ActivePainterLayer {
                 save_count: None,
                 device_backdrop_root: None,
+                mask: None,
             };
         }
 
@@ -1330,6 +1407,7 @@ impl SkiaPaintBackend {
             return ActivePainterLayer {
                 save_count: Some(save_count),
                 device_backdrop_root: None,
+                mask: None,
             };
         }
 
@@ -1401,7 +1479,12 @@ impl SkiaPaintBackend {
         } else {
             canvas.save_layer(&SaveLayerRec::default().bounds(&bounds).paint(&paint))
         };
+        let mask = layer
+            .mask
+            .clone()
+            .map(|mask| (canvas.save_count(), mask));
         ActivePainterLayer {
+            mask,
             save_count: Some(mask_save.unwrap_or(save_count)),
             device_backdrop_root: (!layer.copy_backdrop).then(|| {
                 canvas
@@ -2173,6 +2256,7 @@ impl SkiaPaintBackend {
         color: Color,
         width: f32,
         gap: f32,
+        filled: bool,
         clip: ClipRect,
     ) {
         let Some(path) = skia_path(path) else {
@@ -2186,6 +2270,11 @@ impl SkiaPaintBackend {
             skia_safe::IRect::from_xywh(clip.x, clip.y, clip.width, clip.height),
             None,
         );
+        // The ring is a stroke centred on the contour, so half of it falls
+        // inside the shape; a filled shape keeps only the outer half.
+        if filled {
+            canvas.clip_path(&path, skia_safe::ClipOp::Difference, true);
+        }
         let mut paint = skia_paint(color, true);
         paint
             .set_style(PaintStyle::Stroke)
@@ -2502,6 +2591,160 @@ impl SkiaPaintBackend {
         canvas.restore_to_count(save_count);
     }
 
+    /// Paint `background` into `rect` as `background-size` and
+    /// `background-repeat` lay it out. A single tile covering the box takes
+    /// the untiled image or gradient path; otherwise the tile is recorded
+    /// once and repeated through a picture shader.
+    fn draw_tiled_background_command(
+        &self,
+        canvas: &Canvas,
+        background: &TiledBackground,
+        rect: ClipRect,
+        radii: Corners,
+        clip: ClipRect,
+        diagnostics: &mut Vec<PainterDiagnostic>,
+    ) {
+        let clipped = intersect_clip(rect, clip);
+        if clipped.width <= 0 || clipped.height <= 0 {
+            return;
+        }
+        let raster = match &background.source {
+            TiledBackgroundSource::Image(image) => {
+                let PainterImageSource::Path(path) = &image.source;
+                let Some(raster) = icon::load_raster_image(std::path::Path::new(path)) else {
+                    diagnostics.push(PainterDiagnostic {
+                        backend_id: self.id(),
+                        feature: UnsupportedPainterFeature::Image,
+                        message: format!("missing image asset '{path}'"),
+                        source: None,
+                    });
+                    return;
+                };
+                Some((path, raster))
+            }
+            TiledBackgroundSource::Gradient(_) => None,
+        };
+        let intrinsic = raster
+            .as_ref()
+            .map(|(_, raster)| (raster.width() as f32, raster.height() as f32));
+        let Some(layout) = super::background_tiling::tile_layout(
+            (rect.width as f32, rect.height as f32),
+            intrinsic,
+            background.size,
+            background.repeat,
+            background.scale,
+        ) else {
+            return;
+        };
+        if layout.covers_box(rect.width as f32, rect.height as f32) {
+            match &background.source {
+                TiledBackgroundSource::Image(image) => {
+                    let save = canvas.save();
+                    if corners_have_radius(radii) {
+                        rounded::clip(canvas, rect, radii, CornerShapes::default());
+                    }
+                    self.draw_image_command(
+                        canvas,
+                        image,
+                        rect,
+                        PainterPaint::fill(Color {
+                            a: background.alpha,
+                            ..Color::WHITE
+                        }),
+                        clip,
+                        diagnostics,
+                    );
+                    canvas.restore_to_count(save);
+                }
+                TiledBackgroundSource::Gradient(gradient) => {
+                    self.draw_gradient_command(canvas, gradient.clone(), rect, radii, clip);
+                }
+            }
+            return;
+        }
+
+        let tile = Rect::from_wh(layout.x.size, layout.y.size);
+        let cell = Rect::from_wh(layout.x.step, layout.y.step);
+        let mut recorder = skia_safe::PictureRecorder::new();
+        let tile_canvas = recorder.begin_recording(cell, false);
+        match (&background.source, raster) {
+            (TiledBackgroundSource::Gradient(gradient), _) => {
+                let Some(shader) = build_gradient_shader(gradient, tile) else {
+                    return;
+                };
+                let mut paint = skia_safe::Paint::default();
+                paint.set_anti_alias(true);
+                paint.set_shader(shader);
+                tile_canvas.draw_rect(tile, &paint);
+            }
+            (TiledBackgroundSource::Image(_), Some((path, raster))) => {
+                let downscaled = tile.width() < raster.width() as f32 - 0.5
+                    || tile.height() < raster.height() as f32 - 0.5;
+                let (raster, sampling) = if downscaled {
+                    (
+                        icon::with_image_mipmaps(std::path::Path::new(path), raster),
+                        SamplingOptions::new(
+                            skia_safe::FilterMode::Linear,
+                            skia_safe::MipmapMode::Linear,
+                        ),
+                    )
+                } else {
+                    (
+                        raster,
+                        SamplingOptions::new(skia_safe::FilterMode::Linear, skia_safe::MipmapMode::None),
+                    )
+                };
+                crate::prepared_scene::retain_image(&raster);
+                tile_canvas.draw_image_rect_with_sampling_options(
+                    raster,
+                    None,
+                    tile,
+                    sampling,
+                    &skia_safe::Paint::default(),
+                );
+            }
+            (TiledBackgroundSource::Image(_), None) => return,
+        }
+        let Some(picture) = recorder.finish_recording_as_picture(None) else {
+            return;
+        };
+        let tile_mode = |repeats: bool| if repeats { TileMode::Repeat } else { TileMode::Decal };
+        let shader = picture.to_shader(
+            (tile_mode(layout.x.repeats), tile_mode(layout.y.repeats)),
+            skia_safe::FilterMode::Linear,
+            &Matrix::translate((rect.x as f32, rect.y as f32)),
+            &cell,
+        );
+        let save = canvas.save();
+        canvas.clip_rect(
+            Rect::from_xywh(
+                clipped.x as f32,
+                clipped.y as f32,
+                clipped.width as f32,
+                clipped.height as f32,
+            ),
+            None,
+            false,
+        );
+        if corners_have_radius(radii) {
+            rounded::clip(canvas, rect, radii, CornerShapes::default());
+        }
+        let mut paint = skia_safe::Paint::default();
+        paint.set_anti_alias(true);
+        paint.set_shader(shader);
+        paint.set_alpha(background.alpha);
+        canvas.draw_rect(
+            Rect::from_xywh(
+                rect.x as f32,
+                rect.y as f32,
+                rect.width as f32,
+                rect.height as f32,
+            ),
+            &paint,
+        );
+        canvas.restore_to_count(save);
+    }
+
     fn draw_image_command(
         &self,
         canvas: &Canvas,
@@ -2791,6 +3034,201 @@ fn affine_clip_path(clip: &AffineClip, scale: f32) -> SkiaPath {
     builder.detach()
 }
 
+/// Multiplies the open layer's pixels by the mask's alpha (`DstIn`).
+///
+/// Axis-aligned masks (every `scroll-fade`, and `mask-image` at 0, 90, 180 or
+/// 270 degrees) draw as a one-pixel ramp of per-device-row (or column) alphas
+/// sampled at pixel centres. A gradient shader would evaluate in the layer's
+/// coordinates, whose origin follows the damage clip, so a band repainted
+/// alone could round a pixel differently from a full paint; the ramp gives
+/// every repaint, and an in-place scroll shift, the same bytes.
+fn apply_layer_mask(canvas: &Canvas, mask: &PainterMask) {
+    if mask.width <= 0.0 || mask.height <= 0.0 {
+        canvas.clear(skia_safe::Color::TRANSPARENT);
+        return;
+    }
+    let save = canvas.save();
+    canvas.concat(&skia_matrix(mask.transform, 1.0));
+    let rect = Rect::from_wh(mask.width, mask.height);
+    canvas.save();
+    canvas.clip_rect(rect, skia_safe::ClipOp::Difference, true);
+    canvas.clear(skia_safe::Color::TRANSPARENT);
+    canvas.restore();
+    let mut paint = skia_safe::Paint::default();
+    paint.set_blend_mode(skia_safe::BlendMode::DstIn);
+    let axis_image = mask.image.as_deref().and_then(|image| {
+        let angle = image.angle_degrees.rem_euclid(360.0);
+        [0.0, 90.0, 180.0, 270.0]
+            .contains(&angle)
+            .then_some((image, angle))
+    });
+    if let Some(image) = &mask.image
+        && axis_image.is_none()
+        && let Some(shader) = mask_image_shader(image, mask.width, mask.height, mask.scale)
+    {
+        let mut paint = paint.clone();
+        paint.set_anti_alias(true);
+        paint.set_shader(shader);
+        canvas.draw_rect(rect, &paint);
+    }
+    let [top, right, bottom, left] = mask.fade;
+    for vertical in [true, false] {
+        let extent = if vertical { mask.height } else { mask.width };
+        let fade = if vertical { (top, bottom) } else { (left, right) };
+        let stops = axis_image.and_then(|(image, angle)| {
+            let along = if vertical {
+                angle == 0.0 || angle == 180.0
+            } else {
+                angle == 90.0 || angle == 270.0
+            };
+            along.then(|| {
+                (
+                    image.resolved_stops(extent / mask.scale.max(f32::EPSILON)),
+                    angle == 0.0 || angle == 270.0,
+                )
+            })
+        });
+        if fade.0 <= 0.0 && fade.1 <= 0.0 && stops.is_none() {
+            continue;
+        }
+        let Some(ramp) = mask_ramp_image(extent, fade, stops.as_ref(), vertical) else {
+            continue;
+        };
+        crate::prepared_scene::retain_image(&ramp);
+        canvas.draw_image_rect_with_sampling_options(
+            &ramp,
+            None,
+            rect,
+            SamplingOptions::new(skia_safe::FilterMode::Nearest, skia_safe::MipmapMode::None),
+            &paint,
+        );
+    }
+    canvas.restore_to_count(save);
+}
+
+/// Longest mask ramp, in device pixels; a longer box samples it stretched.
+const MAX_MASK_RAMP: usize = 1 << 14;
+
+/// A one-pixel-wide (`vertical`) or -tall premultiplied black image whose
+/// alpha at each device pixel centre is the edge fade (`(start, end)` device
+/// lengths, each at most half the extent) times the gradient `stops`
+/// (`(alpha, position)` along the line, reversed when the line runs from the
+/// far edge).
+fn mask_ramp_image(
+    extent: f32,
+    fade: (f32, f32),
+    stops: Option<&(Vec<(f32, f32)>, bool)>,
+    vertical: bool,
+) -> Option<skia_safe::Image> {
+    let count = (extent.ceil() as usize).clamp(1, MAX_MASK_RAMP);
+    let step = extent / count as f32;
+    let start = fade.0.clamp(0.0, extent / 2.0);
+    let end = fade.1.clamp(0.0, extent / 2.0);
+    let mut pixels = Vec::with_capacity(count * 4);
+    for index in 0..count {
+        let center = (index as f32 + 0.5) * step;
+        let mut alpha = 1.0f32;
+        if start > 0.0 && center < start {
+            alpha = center / start;
+        }
+        if end > 0.0 && center > extent - end {
+            alpha = alpha.min((extent - center) / end);
+        }
+        if let Some((stops, reversed)) = stops
+            && !stops.is_empty()
+        {
+            let t = center / extent;
+            alpha *= mask_stop_alpha(stops, if *reversed { 1.0 - t } else { t });
+        }
+        let byte = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+        pixels.extend_from_slice(&[0, 0, 0, byte]);
+    }
+    let (width, height) = if vertical { (1, count) } else { (count, 1) };
+    let info = ImageInfo::new(
+        (width as i32, height as i32),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Premul,
+        None,
+    );
+    let row_bytes = width * 4;
+    skia_safe::images::raster_from_data(&info, skia_safe::Data::new_copy(&pixels), row_bytes)
+}
+
+/// The alpha of piecewise-linear `(alpha, position)` stops at `t`, holding
+/// the end alphas beyond the first and last stops.
+fn mask_stop_alpha(stops: &[(f32, f32)], t: f32) -> f32 {
+    let (first, last) = (stops[0], stops[stops.len() - 1]);
+    if t < first.1 {
+        return first.0;
+    }
+    if t >= last.1 {
+        return last.0;
+    }
+    for pair in stops.windows(2) {
+        let (from, to) = (pair[0], pair[1]);
+        if t >= from.1 && t < to.1 {
+            return from.0 + (to.0 - from.0) * (t - from.1) / (to.1 - from.1);
+        }
+    }
+    last.0
+}
+
+fn mask_image_shader(
+    image: &mesh_core_elements::style::MaskImage,
+    width: f32,
+    height: f32,
+    scale: f32,
+) -> Option<skia_safe::Shader> {
+    let theta = image.angle_degrees.to_radians();
+    let (sin, cos) = (theta.sin(), theta.cos());
+    let length = (width * sin).abs() + (height * cos).abs();
+    let direction = (sin, -cos);
+    let (center_x, center_y) = (width / 2.0, height / 2.0);
+    let stops = image.resolved_stops(length / scale.max(f32::EPSILON));
+    if stops.len() < 2 {
+        return None;
+    }
+    let colors = stops
+        .iter()
+        .map(|(alpha, _)| Color4f::new(0.0, 0.0, 0.0, *alpha))
+        .collect::<Vec<_>>();
+    // Skia needs positions in [0, 1]; stops outside the line are re-expressed
+    // by extending the line to cover them.
+    let first = stops.first().map_or(0.0, |(_, p)| *p).min(0.0);
+    let last = stops.last().map_or(1.0, |(_, p)| *p).max(1.0);
+    let span = (last - first).max(f32::EPSILON);
+    let positions = stops
+        .iter()
+        .map(|(_, position)| (position - first) / span)
+        .collect::<Vec<_>>();
+    let start = Point::new(
+        center_x - direction.0 * length / 2.0,
+        center_y - direction.1 * length / 2.0,
+    );
+    let along = Point::new(direction.0 * length, direction.1 * length);
+    Some(mask_linear_shader(
+        &colors,
+        &positions,
+        (
+            Point::new(start.x + along.x * first, start.y + along.y * first),
+            Point::new(start.x + along.x * last, start.y + along.y * last),
+        ),
+    ))
+}
+
+fn mask_linear_shader(
+    colors: &[Color4f],
+    positions: &[f32],
+    points: (Point, Point),
+) -> skia_safe::Shader {
+    let gradient_colors =
+        skia_gradient::Colors::new(colors, Some(positions), TileMode::Clamp, None);
+    let gradient =
+        skia_gradient::Gradient::new(gradient_colors, skia_gradient::Interpolation::default());
+    skia_gradient::shaders::linear_gradient(points, &gradient, None)
+        .unwrap_or_else(|| skia_safe::shaders::color(skia_safe::Color::BLACK))
+}
+
 fn apply_vector_mask(canvas: &Canvas, clip: &AffineClip, scale: f32) {
     match &clip.mask {
         Some(AffineClipMask::Shape(shape)) => {
@@ -2847,7 +3285,7 @@ fn blend_mode_to_skia(blend: PainterBlendMode) -> skia_safe::BlendMode {
     }
 }
 
-fn blur_radius_to_sigma(radius: f32) -> f32 {
+pub(super) fn blur_radius_to_sigma(radius: f32) -> f32 {
     (radius.max(0.0) * 0.57735 + 0.5).max(0.01)
 }
 
@@ -2899,10 +3337,33 @@ mod tests {
             layer_stack.push(ActivePainterLayer {
                 save_count: Some(save_count),
                 device_backdrop_root: None,
+                mask: None,
             });
         }
 
         assert!(!clip_stack.spilled());
         assert!(!layer_stack.spilled());
+    }
+
+    #[test]
+    fn idle_release_drops_only_effect_rasters_nothing_else_holds() {
+        let rect = |width| ClipRect { x: 0, y: 0, width, height: 40 };
+        let shadow = BoxShadow {
+            blur_radius: 6.0,
+            color: Color::BLACK,
+            ..BoxShadow::NONE
+        };
+        let _ = release_unreferenced_effect_rasters();
+        let held = SkiaPaintBackend
+            .cached_shadow_image(Corners::all(8.0), shadow, rect(60), 18)
+            .unwrap();
+        drop(SkiaPaintBackend.cached_shadow_image(Corners::all(8.0), shadow, rect(80), 18));
+        let released = release_unreferenced_effect_rasters();
+        assert_eq!(released, (80 + 36) * (40 + 36) * 4);
+        // The held raster stays cached: the next paint gets the same image.
+        let again = SkiaPaintBackend
+            .cached_shadow_image(Corners::all(8.0), shadow, rect(60), 18)
+            .unwrap();
+        assert_eq!(again.unique_id(), held.unique_id());
     }
 }

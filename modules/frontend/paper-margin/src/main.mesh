@@ -31,13 +31,18 @@
                 </row>
 
                 <text class="pm-label">{t("section.sound")}</text>
+                {#if audio_present}
                 <row class="pm-sound">
                     <text class="pm-value pm-sound-value">{volume_label}</text>
-                    <slider class="pm-slider" min="0" max="100" step="1" value="{volume_value}" onchange={onVolume} aria-label={t("sound.volume")} disabled={not audio_present} />
+                    <slider class="pm-slider" min="0" max="100" step="1" value="{volume_value}" onchange={onVolume} aria-label={t("sound.volume")} />
                 </row>
                 <row class="pm-links">
                     <button class="pm-link" onclick={onMute} aria-pressed={muted}>{muted and t("sound.unmute") or t("sound.mute")}</button>
                 </row>
+                {:else}
+                <text class="pm-value pm-italic">{t("sound.unavailable")}</text>
+                <text class="pm-small">{t("sound.unavailable_hint")}</text>
+                {/if}
 
                 <text class="pm-label">{t("section.listening")}</text>
                 <text class="pm-value pm-italic pm-clip">{media_title}</text>
@@ -65,7 +70,7 @@
                     <button class="pm-link" onclick={onSettings}>{t("foot.settings")}</button>
                     <box class="pm-fill" />
                     <box class="pm-switcher">
-                        <ProfileSwitcher side="right" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-high)" />
+                        <ProfileSwitcher side="right" trigger_color="var(--margin-ink)" trigger_hover="var(--margin-hover)" />
                     </box>
                 </row>
             </column>
@@ -78,6 +83,7 @@
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 local wm = require("mesh.wm")
 
 local function optional(name)
@@ -85,10 +91,10 @@ local function optional(name)
     return ok and service or nil
 end
 
-local audio = optional("mesh.audio")
-local media = optional("mesh.media")
-local power = optional("mesh.power")
-local network = optional("mesh.network")
+local audio = require("@mesh/audio/model")
+local media = require("@mesh/media/model")
+local power = require("@mesh/power/model")
+local network = require("@mesh/network/model")
 local notifications = optional("mesh.notifications")
 
 local SETTINGS = "@mesh/settings"
@@ -121,7 +127,7 @@ effect(function()
     local highest = 5
     local active = wm.active_workspace
     if wm.available then
-        for _, workspace in wm.workspaces or {} do
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 and workspace.id <= #NUMERALS then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 highest = math.max(highest, workspace.id)
@@ -142,73 +148,62 @@ effect(function()
 end)
 
 effect(function()
-    audio_present = audio ~= nil and audio.available == true
-    if not audio_present then
-        volume_label = "—"
-        volume_value = 0
-        muted = false
-        return
-    end
-    volume_value = math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 100)
-    muted = audio.muted == true
-    volume_label = muted and t("sound.muted") or string.format("%d%%", volume_value)
+    local output = audio.volume()
+    audio_present = output.available
+    volume_value = output.percent
+    muted = output.muted
+    volume_label = not audio_present and "—" or muted and t("sound.muted") or string.format("%d%%", volume_value)
 end)
 
 effect(function()
-    media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
+    local track = media.now_playing()
+    media_present = track.has_track
     if not media_present then
         media_title = t("media.none")
         media_artist = ""
         media_playing = false
         return
     end
-    media_playing = media.state == "playing"
-    media_title = media.title or ""
-    media_artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
+    media_playing = track.playing
+    media_title = track.title
+    media_artist = track.artist ~= "" and track.artist or track.player
 end)
 
 effect(function()
-    power_present = power ~= nil and power.available == true
+    local cell = power.battery()
+    power_present = cell.present
     if not power_present then return end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
-    battery_low = level <= 15 and not power.charging
-    battery_label = t(power.charging and "state.battery_charging" or "state.battery", { value = tostring(level) })
+    battery_low = cell.low
+    battery_label = t(cell.charging and "state.battery_charging" or "state.battery", { value = tostring(cell.percent) })
 end)
 
 effect(function()
-    if network == nil or network.available ~= true or network.kind == "none" then
+    local link = network.status()
+    if not link.connected then
         network_label = t("state.offline")
-    elseif network.kind == "ethernet" then
+    elseif link.kind == "ethernet" then
         network_label = t("state.wired")
     else
-        local name = (network.ssid or "") ~= "" and network.ssid or t("state.wifi")
-        network_label = t("state.wifi_value", { name = name, signal = tostring(network.signal or 0) })
+        local name = link.ssid ~= "" and link.ssid or t("state.wifi")
+        network_label = t("state.wifi_value", { name = name, signal = tostring(link.strength) })
     end
 end)
 
 effect(function()
-    local present = notifications ~= nil and notifications.available == true
-    local count = present and #(notifications.notifications or {}) or 0
-    dnd = present and notifications.dnd == true
+    local present = notifications ~= nil and notifications.available
+    local count = present and #notifications.notifications or 0
+    dnd = present and notifications.dnd
     letters_label = count == 1 and t("letters.one") or t("letters.count", { count = tostring(count) })
 end)
 
 local function tick()
-    local now = os.time()
-    local okDay, day = pcall(os.date, "%A", now)
-    day_label = okDay and day or ""
-    date_label = mesh.locale.format_date(now, "long")
-    local ok, sec = pcall(os.date, "%S", now)
-    return tonumber(ok and sec or "0") or 0
+    local parts = clock_model.parts()
+    day_label = parts.weekday_name
+    date_label = mesh.locale.format_date(parts.now, "long")
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
 local closing = nil
 
@@ -255,23 +250,23 @@ function onWorkspace(id)
 end
 
 function onVolume(value)
-    if audio_present then audio.set_volume("default", math.clamp(tonumber(value) or 0, 0, 100)) end
+    audio.set(value)
 end
 
 function onMute()
-    if audio_present then audio.toggle_mute() end
+    audio.toggle_mute()
 end
 
 function onPlayPause()
-    if media and media.available then media.play_pause() end
+    media.toggle()
 end
 
 function onPrevious()
-    if media and media.available then media.previous() end
+    media.previous()
 end
 
 function onNext()
-    if media and media.available then media.next() end
+    media.next()
 end
 
 function onDnd()

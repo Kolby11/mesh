@@ -3,6 +3,7 @@ use crate::component::catalog::FrontendCatalog;
 use mesh_core_frontend_shell_adapter::ComponentContext;
 mod cpu_timing;
 mod dock_shelf;
+mod status_scope;
 mod launcher;
 mod parallax_profile;
 mod date_panel;
@@ -12,7 +13,7 @@ mod theme_preview;
 use mesh_core_diagnostics::Diagnostics;
 use mesh_core_elements::popover::PopoverAnchor;
 use mesh_core_frontend::compile_frontend_module;
-use mesh_core_theme::{Theme, ThemeModule, ThemeModuleLayer, ThemeSourceHandle};
+use mesh_core_theme::{Theme, ThemeModule, ThemeModuleLayer};
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -26,12 +27,8 @@ fn theme() -> Theme {
 }
 
 fn themed(name: &str, title: &str) -> Theme {
-    let pack = mesh_core_theme::load_theme_from_source(
-        &ThemeSourceHandle::new(root().join("modules/themes").join(name), "theme.css").unwrap(),
-        name,
-        title,
-    )
-    .unwrap();
+    let mut pack = shipped_theme_file(name, "theme.css");
+    pack.name = title.to_string();
     let material: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(root().join("modules/libraries/glass-material/module.json"))
             .unwrap(),
@@ -284,10 +281,13 @@ fn host(name: &str) -> FrontendSurfaceComponent {
 
 fn paint(component: &mut FrontendSurfaceComponent, width: u32, height: u32) -> PixelBuffer {
     let mut pixels = PixelBuffer::new(width, height);
+    // As in the shell, a root that fills the output lays out into the size
+    // the compositor configures rather than its own measurement.
+    let fills_output = component.surface_fills_output;
     component
         .paint_raster(
             &theme(),
-            SurfaceExtent::unpadded(width, height),
+            SurfaceExtent::unpadded(width, height).bound_by_compositor(fills_output),
             &mut pixels,
             1.0,
         )
@@ -438,7 +438,7 @@ fn glass_music_island_opens_from_the_bar_and_seeks_the_current_track() {
     update(
         &mut component,
         "mesh.media",
-        serde_json::json!({"available":true,"state":"paused","player":"test","title":"Track","artist":"Artist","position":10,"length":200}),
+        serde_json::json!({"available":true,"playback_state":"paused","player":"test","title":"Track","artist":"Artist","position":10,"length":200}),
     );
     paint(&mut component, 1280, 100);
     assert!(component.child_surface_requests().is_empty());
@@ -1896,12 +1896,7 @@ fn liquid_glass_desktop_cards_resize_live_independently_and_reset() {
 /// crisp band rather than an evenly spaced blend.
 #[test]
 fn desktop_theme_positioned_gradient_paints_a_reflection_band() {
-    let pack = mesh_core_theme::load_theme_from_source(
-        &ThemeSourceHandle::new(root().join("modules/themes/liquid-glass"), "theme.css").unwrap(),
-        "liquid-glass",
-        "Liquid Glass",
-    )
-    .unwrap();
+    let pack = shipped_theme_file("liquid-glass", "theme.css");
     let mut overrides = HashMap::new();
     overrides.insert(
         "glass.surface.dock".to_string(),
@@ -2024,7 +2019,7 @@ fn desktop_media_tracks_playback_position_and_direction() {
         .unwrap()
         .as_secs();
     let mut payload = serde_json::json!({
-        "available":true,"state":"playing","player":"test","title":"First","artist":"Artist",
+        "available":true,"playback_state":"playing","player":"test","title":"First","artist":"Artist",
         "album":"Album","art_path":"","position":42,"length":215,"updated_at":now,
     });
     update(&mut component, "mesh.media", payload.clone());
@@ -2063,7 +2058,7 @@ fn desktop_media_tracks_playback_position_and_direction() {
         progressed >= 43.0,
         "timer must advance playback: {progressed}"
     );
-    payload["state"] = serde_json::json!("paused");
+    payload["playback_state"] = serde_json::json!("paused");
     payload["position"] = serde_json::json!(73);
     update(&mut component, "mesh.media", payload.clone());
     paint(&mut component, 1920, 1000);
@@ -2101,7 +2096,7 @@ fn desktop_media_tracks_playback_position_and_direction() {
     let tree = component.last_tree.as_ref().unwrap();
     assert!(first_node_by_class(tree, "track-previous-b").is_some());
     payload["title"] = serde_json::json!("External next");
-    payload["state"] = serde_json::json!("playing");
+    payload["playback_state"] = serde_json::json!("playing");
     update(&mut component, "mesh.media", payload);
     paint(&mut component, 1920, 1000);
     assert!(first_node_by_class(component.last_tree.as_ref().unwrap(), "track-next-a").is_some());
@@ -2142,7 +2137,7 @@ fn desktop_widgets_resize_during_playback_without_forced_rebuilds() {
         "glass-widgets",
         &format!("@mesh/glass-widgets#live-resize-{}", std::process::id()),
     );
-    let mut media = serde_json::json!({"available":true,"state":"playing","player":"test","title":"Track","artist":"Artist","position":10,"length":200,"updated_at":0});
+    let mut media = serde_json::json!({"available":true,"playback_state":"playing","player":"test","title":"Track","artist":"Artist","position":10,"length":200,"updated_at":0});
     update(&mut component, "mesh.media", media.clone());
     paint(&mut component, 1920, 1000);
     press(&mut component, "editToggle", 1920, 1000);
@@ -2245,7 +2240,7 @@ fn desktop_track_changes_resolve_and_run_component_keyframes() {
         "glass-widgets",
         &format!("@mesh/glass-widgets#motion-{}", std::process::id()),
     );
-    let mut media = serde_json::json!({"available":true,"state":"playing","player":"test","title":"First","artist":"Artist","position":10,"length":200,"updated_at":0});
+    let mut media = serde_json::json!({"available":true,"playback_state":"playing","player":"test","title":"First","artist":"Artist","position":10,"length":200,"updated_at":0});
     update(&mut component, "mesh.media", media.clone());
     paint(&mut component, 1920, 1000);
     media["title"] = serde_json::json!("Second");
@@ -2295,7 +2290,7 @@ fn desktop_seek_drag_keeps_preview_until_release_and_acknowledgement() {
     );
     Arc::make_mut(&mut component.settings)
         .set_namespace("shell", serde_json::json!({"motion":{"reduced":true}}));
-    let mut media = serde_json::json!({"available":true,"state":"paused","player":"test","title":"Track","artist":"Artist","position":10,"length":200,"updated_at":0});
+    let mut media = serde_json::json!({"available":true,"playback_state":"paused","player":"test","title":"Track","artist":"Artist","position":10,"length":200,"updated_at":0});
     update(&mut component, "mesh.media", media.clone());
     paint(&mut component, 1920, 1000);
     let tree = component.last_tree.as_ref().unwrap();
@@ -2391,7 +2386,7 @@ fn desktop_seek_then_track_switch_resets_slider_and_elapsed_time() {
         );
         Arc::make_mut(&mut component.settings)
             .set_namespace("shell", serde_json::json!({"motion":{"reduced":true}}));
-        let mut media = serde_json::json!({"available":true,"state":"paused","player":"test","title":"First","artist":"Artist","album":"Album","position":0,"length":200,"updated_at":0});
+        let mut media = serde_json::json!({"available":true,"playback_state":"paused","player":"test","title":"First","artist":"Artist","album":"Album","position":0,"length":200,"updated_at":0});
         update(&mut component, "mesh.media", media.clone());
         paint(&mut component, 1920, 1000);
         let tree = component.last_tree.as_ref().unwrap();
@@ -2479,6 +2474,42 @@ fn preview(component: &mut FrontendSurfaceComponent, width: u32, height: u32, la
             pixels.data(),
         )
         .unwrap();
+    }
+}
+
+// cargo test -p mesh-core-frontend-runtime --release --features test-support --lib glass_first_paint_profile -- --ignored --nocapture
+#[test]
+#[ignore = "release-only first paint of the visible Glass surfaces"]
+fn glass_first_paint_profile() {
+    assert!(!cfg!(debug_assertions), "run with --release");
+    let theme = theme();
+    let catalog = GlassCatalog::new();
+    for run in 0..6 {
+        for (name, width, height) in [
+            ("glass-bar", 1920, 48),
+            ("glass-dock", 1920, 120),
+            ("glass-widgets", 400, 1000),
+        ] {
+            let mut component = catalog.mount(name);
+            component.set_profiling_enabled(true);
+            let mut pixels = PixelBuffer::new(width, height);
+            let started = std::time::Instant::now();
+            component
+                .paint_raster(
+                    &theme,
+                    SurfaceExtent::unpadded(width, height),
+                    &mut pixels,
+                    1.0,
+                )
+                .unwrap();
+            eprintln!(
+                "{name} first paint run={run} ms={:.3}",
+                started.elapsed().as_secs_f64() * 1000.0
+            );
+            if run == 5 {
+                super::navigation_profile::dump_stages(name, component.take_profiling_records(), 1);
+            }
+        }
     }
 }
 

@@ -14,7 +14,8 @@
           "version": ">=0.1.0",
           "optional": true
         },
-        "@mesh/keybind-help": ">=0.1.0"
+        "@mesh/keybind-help": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0"
       }
     },
     "compose": {
@@ -32,7 +33,10 @@
         "@mesh/settings#default": {
           "module": "@mesh/settings",
           "entrypoint": "main",
-          "active": true
+          "active": true,
+          "surface": {
+            "anchor": "top"
+          }
         },
         "@mesh/debug-inspector#default": {
           "module": "@mesh/debug-inspector",
@@ -43,10 +47,21 @@
           "module": "@mesh/keybind-help",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
+        }
+      },
+      "settings": {
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       },
       "providers": {
-        "mesh.apps": "@mesh/hyprland-apps",
+        "mesh.device": "@mesh/device-info",
         "mesh.media": "@mesh/mpris-media",
         "mesh.wm": "@mesh/hyprland-wm",
         "mesh.audio": "@mesh/pipewire-audio"
@@ -67,7 +82,8 @@
         "@mesh/hypridle-idle",
         "@mesh/nmcli-network-details",
         "@mesh/sysfs-hardware",
-        "@mesh/wpctl-audio-devices"
+        "@mesh/wpctl-audio-devices",
+        "@mesh/hyprland-config"
       ]
     }
   }

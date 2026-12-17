@@ -42,12 +42,16 @@ pub(super) struct TemplateExpressionHandle {
 
 /// Append each template expression to the component source as a closure, so
 /// it resolves the component's lexical locals. The host later binds each
-/// closure's environment; see [`install_template_expressions`].
+/// closure's environment; see [`install_template_expressions`]. The source is
+/// preceded by blank lines so Luau numbers its lines from `first_line`.
 pub(super) fn component_source_with_compiled_template_expressions(
     source: &str,
+    first_line: usize,
     expressions: &[mesh_core_expression::SharedCompiledExpression],
 ) -> String {
-    let mut combined = String::with_capacity(source.len() + expressions.len() * 64);
+    let padding = first_line.saturating_sub(1);
+    let mut combined = String::with_capacity(padding + source.len() + expressions.len() * 64);
+    combined.extend(std::iter::repeat_n('\n', padding));
     combined.push_str(source);
     combined.push_str("\n__mesh_template_expressions = {}\n");
     for expression in expressions {

@@ -1,0 +1,22 @@
+{
+  "name": "@mesh/media",
+  "version": "0.1.0",
+  "description": "Media presentation model: the current track, its playback state, live position and play/pause icon, and the transport actions, for any media frontend.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "library",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.media": ">=1.0"
+      }
+    },
+    "provides": {
+      "libraries": [
+        {
+          "namespace": "@mesh/media",
+          "path": "lib"
+        }
+      ]
+    }
+  }
+}

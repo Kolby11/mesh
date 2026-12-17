@@ -99,6 +99,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 local Switcher = require("@mesh/profile-switcher")
 local Launcher = require("./launcher.mesh")
 local Volume = require("./volume.mesh")
@@ -112,9 +113,9 @@ end
 
 local wm = optional("mesh.wm")
 local system = optional("mesh.system")
-local audio = optional("mesh.audio")
-local power = optional("mesh.power")
-local network = optional("mesh.network")
+local audio = require("@mesh/audio/model")
+local power = require("@mesh/power/model")
+local network = require("@mesh/network/model")
 local notifications = optional("mesh.notifications")
 
 local LAB = "@mesh/phosphor-workspace"
@@ -132,25 +133,16 @@ clock_label = ""
 minute_sweep = "0"
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        clock = string.format("%02d:%02d", parts.hour, parts.min)
-        minute_sweep = tostring(math.max(1, parts.min / 60 * 360))
-        weekday = string.upper(os.date("%a", now))
-        date_short = string.upper(os.date("%d %b", now))
-    end
-    clock_label = mesh.locale.format_date(now, "full") .. " " .. clock
-    return ok and parts and parts.sec or 0
+    local parts = clock_model.parts()
+    clock = parts.time
+    minute_sweep = tostring(math.max(1, parts.minute / 60 * 360))
+    weekday = mesh.locale.upper(parts.weekday_short)
+    date_short = parts.dd .. " " .. mesh.locale.upper(parts.month_short)
+    clock_label = mesh.locale.format_date(parts.now, "full") .. " " .. clock
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
 workspaces = {}
 effect(function()
@@ -158,8 +150,8 @@ effect(function()
     local highest = 5
     local active = 1
     if wm ~= nil and wm.available then
-        active = wm.active_workspace or 1
-        for _, workspace in wm.workspaces or {} do
+        active = wm.active_workspace
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 highest = math.max(highest, math.min(workspace.id, 10))
@@ -192,9 +184,9 @@ effect(function()
         sys_title = t("rail.sys_offline")
         return
     end
-    local cpu = system.cpu or 0
-    local total = system.memory_total or 0
-    local memory = total > 0 and (system.memory_used or 0) / total * 100 or 0
+    local cpu = system.cpu
+    local total = system.memory_total
+    local memory = total > 0 and system.memory_used / total * 100 or 0
     cpu_end = arc_end(cpu)
     mem_end = arc_end(memory)
     cpu_hot = cpu >= 85
@@ -208,10 +200,10 @@ volume_text = "--"
 volume_title = ""
 muted = false
 effect(function()
-    local ready = audio ~= nil and audio.available == true
-    local level = ready and math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 100) or 0
-    muted = ready and audio.muted == true
-    volume_end = arc_end(muted and 0 or level)
+    local output = audio.volume()
+    local ready, level = output.available, output.percent
+    muted = output.muted
+    volume_end = arc_end(output.level)
     volume_text = ready and tostring(level) or "--"
     volume_title = ready and t("rail.volume", { value = tostring(level) }) or t("rail.no_audio")
 end)
@@ -222,43 +214,44 @@ battery_unit = ""
 battery_title = ""
 battery_low = false
 effect(function()
-    if power == nil or power.available ~= true then
+    local cell = power.battery()
+    battery_low = cell.low
+    if not cell.present then
         battery_end = arc_end(100)
         battery_text = "AC"
         battery_unit = t("rail.mains")
         battery_title = t("rail.mains_title")
-        battery_low = false
         return
     end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
+    local level = cell.percent
     battery_end = arc_end(level)
-    battery_low = level <= 15 and not power.charging
     battery_text = tostring(level)
-    battery_unit = power.charging and t("rail.charging") or t("rail.bat")
-    battery_title = t(power.charging and "rail.battery_charging" or "rail.battery", { value = tostring(level) })
+    battery_unit = cell.charging and t("rail.charging") or t("rail.bat")
+    battery_title = t(cell.charging and "rail.battery_charging" or "rail.battery", { value = tostring(level) })
 end)
 
 net_bars = "[0,0,0,0]"
 net_text = ""
 net_label = ""
 effect(function()
-    if network == nil or network.available ~= true or network.kind == "none" then
+    local link = network.status()
+    if not link.connected then
         net_bars = "[0,0,0,0]"
         net_text = t("rail.net_off")
         net_label = t("rail.offline")
-    elseif network.kind == "ethernet" then
+    elseif link.kind == "ethernet" then
         net_bars = "[0.25,0.5,0.75,1]"
         net_text = t("rail.net_eth")
         net_label = t("rail.wired")
     else
-        local signal = math.clamp(network.signal or 0, 0, 100)
+        local signal = link.strength
         local bars = {}
         for index = 1, 4 do
             bars[index] = signal >= (index - 1) * 25 + 1 and index / 4 or 0
         end
         net_bars = string.format("[%s,%s,%s,%s]", bars[1], bars[2], bars[3], bars[4])
         net_text = string.format("%d%%", signal)
-        net_label = t("rail.wifi", { name = network.ssid or "", signal = tostring(signal) })
+        net_label = t("rail.wifi", { name = link.ssid, signal = tostring(signal) })
     end
 end)
 
@@ -267,8 +260,8 @@ message_count = "0"
 signal_label = ""
 effect(function()
     local count = 0
-    if notifications ~= nil and notifications.available == true then
-        count = #(notifications.notifications or {})
+    if notifications ~= nil and notifications.available then
+        count = #notifications.notifications
     end
     has_messages = count > 0
     message_count = count > 9 and "9+" or tostring(count)
@@ -304,6 +297,14 @@ end
         background: linear-gradient(to right, var(--crt-bezel) 0%, var(--crt-bezel) 86%, var(--crt-screen) 100%);
         color: var(--crt-phosphor);
         font-family: var(--typography-family);
+    }
+
+    @context (edge: right) {
+        .pr-rail {
+            border-right-width: 0;
+            border-left: 1px solid var(--crt-phosphor-dim);
+            background: linear-gradient(to left, var(--crt-bezel) 0%, var(--crt-bezel) 86%, var(--crt-screen) 100%);
+        }
     }
 
     .pr-launch {
@@ -436,7 +437,7 @@ end
         height: 14px;
         font-size: 10px;
         letter-spacing: 3px;
-        color: var(--crt-phosphor-dim);
+        color: var(--crt-phosphor-muted);
     }
 
     .pr-channels {
@@ -454,7 +455,7 @@ end
         border-radius: 9999px;
         border: 1px solid transparent;
         background: transparent;
-        color: var(--crt-phosphor-dim);
+        color: var(--crt-phosphor-muted);
         transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard), color var(--animation-duration-short) var(--animation-curves-bezier-standard), border-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
     }
 

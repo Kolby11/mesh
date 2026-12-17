@@ -16,6 +16,12 @@ local watch_program = nil
 
 local FALLBACK_POLL_MS = 2000
 local SAFETY_POLL_MS = 60000
+-- After a write, the level is read back once this soon: a device that
+-- accepts the command but keeps its level produces no attribute change, so
+-- the watch alone would leave the optimistic value standing until the
+-- safety poll.
+local VERIFY_POLL_MS = 1500
+local verify_pending = false
 
 local function log_info(message)
     mesh.log.info("[backlight-brightness] " .. message)
@@ -88,6 +94,8 @@ local function apply(self, argument, next_level)
         -- Publish the requested value optimistically; the attribute watch (or
         -- the poll without one) corrects rounding or clamping.
         publish_level(self, next_level)
+        verify_pending = true
+        mesh.service.set_poll_interval(VERIFY_POLL_MS)
     else
         refresh_state(self)
         log_warn("brightnessctl set failed: " .. (result.stderr or "unknown error"))
@@ -112,6 +120,10 @@ end
 
 function on_poll(self)
     refresh_state(self)
+    if verify_pending then
+        verify_pending = false
+        mesh.service.set_poll_interval(watch_program and SAFETY_POLL_MS or FALLBACK_POLL_MS)
+    end
 end
 
 function on_stream_batch(self, program, _lines)

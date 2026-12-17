@@ -9,7 +9,7 @@ use mesh_core_frontend_shell_adapter::{
     ComponentError, ComponentInput, ComponentProfilingRecord, CoreEvent, CoreRequest,
     FrontendEffectRevision, FrontendFrame, FrontendFrameEffects, FrontendFrameRevisions,
     FrontendInvalidation, FrontendPaintMetadata, FrontendServiceSnapshot, KeyModifiers,
-    ServiceEvent, ShellComponent, SurfaceExtent, TabFocusTarget,
+    PaintOverflow, ServiceEvent, ShellComponent, SurfaceExtent, TabFocusTarget,
 };
 use mesh_core_config::SettingsStore;
 use mesh_core_interaction::{
@@ -41,13 +41,44 @@ mod template_patch;
 mod tooltip;
 mod virtual_list;
 
+/// A module's declared icon requirements, checked against the registry
+/// captured when the check was taken. Missing icons are recorded on the
+/// module instance's diagnostics.
+pub struct DeclaredIconCheck {
+    lookup: mesh_core_icon::ModuleIconLookup,
+    required: Vec<String>,
+    optional: Vec<String>,
+    diagnostics: Diagnostics,
+}
+
+impl DeclaredIconCheck {
+    pub fn run(self) {
+        for semantic_name in &self.required {
+            if let mesh_core_icon::IconResolution::Missing { tried, .. } =
+                self.lookup.resolve_on_worker(semantic_name, 24)
+            {
+                self.diagnostics
+                    .record_missing_icon(semantic_name.clone(), tried);
+            }
+        }
+        for semantic_name in &self.optional {
+            if let mesh_core_icon::IconResolution::Missing { tried, .. } =
+                self.lookup.resolve_on_worker(semantic_name, 24)
+            {
+                self.diagnostics
+                    .record_optional_missing_icon(semantic_name.clone(), tried);
+            }
+        }
+    }
+}
+
 pub(crate) use catalog::{
     FrontendCatalog, FrontendCatalogHandle, SharedCompiledFrontendModule,
 };
 use disclosure::DisclosureRegistry;
 #[cfg(test)]
 pub(crate) use input::KeybindResolutionSource;
-use input::ResolvedSurfaceShortcut;
+use input::{DeferredScriptFocus, FocusReveal, ResolvedSurfaceShortcut};
 use mesh_core_animation::{AnimationInstanceId, MotionPolicy, transition::TransitionAnimator};
 pub(crate) use mesh_core_interaction::ScrollOffsetState;
 #[cfg(test)]
@@ -67,7 +98,7 @@ use mesh_core_elements::{
     LayoutEngine, NodeId, NodeState, PerSurfaceLayoutState, PopoverPlacement, StyleContext,
     StyleResolver, VariableStore, WidgetNode, WindowSurfaceState, element_snapshot_json,
 };
-use mesh_core_frontend::{CompiledFrontendModule, FrontendRenderMode, root_accessibility_role};
+use mesh_core_frontend::{CompiledFrontendModule, root_accessibility_role};
 use mesh_core_locale::{LocaleEngine, LocaleSnapshot, OwnedModuleTranslator};
 use mesh_core_scripting::{
     LocaleBoundState, OperationRegistry, PublishedEvent, ScriptContext, ScriptInterfaceImport,
@@ -749,6 +780,17 @@ pub(super) struct TapRecord {
     pub(super) point: (f32, f32),
 }
 
+/// Where focus goes once an opened embedded popover can take it.
+#[derive(Debug, Clone)]
+pub(crate) struct PendingPopoverFocus {
+    /// Whether the focus shows its ring: only when the keyboard opened it.
+    visible: bool,
+    /// The popover that opened, when known. Without it focus enters the
+    /// innermost open popover, which is the one just opened inside another.
+    popover_key: Option<String>,
+}
+
+
 pub struct FrontendSurfaceComponent {
     /// Runtime instance identity. Defaults to the module's declared surface id
     /// and is replaced by a profile root key for composed instances.
@@ -805,6 +847,11 @@ pub struct FrontendSurfaceComponent {
     /// noisy. Set/cleared alongside the wrapper's `popup_config`.
     pub(super) popup_promoted: bool,
     pub(super) frontend_catalog: Arc<FrontendCatalog>,
+    /// The graph that validated `frontend_catalog`. Runtimes created for this
+    /// surface resolve Luau libraries through it rather than the shared
+    /// handle, so a surface retiring with a profile keeps its own libraries
+    /// after the incoming profile's catalog is published.
+    frontend_validation_graph: Option<Arc<mesh_core_module::package::InstalledModuleGraph>>,
     frontend_catalog_handle: FrontendCatalogHandle,
     frontend_catalog_version: u64,
     /// Activation-resolved grants keyed by owning module id. Embedded
@@ -882,6 +929,10 @@ pub struct FrontendSurfaceComponent {
     pointer_down_bounds: Option<(f32, f32, f32, f32)>,
     pointer_down_target: Option<input::PressedTargetSnapshot>,
     active_slider_id: Option<NodeId>,
+    /// A press on a slider jumped its value; the next layout change glides
+    /// to it instead of following the pointer. A drag that moves the value
+    /// clears it.
+    slider_press_glides: bool,
     gesture_capture: Option<GestureCapture>,
     touch_targets: HashMap<i32, String>,
     active_touches: HashMap<i32, (f32, f32)>,
@@ -893,15 +944,26 @@ pub struct FrontendSurfaceComponent {
     /// element. Lets a popover work with keyboard immediately after opening
     /// without the user needing to click inside it first.
     pending_auto_focus: bool,
+    /// The control that auto focus seeded without a ring, until focus moves or
+    /// shows. The first Tab reveals it rather than leaving it unseen, so the
+    /// surface's leading control is a stop of its own.
+    unshown_auto_focus: Option<String>,
+    deferred_script_focus: Option<DeferredScriptFocus>,
+    focus_reveal_after_frame: Option<FocusReveal>,
+    /// Set while a key press is being dispatched, including the element
+    /// actions its handlers queued.
+    dispatching_key_press: bool,
     /// An embedded `<popover>` opened by a press or a key, or revealed by an
     /// `aria-haspopup` button. On the following paint, focus moves to its
-    /// initial target; the flag says whether that focus shows its ring,
-    /// which it does only when the keyboard opened it.
-    pending_embedded_popover_focus: Option<bool>,
+    /// initial target.
+    pending_embedded_popover_focus: Option<PendingPopoverFocus>,
     /// Trigger key to restore after Escape closes an embedded popover.
     embedded_popover_return_focus: Option<String>,
     /// Set by Escape and consumed after the close state reaches the next tree.
-    pending_embedded_popover_focus_restore: bool,
+    /// Holds whether the restored focus shows its ring: the ring the popover's
+    /// focus had before the Escape, so a pointer-opened popover returns
+    /// without one and a keyboard-driven one keeps it.
+    pending_embedded_popover_focus_restore: Option<bool>,
     /// Triggers and hover/deadline state of this surface's `<popover>`s.
     disclosures: DisclosureRegistry,
     primitives: primitives::PrimitiveState,
@@ -1037,7 +1099,10 @@ pub struct FrontendSurfaceComponent {
     /// The last completed measurement, kept while `measured_size` is cleared
     /// for a re-measure so layer requests do not fall back to zero.
     last_measured_size: Option<(u32, u32)>,
-    bottom_paint_overflow: u32,
+    paint_overflow: PaintOverflow,
+    /// Where the shell placed the content inside the padded buffer; the
+    /// synthetic surface root pads its layout by this much.
+    surface_content_origin: (u32, u32),
     /// Per axis: this paint has no size for the surface, only a stand-in, so
     /// the synthetic surface root is laid out `auto` on that axis and the
     /// content measures itself. Written by `paint`, read by `finalize_tree`.
@@ -1093,6 +1158,10 @@ pub struct FrontendSurfaceComponent {
     /// Local annotation changes and semantic ancestors. Unlike dirty roots,
     /// these IDs do not invalidate every descendant's fingerprint.
     retained_update_dirty_nodes: HashSet<NodeId>,
+    /// Nodes whose only change this frame is the painted rect a layout
+    /// animation moved. Semantics, hit testing, style and attributes follow
+    /// the final layout, so only paint consumes them.
+    painted_geometry_nodes: HashSet<NodeId>,
     frame_dirty: mesh_core_elements::FrameDirty,
     /// Last selection projection, including layout origin and theme colors.
     selection_annotation: Option<(TextSelectionState, [u32; 4], String, String)>,
@@ -1240,6 +1309,12 @@ pub struct FrontendSurfaceComponent {
     /// locale, and container size are unchanged — skipping template
     /// re-evaluation, style resolution, and prop sync for that subtree.
     component_memo: RefCell<HashMap<Arc<str>, memo::ComponentMemoEntry>>,
+    /// The last rebuild of each instance that holds projected content.
+    projection_epochs: RefCell<HashMap<Arc<str>, u64>>,
+    projection_epoch: Cell<u64>,
+    /// The slots each embedded instance's parent filled, published to the
+    /// child's script as `slots`.
+    component_slots: RefCell<HashMap<Arc<str>, Arc<[Arc<str>]>>>,
     /// Parent/child aggregate generations used to validate component memo
     /// entries without scanning every embedded runtime.
     runtime_generations: RefCell<memo::RuntimeGenerationIndex>,
@@ -1346,7 +1421,8 @@ pub struct FrontendSurfaceComponent {
     relaid_changed_nodes: Option<HashSet<NodeId>>,
     /// The focused text input resolved for a retained-tree generation and
     /// focused key; `None` inside when that key is not a text input.
-    text_input_target: std::cell::RefCell<Option<(u64, String, Option<NodeId>)>>,
+    /// `(tree generation, focused key, (input node, masked))`.
+    text_input_target: std::cell::RefCell<Option<(u64, String, Option<(NodeId, bool)>)>>,
     /// The earliest script task deadline across runtimes, with the task
     /// schedule revision it was computed at.
     script_task_deadline: std::cell::Cell<Option<(u64, Option<Instant>)>>,
@@ -1417,6 +1493,13 @@ impl ElementMetricUsage {
     fn any(self) -> bool {
         self.elements || self.refs
     }
+
+    fn union(self, other: Self) -> Self {
+        Self {
+            elements: self.elements || other.elements,
+            refs: self.refs || other.refs,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -1430,6 +1513,8 @@ struct EmbeddedFrontendRuntime {
     source_path: PathBuf,
     script_source_span: Option<DiagnosticSourceSpan>,
     script_ctx: ScriptContext,
+    /// The host metric tables this instance's own script and template read.
+    element_metric_usage: ElementMetricUsage,
     /// Whether the authored component has a script in which lifecycle hooks
     /// can exist. Template-only components should not initialize a Luau VM
     /// merely to discover that they have no hooks during teardown.
@@ -1486,6 +1571,7 @@ impl FrontendSurfaceComponent {
         let frontend_catalog_handle = frontend_catalog.into();
         let frontend_catalog_state = frontend_catalog_handle.snapshot();
         let frontend_catalog = frontend_catalog_state.catalog;
+        let frontend_validation_graph = frontend_catalog_state.validation_graph;
         let declared_service_names = declared_service_names(&compiled, &frontend_catalog);
         let surface_id = compiled.surface_id().to_string();
         Self {
@@ -1508,6 +1594,7 @@ impl FrontendSurfaceComponent {
             keyboard_mode_override: None,
             popup_promoted: false,
             frontend_catalog,
+            frontend_validation_graph,
             frontend_catalog_handle,
             frontend_catalog_version: frontend_catalog_state.version,
             effective_capabilities: Arc::new(HashMap::new()),
@@ -1544,6 +1631,7 @@ impl FrontendSurfaceComponent {
             pointer_down_bounds: None,
             pointer_down_target: None,
             active_slider_id: None,
+            slider_press_glides: false,
             gesture_capture: None,
             touch_targets: HashMap::new(),
             active_touches: HashMap::new(),
@@ -1552,9 +1640,13 @@ impl FrontendSurfaceComponent {
             keyboard_button_press_activations: HashSet::new(),
             pending_auto_focus: settings_state.layout.visible_on_start
                 && settings_state.layout.keyboard_mode != KeyboardMode::None,
+            unshown_auto_focus: None,
+            deferred_script_focus: None,
+            focus_reveal_after_frame: None,
+            dispatching_key_press: false,
             pending_embedded_popover_focus: None,
             embedded_popover_return_focus: None,
-            pending_embedded_popover_focus_restore: false,
+            pending_embedded_popover_focus_restore: None,
             disclosures: DisclosureRegistry::default(),
             primitives: primitives::PrimitiveState::default(),
             return_focus: None,
@@ -1613,7 +1705,8 @@ impl FrontendSurfaceComponent {
             active_theme_stale: Cell::new(true),
             measured_size: None,
             last_measured_size: None,
-            bottom_paint_overflow: 0,
+            paint_overflow: PaintOverflow::default(),
+            surface_content_origin: (0, 0),
             unmeasured_root_axes: (false, false),
             last_definite_root_size: (None, None),
             initial_style_container_size: None,
@@ -1622,7 +1715,7 @@ impl FrontendSurfaceComponent {
             // A surface declared `role: "window"` is windowed from its first
             // frame; only role changes flip it later.
             window_states: WindowSurfaceState {
-                windowed: settings_state.layout.role == mesh_core_wayland::SurfaceRole::Window,
+                windowed: settings_state.layout.role.is_compositor_sized(),
                 ..WindowSurfaceState::default()
             },
             last_painted_buffer_size: None,
@@ -1646,6 +1739,7 @@ impl FrontendSurfaceComponent {
             retained_tree: RetainedWidgetTree::default(),
             retained_update_dirty_roots: None,
             retained_update_dirty_nodes: HashSet::new(),
+            painted_geometry_nodes: HashSet::new(),
             frame_dirty: mesh_core_elements::FrameDirty::default(),
             selection_annotation: None,
             #[cfg(test)]
@@ -1713,6 +1807,9 @@ impl FrontendSurfaceComponent {
             has_error_placeholders: Cell::new(false),
             failed_runtime_creations: RefCell::new(HashMap::new()),
             component_memo: RefCell::new(HashMap::new()),
+            projection_epochs: RefCell::new(HashMap::new()),
+            projection_epoch: Cell::new(0),
+            component_slots: RefCell::new(HashMap::new()),
             runtime_generations: RefCell::new(memo::RuntimeGenerationIndex::default()),
             prepared_component_styles: RefCell::new(HashMap::new()),
             popover_wrapper_marks: Cell::new(0),
@@ -1815,8 +1912,7 @@ impl FrontendSurfaceComponent {
         self.settings_diagnostics = settings_state.diagnostics;
         self.surface_layout = settings_state.layout;
         self.visible = self.surface_layout.visible_on_start;
-        self.window_states.windowed =
-            self.surface_layout.role == mesh_core_wayland::SurfaceRole::Window;
+        self.window_states.windowed = self.surface_layout.role.is_compositor_sized();
         self
     }
 
@@ -1838,6 +1934,7 @@ impl FrontendSurfaceComponent {
         self.child_settings_cache.get_mut().clear();
         self.resolved_surface_shortcuts_cache.get_mut().take();
         self.frontend_catalog = snapshot.catalog;
+        self.frontend_validation_graph = snapshot.validation_graph;
         self.frontend_catalog_version = snapshot.version;
         self.last_frontend_frame = None;
     }
@@ -1987,12 +2084,25 @@ impl FrontendSurfaceComponent {
         self
     }
 
-    /// Run the declared-icon check skipped at mount, against the registry
-    /// committed with this candidate.
-    pub fn record_deferred_declared_icon_diagnostics(&mut self) {
-        if std::mem::take(&mut self.defer_declared_icon_diagnostics) {
-            self.record_declared_missing_icon_diagnostics();
+    /// The declared-icon check skipped at mount, bound to the registry this
+    /// module resolves against now. Host icon lookups can take hundreds of
+    /// milliseconds, so callers run it off the shell thread.
+    pub fn take_deferred_declared_icon_check(&mut self) -> Option<DeclaredIconCheck> {
+        if !std::mem::take(&mut self.defer_declared_icon_diagnostics) {
+            return None;
         }
+        let requirements = &self.compiled.manifest.icon_requirements;
+        if requirements.required.is_empty() && requirements.optional.is_empty() {
+            return None;
+        }
+        Some(DeclaredIconCheck {
+            lookup: mesh_core_icon::ModuleIconLookup::new(
+                self.compiled.manifest.package.id.as_str(),
+            ),
+            required: requirements.required.clone(),
+            optional: requirements.optional.clone(),
+            diagnostics: self.diagnostics.clone()?,
+        })
     }
 
     #[cfg(test)]
@@ -2390,7 +2500,7 @@ fn nodes_element_metric_usage(nodes: &[TemplateNode]) -> ElementMetricUsage {
             TemplateNode::For(for_node) => nodes_element_metric_usage(&for_node.children),
             TemplateNode::Text(text) => string_element_metric_usage(&text.content),
             TemplateNode::Expr(expr) => string_element_metric_usage(&expr.expression),
-            TemplateNode::Slot(_) => ElementMetricUsage::default(),
+            TemplateNode::Slot(slot) => nodes_element_metric_usage(&slot.children),
         };
         usage.elements |= node_usage.elements;
         usage.refs |= node_usage.refs;
@@ -2468,7 +2578,8 @@ fn nodes_declare_element_refs(nodes: &[TemplateNode]) -> bool {
                 || nodes_declare_element_refs(&if_node.else_children)
         }
         TemplateNode::For(for_node) => nodes_declare_element_refs(&for_node.children),
-        TemplateNode::Slot(_) | TemplateNode::Text(_) | TemplateNode::Expr(_) => false,
+        TemplateNode::Slot(slot) => nodes_declare_element_refs(&slot.children),
+        TemplateNode::Text(_) | TemplateNode::Expr(_) => false,
     })
 }
 
@@ -2501,7 +2612,8 @@ fn nodes_use_bind_this(nodes: &[TemplateNode]) -> bool {
                 || nodes_use_bind_this(&if_node.else_children)
         }
         TemplateNode::For(for_node) => nodes_use_bind_this(&for_node.children),
-        TemplateNode::Slot(_) | TemplateNode::Text(_) | TemplateNode::Expr(_) => false,
+        TemplateNode::Slot(slot) => nodes_use_bind_this(&slot.children),
+        TemplateNode::Text(_) | TemplateNode::Expr(_) => false,
     })
 }
 
@@ -2561,10 +2673,31 @@ fn declared_service_names(
         }
     };
 
-    collect(&compiled.manifest);
-    for module_id in compiled.module_component_imports.values() {
-        if let Some(entry) = frontend_catalog.modules.get(module_id) {
-            collect(&entry.compiled.manifest);
+    // Embedded modules and contributions placed into hosted slots (including
+    // profile `nodeSlots` placements) run inside this surface, so their
+    // declarations count too, transitively.
+    let mut visited: HashSet<*const CompiledFrontendModule> = HashSet::new();
+    let mut pending: Vec<&CompiledFrontendModule> = vec![compiled];
+    while let Some(module) = pending.pop() {
+        if !visited.insert(module as *const CompiledFrontendModule) {
+            continue;
+        }
+        collect(&module.manifest);
+        for module_id in module.imported_module_ids() {
+            if let Some(entry) = frontend_catalog.modules.get(module_id) {
+                pending.push(&entry.compiled);
+            }
+        }
+        for point in module.manifest.hosted_extension_points.keys() {
+            for contribution in frontend_catalog
+                .extension_point_contributions_for(&module.manifest.package.id, point)
+            {
+                if let Some(entry) = frontend_catalog
+                    .contribution_entry(&contribution.source_module_id, &contribution.contribution_id)
+                {
+                    pending.push(entry);
+                }
+            }
         }
     }
     names

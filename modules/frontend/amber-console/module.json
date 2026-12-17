@@ -8,6 +8,8 @@
     "entry": "src/main.mesh",
     "uses": {
       "modules": {
+        "@mesh/media": ">=0.1.0",
+        "@mesh/audio": ">=0.1.0",
         "@mesh/crt-material": ">=0.1.0",
         "@mesh/profile-switcher": ">=0.1.0"
       },
@@ -121,6 +123,24 @@
           "trigger": {
             "kind": "shortcut",
             "key": "F3"
+          }
+        },
+        "shell": {
+          "label": {
+            "t": "keybind.shell.label",
+            "fallback": "Shell"
+          },
+          "description": {
+            "t": "keybind.shell.description",
+            "fallback": "Switch the shell profile"
+          },
+          "category": {
+            "t": "keybind.category",
+            "fallback": "Terminal"
+          },
+          "trigger": {
+            "kind": "shortcut",
+            "key": "F4"
           }
         },
         "power": {

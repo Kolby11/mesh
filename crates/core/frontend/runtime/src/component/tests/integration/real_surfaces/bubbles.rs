@@ -41,15 +41,18 @@ fn shipped_theme_controls_show_coverage_and_write_explicit_pin_scope() {
                 .paint_raster(&theme, extent, &mut buffer, 1.0)
                 .unwrap();
             let text = rendered_text(&component);
+            // Independent modules and warnings (internal selectors plus
+            // absent targets) stay visible alongside the tuned/default counts.
             assert!(
                 text.iter().any(|value| value
-                    == "2 tuned · 3 using defaults · 1 independent · 3 compatibility warnings"),
+                    == "Restyles 2 parts of this shell. 3 others use the standard look. \
+                        Parts with their own look: 1. Parts that may look wrong: 3."),
                 "{module}: {text:?}"
             );
             let expected = if scope == "profile" {
-                "Theme pinned to this shell"
+                "This shell keeps its own theme"
             } else {
-                "Theme follows your shared preference"
+                "This theme is shared by all your shells"
             };
             assert!(
                 text.iter().any(|value| value == expected),
@@ -75,7 +78,7 @@ fn shipped_theme_controls_show_coverage_and_write_explicit_pin_scope() {
         assert!(
             !rendered_text(&component)
                 .iter()
-                .any(|value| value == "Pin to this shell"),
+                .any(|value| value == "Keep for this shell only"),
             "{module} must not offer a pin without an active profile"
         );
     }

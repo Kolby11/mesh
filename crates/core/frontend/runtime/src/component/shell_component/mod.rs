@@ -118,6 +118,46 @@ struct MeasuredSurfaceGeometry {
     spans_height: bool,
 }
 
+/// Largest reserve one side of a top-level surface gets for painted effects.
+/// A larger overshoot is clipped rather than allocating an outsized buffer.
+const MAX_SURFACE_PAINT_OVERFLOW: u32 = 256;
+
+/// Paint-only overshoot of the surface root beyond its laid-out box: the
+/// root's own `box-shadow`/`filter` on every side and, for a desktop layer,
+/// its whole subtree below the content.
+fn surface_root_paint_overflow(tree: &WidgetNode, desktop: bool) -> PaintOverflow {
+    let root = if tree.tag == "surface" {
+        match tree.children.first() {
+            Some(root) => root,
+            None => return PaintOverflow::default(),
+        }
+    } else {
+        tree
+    };
+    let side = |overshoot: f32| (overshoot.max(0.0).ceil() as u32).min(MAX_SURFACE_PAINT_OVERFLOW);
+    let (left, top, right, bottom) = mesh_core_render::display_list::widget_effect_overshoot(root);
+    let mut overflow = PaintOverflow {
+        left: side(left),
+        top: side(top),
+        right: side(right),
+        bottom: side(bottom),
+    };
+    if desktop {
+        let roots = if tree.tag == "surface" {
+            tree.children.as_slice()
+        } else {
+            std::slice::from_ref(tree)
+        };
+        let below = roots
+            .iter()
+            .filter_map(mesh_core_render::display_list::widget_subtree_visual_bounds)
+            .map(|bounds| bounds.y + bounds.height - root.layout.y - root.layout.height)
+            .fold(0.0_f32, f32::max);
+        overflow.bottom = overflow.bottom.max(side(below));
+    }
+    overflow
+}
+
 fn measured_surface_geometry(
     tree: &WidgetNode,
     fallback: (u32, u32),
@@ -231,6 +271,7 @@ impl FrontendSurfaceComponent {
         if let Some(script) = &component.script {
             ScriptContext::prepare_component_bytecode(
                 &script.source,
+                script.line,
                 &mesh_core_frontend::collect_template_expressions(component),
             );
         }
@@ -255,6 +296,11 @@ impl ShellComponent for FrontendSurfaceComponent {
 
     fn initial_visibility(&self) -> Option<bool> {
         Some(self.surface_layout.visible_on_start)
+    }
+
+    fn take_deferred_mount_check(&mut self) -> Option<Box<dyn FnOnce() + Send>> {
+        let check = self.take_deferred_declared_icon_check()?;
+        Some(Box::new(move || check.run()))
     }
 
     fn mount(&mut self, ctx: ComponentContext) -> Result<Vec<CoreRequest>, ComponentError> {
@@ -397,9 +443,12 @@ impl ShellComponent for FrontendSurfaceComponent {
                     self.focused_id = None;
                     self.focus_visible_id = None;
                     self.pending_auto_focus = false;
+                    self.unshown_auto_focus = None;
+                    self.deferred_script_focus = None;
+                    self.focus_reveal_after_frame = None;
                     self.pending_embedded_popover_focus = None;
                     self.embedded_popover_return_focus = None;
-                    self.pending_embedded_popover_focus_restore = false;
+                    self.pending_embedded_popover_focus_restore = None;
                     self.return_focus = None;
                     self.close_on_focus_leave = false;
                     self.keyboard_mode_override = None;
@@ -813,17 +862,22 @@ impl ShellComponent for FrontendSurfaceComponent {
                 .any(|touch| touch.eligible && touch.long_press_enabled && !touch.long_press_fired)
             || !self.pending_surface_states.borrow().is_empty()
             || self.animation_hold.is_some()
+            || self.deferred_script_focus.is_some()
+            || self.focus_reveal_due()
     }
 
     fn next_tick_deadline(&self) -> Option<std::time::Instant> {
         if !self.pending_surface_states.borrow().is_empty() {
-            return Some(std::time::Instant::now());
+            return Some(mesh_core_scripting::clock::now());
         }
 
         if let Some(deadline) = [
             self.next_script_task_deadline(),
             self.disclosures.next_deadline(),
             self.animation_hold.map(|(until, _)| until),
+            self.deferred_script_focus_deadline(),
+            self.focus_reveal_due()
+                .then(mesh_core_scripting::clock::now),
         ]
         .into_iter()
         .flatten()
@@ -852,7 +906,7 @@ impl ShellComponent for FrontendSurfaceComponent {
             && let Some(appeared) = self.tooltip_appeared_at
         {
             const TOOLTIP_FADE_FRAME_INTERVAL: Duration = Duration::from_millis(16);
-            let now = std::time::Instant::now();
+            let now = mesh_core_scripting::clock::now();
             let fade_until = appeared + self.tooltip_fade_duration();
             return Some((now + TOOLTIP_FADE_FRAME_INTERVAL).min(fade_until));
         }
@@ -861,9 +915,11 @@ impl ShellComponent for FrontendSurfaceComponent {
     }
 
     fn tick(&mut self) -> Result<Vec<CoreRequest>, ComponentError> {
-        let now = std::time::Instant::now();
+        let now = mesh_core_scripting::clock::now();
         self.wake_due_animation_hold(now);
         let mut requests = self.run_due_script_tasks(now)?;
+        requests.extend(self.settle_deferred_script_focus(now)?);
+        self.settle_focus_reveal(now);
 
         if self
             .disclosures
@@ -901,7 +957,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         if let Some(start) = self.hover_start {
             if start.elapsed() >= tooltip_delay && !self.tooltip_visible {
                 self.tooltip_visible = true;
-                self.tooltip_appeared_at = Some(std::time::Instant::now());
+                self.tooltip_appeared_at = Some(mesh_core_scripting::clock::now());
                 if !self.dirty && !self.style_only_dirty {
                     self.invalidate_paint();
                 }
@@ -955,7 +1011,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.dirty
             || self.style_only_dirty
             || ((!self.transitions.is_empty() || self.has_active_keyframe_animation)
-                && !self.animation_held(std::time::Instant::now()))
+                && !self.animation_held(mesh_core_scripting::clock::now()))
             || !self.scroll_animations.is_empty()
             || !self.scroll_inertia.is_empty()
             || !self.layout_animator.is_idle()
@@ -1259,7 +1315,7 @@ impl ShellComponent for FrontendSurfaceComponent {
 
     fn watched_source_paths(&self) -> Vec<PathBuf> {
         let mut paths = self.compiled.watched_paths.clone();
-        let validation_graph = self.frontend_catalog_handle.snapshot().validation_graph;
+        let validation_graph = self.frontend_validation_graph.clone();
         for path in self
             .frontend_catalog
             .watched_source_paths_for_host(self.id(), validation_graph.as_deref())
@@ -1289,7 +1345,13 @@ impl ShellComponent for FrontendSurfaceComponent {
         } else {
             self.refresh_tooltip_settings();
         }
-        self.refresh_motion_policy(Instant::now());
+        // `motion` is part of the root's context set, seeded at tree build.
+        let motion_before = self.motion_policy;
+        self.refresh_motion_policy(mesh_core_scripting::clock::now());
+        if motion_before != self.motion_policy {
+            self.reset_render_caches(true);
+            self.surface_pixels_invalid = true;
+        }
         let settings_state = resolve_frontend_module_settings_with_props(
             &self.settings_namespace,
             self.settings.namespace(&self.settings_namespace),
@@ -1346,8 +1408,16 @@ impl ShellComponent for FrontendSurfaceComponent {
         let next_settings_json = settings_state.effective;
         let settings_changed = self.settings_json != next_settings_json;
 
+        // The edge is part of the root's context set, which `@context` rules
+        // across the whole tree match against.
+        let edge_changed = self.surface_layout.edge != next_layout.edge;
         self.surface_layout = next_layout;
         self.settings_json = next_settings_json.clone();
+        if edge_changed {
+            self.reset_render_caches(true);
+            self.surface_pixels_invalid = true;
+            self.invalidate_script_state();
+        }
 
         if settings_changed {
             if let Some(runtime) = self
@@ -1449,6 +1519,10 @@ impl ShellComponent for FrontendSurfaceComponent {
         // catalog, but keep the published catalog generation private until the
         // fresh environment has initialized successfully.
         self.frontend_catalog = published_catalog_state.catalog.clone();
+        let previous_validation_graph = std::mem::replace(
+            &mut self.frontend_validation_graph,
+            published_catalog_state.validation_graph.clone(),
+        );
         let replacement =
             self.create_runtime(self.root_instance_key(), &self.compiled, &HashMap::new());
         let replacement = match replacement {
@@ -1457,6 +1531,7 @@ impl ShellComponent for FrontendSurfaceComponent {
                 self.compiled = previous_compiled;
                 self.keyframe_sources.clear();
                 self.frontend_catalog = previous_frontend_catalog;
+                self.frontend_validation_graph = previous_validation_graph;
                 self.selective_service_build_supported = previous_selective_service_build_supported;
                 self.element_metric_usage = previous_element_metric_usage;
                 self.frontend_catalog_handle
@@ -1497,6 +1572,16 @@ impl ShellComponent for FrontendSurfaceComponent {
         if state.version == self.frontend_catalog_version {
             return false;
         }
+        // A root whose module left the catalog belongs to a retiring profile:
+        // it keeps painting its own runtime and tree until the hand-off
+        // removes it. Unmounting it here would rebuild the template with no
+        // script, leaving every bound attribute empty for the exit fade.
+        if self.frontend_catalog.module(self.id()).is_some()
+            && state.catalog.module(self.id()).is_none()
+        {
+            self.frontend_catalog_version = state.version;
+            return false;
+        }
 
         // Another surface can reload this module through the shared catalog.
         // The initiating surface already owns this compilation and must not
@@ -1522,6 +1607,10 @@ impl ShellComponent for FrontendSurfaceComponent {
             let previous_compiled = std::mem::replace(&mut self.compiled, compiled);
             let previous_catalog =
                 std::mem::replace(&mut self.frontend_catalog, state.catalog.clone());
+            let previous_validation_graph = std::mem::replace(
+                &mut self.frontend_validation_graph,
+                state.validation_graph.clone(),
+            );
             match self.create_runtime(self.root_instance_key(), &self.compiled, &HashMap::new()) {
                 Ok(runtime) => {
                     self.keyframe_sources.clear();
@@ -1533,6 +1622,7 @@ impl ShellComponent for FrontendSurfaceComponent {
                 Err(error) => {
                     self.compiled = previous_compiled;
                     self.frontend_catalog = previous_catalog;
+                    self.frontend_validation_graph = previous_validation_graph;
                     self.restore_runtimes_after_reload(previous_runtimes);
                     self.record_frontend_runtime_issue(
                         "catalog replacement initialization",
@@ -1547,6 +1637,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         };
 
         self.frontend_catalog = state.catalog;
+        self.frontend_validation_graph = state.validation_graph;
         self.frontend_catalog_version = state.version;
         if !root_changed && !state.affected_modules.contains(self.id()) {
             // The tree remains valid, but the catalog revision in the frame
@@ -1604,6 +1695,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.composition_occurrences.get_mut().clear();
         self.bound_children.get_mut().clear();
         self.component_callbacks.get_mut().clear();
+        self.component_slots.get_mut().clear();
         self.component_prop_recipes.get_mut().clear();
         self.pending_component_prop_refreshes.clear();
         self.component_subtrees_patched = false;
@@ -1687,6 +1779,15 @@ impl ShellComponent for FrontendSurfaceComponent {
 
     fn last_widget_tree(&self) -> Option<&WidgetNode> {
         self.last_tree.as_ref()
+    }
+
+    fn apply_element_action(
+        &mut self,
+        node_key: &str,
+        action: &str,
+        args: serde_json::Value,
+    ) -> Option<Result<Vec<CoreRequest>, ComponentError>> {
+        self.apply_keyed_element_action(node_key, action, args)
     }
 
     fn child_surface_debug_tree(
@@ -1970,8 +2071,22 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.last_surface_size
     }
 
-    fn bottom_paint_overflow(&self) -> u32 {
-        self.bottom_paint_overflow
+    fn pointer_input_rect(&self) -> Option<DamageRect> {
+        let bounds = mesh_core_interaction::pointer_input_bounds(self.last_tree.as_ref()?)?;
+        let left = bounds.x.max(0.0).floor();
+        let top = bounds.y.max(0.0).floor();
+        let right = (bounds.x + bounds.width).max(left).ceil();
+        let bottom = (bounds.y + bounds.height).max(top).ceil();
+        Some(DamageRect {
+            x: left as u32,
+            y: top as u32,
+            width: (right - left) as u32,
+            height: (bottom - top) as u32,
+        })
+    }
+
+    fn paint_overflow(&self) -> PaintOverflow {
+        self.paint_overflow
     }
 
     fn declared_or_measured_size(&self) -> (u32, u32) {
@@ -2091,6 +2206,20 @@ impl ShellComponent for FrontendSurfaceComponent {
         };
         let held = self.begin_held_tree_dispatch();
         let result = self.disclosure_child_dismissed(&tree, node_key);
+        self.last_tree = Some(tree);
+        self.end_held_tree_dispatch(held);
+        result.map(|requests| self.record_frontend_host_effects(requests))
+    }
+
+    fn pointer_pressed_on_other_surface(&mut self) -> Result<Vec<CoreRequest>, ComponentError> {
+        if !self.disclosures.has_entries() {
+            return Ok(Vec::new());
+        }
+        let Some(tree) = self.last_tree.take() else {
+            return Ok(Vec::new());
+        };
+        let held = self.begin_held_tree_dispatch();
+        let result = self.disclosure_pressed_elsewhere(&tree);
         self.last_tree = Some(tree);
         self.end_held_tree_dispatch(held);
         result.map(|requests| self.record_frontend_host_effects(requests))
@@ -2333,10 +2462,12 @@ fn published_element_attributes_unchanged(
     !dirty.is_empty() && unchanged(tree, dirty, published, &mut remaining) && remaining == 0
 }
 
+/// Element metrics report the final layout, so a node whose painted box alone
+/// moved (a layout animation frame) publishes the same snapshot.
 fn retained_dirty_affects_element_metrics(dirty: RetainedTreeDirtySummary) -> bool {
     dirty.inserted > 0
         || dirty.removed > 0
-        || dirty.layout > 0
+        || dirty.layout > dirty.painted_box_only
         || dirty.attributes > 0
         || dirty.children > 0
 }
@@ -2419,6 +2550,7 @@ impl FrontendSurfaceComponent {
         // one that rebuilds at the new size — snapshotting first would leave
         // those flags pending and burn one extra full frame per resize.
         self.observe_surface_size(content_width, content_height);
+        self.observe_surface_content_origin(extent.content_origin());
         self.resolve_container_dirty(theme, content_width, content_height);
         // Settle effects BEFORE the dirty flags are snapshotted, so an effect
         // that does invalidate lands in this frame rather than costing an
@@ -2426,7 +2558,7 @@ impl FrontendSurfaceComponent {
         // changed anything a template reads.
         let paint_ran_effects = self.reactive_effects_pending;
         self.run_pending_effects();
-        self.wake_due_animation_hold(std::time::Instant::now());
+        self.wake_due_animation_hold(mesh_core_scripting::clock::now());
         let animation_only_frame = std::mem::take(&mut self.animation_only_dirty);
         if self.surface_entering && !self.popup_promoted {
             // A top-level surface reopens straight into its resting styles.
@@ -2563,6 +2695,8 @@ impl FrontendSurfaceComponent {
         self.effects_changed_templates = false;
         self.apply_pending_auto_focus(&tree);
         self.apply_pending_embedded_popover_focus(&tree);
+        self.deferred_script_focus_frame_painted();
+        self.focus_reveal_frame_painted();
         let stable_interaction_inputs = !structure_rebuilt
             && bindings_patched
             && self
@@ -2641,14 +2775,29 @@ impl FrontendSurfaceComponent {
                     | mesh_core_elements::ChangeClass::HIT,
             );
         }
+        let mut painted_geometry = std::mem::take(&mut self.painted_geometry_nodes);
         let retained_dirty = if let (Some(roots), Some(snapshot)) = (
             retained_update_dirty_roots.as_ref(),
             self.last_frame_snapshot.as_ref(),
         ) {
-            self.retained_tree
-                .synchronize_changes(&tree, snapshot, &self.frame_dirty, roots)
+            // A node only a layout animation moved keeps its style,
+            // attribute and state fingerprints; anything else written to it
+            // this frame takes the complete diff.
+            painted_geometry.retain(|id| {
+                self.frame_dirty.get(*id) == mesh_core_elements::ChangeClass::PAINT
+                    && !self.retained_update_dirty_nodes.contains(id)
+                    && !roots.contains(id)
+            });
+            self.retained_tree.synchronize_changes(
+                &tree,
+                snapshot,
+                &self.frame_dirty,
+                roots,
+                &painted_geometry,
+            )
         } else if let Some(mut changed) = self.relaid_changed_nodes.take() {
             changed.extend(self.retained_update_dirty_nodes.iter().copied());
+            changed.extend(painted_geometry.iter().copied());
             self.retained_tree.synchronize_relaid_tree(&tree, &changed)
         } else {
             self.retained_tree.synchronize_rebuilt_tree(&tree)
@@ -2696,11 +2845,17 @@ impl FrontendSurfaceComponent {
             && self.surface_layout.layer == mesh_core_wayland::Layer::Bottom
             && self.surface_layout.edge == Edge::Top
             && !self.popup_promoted;
-        let content_damage = DamageRect {
-            x: 0,
-            y: 0,
-            width: content_width,
-            height: if desktop { paint_height } else { content_height },
+        // Painted effects outside the content box draw into the reserve the
+        // shell gave them; other reserves (tooltips) belong to the overlay.
+        let content_damage = if self.paint_overflow.is_zero() && !desktop {
+            DamageRect {
+                x: 0,
+                y: 0,
+                width: content_width,
+                height: content_height,
+            }
+        } else {
+            surface_damage
         };
         let display_list_started = std::time::Instant::now();
         let display_list_span = tracing::debug_span!("display_list_update").entered();
@@ -2857,28 +3012,13 @@ impl FrontendSurfaceComponent {
                 self.surface_layout.edge,
             );
             let measured_size = measured_geometry.content_size;
-            // The previous configure can still centre the root in a taller
-            // surface. Measure relative to its layout origin, preserving CSS
-            // transforms in the painted bounds.
-            let overflow = if desktop && !measured_geometry.fills_output {
-                let roots = if tree.tag == "surface" {
-                    tree.children.as_slice()
-                } else {
-                    std::slice::from_ref(&tree)
-                };
-                let origin_y = roots.first().map_or(0.0, |root| root.layout.y);
-                roots
-                    .iter()
-                    .filter_map(mesh_core_render::display_list::widget_subtree_visual_bounds)
-                    .map(|bounds| (bounds.y + bounds.height - origin_y).ceil() as u32)
-                    .max()
-                    .unwrap_or_default()
-                    .saturating_sub(measured_size.1)
+            let overflow = if measured_geometry.fills_output || self.popup_promoted {
+                PaintOverflow::default()
             } else {
-                0
+                surface_root_paint_overflow(&tree, desktop)
             };
-            if self.bottom_paint_overflow != overflow {
-                self.bottom_paint_overflow = overflow;
+            if self.paint_overflow != overflow {
+                self.paint_overflow = overflow;
                 self.invalidate_surface_config();
             }
             if self.measured_size != Some(measured_size) {
@@ -2936,7 +3076,7 @@ impl FrontendSurfaceComponent {
         // ancestor; those keep their snapshots.
         let attributes_only = retained_dirty.inserted == 0
             && retained_dirty.removed == 0
-            && retained_dirty.layout == 0
+            && retained_dirty.layout == retained_dirty.painted_box_only
             && retained_dirty.children == 0;
         let element_metrics_changed = retained_dirty_affects_element_metrics(retained_dirty)
             && !(attributes_only
@@ -2945,8 +3085,9 @@ impl FrontendSurfaceComponent {
                     self.retained_tree.dirty_node_ids(),
                     &self.element_metric_nodes.borrow(),
                 ));
-        if self.element_metric_usage.any() && element_metrics_changed {
-            self.publish_element_metrics(&tree, self.element_metric_usage);
+        let element_metric_usage = self.surface_element_metric_usage();
+        if element_metric_usage.any() && element_metrics_changed {
+            self.publish_element_metrics(&tree, element_metric_usage);
         }
 
         // A list can first appear in a narrow rebuild (a popover opening), so

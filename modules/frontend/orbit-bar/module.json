@@ -20,6 +20,7 @@
       "capabilities": [
         "shell.surface",
         "theme.read",
+        "locale.read",
         "service.media.read",
         "service.media.control",
         "service.wm.read",
@@ -28,11 +29,22 @@
         "service.power.read"
       ],
       "modules": {
-        "@mesh/profile-switcher": ">=0.1.0"
+        "@mesh/media": ">=0.1.0",
+        "@mesh/network": ">=0.1.0",
+        "@mesh/power": ">=0.1.0",
+        "@mesh/profile-switcher": ">=0.1.0",
+        "@mesh/app-launcher": ">=0.1.0",
+        "@mesh/volume-widget": ">=0.1.0",
+        "@mesh/brightness-widget": ">=0.1.0",
+        "@mesh/dnd-widget": ">=0.1.0"
       }
     },
     "entry": "src/main.mesh",
     "surface": {
+      "shell_role": "dock",
+      "aliases": [
+        "bar"
+      ],
       "anchor": "top",
       "layer": "top",
       "keyboard_mode": "on_demand",

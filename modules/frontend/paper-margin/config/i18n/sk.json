@@ -13,6 +13,8 @@
   "sound.muted": "stlmené",
   "sound.mute": "Stlmiť",
   "sound.unmute": "Zapnúť zvuk",
+  "sound.unavailable": "Žiadne zvukové zariadenie.",
+  "sound.unavailable_hint": "Hlasitosť sa tu nedá nastaviť.",
   "media.none": "Ticho",
   "media.previous": "Späť",
   "media.next": "Ďalej",

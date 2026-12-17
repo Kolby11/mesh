@@ -217,6 +217,21 @@
   --typography-weight-medium: 500;
   --typography-weight-regular: 400;
   --typography-weight-semibold: 600;
+  --material-surface-pill: linear-gradient(var(--color-surface-container-high), var(--color-surface-container-high));
+  --material-surface-dock: linear-gradient(var(--color-surface-container-high), var(--color-surface-container-high));
+  --material-surface-flare: linear-gradient(var(--color-surface-container-highest), var(--color-surface-container-highest));
+  --material-surface-lens: linear-gradient(var(--color-surface-container-highest), var(--color-surface-container-highest));
+  --material-surface-panel: linear-gradient(var(--color-surface-container), var(--color-surface-container));
+  --material-surface-control: linear-gradient(var(--color-secondary-container), var(--color-secondary-container));
+  --material-rim-inset: var(--color-border);
+  --material-backdrop-pill: none;
+  --material-backdrop-card: none;
+  --material-backdrop-dock: none;
+  --material-backdrop-panel: none;
+  --material-backdrop-flare: none;
+  --material-backdrop-lens: none;
+  --material-shadow-pill: none;
+  --material-shadow-lens: none;
 }
 
 row {
@@ -361,39 +376,24 @@ tooltip {
    blur region. */
 @module "@mesh/glass-material" {
   :root {
-    --glass-surface-pill: linear-gradient(#ECE6F0, #ECE6F0);
-    --glass-surface-recording: linear-gradient(#F9DEDC, #F9DEDC);
-    --glass-surface-weather: linear-gradient(#F3EDF7, #F3EDF7);
-    --glass-surface-media: linear-gradient(#ECE6F0, #ECE6F0);
-    --glass-surface-dock: linear-gradient(#ECE6F0, #ECE6F0);
-    --glass-surface-flare: linear-gradient(#E6E0E9, #E6E0E9);
-    --glass-surface-lens: linear-gradient(#E6E0E9, #E6E0E9);
-    --glass-surface-panel: linear-gradient(#F3EDF7, #F3EDF7);
-    --glass-surface-focused: linear-gradient(#EADDFF, #EADDFF);
-    --glass-surface-battery: linear-gradient(#EADDFF, #EADDFF);
-    --glass-surface-battery-low: linear-gradient(#F9DEDC, #F9DEDC);
-    --glass-surface-control: linear-gradient(#E8DEF8, #E8DEF8);
-    --glass-surface-active: linear-gradient(#6750A4, #6750A4);
-    --glass-fill-subtle: #E6E0E9;
-    --glass-fill-occupied: #E8DEF8;
-    --glass-fill-inset: #F7F2FA;
-    --glass-fill-artwork: #E6E0E9;
-    --glass-meter-track: #E6E0E9;
-    --glass-settings-surface: linear-gradient(#F3EDF7, #F3EDF7);
-    --glass-settings-inset: #F7F2FA;
-    --glass-settings-selected: linear-gradient(#EADDFF, #EADDFF);
-    --glass-control-fill-selected: linear-gradient(#EADDFF, #EADDFF);
-    --glass-control-fill-primary: linear-gradient(#6750A4, #6750A4);
-    --glass-control-fill-danger: linear-gradient(#F9DEDC, #F9DEDC);
-    --glass-text: #1C1B1F;
-    --glass-rim-inset: #CAC4D0;
-    --glass-backdrop-pill: none;
-    --glass-backdrop-card: none;
-    --glass-backdrop-dock: none;
-    --glass-backdrop-panel: none;
-    --glass-backdrop-flare: none;
-    --glass-backdrop-lens: none;
-    --glass-shadow-pill: none;
-    --glass-shadow-lens: none;
+    --glass-surface-recording: linear-gradient(var(--color-error-container), var(--color-error-container));
+    --glass-surface-weather: linear-gradient(var(--color-surface-container), var(--color-surface-container));
+    --glass-surface-media: linear-gradient(var(--color-surface-container-high), var(--color-surface-container-high));
+    --glass-surface-focused: linear-gradient(var(--color-primary-container), var(--color-primary-container));
+    --glass-surface-battery: linear-gradient(var(--color-primary-container), var(--color-primary-container));
+    --glass-surface-battery-low: linear-gradient(var(--color-error-container), var(--color-error-container));
+    --glass-surface-active: linear-gradient(var(--color-surface-tint), var(--color-surface-tint));
+    --glass-fill-subtle: var(--color-surface-container-highest);
+    --glass-fill-occupied: var(--color-secondary-container);
+    --glass-fill-inset: var(--color-surface-container-low);
+    --glass-fill-artwork: var(--color-surface-container-highest);
+    --glass-meter-track: var(--color-surface-container-highest);
+    --glass-settings-surface: linear-gradient(var(--color-surface-container), var(--color-surface-container));
+    --glass-settings-inset: var(--color-surface-container-low);
+    --glass-settings-selected: linear-gradient(var(--color-primary-container), var(--color-primary-container));
+    --glass-control-fill-selected: linear-gradient(var(--color-primary-container), var(--color-primary-container));
+    --glass-control-fill-primary: linear-gradient(var(--color-surface-tint), var(--color-surface-tint));
+    --glass-control-fill-danger: linear-gradient(var(--color-error-container), var(--color-error-container));
+    --glass-text: var(--color-on-background);
   }
 }

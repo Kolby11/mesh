@@ -30,7 +30,7 @@
                     </button>
                 {/for}
             </row>
-            <text class="strip-edge">{edge_bottom}</text>
+            <text class="strip-edge" title={date_label}>{"◂  " .. edge_date .. "  ◂  SAFETY FILM"}</text>
         </column>
 
         <button class="strip-slate" ref="glassLauncher" aria-haspopup="true" title={t("strip.apps")} aria-label={t("strip.apps")}>
@@ -71,11 +71,17 @@
         </button>
 
         <column class="strip-tail">
+            <box class="strip-slot"><VolumeControl side="bottom" ink="var(--film-title)" /></box>
+            <box class="strip-slot"><BrightnessControl side="bottom" ink="var(--film-title)" /></box>
+            <box class="strip-slot"><DndControl ink="var(--film-title)" /></box>
+        </column>
+
+        <column class="strip-tail">
             <button class="strip-key" onclick={onSettings} title={t("strip.settings")} aria-label={t("strip.settings")}>
                 <icon class="strip-key-glyph" name="settings" size="15" />
             </button>
             <box class="strip-key strip-switcher">
-                <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface-variant)" trigger_hover="transparent" />
+                <ProfileSwitcher side="bottom" trigger_color="var(--film-title)" trigger_hover="transparent" />
             </box>
             <button class="strip-key" ref="spoolPower" aria-haspopup="true" title={t("strip.power")} aria-label={t("strip.power")}>
                 <icon class="strip-key-glyph" name="system-shutdown" size="15" />
@@ -88,6 +94,10 @@
 <script lang="luau">
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
+local VolumeControl = require("@mesh/volume-widget")
+local clock_model = require("@mesh/clock/model")
+local BrightnessControl = require("@mesh/brightness-widget")
+local DndControl = require("@mesh/dnd-widget")
 local EndCard = require("./components/end-card.mesh")
 local t = import("mesh.i18n", "t")
 
@@ -97,10 +107,10 @@ local function optional(name)
 end
 
 local wm = optional("mesh.wm")
-local media = optional("mesh.media")
-local audio = optional("mesh.audio")
-local power = optional("mesh.power")
-local network = optional("mesh.network")
+local media = require("@mesh/media/model")
+local audio = require("@mesh/audio/model")
+local power = require("@mesh/power/model")
+local network = require("@mesh/network/model")
 
 -- Rounded perforations along both edges of the film, one every 22 logical
 -- pixels; the scale comes from the strip height so the pitch is stable.
@@ -135,7 +145,7 @@ timecode_label = ""
 date_label = ""
 show_date = false
 edge_top = ""
-edge_bottom = ""
+edge_date = ""
 media_present = false
 playing = false
 showing_label = ""
@@ -150,8 +160,8 @@ effect(function()
     local focused = wm and wm.available and wm.active_window or nil
     local focused_title = focused and (focused.title or focused.class or "") or ""
     if wm and wm.available then
-        active = wm.active_workspace or 1
-        for _, workspace in wm.workspaces or {} do
+        active = wm.active_workspace
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 then
                 windows[workspace.id] = workspace.windows or 0
                 count = math.max(count, math.min(workspace.id, 10))
@@ -179,14 +189,14 @@ effect(function()
 end)
 
 effect(function()
-    media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
-    playing = media_present and media.state.state == "playing"
+    local track = media.now_playing()
+    media_present = track.has_track
+    playing = track.playing
     if media_present then
         showing_label = playing and t("strip.now_showing") or t("strip.intermission")
-        track_title = media.title
-        track_artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
-        local length = tonumber(media.length) or 0
-        local progress = length > 0 and math.clamp((tonumber(media.position) or 0) / length, 0, 1) or 0.5
+        track_title = track.title
+        track_artist = track.artist ~= "" and track.artist or track.player
+        local progress = track.length > 0 and track.progress or 0.5
         reel_film = string.format("%dpx", math.floor(104 - 40 * progress))
     else
         showing_label = t("strip.dark")
@@ -198,50 +208,45 @@ end)
 
 effect(function()
     local parts = {}
-    if power ~= nil and power.available == true then
-        local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
-        parts[#parts + 1] = (power.charging and "CHG " or "BAT ") .. tostring(level) .. "%"
+    local cell = power.battery()
+    if cell.present then
+        parts[#parts + 1] = (cell.charging and "CHG " or "BAT ") .. tostring(cell.percent) .. "%"
     else
         parts[#parts + 1] = "AC"
     end
-    if network ~= nil and network.available == true and network.kind ~= "none" then
-        parts[#parts + 1] = network.kind == "ethernet" and "LAN"
-            or ("WIFI " .. string.upper((network.ssid or "") ~= "" and network.ssid or "") .. " " .. tostring(network.signal or 0))
+    local link = network.status()
+    if link.connected then
+        parts[#parts + 1] = link.kind == "ethernet" and "LAN"
+            or ("WIFI " .. mesh.locale.upper(link.ssid) .. " " .. tostring(link.strength))
     else
         parts[#parts + 1] = "NO SIGNAL"
     end
-    if audio ~= nil and audio.available == true then
-        parts[#parts + 1] = audio.muted and "VOL MUTE" or ("VOL " .. tostring(math.floor((audio.percent or 0) + 0.5)))
+    local output = audio.volume()
+    if output.available then
+        parts[#parts + 1] = output.muted and "VOL MUTE" or ("VOL " .. tostring(output.percent))
     else
-        parts[#parts + 1] = "VOL --"
+        parts[#parts + 1] = "NO AUDIO"
     end
     edge_top = "MESH 500T  ▸  " .. table.concat(parts, "  ▸  ")
-    edge_bottom = "◂  SAFETY FILM  ◂  " .. table.concat(parts, "  ◂  ")
 end)
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    date_label = mesh.locale.format_date(now, "full")
+    local time = clock_model.parts()
+    date_label = mesh.locale.format_date(time.now, "full")
+    edge_date = mesh.locale.upper(time.weekday_short .. "  " .. mesh.locale.format_date(time.now, "month_day"))
     if show_date then
-        timecode = string.upper(os.date("%d·%m", now))
-        timecode_caption = string.upper(os.date("%A", now))
+        timecode = time.dd .. "·" .. time.mo
+        timecode_caption = mesh.locale.upper(time.weekday_name)
         timecode_label = t("strip.date_label", { date = date_label })
     else
-        timecode = os.date("%H:%M", now)
+        timecode = time.time
         timecode_caption = t("strip.reel_time")
         timecode_label = t("strip.time_label", { time = timecode, date = date_label })
     end
-    return ok and parts and parts.sec or 0
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
 function onTimecode()
     show_date = not show_date
@@ -252,9 +257,9 @@ function onWorkspace(id)
     if wm and wm.available then wm.focus_workspace(id) end
 end
 
-function onPlayPause() if media then media.play_pause() end end
-function onPrevious() if media then media.previous() end end
-function onNext() if media then media.next() end end
+function onPlayPause() media.toggle() end
+function onPrevious() media.previous() end
+function onNext() media.next() end
 
 function onSettings()
     pcall(mesh.shell.toggle_surface, "@mesh/settings")
@@ -534,7 +539,7 @@ end
         transform: rotate(0deg);
     }
 
-    .strip-reel-spin { animation: strip-spin 3200ms steps(32) infinite; }
+    .strip-reel-spin { animation: strip-spin 3200ms steps(8) infinite; }
 
     @keyframes strip-spin {
         0% { transform: rotate(0deg); }
@@ -573,6 +578,7 @@ end
         transition: background-color 150ms ease-out, color 150ms ease-out;
     }
 
+    .strip-slot { width: 30px; height: 30px; border-radius: 4px; background: rgba(255, 255, 255, 0.05); }
     .strip-key:hover { background: var(--film-edge); color: var(--film-frame-ink); }
     .strip-key:expanded { background: var(--film-edge); color: var(--film-frame-ink); }
     .strip-key-glyph { width: 15px; height: 15px; color: inherit; }

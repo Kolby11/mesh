@@ -34,6 +34,20 @@ fn snap_reason(component: &FrontendSurfaceComponent, style_geometry_sampled: boo
         || component.motion_policy.reduced_motion
 }
 
+/// A sampled rect with its edges on device pixels. A frame whose samples
+/// land on the pixels already painted then changes no node, so a short glide
+/// (a meter moving two pixels) paints two frames instead of one per refresh.
+fn snap_to_device_pixels(rect: LayoutRect, scale: f32) -> LayoutRect {
+    let snap = |value: f32| (value * scale).round() / scale;
+    let (left, top) = (snap(rect.x), snap(rect.y));
+    LayoutRect {
+        x: left,
+        y: top,
+        width: (snap(rect.x + rect.width) - left).max(0.0),
+        height: (snap(rect.y + rect.height) - top).max(0.0),
+    }
+}
+
 fn center(rect: LayoutRect) -> (f32, f32) {
     (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0)
 }
@@ -70,13 +84,15 @@ impl FrontendSurfaceComponent {
         now: Instant,
     ) -> Vec<NodeId> {
         let changes = std::mem::take(&mut self.layout_state.layout_changes);
+        let changed: Vec<NodeId> = changes.iter().map(|change| change.id).collect();
         // A resized surface follows its new size, as a drag does the pointer.
         let surface_resized = std::mem::take(&mut self.surface_resized);
         if !changes.is_empty() {
+            let press_glides = std::mem::take(&mut self.slider_press_glides);
             if surface_resized || snap_reason(self, style_geometry_sampled) {
                 self.layout_animator
                     .snap(changes.iter().map(|change| change.id));
-            } else if self.direct_manipulation_active() {
+            } else if self.direct_manipulation_active() && !press_glides {
                 self.follow_direct_manipulation(tree, theme, changes, now);
             } else {
                 let (animated, snapped) = self.partition_layout_changes(changes);
@@ -89,18 +105,38 @@ impl FrontendSurfaceComponent {
                 }
             }
         }
+        // A node snapped while it was animating keeps the painted rect its last
+        // sample wrote; it must paint its layout again, or it stays drawn at
+        // the old place (stale copies of a dragged card, a seek thumb behind
+        // its track).
+        let mut painted = Vec::new();
+        for id in changed {
+            if self.layout_animator.contains(id) {
+                continue;
+            }
+            if let Some(node) =
+                lifecycle_node_by_id_mut(tree, self.last_frame_snapshot.as_ref(), id)
+                && node.paint_geometry.take().is_some()
+            {
+                painted.push(id);
+            }
+        }
         if self.layout_animator.is_idle() {
-            return Vec::new();
+            return painted;
         }
         let samples = self.layout_animator.sample(now);
-        let mut painted = Vec::with_capacity(samples.len());
+        painted.reserve(samples.len());
+        let scale = self.paint_scale.max(f32::EPSILON);
         for sample in samples {
             let Some(node) =
                 lifecycle_node_by_id_mut(tree, self.last_frame_snapshot.as_ref(), sample.id)
             else {
                 continue;
             };
-            let rect = sample.rect.filter(|rect| *rect != node.layout);
+            let rect = sample
+                .rect
+                .map(|rect| snap_to_device_pixels(rect, scale))
+                .filter(|rect| *rect != node.layout);
             if node.paint_geometry != rect {
                 node.paint_geometry = rect;
                 painted.push(sample.id);
@@ -142,9 +178,7 @@ impl FrontendSurfaceComponent {
                     ..change
                 });
             } else if part && self.layout_animator.contains(change.id) {
-                let (from, to) = (center(change.before), center(change.after));
-                self.layout_animator
-                    .translate(change.id, to.0 - from.0, to.1 - from.1);
+                self.layout_animator.recentre(change.id, center(change.after));
             } else {
                 self.layout_animator.snap([change.id]);
             }
@@ -198,6 +232,8 @@ impl FrontendSurfaceComponent {
 
     /// One timing for the whole change: the box-geometry `transition` entry
     /// of the topmost changed node, or the theme's medium standard motion.
+    /// A slider's value glide falls back to its lead's entry (the thumb's
+    /// `margin` glide) and then to the theme's short motion.
     fn layout_timing(&self, tree: &WidgetNode, theme: &Theme, changes: &[LayoutChange]) -> LayoutTiming {
         let depth = |id: NodeId| {
             self.last_frame_snapshot
@@ -205,33 +241,62 @@ impl FrontendSurfaceComponent {
                 .and_then(|snapshot| snapshot.node_path(id))
                 .map_or(usize::MAX, <[usize]>::len)
         };
-        let topmost = changes.iter().map(|change| change.id).min_by_key(|&id| depth(id));
+        let topmost = changes
+            .iter()
+            .map(|change| change.id)
+            .min_by_key(|&id| depth(id))
+            .and_then(|id| tree.find(id));
         let geometry = TransitionProperties::box_geometry();
-        let authored = topmost
-            .and_then(|id| tree.find(id))
-            .and_then(|node| {
-                node.computed_style
-                    .transitions
-                    .iter()
-                    .rev()
-                    .find(|entry| !entry.properties.intersection(geometry).is_empty())
-                    .copied()
-            });
+        let geometry_entry = |node: &WidgetNode| {
+            node.computed_style
+                .transitions
+                .iter()
+                .rev()
+                .find(|entry| !entry.properties.intersection(geometry).is_empty())
+                .copied()
+        };
+        let slider = topmost.is_some_and(|node| is_slider_part(node.control_part()));
+        let authored = topmost.and_then(geometry_entry).or_else(|| {
+            slider
+                .then(|| {
+                    changes
+                        .iter()
+                        .filter_map(|change| tree.find(change.id))
+                        .filter(|node| node.control_part() == Some(ControlPart::SliderLead))
+                        .find_map(geometry_entry)
+                })
+                .flatten()
+        });
         match authored {
             Some(entry) => LayoutTiming {
                 duration: Duration::from_millis(u64::from(entry.duration_ms)),
                 delay: Duration::from_millis(u64::from(entry.delay_ms)),
                 easing: entry.easing.into(),
             },
-            None => theme_layout_timing(theme),
+            None if slider => theme_layout_timing(theme, "var(--animation-duration-short)"),
+            None => theme_layout_timing(theme, "var(--animation-duration-medium)"),
         }
     }
 }
 
-/// `--animation-duration-medium` with `--animation-curves-bezier-standard`.
-fn theme_layout_timing(theme: &Theme) -> LayoutTiming {
+fn is_slider_part(part: Option<ControlPart>) -> bool {
+    matches!(
+        part,
+        Some(
+            ControlPart::SliderTrack
+                | ControlPart::SliderFill
+                | ControlPart::SliderThumb
+                | ControlPart::SliderRail
+                | ControlPart::SliderLead
+                | ControlPart::SliderAnchor
+        )
+    )
+}
+
+/// The theme's `duration` token with `--animation-curves-bezier-standard`.
+fn theme_layout_timing(theme: &Theme, duration: &str) -> LayoutTiming {
     let duration = theme
-        .resolve_token_references("var(--animation-duration-medium)")
+        .resolve_token_references(duration)
         .ok()
         .and_then(|value| parse_duration(&value))
         .unwrap_or(FALLBACK_DURATION);
@@ -338,5 +403,33 @@ mod tests {
         assert_eq!(parse_duration("280ms"), Some(Duration::from_millis(280)));
         assert_eq!(parse_duration("0.3s"), Some(Duration::from_millis(300)));
         assert_eq!(parse_duration("fast"), None);
+    }
+
+    #[test]
+    fn samples_snap_edges_to_device_pixels() {
+        let rect = LayoutRect {
+            x: 10.3,
+            y: 4.0,
+            width: 100.4,
+            height: 4.0,
+        };
+        assert_eq!(
+            snap_to_device_pixels(rect, 1.0),
+            LayoutRect {
+                x: 10.0,
+                y: 4.0,
+                width: 101.0,
+                height: 4.0,
+            }
+        );
+        assert_eq!(
+            snap_to_device_pixels(rect, 2.0),
+            LayoutRect {
+                x: 10.5,
+                y: 4.0,
+                width: 100.0,
+                height: 4.0,
+            }
+        );
     }
 }

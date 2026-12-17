@@ -75,6 +75,8 @@ Stages 0–2 landed on 2026-12-09 (see the December log). Decisions made while b
    and at most two `content_size` values. Verify live.
 3. Layer-surface envelope (glass-widgets edit mode: two surface height changes, constant exclusive zone).
 4. Record recordings in local space so moving nodes are not re-recorded each frame; add `layout_animation_profile`.
+   Partly landed 2026-12-14: the scene cache replays translated recordings and painted rects are PAINT-only. Open:
+   parent-relative painted rects so the display list patches one moved subtree root, and partial damage.
 
 ## Risks
 

@@ -1,0 +1,52 @@
+{
+  "name": "@mesh/onyx",
+  "version": "0.1.0",
+  "description": "Onyx palette: a pitch-black, slightly translucent island over a black base with vibrant magenta, orchid and coral accents and 13 px window rounding; dark (default) and light modes. Inspired by the DynamicShell Quickshell island.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "theme",
+    "uses": {
+      "modules": {
+        "@mesh/material": ">=0.1.0"
+      }
+    },
+    "contributes": {
+      "themes": [
+        {
+          "id": "onyx",
+          "label": "Onyx",
+          "modes": {
+            "light": "light.css",
+            "dark": "dark.css"
+          },
+          "default_mode": "dark",
+          "mode_metadata": {
+            "light": {
+              "color_scheme": "light",
+              "contrast": "normal"
+            },
+            "dark": {
+              "color_scheme": "dark",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.2",
+          "extends": "@mesh/material:material",
+          "recommends": {
+            "composition": "@mesh/island",
+            "fonts": [
+              "Adwaita Sans",
+              "Inter",
+              "Noto Sans"
+            ],
+            "icons": [
+              "Papirus-Dark",
+              "Papirus"
+            ],
+            "compositor_glass": true
+          }
+        }
+      ]
+    }
+  }
+}

@@ -80,7 +80,9 @@ including with an empty theme. Authors declare a bounded viewport and its conten
 core handles wheel/touchpad input, momentum, offset clamping, scrollbar input,
 clipping and popup coordinate mapping. No scroll handlers or scripts are required.
 `scroll` and `scroll-view` use the same behavior. Explicit overflow and layout
-styles can select horizontal scrolling or disable an axis.
+styles can select horizontal scrolling or disable an axis. `scroll-fade: 24px`
+fades the viewport edges that have content scrolled past them, over any
+background ([04 §12.4](../spec/04-styling.md#124-alpha-masks-mask-image-scroll-fade)).
 
 Example:
 
@@ -121,7 +123,7 @@ maps to the element's full layout box. Each axis scales independently.
 `nonzero` uses their winding direction. `path-fill="none"` draws a stroke only.
 
 Filled shapes clip their background color, gradient, or image to the geometry.
-`border-color` and the top `border-width` style the stroke. CSS `outline`
+The top side's `border-color` and `border-width` style the stroke. CSS `outline`
 follows the contour, including focus outlines. The shape's box still controls
 layout. Add `tabindex`, `role`, `aria-label`, and `onclick` to make a
 shape keyboard-activatable. Invalid or oversized path data yields empty
@@ -182,7 +184,9 @@ Numeric slider bindings treat an unchanged numeric value as a no-op even when
 its spelling differs, such as `0` and `0.0`. Text-input bindings retain their
 text comparison semantics. A slider's `onchange` runs as its value changes;
 `onrelease` runs when a pointer drag ends and after each keyboard step, so it
-can commit changes without writing on every pointer movement.
+can commit changes without writing on every pointer movement. The fill and
+thumb glide to a value a press, key or binding sets and follow a drag exactly
+([control parts](../spec/04-styling.md#62-control-parts-hostpart)).
 
 ## Choice Controls And Menus
 
@@ -280,8 +284,9 @@ Both managed modes also:
   has no `onclick` of its own, then move focus into the popup;
 - close on Escape while focus is on the trigger or inside the popup, returning
   focus to the trigger;
-- close on a press outside trigger and popup, and when Tab moves focus out of
-  both while the pointer is not over them;
+- close on a press outside trigger and popup, including a press on another
+  MESH surface, and when Tab moves focus out of both while the pointer is not
+  over them;
 - close when the compositor dismisses the popup (for example, when a grab ends),
   so the next trigger press opens it again.
 

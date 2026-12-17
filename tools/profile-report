@@ -10,12 +10,14 @@ Usage: ./tools/profile-report profiles/session/<timestamp> [--top N] [--inline]
 """
 
 import argparse
+import bisect
 import collections
 import datetime
 import os
 import re
 import subprocess
 import sys
+import tempfile
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 LOG_LINE = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z)\s+(\w+)\s+(?:\S*\{[^}]*\}:\s*)*([\w:]+): (.*)$")
@@ -119,14 +121,34 @@ def clean_symbol(sym):
 
 
 def read_perf(path, use_inline):
+    """CPU samples from `perf script`, and why decoding failed (or None)."""
     cmd = ["perf", "script", "-i", path, "-F", "comm,tid,time,ip,sym,dso", "--ns"]
     if not use_inline:
         cmd.append("--no-inline")
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                            text=True, errors="replace")
+    # A file, not a pipe: perf can write more stderr than a pipe buffers while
+    # stdout is still being read.
+    errors = tempfile.TemporaryFile(mode="w+", errors="replace")
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errors,
+                                text=True, errors="replace")
+    except OSError as error:
+        return [], f"perf script could not run: {error}"
+    samples = parse_perf_script(proc.stdout)
+    status = proc.wait()
+    if status == 0:
+        return samples, None
+    errors.seek(0)
+    detail = [line.strip() for line in errors.read().splitlines() if line.strip()]
+    reason = f"perf script exited with status {status}"
+    if detail:
+        reason += f": {detail[-1]}"
+    return samples, reason
+
+
+def parse_perf_script(lines):
     samples, current = [], None
     header = re.compile(r"^\s*(\S.*?)\s+(\d+)\s+(\d+\.\d+):\s*$")
-    for line in proc.stdout:
+    for line in lines:
         if not line.strip():
             if current:
                 samples.append(current)
@@ -145,34 +167,79 @@ def read_perf(path, use_inline):
                 current["stack"].append(clean_symbol(sym))
     if current:
         samples.append(current)
-    proc.wait()
     return samples
 
 
 def perf_frequency(path):
-    out = subprocess.run(["perf", "evlist", "-v", "-i", path], capture_output=True, text=True).stdout
+    """The recording's sampling frequency, or None when it cannot be read."""
+    try:
+        out = subprocess.run(["perf", "evlist", "-v", "-i", path],
+                             capture_output=True, text=True).stdout
+    except OSError:
+        return None
     match = re.search(r"sample_freq:\s*(\d+)", out)
-    return int(match.group(1)) if match else 499
+    return int(match.group(1)) if match and int(match.group(1)) > 0 else None
+
+
+def merged_windows(segs):
+    """The segments' time windows, sorted, with overlaps joined."""
+    windows = []
+    for start, end in sorted((seg["start"], seg["end"]) for seg in segs):
+        if windows and start <= windows[-1][1]:
+            windows[-1][1] = max(windows[-1][1], end)
+        else:
+            windows.append([start, end])
+    return windows
+
+
+class Timeline:
+    """CPU samples and stage rows ordered by time, so a window is a slice."""
+
+    def __init__(self, samples, stages):
+        self.samples = sorted(samples, key=lambda sample: sample["t"])
+        self.sample_times = [sample["t"] for sample in self.samples]
+        self.stages = sorted(stages, key=lambda row: row[0])
+        self.stage_times = [t for t, _ in self.stages]
+
+    @staticmethod
+    def _slice(times, items, windows):
+        found = []
+        for start, end in windows:
+            found.extend(items[bisect.bisect_left(times, start):bisect.bisect_left(times, end)])
+        return found
+
+    def samples_in(self, segs):
+        return self._slice(self.sample_times, self.samples, merged_windows(segs))
+
+    def stages_in(self, segs):
+        return [row for _, row in self._slice(self.stage_times, self.stages, merged_windows(segs))]
 
 
 def is_mesh(sym):
     return "mesh_" in sym
 
 
-def report_segment(segs, samples, stages, freq, top, out, title):
-    """Report one activity over one or more time windows."""
-    dur = sum(seg["end"] - seg["start"] for seg in segs)
-    inside = lambda t: any(seg["start"] <= t < seg["end"] for seg in segs)
-    in_seg = [s for s in samples if inside(s["t"])]
-    stage_rows = [d for t, d in stages if inside(t)]
+def cpu_percent(samples, freq, seconds):
+    """Samples as % of one core, or "n/a" when CPU was not measured."""
+    if freq is None:
+        return "n/a"
+    return f"{100.0 * samples / (freq * seconds) if seconds > 0 else 0.0:.0f}"
+
+
+def report_segment(segs, timeline_index, freq, top, out, title):
+    """Report one activity over one or more time windows. `freq` is None when
+    the session has no usable CPU samples."""
+    dur = sum(end - start for start, end in merged_windows(segs))
+    in_seg = timeline_index.samples_in(segs) if freq is not None else []
+    stage_rows = timeline_index.stages_in(segs)
     surf = collections.Counter()
     for seg in segs:
         surf.update(seg["surfaces"])
     surfaces = ", ".join(f"{s}×{n}" for s, n in surf.most_common(3)) or "-"
     events = sum(seg["events"] for seg in segs)
-    cpu = 100.0 * len(in_seg) / (freq * dur) if dur > 0 else 0.0
-    out.append(f"### {title} — {dur:.2f}s, {events} input events, "
-               f"CPU {cpu:.0f}% of one core")
+    cpu = cpu_percent(len(in_seg), freq, dur)
+    cpu = f"CPU {cpu}% of one core" if freq is not None else "CPU not measured"
+    out.append(f"### {title} — {dur:.2f}s, {events} input events, {cpu}")
     if len(segs) == 1:
         out.append(f"Window {fmt_time(segs[0]['start'])} → {fmt_time(segs[0]['end'])}; surfaces: {surfaces}\n")
     else:
@@ -278,9 +345,20 @@ def main():
     perf_path = os.path.join(args.session, "perf.data")
     inputs, stages, warnings = read_log(log_path)
     print(f"parsed {len(inputs)} input events, {len(stages)} stage samples", file=sys.stderr)
-    samples = read_perf(perf_path, args.inline) if os.path.exists(perf_path) else []
+    cpu_note = None
+    if os.path.exists(perf_path):
+        samples, cpu_note = read_perf(perf_path, args.inline)
+        freq = perf_frequency(perf_path)
+        if cpu_note is None and freq is None:
+            cpu_note = "the recording's sampling frequency could not be read (perf evlist)"
+        if cpu_note is not None:
+            samples, freq = [], None
+    else:
+        samples, freq = [], None
     print(f"parsed {len(samples)} CPU samples", file=sys.stderr)
-    freq = perf_frequency(perf_path) if samples else 499
+    if cpu_note:
+        print(f"CPU unavailable: {cpu_note}", file=sys.stderr)
+    index = Timeline(samples, stages)
 
     times = [t for t, *_ in inputs] + [s["t"] for s in samples] + [t for t, _ in stages]
     if not times:
@@ -288,7 +366,13 @@ def main():
     segments = segment(sorted(inputs), min(times), max(times))
 
     out = [f"# MESH session report — {os.path.basename(args.session.rstrip('/'))}\n"]
-    out.append(f"perf sampling {freq} Hz; CPU % is relative to one core (200% = two busy cores).\n")
+    if freq is not None:
+        out.append(f"perf sampling {freq} Hz; CPU % is relative to one core (200% = two busy cores).\n")
+    elif cpu_note is not None:
+        out.append(f"**CPU unavailable:** {cpu_note}. Stage timings below are complete; "
+                   "CPU columns read n/a.\n")
+    else:
+        out.append("Log-only session (no perf.data): CPU columns read n/a.\n")
     out.append("## Summary by activity\n")
     out.append("| Activity | Segments | Total s | CPU % of one core | Renders/s |\n| --- | ---: | ---: | ---: | ---: |")
     by_kind = collections.defaultdict(lambda: [0, 0.0, 0, 0])
@@ -296,12 +380,12 @@ def main():
         k = by_kind[seg["kind"]]
         k[0] += 1
         k[1] += seg["end"] - seg["start"]
-        k[2] += sum(1 for s in samples if seg["start"] <= s["t"] < seg["end"])
-        k[3] += sum(1 for t, d in stages if seg["start"] <= t < seg["end"]
-                    and d.get("stage") == "total_surface_render"
+        k[2] += len(index.samples_in([seg]))
+        k[3] += sum(1 for d in index.stages_in([seg])
+                    if d.get("stage") == "total_surface_render"
                     and not d.get("trigger", "").startswith("attribution:"))
-    for kind, (n, dur, cnt, renders) in sorted(by_kind.items(), key=lambda kv: -kv[1][2]):
-        out.append(f"| {kind} | {n} | {dur:.1f} | {100.0 * cnt / (freq * dur) if dur else 0:.0f} | "
+    for kind, (n, dur, cnt, renders) in sorted(by_kind.items(), key=lambda kv: (-kv[1][2], -kv[1][1])):
+        out.append(f"| {kind} | {n} | {dur:.1f} | {cpu_percent(cnt, freq, dur)} | "
                    f"{renders / dur if dur else 0:.1f} |")
     out.append("")
     timeline(samples, segments, freq, out)
@@ -309,12 +393,12 @@ def main():
     out.append("## By activity (all windows combined)\n")
     for kind in sorted(by_kind, key=lambda k: -by_kind[k][2]):
         report_segment([seg for seg in segments if seg["kind"] == kind],
-                       samples, stages, freq, args.top, out, kind)
+                       index, freq, args.top, out, kind)
     out.append("## Individual segments\n")
     for seg in segments:
         if seg["end"] - seg["start"] < args.min_duration:
             continue
-        report_segment([seg], samples, stages, freq, args.top, out, seg["kind"])
+        report_segment([seg], index, freq, args.top, out, seg["kind"])
     if warnings:
         out.append("## Warnings and errors during the session\n")
         for t, level, text in warnings[:40]:

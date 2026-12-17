@@ -1,4 +1,6 @@
 mod dev_window;
+#[cfg(feature = "gpu")]
+pub mod egl_vendor;
 mod wayland_surface;
 
 use std::collections::{HashMap, HashSet};
@@ -14,6 +16,51 @@ pub use wayland_surface::{
     PopupConfig, PopupConstraint, PopupGravity, PopupPlacement, SurfaceConfig, SurfaceExtent,
     PresentationSample, SurfaceExtentError, SurfacePadding, UnmeasuredSize,
 };
+
+/// Surface ids of the core fallback lock surfaces start with this prefix. Key
+/// events on them belong to the session-lock authority, not to a component.
+pub const LOCK_FALLBACK_SURFACE_PREFIX: &str = "mesh-lock-fallback:";
+
+/// Whether `surface_id` names a core fallback lock surface.
+pub fn is_lock_fallback_surface(surface_id: &str) -> bool {
+    surface_id.starts_with(LOCK_FALLBACK_SURFACE_PREFIX)
+}
+
+/// Where the compositor-side session lock stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SessionLockStatus {
+    #[default]
+    Unlocked,
+    /// Requested; the compositor has not yet confirmed that every output is
+    /// covered.
+    Pending,
+    Locked,
+}
+
+/// A compositor answer to a session lock request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionLockEvent {
+    /// Every output now shows lock surfaces only.
+    Locked,
+    /// The compositor refused the lock or ended it.
+    Finished,
+}
+
+/// What the core fallback lock surface shows: no text, only the
+/// authentication state and how many characters were typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LockIndicator {
+    pub typed: u8,
+    pub state: LockIndicatorState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LockIndicatorState {
+    #[default]
+    Idle,
+    Busy,
+    Failed,
+}
 
 /// The Wayland seat and button-press serial that authorize an `xdg_popup` grab.
 ///
@@ -123,6 +170,33 @@ impl WaitResult {
     }
 }
 
+/// `poll(2)` timeout for a wait of `timeout`, rounded up to a whole
+/// millisecond. Truncating would return up to a millisecond before the
+/// deadline, and the caller would then spin through zero-timeout polls until
+/// the deadline actually passed.
+pub fn poll_timeout_ms(timeout: std::time::Duration) -> i32 {
+    timeout
+        .as_nanos()
+        .div_ceil(1_000_000)
+        .min(i32::MAX as u128) as i32
+}
+
+#[cfg(test)]
+mod poll_timeout_tests {
+    use super::poll_timeout_ms;
+    use std::time::Duration;
+
+    #[test]
+    fn sub_millisecond_waits_round_up_instead_of_spinning() {
+        assert_eq!(poll_timeout_ms(Duration::ZERO), 0);
+        assert_eq!(poll_timeout_ms(Duration::from_nanos(1)), 1);
+        assert_eq!(poll_timeout_ms(Duration::from_micros(999)), 1);
+        assert_eq!(poll_timeout_ms(Duration::from_millis(16)), 16);
+        assert_eq!(poll_timeout_ms(Duration::from_micros(16_001)), 17);
+        assert_eq!(poll_timeout_ms(Duration::MAX), i32::MAX);
+    }
+}
+
 /// Outcome of attempting to commit a surface buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PresentStatus {
@@ -147,6 +221,73 @@ pub enum PresentStatus {
 pub struct SceneCompletion {
     pub surface_id: String,
     pub presented: bool,
+}
+
+/// Whether surfaces paint on the GPU, and what keeps them off it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderPathState {
+    /// Surfaces render on the GPU and present dmabuf buffers.
+    Gpu,
+    /// A runtime fault paused the GPU path; it is retried after a backoff.
+    Suspended,
+    /// The GPU path is off for the session: a startup gate failed, or
+    /// runtime failures repeated past the limit.
+    Unavailable,
+}
+
+/// The active render path with the reason for any fallback.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderPathReport {
+    pub state: RenderPathState,
+    /// The device and format on the GPU path, otherwise the fallback reason.
+    pub detail: String,
+    /// Time until a suspended path is tried again; zero when the retry is due
+    /// and waits for the next paint or for the scene worker to answer.
+    pub retry_in: Option<std::time::Duration>,
+    /// GPU faults seen this session, including ones the path recovered from.
+    pub faults: u32,
+    pub last_fault: Option<String>,
+}
+
+impl RenderPathReport {
+    pub fn is_gpu(&self) -> bool {
+        self.state == RenderPathState::Gpu
+    }
+
+    /// `gpu` or `cpu`.
+    pub fn path(&self) -> &'static str {
+        if self.is_gpu() { "gpu" } else { "cpu" }
+    }
+
+    /// `active`, `suspended` or `unavailable`.
+    pub fn state_name(&self) -> &'static str {
+        match self.state {
+            RenderPathState::Gpu => "active",
+            RenderPathState::Suspended => "suspended",
+            RenderPathState::Unavailable => "unavailable",
+        }
+    }
+}
+
+impl std::fmt::Display for RenderPathReport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.state {
+            RenderPathState::Gpu => write!(f, "GPU ({}", self.detail)?,
+            RenderPathState::Suspended => {
+                write!(f, "CPU/SHM (GPU suspended: {}", self.detail)?;
+                if let Some(retry_in) = self.retry_in {
+                    write!(f, "; retry in {}s", retry_in.as_secs())?;
+                }
+            }
+            RenderPathState::Unavailable => write!(f, "CPU/SHM ({}", self.detail)?,
+        }
+        if self.is_gpu()
+            && let Some(last_fault) = &self.last_fault
+        {
+            write!(f, "; recovered from {} fault(s), last: {last_fault}", self.faults)?;
+        }
+        f.write_str(")")
+    }
 }
 
 /// Outcome of committing compositor state that does not require a new pixel
@@ -373,6 +514,7 @@ struct TestingBackend {
     popup_configure_error: Option<String>,
     popup_configs: HashMap<String, PopupConfig>,
     surface_configs: HashMap<String, SurfaceConfig>,
+    pointer_input_rects: HashMap<String, DamageRect>,
     surface_config_history: Vec<(String, SurfaceConfig)>,
     destroyed_popups: Vec<String>,
     destroyed_surfaces: Vec<String>,
@@ -404,7 +546,14 @@ struct TestingBackend {
     text_input_pending: TestingPendingTextInput,
     report_configured_sizes: bool,
     compositor_sizes: HashMap<String, (u32, u32)>,
+    configure_answers: HashMap<String, (u32, u32)>,
     keyboard_focus_requests: Vec<String>,
+    session_lock_unsupported: bool,
+    session_lock_status: SessionLockStatus,
+    session_lock_events: Vec<SessionLockEvent>,
+    lock_indicator: LockIndicator,
+    unlock_count: usize,
+    caps_lock: bool,
 }
 
 impl TestingBackend {
@@ -528,6 +677,10 @@ impl PresentationEngine {
         let forced = std::env::var("MESH_BACKEND").ok();
         let want_dev = forced.as_deref() == Some("dev-window");
         let want_wayland = forced.as_deref() == Some("layer-shell");
+        // Component test harnesses present into memory only.
+        if forced.as_deref() == Some("testing") {
+            return Self::testing_with_popup_support(true);
+        }
         let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
 
         if !want_dev && (want_wayland || wayland) {
@@ -617,6 +770,16 @@ impl PresentationEngine {
     pub fn testing_set_compositor_size(&mut self, surface_id: &str, size: (u32, u32)) {
         if let Backend::Testing(backend) = &mut self.backend {
             backend.compositor_sizes.insert(surface_id.to_string(), size);
+        }
+    }
+
+    /// Answer every later configure of `surface_id` with `size`, the way a
+    /// compositor sizes a spanning layer surface: unknown until the shell's
+    /// first configure, known as soon as it has been sent.
+    #[doc(hidden)]
+    pub fn testing_answer_configures_with(&mut self, surface_id: &str, size: (u32, u32)) {
+        if let Backend::Testing(backend) = &mut self.backend {
+            backend.configure_answers.insert(surface_id.to_string(), size);
         }
     }
 
@@ -1089,6 +1252,9 @@ impl PresentationEngine {
                     .surface_config_history
                     .push((surface_id.to_string(), cfg.clone()));
                 backend.surface_configs.insert(surface_id.to_string(), cfg);
+                if let Some(size) = backend.configure_answers.get(surface_id).copied() {
+                    backend.compositor_sizes.insert(surface_id.to_string(), size);
+                }
                 Ok(())
             }
         }
@@ -1173,6 +1339,128 @@ impl PresentationEngine {
             // The testing backend records configures without creating compositor
             // objects, so role changes are always exercisable there.
             Backend::Testing(_) => true,
+        }
+    }
+
+    /// True when the compositor offers `ext_session_lock_manager_v1`.
+    pub fn session_lock_supported(&self) -> bool {
+        match &self.backend {
+            Backend::WaylandSurface(bridge) => bridge.session_lock_supported(),
+            Backend::DevWindow(_) => false,
+            Backend::Testing(backend) => !backend.session_lock_unsupported,
+        }
+    }
+
+    pub fn session_lock_status(&self) -> SessionLockStatus {
+        match &self.backend {
+            Backend::WaylandSurface(bridge) => bridge.session_lock_status(),
+            Backend::DevWindow(_) => SessionLockStatus::Unlocked,
+            Backend::Testing(backend) => backend.session_lock_status,
+        }
+    }
+
+    /// Ask the compositor to lock the session, covering every output with a
+    /// core fallback lock surface until a [`mesh_core_wayland::SurfaceRole::Lock`]
+    /// surface takes one over. Idempotent while a lock is pending or held.
+    pub fn lock_session(&mut self) -> Result<(), PresentationError> {
+        match &mut self.backend {
+            Backend::WaylandSurface(bridge) => bridge.lock_session(),
+            Backend::DevWindow(_) => Err(PresentationError::ProtocolUnsupported(
+                "the developer window cannot lock the session".into(),
+            )),
+            Backend::Testing(backend) => {
+                if backend.session_lock_unsupported {
+                    return Err(PresentationError::ProtocolUnsupported(
+                        "ext_session_lock_manager_v1 unavailable".into(),
+                    ));
+                }
+                if backend.session_lock_status == SessionLockStatus::Unlocked {
+                    backend.session_lock_status = SessionLockStatus::Pending;
+                    backend.lock_indicator = LockIndicator::default();
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Release the session lock and destroy every lock surface. Only the
+    /// session-lock authority calls this, after successful authentication.
+    pub fn unlock_session(&mut self) {
+        match &mut self.backend {
+            Backend::WaylandSurface(bridge) => bridge.unlock_session(),
+            Backend::DevWindow(_) => {}
+            Backend::Testing(backend) => {
+                backend.session_lock_status = SessionLockStatus::Unlocked;
+                backend.unlock_count += 1;
+            }
+        }
+    }
+
+    /// Update what the core fallback lock surfaces show.
+    pub fn set_lock_indicator(&mut self, indicator: LockIndicator) {
+        match &mut self.backend {
+            Backend::WaylandSurface(bridge) => bridge.set_lock_indicator(indicator),
+            Backend::DevWindow(_) => {}
+            Backend::Testing(backend) => backend.lock_indicator = indicator,
+        }
+    }
+
+    pub fn take_session_lock_events(&mut self) -> Vec<SessionLockEvent> {
+        match &mut self.backend {
+            Backend::WaylandSurface(bridge) => bridge.take_session_lock_events(),
+            Backend::DevWindow(_) => Vec::new(),
+            Backend::Testing(backend) => std::mem::take(&mut backend.session_lock_events),
+        }
+    }
+
+    /// Whether any seat's keyboard reports Caps Lock.
+    pub fn caps_lock_active(&self) -> bool {
+        match &self.backend {
+            Backend::WaylandSurface(bridge) => bridge.caps_lock_active(),
+            Backend::DevWindow(_) => false,
+            Backend::Testing(backend) => backend.caps_lock,
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn testing_set_session_lock_supported(&mut self, supported: bool) {
+        if let Backend::Testing(backend) = &mut self.backend {
+            backend.session_lock_unsupported = !supported;
+        }
+    }
+
+    /// Simulate the compositor's answer to a pending lock.
+    #[doc(hidden)]
+    pub fn testing_answer_session_lock(&mut self, event: SessionLockEvent) {
+        if let Backend::Testing(backend) = &mut self.backend {
+            backend.session_lock_status = match event {
+                SessionLockEvent::Locked => SessionLockStatus::Locked,
+                SessionLockEvent::Finished => SessionLockStatus::Unlocked,
+            };
+            backend.session_lock_events.push(event);
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn testing_lock_indicator(&self) -> LockIndicator {
+        match &self.backend {
+            Backend::Testing(backend) => backend.lock_indicator,
+            _ => LockIndicator::default(),
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn testing_unlock_count(&self) -> usize {
+        match &self.backend {
+            Backend::Testing(backend) => backend.unlock_count,
+            _ => 0,
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn testing_set_caps_lock(&mut self, active: bool) {
+        if let Backend::Testing(backend) = &mut self.backend {
+            backend.caps_lock = active;
         }
     }
 
@@ -1411,6 +1699,22 @@ impl PresentationEngine {
         "CPU/SHM (GPU presentation not available in this backend or build)".into()
     }
 
+    /// The render path with its fallback reason and fault history, for
+    /// diagnostics.
+    pub fn render_path_report(&mut self) -> RenderPathReport {
+        #[cfg(feature = "gpu")]
+        if let Backend::WaylandSurface(bridge) = &mut self.backend {
+            return bridge.render_path_report();
+        }
+        RenderPathReport {
+            state: RenderPathState::Unavailable,
+            detail: "GPU presentation not available in this backend or build".into(),
+            retry_in: None,
+            faults: 0,
+            last_fault: None,
+        }
+    }
+
     /// Whether [`Self::allocate_canvas`] returns GPU targets when allowed.
     pub fn gpu_canvas_available(&mut self) -> bool {
         #[cfg(feature = "gpu")]
@@ -1595,6 +1899,28 @@ impl PresentationEngine {
         }
     }
 
+    /// Narrow a surface's pointer input to `pointer_rect`, given in content
+    /// coordinates, or restore the whole content rect with `None`. The shell
+    /// pushes this before every present; it applies from the next commit.
+    pub fn update_pointer_input_rect(&mut self, surface_id: &str, pointer_rect: Option<DamageRect>) {
+        match &mut self.backend {
+            Backend::WaylandSurface(bridge) => {
+                bridge.update_pointer_input_rect(surface_id, pointer_rect)
+            }
+            Backend::Testing(backend) => match pointer_rect {
+                Some(rect) => {
+                    backend
+                        .pointer_input_rects
+                        .insert(surface_id.to_string(), rect);
+                }
+                None => {
+                    backend.pointer_input_rects.remove(surface_id);
+                }
+            },
+            Backend::DevWindow(_) => {}
+        }
+    }
+
     /// Look up a mapped layer by the active output connector and the namespace
     /// originally sent to layer-shell. Both identifiers must be available.
     pub fn with_layer_placement_identity<T>(
@@ -1647,7 +1973,18 @@ impl PresentationEngine {
     pub fn initial_style_container_size(&self, surface_id: &str) -> Option<(u32, u32)> {
         match &self.backend {
             Backend::WaylandSurface(bridge) => bridge.initial_style_container_size(surface_id),
-            Backend::DevWindow(_) | Backend::Testing(_) => None,
+            Backend::Testing(backend) => backend
+                .surface_outputs
+                .get(surface_id)
+                .and_then(|membership| membership.active())
+                .and_then(|output| backend.output_sizes.get(output).copied())
+                .or_else(|| {
+                    let mut sizes = backend.output_sizes.values();
+                    let first = *sizes.next()?;
+                    (first.0 > 0 && first.1 > 0 && sizes.all(|size| *size == first))
+                        .then_some(first)
+                }),
+            Backend::DevWindow(_) => None,
         }
     }
 
@@ -1659,7 +1996,9 @@ impl PresentationEngine {
     /// from the reserve it declared in its [`SurfaceConfig`]/[`PopupConfig`]
     /// (see [`SurfacePadding`]) so that inflating a surface and confining its
     /// input cannot come apart — they are the same decision, expressed once.
-    /// This accessor exists so tests can assert the result.
+    /// Content that restricts its own pointer area narrows it further through
+    /// [`Self::update_pointer_input_rect`]. This accessor exists so tests can
+    /// assert the result.
     pub fn input_region(&self, surface_id: &str) -> Option<DamageRect> {
         match &self.backend {
             Backend::WaylandSurface(bridge) => bridge.input_region(surface_id),
@@ -1669,7 +2008,11 @@ impl PresentationEngine {
                 .get(surface_id)
                 .and_then(|cfg| {
                     let (width, height) = cfg.surface_size();
-                    cfg.padding().content_rect(width, height)
+                    let content = cfg.padding().content_rect(width, height)?;
+                    Some(match backend.pointer_input_rects.get(surface_id) {
+                        Some(pointer) => restrict_to_pointer_rect(content, *pointer),
+                        None => content,
+                    })
                 })
                 .or_else(|| {
                     backend.popup_configs.get(surface_id).and_then(|cfg| {
@@ -3272,5 +3615,23 @@ mod tests {
             WindowEvent::PointerMove { ref surface_id, x, y }
                 if surface_id.as_ref() == "panel" && (x, y) == (3.0, 3.0)
         ));
+    }
+}
+
+/// `content` narrowed to `pointer`, which is relative to the content origin.
+/// An empty result keeps the content origin, so it still reads as "no input".
+pub(crate) fn restrict_to_pointer_rect(
+    content: DamageRect,
+    pointer: DamageRect,
+) -> DamageRect {
+    let left = pointer.x.min(content.width);
+    let top = pointer.y.min(content.height);
+    let right = pointer.x.saturating_add(pointer.width).min(content.width).max(left);
+    let bottom = pointer.y.saturating_add(pointer.height).min(content.height).max(top);
+    DamageRect {
+        x: content.x + left,
+        y: content.y + top,
+        width: right - left,
+        height: bottom - top,
     }
 }

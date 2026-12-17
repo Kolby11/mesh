@@ -19,8 +19,14 @@
         "mesh.apps": ">=1.0"
       },
       "modules": {
+        "@mesh/media": ">=0.1.0",
+        "@mesh/network": ">=0.1.0",
+        "@mesh/clock": ">=0.1.0",
+        "@mesh/power": ">=0.1.0",
+        "@mesh/audio": ">=0.1.0",
         "@mesh/app-launcher": ">=0.1.0",
-        "@mesh/profile-switcher": ">=0.1.0"
+        "@mesh/profile-switcher": ">=0.1.0",
+        "@mesh/audio-popover": ">=0.1.0"
       },
       "resources": {
         "icons": [
@@ -52,7 +58,7 @@
         "sketch.card": "#f7f5ef",
         "sketch.graphite": "#353534",
         "sketch.graphite.soft": "#6a6966",
-        "sketch.graphite.faint": "#a9a7a1",
+        "sketch.graphite.faint": "#7f7c74",
         "sketch.smudge": "rgba(40, 40, 38, 0.08)",
         "sketch.tape": "rgba(214, 208, 190, 0.72)",
         "sketch.wire": "#55554f",

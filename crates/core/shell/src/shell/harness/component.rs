@@ -1,0 +1,679 @@
+use super::query::{self, ElementQuery, ElementSnapshot};
+use super::stand_ins::{RecordedServiceCall, ServiceStandIns};
+use crate::shell::{CoreEvent, ServiceEvent, Shell, ShellRunError, SourcedRequest};
+use mesh_core_scripting::clock::ManualClock;
+use std::collections::{BTreeMap, VecDeque};
+use std::ffi::OsString;
+use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
+
+/// A frame of held time, so transitions and keyframes are sampled the way a
+/// 60 Hz output samples them.
+const FRAME: Duration = Duration::from_millis(16);
+/// More frames than this in one `advance` are spread evenly instead.
+const MAX_FRAMES_PER_ADVANCE: u32 = 240;
+/// Renders a settle may take before giving up on a component that keeps
+/// asking for another frame (an endless animation).
+const MAX_SETTLE_RENDERS: usize = 8;
+
+#[derive(Debug, thiserror::Error)]
+pub enum HarnessError {
+    #[error("{0}")]
+    Setup(String),
+    #[error("shell: {0}")]
+    Shell(#[from] ShellRunError),
+    #[error("component: {0}")]
+    Component(#[from] mesh_core_frontend_shell_adapter::ComponentError),
+    #[error("no element matches {0}")]
+    NoElement(String),
+}
+
+/// How to mount the module under test.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MountOptions {
+    /// Component props, as the module's `props.global` setting.
+    #[serde(default)]
+    pub props: serde_json::Map<String, serde_json::Value>,
+    /// Initial stand-in state per interface, merged over contract defaults.
+    #[serde(default)]
+    pub services: BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
+    /// The entrypoint to mount; the module's `main` when absent.
+    pub entrypoint: Option<String>,
+    /// Shell settings for the private profile (`shell.theme`, `shell.i18n`, …).
+    #[serde(default)]
+    pub settings: serde_json::Map<String, serde_json::Value>,
+    /// Theme module for the private profile; the shell's built-in theme when
+    /// absent.
+    pub theme: Option<String>,
+    /// Icon pack chain; the module's own `mesh.uses.resources.icons` when
+    /// absent.
+    pub icons: Option<Vec<String>>,
+    /// Logical size of the output the surface is on, which `@container`
+    /// queries without a sized container ancestor resolve against;
+    /// [`DEFAULT_OUTPUT`] when absent.
+    pub output: Option<OutputSize>,
+}
+
+/// What a pointer does where [`ComponentHarness::pointer`] moves it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PointerAction {
+    /// Only move there (hover).
+    Move,
+    /// Press and release the primary button.
+    Click,
+    /// Turn the wheel: positive `dy` scrolls down, positive `dx` right.
+    Scroll { dx: f32, dy: f32 },
+}
+
+/// Linux `BTN_LEFT`, the primary button code Wayland reports.
+const BTN_LEFT: u32 = 0x110;
+
+/// An output's logical size in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+pub struct OutputSize {
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The output a mounted surface is on unless a test names another.
+pub const DEFAULT_OUTPUT: OutputSize = OutputSize {
+    width: 1920,
+    height: 1080,
+};
+const TEST_OUTPUT_ID: u32 = 1;
+
+/// One module mounted in a private headless shell; see the module docs.
+pub struct ComponentHarness {
+    pub(super) shell: Shell,
+    clock: ManualClock,
+    pub(super) surface_id: String,
+    module_id: String,
+    states: BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
+    _env: EnvOverride,
+    _dir: tempfile::TempDir,
+}
+
+impl ComponentHarness {
+    /// Mount `module_id` from the root graph at `graph_path`. The graph is
+    /// read, never written: the shell runs over a private copy whose modules
+    /// directory points at the original one.
+    pub fn mount(
+        graph_path: &Path,
+        module_dir: &Path,
+        module_id: &str,
+        options: &MountOptions,
+    ) -> Result<Self, HarnessError> {
+        let dir = tempfile::Builder::new()
+            .prefix("mesh-test-")
+            .tempdir()
+            .map_err(|error| HarnessError::Setup(format!("temporary directory: {error}")))?;
+        let config = dir.path().join("config");
+        write_private_config(graph_path, module_dir, &config, module_id, options)?;
+        let env = EnvOverride::set(&[
+            (
+                "MESH_MODULE_GRAPH_PATH",
+                config.join("module.json").into_os_string(),
+            ),
+            (
+                "MESH_SETTINGS_PATH",
+                config.join("settings.json").into_os_string(),
+            ),
+            ("MESH_HOME", dir.path().join("home").into_os_string()),
+            ("XDG_STATE_HOME", dir.path().join("state").into_os_string()),
+            ("MESH_BACKEND", "testing".into()),
+        ]);
+        let clock = ManualClock::hold();
+        let mut shell = Shell::new();
+        shell.service_stand_ins = Some(ServiceStandIns::default());
+        shell.discover_modules();
+        if let Some(reason) = shell.composition_mode.recovery_reason() {
+            return Err(HarnessError::Setup(format!(
+                "the private profile for {module_id} did not resolve: {reason}"
+            )));
+        }
+        if !shell.modules.contains_key(module_id) {
+            return Err(HarnessError::Setup(format!(
+                "{module_id} is not in the module graph at {}; install it or run from the checkout that holds it",
+                graph_path.display()
+            )));
+        }
+        if let Some(graph) = shell.installed_module_graph.as_ref() {
+            let installed = graph
+                .module(module_id)
+                .and_then(|node| node.manifest_path.parent()?.canonicalize().ok());
+            let tested = module_dir.canonicalize().ok();
+            // A directory with only tests runs against the installed module.
+            let has_sources = module_dir.join("module.json").is_file();
+            if has_sources && installed.is_some() && installed != tested {
+                return Err(HarnessError::Setup(format!(
+                    "{} is a copy of {module_id}, but the graph at {} installs it from {}; \
+                     its sources would not be the ones tested. Point MESH_MODULE_GRAPH_PATH at \
+                     the graph that installs this directory",
+                    module_dir.display(),
+                    graph_path.display(),
+                    installed.as_deref().unwrap_or(module_dir).display(),
+                )));
+            }
+            let prepared =
+                crate::shell::surface_layout::prepare_theme_state_for_graph(&shell.settings, graph)
+                    .map_err(|error| HarnessError::Setup(format!("theme: {error}")))?;
+            if let Some(prepared) = prepared {
+                shell.install_prepared_theme(prepared);
+            }
+        }
+        shell.resolve_modules()?;
+        shell.load_frontend_components()?;
+        let surface_id = format!("{module_id}#test");
+        if !shell
+            .components
+            .iter()
+            .any(|runtime| runtime.surface_id == surface_id)
+        {
+            return Err(HarnessError::Setup(format!(
+                "{module_id} did not mount: {}",
+                module_failures(&shell, module_id)
+            )));
+        }
+        let mut requests = shell.mount_components()?;
+        requests.extend(shell.sync_theme_service_state()?);
+        requests.extend(shell.mark_components_locale_changed()?);
+        requests.extend(shell.sync_locale_service_state()?);
+        requests.extend(shell.broadcast_core_event(CoreEvent::Started)?);
+        shell.drain_requests(&mut requests)?;
+        let mut harness = Self {
+            shell,
+            clock,
+            surface_id,
+            module_id: module_id.to_string(),
+            states: BTreeMap::new(),
+            _env: env,
+            _dir: dir,
+        };
+        let output = options.output.unwrap_or(DEFAULT_OUTPUT);
+        harness
+            .shell
+            .presentation_engine
+            .testing_set_output_logical_size(TEST_OUTPUT_ID, (output.width, output.height));
+        for (interface, state) in &options.services {
+            harness.set_service_state(interface, state.clone())?;
+        }
+        let mut shown = harness
+            .shell
+            .set_surface_visibility_now(harness.surface_id.clone(), true)?;
+        harness.shell.drain_requests(&mut shown)?;
+        harness.settle()?;
+        harness
+            .shell
+            .presentation_engine
+            .testing_set_surface_output(&harness.surface_id, TEST_OUTPUT_ID, true);
+        harness.settle()?;
+        Ok(harness)
+    }
+
+    pub fn module_id(&self) -> &str {
+        &self.module_id
+    }
+
+    /// Merge `state` into the stand-in state of `interface` and deliver it
+    /// as the provider's next snapshot. A `null` field is removed.
+    pub fn set_service_state(
+        &mut self,
+        interface: &str,
+        state: serde_json::Map<String, serde_json::Value>,
+    ) -> Result<(), HarnessError> {
+        let interface = mesh_core_service::canonical_interface_name(interface);
+        if !self.shell.stands_in_for(&interface) {
+            return Err(HarnessError::Setup(format!(
+                "{interface} is provided by the shell itself and cannot be stood in"
+            )));
+        }
+        let merged = self.states.entry(interface.clone()).or_insert_with(|| {
+            serde_json::Map::from_iter([("available".to_string(), serde_json::Value::Bool(true))])
+        });
+        for (field, value) in state {
+            if value.is_null() {
+                merged.remove(&field);
+            } else {
+                merged.insert(field, value);
+            }
+        }
+        let event = ServiceEvent::Updated {
+            service: interface,
+            source_module: "@mesh/test-stand-in".into(),
+            payload: serde_json::Value::Object(merged.clone()),
+        };
+        self.shell.record_shell_service_state(&event);
+        let mut requests = self.shell.deliver_service_event(&event)?;
+        self.shell.drain_requests(&mut requests)?;
+        self.settle()
+    }
+
+    /// Deliver an interface event, as a provider's `emit` would.
+    pub fn emit(
+        &mut self,
+        interface: &str,
+        event: &str,
+        payload: serde_json::Value,
+    ) -> Result<(), HarnessError> {
+        let event = ServiceEvent::InterfaceEvent {
+            service: mesh_core_service::canonical_interface_name(interface),
+            name: event.to_string(),
+            source_module: "@mesh/test-stand-in".into(),
+            payload,
+        };
+        let mut requests = self.shell.deliver_service_event(&event)?;
+        self.shell.drain_requests(&mut requests)?;
+        self.settle()
+    }
+
+    /// Answer later calls of `interface.method` with `result`.
+    pub fn set_reply(&mut self, interface: &str, method: &str, result: serde_json::Value) {
+        self.stand_ins().set_reply(interface, method, result);
+    }
+
+    /// Every service call the component made, in order.
+    pub fn calls(&mut self) -> Vec<RecordedServiceCall> {
+        self.stand_ins().calls().to_vec()
+    }
+
+    fn stand_ins(&mut self) -> &mut ServiceStandIns {
+        self.shell
+            .service_stand_ins
+            .as_mut()
+            .expect("a harness shell always has stand-ins")
+    }
+
+    /// Move held time forward by `by`, a frame at a time, running due tasks
+    /// and rendering each frame.
+    pub fn advance(&mut self, by: Duration) -> Result<(), HarnessError> {
+        let frames = (by.as_millis() / FRAME.as_millis()).max(1) as u32;
+        let frames = frames.min(MAX_FRAMES_PER_ADVANCE);
+        // Each frame ends at an exact fraction of `by`, so truncating
+        // nanoseconds per step never leaves the last deadline unreached.
+        let total = by.as_nanos();
+        let mut reached = 0u128;
+        for frame in 1..=u128::from(frames) {
+            let end = total * frame / u128::from(frames);
+            self.clock
+                .advance(Duration::from_nanos((end - reached) as u64));
+            reached = end;
+            self.frame()?;
+        }
+        Ok(())
+    }
+
+    fn frame(&mut self) -> Result<(), HarnessError> {
+        let mut ticked = self.shell.tick_components()?;
+        self.shell.drain_requests(&mut ticked)?;
+        self.shell.render_components()?;
+        let mut paint = self.take_paint_requests();
+        self.shell.drain_requests(&mut paint)?;
+        Ok(())
+    }
+
+    /// Render until a frame paints nothing, so a test reads the state its
+    /// last action produced.
+    pub(super) fn settle(&mut self) -> Result<(), HarnessError> {
+        for _ in 0..MAX_SETTLE_RENDERS {
+            self.shell.render_components()?;
+            let mut paint = self.take_paint_requests();
+            let idle = paint.is_empty();
+            self.shell.drain_requests(&mut paint)?;
+            // With time held, a render that paints nothing leaves only work
+            // that waits for time (a running transition or animation);
+            // rendering again at the same instant cannot advance it.
+            if idle {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    fn take_paint_requests(&mut self) -> VecDeque<SourcedRequest> {
+        let mut requests = VecDeque::new();
+        for runtime in &mut self.shell.components {
+            let origin = runtime.effect_origin();
+            requests.extend(origin.attribute(runtime.component.take_paint_requests()));
+        }
+        requests
+    }
+
+    fn component(&self) -> &crate::shell::ComponentRuntime {
+        self.shell
+            .components
+            .iter()
+            .find(|runtime| runtime.surface_id == self.surface_id)
+            .expect("the mounted root stays registered")
+    }
+
+    /// Every displayed text of the mounted surface, in document order.
+    pub fn text(&self) -> Vec<String> {
+        self.component()
+            .component
+            .last_widget_tree()
+            .map(query::visible_text)
+            .unwrap_or_default()
+    }
+
+    /// The elements `query` matches, in document order.
+    pub fn query_all(&self, query: &ElementQuery) -> Vec<ElementSnapshot> {
+        self.component()
+            .component
+            .last_widget_tree()
+            .map(|tree| query::query_all(tree, query))
+            .unwrap_or_default()
+    }
+
+    /// Apply an element action (`click`, `focus`, `blur`, `set_value`,
+    /// `scroll_into_view`, `scroll_to`) to the element with `key`, then
+    /// settle.
+    pub fn act(
+        &mut self,
+        key: &str,
+        action: &str,
+        args: serde_json::Value,
+    ) -> Result<(), HarnessError> {
+        let surface_id = self.surface_id.clone();
+        let runtime = self
+            .shell
+            .components
+            .iter_mut()
+            .find(|runtime| runtime.surface_id == surface_id)
+            .expect("the mounted root stays registered");
+        let origin = runtime.effect_origin();
+        let requests = runtime
+            .component
+            .apply_element_action(key, action, args)
+            .ok_or_else(|| HarnessError::NoElement(format!("key {key}")))??;
+        let mut requests: VecDeque<SourcedRequest> = origin.attribute(requests).collect();
+        self.shell.drain_requests(&mut requests)?;
+        self.settle()
+    }
+
+    /// Deliver a pointer event at surface coordinates (logical pixels, the
+    /// space element `rect`s use), as the compositor would, then settle.
+    pub fn pointer(&mut self, x: f32, y: f32, action: PointerAction) -> Result<(), HarnessError> {
+        use mesh_core_presentation::WindowEvent;
+        let surface_id: std::sync::Arc<str> = std::sync::Arc::from(self.surface_id.as_str());
+        let events = &mut self.shell.pending_wayland_events;
+        events.push_back(WindowEvent::PointerMove {
+            surface_id: surface_id.clone(),
+            x,
+            y,
+        });
+        match action {
+            PointerAction::Move => {}
+            PointerAction::Click => {
+                for pressed in [true, false] {
+                    events.push_back(WindowEvent::PointerButton {
+                        surface_id: surface_id.clone(),
+                        x,
+                        y,
+                        button: BTN_LEFT,
+                        pressed,
+                    });
+                }
+            }
+            PointerAction::Scroll { dx, dy } => events.push_back(WindowEvent::Scroll {
+                surface_id,
+                x,
+                y,
+                dx,
+                dy,
+            }),
+        }
+        self.shell.dispatch_wayland()?;
+        self.shell.process_effects();
+        self.settle()
+    }
+
+    /// The pointer leaves the surface, then settle.
+    pub fn pointer_leave(&mut self) -> Result<(), HarnessError> {
+        self.shell.pending_wayland_events.push_back(
+            mesh_core_presentation::WindowEvent::PointerLeave {
+                surface_id: std::sync::Arc::from(self.surface_id.as_str()),
+            },
+        );
+        self.shell.dispatch_wayland()?;
+        self.shell.process_effects();
+        self.settle()
+    }
+
+    /// The centre of the element `key`, where pointer actions on it land.
+    pub fn element_centre(&self, key: &str) -> Result<(f32, f32), HarnessError> {
+        let element = self
+            .query_all(&ElementQuery {
+                key: Some(key.to_string()),
+                hidden: true,
+                ..ElementQuery::default()
+            })
+            .pop()
+            .ok_or_else(|| HarnessError::NoElement(format!("key {key}")))?;
+        Ok((
+            element.rect.x + element.rect.width / 2.0,
+            element.rect.y + element.rect.height / 2.0,
+        ))
+    }
+
+    /// Press and release `key` (a DOM key name: `Enter`, `Tab`, `ArrowDown`,
+    /// `a`, …) on the surface, which takes keyboard focus first, then settle.
+    pub fn press(
+        &mut self,
+        key: &str,
+        mods: mesh_core_presentation::KeyMods,
+    ) -> Result<(), HarnessError> {
+        use mesh_core_presentation::{WindowEvent, WindowKeyEvent};
+        self.shell
+            .claim_keyboard_focus_for_surface(&self.surface_id);
+        let surface_id: std::sync::Arc<str> = std::sync::Arc::from(self.surface_id.as_str());
+        self.shell
+            .pending_wayland_events
+            .push_back(WindowEvent::Key {
+                surface_id: surface_id.clone(),
+                event: WindowKeyEvent::Pressed(key.to_string(), mods),
+            });
+        self.shell
+            .pending_wayland_events
+            .push_back(WindowEvent::Key {
+                surface_id,
+                event: WindowKeyEvent::Released(key.to_string()),
+            });
+        self.shell.dispatch_wayland()?;
+        self.settle()
+    }
+
+    /// Deliver `text` as committed text input to the focused element, as an
+    /// input method would, then settle.
+    pub fn type_text(&mut self, text: &str) -> Result<(), HarnessError> {
+        self.shell
+            .claim_keyboard_focus_for_surface(&self.surface_id);
+        self.shell.pending_wayland_events.push_back(
+            mesh_core_presentation::WindowEvent::TextInput {
+                surface_id: std::sync::Arc::from(self.surface_id.as_str()),
+                text: std::sync::Arc::from(text),
+            },
+        );
+        self.shell.dispatch_wayland()?;
+        self.settle()
+    }
+
+    /// Diagnostics the module under test raised, active ones only.
+    pub fn diagnostics(&self) -> Vec<mesh_core_diagnostics::DiagnosticIssue> {
+        self.shell
+            .diagnostics
+            .snapshot()
+            .into_iter()
+            .filter(|module| module.module_id == self.module_id)
+            .flat_map(|module| module.instances)
+            .flat_map(|instance| instance.active_issues)
+            .collect()
+    }
+}
+
+fn module_failures(shell: &Shell, module_id: &str) -> String {
+    let catalog = shell.frontend_catalog.snapshot().catalog;
+    let failures = catalog
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.module_id == module_id)
+        .map(|diagnostic| diagnostic.message.clone())
+        .collect::<Vec<_>>();
+    if failures.is_empty() {
+        "it has no mountable entrypoint".to_string()
+    } else {
+        failures.join("; ")
+    }
+}
+
+/// Copy the root graph to `config`, keeping its modules directory, and add a
+/// profile that mounts only `module_id`.
+fn write_private_config(
+    graph_path: &Path,
+    module_dir: &Path,
+    config: &Path,
+    module_id: &str,
+    options: &MountOptions,
+) -> Result<(), HarnessError> {
+    let setup =
+        |what: &str, error: &dyn std::fmt::Display| HarnessError::Setup(format!("{what}: {error}"));
+    let source = std::fs::read_to_string(graph_path)
+        .map_err(|error| setup(&format!("reading {}", graph_path.display()), &error))?;
+    let mut graph: serde_json::Value = serde_json::from_str(&source)
+        .map_err(|error| setup(&format!("parsing {}", graph_path.display()), &error))?;
+    let graph_dir = graph_path
+        .parent()
+        .ok_or_else(|| HarnessError::Setup(format!("{} has no parent", graph_path.display())))?;
+    let modules_dir = graph["mesh"]["modulesDir"].as_str().unwrap_or("modules");
+    let modules = graph_dir
+        .join(modules_dir)
+        .canonicalize()
+        .map_err(|error| setup("modules directory", &error))?;
+    std::fs::create_dir_all(config.join("profiles"))
+        .map_err(|error| setup("private config", &error))?;
+    let config = config
+        .canonicalize()
+        .map_err(|error| setup("private config", &error))?;
+    graph["mesh"]["modulesDir"] =
+        serde_json::Value::String(relative_path(&config, &modules).display().to_string());
+    let mut settings = options.settings.clone();
+    if !options.props.is_empty() {
+        settings.insert(
+            module_id.to_string(),
+            serde_json::json!({ "props": { "global": options.props } }),
+        );
+    }
+    // Providers are never started; the selections only resolve interfaces
+    // that several installed modules implement.
+    let providers = graph["mesh"]["providers"].clone();
+    let manifest: serde_json::Value = std::fs::read_to_string(module_dir.join("module.json"))
+        .ok()
+        .and_then(|source| serde_json::from_str(&source).ok())
+        .unwrap_or_default();
+    let icons = options.icons.clone().unwrap_or_else(|| {
+        manifest["mesh"]["uses"]["resources"]["icons"]
+            .as_array()
+            .map(|packs| {
+                packs
+                    .iter()
+                    .filter_map(|pack| pack.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    });
+    let mut resources = serde_json::json!({ "icons": icons });
+    if let Some(theme) = &options.theme {
+        resources["theme"] = serde_json::Value::String(theme.clone());
+    }
+    let profile = serde_json::json!({
+        "schemaVersion": 3,
+        "resources": resources,
+        "providers": if providers.is_object() { providers } else { serde_json::json!({}) },
+        "roots": {
+            format!("{module_id}#test"): {
+                "module": module_id,
+                "entrypoint": options.entrypoint.as_deref().unwrap_or("main"),
+            }
+        },
+        "settings": settings,
+    });
+    let write = |name: &str, contents: String| {
+        std::fs::write(config.join(name), contents).map_err(|error| setup(name, &error))
+    };
+    write("module.json", graph.to_string())?;
+    write("settings.json", "{}".to_string())?;
+    write("profiles/test.json", profile.to_string())?;
+    write("active-profile", "test\n".to_string())
+}
+
+/// `to` relative to the directory `from`; both absolute and canonical.
+fn relative_path(from: &Path, to: &Path) -> PathBuf {
+    let from: Vec<Component> = from.components().collect();
+    let to: Vec<Component> = to.components().collect();
+    let shared = from
+        .iter()
+        .zip(&to)
+        .take_while(|(left, right)| left == right)
+        .count();
+    let mut path = PathBuf::new();
+    for _ in shared..from.len() {
+        path.push("..");
+    }
+    for component in &to[shared..] {
+        path.push(component.as_os_str());
+    }
+    path
+}
+
+/// Process environment the private shell reads, restored on drop.
+struct EnvOverride {
+    saved: Vec<(&'static str, Option<OsString>)>,
+}
+
+impl EnvOverride {
+    fn set(values: &[(&'static str, OsString)]) -> Self {
+        let saved = values
+            .iter()
+            .map(|(name, value)| {
+                let previous = std::env::var_os(name);
+                // SAFETY: a harness is created and dropped on the test runner's
+                // thread before and after the shell it configures; no other
+                // thread of this process reads these variables meanwhile.
+                unsafe { std::env::set_var(name, value) };
+                (*name, previous)
+            })
+            .collect();
+        Self { saved }
+    }
+}
+
+impl Drop for EnvOverride {
+    fn drop(&mut self) {
+        for (name, previous) in self.saved.drain(..) {
+            // SAFETY: see `EnvOverride::set`.
+            unsafe {
+                match previous {
+                    Some(value) => std::env::set_var(name, value),
+                    None => std::env::remove_var(name),
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_path_climbs_to_the_shared_ancestor() {
+        assert_eq!(
+            relative_path(Path::new("/tmp/a/config"), Path::new("/home/me/modules")),
+            PathBuf::from("../../../home/me/modules")
+        );
+        assert_eq!(
+            relative_path(Path::new("/x/config"), Path::new("/x/modules")),
+            PathBuf::from("../modules")
+        );
+    }
+}

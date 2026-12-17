@@ -25,7 +25,6 @@ use mesh_core_wayland::{ClipboardWriter, Layer, StubSurface, WaylandClipboard};
 
 use std::collections::{HashMap, VecDeque};
 use std::env;
-use std::io::Read;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
@@ -93,18 +92,22 @@ mod core_provider;
 mod diagnostics_service;
 mod discovery;
 mod file_watch;
+pub mod harness;
 mod ipc;
 mod module_config;
 mod package;
 mod profile;
+mod resource_explanation;
 #[cfg(test)]
 mod replay_hooks;
 mod runtime;
 mod service;
+mod session_lock;
 mod signals;
 mod sounds;
 mod surface_geometry;
 mod surface_layout;
+mod timeline;
 mod types;
 
 #[cfg(test)]
@@ -125,7 +128,7 @@ use surface_layout::{
 };
 use types::{
     BackendIdentity, CommandThrottleState, ComponentRuntime, DurableProfileWriteResult,
-    EffectOrigin, IpcProfileSwitchResponse, LatestServiceState, PendingBoundServiceState,
+    EffectOrigin, IpcLockResponse, IpcLockResponseSender, IpcProfileSwitchResponse, LatestServiceState, PendingBoundServiceState,
     PendingServiceCommand, ProfileWriteOperation, ServiceCallRoute, ServiceCommandMsg,
     ServiceDeliveryIndex, SettingsWatchState, ShellCoreState, ShellMessage, SourcedRequest,
     SurfaceState, TargetRef, ThemeWatchState,
@@ -151,6 +154,7 @@ impl WakeHandle {
     }
 }
 pub use profile::{ActiveSnapshot, CandidatePreview, CandidatePreviewSurface};
+pub use surface_layout::compose_theme_for_inspection;
 pub use types::{
     ChildSurfaceDiagnostic, ComponentContext, ComponentError, ComponentInput, CoreEvent,
     CoreRequest, FrontendEffectRevision, FrontendFrame, FrontendFrameEffects, FrontendFrameError,
@@ -271,6 +275,72 @@ fn blur_quality_from_settings(
     }
 }
 
+impl Shell {
+    /// Decodes the backdrop image `settings` selects on a worker, for
+    /// [`Self::apply_backdrop`] to install when the switch commits.
+    pub(in crate::shell) fn start_candidate_backdrop(&mut self, settings: &SettingsStore) {
+        let image = mesh_core_config::resolve_shell_locale_settings(settings.shell())
+            .render
+            .backdrop
+            .image
+            .filter(|path| !path.is_empty());
+        let unchanged = image == self.settings.render.backdrop.image;
+        self.candidate_backdrop = None;
+        let Some(path) = image.filter(|_| !unchanged) else {
+            return;
+        };
+        let load_path = PathBuf::from(&path);
+        self.candidate_backdrop = std::thread::Builder::new()
+            .name("mesh-backdrop-load".into())
+            .spawn(move || mesh_core_render::prepare_backdrop_image(Some(&load_path)))
+            .inspect_err(|error| tracing::debug!("decoding the candidate backdrop later: {error}"))
+            .ok()
+            .map(|load| CandidateBackdrop { path, load });
+    }
+
+    /// Installs the backdrop image the committed settings select, using the
+    /// candidate decode when it is for the same file.
+    pub(in crate::shell) fn apply_backdrop(&mut self) {
+        let backdrop = self.settings.render.backdrop.clone();
+        if let Some(candidate) = self.candidate_backdrop.take()
+            && backdrop.image.as_deref() == Some(candidate.path.as_str())
+        {
+            match candidate.load.join() {
+                Ok(Ok(prepared)) => {
+                    if let Err(error) = mesh_core_render::install_backdrop_image(prepared) {
+                        tracing::warn!(
+                            "backdrop image could not be loaded, refraction disabled: {error}"
+                        );
+                    }
+                    return;
+                }
+                Ok(Err(error)) => {
+                    tracing::warn!(
+                        "backdrop image could not be loaded, refraction disabled: {error}"
+                    );
+                    let _ = mesh_core_render::set_backdrop_image(None);
+                    return;
+                }
+                Err(_) => tracing::warn!("candidate backdrop decode panicked; decoding again"),
+            }
+        }
+        apply_backdrop_settings(&backdrop);
+    }
+
+    pub(in crate::shell) fn finish_backdrop_load(&mut self) {
+        if let Some(load) = self.backdrop_load.take()
+            && load.join().is_err()
+        {
+            tracing::warn!("backdrop image load panicked; refraction disabled");
+        }
+    }
+}
+
+pub(in crate::shell) struct CandidateBackdrop {
+    path: String,
+    load: std::thread::JoinHandle<Result<mesh_core_render::PreparedBackdropImage, String>>,
+}
+
 /// Load the image `backdrop-filter: refract()` samples. A missing or
 /// unreadable file is reported and leaves refraction off rather than failing
 /// the settings change.
@@ -361,41 +431,37 @@ pub(crate) fn prepare_icon_pack_bindings_with_catalog(
             None => (None, None),
         };
 
-        let share_font = |bytes: Vec<u8>| {
-            // Path and timestamp equality cannot establish that the newly
-            // validated bytes match a live snapshot. Compare outside the lock.
-            let prior = previous.and_then(|registry| {
-                let registry = registry.lock().ok()?;
-                let pack = registry.icon_pack(&section.id)?;
-                pack.font_aliases.get(&req.alias)?.prepared_font.clone()
-            });
-            prior
-                .filter(|old| old.as_ref() == bytes.as_slice())
-                .unwrap_or_else(|| std::sync::Arc::from(bytes))
+        // A mapping of the unchanged file the live registry already maps keeps
+        // that handle, so renderer caches and resolved targets stay identical.
+        let share_font = |bytes: mesh_core_resources::SharedBytes| {
+            previous
+                .and_then(|registry| {
+                    let registry = registry.lock().ok()?;
+                    let pack = registry.icon_pack(&section.id)?;
+                    pack.font_aliases.get(&req.alias)?.prepared_font.clone()
+                })
+                .filter(|old| old.maps_same_file(&bytes))
+                .unwrap_or(bytes)
         };
-        let (resolved_font_path, prepared_font, font_fingerprint) = if let Some(path) =
-            req.file.as_deref()
-        {
-            let (font_path, bytes) = read_module_resource_with_cancellation(
-                module_id,
-                module_dir,
-                path,
-                "font file",
-                mesh_core_resources::DEFAULT_MAX_RESOURCE_BYTES,
-                cancellation,
+        let (font_path, bytes) = if let Some(path) = req.file.as_deref() {
+            let handle = mesh_core_resources::ResourceAssetHandle::new(module_dir, path).map_err(
+                |error| format!("module {module_id} declares unsafe font file '{path}': {error}"),
             )?;
+            let bytes = handle
+                .map_bounded_with_cancellation(
+                    mesh_core_resources::DEFAULT_MAX_RESOURCE_BYTES,
+                    cancellation,
+                )
+                .map_err(|error| {
+                    format!("module {module_id} declares unreadable font file '{path}': {error}")
+                })?;
             mesh_core_icon::validate_font_bytes(&bytes).map_err(|error| {
                 format!(
                     "icon-pack '{}' font alias '{}' has an invalid font '{}': {error}",
                     module_id, req.alias, path
                 )
             })?;
-            let font_fingerprint = mesh_core_resources::resource_fingerprint(&font_path);
-            (
-                Some(font_path),
-                Some(share_font(bytes)),
-                font_fingerprint,
-            )
+            (handle.candidate_path(), bytes)
         } else {
             let path = host_catalog
                 .font_path_for_family(&req.family)
@@ -405,15 +471,14 @@ pub(crate) fn prepare_icon_pack_bindings_with_catalog(
                     module_id, req.alias, req.family
                 )
             })?;
-            let bytes =
-                read_host_resource_with_cancellation(&path, cancellation).map_err(|error| {
-                    format!(
-                        "icon-pack '{}' font alias '{}' cannot read resolved font '{}': {error}",
-                        module_id,
-                        req.alias,
-                        path.display()
-                    )
-                })?;
+            let bytes = map_host_resource(&path).map_err(|error| {
+                format!(
+                    "icon-pack '{}' font alias '{}' cannot read resolved font '{}': {error}",
+                    module_id,
+                    req.alias,
+                    path.display()
+                )
+            })?;
             mesh_core_icon::validate_font_bytes(&bytes).map_err(|error| {
                 format!(
                     "icon-pack '{}' font alias '{}' has an invalid resolved font '{}': {error}",
@@ -422,13 +487,13 @@ pub(crate) fn prepare_icon_pack_bindings_with_catalog(
                     path.display()
                 )
             })?;
-            let font_fingerprint = mesh_core_resources::resource_fingerprint(&path);
-            (
-                Some(path),
-                Some(share_font(bytes)),
-                font_fingerprint,
-            )
+            (path, bytes)
         };
+        if cancellation.is_cancelled() {
+            return Err("resource preparation cancelled".into());
+        }
+        let font_fingerprint = bytes.file_fingerprint();
+        let (resolved_font_path, prepared_font) = (Some(font_path), Some(share_font(bytes)));
 
         font_aliases.insert(
             req.alias.clone(),
@@ -559,41 +624,13 @@ fn read_module_resource_with_cancellation(
     Ok((handle.candidate_path(), bytes))
 }
 
-fn read_host_resource_with_cancellation(
-    path: &Path,
-    cancellation: &mesh_core_resources::ResourcePreparationToken,
-) -> Result<Vec<u8>, String> {
-    let mut file = std::fs::File::open(path).map_err(|error| error.to_string())?;
-    let metadata = file.metadata().map_err(|error| error.to_string())?;
-    if !metadata.file_type().is_file() {
-        return Err("resource is not a regular file".into());
-    }
-    let mut bytes = Vec::new();
-    let mut chunk = [0_u8; 64 * 1024];
-    let limit = mesh_core_resources::DEFAULT_MAX_RESOURCE_BYTES.saturating_add(1);
-    while bytes.len() < limit {
-        if cancellation.is_cancelled() {
-            return Err("resource preparation cancelled".into());
-        }
-        let amount = (limit - bytes.len()).min(chunk.len());
-        let read = file
-            .read(&mut chunk[..amount])
-            .map_err(|error| error.to_string())?;
-        if read == 0 {
-            break;
-        }
-        bytes.extend_from_slice(&chunk[..read]);
-    }
-    if cancellation.is_cancelled() {
-        return Err("resource preparation cancelled".into());
-    }
-    if bytes.len() > mesh_core_resources::DEFAULT_MAX_RESOURCE_BYTES {
-        return Err(format!(
-            "resource exceeds {} bytes",
-            mesh_core_resources::DEFAULT_MAX_RESOURCE_BYTES
-        ));
-    }
-    Ok(bytes)
+fn map_host_resource(path: &Path) -> Result<mesh_core_resources::SharedBytes, String> {
+    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    mesh_core_resources::SharedBytes::map_file(
+        &file,
+        mesh_core_resources::DEFAULT_MAX_RESOURCE_BYTES,
+    )
+    .map_err(|error| error.to_string())
 }
 
 /// Surface that lists every keybind; module `@mesh/keybind-help`.
@@ -691,6 +728,10 @@ pub struct Shell {
     /// as module-backed providers, even when their final action stays in the
     /// shell process.
     core_service_providers: CoreServiceRegistry,
+    /// Present only in a component test harness: service calls to every
+    /// interface the shell does not provide itself are answered here instead
+    /// of by a backend provider.
+    service_stand_ins: Option<harness::ServiceStandIns>,
     /// Immutable core-owned interface contracts and providers. Graph
     /// activation rebuilds its catalog from this baseline so a replacement
     /// cannot retain entries from an older graph generation.
@@ -705,7 +746,7 @@ pub struct Shell {
     /// the shell keeps its prepared runtime mirrors alongside it.
     installed_module_graph: Option<InstalledModuleGraph>,
     resource_snapshot: Arc<discovery::ResourceSnapshot>,
-    resource_explanation: Arc<mesh_core_resources::ResourceExplanationSnapshot>,
+    resource_explanation: resource_explanation::ResourceExplanation,
     pub font_registry: mesh_core_resources::FontRegistry,
     font_renderer_revision: u64,
     resource_preparation: mesh_core_resources::ResourcePreparationCoordinator,
@@ -760,6 +801,10 @@ pub struct Shell {
     /// bindings are listed first.
     keybind_help_context: Option<SurfaceId>,
     last_keybind_payload: Option<serde_json::Value>,
+    /// The `(graph epoch, locale revision)` the latest `mesh.packages`
+    /// snapshot was built from; its module details resolve labels and prop
+    /// schemas against both.
+    packages_state_inputs: Option<(u64, u64)>,
     diagnostics_service: diagnostics_service::DiagnosticsServiceState,
     /// The surface each held key's press went to. Its repeats and release
     /// follow it there even if key routing moves while it is held.
@@ -778,7 +823,25 @@ pub struct Shell {
     pending_backend_runtimes: HashMap<String, PendingBackendRuntime>,
     pending_resource_preparation: Option<profile::PendingResourcePreparation>,
     pending_profile_switch: Option<profile::PendingProfileSwitch>,
+    /// Providers started for the transition in flight, in either stage.
+    profile_candidates: Option<profile::ProfileCandidateBackends>,
+    /// The incoming profile's wallpaper, decoded while the switch prepares.
+    candidate_backdrop: Option<CandidateBackdrop>,
+    /// The latest switch requested while another transition or provider
+    /// preparation was in flight; started once that settles.
+    queued_profile_switch: Option<profile::QueuedProfileSwitch>,
     profile_handoff: Option<profile::ProfileHandoff>,
+    startup_timeline: Option<timeline::PhaseTimeline>,
+    /// The graph loaded while resolving the startup profile, kept for the
+    /// first discovery.
+    startup_graph: Option<InstalledModuleGraph>,
+    /// The startup wallpaper decode, joined before anything paints or
+    /// replaces the backdrop.
+    backdrop_load: Option<std::thread::JoinHandle<()>>,
+    /// Diagnostic checks skipped at mount, waiting for the first frames.
+    pending_mount_checks: Vec<Box<dyn FnOnce() + Send>>,
+    switch_timeline: Option<timeline::PhaseTimeline>,
+    interaction_trace: Option<timeline::InteractionTracer>,
     pending_graph_reconciliation: bool,
     /// The off-thread read of the on-disk graph a reconcile is waiting for.
     pending_graph_load: Option<profile::PendingGraphLoad>,
@@ -793,6 +856,13 @@ pub struct Shell {
     /// Durable writes waiting for the pending one, keyed by the setting they
     /// write; see `process_effects`.
     parked_durable_writes: Vec<(String, runtime::ScheduledEffect)>,
+    /// `mesh.packages.switch_profile` calls waiting for their transaction's
+    /// outcome: `(call id, requested profile, outcome)`.
+    pending_profile_switch_calls: Vec<(
+        u64,
+        String,
+        tokio::sync::oneshot::Receiver<types::IpcProfileSwitchResponse>,
+    )>,
     /// Prepared activation surfaces remain isolated from the live presentation
     /// maps until their candidate becomes the active snapshot.
     candidate_preview: Option<Arc<profile::CandidatePreview>>,
@@ -841,6 +911,12 @@ pub struct Shell {
     #[cfg(test)]
     replay: Option<replay_hooks::ReplayHarness>,
     wake_handle: Option<WakeHandle>,
+    /// Core authority for `mesh.session-lock`.
+    session_lock: session_lock::SessionLockAuthority,
+    /// `(authority revision, backoff running)` last broadcast to components.
+    session_lock_published: Option<(u64, bool)>,
+    /// `shell:lock` clients waiting for the compositor to confirm the lock.
+    pending_lock_acks: Vec<IpcLockResponseSender>,
     /// Kept after every lifecycle guard so the shared wake handle is released
     /// only after workers have been stopped or joined, including `Drop`.
     eventfd_fd: Option<OwnedFd>,
@@ -858,6 +934,8 @@ impl Drop for Shell {
         self.pending_backend_runtimes.clear();
         self.candidate_preview = None;
         self.pending_profile_switch = None;
+        self.profile_candidates = None;
+        self.candidate_backdrop = None;
         if let Some(pending) = self.pending_control_plane_commit.take() {
             let _ = pending.worker.join();
         }
@@ -1060,6 +1138,24 @@ pub fn limit_allocator_arenas() {
     // SAFETY: mallopt only adjusts allocator tunables.
     unsafe {
         libc::mallopt(libc::M_ARENA_MAX, 2);
+    }
+}
+
+/// Keep EGL from loading vendors other than the one driving the
+/// compositor's GPU (see `mesh_core_presentation::egl_vendor`). Does nothing
+/// without the `gpu` feature or a reachable compositor.
+///
+/// # Safety
+///
+/// Mutates the process environment: call it before the process starts any
+/// other thread.
+pub unsafe fn restrict_egl_vendor() {
+    #[cfg(feature = "gpu")]
+    // SAFETY: forwarded from the caller.
+    if let Some(vendor) =
+        unsafe { mesh_core_presentation::egl_vendor::restrict_egl_vendor_to_compositor_device() }
+    {
+        tracing::info!(vendor = %vendor.display(), "restricted EGL to the compositor GPU's vendor");
     }
 }
 

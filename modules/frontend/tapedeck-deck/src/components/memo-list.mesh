@@ -41,10 +41,10 @@ note_count = 0
 effect(function()
     local list = {}
     if notifications and notifications.available then
-        for _, note in notifications.notifications or {} do
+        for _, note in notifications.notifications do
             list[#list + 1] = {
                 id = note.id,
-                app = string.upper((note.app_name or "") ~= "" and note.app_name or t("notes.app")),
+                app = mesh.locale.upper((note.app_name or "") ~= "" and note.app_name or t("notes.app")),
                 summary = note.summary or "",
                 body = note.body or "",
             }

@@ -137,55 +137,9 @@ impl CompositorHandler for State {
 }
 
 impl State {
-    fn forget_output_sizes(&mut self) {
+    pub(super) fn forget_output_sizes(&mut self) {
         if let Ok(sizes) = self.output_sizes.get_mut() {
             sizes.clear();
-        }
-    }
-}
-
-impl OutputHandler for State {
-    fn output_state(&mut self) -> &mut OutputState {
-        &mut self.output_state
-    }
-
-    fn new_output(&mut self, _c: &Connection, _q: &QueueHandle<Self>, _o: wl_output::WlOutput) {
-        self.forget_output_sizes();
-    }
-
-    fn update_output(
-        &mut self,
-        _c: &Connection,
-        _q: &QueueHandle<Self>,
-        output: wl_output::WlOutput,
-    ) {
-        self.forget_output_sizes();
-        for (surface_id, entry) in &mut self.surfaces {
-            if entry.is_on_output(&output) && entry.mark_output_revision_changed() {
-                tracing::debug!(
-                    surface_id = surface_id.as_str(),
-                    output_generation = entry.surface_generation().output,
-                    "wl_output update invalidated surface output revision"
-                );
-            }
-        }
-    }
-
-    fn output_destroyed(
-        &mut self,
-        _c: &Connection,
-        _q: &QueueHandle<Self>,
-        output: wl_output::WlOutput,
-    ) {
-        self.forget_output_sizes();
-        for (surface_id, entry) in &mut self.surfaces {
-            if entry.leave_output(&output) {
-                tracing::debug!(
-                    surface_id = surface_id.as_str(),
-                    output_generation = entry.surface_generation().output,
-                    "wl_output destruction cleared surface output membership"
-                );
-            }
         }
     }
 }
@@ -764,6 +718,7 @@ impl Dispatch<WpPresentationFeedback, super::state::PresentationFeedbackData, St
             .presentation_samples
             .push_back(super::state::PresentationSample {
                 surface_id: data.surface_id.clone(),
+                committed_at: data.committed_at,
                 commit_to_event: data.committed_at.elapsed(),
                 refresh_nanos,
                 discarded,

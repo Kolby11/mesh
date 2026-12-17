@@ -34,7 +34,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 
 open = false
 has_track = false
@@ -53,45 +53,36 @@ local function clock(seconds)
     return string.format("%02d:%02d", seconds // 60, seconds % 60)
 end
 
-local function position_now()
-    local position = media.position or 0
-    local sampled_at = tonumber(media.updated_at) or 0
-    if media.state.state == "playing" and sampled_at > 0 then
-        position += math.max(0, os.time() - sampled_at)
-    end
-    local length = media.length or 0
-    return length > 0 and math.min(position, length) or position
-end
-
 local function update_position()
-    position = math.floor(position_now())
+    position = math.floor(media.position())
     elapsed = clock(position)
 end
 
 -- Position advances once a second only while playing, so an idle bar does
 -- not wake for the panel.
-local ticking = false
+local ticker = nil
 local function tick_while_playing()
-    if ticking then return end
-    ticking = true
-    task.spawn(function()
-        while playing do
-            task.sleep(1000)
-            if open and playing then update_position() end
+    if ticker then return end
+    ticker = task.every(1000, function()
+        if not playing then
+            ticker:cancel()
+            ticker = nil
+        elseif open then
+            update_position()
         end
-        ticking = false
     end)
 end
 
 local function render()
-    has_track = media.available == true and (media.title or "") ~= ""
+    local track = media.now_playing()
+    has_track = track.has_track
     if not has_track then open = false end
-    playing = has_track and media.state.state == "playing"
-    full_title = media.title or ""
-    artist = media.artist or ""
-    album = media.album or ""
-    art = media.art_path or ""
-    duration = media.length or 0
+    playing = track.playing
+    full_title = track.title
+    artist = track.artist
+    album = track.album
+    art = track.art
+    duration = track.length
     total = clock(duration)
     update_position()
     if playing then tick_while_playing() end
@@ -113,7 +104,7 @@ function onPrevious()
 end
 
 function onToggle()
-    media.play_pause()
+    media.toggle()
 end
 
 function onNext()

@@ -1059,3 +1059,30 @@ fn idle_spanning_layer_follows_a_compositor_reconfigure() {
     assert_eq!(state.lock().unwrap().surface_sizes, vec![(120, 900)]);
     assert_eq!(shell.components[0].parent.known_surface_size, Some((120, 900)));
 }
+
+#[test]
+fn hiding_a_surface_releases_its_pointer_hover_and_tooltip() {
+    let state = Arc::new(Mutex::new(InputSizeRecordingState::default()));
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(false);
+    shell.register_component(Box::new(InputSizeRecordingComponent::new(
+        Arc::clone(&state),
+        (100, 50),
+    )));
+    let mut shown = shell
+        .set_surface_visibility_now("@test/input-size".to_string(), true)
+        .unwrap();
+    shell.drain_requests(&mut shown).unwrap();
+    assert_eq!(state.lock().unwrap().leaves, 0);
+
+    let mut hidden = shell
+        .set_surface_visibility("@test/input-size".to_string(), false)
+        .unwrap();
+    shell.drain_requests(&mut hidden).unwrap();
+    assert_eq!(
+        state.lock().unwrap().leaves,
+        1,
+        "the hidden surface gets the pointer leave the compositor will not send"
+    );
+}

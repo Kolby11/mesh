@@ -1,0 +1,62 @@
+{
+  "name": "@mesh/dnd-widget",
+  "version": "0.1.0",
+  "description": "Do-not-disturb control for any bar: a bell that shows whether notification popups are on and how many notifications are waiting. It toggles do-not-disturb, or with the `panel` prop opens the notification list with do-not-disturb and clear-all.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.notifications": ">=1.0"
+      },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "capabilities": [
+        "service.notifications.read",
+        "service.notifications.control",
+        "locale.read"
+      ]
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "iconRequirements": {
+      "required": [
+        "notifications",
+        "notifications-disabled",
+        "window-close"
+      ]
+    },
+    "entry": "src/main.mesh",
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    },
+    "provides": {
+      "extensionPoints": {
+        "mesh.navigation.item": [
+          {
+            "id": "dnd",
+            "entry": "src/main.mesh"
+          }
+        ]
+      }
+    },
+    "accessibility": {
+      "role": "button"
+    }
+  }
+}

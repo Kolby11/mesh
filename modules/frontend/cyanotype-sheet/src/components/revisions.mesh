@@ -51,7 +51,7 @@ dnd = false
 
 effect(function()
     local list = {}
-    local items = notifications.notifications or {}
+    local items = notifications.notifications
     for index, item in items do
         if index > 12 then break end
         local letter_index = ((#items - index) % #LETTERS) + 1
@@ -59,14 +59,14 @@ effect(function()
         list[#list + 1] = {
             id = item.id,
             letter = string.sub(LETTERS, letter_index, letter_index),
-            summary = string.upper(summary),
+            summary = mesh.locale.upper(summary),
             body = item.body or "",
-            app = string.upper(item.app_name or ""),
+            app = mesh.locale.upper(item.app_name or ""),
         }
     end
     revisions = list
     revisions_count = #items
-    dnd = notifications.dnd == true
+    dnd = notifications.dnd
 end)
 
 function onDismiss(id)

@@ -4,7 +4,10 @@ use crate::style::*;
 use mesh_core_component::style::StyleValue;
 
 #[derive(Debug, Clone, Copy)]
-pub(super) struct GapPair(f32, f32);
+pub(super) struct GapPair(GapLength, GapLength);
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct BorderColorValues([ColorValue; 4]);
 
 macro_rules! literal_properties {
     ($raw:ident, $style:ident, $value:ident; $($variant:ident($ty:ident): $($name:literal)|+ => $parse:expr => $apply:expr;)*) => {
@@ -50,16 +53,16 @@ macro_rules! literal_properties {
 }
 
 literal_properties! { raw, style, value;
-    BackgroundShorthand(Color): "background" => Color::from_css(raw) => { style.background_color = value; style.background_paint = BackgroundPaint::None };
-    Background(Color): "background-color" => Color::from_css(raw) => style.background_color = value;
-    Color(Color): "color" => Color::from_css(raw) => style.color = value;
+    BackgroundShorthand(ColorValue): "background" => parse_color_value(raw) => { style.set_background_color(value); style.set_background_shorthand_paint((BackgroundPaint::None, 0)) };
+    Background(ColorValue): "background-color" => parse_color_value(raw) => style.set_background_color(value);
+    Color(Color): "color" => Color::from_css(raw) => { style.color = value; style.current_color.color = false; style.resolve_current_color() };
     FontSize(f32): "font-size" => Some(parse_px(raw)) => style.font_size = value;
     FontWeight(u16): "font-weight" => Some(parse_px(raw) as u16) => style.font_weight = value;
     LetterSpacing(f32): "letter-spacing" => Some(parse_px(raw)) => style.letter_spacing = value;
     LineHeight(f32): "line-height" => Some(parse_px(raw)) => style.line_height = value;
-    Gap(GapPair): "gap" => Some({ let (row, column) = parse_gap_shorthand(raw); GapPair(row, column) }) => { style.gap = value.0; style.row_gap = None; style.column_gap = (value.0 != value.1).then_some(value.1) };
-    RowGap(f32): "row-gap" => Some(parse_px(raw)) => style.row_gap = Some(value);
-    ColumnGap(f32): "column-gap" | "gap-x" => Some(parse_px(raw)) => style.column_gap = Some(value);
+    Gap(GapPair): "gap" => Some({ let (row, column) = parse_gap_shorthand(raw); GapPair(row, column) }) => style.set_gap(value.0, value.1);
+    RowGap(GapLength): "row-gap" => Some(parse_gap_length(raw)) => style.set_row_gap(value);
+    ColumnGap(GapLength): "column-gap" | "gap-x" => Some(parse_gap_length(raw)) => style.set_column_gap(value);
     Opacity(f32): "opacity" => Some(parse_px(raw)) => style.opacity = value;
     PaddingTop(f32): "padding-top" => Some(parse_px(raw)) => style.padding.top = value;
     PaddingRight(f32): "padding-right" => Some(parse_px(raw)) => style.padding.right = value;
@@ -90,8 +93,12 @@ literal_properties! { raw, style, value;
         => { style.padding.left = value; style.padding.right = value };
     PaddingBlock(f32): "padding-y" | "padding-block" => Some(parse_px(raw))
         => { style.padding.top = value; style.padding.bottom = value };
-    BorderColor(Color): "border-color" => Some(parse_border_color_shorthand(raw))
-        => style.border_color = value;
+    BorderColor(BorderColorValues): "border-color" => Some(BorderColorValues(parse_border_colors(raw)))
+        => style.set_border_colors(value.0);
+    BorderTopColor(ColorValue): "border-top-color" => parse_color_value(raw) => style.set_border_side_color(BorderSide::Top, value);
+    BorderRightColor(ColorValue): "border-right-color" => parse_color_value(raw) => style.set_border_side_color(BorderSide::Right, value);
+    BorderBottomColor(ColorValue): "border-bottom-color" => parse_color_value(raw) => style.set_border_side_color(BorderSide::Bottom, value);
+    BorderLeftColor(ColorValue): "border-left-color" => parse_color_value(raw) => style.set_border_side_color(BorderSide::Left, value);
     Overflow(OverflowPair): "overflow" => Some(OverflowPair(parse_overflow_shorthand(raw)))
         => { style.overflow_x = value.0 .0; style.overflow_y = value.0 .1 };
     OverflowX(Overflow): "overflow-x" => Some(parse_overflow(raw)) => style.overflow_x = value;

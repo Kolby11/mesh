@@ -22,7 +22,7 @@ mod state;
 pub use element_ref::ElementAction;
 pub use errors::{
     PublishedEvent, ScriptDiagnostic, ScriptDiagnosticCategory, ScriptError, ScriptInterfaceImport,
-    ServiceCallCompletion,
+    ScriptOrigin, ServiceCallCompletion,
 };
 pub(crate) use errors::{ServiceCallCompletions, SharedServiceCallCompletions};
 pub(crate) use runtime::tasks;

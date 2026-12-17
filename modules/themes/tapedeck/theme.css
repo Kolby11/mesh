@@ -1,26 +1,7 @@
 /* Tapedeck: brushed aluminium faceplates, black engraving, amber meter lamps and walnut, set in a dim listening room. */
 :root {
-  --color-selection-background: #c8561e;
+  --color-selection-background: #ba501c;
   --color-selection-foreground: #fff6ea;
-  --icon-size-sm: 16px;
-  --icon-size-md: 20px;
-  --icon-size-lg: 24px;
-  --animation-curves-bezier-emphasized: cubic-bezier(0.2, 0.0, 0, 1.0);
-  --animation-curves-bezier-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1.0);
-  --animation-curves-bezier-standard: cubic-bezier(0.2, 0.0, 0, 1.0);
-  --animation-curves-bezier-standard-accelerate: cubic-bezier(0.3, 0.0, 1, 1.0);
-  --animation-curves-bezier-standard-decelerate: cubic-bezier(0.0, 0.0, 0, 1.0);
-  --animation-default-border-radius: border-radius var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate);
-  --animation-default-opacity: opacity var(--animation-duration-short) var(--animation-curves-bezier-standard);
-  --animation-duration-extra-long: 500;
-  --animation-duration-fast: 90;
-  --animation-duration-instant: 0;
-  --animation-duration-long: 360;
-  --animation-duration-medium: 240;
-  --animation-duration-short: 150;
-  --animation-opacity-disabled: 0.38;
-  --animation-scale-hover: 1.02;
-  --animation-scale-press: 0.98;
   --effect-backdrop-blur-surface-radius: 4px;
   --effect-backdrop-blur-popup-radius: 4px;
   --effect-backdrop-blur-surface-background: #d3d5d8;
@@ -41,12 +22,6 @@
   --base16-base0D: #c8561e;
   --base16-base0E: #3f8a3a;
   --base16-base0F: #f3c46a;
-  --border-style-default: solid;
-  --border-width-hairline: 1;
-  --border-width-medium: 2;
-  --border-width-none: 0;
-  --border-width-thick: 3;
-  --border-width-thin: 1;
   --color-background: #14100d;
   --color-border: #2a2b2e;
   --color-border-muted: #8e9298;
@@ -61,7 +36,6 @@
   --color-link: #c8561e;
   --color-on-background: #1d1e20;
   --color-on-disabled: #c3c6ca;
-  --color-on-error: #ffffff;
   --color-on-error-container: #1d1e20;
   --color-on-info: #fff6ea;
   --color-on-info-container: #2a1a08;
@@ -74,7 +48,6 @@
   --color-on-secondary-container: #0d1f30;
   --color-on-secondary-fixed: #0d1f30;
   --color-on-secondary-fixed-variant: #2f5d8a;
-  --color-on-success: #ffffff;
   --color-on-success-container: #1d1e20;
   --color-on-surface: #1d1e20;
   --color-on-surface-variant: #4f5257;
@@ -82,7 +55,6 @@
   --color-on-tertiary-container: #0f2a0d;
   --color-on-tertiary-fixed: #0f2a0d;
   --color-on-tertiary-fixed-variant: #3f8a3a;
-  --color-on-warning: #ffffff;
   --color-on-warning-container: #1d1e20;
   --color-outline: #2a2b2e;
   --color-outline-variant: #8e9298;
@@ -90,12 +62,10 @@
   --color-primary-container: #f3c46a;
   --color-primary-fixed: #c8561e;
   --color-primary-fixed-dim: #c8561e;
-  --color-scrim: #000000;
   --color-secondary: #2f5d8a;
   --color-secondary-container: #c7d6e4;
   --color-secondary-fixed: #c7d6e4;
   --color-secondary-fixed-dim: #2f5d8a;
-  --color-shadow: #000000;
   --color-success: #3f8a3a;
   --color-success-container: #cfe5c8;
   --color-surface: #d3d5d8;
@@ -114,17 +84,9 @@
   --color-tertiary-fixed-dim: #3f8a3a;
   --color-warning: #b0700f;
   --color-warning-container: #f3dcae;
-  --elevation-2xl: 12;
-  --elevation-lg: 6;
-  --elevation-md: 3;
-  --elevation-none: 0;
-  --elevation-sm: 1;
-  --elevation-xl: 8;
   --radius-2xl: 6;
-  --radius-full: 9999;
   --radius-lg: 4;
   --radius-md: 3;
-  --radius-none: 0;
   --radius-sm: 2;
   --radius-xl: 6;
   --shadow-colored-primary: 0 0 0 1px #c8561e;
@@ -133,206 +95,34 @@
   --shadow-umbra-sm: 0 1px 0 rgba(0,0,0,0.35);
   --shape-corner-extra-large: 6;
   --shape-corner-extra-small: 2;
-  --shape-corner-full: 9999;
   --shape-corner-large: 4;
   --shape-corner-medium: 3;
   --shape-corner-small: 2;
-  --spacing-2xl: 40;
-  --spacing-3xl: 48;
-  --spacing-4xl: 64;
-  --spacing-inset-comfortable: 16;
-  --spacing-inset-compact: 12;
-  --spacing-inset-loose: 24;
-  --spacing-lg: 24;
-  --spacing-md: 16;
-  --spacing-sm: 8;
-  --spacing-xl: 32;
-  --spacing-xs: 4;
-  --state-dragged-opacity: 0.16;
-  --state-focus-opacity: 0.12;
-  --state-hover-opacity: 0.08;
-  --state-pressed-opacity: 0.12;
   --typography-family: TeX Gyre Heros Cn;
   --typography-family-brand: TeX Gyre Heros Cn;
   --typography-family-plain: TeX Gyre Heros Cn;
-  --typography-line-height-normal: 1.4;
-  --typography-line-height-relaxed: 1.6;
-  --typography-line-height-tight: 1.15;
-  --typography-scale-body-large-line-height: 24;
-  --typography-scale-body-large-size: 16;
-  --typography-scale-body-large-weight: 400;
-  --typography-scale-body-medium-line-height: 20;
-  --typography-scale-body-medium-size: 14;
-  --typography-scale-body-medium-weight: 400;
-  --typography-scale-body-small-line-height: 16;
-  --typography-scale-body-small-size: 12;
-  --typography-scale-body-small-weight: 400;
-  --typography-scale-display-large-line-height: 64;
-  --typography-scale-display-large-size: 57;
-  --typography-scale-display-large-weight: 400;
-  --typography-scale-display-medium-line-height: 52;
-  --typography-scale-display-medium-size: 45;
-  --typography-scale-display-medium-weight: 400;
-  --typography-scale-display-small-line-height: 44;
-  --typography-scale-display-small-size: 36;
-  --typography-scale-display-small-weight: 400;
-  --typography-scale-headline-large-line-height: 40;
-  --typography-scale-headline-large-size: 32;
-  --typography-scale-headline-large-weight: 400;
-  --typography-scale-headline-medium-line-height: 36;
-  --typography-scale-headline-medium-size: 28;
-  --typography-scale-headline-medium-weight: 400;
-  --typography-scale-headline-small-line-height: 32;
-  --typography-scale-headline-small-size: 24;
-  --typography-scale-headline-small-weight: 400;
-  --typography-scale-label-large-line-height: 20;
-  --typography-scale-label-large-size: 14;
-  --typography-scale-label-large-weight: 500;
-  --typography-scale-label-medium-line-height: 16;
-  --typography-scale-label-medium-size: 12;
-  --typography-scale-label-medium-weight: 500;
-  --typography-scale-label-small-line-height: 16;
-  --typography-scale-label-small-size: 11;
-  --typography-scale-label-small-weight: 500;
-  --typography-scale-title-large-line-height: 28;
-  --typography-scale-title-large-size: 22;
-  --typography-scale-title-large-weight: 500;
-  --typography-scale-title-medium-line-height: 24;
-  --typography-scale-title-medium-size: 16;
-  --typography-scale-title-medium-weight: 500;
-  --typography-scale-title-small-line-height: 20;
-  --typography-scale-title-small-size: 14;
-  --typography-scale-title-small-weight: 500;
-  --typography-size-2xl: 24;
-  --typography-size-3xl: 32;
-  --typography-size-lg: 16;
-  --typography-size-md: 14;
-  --typography-size-sm: 12;
-  --typography-size-xl: 20;
-  --typography-size-xs: 11;
-  --typography-tracking-normal: 0;
-  --typography-tracking-tight: -0.02;
-  --typography-tracking-wide: 0.02;
-  --typography-weight-bold: 700;
-  --typography-weight-light: 300;
-  --typography-weight-medium: 500;
-  --typography-weight-regular: 400;
-  --typography-weight-semibold: 600;
-}
-
-row {
-  flex-direction: row;
-  width: fit;
-  height: fit;
-  padding: 0;
-  gap: 8;
-  background: transparent;
-}
-
-column {
-  flex-direction: column;
-  width: fit;
-  height: fit;
-  padding: 0;
-  gap: 8;
-  background: transparent;
-}
-
-box {
-  width: fit;
-  height: fit;
-  background: transparent;
+  --material-shadow-dock: 0 10px 28px rgba(0,0,0,0.5);
+  --material-shadow-card: 0 10px 28px rgba(0,0,0,0.5);
+  --material-rim: #2a2b2e;
+  --material-rim-inset: #1d1e20;
+  --material-surface-pill: linear-gradient(to bottom, #d1502b, #d1502b 4%, #f6efdc 4%, #efe3c3);
+  --material-surface-dock: linear-gradient(#d3d5d8, #d3d5d8);
+  --material-surface-panel: linear-gradient(to bottom, #e4e6e8, #c3c6ca 6%, #d2d5d8 40%, #b8bbc0 88%, #a6aab0);
+  --material-surface-control: linear-gradient(#c3c6ca, #c3c6ca);
 }
 
 button {
-  flex-direction: row;
-  padding: 10;
-  gap: 8;
   border-radius: 3;
-  background: #c3c6ca;
 }
 
 input {
-  flex-direction: row;
   height: 40;
-  padding: 10;
-  gap: 8;
-  border-width: 1;
-  border-color: #8e9298;
+  border-color: #85898f;
   border-radius: 3;
-  background: #f3f4f5;
 }
 
 slider {
-  flex-direction: row;
   height: 32;
-  padding: 8;
-  gap: 8;
-}
-
-scroll {
-  flex-direction: column;
-  height: 220;
-  padding: 0;
-  gap: 8;
-  overflow-x: hidden;
-  overflow-y: auto;
-  background: transparent;
-}
-
-icon {
-  width: 18;
-  height: 18;
-  padding: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-text {
-  height: 22;
-  font-size: 14;
-  background: transparent;
-}
-
-span {
-  flex-direction: row;
-  align-self: start;
-  padding: 0;
-  gap: 0;
-  background: transparent;
-}
-
-popover {
-  padding: 0;
-  gap: 0;
-  background: transparent;
-}
-
-node {
-  display: flex;
-  width: auto;
-  height: auto;
-  padding: 0;
-  margin: 0;
-  gap: 0;
-  border-width: 0;
-  border-color: transparent;
-  border-radius: 0;
-  background: transparent;
-  color: var(--color-on-surface);
-  font-family: var(--typography-family);
-  font-size: var(--typography-size-md);
-  font-weight: var(--typography-weight-regular);
-  line-height: var(--typography-line-height-normal);
-  opacity: 1;
-  overflow: visible;
-  flex-direction: row;
-  flex-grow: 0;
-  flex-shrink: 1;
-  align-items: stretch;
-  align-self: auto;
-  justify-content: start;
-  transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard), color var(--animation-duration-short) var(--animation-curves-bezier-standard), border-color var(--animation-duration-short) var(--animation-curves-bezier-standard), opacity var(--animation-duration-medium) var(--animation-curves-bezier-standard), border-radius var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate), border-width var(--animation-duration-medium) var(--animation-curves-bezier-standard), width var(--animation-duration-medium) var(--animation-curves-bezier-standard), height var(--animation-duration-medium) var(--animation-curves-bezier-standard), padding var(--animation-duration-medium) var(--animation-curves-bezier-standard), margin var(--animation-duration-medium) var(--animation-curves-bezier-standard), transform var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate);
 }
 
 tooltip {
@@ -345,12 +135,6 @@ tooltip {
   letter-spacing: 1px;
   font-family: var(--typography-family);
   font-size: 12px;
-  animation: tooltip-enter var(--animation-duration-short) ease-out;
-  cursor-offset-x: 14;
-  cursor-offset-y: 18;
-  delay: 300;
-  gap: 6;
-  position: bottom;
 }
 
 slider::track {
@@ -440,20 +224,14 @@ switch::thumb {
 
 @module "@mesh/glass-material" {
   :root {
-    --glass-shadow-dock: 0 10px 28px rgba(0,0,0,0.5);
     --glass-shadow-group: none;
-    --glass-shadow-card: 0 10px 28px rgba(0,0,0,0.5);
     --glass-shadow-artwork: 0 10px 28px rgba(0,0,0,0.5);
-    --glass-shadow-pill: none;
-    --glass-shadow-lens: none;
     --glass-control-shadow: none;
     --glass-settings-toolbar-text: #1d1e20;
     --glass-settings-toolbar-height: 36px;
     --glass-settings-toolbar-control-size: 26px;
     --glass-settings-toolbar-image: linear-gradient(#dcdee1, #dcdee1);
     --glass-control-rim: #8e9298;
-    --glass-rim: #2a2b2e;
-    --glass-rim-inset: #1d1e20;
     --glass-settings-selected-text: #fff6ea;
     --glass-settings-divider: #8e9298;
     --glass-settings-rim: #2a2b2e;
@@ -475,31 +253,13 @@ switch::thumb {
     --glass-meter-disk: linear-gradient(#3f8a3a, #3f8a3a);
     --glass-meter-temperature: linear-gradient(#b3261b, #b3261b);
     --glass-meter-bar: linear-gradient(#c8561e, #c8561e);
-    --glass-surface-pill: linear-gradient(to bottom, #d1502b, #d1502b 4%, #f6efdc 4%, #efe3c3);
-    --glass-surface-recording: linear-gradient(#f1c9c4, #f1c9c4);
-    --glass-surface-weather: linear-gradient(#d3d5d8, #d3d5d8);
-    --glass-surface-media: linear-gradient(#c3c6ca, #c3c6ca);
-    --glass-surface-dock: linear-gradient(#d3d5d8, #d3d5d8);
-    --glass-surface-flare: linear-gradient(#b2b6bb, #b2b6bb);
-    --glass-surface-lens: linear-gradient(#b2b6bb, #b2b6bb);
-    --glass-surface-panel: linear-gradient(to bottom, #e4e6e8, #c3c6ca 6%, #d2d5d8 40%, #b8bbc0 88%, #a6aab0);
     --glass-surface-focused: linear-gradient(#c8561e, #c8561e);
     --glass-surface-battery: linear-gradient(#c8561e, #c8561e);
-    --glass-surface-battery-low: linear-gradient(#f1c9c4, #f1c9c4);
-    --glass-surface-control: linear-gradient(#c3c6ca, #c3c6ca);
-    --glass-surface-active: linear-gradient(#c8561e, #c8561e);
     --glass-fill-subtle: #c3c6ca;
-    --glass-fill-occupied: #c7d6e4;
-    --glass-fill-inset: #dcdee1;
     --glass-fill-artwork: #c3c6ca;
-    --glass-meter-track: #b2b6bb;
     --glass-settings-surface: linear-gradient(to bottom, #e4e6e8, #c3c6ca 6%, #d2d5d8 40%, #b8bbc0 88%, #a6aab0);
-    --glass-settings-inset: #dcdee1;
     --glass-settings-navigation-selected: linear-gradient(#c8561e, #c8561e);
     --glass-control-fill-selected: linear-gradient(#c8561e, #c8561e);
-    --glass-control-fill-primary: linear-gradient(#c8561e, #c8561e);
-    --glass-control-fill-danger: linear-gradient(#f1c9c4, #f1c9c4);
-    --glass-text: #1d1e20;
     --glass-text-heading: #1d1e20;
     --glass-text-strong: #1d1e20;
     --glass-text-muted: #4f5257;
@@ -507,12 +267,7 @@ switch::thumb {
     --glass-rim-control: #8e9298;
     --glass-rim-hover: #2a2b2e;
     --glass-hover: #c3c6ca;
-    --glass-backdrop-pill: none;
-    --glass-backdrop-card: none;
-    --glass-backdrop-dock: none;
-    --glass-backdrop-panel: none;
-    --glass-backdrop-flare: none;
-    --glass-backdrop-lens: none;
+    --glass-settings-selected: var(--glass-control-fill-selected);
   }
 }
 
@@ -545,4 +300,15 @@ switch::thumb {
     --date-panel-radius: 4px;
     --controls-link-radius: 3px;
   }
+}
+
+/* Window look (Hyprland, through @mesh/hyprland-config): Square faceplates with an engraved edge and the listening room's soft shadow. */
+:root {
+  --window-radius: 0;
+  --window-border-width: 2px;
+  --window-gap-inner: 4px;
+  --window-gap-outer: 8px;
+  --window-border-active: var(--color-primary);
+  --window-border-inactive: var(--color-outline);
+  --window-blur: 0px;
 }

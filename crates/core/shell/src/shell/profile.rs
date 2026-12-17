@@ -480,6 +480,67 @@ pub(super) struct ProfileHandoff {
     retire_by: Option<std::time::Instant>,
 }
 
+impl ProfileHandoff {
+    /// Whether the outgoing surfaces still wait for the incoming ones to paint.
+    pub(super) fn awaiting_incoming_paint(&self) -> bool {
+        self.retire_by.is_none()
+    }
+}
+
+/// Keeps the modules the incoming icon registry no longer binds resolving
+/// against the outgoing one while their surfaces hand off.
+fn pin_outgoing_icon_modules(
+    outgoing: &mesh_core_icon::IconRegistryHandle,
+    incoming: &mesh_core_icon::IconRegistryHandle,
+) {
+    if Arc::ptr_eq(outgoing, incoming) {
+        return;
+    }
+    let incoming = incoming.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let modules = outgoing
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .frontend_module_ids()
+        .filter(|module| incoming.frontend_bindings(module).is_none())
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    drop(incoming);
+    mesh_core_icon::pin_module_registries(modules, outgoing.clone());
+}
+
+/// The longest a prepared switch waits for its candidate providers once they
+/// have started. A provider still starting then is adopted as it is: its
+/// surfaces show the contract defaults until its first snapshot, and a later
+/// failure goes through ordinary supervised recovery.
+pub(in crate::shell) const CANDIDATE_READY_WAIT: std::time::Duration =
+    std::time::Duration::from_millis(250);
+
+/// Candidate-side state computed when a switch is requested, before its
+/// resources are prepared, so its providers start in parallel with that work.
+pub(super) struct CandidateLaunch {
+    interface_catalog: Arc<mesh_core_service::ResolvedServiceCatalog>,
+    effective_capabilities: Arc<HashMap<String, EffectiveCapabilities>>,
+    capability_failures: Vec<(String, mesh_core_capability::CapabilityPolicyError)>,
+    candidates: Vec<BackendLaunchCandidate>,
+    /// Interfaces whose provider starts fresh for this candidate.
+    required_backends: Vec<String>,
+    /// Font registry tokens are applied once resources are prepared.
+    prepared_theme: PreparedThemeState,
+}
+
+/// Providers started for the profile transition in flight. They belong to
+/// whichever stage is pending and are retired when it aborts.
+pub(super) struct ProfileCandidateBackends {
+    pub(in crate::shell) slots: HashMap<String, BackendRuntimeSlot>,
+    waiting: HashSet<String>,
+    started: HashSet<String>,
+    initial_states: HashMap<String, serde_json::Value>,
+    started_at: std::time::Instant,
+}
+
+/// Event id prefix a profile candidate's bridge sends under until it commits.
+pub(in crate::shell) const PROFILE_CANDIDATE_EVENT_PREFIX: &str = "@mesh/profile-candidate/";
+
 /// How long the old profile waits for the new one's first frames.
 const HANDOFF_PAINT_WAIT: std::time::Duration = std::time::Duration::from_millis(800);
 /// The fade the platform stylesheet gives a retiring surface, plus a frame.
@@ -490,10 +551,10 @@ const HANDOFF_EXIT_WAIT: std::time::Duration = std::time::Duration::from_millis(
 pub(super) struct PendingProfileSwitch {
     plan: Arc<ActivationPlan>,
     prepared_frontends: Vec<PreparedProfileFrontend>,
-    pub(in crate::shell) candidate_backends: HashMap<String, BackendRuntimeSlot>,
-    waiting_backends: HashSet<String>,
-    candidate_started: HashSet<String>,
-    candidate_initial_states: HashMap<String, serde_json::Value>,
+    /// Service snapshots the prepared frontends were seeded with. Kept
+    /// providers keep publishing while candidates start, and those updates are
+    /// delivered only to mounted components.
+    seeded_services: HashMap<String, super::runtime::SeededServiceState>,
     persist_active_profile: bool,
     initial_active_profile: Option<String>,
     profile_authoring: Option<serde_json::Value>,
@@ -521,6 +582,7 @@ pub(super) struct PendingResourcePreparation {
     locale: LocaleEngine,
     settings: Arc<SettingsStore>,
     pub(in crate::shell) resource_job: super::discovery::ResourcePreparationJob,
+    launch: CandidateLaunch,
     /// Legacy graph activation has no durable profile pointer to update.
     /// Keeping this bit with the pending work makes the same coordinator safe
     /// for both profile and no-profile graph deltas.
@@ -535,6 +597,13 @@ pub(super) struct PendingResourcePreparation {
     profile_switch_ack: Option<super::types::IpcProfileSwitchResponseSender>,
 }
 
+/// A profile switch waiting for the transition in flight; see
+/// `Shell::start_queued_profile_switch`.
+pub(super) struct QueuedProfileSwitch {
+    profile_id: String,
+    ack: Option<super::types::IpcProfileSwitchResponseSender>,
+}
+
 const LEGACY_ACTIVATION_ID: &str = "@mesh/legacy-graph";
 
 /// In-memory mirrors that package service operations update while their
@@ -543,7 +612,7 @@ const LEGACY_ACTIVATION_ID: &str = "@mesh/legacy-graph";
 pub(super) struct PackageRuntimeRollback {
     installed_module_graph: Option<InstalledModuleGraph>,
     resource_snapshot: Arc<super::discovery::ResourceSnapshot>,
-    resource_explanation: Arc<mesh_core_resources::ResourceExplanationSnapshot>,
+    resource_explanation: super::resource_explanation::ResourceExplanation,
     font_registry: mesh_core_resources::FontRegistry,
     font_renderer_revision: u64,
     settings: ShellSettings,
@@ -1051,6 +1120,9 @@ impl Shell {
         let resource_job = self
             .start_resource_preparation_job(&graph, &settings)
             .unwrap();
+        let launch = self
+            .launch_profile_candidates(LEGACY_ACTIVATION_ID, &graph, &settings)
+            .unwrap();
         self.pending_resource_preparation = Some(PendingResourcePreparation {
             profile_id: LEGACY_ACTIVATION_ID.to_string(),
             profile: ShellProfile::new(),
@@ -1058,6 +1130,7 @@ impl Shell {
             locale,
             settings,
             resource_job,
+            launch,
             persist_active_profile: false,
             initial_active_profile: None,
             profile_authoring: None,
@@ -1088,6 +1161,9 @@ impl Shell {
         let resource_job = self
             .start_resource_preparation_job(&graph, &settings)
             .unwrap();
+        let launch = self
+            .launch_profile_candidates(profile_id, &graph, &settings)
+            .unwrap();
         self.pending_resource_preparation = Some(PendingResourcePreparation {
             profile_id: profile_id.to_string(),
             profile,
@@ -1095,6 +1171,7 @@ impl Shell {
             locale,
             settings,
             resource_job,
+            launch,
             persist_active_profile: true,
             initial_active_profile,
             profile_authoring,
@@ -1168,6 +1245,18 @@ impl Shell {
                 return VecDeque::new();
             }
         };
+        let launch = match self.launch_profile_candidates(LEGACY_ACTIVATION_ID, &graph, &settings) {
+            Ok(launch) => launch,
+            Err(error) => {
+                resource_job.cancel();
+                abort_package_transaction(package_transaction, package_rollback, self);
+                if let Some(rollback) = rollback {
+                    restore_module_config(rollback);
+                }
+                self.reject_profile_switch(LEGACY_ACTIVATION_ID, error);
+                return VecDeque::new();
+            }
+        };
         self.pending_resource_preparation = Some(PendingResourcePreparation {
             profile_id: LEGACY_ACTIVATION_ID.to_string(),
             profile: ShellProfile::new(),
@@ -1175,6 +1264,7 @@ impl Shell {
             locale,
             settings,
             resource_job,
+            launch,
             persist_active_profile: false,
             initial_active_profile,
             profile_authoring: None,
@@ -1296,6 +1386,7 @@ impl Shell {
                 return VecDeque::new();
             }
         };
+        self.mark_switch("candidate graph loaded");
         let shared = match SettingsStore::load() {
             Ok(settings) => settings,
             Err(error) => {
@@ -1357,6 +1448,7 @@ impl Shell {
                 return VecDeque::new();
             }
         };
+        self.mark_switch("settings and locale prepared");
         let resource_job = match self.start_resource_preparation_job(&graph, &settings) {
             Ok(job) => job,
             Err(error) => {
@@ -1372,6 +1464,20 @@ impl Shell {
                 return VecDeque::new();
             }
         };
+        self.start_candidate_backdrop(&settings);
+        let launch = match self.launch_profile_candidates(profile_id, &graph, &settings) {
+            Ok(launch) => launch,
+            Err(error) => {
+                resource_job.cancel();
+                self.candidate_backdrop = None;
+                abort_package_transaction(package_transaction, package_rollback, self);
+                if let Some(rollback) = rollback {
+                    restore_module_config(rollback);
+                }
+                self.reject_profile_switch_with_ack(profile_id, error, profile_switch_ack.take());
+                return VecDeque::new();
+            }
+        };
         self.pending_resource_preparation = Some(PendingResourcePreparation {
             profile_id: profile_id.to_string(),
             profile,
@@ -1379,6 +1485,7 @@ impl Shell {
             locale,
             settings,
             resource_job,
+            launch,
             persist_active_profile: true,
             initial_active_profile,
             profile_authoring,
@@ -1388,6 +1495,168 @@ impl Shell {
             profile_switch_ack,
         });
         self.poll_pending_resource_preparation()
+    }
+
+    /// Resolves the candidate's providers, grants and theme, and starts every
+    /// provider that is not kept from the running profile, so they initialize
+    /// while the candidate's resources, catalog and surfaces are prepared.
+    fn launch_profile_candidates(
+        &mut self,
+        profile_id: &str,
+        graph: &InstalledModuleGraph,
+        settings: &SettingsStore,
+    ) -> Result<CandidateLaunch, String> {
+        let interface_catalog = Arc::new(
+            interface_catalog_for_graph(&self.builtin_interface_catalog, graph)
+                .map_err(|error| error.to_string())?,
+        );
+        // The candidate graph's manifests, not the running ones: a module.json
+        // edit must reach grants and backend launches.
+        let candidate_modules = super::discovery::graph_module_instances(graph, &self.modules);
+        let (effective_capabilities, capability_failures) =
+            candidate_capabilities(&self.capability_policy, graph, &candidate_modules);
+        let (mut candidates, statuses) = backend_launch_candidates_from_graph_with_capabilities(
+            graph,
+            &candidate_modules,
+            settings,
+            interface_catalog.as_ref(),
+            &effective_capabilities,
+        );
+        if let Some(status) = statuses.iter().find(|status| {
+            !matches!(
+                status.status,
+                "optional_backend_unavailable" | "optional_backend_inactive"
+            )
+        }) {
+            return Err(status.message.clone());
+        }
+        // Theme state is part of every activation candidate, not only when a
+        // settings field changed. A graph can replace a descriptor's source,
+        // modes, label, or catalog while the selected id stays the same.
+        let prepared_theme = match prepare_theme_state_for_graph(settings.shell(), graph) {
+            Ok(Some(prepared)) => prepared,
+            Ok(None) => {
+                let (engine, watch) = default_theme_state(settings.shell());
+                PreparedThemeState { engine, watch }
+            }
+            Err(error) => return Err(format!("candidate theme is invalid: {error}")),
+        };
+        // The ambient context lacks the font registry tokens until commit
+        // hands every runtime the committed one.
+        let locale = mesh_core_config::resolve_shell_locale_settings(settings.shell())
+            .i18n
+            .locale;
+        for candidate in &mut candidates {
+            Self::apply_ambient_settings(candidate, &prepared_theme.engine, &locale);
+        }
+        let current_configs = self
+            .installed_module_graph
+            .as_ref()
+            .map(|current_graph| {
+                let current_interface_catalog = self.interfaces.snapshot();
+                let (mut current, _) = backend_launch_candidates_from_graph_with_capabilities(
+                    current_graph,
+                    &self.modules,
+                    &self.settings_store,
+                    current_interface_catalog.as_ref(),
+                    &self.effective_capabilities,
+                );
+                for candidate in &mut current {
+                    self.apply_shell_runtime_settings(candidate);
+                }
+                current
+                    .into_iter()
+                    .map(|candidate| {
+                        (
+                            candidate.interface,
+                            (candidate.module_id, candidate.settings),
+                        )
+                    })
+                    .collect::<HashMap<_, _>>()
+            })
+            .unwrap_or_default();
+        let changed = candidates
+            .iter()
+            .filter(|candidate| {
+                let running_matches = self
+                    .backend_runtimes
+                    .get(&candidate.interface)
+                    .is_some_and(|running| running.provider_id == candidate.module_id);
+                // The ambient `__shell` context is not provider configuration:
+                // a kept runtime receives the new one after commit.
+                let config_matches = current_configs.get(&candidate.interface).is_some_and(
+                    |(provider_id, settings)| {
+                        provider_id == &candidate.module_id
+                            && authored_backend_settings(settings)
+                                == authored_backend_settings(&candidate.settings)
+                    },
+                );
+                let grant_matches = self.effective_capabilities.get(&candidate.module_id)
+                    == effective_capabilities.get(&candidate.module_id);
+                let manifest_matches =
+                    !manifest_changed(&self.modules, &candidate_modules, &candidate.module_id);
+                !(running_matches && config_matches && grant_matches && manifest_matches)
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        let required_backends = changed
+            .iter()
+            .map(|candidate| candidate.interface.clone())
+            .collect::<Vec<_>>();
+        // A harness that leaves host-backed providers unspawned has no runtime
+        // for the candidates to prepare, so the switch commits without them.
+        #[cfg(test)]
+        let backends_suppressed = self
+            .replay
+            .as_ref()
+            .is_some_and(|replay| replay.suppress_backends);
+        #[cfg(not(test))]
+        let backends_suppressed = false;
+        let mut started = 0;
+        if !changed.is_empty() && !backends_suppressed {
+            let Some(ctx) = self.backend_respawn.clone() else {
+                return Err(
+                    "backend runtime is unavailable while candidate providers need preparation"
+                        .into(),
+                );
+            };
+            let generation = self.activation_generation.saturating_add(1);
+            let event_prefix = format!("{PROFILE_CANDIDATE_EVENT_PREFIX}{profile_id}");
+            let mut backends = ProfileCandidateBackends {
+                slots: HashMap::new(),
+                waiting: HashSet::new(),
+                started: HashSet::new(),
+                initial_states: HashMap::new(),
+                started_at: std::time::Instant::now(),
+            };
+            for candidate in changed {
+                let interface = candidate.interface.clone();
+                let event_provider_id =
+                    format!("{event_prefix}/{}/{}", interface, candidate.module_id);
+                let identity = self.next_backend_identity(&interface, generation);
+                let slot = self.start_backend_candidate_with_event_id(
+                    &ctx.handle,
+                    ctx.tx.clone(),
+                    candidate,
+                    ctx.wake.clone(),
+                    event_provider_id,
+                    identity,
+                );
+                backends.waiting.insert(interface.clone());
+                backends.slots.insert(interface, slot);
+            }
+            started = backends.slots.len();
+            self.profile_candidates = Some(backends);
+        }
+        self.mark_switch(&format!("{started} candidate backends started"));
+        Ok(CandidateLaunch {
+            interface_catalog,
+            effective_capabilities,
+            capability_failures,
+            candidates,
+            required_backends,
+            prepared_theme,
+        })
     }
 
     pub(in crate::shell) fn profile_transition_pending(&self) -> bool {
@@ -1400,9 +1669,9 @@ impl Shell {
         provider_id: &str,
         identity: mesh_core_backend::BackendIdentity,
     ) -> bool {
-        self.pending_profile_switch
+        self.profile_candidates
             .as_ref()
-            .and_then(|pending| pending.candidate_backends.get(interface))
+            .and_then(|backends| backends.slots.get(interface))
             .is_some_and(|slot| {
                 *slot
                     .event_provider_id
@@ -1534,7 +1803,7 @@ impl Shell {
         let manifests = graph
             .modules()
             .into_iter()
-            .map(|module| &module.manifest)
+            .map(|module| &*module.manifest)
             .collect::<Vec<_>>();
         let profile =
             mesh_core_module::package::resolve_composition(&profile_delta, manifests)?.to_profile();
@@ -1544,10 +1813,31 @@ impl Shell {
         let mut palette = Vec::new();
 
         for (root_instance, root) in &profile.roots {
+            let designed = profile
+                .layout
+                .roots
+                .iter()
+                .find(|designed| designed.id == *root_instance);
+            // The placed anchor: what the settings store resolved after
+            // layout preferences and the user's own placement.
+            let anchor = designed.and_then(|designed| {
+                designed.anchor.map(|anchor| {
+                    self.settings_store
+                        .namespace(root_instance)
+                        .get("surface")
+                        .and_then(|surface| surface.get("anchor"))
+                        .and_then(serde_json::Value::as_str)
+                        .and_then(mesh_core_module::manifest::canonical_surface_edge)
+                        .unwrap_or(anchor)
+                })
+            });
             roots.push(serde_json::json!({
                 "instance": root_instance,
                 "module": root.module,
                 "active": root.active,
+                "role": designed.and_then(|designed| designed.role).map(|role| role.as_str()),
+                "anchor": anchor,
+                "designed_anchor": designed.and_then(|designed| designed.anchor),
             }));
             if !root.is_active() {
                 continue;
@@ -1686,9 +1976,10 @@ impl Shell {
             serde_json::Value::Bool(_)
                 | serde_json::Value::Number(_)
                 | serde_json::Value::String(_)
+                | serde_json::Value::Object(_)
         ) {
             return Err(ShellRunError::Package(
-                "provider setting must be a scalar".into(),
+                "provider setting must be a scalar or an object".into(),
             ));
         }
         let mut diagnostics = Vec::new();
@@ -1705,13 +1996,18 @@ impl Shell {
                 issue.message
             )));
         }
-        let patch = serde_json::json!({ (field): value });
+        // The field is replaced whole, so an object setting can also lose keys.
         let candidate = self.prepare_control_plane_settings(|shared, profile| {
             if let Some(profile) = profile {
                 let namespace = profile.settings.entry(module_id.to_owned()).or_default();
-                mesh_core_config::merge_json(namespace, &patch);
+                if !namespace.is_object() {
+                    *namespace = serde_json::json!({});
+                }
+                if let Some(fields) = namespace.as_object_mut() {
+                    fields.insert(field.to_owned(), value);
+                }
             } else {
-                shared.merge_namespace(module_id, &patch);
+                shared.set_namespace_field(module_id, field, value);
             }
             Ok(())
         })?;
@@ -1800,15 +2096,117 @@ impl Shell {
         self.commit_control_plane_settings(candidate, None, None, false, false)
     }
 
-    /// The installed profile after the active one, in id order and wrapping
-    /// around; the first profile when none is active. `None` when no other
+    /// Write one `shell.layout` preference to the shared settings
+    /// (`scope = "global"`) or to the active profile (`scope = "profile"`).
+    /// `None` removes that layer's entry, so the layer below decides.
+    pub(in crate::shell) fn apply_layout_preference(
+        &mut self,
+        key: &str,
+        value: Option<&str>,
+        scope: &str,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let rejected = |message: String| ShellRunError::Package(message);
+        if key != "dock_side" {
+            return Err(rejected(format!(
+                "unknown layout preference '{key}'; known preferences: dock_side"
+            )));
+        }
+        let value = value
+            .map(|value| {
+                mesh_core_config::canonical_dock_side(value).ok_or_else(|| {
+                    rejected(format!(
+                        "shell.layout.{key} must be one of: {}",
+                        mesh_core_config::DOCK_SIDES.join(", ")
+                    ))
+                })
+            })
+            .transpose()?;
+        let to_profile = match scope {
+            "global" => false,
+            "profile" => true,
+            other => {
+                return Err(rejected(format!(
+                    "layout preference scope must be \"global\" or \"profile\", not \"{other}\""
+                )));
+            }
+        };
+        if to_profile && self.active_profile_id.is_none() {
+            return Err(rejected(
+                "no shell profile is active; set the layout preference with scope \"global\"".into(),
+            ));
+        }
+        let write = |shell: &mut serde_json::Value| {
+            if !shell.is_object() {
+                *shell = serde_json::json!({});
+            }
+            let Some(fields) = shell.as_object_mut() else {
+                return;
+            };
+            match value {
+                Some(value) => {
+                    let layout = fields
+                        .entry("layout")
+                        .or_insert_with(|| serde_json::json!({}));
+                    if !layout.is_object() {
+                        *layout = serde_json::json!({});
+                    }
+                    if let Some(layout) = layout.as_object_mut() {
+                        layout.insert(key.to_owned(), value.into());
+                    }
+                }
+                None => {
+                    let emptied = fields
+                        .get_mut("layout")
+                        .and_then(serde_json::Value::as_object_mut)
+                        .is_some_and(|layout| {
+                            layout.remove(key);
+                            layout.is_empty()
+                        });
+                    if emptied {
+                        fields.remove("layout");
+                    }
+                }
+            }
+        };
+        let candidate = self.prepare_control_plane_settings(|shared, profile| {
+            match profile.filter(|_| to_profile) {
+                Some(profile) => {
+                    write(
+                        profile
+                            .settings
+                            .entry(mesh_core_config::SHELL_NAMESPACE.to_string())
+                            .or_insert_with(|| serde_json::json!({})),
+                    );
+                    if profile
+                        .settings
+                        .get(mesh_core_config::SHELL_NAMESPACE)
+                        .and_then(serde_json::Value::as_object)
+                        .is_some_and(serde_json::Map::is_empty)
+                    {
+                        profile.settings.remove(mesh_core_config::SHELL_NAMESPACE);
+                    }
+                }
+                None => {
+                    let mut shell = shared.namespace(mesh_core_config::SHELL_NAMESPACE);
+                    write(&mut shell);
+                    shared.set_namespace(mesh_core_config::SHELL_NAMESPACE, shell);
+                }
+            }
+            Ok(())
+        })?;
+        self.commit_control_plane_settings(candidate, None, None, false, false)
+    }
+
+    /// The installed profile after the active one (or after the queued
+    /// switch target), in id order and wrapping around; the first profile
+    /// when none is active. `None` when no other
     /// profile exists.
     pub(in crate::shell) fn next_profile_id(&self) -> Option<String> {
         let profiles = ProfilePaths::from_root_graph(&self.installed_module_graph_path())
             .and_then(|paths| paths.list())
             .inspect_err(|error| tracing::warn!("failed to list shell profiles: {error}"))
             .ok()?;
-        next_in_cycle(&profiles, self.active_profile_id.as_deref())
+        next_in_cycle(&profiles, self.profile_cycle_origin())
     }
 
     pub(in crate::shell) fn apply_switch_profile(
@@ -1823,39 +2221,30 @@ impl Shell {
         profile_id: &str,
         profile_switch_ack: Option<super::types::IpcProfileSwitchResponseSender>,
     ) -> VecDeque<SourcedRequest> {
-        if self.pending_profile_write.is_some() || self.pending_control_plane_commit.is_some() {
-            self.reject_profile_switch_with_ack(
-                profile_id,
-                "profile switch rejected while a durable control-plane mutation is pending".into(),
-                profile_switch_ack,
-            );
-            return VecDeque::new();
+        self.switch_timeline = Some(super::timeline::PhaseTimeline::start(format!(
+            "switch to {profile_id}"
+        )));
+        if let Some(queued) = self.queued_profile_switch.take() {
+            self.supersede_profile_switch(&queued.profile_id, profile_id, queued.ack);
         }
-        if self.pending_profile_switch.is_some() {
-            self.reject_profile_switch_with_ack(
-                profile_id,
-                "another profile switch is already being prepared".into(),
-                profile_switch_ack,
-            );
+        if self.profile_switch_must_wait() {
+            tracing::info!(profile_id, "profile switch queued behind the transition in flight");
+            self.queued_profile_switch = Some(QueuedProfileSwitch {
+                profile_id: profile_id.to_string(),
+                ack: profile_switch_ack,
+            });
             return VecDeque::new();
         }
         if let Some(pending) = self.pending_resource_preparation.take() {
             pending.resource_job.cancel();
+            self.retire_profile_candidates();
             restore_module_config_if_present(pending.rollback);
             abort_package_transaction(pending.package_transaction, pending.package_rollback, self);
-            self.reject_profile_switch_with_ack(
+            self.supersede_profile_switch(
                 &pending.profile_id,
-                format!("profile switch was superseded by '{profile_id}'"),
+                profile_id,
                 pending.profile_switch_ack,
             );
-        }
-        if !self.pending_backend_runtimes.is_empty() {
-            self.reject_profile_switch_with_ack(
-                profile_id,
-                "a provider switch is already being prepared".into(),
-                profile_switch_ack,
-            );
-            return VecDeque::new();
         }
         self.begin_profile_activation_with_package_transaction_and_ack(
             profile_id,
@@ -1864,6 +2253,54 @@ impl Shell {
             None,
             profile_switch_ack,
         )
+    }
+
+    /// A switch cannot start while a durable control-plane write, a prepared
+    /// profile candidate or a provider switch is in flight; it waits for them
+    /// in `queued_profile_switch`. Resource preparation is cancelled instead,
+    /// stopping the candidate providers started with it.
+    fn profile_switch_must_wait(&self) -> bool {
+        self.pending_profile_write.is_some()
+            || self.pending_control_plane_commit.is_some()
+            || self.pending_profile_switch.is_some()
+            || !self.pending_backend_runtimes.is_empty()
+    }
+
+    /// Start the latest queued switch once the transition it waited for has
+    /// committed or aborted.
+    pub(in crate::shell) fn start_queued_profile_switch(&mut self) -> VecDeque<SourcedRequest> {
+        if self.queued_profile_switch.is_none() || self.profile_switch_must_wait() {
+            return VecDeque::new();
+        }
+        let Some(queued) = self.queued_profile_switch.take() else {
+            return VecDeque::new();
+        };
+        self.apply_switch_profile_with_ack(&queued.profile_id, queued.ack)
+    }
+
+    /// The profile a relative ("next") switch counts from: the queued target
+    /// when one is waiting, so repeated requests keep advancing.
+    fn profile_cycle_origin(&self) -> Option<&str> {
+        self.queued_profile_switch
+            .as_ref()
+            .map(|queued| queued.profile_id.as_str())
+            .or(self.active_profile_id.as_deref())
+    }
+
+    fn supersede_profile_switch(
+        &mut self,
+        profile_id: &str,
+        superseded_by: &str,
+        response: Option<super::types::IpcProfileSwitchResponseSender>,
+    ) {
+        tracing::info!(profile_id, superseded_by, "profile switch superseded");
+        if let Some(response) = response {
+            let _ = response.send(super::types::IpcProfileSwitchResponse::Superseded {
+                profile_id: profile_id.to_string(),
+                generation: self.activation_generation,
+                superseded_by: superseded_by.to_string(),
+            });
+        }
     }
 
     pub(in crate::shell) fn poll_pending_resource_preparation(
@@ -1879,6 +2316,7 @@ impl Shell {
             locale,
             settings,
             mut resource_job,
+            launch,
             persist_active_profile,
             initial_active_profile,
             profile_authoring,
@@ -1895,6 +2333,7 @@ impl Shell {
                 locale,
                 settings,
                 resource_job,
+                launch,
                 persist_active_profile,
                 initial_active_profile,
                 profile_authoring,
@@ -1919,6 +2358,7 @@ impl Shell {
                     locale,
                     settings,
                     resources,
+                    launch,
                     persist_active_profile,
                     initial_active_profile,
                     profile_authoring,
@@ -1930,6 +2370,7 @@ impl Shell {
             }
             Ok(_) => {
                 resource_job.retire();
+                self.retire_profile_candidates();
                 abort_package_transaction(package_transaction, package_rollback, self);
                 if let Some(rollback) = rollback {
                     let _ = rollback.restore();
@@ -1943,6 +2384,7 @@ impl Shell {
             }
             Err(error) => {
                 resource_job.retire();
+                self.retire_profile_candidates();
                 abort_package_transaction(package_transaction, package_rollback, self);
                 if let Some(rollback) = rollback {
                     let _ = rollback.restore();
@@ -1965,6 +2407,7 @@ impl Shell {
         locale: LocaleEngine,
         settings: Arc<SettingsStore>,
         resources: super::discovery::PreparedResourceSnapshot,
+        launch: CandidateLaunch,
         persist_active_profile: bool,
         initial_active_profile: Option<String>,
         profile_authoring: Option<serde_json::Value>,
@@ -1975,6 +2418,7 @@ impl Shell {
     ) -> VecDeque<SourcedRequest> {
         macro_rules! reject_candidate {
             ($message:expr) => {{
+                self.retire_profile_candidates();
                 if let Some(rollback) = rollback.take() {
                     let _ = rollback.restore();
                 }
@@ -1991,14 +2435,15 @@ impl Shell {
                 return VecDeque::new();
             }};
         }
-        let interface_catalog =
-            match interface_catalog_for_graph(&self.builtin_interface_catalog, &graph) {
-                Ok(catalog) => Arc::new(catalog),
-                Err(error) => {
-                    reject_candidate!(error.to_string());
-                }
-            };
-        let candidate_interfaces = interface_catalog.as_ref();
+        self.mark_switch("resources prepared");
+        let CandidateLaunch {
+            interface_catalog,
+            effective_capabilities,
+            capability_failures,
+            candidates,
+            required_backends,
+            prepared_theme,
+        } = launch;
         // Surfaces still leaving from the previous switch must not count as
         // already mounted for this one.
         let handoff_effects = self.finish_profile_handoff();
@@ -2006,11 +2451,7 @@ impl Shell {
         // The candidate graph's manifests, not the running ones: a module.json
         // edit must reach the compiled catalog, grants and backend launches.
         let candidate_modules = super::discovery::graph_module_instances(&graph, &self.modules);
-        let (effective_capabilities, capability_failures) =
-            candidate_capabilities(&self.capability_policy, &graph, &candidate_modules);
         self.record_capability_failures(&capability_failures);
-        let resolved_shell_settings =
-            mesh_core_config::resolve_shell_locale_settings(settings.shell());
         let previous_catalog = self.frontend_catalog.snapshot().catalog;
         let catalog = match FrontendCatalog::from_modules_reusing(
             &candidate_modules,
@@ -2022,6 +2463,7 @@ impl Shell {
                 reject_candidate!(error.to_string());
             }
         };
+        self.mark_switch("frontend catalog compiled");
         // Candidate components initialize before the catalog is published, so
         // their handle must already carry the candidate graph: it is what
         // resolves their declared Luau libraries.
@@ -2039,6 +2481,7 @@ impl Shell {
                         entrypoint: "main".into(),
                         active: Some(true),
                         surface: None,
+                        role: None,
                     },
                 );
             }
@@ -2070,6 +2513,7 @@ impl Shell {
         let retained_grants_changed =
             grants_changed(&self.effective_capabilities, &effective_capabilities);
         let mut prepared_frontends = Vec::new();
+        let seeded_services = self.service_state_marks();
         for (instance_id, root) in profile.roots.iter().filter(|(_, root)| root.is_active()) {
             // A retained surface keeps the manifest it was built from, including
             // its `mesh.surface` placement, so a changed manifest re-mounts it.
@@ -2078,6 +2522,11 @@ impl Shell {
                     .get(instance_id)
                     .is_some_and(|module_id| module_id == &root.module)
                 && !manifest_changed(&self.modules, &candidate_modules, &root.module)
+            {
+                continue;
+            }
+            if !entries.contains_key(&root.module)
+                && self.skip_failed_frontend_root(&catalog, instance_id, &root.module)
             {
                 continue;
             }
@@ -2129,80 +2578,15 @@ impl Shell {
             });
         }
 
-        let (mut candidates, statuses) = backend_launch_candidates_from_graph_with_capabilities(
-            &graph,
-            &candidate_modules,
-            &settings,
-            candidate_interfaces,
-            &effective_capabilities,
-        );
-        if let Some(status) = statuses.iter().find(|status| {
-            !matches!(
-                status.status,
-                "optional_backend_unavailable" | "optional_backend_inactive"
-            )
-        }) {
-            reject_candidate!(status.message.clone());
-        }
-        // Theme state is part of every activation candidate, not only when a
-        // settings field changed. A graph can replace a descriptor's source,
-        // modes, label, or catalog while the selected id stays the same.
-        let mut prepared_theme = match prepare_theme_state_for_graph(settings.shell(), &graph) {
-            Ok(Some(prepared)) => Some(prepared),
-            Ok(None) => {
-                let (engine, watch) = default_theme_state(settings.shell());
-                Some(PreparedThemeState { engine, watch })
-            }
-            Err(error) => {
-                reject_candidate!(format!("candidate theme is invalid: {error}"));
-            }
-        };
-        if let Some(prepared) = prepared_theme.as_mut() {
-            prepared.engine.update_active(|active| {
-                super::discovery::apply_font_registry_tokens(active, &resources.font_registry);
-            });
-        }
-        let candidate_theme_id = prepared_theme
-            .as_ref()
-            .map(|prepared| prepared.engine.active().id.clone())
-            .unwrap_or_else(|| self.theme.active().id.clone());
-        for candidate in &mut candidates {
-            Self::apply_runtime_settings(
-                candidate,
-                &candidate_theme_id,
-                &resolved_shell_settings.i18n.locale,
-            );
-        }
+        self.mark_switch(&format!("{} frontends mounted", prepared_frontends.len()));
+        let mut prepared_theme = prepared_theme;
+        prepared_theme.engine.update_active(|active| {
+            super::discovery::apply_font_registry_tokens(active, &resources.font_registry);
+        });
         let desired_providers = candidates
             .iter()
             .map(|candidate| (candidate.interface.clone(), candidate.module_id.clone()))
             .collect::<HashMap<_, _>>();
-        let current_configs = self
-            .installed_module_graph
-            .as_ref()
-            .map(|current_graph| {
-                let current_interface_catalog = self.interfaces.snapshot();
-                let (mut current, _) = backend_launch_candidates_from_graph_with_capabilities(
-                    current_graph,
-                    &self.modules,
-                    &self.settings_store,
-                    current_interface_catalog.as_ref(),
-                    &self.effective_capabilities,
-                );
-                for candidate in &mut current {
-                    self.apply_shell_runtime_settings(candidate);
-                }
-                current
-                    .into_iter()
-                    .map(|candidate| {
-                        (
-                            candidate.interface,
-                            (candidate.module_id, candidate.settings),
-                        )
-                    })
-                    .collect::<HashMap<_, _>>()
-            })
-            .unwrap_or_default();
         let plan = Arc::new(ActivationPlan {
             generation: self.activation_generation.saturating_add(1),
             profile_id: profile_id.clone(),
@@ -2212,7 +2596,7 @@ impl Shell {
             locale,
             settings,
             resources,
-            prepared_theme,
+            prepared_theme: Some(prepared_theme),
             catalog,
             effective_capabilities,
             desired_surfaces,
@@ -2220,43 +2604,18 @@ impl Shell {
             desired_providers,
             provider_candidates: candidates,
         });
-        let changed = plan
-            .provider_candidates
-            .iter()
-            .filter(|candidate| {
-                let running_matches = self
-                    .backend_runtimes
-                    .get(&candidate.interface)
-                    .is_some_and(|running| running.provider_id == candidate.module_id);
-                // The ambient `__shell` context is not provider configuration:
-                // a kept runtime receives the new one after commit.
-                let config_matches = current_configs.get(&candidate.interface).is_some_and(
-                    |(provider_id, settings)| {
-                        provider_id == &candidate.module_id
-                            && authored_backend_settings(settings)
-                                == authored_backend_settings(&candidate.settings)
-                    },
-                );
-                let grant_matches = self.effective_capabilities.get(&candidate.module_id)
-                    == plan.effective_capabilities.get(&candidate.module_id);
-                let manifest_matches =
-                    !manifest_changed(&self.modules, &candidate_modules, &candidate.module_id);
-                !(running_matches && config_matches && grant_matches && manifest_matches)
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-        let required_backends = changed
-            .iter()
-            .map(|candidate| candidate.interface.clone())
-            .collect::<Vec<_>>();
-        let candidate_preview = CandidatePreview::from_plan(&plan, required_backends);
-        let mut pending = PendingProfileSwitch {
-            plan: plan.clone(),
+        let mut candidate_preview = CandidatePreview::from_plan(&plan, required_backends);
+        if let Some(backends) = self.profile_candidates.as_ref() {
+            for interface in backends.slots.keys() {
+                if !backends.waiting.contains(interface) {
+                    candidate_preview = candidate_preview.with_backend_ready(interface);
+                }
+            }
+        }
+        let pending = PendingProfileSwitch {
+            plan,
             prepared_frontends,
-            candidate_backends: HashMap::new(),
-            waiting_backends: HashSet::new(),
-            candidate_started: HashSet::new(),
-            candidate_initial_states: HashMap::new(),
+            seeded_services,
             persist_active_profile,
             initial_active_profile,
             profile_authoring,
@@ -2265,59 +2624,15 @@ impl Shell {
             package_rollback: package_rollback.take(),
             profile_switch_ack: profile_switch_ack.take(),
         };
-        // A harness that leaves host-backed providers unspawned has no runtime
-        // for the candidates to prepare, so the switch commits without them.
-        #[cfg(test)]
-        let backends_suppressed = self
-            .replay
-            .as_ref()
-            .is_some_and(|replay| replay.suppress_backends);
-        #[cfg(not(test))]
-        let backends_suppressed = false;
-        if !changed.is_empty() && !backends_suppressed {
-            let Some(ctx) = self.backend_respawn.clone() else {
-                if let Some(rollback) = pending.rollback.take() {
-                    let _ = rollback.restore();
-                }
-                abort_package_transaction(
-                    pending.package_transaction.take(),
-                    pending.package_rollback.take(),
-                    self,
-                );
-                self.reject_profile_switch_with_ack(
-                    &profile_id,
-                    "backend runtime is unavailable while candidate providers need preparation"
-                        .into(),
-                    pending.profile_switch_ack.take(),
-                );
-                return VecDeque::new();
-            };
-            for candidate in changed {
-                let interface = candidate.interface.clone();
-                let event_provider_id = format!(
-                    "@mesh/profile-candidate/{}/{}/{}",
-                    profile_id, interface, candidate.module_id
-                );
-                let identity = self.next_backend_identity(&interface, plan.generation);
-                let slot = self.start_backend_candidate_with_event_id(
-                    &ctx.handle,
-                    ctx.tx.clone(),
-                    candidate,
-                    ctx.wake.clone(),
-                    event_provider_id,
-                    identity,
-                );
-                pending.waiting_backends.insert(interface.clone());
-                pending.candidate_backends.insert(interface, slot);
-            }
-        }
-
         self.candidate_preview = Some(Arc::new(candidate_preview));
         self.pending_profile_switch = Some(pending);
+        // Readiness reported while this turn mounted is still queued, so a
+        // provider still waiting is only adopted unready after the loop has
+        // drained it.
         if self
-            .pending_profile_switch
+            .profile_candidates
             .as_ref()
-            .is_some_and(|pending| pending.waiting_backends.is_empty())
+            .is_none_or(|backends| backends.waiting.is_empty())
         {
             return self.commit_pending_profile_switch();
         }
@@ -2335,56 +2650,37 @@ impl Shell {
         identity: mesh_core_backend::BackendIdentity,
         status: BackendRuntimeStatus,
     ) -> bool {
-        let needs_initial_state = self.service_requires_initial_state(interface);
-        let Some(pending) = self.pending_profile_switch.as_mut() else {
-            return false;
-        };
-        let is_candidate = pending
-            .candidate_backends
-            .get(interface)
-            .is_some_and(|slot| {
-                *slot
-                    .event_provider_id
-                    .read()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    == provider_id
-                    && *slot
-                        .identity
-                        .read()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
-                        == identity
-            });
-        if !is_candidate {
+        if !self.profile_candidate_is_pending_at_identity(interface, provider_id, identity) {
             return false;
         }
-        let candidate_module_id = pending
-            .candidate_backends
+        let needs_initial_state = self.service_requires_initial_state(interface);
+        let Some(backends) = self.profile_candidates.as_mut() else {
+            return false;
+        };
+        let candidate_module_id = backends
+            .slots
             .get(interface)
             .map(|slot| slot.provider_id.clone())
             .expect("profile candidate was checked above");
         let has_current_runtime = self.backend_runtimes.contains_key(interface);
-        let should_commit = if status == BackendRuntimeStatus::Running {
-            pending.candidate_started.insert(interface.to_string());
-            if !needs_initial_state || pending.candidate_initial_states.contains_key(interface) {
-                pending.waiting_backends.remove(interface);
-            }
-            pending.waiting_backends.is_empty()
-        } else {
-            false
-        };
         if status == BackendRuntimeStatus::Running {
-            self.mark_candidate_backend_ready(interface);
-            if should_commit {
-                let requests = self.commit_pending_profile_switch();
-                self.enqueue_effects(requests);
+            backends.started.insert(interface.to_string());
+            if !needs_initial_state || backends.initial_states.contains_key(interface) {
+                backends.waiting.remove(interface);
             }
+            self.mark_switch(&format!(
+                "candidate {interface} ({candidate_module_id}) running"
+            ));
+            self.mark_candidate_backend_ready(interface);
+            let requests = self.commit_profile_switch_when_all_ready();
+            self.enqueue_effects(requests);
         } else if matches!(
             status,
             BackendRuntimeStatus::InitFailed
                 | BackendRuntimeStatus::Failed
                 | BackendRuntimeStatus::Stopped
         ) {
-            self.abort_pending_profile_switch(format!(
+            self.abort_profile_transition(format!(
                 "provider {provider_id} failed to initialize for {interface}"
             ));
             if !has_current_runtime {
@@ -2405,33 +2701,23 @@ impl Shell {
         identity: mesh_core_backend::BackendIdentity,
         event: &ServiceEvent,
     ) -> bool {
-        let Some(pending) = self.pending_profile_switch.as_ref() else {
-            return false;
-        };
-        let Some(candidate) = pending.candidate_backends.get(interface) else {
-            return false;
-        };
-        let is_candidate = candidate
-            .event_provider_id
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .as_str()
-            == provider_id;
-        let identity_matches = *candidate
-            .identity
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            == identity;
-        if !is_candidate || !identity_matches {
+        if !self.profile_candidate_is_pending_at_identity(interface, provider_id, identity) {
             return false;
         }
-        let actual_provider_id = candidate.provider_id.clone();
+        let Some(actual_provider_id) = self
+            .profile_candidates
+            .as_ref()
+            .and_then(|backends| backends.slots.get(interface))
+            .map(|slot| slot.provider_id.clone())
+        else {
+            return false;
+        };
         let ServiceEvent::Updated { payload, .. } = self.normalize_service_event(event.clone()) else {
             return true;
         };
         if !self.validate_service_state_shape(interface, &actual_provider_id, &payload) {
             let has_current_runtime = self.backend_runtimes.contains_key(interface);
-            self.abort_pending_profile_switch(format!(
+            self.abort_profile_transition(format!(
                 "provider {actual_provider_id} emitted an invalid initial service snapshot for {interface}"
             ));
             if !has_current_runtime {
@@ -2443,29 +2729,80 @@ impl Shell {
             }
             return true;
         }
-        let should_commit = if let Some(pending) = self.pending_profile_switch.as_mut() {
-            pending
-                .candidate_initial_states
-                .insert(interface.to_string(), payload);
-            if pending.candidate_started.contains(interface) {
-                pending.waiting_backends.remove(interface);
-            }
-            pending.waiting_backends.is_empty()
-        } else {
-            false
+        let Some(backends) = self.profile_candidates.as_mut() else {
+            return true;
         };
-        if should_commit {
-            let requests = self.commit_pending_profile_switch();
-            self.enqueue_effects(requests);
+        let first = backends
+            .initial_states
+            .insert(interface.to_string(), payload)
+            .is_none();
+        if backends.started.contains(interface) {
+            backends.waiting.remove(interface);
         }
+        if first {
+            self.mark_switch(&format!(
+                "candidate {interface} ({actual_provider_id}) snapshot"
+            ));
+        }
+        let requests = self.commit_profile_switch_when_all_ready();
+        self.enqueue_effects(requests);
         tracing::debug!(interface, provider_id, "buffered prepared profile snapshot");
         true
+    }
+
+    /// Commits the prepared switch once its frontends are mounted and every
+    /// candidate provider is ready, or once [`CANDIDATE_READY_WAIT`] has passed
+    /// since they started.
+    pub(in crate::shell) fn commit_profile_switch_when_ready(
+        &mut self,
+    ) -> VecDeque<SourcedRequest> {
+        if self.pending_profile_switch.is_none() {
+            return VecDeque::new();
+        }
+        let ready = self.profile_candidates.as_ref().is_none_or(|backends| {
+            backends.waiting.is_empty() || backends.started_at.elapsed() >= CANDIDATE_READY_WAIT
+        });
+        if !ready {
+            return VecDeque::new();
+        }
+        self.commit_pending_profile_switch()
+    }
+
+    /// Commits the prepared switch only once every candidate provider is
+    /// ready. Message handlers use this rather than the deadline, so a batch
+    /// drained in one turn is fully counted before the loop adopts
+    /// providers that are still starting.
+    fn commit_profile_switch_when_all_ready(&mut self) -> VecDeque<SourcedRequest> {
+        let ready = self.pending_profile_switch.is_some()
+            && self
+                .profile_candidates
+                .as_ref()
+                .is_none_or(|backends| backends.waiting.is_empty());
+        if !ready {
+            return VecDeque::new();
+        }
+        self.commit_pending_profile_switch()
+    }
+
+    /// When a prepared switch stops waiting for its candidate providers.
+    pub(in crate::shell) fn profile_candidate_deadline(&self) -> Option<std::time::Instant> {
+        self.pending_profile_switch.as_ref()?;
+        let backends = self.profile_candidates.as_ref()?;
+        (!backends.waiting.is_empty()).then(|| backends.started_at + CANDIDATE_READY_WAIT)
     }
 
     fn commit_pending_profile_switch(&mut self) -> VecDeque<SourcedRequest> {
         let Some(mut pending) = self.pending_profile_switch.take() else {
             return VecDeque::new();
         };
+        let mut backends = self.profile_candidates.take();
+        if let Some(backends) = backends.as_ref() {
+            self.mark_switch(&format!(
+                "{} of {} candidate backends ready",
+                backends.slots.len() - backends.waiting.len(),
+                backends.slots.len()
+            ));
+        }
         let plan = pending.plan.clone();
         let paths = match ProfilePaths::from_root_graph(&self.installed_module_graph_path()) {
             Ok(paths) => paths,
@@ -2517,6 +2854,8 @@ impl Shell {
                 }
             }
         }
+        let outgoing_theme = Arc::new(self.theme.active().clone());
+        let outgoing_icons = self.resource_snapshot.icon_registry.clone();
         if let Err(error) = self.commit_resource_snapshot_for_settings(
             &plan.resources,
             plan.settings.shell().icons.default_pack.clone(),
@@ -2568,15 +2907,21 @@ impl Shell {
         self.modules = super::discovery::graph_module_instances(&plan.graph, &self.modules);
         self.frontend_catalog
             .replace_with_graph(plan.catalog.clone(), None, &plan.graph);
+        let mut mount_checks = Vec::new();
         for prepared in &mut pending.prepared_frontends {
             prepared
                 .component
                 .adopt_frontend_catalog(self.frontend_catalog.clone());
-            prepared
-                .component
-                .record_deferred_declared_icon_diagnostics();
+            if let Some(check) = prepared.component.take_deferred_declared_icon_check() {
+                mount_checks.push(Box::new(move || check.run()) as Box<dyn FnOnce() + Send>);
+            }
         }
-        let initial_states = Arc::new(std::mem::take(&mut pending.candidate_initial_states));
+        self.pending_mount_checks.extend(mount_checks);
+        let (slots, started, initial_states) = match backends.take() {
+            Some(backends) => (backends.slots, backends.started, backends.initial_states),
+            None => Default::default(),
+        };
+        let initial_states = Arc::new(initial_states);
         // All fallible candidate work is complete. From this point on the
         // coordinator only swaps prepared values and retires old runtime
         // objects. The immutable ActiveSnapshot is published after those
@@ -2599,9 +2944,11 @@ impl Shell {
                 retired_effects.extend(self.retire_component(index, "profile replacement"));
             } else if !plan.desired_surfaces.contains(surface_id) {
                 handed_off.push(surface_id.clone());
+                self.components[index].pinned_theme = Some(outgoing_theme.clone());
             }
         }
         if !handed_off.is_empty() {
+            pin_outgoing_icon_modules(&outgoing_icons, &plan.resources.snapshot.icon_registry);
             self.profile_handoff = Some(ProfileHandoff {
                 retiring: handed_off,
                 incoming: prepared_surfaces.iter().cloned().collect(),
@@ -2610,8 +2957,20 @@ impl Shell {
             });
         }
         let mut requests = retired_effects;
-        for prepared in pending.prepared_frontends {
+        for mut prepared in pending.prepared_frontends {
             requests.extend(prepared.requests);
+            let origin = EffectOrigin {
+                module_id: prepared.component.id().to_string(),
+                runtime_id: prepared.component.surface_id().to_string(),
+            };
+            match self.seed_frontend_services_since(&mut prepared.component, &pending.seeded_services)
+            {
+                Ok(next) => requests.extend(origin.attribute(next)),
+                Err(error) => tracing::warn!(
+                    surface = prepared.component.surface_id(),
+                    "failed to deliver service updates published during the profile switch: {error}"
+                ),
+            }
             self.register_component(Box::new(prepared.component));
         }
         let mut prepared_states = Vec::new();
@@ -2625,7 +2984,7 @@ impl Shell {
         for interface in obsolete {
             self.stop_backend_runtime(&interface);
         }
-        for (interface, slot) in pending.candidate_backends {
+        for (interface, slot) in slots {
             let initial_state = initial_states.get(&interface).cloned();
             let provider_id = slot.provider_id.clone();
             let identity = *slot
@@ -2638,17 +2997,32 @@ impl Shell {
                 .unwrap_or_else(|poisoned| poisoned.into_inner()) = slot.provider_id.clone();
             self.backend_supervision.remove(&interface);
             self.replace_backend_runtime(interface.clone(), slot);
-            self.note_backend_running(&interface);
             if let Some(module) = self.modules.get_mut(&provider_id) {
                 module.clear_quarantine();
             }
-            self.record_backend_runtime_status_at_identity(
-                interface.clone(),
-                provider_id.clone(),
-                identity,
-                BackendRuntimeStatus::Running,
-                "backend runtime ready".to_string(),
-            );
+            // A provider adopted while still starting reports readiness, or
+            // failure into supervised recovery, as the active runtime. The
+            // status its predecessor left under the same module id would
+            // otherwise be retagged to this incarnation and reject it.
+            if !started.contains(&interface) {
+                if let Some(providers) = self.backend_runtime_statuses.get_mut(&interface) {
+                    if providers
+                        .get(&provider_id)
+                        .is_some_and(|entry| entry.identity != identity)
+                    {
+                        providers.remove(&provider_id);
+                    }
+                }
+            } else {
+                self.note_backend_running(&interface);
+                self.record_backend_runtime_status_at_identity(
+                    interface.clone(),
+                    provider_id.clone(),
+                    identity,
+                    BackendRuntimeStatus::Running,
+                    "backend runtime ready".to_string(),
+                );
+            }
             if let Some(payload) = initial_state {
                 prepared_states.push((interface, provider_id, payload));
             }
@@ -2797,6 +3171,7 @@ impl Shell {
         self.sync_frontend_catalog_components();
         self.refresh_backend_ambient_context();
         tracing::info!(profile_id = plan.profile_id, "switched shell profile live");
+        self.mark_switch("committed");
         requests
     }
 
@@ -2821,6 +3196,11 @@ impl Shell {
                     return requests;
                 }
                 let retiring = handoff.retiring.clone();
+                self.mark_switch(if incoming_painted {
+                    "incoming surfaces painted"
+                } else {
+                    "incoming paint deadline reached"
+                });
                 for surface_id in retiring {
                     if !self.surface_is_effectively_visible(&surface_id) {
                         continue;
@@ -2865,6 +3245,9 @@ impl Shell {
                 });
                 if !closing || now >= retire_by {
                     requests.extend(self.finish_profile_handoff());
+                    if let Some(mut timeline) = self.switch_timeline.take() {
+                        timeline.mark("previous profile retired");
+                    }
                 }
             }
         }
@@ -2883,6 +3266,7 @@ impl Shell {
         let Some(handoff) = self.profile_handoff.take() else {
             return VecDeque::new();
         };
+        mesh_core_icon::clear_module_registry_pins();
         let mut requests = VecDeque::new();
         for surface_id in handoff.retiring {
             if let Some(index) = self
@@ -2896,9 +3280,30 @@ impl Shell {
         requests
     }
 
-    fn abort_pending_profile_switch(&mut self, message: String) {
+    /// Aborts the transition in flight, prepared or still preparing resources.
+    fn abort_profile_transition(&mut self, message: String) {
         if let Some(pending) = self.pending_profile_switch.take() {
             self.abort_profile_candidate(pending, message);
+        } else if let Some(pending) = self.pending_resource_preparation.take() {
+            pending.resource_job.cancel();
+            self.retire_profile_candidates();
+            restore_module_config_if_present(pending.rollback);
+            abort_package_transaction(pending.package_transaction, pending.package_rollback, self);
+            self.reject_profile_switch_with_ack(
+                &pending.profile_id,
+                message,
+                pending.profile_switch_ack,
+            );
+        }
+    }
+
+    /// Stops the providers started for a transition that will not commit.
+    pub(in crate::shell) fn retire_profile_candidates(&mut self) {
+        self.candidate_backdrop = None;
+        if let Some(backends) = self.profile_candidates.take() {
+            for slot in backends.slots.into_values() {
+                self.retire_backend_runtime_slot(slot);
+            }
         }
     }
 
@@ -2913,9 +3318,7 @@ impl Shell {
         if let Some(lease) = pending.plan.resources.resource_lease.as_ref() {
             lease.retire();
         }
-        for slot in pending.candidate_backends.into_values() {
-            self.retire_backend_runtime_slot(slot);
-        }
+        self.retire_profile_candidates();
         restore_module_config_if_present(pending.rollback);
         abort_package_transaction(pending.package_transaction, pending.package_rollback, self);
         self.reject_profile_switch_with_ack(&profile_id, message, response);
@@ -3002,6 +3405,7 @@ fn customizable_slots(
         for node in nodes {
             match node {
                 TemplateNode::Slot(slot) if slot.customizable => out.push(slot),
+                TemplateNode::Slot(slot) => visit(&slot.children, out),
                 TemplateNode::Element(node) => visit(&node.children, out),
                 TemplateNode::Component(node) => visit(&node.children, out),
                 TemplateNode::If(node) => {

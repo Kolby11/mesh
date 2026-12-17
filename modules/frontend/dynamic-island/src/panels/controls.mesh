@@ -1,0 +1,439 @@
+<template>
+    <column class="ct-controls">
+        {#if current == "main"}
+            <row class="ct-tiles">
+                {#for tile in tiles key={tile.id}}
+                    <box class={tile.on and "ct-tile ct-tile-on" or "ct-tile"}>
+                        <button class="ct-tile-hit" onclick={onTile(tile.id)} disabled={not tile.available} pressed={tile.on} aria-label={tile.label .. ", " .. tile.state}>
+                            <icon class="ct-tile-glyph" name={tile.icon} size="22" />
+                            <text class="ct-tile-label">{tile.label}</text>
+                            <text class="ct-tile-state">{tile.state}</text>
+                        </button>
+                        {#if tile.page ~= ""}
+                            <button class="ct-tile-more" onclick={openPage(tile.page)} aria-label={t("controls.more", { name = tile.label })} title={t("controls.more", { name = tile.label })}>
+                                <icon class="ct-tile-more-glyph" name="go-next" size="16" />
+                            </button>
+                        {/if}
+                    </box>
+                {/for}
+            </row>
+            <column class="ct-sliders">
+                <row class="ct-slider-row">
+                    <button class="ct-slider-icon" onclick={onMute} disabled={not audio_available} aria-label={t("controls.mute")} title={t("controls.mute")}>
+                        <icon class="ct-slider-glyph" name={volume_icon} size="20" />
+                    </button>
+                    <slider class="ct-level" value={volume_value} min="0" max="100" onchange={onVolume} disabled={not audio_available} aria-label={t("controls.volume")} />
+                    <text class="ct-level-value" font-features="tnum">{volume_value .. "%"}</text>
+                </row>
+                <row class="ct-slider-row">
+                    <box class="ct-slider-icon">
+                        <icon class="ct-slider-glyph" name="display-brightness-high" size="20" />
+                    </box>
+                    <slider class="ct-level" value={brightness_value} min="0" max="100" onchange={onBrightness} disabled={not brightness_available} aria-label={t("controls.brightness")} />
+                    <text class="ct-level-value" font-features="tnum">{brightness_value .. "%"}</text>
+                </row>
+            </column>
+        {:else}
+            <row class="ct-page-head">
+                <button class="ct-back" onclick={backToMain} aria-label={t("controls.back")} title={t("controls.back")}>
+                    <icon class="ct-back-glyph" name="go-previous" size="20" />
+                </button>
+                <text class="ct-page-title">{page_title}</text>
+                {#if page_toggle ~= nil}
+                    <switch checked={page_toggle} onchange={onPageToggle} aria-label={page_title} />
+                {/if}
+                {#if current ~= "audio"}
+                    <button class="ct-back" onclick={onRescan} aria-label={t("controls.scan")} title={t("controls.scan")}>
+                        <icon class="ct-back-glyph" name="view-refresh" size="20" />
+                    </button>
+                {/if}
+            </row>
+            {#if #rows == 0}
+                <column class="ct-empty">
+                    <text class="ct-empty-text">{empty_label}</text>
+                </column>
+            {:else}
+                <scroll class="ct-rows" scroll-fade="20px">
+                    {#for item in rows key={item.id}}
+                        <button class={item.active and "ct-row ct-row-active" or "ct-row"} onclick={onRow(item.id)} aria-label={item.label .. ", " .. item.detail}>
+                            <icon class="ct-row-glyph" name={item.icon} size="20" />
+                            <column class="ct-row-copy">
+                                <text class="ct-row-label">{item.label}</text>
+                                <text class="ct-row-detail">{item.detail}</text>
+                            </column>
+                            {#if item.active}
+                                <icon class="ct-row-check" name="object-select" size="18" />
+                            {/if}
+                        </button>
+                    {/for}
+                </scroll>
+            {/if}
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local icons = require("@mesh/dynamic-island/icons")
+local audio = require("@mesh/audio/model")
+local ok_devices, devices = pcall(require, "mesh.audio-devices")
+local brightness = require("@mesh/brightness/model")
+local network = require("@mesh/network/model")
+local bluetooth = require("@mesh/bluetooth/model")
+local ok_notifications, notifications = pcall(require, "mesh.notifications")
+local ok_display, display = pcall(require, "mesh.display")
+local ok_recorder, recorder = pcall(require, "mesh.recorder")
+local ok_profile, power_profile = pcall(require, "mesh.power-profile")
+
+page = "main"
+onresize = nil
+onopen = nil
+
+current = "main"
+tiles = {}
+rows = {}
+page_title = ""
+page_toggle = nil
+empty_label = ""
+audio_available = false
+volume_value = 0
+volume_icon = "audio-volume-high"
+brightness_available = false
+brightness_value = 0
+
+local WIDTH = 610
+local MAIN_HEIGHT = 376
+local PAGE_HEIGHT = 560
+local NIGHT_KELVIN = 4000
+
+local function show(name)
+    current = name
+    if onresize then onresize("controls", WIDTH, name == "main" and MAIN_HEIGHT or PAGE_HEIGHT) end
+end
+
+effect(function()
+    show(page or "main")
+end)
+
+local function default_source()
+    if not ok_devices or not devices.available then return nil end
+    for _, source in devices.sources do
+        if source.default then return source end
+    end
+    return nil
+end
+
+effect(function()
+    local list = {}
+    local link = network.status()
+    local wifi_on = link.wifi_enabled
+    table.insert(list, {
+        id = "wifi", icon = icons.network(link), page = "wifi",
+        available = link.available, on = wifi_on,
+        label = t("network.wifi"),
+        state = wifi_on and (link.ssid ~= "" and link.ssid or t("controls.on")) or t("controls.off"),
+    })
+    local adapter = bluetooth.status()
+    table.insert(list, {
+        id = "bluetooth", icon = adapter.icon, page = "bluetooth",
+        available = adapter.available, on = adapter.powered,
+        label = t("face.bluetooth"),
+        state = adapter.device ~= "" and adapter.device or (adapter.powered and t("controls.on") or t("controls.off")),
+    })
+    local dnd = ok_notifications and notifications.available and notifications.dnd
+    table.insert(list, {
+        id = "dnd", icon = dnd and "notifications-disabled" or "notifications", page = "",
+        available = ok_notifications and notifications.available, on = dnd,
+        label = t("notifications.dnd"), state = dnd and t("controls.on") or t("controls.off"),
+    })
+    local night = ok_display and display.available and display.night_light
+    table.insert(list, {
+        id = "night", icon = "night-light", page = "",
+        available = ok_display and display.available, on = night,
+        label = t("controls.night_light"), state = night and t("controls.on") or t("controls.off"),
+    })
+    local source = default_source()
+    local mic_muted = source ~= nil and source.muted
+    table.insert(list, {
+        id = "mic", icon = mic_muted and "microphone-disabled" or "audio-input-microphone", page = "",
+        available = source ~= nil, on = source ~= nil and not mic_muted,
+        label = t("controls.microphone"),
+        state = source == nil and t("controls.off") or (mic_muted and t("controls.muted") or t("controls.on")),
+    })
+    local recording = ok_recorder and recorder.available and recorder.recording
+    table.insert(list, {
+        id = "record", icon = "media-record", page = "",
+        available = ok_recorder and recorder.available, on = recording,
+        label = t("panel.capture"), state = recording and t("controls.recording") or t("controls.off"),
+    })
+    local profile = ok_profile and power_profile.available and power_profile.profile or ""
+    table.insert(list, {
+        id = "profile", icon = "power-profile", page = "",
+        available = ok_profile and power_profile.available, on = profile == "performance",
+        label = t("controls.power_profile"),
+        state = profile ~= "" and t("controls.profile." .. profile) or t("controls.off"),
+    })
+    table.insert(list, {
+        id = "audio", icon = "audio-volume-high", page = "audio",
+        available = ok_devices and devices.available, on = false,
+        label = t("controls.output"), state = t("controls.devices"),
+    })
+    tiles = list
+end)
+
+effect(function()
+    local output = audio.volume()
+    audio_available = output.available
+    volume_value = output.percent
+    volume_icon = output.icon
+end)
+
+effect(function()
+    local backlight = brightness.level()
+    brightness_available = backlight.available
+    brightness_value = backlight.percent
+end)
+
+effect(function()
+    local list = {}
+    page_toggle = nil
+    if current == "wifi" then
+        page_title = t("network.wifi")
+        empty_label = t("controls.no_networks")
+        local link = network.status()
+        if link.available then
+            page_toggle = link.wifi_enabled
+            for _, item in network.networks() do
+                table.insert(list, {
+                    id = item.id,
+                    icon = icons.signal(item.strength),
+                    label = item.ssid ~= "" and item.ssid or t("controls.hidden_network"),
+                    detail = item.connected and t("controls.connected")
+                        or (item.secured and t("controls.secured") or t("controls.open_network")),
+                    active = item.connected,
+                })
+            end
+        end
+    elseif current == "bluetooth" then
+        page_title = t("face.bluetooth")
+        empty_label = t("controls.no_devices")
+        local adapter = bluetooth.status()
+        if adapter.available then
+            page_toggle = adapter.powered
+            for _, device in bluetooth.devices() do
+                local detail = device.connected and t("controls.connected")
+                    or (device.paired and t("controls.paired") or t("controls.nearby"))
+                if device.connected and device.battery > 0 then
+                    detail = detail .. " · " .. device.battery .. "%"
+                end
+                table.insert(list, {
+                    id = device.id,
+                    icon = device.icon,
+                    label = device.name,
+                    detail = detail,
+                    active = device.connected,
+                })
+            end
+        end
+    elseif current == "audio" then
+        page_title = t("controls.output")
+        empty_label = t("controls.no_devices")
+        if ok_devices and devices.available then
+            for _, sink in devices.sinks do
+                table.insert(list, {
+                    id = tostring(sink.id),
+                    icon = "audio-volume-high",
+                    label = sink.name,
+                    detail = sink.muted and t("controls.muted") or (sink.volume .. "%"),
+                    active = sink.default,
+                })
+            end
+        end
+    end
+    rows = list
+end)
+
+function openPage(name)
+    show(name)
+    if name == "wifi" then network.scan() end
+    if name == "bluetooth" then bluetooth.scan() end
+end
+
+function backToMain()
+    show("main")
+end
+
+function onTile(id)
+    if id == "wifi" then
+        network.toggle_wifi()
+    elseif id == "bluetooth" then
+        bluetooth.toggle()
+    elseif id == "dnd" and ok_notifications and notifications.available then
+        notifications.set_dnd(not notifications.dnd)
+    elseif id == "night" and ok_display and display.available then
+        local kelvin = display.night_light_kelvin > 0 and display.night_light_kelvin or NIGHT_KELVIN
+        display.set_night_light(not display.night_light, kelvin)
+    elseif id == "mic" then
+        local source = default_source()
+        if source then devices.set_muted(source.id, not source.muted) end
+    elseif id == "record" and ok_recorder and recorder.available then
+        recorder.toggle()
+    elseif id == "profile" and ok_profile and power_profile.available then
+        local profiles = power_profile.profiles
+        local index = table.find(profiles, power_profile.profile) or 0
+        local next_profile = profiles[index % #profiles + 1]
+        if next_profile then power_profile.set_profile(next_profile) end
+    elseif id == "audio" then
+        openPage("audio")
+    end
+end
+
+function onPageToggle(value)
+    if current == "wifi" then
+        network.set_wifi_enabled(value)
+    elseif current == "bluetooth" then
+        bluetooth.set_enabled(value)
+    end
+end
+
+function onRescan()
+    if current == "wifi" then network.scan() end
+    if current == "bluetooth" then bluetooth.scan() end
+end
+
+function onRow(id)
+    if current == "wifi" then
+        network.connect(id)
+    elseif current == "bluetooth" then
+        bluetooth.toggle_connection(id)
+    elseif current == "audio" and ok_devices then
+        devices.set_default(tonumber(id))
+    end
+end
+
+function onMute()
+    audio.toggle_mute()
+end
+
+function onVolume(value)
+    audio.set(value)
+end
+
+function onBrightness(value)
+    brightness.set(value)
+end
+</script>
+
+<style>
+    .ct-controls { width: 100%; height: 100%; gap: 14px; padding: 2px; }
+    .ct-tiles { gap: 8px; flex-wrap: wrap; }
+
+    .ct-tile {
+        width: 139px;
+        flex-shrink: 0;
+        height: 112px;
+        border-radius: var(--island-tile-radius);
+        background: var(--island-tile);
+        color: var(--island-text);
+        transition: background-color 180ms cubic-bezier(0.2, 0, 0, 1), color 180ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .ct-tile.ct-tile-on { background: var(--island-accent); color: var(--island-on-accent); }
+
+    .ct-tile-hit {
+        width: 100%;
+        height: 100%;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: flex-start;
+        padding: 12px;
+        gap: 2px;
+        border-radius: var(--island-tile-radius);
+        background: transparent;
+        color: inherit;
+        transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .ct-tile-hit:hover { background: var(--island-tile); }
+    .ct-tile-hit:active { transform: scale(0.97); }
+    .ct-tile-glyph { width: 22px; height: 22px; color: inherit; }
+
+    .ct-tile-more {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: 14px;
+        background: var(--island-tile);
+        color: inherit;
+    }
+
+    .ct-tile-more:hover { background: var(--island-tile-hover); }
+    .ct-tile-more-glyph { width: 16px; height: 16px; color: inherit; }
+    .ct-tile-label { margin-top: auto; font-size: 13px; font-weight: 700; color: inherit; }
+    .ct-tile-state { font-size: 11px; white-space: nowrap; text-overflow: ellipsis; color: inherit; opacity: 0.75; }
+    .ct-sliders { gap: 6px; padding: 0 4px; }
+    .ct-slider-row { height: 44px; gap: 12px; align-items: center; }
+
+    .ct-slider-icon {
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: 18px;
+        background: var(--island-tile);
+        color: var(--island-text);
+    }
+
+    .ct-slider-glyph { width: 20px; height: 20px; color: inherit; }
+    .ct-level { flex-grow: 1; height: 28px; padding: 0; }
+    .ct-level::track { height: 6px; border-radius: 3px; background-color: var(--island-tile-hover); }
+    .ct-level::fill { height: 6px; border-radius: 3px; background-color: var(--island-accent); }
+    .ct-level::thumb { width: 18px; height: 18px; border-radius: 9px; background-color: var(--island-text); }
+    .ct-level-value { width: 44px; font-size: 13px; text-align: right; color: var(--island-text-muted); }
+    .ct-page-head { height: 40px; gap: 10px; align-items: center; }
+
+    .ct-back {
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: 18px;
+        background: var(--island-tile);
+        color: var(--island-text);
+    }
+
+    .ct-back:hover { background: var(--island-tile-hover); }
+    .ct-back-glyph { width: 20px; height: 20px; color: inherit; }
+    .ct-page-title { flex-grow: 1; height: auto; font-size: 20px; font-weight: 700; color: var(--island-text); }
+    .ct-empty { flex-grow: 1; align-items: center; justify-content: center; }
+    .ct-empty-text { font-size: 14px; color: var(--island-text-muted); }
+    .ct-rows { flex-grow: 1; gap: 6px; }
+
+    .ct-row {
+        height: 56px;
+        flex-shrink: 0;
+        padding: 0 14px;
+        gap: 12px;
+        align-items: center;
+        justify-content: flex-start;
+        border-radius: 14px;
+        background: var(--island-tile);
+        color: var(--island-text);
+        transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .ct-row:hover { background: var(--island-tile-hover); }
+    .ct-row.ct-row-active { border: 1px solid var(--island-accent); }
+    .ct-row-glyph { width: 20px; height: 20px; color: var(--island-accent); }
+    .ct-row-copy { flex-grow: 1; min-width: 0; }
+    .ct-row-label { font-size: 14px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text); }
+    .ct-row-detail { font-size: 12px; color: var(--island-text-muted); }
+    .ct-row-check { width: 18px; height: 18px; color: var(--island-accent); }
+</style>

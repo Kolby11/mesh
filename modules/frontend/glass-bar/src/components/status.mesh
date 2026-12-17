@@ -30,8 +30,9 @@
             <icon class="status-glyph status-glyph-dark" class:compact-battery-text={props.compact} name={battery_glyph} size="13" />
             <text class="status-label status-label-dark" class:compact-battery-text={props.compact} class:compact-low-text={props.compact and battery_low} hidden={not battery_show}>{battery_text}</text>
         </button>
+        <Notices compact={props.compact} rail={props.rail} />
         <button class="status-pill status-round control-trigger" class:compact-pill={props.compact} class:rail-pill={props.rail} ref="glassControls" title={t("controls.title")} aria-label={t("controls.title")} aria-haspopup="true">
-            <icon class="status-glyph" name="settings" size="16" />
+            <icon class="status-glyph" name="configure" size="16" />
             <ControlCenter rail={props.rail} bind:this={controls} />
         </button>
     </row>
@@ -49,10 +50,10 @@ local function pref(name, fallback)
 end
 local t = import("mesh.i18n", "t")
 local ControlCenter = require("./control-center.mesh")
-local audio = require("mesh.audio")
-local power = require("mesh.power")
-local network = require("mesh.network")
-local volume = require("@mesh/volume-presentation/volume")
+local Notices = require("./notices.mesh")
+local audio = require("@mesh/audio/model")
+local power = require("@mesh/power/model")
+local network = require("@mesh/network/model")
 
 language = string.upper(string.sub(mesh.locale.current() or "en", 1, 2))
 
@@ -74,45 +75,35 @@ battery_low = false
 battery_show = true
 
 effect(function()
-    if network.available ~= true or network.kind == "none" then
-        network_glyph = "network-wireless-offline"
+    local link = network.status()
+    network_glyph = link.icon
+    if not link.connected then
         network_label = t("status.offline")
-    elseif network.kind == "ethernet" then
-        network_glyph = "network-wired"
+    elseif link.kind == "ethernet" then
         network_label = t("status.wired")
     else
-        local signal = network.signal or 0
-        network_glyph = signal >= 66 and "network-wireless-signal-excellent"
-            or signal >= 33 and "network-wireless-signal-ok"
-            or "network-wireless-signal-weak"
-        network_label = ((network.ssid or "") ~= "" and network.ssid or t("status.wifi")) .. " · " .. tostring(signal) .. "%"
+        network_label = (link.ssid ~= "" and link.ssid or t("status.wifi")) .. " · " .. tostring(link.strength) .. "%"
     end
 end)
 
 effect(function()
-    if audio.available ~= true then
+    local volume = audio.volume()
+    volume_glyph = volume.icon
+    if not volume.available then
         volume_text = "--"
-        volume_glyph = "audio-volume-muted"
         volume_label = t("status.volume_unavailable")
         volume_hint = volume_label
         return
     end
-    local percent = volume.percent(audio.percent)
-    volume_text = tostring(percent) .. "%"
-    volume_glyph = volume.icon(percent, audio.muted)
-    volume_label = audio.muted and t("status.muted") or t("status.volume_value", { value = volume_text })
+    volume_text = tostring(volume.percent) .. "%"
+    volume_label = volume.muted and t("status.muted") or t("status.volume_value", { value = volume_text })
     volume_hint = volume_label .. " · " .. t("status.volume_hint")
 end)
 
--- A battery that reports no capacity and no charge is a placeholder, not a
--- battery: desktops and sessions without UPower show no pill at all.
-local function has_battery()
-    if power.available ~= true then return false end
-    return (power.energy_full_watt_hours or 0) > 0 or (power.level or 0) > 0
-end
-
+-- Desktops and sessions without UPower show no pill at all.
 effect(function()
-    battery_present = has_battery()
+    local cell = power.battery()
+    battery_present = cell.present
     if not battery_present then
         battery_text = "--"
         battery_glyph = "battery-caution"
@@ -120,17 +111,12 @@ effect(function()
         battery_low = false
         return
     end
-    local level = power.level or 0
-    level = math.clamp(math.floor(level + 0.5), 0, 100)
+    local level = cell.percent
     battery_text = tostring(level) .. "%"
     battery_show = pref("show_battery_percent", true)
-    battery_low = level <= (tonumber(pref("low_battery_percent", 15)) or 15) and not power.charging
-    battery_glyph = power.charging and "battery-full-charging"
-        or level >= 90 and "battery-full"
-        or level >= 50 and "battery-good"
-        or level >= 20 and "battery-low"
-        or "battery-caution"
-    battery_label = t(power.charging and "status.battery_charging" or "status.battery_value", { value = battery_text })
+    battery_low = level <= (tonumber(pref("low_battery_percent", power.LOW_PERCENT)) or power.LOW_PERCENT) and not cell.charging
+    battery_glyph = cell.icon
+    battery_label = t(cell.charging and "status.battery_charging" or "status.battery_value", { value = battery_text })
 end)
 
 -- Status pills that have no control of their own open the control center,
@@ -147,9 +133,7 @@ end
 -- Without an audio service there is nothing to mute; the control center
 -- explains the state instead.
 function onVolumeClick()
-    if audio.available == true then
-        audio.toggle_mute()
-    else
+    if not audio.toggle_mute() then
         onOpenControls()
     end
 end
@@ -159,9 +143,9 @@ end
 function onVolumeKey(event)
     local key = event and event.key
     if key == "ArrowUp" or key == "ArrowRight" then
-        audio.volume_up()
+        audio.raise()
     elseif key == "ArrowDown" or key == "ArrowLeft" then
-        audio.volume_down()
+        audio.lower()
     end
 end
 
@@ -169,9 +153,9 @@ function onVolumeScroll(event)
     local delta = event and event.delta or {}
     local dy = tonumber(delta.y) or 0
     if dy > 0 then
-        audio.volume_up()
+        audio.raise()
     elseif dy < 0 then
-        audio.volume_down()
+        audio.lower()
     end
 end
 </script>

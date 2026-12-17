@@ -55,6 +55,17 @@ impl ScriptContext {
         source: &str,
         call_binding: bool,
     ) -> Result<Option<HandlerTarget>, ScriptError> {
+        self.bind_unlocated_event_expression(expression, locals, source, call_binding)
+            .map_err(|error| self.locate_template_expression_error(expression.source(), error))
+    }
+
+    fn bind_unlocated_event_expression(
+        &self,
+        expression: &CompiledExpression,
+        locals: &Map<String, Value>,
+        source: &str,
+        call_binding: bool,
+    ) -> Result<Option<HandlerTarget>, ScriptError> {
         let _budget = self.realm_policy.begin_callback();
         let binding = (
             expression.source().to_owned(),

@@ -5,13 +5,16 @@ use std::ops::Range;
 use std::sync::OnceLock;
 
 /// The newest semantic token contract this runtime knows.
-pub const SEMANTIC_TOKEN_CONTRACT_VERSION: &str = "1.1";
+pub const SEMANTIC_TOKEN_CONTRACT_VERSION: &str = "1.3";
 
 const FIRST_TOKEN_CONTRACT_VERSION: &str = "1.0";
 
 #[derive(Debug, Deserialize)]
 pub struct SemanticTokenContract {
     pub version: String,
+    /// Inherited context keys, their values, defaults and fallback chains.
+    #[serde(default)]
+    pub context: crate::context::ContextVocabulary,
     pub tokens: Vec<SemanticToken>,
 }
 

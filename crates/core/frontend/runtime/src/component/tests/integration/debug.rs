@@ -511,7 +511,7 @@ fn debug_inspector_modules_view_renders_uses_provides_graph() {
 pub(crate) use crate::component::testing::settings_catalog;
 
 #[test]
-fn settings_surface_renders_backend_pages_and_advanced_controls() {
+fn settings_surface_renders_backend_pages_and_advanced_controls_from_the_package_service() {
     let mut component = real_frontend_module_component("@mesh/settings", settings_catalog());
     {
         let theme = default_theme();
@@ -522,16 +522,15 @@ fn settings_surface_renders_backend_pages_and_advanced_controls() {
     }
     component
         .handle_service_event(&ServiceEvent::Updated {
-            service: "mesh.debug".into(),
-            source_module: "@mesh/core-debug".into(),
+            service: "mesh.packages".into(),
+            source_module: "@mesh/shell".into(),
             payload: serde_json::json!({
-                "overlay_enabled": false,
-                "profiling_enabled": false,
-                "profiling_session_id": 0,
-                "modules": [],
-                "module_graph": [
+                "profiles": [],
+                "active_profile": "",
+                "providers": {},
+                "modules": [
                     {
-                        "module_id": "@mesh/navigation-bar",
+                        "id": "@mesh/navigation-bar",
                         "kind": "ui",
                         "enabled": true,
                         "path": "modules/frontend/navigation-bar/module.json",
@@ -566,11 +565,7 @@ fn settings_surface_renders_backend_pages_and_advanced_controls() {
                                     }
                                 }
                             },
-                            "settings_values": { "blur_enabled": false },
                             "settings_instances": ["@mesh/navigation-bar#bottom"],
-                            "settings_instance_values": {
-                                "@mesh/navigation-bar#bottom": { "blur_enabled": true }
-                            },
                             "i18n": ["en:config/i18n/en.json"],
                             "required_icons": ["audio-volume-muted"],
                             "optional_icons": []
@@ -579,7 +574,7 @@ fn settings_surface_renders_backend_pages_and_advanced_controls() {
                         "health": []
                     },
                     {
-                        "module_id": "@mesh/pipewire-audio",
+                        "id": "@mesh/pipewire-audio",
                         "kind": "backend",
                         "enabled": true,
                         "path": "modules/backend/pipewire-audio/module.json",
@@ -606,7 +601,7 @@ fn settings_surface_renders_backend_pages_and_advanced_controls() {
                         "health": []
                     },
                     {
-                        "module_id": "@mesh/pulseaudio-audio",
+                        "id": "@mesh/pulseaudio-audio",
                         "kind": "backend",
                         "enabled": true,
                         "root_layout": false,
@@ -634,7 +629,7 @@ fn settings_surface_renders_backend_pages_and_advanced_controls() {
                         "health": []
                     },
                     {
-                        "module_id": "@mesh/material-dark",
+                        "id": "@mesh/material-dark",
                         "kind": "theme",
                         "enabled": true,
                         "uses": {},
@@ -644,7 +639,7 @@ fn settings_surface_renders_backend_pages_and_advanced_controls() {
                         "diagnostics": []
                     },
                     {
-                        "module_id": "@mesh/material-light",
+                        "id": "@mesh/material-light",
                         "kind": "theme",
                         "enabled": true,
                         "uses": {},
@@ -654,7 +649,7 @@ fn settings_surface_renders_backend_pages_and_advanced_controls() {
                         "diagnostics": []
                     },
                     {
-                        "module_id": "@mesh/gruvbox-dark",
+                        "id": "@mesh/gruvbox-dark",
                         "kind": "theme",
                         "enabled": true,
                         "uses": {},
@@ -663,28 +658,45 @@ fn settings_surface_renders_backend_pages_and_advanced_controls() {
                         },
                         "diagnostics": []
                     }
-                ],
-                "interfaces": [],
-                "backend_runtimes": [],
-                "active_surfaces": ["@mesh/settings"],
-                "benchmarks": { "scenarios": [] },
-                "profiling": serde_json::Value::Null
+                ]
             }),
         })
         .unwrap();
     component
         .handle_service_event(&ServiceEvent::Updated {
+            service: "mesh.settings".into(),
+            source_module: "@mesh/shell".into(),
+            payload: serde_json::json!({
+                "revision": "1",
+                "durable_revision": "1",
+                "namespaces": {
+                    "@mesh/navigation-bar": {
+                        "props": {
+                            "global": { "blur_enabled": false },
+                            "instances": {
+                                "@mesh/navigation-bar#bottom": { "blur_enabled": true }
+                            }
+                        }
+                    }
+                }
+            }),
+        })
+        .unwrap();
+    component
+        // The theme service names themes `<module>:<id>` while the package
+        // graph lists them bare; both describe the same Gruvbox card.
+        .handle_service_event(&ServiceEvent::Updated {
             service: "mesh.theme".into(),
             source_module: "@mesh/core-settings".into(),
             payload: serde_json::json!({
-                "current": "gruvbox-dark",
-                "theme_id": "gruvbox-dark",
+                "current": "@mesh/gruvbox-dark:gruvbox-dark",
+                "theme_id": "@mesh/gruvbox-dark:gruvbox-dark",
                 "is_dark": true,
                 "themes": [
-                    { "id": "gruvbox-dark", "label": "Gruvbox Dark" }
+                    { "id": "@mesh/gruvbox-dark:gruvbox-dark", "label": "Gruvbox Dark" }
                 ],
                 "available": [
-                    "gruvbox-dark"
+                    "@mesh/gruvbox-dark:gruvbox-dark"
                 ],
                 "system_resources": {
                     "active_icon_theme": "Papirus-Dark",
@@ -1000,7 +1012,7 @@ fn settings_surface_renders_backend_pages_and_advanced_controls() {
     let requests = component
         .call_namespaced_handler(
             "__mesh_embed__::@mesh/settings/local:AppearancePage::onThemeSelect",
-            &[serde_json::json!("material-light")],
+            &[serde_json::json!("@mesh/material-light:material-light")],
         )
         .unwrap();
     match requests.as_slice() {
@@ -1014,7 +1026,7 @@ fn settings_surface_renders_backend_pages_and_advanced_controls() {
         ] => {
             assert_eq!(interface, "mesh.theme");
             assert_eq!(command, "set_theme");
-            assert_eq!(payload["theme_id"], serde_json::json!("material-light"));
+            assert_eq!(payload["theme_id"], serde_json::json!("@mesh/material-light:material-light"));
         }
         other => panic!("expected theme change request, got {other:?}"),
     }

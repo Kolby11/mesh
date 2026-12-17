@@ -512,6 +512,60 @@ pub fn pointer_cursor_at(node: &WidgetNode, x: f32, y: f32) -> Option<Cursor> {
     .filter(|cursor| *cursor != Cursor::Auto)
 }
 
+/// The surface area that should take compositor pointer input, in surface
+/// coordinates, when the component root declares `pointer-events: none`.
+///
+/// `tree` is the surface tree; a synthetic `surface` wrapper is skipped so the
+/// first component root decides. Returns `None` when that root is itself a
+/// pointer target, meaning the whole surface takes input. Otherwise returns the
+/// bounding box of every visible node that receives pointer input, using final
+/// layout and transforms; the box is empty (zero size) when no node does.
+pub fn pointer_input_bounds(tree: &WidgetNode) -> Option<mesh_core_elements::LayoutRect> {
+    let root = tree
+        .tag
+        .eq("surface")
+        .then(|| tree.children.first())
+        .flatten()
+        .unwrap_or(tree);
+    if receives_pointer(root, true) {
+        return None;
+    }
+    let mut bounds: Option<ContentBounds> = None;
+    collect_pointer_input_bounds(root, root_transform(0.0, 0.0), false, &mut bounds);
+    let (min_x, min_y, max_x, max_y) = bounds.unwrap_or_default();
+    Some(mesh_core_elements::LayoutRect {
+        x: min_x,
+        y: min_y,
+        width: (max_x - min_x).max(0.0),
+        height: (max_y - min_y).max(0.0),
+    })
+}
+
+fn collect_pointer_input_bounds(
+    node: &WidgetNode,
+    parent_transform: AffineTransform,
+    inherited_pointer: bool,
+    bounds: &mut Option<ContentBounds>,
+) {
+    if !node_allows(node, InteractionTarget::Pointer) {
+        return;
+    }
+    let world = node_world_transform(parent_transform, node);
+    let pointer = receives_pointer(node, inherited_pointer);
+    if pointer {
+        let rect = node_rect_with_transform(node, world);
+        *bounds = Some(union_bounds(*bounds, rect));
+        // A clipping target already covers every point its children can be hit at.
+        if node_clips_children(node) {
+            return;
+        }
+    }
+    let child_world = child_world_transform(world, node);
+    for child in &node.children {
+        collect_pointer_input_bounds(child, child_world, pointer, bounds);
+    }
+}
+
 /// Whether `node` can be a pointer target, given whether its parent could:
 /// `pointer-events` is inherited, and `auto` re-enables a `none` subtree.
 pub(crate) fn receives_pointer(node: &WidgetNode, inherited: bool) -> bool {
@@ -1534,6 +1588,56 @@ mod tests {
             crate::focus::find_focusable_at(&root, 30.0, 20.0).as_deref(),
             Some("raised")
         );
+    }
+
+    #[test]
+    fn pointer_input_bounds_cover_the_targets_of_a_pointer_transparent_root() {
+        fn node(tag: &str, rect: (f32, f32, f32, f32)) -> WidgetNode {
+            let mut node = WidgetNode::new(tag);
+            node.layout = LayoutRect {
+                x: rect.0,
+                y: rect.1,
+                width: rect.2,
+                height: rect.3,
+            };
+            node
+        }
+        let mut wrapper = node("surface", (0.0, 0.0, 1920.0, 600.0));
+        let mut root = node("column", (0.0, 0.0, 1920.0, 600.0));
+        assert_eq!(
+            {
+                wrapper.children = vec![root.clone()].into();
+                pointer_input_bounds(&wrapper)
+            },
+            None,
+            "a root that takes pointer input keeps the whole surface"
+        );
+
+        root.computed_style.pointer_events = Some(PointerEvents::None);
+        let mut island = node("box", (660.0, 6.0, 600.0, 48.0));
+        island.computed_style.pointer_events = Some(PointerEvents::Auto);
+        island.children.push(node("button", (700.0, 10.0, 40.0, 40.0)));
+        let mut hidden = node("box", (0.0, 400.0, 1920.0, 200.0));
+        hidden.computed_style.pointer_events = Some(PointerEvents::Auto);
+        hidden.computed_style.display = mesh_core_elements::style::Display::None;
+        let mut edge = node("box", (860.0, 0.0, 200.0, 3.0));
+        edge.computed_style.pointer_events = Some(PointerEvents::Auto);
+        root.children = vec![island, hidden, node("box", (0.0, 0.0, 1920.0, 600.0)), edge].into();
+        wrapper.children = vec![root.clone()].into();
+        assert_eq!(
+            pointer_input_bounds(&wrapper),
+            Some(LayoutRect {
+                x: 660.0,
+                y: 0.0,
+                width: 600.0,
+                height: 54.0,
+            })
+        );
+
+        root.children.clear();
+        wrapper.children = vec![root].into();
+        let empty = pointer_input_bounds(&wrapper).expect("a transparent root restricts input");
+        assert_eq!((empty.width, empty.height), (0.0, 0.0));
     }
 
     #[test]

@@ -18,10 +18,12 @@
           },
           "active": {
             "type": "boolean",
+            "default": false,
             "description": "Whether any audio is being analysed; false while silent"
           },
           "bars": {
             "type": "float[]",
+            "default": [],
             "description": "Bar levels from low to high frequency, each 0 to 1"
           }
         },

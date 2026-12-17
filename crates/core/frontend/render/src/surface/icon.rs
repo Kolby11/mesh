@@ -390,13 +390,15 @@ fn resolve_icon_for_render(module_id: &str, name: &str, size: u32) -> Option<Ico
     let result_key = key.clone();
     let cancellation_key = key.clone();
     let cancellation_sender = result_sender.clone();
-    let job_module_id = module_id.to_string();
+    // Bound now: a profile hand-off can clear this module's registry pin
+    // before the worker runs.
+    let lookup = mesh_core_icon::ModuleIconLookup::new(module_id);
     let job_name = name.to_string();
     let scheduled = broker.submit(
         ICON_RESOLUTION_WORK_BYTES,
         move |context: ResourceBrokerContext| {
             let resolution = context.is_current().then(|| {
-                mesh_core_icon::resolve_icon_for_module_on_worker(&job_module_id, &job_name, size)
+                lookup.resolve_on_worker(&job_name, size)
             });
             let cancelled = !context.is_current() || resolution.is_none();
             let reservation = context.into_reservation();
@@ -743,6 +745,42 @@ fn raster_cache() -> &'static Mutex<ByteLruCache<RasterCacheKey, RasterVariant>>
             RASTER_CACHE_MAX_BYTES,
         ))
     })
+}
+
+/// Drop decoded images and raster variants that only these caches still hold.
+/// An image a retained scene, recording or upload references has more than
+/// one owner and stays, so nothing on screen loses its pixels; a hidden
+/// surface that shows again decodes what it needs anew. Returns the bytes
+/// released.
+pub fn release_unreferenced_images() -> usize {
+    let mut released = 0;
+    if let Some(cache) = IMAGE_CACHE.get()
+        && let Ok(mut cache) = cache.lock()
+    {
+        released += cache.retain(|_, entry| !image_is_unique(&entry.image));
+    }
+    if let Some(cache) = RASTER_CACHE.get()
+        && let Ok(mut cache) = cache.lock()
+    {
+        released += cache.retain(|_, variant| !image_is_unique(&variant.image));
+    }
+    released
+}
+
+/// Whether `image` is the only reference to its `SkImage`. skia-safe keeps
+/// its reference-count accessors private; `Image` is a transparent pointer to
+/// an `SkImage`, whose first base class is `SkRefCntBase`.
+pub(crate) fn image_is_unique(image: &skia_safe::Image) -> bool {
+    const _: () = assert!(
+        std::mem::size_of::<skia_safe::Image>()
+            == std::mem::size_of::<*const skia_bindings::SkRefCntBase>()
+    );
+    // SAFETY: the handle is a live, non-null `SkImage` pointer (see above);
+    // `C_SkRefCntBase_unique` only reads its atomic count.
+    unsafe {
+        let native: *const skia_bindings::SkRefCntBase = std::mem::transmute_copy(image);
+        skia_bindings::C_SkRefCntBase_unique(native)
+    }
 }
 
 fn source_identity_cache() -> &'static Mutex<ByteLruCache<Arc<Path>, CachedSourceIdentity>> {
@@ -2283,6 +2321,36 @@ mod tests {
         IMAGE_DECODE_RESULTS_READY.store(false, Ordering::Release);
         FILE_FRESHNESS_STAT_PROBES.store(0, Ordering::Relaxed);
         profiling::reset_raster_metrics();
+    }
+
+    #[test]
+    fn idle_release_keeps_only_images_something_else_still_holds() {
+        if crate::isolate_resource_state_test(
+            "surface::icon::tests::idle_release_keeps_only_images_something_else_still_holds",
+        ) {
+            return;
+        }
+        let _guard = icon_test_lock();
+        clear_icon_caches();
+        let td = tempfile::tempdir().unwrap();
+        let shown = td.path().join("shown.png");
+        let closed = td.path().join("closed.png");
+        for path in [&shown, &closed] {
+            ImageBuffer::from_pixel(4, 4, Rgba([10_u8, 20, 30, 255]))
+                .save(path)
+                .unwrap();
+        }
+        let held = get_or_load(&shown).unwrap();
+        drop(get_or_load(&closed).unwrap());
+        assert!(!image_is_unique(&held));
+
+        assert_eq!(release_unreferenced_images(), 4 * 4 * 4);
+        let mut cache = image_cache().lock().unwrap();
+        assert!(cache.get(shown.as_path()).is_some());
+        assert!(cache.get(closed.as_path()).is_none());
+        drop(cache);
+        drop(held);
+        assert_eq!(release_unreferenced_images(), 4 * 4 * 4);
     }
 
     fn file_freshness_stat_probes() -> usize {

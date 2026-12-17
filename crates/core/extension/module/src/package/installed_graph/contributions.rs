@@ -4,9 +4,30 @@ use super::super::{
 };
 use super::*;
 use crate::manifest;
-use mesh_core_component::parse_component;
+use mesh_core_component::parse_component_shared;
 use mesh_core_service::canonical_interface_name;
 use std::collections::HashMap;
+
+/// The settings schema a surface module's `<props>` block declares.
+pub(in crate::package) fn derived_props_schema(
+    module: &InstalledModuleNode,
+) -> Option<serde_json::Value> {
+    let manifest = &module.manifest;
+    if !manifest.mesh.has_default_placement() {
+        return None;
+    }
+    let entrypoint = manifest.mesh.entrypoints.main.as_deref()?;
+    let dir = module.manifest_path.parent()?;
+    contained_path(dir, entrypoint, "frontend entrypoint").ok()?;
+    let source = mesh_core_files::ContainedFile::new(dir, entrypoint)
+        .and_then(|file| file.read_utf8_bounded(super::scan::MAX_SOURCE_FILE_BYTES as usize))
+        .ok()?;
+    if !source.contains("<props") {
+        return None;
+    }
+    let component = parse_component_shared(&source).ok()?;
+    mesh_core_component::props_settings_schema(component.props.as_ref())
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FrontendRequirementSet {
@@ -77,35 +98,17 @@ pub struct ModuleContributionIndex {
 }
 
 impl ModuleContributionIndex {
+    /// Index an enabled module's contributions. `derived_props_schema` is
+    /// [`derived_props_schema`] for this module, computed ahead so the graph
+    /// can parse every module's entrypoint in parallel.
     pub(in crate::package) fn index_module(
         &mut self,
         module: &InstalledModuleNode,
+        derived_props_schema: Option<serde_json::Value>,
     ) -> Result<(), ModuleManifestError> {
         let module_id = module.id.as_str();
         let manifest = &module.manifest;
         let surface_module = manifest.mesh.has_default_placement();
-        let derived_props_schema = if surface_module {
-            manifest
-                .mesh
-                .entrypoints
-                .main
-                .as_deref()
-                .and_then(|entrypoint| {
-                    let dir = module.manifest_path.parent()?;
-                    contained_path(dir, entrypoint, "frontend entrypoint").ok()?;
-                    mesh_core_files::ContainedFile::new(dir, entrypoint)
-                        .and_then(|file| {
-                            file.read_utf8_bounded(super::scan::MAX_SOURCE_FILE_BYTES as usize)
-                        })
-                        .ok()
-                })
-                .and_then(|source| parse_component(&source).ok())
-                .and_then(|component| {
-                    mesh_core_component::props_settings_schema(component.props.as_ref())
-                })
-        } else {
-            None
-        };
         if surface_module {
             if let Some(path) = &manifest.mesh.entrypoints.main {
                 validate_relative_path("frontend main entrypoint", path)?;
@@ -194,6 +197,8 @@ impl ModuleContributionIndex {
                 default_mode: contribution.default_mode.clone(),
                 mode_metadata: contribution.mode_metadata.clone(),
                 recommends: contribution.recommends.clone(),
+                extends: contribution.extends.clone(),
+                context: contribution.context.clone(),
             });
         }
         let mut indexed_icon_pack = false;
@@ -373,6 +378,8 @@ pub struct ContributedTheme {
     pub default_mode: Option<String>,
     pub mode_metadata: HashMap<String, ThemeModeMetadata>,
     pub recommends: mesh_core_theme::ThemeRecommendations,
+    pub extends: Option<String>,
+    pub context: Option<serde_json::Value>,
 }
 
 impl ContributedTheme {

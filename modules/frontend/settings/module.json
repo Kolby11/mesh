@@ -7,12 +7,11 @@
     "kind": "ui",
     "uses": {
       "interfaces": {
-        "mesh.debug": ">=1.0",
         "mesh.theme": ">=1.0",
         "mesh.locale": ">=1.0",
         "mesh.audio": ">=1.0",
         "mesh.settings": ">=1.0",
-        "mesh.packages": ">=1.0",
+        "mesh.packages": ">=1.1",
         "mesh.keybinds": ">=1.0"
       },
       "optionalInterfaces": {
@@ -31,6 +30,8 @@
         "mesh.power-profile": ">=1.0",
         "mesh.time": ">=1.0",
         "mesh.idle": ">=1.0",
+        "mesh.composition": ">=1.0",
+        "mesh.compositor": ">=1.2",
         "mesh.network-details": ">=1.0",
         "mesh.hardware": ">=1.0",
         "mesh.audio-devices": ">=1.0",
@@ -43,7 +44,6 @@
       },
       "capabilities": [
         "shell.surface",
-        "service.debug.read",
         "service.sounds.read",
         "service.sounds.play",
         "service.audio.read",
@@ -83,6 +83,9 @@
         "service.time.control",
         "service.idle.read",
         "service.idle.control",
+        "service.composition.read",
+        "service.compositor.read",
+        "service.compositor.control",
         "service.network-details.read",
         "service.network-details.control",
         "service.hardware.read",
@@ -100,9 +103,19 @@
         "@mesh/apps-interface": ">=1.0.0",
         "@mesh/session-interface": ">=1.0.0",
         "@mesh/shell-ui-interface": ">=1.0.0",
+        "@mesh/wallpapers-interface": ">=1.0.0",
+        "@mesh/display-interface": ">=1.0.0",
+        "@mesh/input-interface": ">=1.0.0",
+        "@mesh/power-profile-interface": ">=1.0.0",
+        "@mesh/time-interface": ">=1.0.0",
+        "@mesh/idle-interface": ">=1.0.0",
+        "@mesh/compositor-interface": ">=1.2.0",
+        "@mesh/network-details-interface": ">=1.0.0",
+        "@mesh/hardware-interface": ">=1.0.0",
+        "@mesh/audio-devices-interface": ">=1.0.0",
         "@mesh/glass-material": ">=0.1.0",
         "@mesh/glass-controls": ">=0.1.0",
-        "@mesh/volume-presentation": ">=0.1.0"
+        "@mesh/audio": ">=0.1.0"
       }
     },
     "i18n": {
@@ -143,9 +156,11 @@
       ]
     },
     "surface": {
+      "exclusive_group": "overlay",
+      "aliases": ["settings"],
       "role": "layer",
       "promotable": true,
-      "anchor": "right",
+      "anchor": "top",
       "layer": "overlay",
       "keyboard_mode": "on_demand",
       "title": {
@@ -167,7 +182,27 @@
           "locale": "sk",
           "path": "config/i18n/sk.json"
         }
-      ]
+      ],
+      "keybinds": {
+        "close": {
+          "label": {
+            "t": "keybind.close.label",
+            "fallback": "Close settings"
+          },
+          "description": {
+            "t": "keybind.close.description",
+            "fallback": "Hide the settings window"
+          },
+          "category": {
+            "t": "keybind.category",
+            "fallback": "Settings"
+          },
+          "trigger": {
+            "kind": "shortcut",
+            "key": "Escape"
+          }
+        }
+      }
     },
     "accessibility": {
       "role": "dialog",

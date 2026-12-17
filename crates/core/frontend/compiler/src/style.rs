@@ -109,7 +109,7 @@ fn selector_key(selector: &Selector) -> SelectorKey<'_> {
             .map(selector_key)
             .find(|key| !matches!(key, SelectorKey::Unkeyed))
             .unwrap_or(SelectorKey::Unkeyed),
-        Selector::State(_, _) | Selector::Universal => SelectorKey::Unkeyed,
+        Selector::State(_, _) | Selector::Universal | Selector::Module(_) => SelectorKey::Unkeyed,
         // Keyed by its host; the matcher keeps it off ordinary nodes.
         Selector::PseudoElement(host, _) => selector_key(host),
     }
@@ -154,7 +154,7 @@ pub(crate) fn inherit_text_style(
     explicit: StylePropertyMask,
 ) {
     let mut inherited = StylePropertyMask::default();
-    if !explicit.color {
+    if !explicit.color || style.current_color.color {
         style.color = parent_style.color;
         inherited.color = true;
     }
@@ -190,8 +190,22 @@ pub(crate) fn inherit_text_style(
         style.text_direction = parent_style.text_direction;
         inherited.text_direction = true;
     }
+    if !explicit.text_shadow {
+        style.text_shadows = parent_style.text_shadows.clone();
+        inherited.text_shadow = true;
+    }
+    if !explicit.text_transform {
+        style.text_transform = parent_style.text_transform;
+        inherited.text_transform = true;
+    }
+    if !explicit.font_feature_settings {
+        style.font_feature_settings = parent_style.font_feature_settings.clone();
+        inherited.font_feature_settings = true;
+    }
     style.explicit_properties = explicit;
     style.inherited_properties = inherited;
+    style.resolve_em_gaps();
+    style.resolve_current_color();
 }
 
 pub(crate) fn inherited_style_mask(
@@ -419,6 +433,7 @@ mod inherited_mask_tests {
                 value: StyleValue::Literal("inherit-me".to_string()),
             }],
             container_query: None,
+            context: None,
         }
     }
 

@@ -1,0 +1,70 @@
+local test = require("mesh.test")
+
+local function audio(state)
+    return { services = { ["mesh.audio"] = state } }
+end
+
+test("shows the output level on a named volume slider", function(h)
+    local ui = h.mount(audio({ percent = 42, muted = false }))
+    local slider = ui:find({ role = "slider" })
+    h.expect(slider.name).equals("Volume")
+    h.expect(tonumber(slider.value)).equals(42)
+    h.expect(ui:find({ class = "audio-percent" }).text).equals("42%")
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("arrow keys on the slider set the default output's volume", function(h)
+    local ui = h.mount(audio({ percent = 40, muted = false }))
+    ui:find({ role = "slider" }):press("ArrowUp")
+    local calls = ui:calls("mesh.audio")
+    h.expect(calls).count(1)
+    h.expect(calls[1].method).equals("set_volume")
+    h.expect(calls[1].args.device_id).equals("default")
+    h.expect(calls[1].args.percent).equals(45)
+    h.expect(calls[1].status).equals("completed")
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("edge levels: silent, full and fractional volumes", function(h)
+    local ui = h.mount(audio({ percent = 0, muted = false }))
+    h.expect(ui:find({ class = "audio-percent" }).text).equals("0%")
+    h.expect(tonumber(ui:find({ role = "slider" }).value)).equals(0)
+
+    h.service("mesh.audio", { percent = 100, muted = true })
+    h.expect(ui:find({ class = "audio-percent" }).text).equals("100%")
+    h.expect(tonumber(ui:find({ role = "slider" }).value)).equals(100)
+
+    h.service("mesh.audio", { percent = 33.6 })
+    h.expect(ui:find({ class = "audio-percent" }).text).equals("34%")
+end)
+
+test("without a sound server there is no slider, only the reason", function(h)
+    local ui = h.mount()
+    h.expect(ui:query({ role = "slider" })).missing()
+    h.expect(ui:text()).contains("Audio unavailable")
+    h.expect(ui:text()).contains("No sound server is running, so there is no volume to change.")
+    h.expect(ui:query({ class = "audio-popover-shell-off" })).exists()
+    h.expect(ui:calls()).count(0)
+end)
+
+test("a provider that goes away mid-session takes the slider with it", function(h)
+    local ui = h.mount(audio({ percent = 60, muted = false }))
+    h.expect(ui:query({ role = "slider" })).exists()
+    h.expect(ui:query({ class = "audio-unavailable-copy" })).missing()
+    h.service("mesh.audio", { available = false })
+    h.expect(ui:query({ role = "slider" })).missing()
+    h.expect(ui:find({ class = "audio-unavailable-copy" }).visible).truthy()
+    h.service("mesh.audio", { available = true, percent = 61 })
+    h.expect(ui:find({ class = "audio-percent" }).text).equals("61%")
+end)
+
+test("a level change repaints without rebuilding the popover", function(h)
+    local ui = h.mount(audio({ percent = 42, muted = false }))
+    local level = 42
+    local m = ui:measure("level change", function()
+        level = if level == 42 then 43 else 42
+        h.service("mesh.audio", { percent = level })
+    end)
+    h.expect(m.frames.max).equals(1)
+    h.expect(m.stages_ms.tree_build).equals(nil)
+end)

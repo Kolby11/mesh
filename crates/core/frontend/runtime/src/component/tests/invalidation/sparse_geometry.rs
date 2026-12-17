@@ -640,3 +640,487 @@ end
         }
     }
 }
+
+/// Retained pixels after each frame must equal a fresh paint of the same
+/// display list: any difference is a stale copy the frame's damage missed.
+fn assert_retained_pixels_match_fresh_paint(
+    component: &mut crate::component::FrontendSurfaceComponent,
+    buffer: &PixelBuffer,
+    width: u32,
+    height: u32,
+    context: &str,
+) {
+    let selected = component.retained_display_list.select_paint_commands(
+        Some(DamageRect {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        }),
+        mesh_core_render::DisplayListRepaintPolicy::FullSurface,
+    );
+    let mut fresh = PixelBuffer::new(width, height);
+    mesh_core_render::paint_selected_display_list_for_module_with_profiling_metrics(
+        &selected,
+        &mut fresh,
+        1.0,
+        None,
+        None,
+        None,
+        Some(component.id()),
+    );
+    let differing = buffer
+        .data()
+        .chunks(4)
+        .zip(fresh.data().chunks(4))
+        .filter(|(painted, full)| painted != full)
+        .count();
+    assert_eq!(differing, 0, "{context}");
+}
+
+#[test]
+fn content_changes_inside_absolute_boxes_damage_their_old_bounds() {
+    let theme = default_theme();
+    let (width, height) = (320u32, 120u32);
+    let extent = SurfaceExtent::unpadded(width, height);
+    let filter = std::env::var("MESH_ABSOLUTE_DAMAGE_CASE").ok();
+    for (name, inner) in [
+        (
+            "text",
+            r#"<box class="abs"><text class="label">{label}</text></box>"#,
+        ),
+        (
+            "nested_text",
+            r#"<box class="abs"><row class="chip"><text class="label">{label}</text></row></box>"#,
+        ),
+        (
+            "transformed",
+            r#"<box class="abs lifted"><row class="chip"><text class="label">{label}</text></row></box>"#,
+        ),
+        (
+            "fit_parent",
+            r#"<row class="abs fit"><text class="label">{label}</text></row>"#,
+        ),
+        (
+            "overflowing",
+            r#"<box class="abs tiny"><row class="chip"><text class="label">{label}</text></row></box>"#,
+        ),
+    ] {
+        for (motion, padding) in [(false, 0), (true, 0), (false, 12), (true, 12)] {
+            let case = format!(
+                "{name}/{}/{padding}",
+                if motion { "motion" } else { "reduced" }
+            );
+            if filter.as_deref().is_some_and(|filter| filter != case) {
+                continue;
+            }
+            let source = format!(
+                r##"
+<script lang="luau">
+grown = false
+label = "ab"
+function mutate()
+    grown = not grown
+    label = grown and "abcdefghijklmnopq" or "ab"
+end
+</script>
+<template><box class="scene"><box class="anchor">{inner}</box></box></template>
+<style>
+.scene {{ width: 320px; height: 120px; background: #203040; }}
+.anchor {{ position: relative; left: 40px; top: 20px; width: 60px; height: 40px; padding: {padding}px; background: #405060; }}
+.abs {{ position: absolute; left: 10px; top: 30px; background: #a03050; padding: 4px; }}
+.tiny {{ width: 20px; height: 16px; }}
+.fit {{ width: fit; }}
+.lifted {{ transform: translateY(-6px); }}
+.chip {{ background: #30a050; padding: 2px; }}
+.label {{ color: #ffffff; font-size: 14px; }}
+</style>"##
+            );
+            let mut component = test_frontend_component(&source);
+            let mut full = test_frontend_component(&source);
+            full.force_full_template_build = true;
+            reduce_motion(&mut full);
+            if !motion {
+                reduce_motion(&mut component);
+            }
+            let mut buffer = PixelBuffer::new(width, height);
+            let mut expected = PixelBuffer::new(width, height);
+            for _ in 0..3 {
+                component
+                    .paint_raster(&theme, extent, &mut buffer, 1.0)
+                    .unwrap();
+                full.paint_raster(&theme, extent, &mut expected, 1.0)
+                    .unwrap();
+            }
+            for turn in 0..4 {
+                component.call_namespaced_handler("mutate", &[]).unwrap();
+                full.call_namespaced_handler("mutate", &[]).unwrap();
+                full.paint_raster(&theme, extent, &mut expected, 1.0)
+                    .unwrap();
+                for frame in 0..8 {
+                    component
+                        .paint_raster(&theme, extent, &mut buffer, 1.0)
+                        .unwrap();
+                    assert_retained_pixels_match_fresh_paint(
+                        &mut component,
+                        &buffer,
+                        width,
+                        height,
+                        &format!("{case}, turn {turn}, frame {frame}"),
+                    );
+                    if motion {
+                        std::thread::sleep(std::time::Duration::from_millis(40));
+                    }
+                }
+                let differing = buffer
+                    .data()
+                    .chunks(4)
+                    .zip(expected.data().chunks(4))
+                    .filter(|(patched, full)| patched != full)
+                    .count();
+                assert_eq!(
+                    differing, 0,
+                    "{case}, turn {turn}: settled frame differs from a full build"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn hovered_absolute_bubbles_damage_every_frame_they_leave() {
+    let theme = default_theme();
+    let filter = std::env::var("MESH_ABSOLUTE_DAMAGE_CASE").ok();
+    let source = r##"
+<script lang="luau">
+clock = "08:20"
+function mutate() clock = clock == "08:20" and "08:21" or "08:20" end
+</script>
+<template><box class="cluster">
+<row class="bubble clock"><column class="face"><text class="time">{clock}</text><text>Monday</text></column><column class="detail"><text>December 14</text><text>2026</text></column></row>
+<column class="bubble music"><row class="face small"><text>M</text></row><column class="detail"><text>No tunes yet</text><text>Play something</text></column></column>
+<row class="bubble other"><text>x</text></row>
+</box></template>
+<style>
+.cluster { position: relative; width: 480px; height: 300px; background: #fff4f0; }
+.bubble { position: absolute; padding: 0; gap: 12px; overflow: hidden; border-radius: 9999px; border: 3px solid #ffffff; box-shadow: 0 6px 14px #7a3c6e30; transform: scale(1); z-index: 1;
+  transition: width 200ms spring(220, 13), height 200ms spring(220, 13), border-radius 120ms ease-out, transform 160ms spring(300, 11); }
+.bubble:hover { transform: scale(1.04); z-index: 8; }
+.clock { right: 14px; top: 12px; width: 168px; height: 168px; background: #e05080; }
+.music { right: 196px; top: 20px; width: 122px; height: 122px; background: #9070e0; flex-direction: column; }
+.other { right: 168px; top: 150px; width: 106px; height: 106px; background: #e0c040; }
+.clock:hover { width: 330px; }
+.music:hover { width: 270px; height: 268px; border-radius: 64px; align-items: center; }
+.face { width: 162px; height: 162px; flex-shrink: 0; justify-content: center; align-items: center; }
+.small { width: 116px; height: 116px; }
+.time { font-size: 40px; color: #402040; }
+.detail { flex-shrink: 0; gap: 4px; }
+</style>"##;
+    for scale in [1.0f32, 1.5] {
+        for (target, point) in [("clock", (380.0, 90.0)), ("music", (220.0, 80.0))] {
+            let case = format!("{target}/{scale}");
+            if filter.as_deref().is_some_and(|filter| filter != case) {
+                continue;
+            }
+            let mut component = test_frontend_component(source);
+            let (width, height) = ((480.0 * scale) as u32, (300.0 * scale) as u32);
+            let extent = SurfaceExtent::unpadded(480, 300);
+            let mut buffer = PixelBuffer::new(width, height);
+            for _ in 0..3 {
+                component
+                    .paint_raster(&theme, extent, &mut buffer, scale)
+                    .unwrap();
+            }
+            for (turn, hovered) in [true, false, true, false].into_iter().enumerate() {
+                let event = if hovered {
+                    ComponentInput::PointerMove {
+                        x: point.0,
+                        y: point.1,
+                    }
+                } else {
+                    ComponentInput::PointerLeave
+                };
+                component.handle_input(&theme, 480, 300, event).unwrap();
+                for frame in 0..14 {
+                    if frame == 5 {
+                        component.call_namespaced_handler("mutate", &[]).unwrap();
+                    }
+                    component
+                        .paint_raster(&theme, extent, &mut buffer, scale)
+                        .unwrap();
+                    let selected = component.retained_display_list.select_paint_commands(
+                        Some(DamageRect {
+                            x: 0,
+                            y: 0,
+                            width: 480,
+                            height: 300,
+                        }),
+                        mesh_core_render::DisplayListRepaintPolicy::FullSurface,
+                    );
+                    let mut fresh = PixelBuffer::new(width, height);
+                    mesh_core_render::paint_selected_display_list_for_module_with_profiling_metrics(
+                        &selected,
+                        &mut fresh,
+                        scale,
+                        None,
+                        None,
+                        None,
+                        Some(component.id()),
+                    );
+                    let differing: Vec<usize> = buffer
+                        .data()
+                        .chunks(4)
+                        .zip(fresh.data().chunks(4))
+                        .enumerate()
+                        .filter(|(_, (painted, full))| painted != full)
+                        .map(|(index, _)| index)
+                        .collect();
+                    if let (Some(first), Some(last)) = (differing.first(), differing.last()) {
+                        let w = width as usize;
+                        panic!(
+                            "{case}, turn {turn}, frame {frame}: {} stale pixels from ({}, {}) to ({}, {})",
+                            differing.len(),
+                            first % w,
+                            first / w,
+                            last % w,
+                            last / w
+                        );
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(16));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn moved_absolute_boxes_damage_their_old_bounds_mid_animation() {
+    let theme = default_theme();
+    let filter = std::env::var("MESH_ABSOLUTE_DAMAGE_CASE").ok();
+    for (name, binding) in [
+        ("inset", r#"style:left={x} style:top={y}"#),
+        (
+            "translate",
+            r#"style:transform={"translate(" .. x .. ", " .. y .. ")"}"#,
+        ),
+        ("margin", r#"style:margin-left={x} style:margin-top={y}"#),
+    ] {
+        for scale in [1.0f32, 1.5] {
+            for every in [2usize] {
+                let case = format!("{name}/{scale}/{every}");
+                if filter.as_deref().is_some_and(|filter| filter != case) {
+                    continue;
+                }
+                let source = format!(
+                    r##"
+<script lang="luau">
+step = 0
+x = "10px"
+y = "10px"
+label = "card"
+function mutate()
+    step += 1
+    x = tostring(10 + (step * 37) % 200) .. "px"
+    y = tostring(10 + (step * 23) % 120) .. "px"
+    label = step % 2 == 0 and "card" or "a wider card"
+end
+</script>
+<template><box class="board"><column class="card" {binding}><row class="chrome"><text>{{label}}</text></row><box class="body" /></column></box></template>
+<style>
+.board {{ position: relative; width: 400px; height: 240px; background: #203040; }}
+.card {{ position: absolute; left: 10px; top: 10px; width: fit; padding: 6px; background: #c04060; border-radius: 8px; box-shadow: 0 4px 8px #0008; }}
+.chrome {{ background: #40c060; padding: 2px; }}
+.body {{ width: 60px; height: 30px; background: #e0e0e0; }}
+</style>"##
+                );
+                let mut component = test_frontend_component(&source);
+                let mut full = test_frontend_component(&source);
+                full.force_full_template_build = true;
+                let mut expected = PixelBuffer::new((400.0 * scale) as u32, (240.0 * scale) as u32);
+                let (width, height) = ((400.0 * scale) as u32, (240.0 * scale) as u32);
+                let extent = SurfaceExtent::unpadded(400, 240);
+                let mut buffer = PixelBuffer::new(width, height);
+                for _ in 0..3 {
+                    component
+                        .paint_raster(&theme, extent, &mut buffer, scale)
+                        .unwrap();
+                }
+                for frame in 0..40 {
+                    if frame % every == 0 && frame < 28 {
+                        component.call_namespaced_handler("mutate", &[]).unwrap();
+                        full.call_namespaced_handler("mutate", &[]).unwrap();
+                    }
+                    full.paint_raster(&theme, extent, &mut expected, scale)
+                        .unwrap();
+                    component
+                        .paint_raster(&theme, extent, &mut buffer, scale)
+                        .unwrap();
+                    let selected = component.retained_display_list.select_paint_commands(
+                        Some(DamageRect {
+                            x: 0,
+                            y: 0,
+                            width: 400,
+                            height: 240,
+                        }),
+                        mesh_core_render::DisplayListRepaintPolicy::FullSurface,
+                    );
+                    let mut fresh = PixelBuffer::new(width, height);
+                    mesh_core_render::paint_selected_display_list_for_module_with_profiling_metrics(
+                        &selected,
+                        &mut fresh,
+                        scale,
+                        None,
+                        None,
+                        None,
+                        Some(component.id()),
+                    );
+                    let differing: Vec<usize> = buffer
+                        .data()
+                        .chunks(4)
+                        .zip(fresh.data().chunks(4))
+                        .enumerate()
+                        .filter(|(_, (painted, full))| painted != full)
+                        .map(|(index, _)| index)
+                        .collect();
+                    if let (Some(first), Some(last)) = (differing.first(), differing.last()) {
+                        let w = width as usize;
+                        panic!(
+                            "{case}, frame {frame}: {} stale pixels from ({}, {}) to ({}, {})",
+                            differing.len(),
+                            first % w,
+                            first / w,
+                            last % w,
+                            last / w
+                        );
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(12));
+                }
+                for _ in 0..30 {
+                    std::thread::sleep(std::time::Duration::from_millis(40));
+                    component
+                        .paint_raster(&theme, extent, &mut buffer, scale)
+                        .unwrap();
+                    full.paint_raster(&theme, extent, &mut expected, scale)
+                        .unwrap();
+                }
+                let mut settled = PixelBuffer::new(width, height);
+                let mut fresh = test_frontend_component(&source);
+                for _ in 0..step_count(every) {
+                    fresh.call_namespaced_handler("mutate", &[]).unwrap();
+                }
+                reduce_motion(&mut fresh);
+                fresh
+                    .paint_raster(&theme, extent, &mut settled, scale)
+                    .unwrap();
+                let stale = buffer
+                    .data()
+                    .chunks(4)
+                    .zip(settled.data().chunks(4))
+                    .filter(|(a, b)| a != b)
+                    .count();
+                let twin = expected
+                    .data()
+                    .chunks(4)
+                    .zip(settled.data().chunks(4))
+                    .filter(|(a, b)| a != b)
+                    .count();
+                assert_eq!(
+                    (stale, twin),
+                    (0, 0),
+                    "{case}: settled pixels differ from a fresh paint (patched, full twin)"
+                );
+            }
+        }
+    }
+}
+
+fn step_count(every: usize) -> usize {
+    (0..28).filter(|frame| frame % every == 0).count()
+}
+
+#[test]
+fn absolute_content_in_a_padded_surface_reserve_damages_its_old_bounds() {
+    let theme = default_theme();
+    let source = r##"
+<script lang="luau">
+grown = false
+label = "ab"
+x = "20px"
+function mutate()
+    grown = not grown
+    label = grown and "abcdefghijklmnopqrstu" or "ab"
+    x = grown and "-30px" or "20px"
+end
+</script>
+<template><box class="root"><row class="abs" style:left={x}><text class="label">{label}</text></row></box></template>
+<style>
+.root { position: relative; width: 300px; height: 100px; background: #203040; }
+.abs { position: absolute; top: 70px; width: fit; padding: 6px; background: #c04060; }
+.label { color: #ffffff; font-size: 16px; }
+</style>"##;
+    for scale in [1.0f32, 1.5] {
+        for motion in [false, true] {
+            let mut component = test_frontend_component(source);
+            if !motion {
+                reduce_motion(&mut component);
+            }
+            let extent = SurfaceExtent::padded((300, 100), (400, 200));
+            let (width, height) = ((400.0 * scale) as u32, (200.0 * scale) as u32);
+            let mut buffer = PixelBuffer::new(width, height);
+            for _ in 0..3 {
+                component
+                    .paint_raster(&theme, extent, &mut buffer, scale)
+                    .unwrap();
+            }
+            for turn in 0..4 {
+                component.call_namespaced_handler("mutate", &[]).unwrap();
+                for frame in 0..10 {
+                    component
+                        .paint_raster(&theme, extent, &mut buffer, scale)
+                        .unwrap();
+                    let selected = component.retained_display_list.select_paint_commands(
+                        Some(DamageRect {
+                            x: 0,
+                            y: 0,
+                            width: 400,
+                            height: 200,
+                        }),
+                        mesh_core_render::DisplayListRepaintPolicy::FullSurface,
+                    );
+                    let mut fresh = PixelBuffer::new(width, height);
+                    mesh_core_render::paint_selected_display_list_for_module_with_profiling_metrics(
+                        &selected,
+                        &mut fresh,
+                        scale,
+                        None,
+                        None,
+                        None,
+                        Some(component.id()),
+                    );
+                    let differing: Vec<usize> = buffer
+                        .data()
+                        .chunks(4)
+                        .zip(fresh.data().chunks(4))
+                        .enumerate()
+                        .filter(|(_, (painted, full))| painted != full)
+                        .map(|(index, _)| index)
+                        .collect();
+                    if let (Some(first), Some(last)) = (differing.first(), differing.last()) {
+                        let w = width as usize;
+                        panic!(
+                            "scale {scale} motion {motion}, turn {turn}, frame {frame}: {} stale pixels from ({}, {}) to ({}, {})",
+                            differing.len(),
+                            first % w,
+                            first / w,
+                            last % w,
+                            last / w
+                        );
+                    }
+                    if motion {
+                        std::thread::sleep(std::time::Duration::from_millis(30));
+                    }
+                }
+            }
+        }
+    }
+}

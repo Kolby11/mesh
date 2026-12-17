@@ -2,23 +2,14 @@
 :root {
   --color-selection-background: #c9bb92;
   --color-selection-foreground: #14120b;
-  --icon-size-sm: 16px;
-  --icon-size-md: 20px;
-  --icon-size-lg: 24px;
   --animation-curves-bezier-emphasized: cubic-bezier(0.2, 0.0, 0, 1.0);
   --animation-curves-bezier-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1.0);
   --animation-curves-bezier-standard: cubic-bezier(0.2, 0.0, 0, 1.0);
   --animation-curves-bezier-standard-accelerate: cubic-bezier(0.3, 0.0, 1, 1.0);
   --animation-curves-bezier-standard-decelerate: cubic-bezier(0.0, 0.0, 0, 1.0);
-  --animation-default-border-radius: border-radius var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate);
-  --animation-default-opacity: opacity var(--animation-duration-short) var(--animation-curves-bezier-standard);
-  --animation-duration-extra-long: 500;
-  --animation-duration-fast: 90;
-  --animation-duration-instant: 0;
   --animation-duration-long: 640;
   --animation-duration-medium: 420;
   --animation-duration-short: 260;
-  --animation-opacity-disabled: 0.38;
   --animation-scale-hover: 1.0;
   --animation-scale-press: 0.99;
   --effect-backdrop-blur-surface-radius: 18px;
@@ -41,12 +32,6 @@
   --base16-base0D: #c9bb92;
   --base16-base0E: #8fb3b0;
   --base16-base0F: #2d2a20;
-  --border-style-default: solid;
-  --border-width-hairline: 1;
-  --border-width-medium: 2;
-  --border-width-none: 0;
-  --border-width-thick: 3;
-  --border-width-thin: 1;
   --color-background: #05070d;
   --color-border: #3a4361;
   --color-border-muted: #232a42;
@@ -90,12 +75,10 @@
   --color-primary-container: #2d2a20;
   --color-primary-fixed: #c9bb92;
   --color-primary-fixed-dim: #c9bb92;
-  --color-scrim: #000000;
   --color-secondary: #7d8cc0;
   --color-secondary-container: #1d2440;
   --color-secondary-fixed: #1d2440;
   --color-secondary-fixed-dim: #7d8cc0;
-  --color-shadow: #000000;
   --color-success: #8fb39a;
   --color-success-container: #1a2b20;
   --color-surface: #0d1222;
@@ -114,17 +97,9 @@
   --color-tertiary-fixed-dim: #8fb3b0;
   --color-warning: #c9a86e;
   --color-warning-container: #33291a;
-  --elevation-2xl: 12;
-  --elevation-lg: 6;
-  --elevation-md: 3;
-  --elevation-none: 0;
-  --elevation-sm: 1;
-  --elevation-xl: 8;
   --radius-2xl: 26;
-  --radius-full: 9999;
   --radius-lg: 18;
   --radius-md: 12;
-  --radius-none: 0;
   --radius-sm: 6;
   --radius-xl: 26;
   --shadow-colored-primary: 0 0 0 1px #c9bb92;
@@ -133,206 +108,34 @@
   --shadow-umbra-sm: 0 2px 6px rgba(0,0,0,0.5);
   --shape-corner-extra-large: 26;
   --shape-corner-extra-small: 6;
-  --shape-corner-full: 9999;
   --shape-corner-large: 18;
-  --shape-corner-medium: 12;
   --shape-corner-small: 6;
-  --spacing-2xl: 40;
-  --spacing-3xl: 48;
-  --spacing-4xl: 64;
-  --spacing-inset-comfortable: 16;
-  --spacing-inset-compact: 12;
-  --spacing-inset-loose: 24;
-  --spacing-lg: 24;
-  --spacing-md: 16;
-  --spacing-sm: 8;
-  --spacing-xl: 32;
-  --spacing-xs: 4;
-  --state-dragged-opacity: 0.16;
-  --state-focus-opacity: 0.12;
-  --state-hover-opacity: 0.08;
-  --state-pressed-opacity: 0.12;
   --typography-family: TeX Gyre Pagella;
   --typography-family-brand: TeX Gyre Pagella;
   --typography-family-plain: TeX Gyre Pagella;
-  --typography-line-height-normal: 1.4;
-  --typography-line-height-relaxed: 1.6;
-  --typography-line-height-tight: 1.15;
-  --typography-scale-body-large-line-height: 24;
-  --typography-scale-body-large-size: 16;
-  --typography-scale-body-large-weight: 400;
-  --typography-scale-body-medium-line-height: 20;
-  --typography-scale-body-medium-size: 14;
-  --typography-scale-body-medium-weight: 400;
-  --typography-scale-body-small-line-height: 16;
-  --typography-scale-body-small-size: 12;
-  --typography-scale-body-small-weight: 400;
-  --typography-scale-display-large-line-height: 64;
-  --typography-scale-display-large-size: 57;
-  --typography-scale-display-large-weight: 400;
-  --typography-scale-display-medium-line-height: 52;
-  --typography-scale-display-medium-size: 45;
-  --typography-scale-display-medium-weight: 400;
-  --typography-scale-display-small-line-height: 44;
-  --typography-scale-display-small-size: 36;
-  --typography-scale-display-small-weight: 400;
-  --typography-scale-headline-large-line-height: 40;
-  --typography-scale-headline-large-size: 32;
-  --typography-scale-headline-large-weight: 400;
-  --typography-scale-headline-medium-line-height: 36;
-  --typography-scale-headline-medium-size: 28;
-  --typography-scale-headline-medium-weight: 400;
-  --typography-scale-headline-small-line-height: 32;
-  --typography-scale-headline-small-size: 24;
-  --typography-scale-headline-small-weight: 400;
-  --typography-scale-label-large-line-height: 20;
-  --typography-scale-label-large-size: 14;
-  --typography-scale-label-large-weight: 500;
-  --typography-scale-label-medium-line-height: 16;
-  --typography-scale-label-medium-size: 12;
-  --typography-scale-label-medium-weight: 500;
-  --typography-scale-label-small-line-height: 16;
-  --typography-scale-label-small-size: 11;
-  --typography-scale-label-small-weight: 500;
-  --typography-scale-title-large-line-height: 28;
-  --typography-scale-title-large-size: 22;
-  --typography-scale-title-large-weight: 500;
-  --typography-scale-title-medium-line-height: 24;
-  --typography-scale-title-medium-size: 16;
-  --typography-scale-title-medium-weight: 500;
-  --typography-scale-title-small-line-height: 20;
-  --typography-scale-title-small-size: 14;
-  --typography-scale-title-small-weight: 500;
-  --typography-size-2xl: 24;
-  --typography-size-3xl: 32;
-  --typography-size-lg: 16;
-  --typography-size-md: 14;
-  --typography-size-sm: 12;
-  --typography-size-xl: 20;
-  --typography-size-xs: 11;
-  --typography-tracking-normal: 0;
-  --typography-tracking-tight: -0.02;
-  --typography-tracking-wide: 0.02;
-  --typography-weight-bold: 700;
-  --typography-weight-light: 300;
-  --typography-weight-medium: 500;
-  --typography-weight-regular: 400;
-  --typography-weight-semibold: 600;
-}
-
-row {
-  flex-direction: row;
-  width: fit;
-  height: fit;
-  padding: 0;
-  gap: 8;
-  background: transparent;
-}
-
-column {
-  flex-direction: column;
-  width: fit;
-  height: fit;
-  padding: 0;
-  gap: 8;
-  background: transparent;
-}
-
-box {
-  width: fit;
-  height: fit;
-  background: transparent;
+  --material-shadow-dock: 0 20px 50px rgba(0,0,0,0.6);
+  --material-shadow-card: 0 20px 50px rgba(0,0,0,0.6);
+  --material-rim: rgba(216, 204, 166, 0.18);
+  --material-rim-inset: rgba(216, 204, 166, 0.16);
+  --material-surface-pill: linear-gradient(to bottom, #10162a, #0b1020);
+  --material-surface-dock: linear-gradient(#0d1222, #0d1222);
+  --material-surface-panel: linear-gradient(to bottom, #0f1527, #0a0f1d);
+  --material-surface-control: linear-gradient(#141a2d, #141a2d);
 }
 
 button {
-  flex-direction: row;
-  padding: 10;
-  gap: 8;
-  border-radius: 12;
   background: #141a2d;
 }
 
 input {
-  flex-direction: row;
   height: 40;
-  padding: 10;
-  gap: 8;
-  border-width: 1;
-  border-color: #232a42;
+  border-color: #5c6173;
   border-radius: 12;
   background: #070a14;
 }
 
 slider {
-  flex-direction: row;
   height: 32;
-  padding: 8;
-  gap: 8;
-}
-
-scroll {
-  flex-direction: column;
-  height: 220;
-  padding: 0;
-  gap: 8;
-  overflow-x: hidden;
-  overflow-y: auto;
-  background: transparent;
-}
-
-icon {
-  width: 18;
-  height: 18;
-  padding: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-text {
-  height: 22;
-  font-size: 14;
-  background: transparent;
-}
-
-span {
-  flex-direction: row;
-  align-self: start;
-  padding: 0;
-  gap: 0;
-  background: transparent;
-}
-
-popover {
-  padding: 0;
-  gap: 0;
-  background: transparent;
-}
-
-node {
-  display: flex;
-  width: auto;
-  height: auto;
-  padding: 0;
-  margin: 0;
-  gap: 0;
-  border-width: 0;
-  border-color: transparent;
-  border-radius: 0;
-  background: transparent;
-  color: var(--color-on-surface);
-  font-family: var(--typography-family);
-  font-size: var(--typography-size-md);
-  font-weight: var(--typography-weight-regular);
-  line-height: var(--typography-line-height-normal);
-  opacity: 1;
-  overflow: visible;
-  flex-direction: row;
-  flex-grow: 0;
-  flex-shrink: 1;
-  align-items: stretch;
-  align-self: auto;
-  justify-content: start;
-  transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard), color var(--animation-duration-short) var(--animation-curves-bezier-standard), border-color var(--animation-duration-short) var(--animation-curves-bezier-standard), opacity var(--animation-duration-medium) var(--animation-curves-bezier-standard), border-radius var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate), border-width var(--animation-duration-medium) var(--animation-curves-bezier-standard), width var(--animation-duration-medium) var(--animation-curves-bezier-standard), height var(--animation-duration-medium) var(--animation-curves-bezier-standard), padding var(--animation-duration-medium) var(--animation-curves-bezier-standard), margin var(--animation-duration-medium) var(--animation-curves-bezier-standard), transform var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate);
 }
 
 tooltip {
@@ -345,12 +148,6 @@ tooltip {
   font-style: italic;
   font-family: var(--typography-family);
   font-size: 12px;
-  animation: tooltip-enter var(--animation-duration-short) ease-out;
-  cursor-offset-x: 14;
-  cursor-offset-y: 18;
-  delay: 300;
-  gap: 6;
-  position: bottom;
 }
 
 slider::track {
@@ -440,20 +237,14 @@ switch::thumb {
 
 @module "@mesh/glass-material" {
   :root {
-    --glass-shadow-dock: 0 20px 50px rgba(0,0,0,0.6);
     --glass-shadow-group: none;
-    --glass-shadow-card: 0 20px 50px rgba(0,0,0,0.6);
     --glass-shadow-artwork: 0 20px 50px rgba(0,0,0,0.6);
-    --glass-shadow-pill: none;
-    --glass-shadow-lens: none;
     --glass-control-shadow: none;
     --glass-settings-toolbar-text: #a9b1cc;
     --glass-settings-toolbar-height: 36px;
     --glass-settings-toolbar-control-size: 26px;
     --glass-settings-toolbar-image: linear-gradient(#0a0f1c, #0a0f1c);
     --glass-control-rim: #232a42;
-    --glass-rim: rgba(216, 204, 166, 0.18);
-    --glass-rim-inset: rgba(216, 204, 166, 0.16);
     --glass-settings-selected-text: #14120b;
     --glass-settings-divider: #232a42;
     --glass-settings-rim: rgba(216, 204, 166, 0.18);
@@ -475,31 +266,13 @@ switch::thumb {
     --glass-meter-disk: linear-gradient(#8fb3b0, #8fb3b0);
     --glass-meter-temperature: linear-gradient(#c98a86, #c98a86);
     --glass-meter-bar: linear-gradient(#c9bb92, #c9bb92);
-    --glass-surface-pill: linear-gradient(to bottom, #10162a, #0b1020);
-    --glass-surface-recording: linear-gradient(#3a1f22, #3a1f22);
-    --glass-surface-weather: linear-gradient(#0d1222, #0d1222);
-    --glass-surface-media: linear-gradient(#141a2d, #141a2d);
-    --glass-surface-dock: linear-gradient(#0d1222, #0d1222);
-    --glass-surface-flare: linear-gradient(#1b2238, #1b2238);
-    --glass-surface-lens: linear-gradient(#1b2238, #1b2238);
-    --glass-surface-panel: linear-gradient(to bottom, #0f1527, #0a0f1d);
     --glass-surface-focused: linear-gradient(#c9bb92, #c9bb92);
     --glass-surface-battery: linear-gradient(#c9bb92, #c9bb92);
-    --glass-surface-battery-low: linear-gradient(#3a1f22, #3a1f22);
-    --glass-surface-control: linear-gradient(#141a2d, #141a2d);
-    --glass-surface-active: linear-gradient(#c9bb92, #c9bb92);
     --glass-fill-subtle: #141a2d;
-    --glass-fill-occupied: #1d2440;
-    --glass-fill-inset: #0a0f1c;
     --glass-fill-artwork: #141a2d;
-    --glass-meter-track: #1b2238;
     --glass-settings-surface: linear-gradient(to bottom, #0f1527, #0a0f1d);
-    --glass-settings-inset: #0a0f1c;
     --glass-settings-navigation-selected: linear-gradient(#c9bb92, #c9bb92);
     --glass-control-fill-selected: linear-gradient(#c9bb92, #c9bb92);
-    --glass-control-fill-primary: linear-gradient(#c9bb92, #c9bb92);
-    --glass-control-fill-danger: linear-gradient(#3a1f22, #3a1f22);
-    --glass-text: #a9b1cc;
     --glass-text-heading: #a9b1cc;
     --glass-text-strong: #a9b1cc;
     --glass-text-muted: #6d7697;
@@ -507,12 +280,7 @@ switch::thumb {
     --glass-rim-control: #232a42;
     --glass-rim-hover: #3a4361;
     --glass-hover: #141a2d;
-    --glass-backdrop-pill: none;
-    --glass-backdrop-card: none;
-    --glass-backdrop-dock: none;
-    --glass-backdrop-panel: none;
-    --glass-backdrop-flare: none;
-    --glass-backdrop-lens: none;
+    --glass-settings-selected: var(--glass-control-fill-selected);
   }
 }
 
@@ -545,4 +313,14 @@ switch::thumb {
     --date-panel-radius: 18px;
     --controls-link-radius: 12px;
   }
+}
+
+/* Window look (Hyprland, through @mesh/hyprland-config): Soft rounded windows with a dim moonlight edge and a deep glow. */
+:root {
+  --window-radius: 18px;
+  --window-border-width: 1px;
+  --window-gap-inner: 6px;
+  --window-gap-outer: 12px;
+  --window-border-active: color-mix(in srgb, var(--color-primary) 60%, transparent);
+  --window-border-inactive: var(--color-outline-variant);
 }

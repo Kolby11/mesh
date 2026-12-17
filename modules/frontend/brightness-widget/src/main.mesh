@@ -1,86 +1,91 @@
 <props>
 {
     scroll_sensitivity = { type = "number", default = 5, min = 1, max = 100, step = 1 },
+    side = { type = "enum", options = { "top", "bottom", "left", "right" }, default = "bottom" },
+    surface = { type = "color", default = "var(--color-surface-container)" },
+    ink = { type = "color", default = "var(--color-on-surface-variant)", label = "Trigger foreground" },
 }
 </props>
 
 <template>
-  <button
-    class="brightness-button" class:brightness-unavailable={not brightness_available}
-    onscroll={onBrightnessScroll}
-    ontwofingerscroll={onBrightnessScroll}
-    title={t('nav.brightness') .. ' ' .. brightness_label}
-    aria-label={t('nav.brightness') .. ' ' .. brightness_label}
-  >
-    <icon class="brightness-icon" name="{brightness_icon}" size="18" />
-  </button>
+  <stack class="brightness-shell">
+    <button
+      ref="brightnessButton"
+      class="brightness-button"
+      class:brightness-button-unavailable={not backlight.available}
+      onclick={onBrightnessClick}
+      onscroll={onBrightnessScroll}
+      ontwofingerscroll={onBrightnessScroll}
+      aria-haspopup="true"
+      title={backlight.available and t('nav.brightness') .. ' ' .. backlight.text or t('nav.brightness_unavailable')}
+      aria-label={backlight.available and t('nav.brightness') .. ' ' .. backlight.text or t('nav.brightness_unavailable')}
+    >
+      <icon class="brightness-icon" name={backlight.icon} size="18" />
+    </button>
+    <popover open={open} class="brightness-popover-shell" anchor-ref="brightnessButton" anchor={props.side} gravity={props.side} open-on="hover" aria-label={t('nav.brightness')}>
+      <column class="brightness-popover">
+        {#if backlight.available}
+          <text class="brightness-caption">{t('nav.brightness')}</text>
+          <slider class="brightness-slider" min="1" max="100" value={backlight.percent} orient="vertical" aria-label={t('nav.brightness')} onchange={onBrightnessSlide} />
+          <text class="brightness-percent">{backlight.text}</text>
+        {:else}
+          <text class="brightness-unavailable-title">{t('nav.brightness_unavailable')}</text>
+          <text class="brightness-unavailable-copy">{t('nav.brightness_unavailable.copy')}</text>
+        {/if}
+      </column>
+    </popover>
+  </stack>
 </template>
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
--- Optional interface: `available` stays false until a mesh.brightness
--- provider publishes state, and the control hides instead of pretending to work.
-local brightness = require("mesh.brightness")
+local brightness = require("@mesh/brightness/model")
 
-brightness_level = 100
-brightness_label = "100%"
-brightness_icon = "display-brightness-high"
-brightness_available = false
+-- Until a mesh.brightness provider publishes a level (or with no backlight at
+-- all) the control says so instead of pretending to work.
+backlight = computed(brightness.level)
+open = false
 
-local function normalized_scroll_sensitivity()
+local function scroll_sensitivity()
     local amount = tonumber(props and props.scroll_sensitivity)
     if amount == nil or amount ~= amount or amount == math.huge or amount == -math.huge or amount <= 0 then
         return 5
     end
-    return math.max(1, math.min(100, amount))
+    return math.clamp(amount, 1, 100)
 end
 
-local function update_brightness_copy(level)
-    local safe = math.floor(level)
-    brightness_level = safe
-    brightness_label = mesh.locale.format_percent(safe)
-
-    if safe == 0 then
-        brightness_icon = "display-brightness-off"
-    elseif safe < 34 then
-        brightness_icon = "display-brightness-low"
-    elseif safe < 67 then
-        brightness_icon = "display-brightness-medium"
-    else
-        brightness_icon = "display-brightness-high"
+-- `brightness.set` declares a state binding, so the slider follows each step
+-- through the service level. The slider stops at 1 so it cannot black out
+-- the display.
+function onBrightnessSlide(value)
+    local level = math.max(1, brightness.percent(tonumber(value) or backlight.percent))
+    if level ~= backlight.percent then
+        brightness.set(level)
     end
 end
 
-effect(function(self)
-    brightness_available = brightness.available ~= false
-    if brightness_available then
-        update_brightness_copy(brightness.level)
-    end
-end)
+-- Hover opens the popover too; a press is how touch reaches it, and the
+-- only way there to read why the control is unavailable.
+function onBrightnessClick()
+    open = true
+end
 
+-- The input boundary normalizes wheel and trackpad deltas alike: positive is
+-- up and negative is down.
 function onBrightnessScroll(event)
-    if not brightness_available then
-        return
-    end
-
-    local delta = event and event.delta or {}
-    local dy = tonumber(delta.y) or 0
-    if dy == 0 then
-        return
-    end
-
-    local amount = normalized_scroll_sensitivity()
-
-    -- The input boundary normalizes wheel and trackpad deltas alike:
-    -- positive is up and negative is down.
-    local step = dy > 0 and amount or -amount
-    update_brightness_copy(math.clamp(brightness_level + step, 0, 100))
-    brightness.set(brightness_level)
+    brightness.step(event and event.delta and event.delta.y, scroll_sensitivity())
 end
 </script>
 
 <style>
+.brightness-shell {
+    height: 100%;
+    aspect-ratio: 1;
+    flex-shrink: 0;
+}
+
 .brightness-button {
+    width: 100%;
     height: 100%;
     aspect-ratio: 1;
     justify-content: center;
@@ -89,7 +94,7 @@ end
     padding: 0;
     border-radius: var(--radius-full);
     background: transparent;
-    color: var(--color-on-surface-variant);
+    color: prop(ink);
     border-width: 2px;
     border-style: solid;
     border-color: transparent;
@@ -100,7 +105,6 @@ end
 }
 
 .brightness-button:hover {
-    color: var(--color-on-surface);
     transform: scale(1.12);
 }
 
@@ -120,13 +124,60 @@ end
     color: inherit;
 }
 
-.brightness-unavailable {
-    display: none;
+.brightness-button-unavailable {
+    opacity: 0.55;
 }
 
-@container (max-width: 720px) {
-    .brightness-button {
-        display: none;
-    }
+.brightness-caption {
+    font-size: var(--typography-size-xs);
+    color: var(--color-on-surface-variant);
+}
+
+.brightness-unavailable-title {
+    font-size: var(--typography-size-xs);
+    font-weight: 700;
+    text-align: center;
+}
+
+.brightness-unavailable-copy {
+    max-width: 180px;
+    white-space: normal;
+    font-size: var(--typography-size-xs);
+    color: var(--color-on-surface-variant);
+    text-align: center;
+}
+
+.brightness-popover-shell {
+    width: fit-content;
+    height: fit-content;
+    padding: var(--spacing-sm);
+    background: transparent;
+    opacity: 1;
+    transition: opacity var(--animation-duration-short) var(--animation-curves-bezier-standard);
+}
+
+.brightness-popover-shell.mesh-surface-exiting {
+    opacity: 0;
+}
+
+.brightness-popover {
+    gap: var(--spacing-xs);
+    padding: var(--spacing-sm);
+    align-items: center;
+    border-radius: var(--radius-lg);
+    background-color: prop(surface);
+    color: var(--color-on-surface);
+}
+
+.brightness-slider {
+    width: 32px;
+    height: 100px;
+}
+
+.brightness-percent {
+    font-size: var(--typography-size-xs);
+    font-weight: 700;
+    color: var(--color-on-surface);
+    text-align: center;
 }
 </style>

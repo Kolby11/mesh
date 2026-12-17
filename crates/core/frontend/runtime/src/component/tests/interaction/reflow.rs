@@ -1213,7 +1213,7 @@ pub(super) fn component_with_embedded_popover(
     let parent = CompiledFrontendModule {
         manifest: parent_manifest,
         source_path: PathBuf::from("src/main.mesh"),
-        component: parse_component(parent_src).unwrap(),
+        component: parse_component(parent_src).unwrap().into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::from([(
@@ -1226,7 +1226,7 @@ pub(super) fn component_with_embedded_popover(
     let popover = CompiledFrontendModule {
         manifest: popover_manifest,
         source_path: PathBuf::from("src/main.mesh"),
-        component: parse_component(popover_src).unwrap(),
+        component: parse_component(popover_src).unwrap().into(),
         public_props: Default::default(),
         local_components: HashMap::new(),
         module_component_imports: HashMap::new(),
@@ -1541,6 +1541,90 @@ fn first_stand_in_paint_queries_output_without_measuring_it_as_content() {
         assert_eq!(bar.computed_style.margin.right, 10.0);
         assert_eq!(bar.layout.height, 40.0);
     }
+}
+
+#[test]
+fn first_stand_in_paint_wraps_a_spanning_bar_at_the_output_width() {
+    let mut component = test_frontend_component(
+        r#"
+<style>
+.prose { width: 100%; margin: 0 10px; }
+text { font-size: 14px; height: auto; }
+</style>
+<template>
+    <column class="prose">
+        <text>One two three four five six seven eight nine ten eleven twelve thirteen fourteen</text>
+    </column>
+</template>
+"#,
+    );
+    component.set_initial_style_container_size((1920, 1080));
+    let mut buffer = PixelBuffer::new(1, 1);
+    component
+        .paint_raster(
+            &default_theme(),
+            SurfaceExtent::padded((0, 0), (1, 1)),
+            &mut buffer,
+            1.0,
+        )
+        .unwrap();
+
+    let (_, measured_height) = component.measured_size.unwrap();
+    assert!(
+        measured_height < 40,
+        "one line of text measured {measured_height}px tall"
+    );
+    let prose = node_by_mesh_key(component.last_tree.as_ref().unwrap(), "root/0");
+    assert_eq!(prose.layout.width, 1900.0);
+    assert_eq!(component.requested_layout_size().0, 0, "the bar still spans");
+}
+
+#[test]
+fn a_clamped_dock_label_sizes_to_its_wrapped_lines() {
+    let mut component = test_frontend_component(
+        r#"
+<style>
+.dock { padding: 10px; gap: 6px; }
+.slot { width: 80px; gap: 8px; align-items: center; }
+.icon { width: 62px; height: 62px; }
+.name { max-width: 80px; height: auto; font-size: 13px; text-align: center; line-clamp: 2; }
+</style>
+<template>
+    <box>
+        <column>
+            <row class="dock">
+                <column class="slot"><box class="icon" /><text class="name">Bluetooth Adapters</text></column>
+                <column class="slot"><box class="icon" /><text class="name">Files</text></column>
+                <column class="slot"><box class="icon" /><text class="name">A very long application name indeed</text></column>
+            </row>
+        </column>
+    </box>
+</template>
+"#,
+    );
+    let mut buffer = PixelBuffer::new(800, 400);
+    component
+        .paint_raster(&default_theme(), SurfaceExtent::unpadded(800, 400), &mut buffer, 1.0)
+        .unwrap();
+
+    let tree = component.last_tree.as_ref().unwrap();
+    let line = 13.0 * 1.4;
+    let name = |slot: usize| {
+        node_by_mesh_key(tree, &format!("root/0/0/0/{slot}/1")).layout
+    };
+    let (two_words, one_word, long) = (name(0), name(1), name(2));
+    assert!(
+        (two_words.height - 2.0 * line).abs() < 2.0,
+        "a two-word name wraps to two lines: {two_words:?}"
+    );
+    assert!((one_word.height - line).abs() < 2.0, "{one_word:?}");
+    assert!(
+        (long.height - 2.0 * line).abs() < 2.0,
+        "a long name is clamped to two lines: {long:?}"
+    );
+    assert!(two_words.width <= 80.0 && long.width <= 80.0);
+    let slot = node_by_mesh_key(tree, "root/0/0/0/0").layout;
+    assert!(slot.height >= 62.0 + 8.0 + 2.0 * line - 1.0, "{slot:?}");
 }
 
 #[test]

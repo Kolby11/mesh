@@ -17,6 +17,7 @@
       ]
     },
     "surface": {
+      "aliases": ["layout-editor"],
       "role": "window",
       "title": "MESH Layout Editor",
       "appId": "mesh.composition-editor",

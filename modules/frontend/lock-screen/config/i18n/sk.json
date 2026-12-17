@@ -1,0 +1,15 @@
+{
+  "lock.password": "Heslo",
+  "lock.placeholder": "Zadajte heslo",
+  "lock.unlock": "Odomknúť",
+  "lock.checking": "Overuje sa…",
+  "lock.wrong": "Nesprávne heslo. Skúste to znova.",
+  "lock.wait": "Príliš veľa pokusov. Skúste to znova o {seconds} s.",
+  "lock.error": "Heslo sa nepodarilo overiť. Skúste to znova.",
+  "lock.caps": "Caps Lock je zapnutý",
+  "lock.notifications": "Oznámenia: {count}",
+  "lock.notifications.one": "1 oznámenie",
+  "lock.media.play": "Prehrať",
+  "lock.media.pause": "Pozastaviť",
+  "lock.media.label": "Práve hrá: {title}"
+}

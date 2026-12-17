@@ -16,7 +16,7 @@
                         <icon class="ledger-foot-glyph" name="settings" size="18" />
                     </button>
                     <box class="ledger-switcher">
-                        <ProfileSwitcher side="right" trigger_color="var(--color-on-surface)" trigger_hover="var(--color-surface-container-high)" />
+                        <ProfileSwitcher side="right" trigger_color="var(--ledger-ink)" trigger_hover="var(--color-surface-container-high)" />
                     </box>
                 </row>
                 <row class="ledger-head-mid">
@@ -44,88 +44,89 @@
                     <text class="ledger-entry">{t("entry.time")}</text>
                 </column>
                 <text class="ledger-c-ref ledger-ref">{t("ref.time")}</text>
-                <text class="ledger-c-amt ledger-figure">{hour}</text>
-                <text class="ledger-c-sub ledger-figure-sub">{minute}</text>
+                <text class="ledger-c-amt ledger-figure">{hour .. ":" .. minute}</text>
+                <box class="ledger-c-sub" />
             </row>
 
-            <row class="ledger-row" hidden={not battery_present} title={battery_detail}>
+            <row class="ledger-row" hidden={not battery.present} title={battery.detail}>
                 <text class="ledger-c-date ledger-ditto">{t("ditto")}</text>
                 <column class="ledger-c-part">
                     <text class="ledger-entry">{t("entry.battery")}</text>
-                    <text class="ledger-detail" class:ledger-detail-alert={battery_low}>{battery_detail}</text>
+                    <text class="ledger-detail" class:ledger-detail-alert={battery.low}>{battery.detail}</text>
                 </column>
-                <text class="ledger-c-ref ledger-ref" class:ledger-ref-alert={battery_low}>{t("ref.battery")}</text>
-                <text class="ledger-c-amt ledger-figure" class:ledger-figure-alert={battery_low}>{battery_value}</text>
+                <text class="ledger-c-ref ledger-ref" class:ledger-ref-alert={battery.low}>{t("ref.battery")}</text>
+                <text class="ledger-c-amt ledger-figure" class:ledger-figure-alert={battery.low}>{battery.value}</text>
                 <text class="ledger-c-sub ledger-figure-sub">%</text>
             </row>
 
-            <button class="ledger-row ledger-row-action" onclick={onMute} onscroll={onVolumeScroll}
-                title={t("entry.volume_hint")} aria-label={volume_aria} aria-pressed={volume_muted}>
+            <button class="ledger-row ledger-row-action" ref="volumeButton" aria-haspopup="true" onclick={onMute} onscroll={onVolumeScroll}
+                title={t("entry.volume_hint")} aria-label={volume.aria} aria-pressed={volume.muted}>
                 <text class="ledger-c-date ledger-ditto">{t("ditto")}</text>
                 <column class="ledger-c-part">
                     <text class="ledger-entry">{t("entry.volume")}</text>
                     <row class="ledger-tally" aria-hidden="true">
-                        {#for mark in volume_marks key={mark.id}}
+                        {#for mark in volume.marks key={mark.id}}
                             <box class="ledger-tally-mark" class:ledger-tally-on={mark.on} />
                         {/for}
                     </row>
                 </column>
-                <text class="ledger-c-ref ledger-ref" class:ledger-ref-alert={volume_muted}>{t("ref.volume")}</text>
-                <text class="ledger-c-amt ledger-figure" class:ledger-figure-void={volume_muted}>{volume_value}</text>
-                <text class="ledger-c-sub ledger-figure-sub">{volume_muted and t("void") or "%"}</text>
+                <text class="ledger-c-ref ledger-ref" class:ledger-ref-alert={volume.muted}>{t("ref.volume")}</text>
+                <text class="ledger-c-amt ledger-figure" class:ledger-figure-void={volume.muted}>{volume.value}</text>
+                <text class="ledger-c-sub ledger-figure-sub">{volume.muted and t("void") or "%"}</text>
+                <AudioPopover side="right" blur_background="var(--ledger-paper)" />
             </button>
 
-            <row class="ledger-row" title={network_detail}>
+            <button class="ledger-row ledger-row-action" onclick={onSettings} title={t("entry.network_hint")} aria-label={t("entry.network") .. ", " .. connection.detail .. ". " .. t("entry.network_hint")}>
                 <text class="ledger-c-date ledger-ditto">{t("ditto")}</text>
                 <column class="ledger-c-part">
                     <text class="ledger-entry">{t("entry.network")}</text>
-                    <text class="ledger-detail">{network_detail}</text>
+                    <text class="ledger-detail">{connection.detail}</text>
                 </column>
                 <text class="ledger-c-ref ledger-ref">{t("ref.network")}</text>
-                <text class="ledger-c-amt ledger-figure">{network_value}</text>
-                <text class="ledger-c-sub ledger-figure-sub">{network_unit}</text>
-            </row>
+                <text class="ledger-c-amt ledger-figure">{connection.value}</text>
+                <text class="ledger-c-sub ledger-figure-sub">{connection.unit}</text>
+            </button>
 
-            <row class="ledger-row" hidden={not system_present}>
+            <row class="ledger-row" hidden={not machine.present}>
                 <text class="ledger-c-date ledger-ditto">{t("ditto")}</text>
                 <column class="ledger-c-part">
                     <text class="ledger-entry">{t("entry.processor")}</text>
                 </column>
                 <text class="ledger-c-ref ledger-ref">{t("ref.processor")}</text>
-                <text class="ledger-c-amt ledger-figure">{cpu_value}</text>
+                <text class="ledger-c-amt ledger-figure">{machine.cpu}</text>
                 <text class="ledger-c-sub ledger-figure-sub">%</text>
             </row>
 
-            <row class="ledger-row" hidden={not system_present}>
+            <row class="ledger-row" hidden={not machine.present}>
                 <text class="ledger-c-date ledger-ditto">{t("ditto")}</text>
                 <column class="ledger-c-part">
                     <text class="ledger-entry">{t("entry.memory")}</text>
-                    <text class="ledger-detail">{memory_detail}</text>
+                    <text class="ledger-detail">{machine.memory_detail}</text>
                 </column>
                 <text class="ledger-c-ref ledger-ref">{t("ref.memory")}</text>
-                <text class="ledger-c-amt ledger-figure">{memory_value}</text>
+                <text class="ledger-c-amt ledger-figure">{machine.memory}</text>
                 <text class="ledger-c-sub ledger-figure-sub">GB</text>
             </row>
 
-            <button class="ledger-row ledger-row-action ledger-row-tall" hidden={not media_present} onclick={onPlayPause}
-                title={t("entry.media_hint")} aria-label={media_aria}>
+            <button class="ledger-row ledger-row-action ledger-row-tall" hidden={not track.present} onclick={onPlayPause}
+                title={t("entry.media_hint")} aria-label={track.aria}>
                 <text class="ledger-c-date ledger-ditto">{t("ditto")}</text>
                 <column class="ledger-c-part">
-                    <text class="ledger-entry ledger-entry-clip">{media_title}</text>
-                    <text class="ledger-detail ledger-entry-clip">{media_artist}</text>
+                    <text class="ledger-entry ledger-entry-clip">{track.title}</text>
+                    <text class="ledger-detail ledger-entry-clip">{track.artist}</text>
                 </column>
                 <text class="ledger-c-ref ledger-ref">{t("ref.media")}</text>
-                <text class="ledger-c-amt ledger-figure">{media_elapsed}</text>
-                <text class="ledger-c-sub ledger-figure-sub">{media_state_label}</text>
+                <text class="ledger-c-amt ledger-figure">{track.elapsed}</text>
+                <text class="ledger-c-sub ledger-figure-sub">{track.state}</text>
             </button>
-            <row class="ledger-row ledger-media-keys" hidden={not media_present}>
+            <row class="ledger-row ledger-media-keys" hidden={not track.present}>
                 <box class="ledger-c-date" />
                 <row class="ledger-c-part ledger-keys">
                     <button class="ledger-key" onclick={onPrevious} title={t("media.previous")} aria-label={t("media.previous")}>
                         <icon class="ledger-key-glyph" name="media-skip-backward" size="14" />
                     </button>
                     <button class="ledger-key" onclick={onPlayPause} title={t("media.toggle")} aria-label={t("media.toggle")}>
-                        <icon class="ledger-key-glyph" name={media_playing and "media-playback-pause" or "media-playback-start"} size="14" />
+                        <icon class="ledger-key-glyph" name={track.playing and "media-playback-pause" or "media-playback-start"} size="14" />
                     </button>
                     <button class="ledger-key" onclick={onNext} title={t("media.next")} aria-label={t("media.next")}>
                         <icon class="ledger-key-glyph" name="media-skip-forward" size="14" />
@@ -137,19 +138,19 @@
             </row>
 
             <button class="ledger-row ledger-row-action" onclick={onToggleNotes} aria-expanded={notes_open}
-                title={t("entry.letters_hint")} aria-label={t("entry.letters_aria", { count = tostring(notes_count) })}>
+                title={t("entry.letters_hint")} aria-label={t("entry.letters_aria", { count = tostring(letters.count) })}>
                 <text class="ledger-c-date ledger-ditto">{t("ditto")}</text>
                 <column class="ledger-c-part">
                     <text class="ledger-entry">{t("entry.letters")}</text>
-                    <text class="ledger-detail">{notes_detail}</text>
+                    <text class="ledger-detail">{letters.detail}</text>
                 </column>
                 <box class="ledger-c-ref"><icon class="ledger-ref-glyph" name={notes_open and "go-up" or "go-down"} size="16" /></box>
-                <text class="ledger-c-amt ledger-figure">{tostring(notes_count)}</text>
+                <text class="ledger-c-amt ledger-figure">{tostring(letters.count)}</text>
                 <text class="ledger-c-sub ledger-figure-sub">{t("unit.letters")}</text>
             </button>
 
             {#if notes_open}
-                {#for note in notes key={note.id}}
+                {#for note in letters.list key={note.id}}
                     <button class="ledger-row ledger-row-action ledger-subentry" onclick={onDismiss(note.id)}
                         title={t("letters.dismiss")} aria-label={t("letters.dismiss_aria", { summary = note.summary })}>
                         <text class="ledger-c-date ledger-ditto">{note.time}</text>
@@ -162,11 +163,11 @@
                         <box class="ledger-c-sub" />
                     </button>
                 {/for}
-                <row class="ledger-row ledger-subentry" hidden={notes_count == 0}>
+                <row class="ledger-row ledger-subentry" hidden={letters.count == 0}>
                     <box class="ledger-c-date" />
                     <row class="ledger-c-part ledger-keys">
                         <button class="ledger-word" onclick={onClearNotes}>{t("letters.clear")}</button>
-                        <button class="ledger-word" class:ledger-word-on={dnd} onclick={onToggleDnd} aria-pressed={dnd}>{t("letters.dnd")}</button>
+                        <button class="ledger-word" class:ledger-word-on={letters.dnd} onclick={onToggleDnd} aria-pressed={letters.dnd}>{t("letters.dnd")}</button>
                     </row>
                     <box class="ledger-c-ref" />
                     <box class="ledger-c-amt" />
@@ -180,8 +181,8 @@
                     <text class="ledger-entry ledger-balance-text">{t("entry.balance")}</text>
                 </column>
                 <text class="ledger-c-ref ledger-cd">{t("cd")}</text>
-                <text class="ledger-c-amt ledger-figure ledger-figure-total">{uptime_hours}</text>
-                <text class="ledger-c-sub ledger-figure-sub ledger-figure-total">{uptime_minutes}</text>
+                <text class="ledger-c-amt ledger-figure ledger-figure-total">{machine.hours .. ":" .. machine.minutes}</text>
+                <text class="ledger-c-sub ledger-figure-sub ledger-figure-total">{t("unit.hours")}</text>
             </row>
 
             <row class="ledger-stamp-line">
@@ -229,6 +230,7 @@
 <script lang="luau">
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
+local AudioPopover = require("@mesh/audio-popover")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
 
@@ -237,12 +239,13 @@ local function optional(name)
     return ok and service or nil
 end
 
-local audio = optional("mesh.audio")
-local power = optional("mesh.power")
-local network = optional("mesh.network")
+local audio = require("@mesh/audio/model")
+local power = require("@mesh/power/model")
+local clock_model = require("@mesh/clock/model")
+local network = require("@mesh/network/model")
 local system = optional("mesh.system")
 local device = optional("mesh.device")
-local media = optional("mesh.media")
+local media = require("@mesh/media/model")
 local notifications = optional("mesh.notifications")
 
 local NUMERALS = { "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X" }
@@ -253,7 +256,6 @@ for index = 1, 46 do stitches[index] = index end
 blank_lines = {}
 for index = 1, 24 do blank_lines[index] = index end
 
-workspaces = {}
 hour = "00"
 minute = "00"
 day_label = ""
@@ -262,50 +264,14 @@ date_label = ""
 full_date = ""
 folio_label = ""
 carried_label = ""
-account_label = ""
-
-battery_present = false
-battery_value = "—"
-battery_detail = ""
-battery_low = false
-
-volume_value = "—"
-volume_muted = false
-volume_aria = ""
-volume_marks = {}
-
-network_value = "—"
-network_unit = ""
-network_detail = ""
-
-system_present = false
-cpu_value = "—"
-memory_value = "—"
-memory_detail = ""
-
-uptime_hours = "—"
-uptime_minutes = "—"
-
-media_present = false
-media_playing = false
-media_title = ""
-media_artist = ""
-media_elapsed = ""
-media_state_label = ""
-media_aria = ""
-
-notes = {}
-notes_count = 0
-notes_detail = ""
 notes_open = false
-dnd = false
 
-effect(function()
+workspaces = computed(function()
     local occupied = {}
     local highest = 5
     local active = wm.active_workspace
     if wm.available then
-        for _, workspace in wm.workspaces or {} do
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 and workspace.id <= #NUMERALS then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 highest = math.max(highest, workspace.id)
@@ -323,101 +289,102 @@ effect(function()
             occupied = occupied[id] == true,
         }
     end
-    workspaces = list
+    return list
 end)
 
-effect(function()
-    battery_present = power ~= nil and power.available == true
-    if not battery_present then return end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
-    battery_value = tostring(level)
-    battery_low = level <= 15 and not power.charging
-    local minutes = power.charging and (power.time_to_full_minutes or 0) or (power.time_remaining_minutes or 0)
+battery = computed(function()
+    local cell = power.battery()
+    if not cell.present then
+        return { present = false, value = "—", detail = "", low = false }
+    end
+    local level, minutes = cell.percent, cell.minutes
     local span = minutes > 0 and string.format("%d h %02d m", math.floor(minutes / 60), math.floor(minutes % 60)) or ""
-    if power.charging then
-        battery_detail = span ~= "" and t("battery.charging_for", { span = span }) or t("battery.charging")
+    local detail
+    if cell.charging then
+        detail = span ~= "" and t("battery.charging_for", { span = span }) or t("battery.charging")
     else
-        battery_detail = span ~= "" and t("battery.left", { span = span }) or t("battery.discharging")
+        detail = span ~= "" and t("battery.left", { span = span }) or t("battery.discharging")
     end
+    return { present = true, value = tostring(level), detail = detail, low = cell.low }
 end)
 
-effect(function()
-    if audio == nil or audio.available ~= true then
-        volume_value = "—"
-        volume_muted = false
-        volume_aria = t("entry.volume")
-        volume_marks = {}
-        return
+volume = computed(function()
+    local output = audio.volume()
+    if not output.available then
+        return { value = "—", muted = false, aria = t("entry.volume"), marks = {} }
     end
-    local level = math.clamp(math.floor((audio.percent or 0) + 0.5), 0, 150)
-    volume_muted = audio.muted == true
-    volume_value = tostring(level)
-    volume_aria = t("entry.volume_aria", { value = tostring(level) })
+    local level = output.percent
     local marks = {}
-    local filled = math.floor(level / 10 + 0.5)
+    local filled = math.floor(output.level / 10 + 0.5)
     for index = 1, 10 do
-        marks[index] = { id = index, on = not volume_muted and index <= filled }
+        marks[index] = { id = index, on = index <= filled }
     end
-    volume_marks = marks
+    return {
+        value = tostring(level),
+        muted = output.muted,
+        aria = t("entry.volume_aria", { value = tostring(level) }),
+        marks = marks,
+    }
 end)
 
-effect(function()
-    if network == nil or network.available ~= true or network.kind == "none" then
-        network_value = "—"
-        network_unit = ""
-        network_detail = t("network.offline")
-    elseif network.kind == "ethernet" then
-        network_value = "1"
-        network_unit = t("unit.line")
-        network_detail = t("network.wired", { name = network.interface_name or "" })
-    else
-        local signal = math.clamp(network.signal or 0, 0, 100)
-        network_value = tostring(signal)
-        network_unit = "%"
-        network_detail = (network.ssid or "") ~= "" and network.ssid or t("network.wifi")
+connection = computed(function()
+    local link = network.status()
+    if not link.connected then
+        return { value = "—", unit = "", detail = t("network.offline") }
+    elseif link.kind == "ethernet" then
+        return { value = "1", unit = t("unit.line"), detail = t("network.wired", { name = link.interface }) }
     end
+    return {
+        value = tostring(link.strength),
+        unit = "%",
+        detail = link.ssid ~= "" and link.ssid or t("network.wifi"),
+    }
 end)
 
-effect(function()
-    system_present = system ~= nil and system.available == true
-    if not system_present then return end
-    cpu_value = string.format("%d", math.floor((system.cpu or 0) + 0.5))
+machine = computed(function()
+    if system == nil or not system.available then
+        return { present = false, cpu = "—", memory = "—", memory_detail = "", hours = "—", minutes = "——" }
+    end
     local gib = 1024 * 1024 * 1024
-    memory_value = string.format("%.1f", (system.memory_used or 0) / gib)
-    memory_detail = t("memory.of", { total = string.format("%.0f", (system.memory_total or 0) / gib) })
-    local minutes = math.floor((system.uptime or 0) / 60)
-    uptime_hours = tostring(math.floor(minutes / 60))
-    uptime_minutes = string.format("%02d", minutes % 60)
+    local minutes = math.floor(system.uptime / 60)
+    return {
+        present = true,
+        cpu = string.format("%d", math.floor(system.cpu + 0.5)),
+        memory = string.format("%.1f", system.memory_used / gib),
+        memory_detail = t("memory.of", { total = string.format("%.0f", system.memory_total / gib) }),
+        hours = tostring(math.floor(minutes / 60)),
+        minutes = string.format("%02d", minutes % 60),
+    }
 end)
 
-effect(function()
+account_label = computed(function()
     local host = device and device.available and device.hostname or ""
-    account_label = host ~= "" and t("ledger.account", { host = host }) or t("ledger.account_plain")
+    return host ~= "" and t("ledger.account", { host = host }) or t("ledger.account_plain")
 end)
 
-local function clock(seconds)
-    seconds = math.max(0, math.floor(seconds or 0))
-    return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
-end
-
-effect(function()
-    media_present = media ~= nil and media.available == true and (media.title or "") ~= ""
-    if not media_present then return end
-    media_playing = media.state == "playing"
-    media_title = media.title or ""
-    media_artist = (media.artist or "") ~= "" and media.artist or (media.player or "")
-    media_elapsed = clock(media.position)
-    media_state_label = media_playing and t("media.on") or t("media.off")
-    media_aria = t("media.aria", { title = media_title })
+track = computed(function()
+    local now = media.now_playing()
+    if not now.has_track then
+        return { present = false, playing = false, title = "", artist = "", elapsed = "", state = "", aria = "" }
+    end
+    return {
+        present = true,
+        playing = now.playing,
+        title = now.title,
+        artist = now.artist ~= "" and now.artist or now.player,
+        elapsed = media.duration(now.position),
+        state = now.playing and t("media.on") or t("media.off"),
+        aria = t("media.aria", { title = now.title }),
+    }
 end)
 
-effect(function()
+letters = computed(function()
     local list = {}
-    local present = notifications ~= nil and notifications.available == true
+    local present = notifications ~= nil and notifications.available
     if present then
-        for _, note in notifications.notifications or {} do
+        for _, note in notifications.notifications do
             if #list >= 6 then break end
-            local ok, stamp = pcall(os.date, "%H:%M", math.floor(note.time or 0))
+            local ok, stamp = pcall(mesh.locale.format_time, math.floor(note.time or 0))
             list[#list + 1] = {
                 id = note.id,
                 summary = (note.summary or "") ~= "" and note.summary or (note.app_name or ""),
@@ -426,66 +393,59 @@ effect(function()
             }
         end
     end
-    notes = list
-    notes_count = present and #(notifications.notifications or {}) or 0
-    dnd = present and notifications.dnd == true
-    notes_detail = notes_count == 0 and t("letters.none") or (dnd and t("letters.held") or t("letters.unread"))
+    local count = present and #notifications.notifications or 0
+    local dnd = present and notifications.dnd
+    return {
+        list = list,
+        count = count,
+        dnd = dnd,
+        detail = count == 0 and t("letters.none") or (dnd and t("letters.held") or t("letters.unread")),
+    }
 end)
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        hour = string.format("%02d", parts.hour)
-        minute = string.format("%02d", parts.min)
-        day_label = tostring(parts.day)
-        local okMonth, month = pcall(os.date, "%b", now)
-        month_label = okMonth and string.upper(month) or ""
-        folio_label = t("ledger.folio", { n = tostring(parts.yday) })
-        carried_label = t("ledger.carried", { n = tostring(parts.yday + 1) })
-    end
-    date_label = mesh.locale.format_date(now, "full")
+    local parts = clock_model.parts()
+    hour = parts.hh
+    minute = parts.mm
+    day_label = tostring(parts.day)
+    month_label = mesh.locale.upper(parts.month_short)
+    folio_label = t("ledger.folio", { n = tostring(parts.yearday) })
+    carried_label = t("ledger.carried", { n = tostring(parts.yearday + 1) })
+    date_label = mesh.locale.format_date(parts.now, "full")
     full_date = date_label
-    return ok and parts and parts.sec or 0
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
 function onWorkspace(id)
     if wm.available then wm.focus_workspace(id) end
 end
 
 function onMute()
-    if audio and audio.available then audio.toggle_mute() end
+    audio.toggle_mute()
 end
 
 function onVolumeScroll(event)
-    if audio == nil or audio.available ~= true then return end
     local delta = event and event.delta or {}
     local dy = tonumber(delta.y) or 0
     if dy > 0 then
-        audio.volume_up()
+        audio.raise()
     elseif dy < 0 then
-        audio.volume_down()
+        audio.lower()
     end
 end
 
 function onPlayPause()
-    if media and media.available then media.play_pause() end
+    media.toggle()
 end
 
 function onPrevious()
-    if media and media.available then media.previous() end
+    media.previous()
 end
 
 function onNext()
-    if media and media.available then media.next() end
+    media.next()
 end
 
 function onToggleNotes()
@@ -501,7 +461,7 @@ function onClearNotes()
 end
 
 function onToggleDnd()
-    if notifications and notifications.available then notifications.set_dnd(not dnd) end
+    if notifications and notifications.available then notifications.set_dnd(not letters.dnd) end
 end
 
 function onSettings()

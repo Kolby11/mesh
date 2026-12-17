@@ -62,7 +62,7 @@ pub struct FontAsset {
     /// Font bytes captured during resource preparation. Active module packs
     /// publish this immutable handoff so render-time glyph resolution never
     /// reopens a module file that may have been replaced after validation.
-    pub prepared_font: Option<Arc<[u8]>>,
+    pub prepared_font: Option<mesh_core_resources::SharedBytes>,
     /// The fingerprint observed while the prepared bytes were read. It is
     /// part of renderer cache identity even though the bytes themselves are
     /// retained through the render-worker handoff.

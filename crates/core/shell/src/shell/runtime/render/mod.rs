@@ -56,7 +56,7 @@ pub(super) fn revisioned_surface_config(
 }
 
 impl Shell {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "harness"))]
     pub(in crate::shell) fn render_components(&mut self) -> Result<(), ShellRunError> {
         self.render_components_inner()?;
         self.process_effects();
@@ -64,6 +64,7 @@ impl Shell {
     }
 
     pub(in crate::shell) fn render_components_inner(&mut self) -> Result<(), ShellRunError> {
+        self.finish_backdrop_load();
         let backdrop_policy = if self.presentation_engine.supports_compositor_backdrop_blur() {
             BackdropBlurPolicy::CompositorRegion
         } else if mesh_core_render::paint_backend_supports_backdrop_blur() {
@@ -96,6 +97,7 @@ impl Shell {
             }
         }
         self.drain_surface_lifecycle_events()?;
+        self.present_deferred_child_frames()?;
         self.reconcile_scene_completions();
         self.record_presentation_latency();
         self.drain_window_close_requests()?;
@@ -109,6 +111,8 @@ impl Shell {
 
         let mut keybind_requests = self.sync_keybind_service_state()?;
         self.enqueue_effects(std::mem::take(&mut keybind_requests));
+        let mut package_requests = self.refresh_packages_service_state()?;
+        self.enqueue_effects(std::mem::take(&mut package_requests));
         if self.debug.enabled {
             let mut debug_requests = self.publish_debug_snapshot()?;
             self.enqueue_effects(std::mem::take(&mut debug_requests));
@@ -144,7 +148,7 @@ impl Shell {
             if self
                 .surfaces
                 .get(surface_id)
-                .is_some_and(|surface| surface.role == SurfaceRole::Window)
+                .is_some_and(|surface| surface.role.is_compositor_sized())
             {
                 let states = self.presentation_engine.window_states(surface_id);
                 runtime.component.surface_window_states_changed(states);
@@ -238,13 +242,26 @@ impl Shell {
                         .surface_waiting_for_buffer_release(id)
                     && self.presentation_engine.surface_ready_to_present(id)
             });
+            let creating_child =
+                self.components[index]
+                    .entering_child_node_keys
+                    .iter()
+                    .any(|key| {
+                        !self.components[index]
+                            .children
+                            .iter()
+                            .any(|child| &child.node_key == key)
+                    });
             // One VM advances every target; a ready popup must not wait for
-            // its parent's frame callback or buffer release.
+            // its parent's frame callback or buffer release. A popup still to
+            // be created waits only for the parent's buffers: a frame still
+            // being rastered commits sooner without another render competing.
             if visible
                 && !child_ready
-                && (self
-                    .presentation_engine
-                    .surface_waiting_for_frame_callback(&surface_id)
+                && ((!creating_child
+                    && self
+                        .presentation_engine
+                        .surface_waiting_for_frame_callback(&surface_id))
                     || self
                         .presentation_engine
                         .surface_waiting_for_buffer_release(&surface_id))
@@ -432,17 +449,16 @@ impl Shell {
                 // Compare all copy fields before cloning namespace (the only heap field).
                 let size_policy = self.components[index].parent.surface_size_policy;
                 let layer = surface.layer.unwrap_or(Layer::Top);
-                // Keep desktop effects and tooltip overflow out of layout and
+                // Keep painted effects and tooltip overflow out of layout and
                 // input. Only the presentation extent carries the reserve.
-                let spans = (surface.width == 0, surface.height == 0);
-                let bottom_overflow = self.components[index].component.bottom_paint_overflow();
+                let paint_overflow = self.components[index].component.paint_overflow();
+                let floating_window = self.presentation_engine.window_states(&surface_id).floating();
                 let (requested_width, requested_height, _) = surface_geometry_with_overlay_reserve(
                     &surface_id,
-                    surface.role,
-                    surface.edge,
+                    surface,
                     (surface.width, surface.height),
-                    bottom_overflow,
-                    spans,
+                    paint_overflow,
+                    floating_window,
                     self.presentation_engine.popup_supported(),
                 );
                 // `render()` may have just completed a measurement by updating
@@ -466,13 +482,14 @@ impl Shell {
                 })?;
                 let (_, _, configured_padding) = surface_geometry_with_overlay_reserve(
                     &surface_id,
-                    surface.role,
-                    surface.edge,
+                    surface,
                     (content.width(), content.height()),
-                    bottom_overflow,
-                    spans,
+                    paint_overflow,
+                    floating_window,
                     self.presentation_engine.popup_supported(),
                 );
+                let ([margin_top, margin_right, margin_bottom, margin_left], exclusive_zone) =
+                    margins_after_reserve(surface, configured_padding);
                 let extent =
                     ConfiguredSurfaceExtent::from_content_and_padding(content, configured_padding)
                         .map_err(|error| {
@@ -482,7 +499,7 @@ impl Shell {
                                 ),
                             )
                         })?;
-                let wire_size = if surface.role == SurfaceRole::Window {
+                let wire_size = if surface.role.is_compositor_sized() {
                     LayerWireSize::fixed(extent.surface_size().0, extent.surface_size().1)
                 } else {
                     LayerWireSize::from_requested((surface.width, surface.height), extent.surface())
@@ -500,13 +517,13 @@ impl Shell {
                     size_policy,
                     extent,
                     wire_size,
-                    exclusive_zone: surface.exclusive_zone,
+                    exclusive_zone,
                     keyboard_mode: surface.keyboard_mode,
                     namespace: surface_id.clone(),
-                    margin_top: surface.margin_top,
-                    margin_right: surface.margin_right,
-                    margin_bottom: surface.margin_bottom,
-                    margin_left: surface.margin_left,
+                    margin_top,
+                    margin_right,
+                    margin_bottom,
+                    margin_left,
                     blur: surface.blur,
                     center: surface.center,
                     policy_revision: 0,
@@ -547,7 +564,7 @@ impl Shell {
                         surface.edge,
                         Some(mesh_core_wayland::Edge::Top | mesh_core_wayland::Edge::Bottom)
                     );
-                let configure_size_resolved = surface.role == SurfaceRole::Window
+                let configure_size_resolved = surface.role.is_compositor_sized()
                     || fills_output
                     || layer_configure_size_is_resolved(
                         surface.edge,
@@ -588,9 +605,18 @@ impl Shell {
                         rerender_attempts,
                         "sending layer-surface configure"
                     );
-                    self.presentation_engine
-                        .configure(&surface_id, cfg.clone())
-                        .map_err(ShellRunError::Presentation)?;
+                    if let Err(error) = self.presentation_engine.configure(&surface_id, cfg.clone())
+                    {
+                        // A lock surface can lose its lock between frames.
+                        // That must not end the shell: the core fallback
+                        // keeps the session locked and takes input.
+                        if cfg.role == SurfaceRole::Lock {
+                            tracing::warn!(%surface_id, %error, "lock surface could not be created");
+                            self.session_lock.set_ui_failed(true);
+                            break;
+                        }
+                        return Err(ShellRunError::Presentation(error));
+                    }
                     let target = &mut self.components[index].parent;
                     if cfg.role == SurfaceRole::Layer
                         && let Some(previous) = &target.last_surface_config
@@ -825,26 +851,23 @@ impl Shell {
                         SurfaceExtent::padded(extent_content, (width, height))
                     }
                 } else {
-                    let (role, edge, spans) = self
+                    let floating_window =
+                        self.presentation_engine.window_states(&surface_id).floating();
+                    let paint_overflow = self.components[index].component.paint_overflow();
+                    let (padded_width, padded_height, padding) = self
                         .surfaces
                         .get(&surface_id)
                         .map(|surface| {
-                            (
-                                surface.role,
-                                surface.edge,
-                                (surface.width == 0, surface.height == 0),
+                            surface_geometry_with_overlay_reserve(
+                                &surface_id,
+                                surface,
+                                (width, height),
+                                paint_overflow,
+                                floating_window,
+                                self.presentation_engine.popup_supported(),
                             )
                         })
-                        .unwrap_or_default();
-                    let (padded_width, padded_height, _) = surface_geometry_with_overlay_reserve(
-                        &surface_id,
-                        role,
-                        edge,
-                        (width, height),
-                        bottom_overflow,
-                        spans,
-                        self.presentation_engine.popup_supported(),
-                    );
+                        .unwrap_or((width, height, SurfacePadding::default()));
                     let (padded_width, padded_height) = match configured_layer_buffer {
                         Some((buffer_width, buffer_height)) => (
                             padded_width.min(buffer_width.max(width)),
@@ -853,6 +876,7 @@ impl Shell {
                         None => (padded_width, padded_height),
                     };
                     SurfaceExtent::padded(extent_content, (padded_width, padded_height))
+                        .with_content_origin((padding.left, padding.top))
                         .bound_by_compositor(compositor_bound)
                 };
                 (paint_width, paint_height) = paint_extent.padded;
@@ -940,10 +964,8 @@ impl Shell {
                     .as_mut()
                     .expect("paint buffer initialised");
                 canvas.set_deferred_raster(defer_raster);
-                let paint_result =
-                    runtime
-                        .component
-                        .paint(self.theme.active(), paint_extent, canvas, scale);
+                let theme = runtime.pinned_theme.as_deref().unwrap_or(self.theme.active());
+                let paint_result = runtime.component.paint(theme, paint_extent, canvas, scale);
                 if let Err(error) = paint_result {
                     self.contain_component_failure(index, "build", &error);
                     self.components[index].parent.force_full_present = true;
@@ -972,7 +994,7 @@ impl Shell {
                 // pass, so the configure it owes goes out in this frame instead
                 // of a later one.
                 if (!self.components[index].component.wants_immediate_rerender()
-                    && self.components[index].component.bottom_paint_overflow() == bottom_overflow
+                    && self.components[index].component.paint_overflow() == paint_overflow
                     && !defer_popup_create
                     && !first_layer_configure
                     && !unmeasured_configure)
@@ -1189,6 +1211,9 @@ impl Shell {
     /// repaint the whole surface.
     fn record_presentation_latency(&mut self) {
         for sample in self.presentation_engine.take_presentation_samples() {
+            if let Some(trace) = self.interaction_trace.as_mut() {
+                trace.commit(&sample);
+            }
             let module_id = self
                 .component_target_for_surface(&sample.surface_id)
                 .map(|(index, _)| self.components[index].surface_id.as_str().to_owned());
@@ -1200,6 +1225,64 @@ impl Shell {
                 Some(if sample.discarded { "discarded" } else { "presented" }),
             );
         }
+    }
+
+    /// Presents popup frames painted before the compositor could take them,
+    /// typically a new popup's first frame painted while its first configure
+    /// was in flight. Without this the retry waits for the parent's next
+    /// frame and paints the shared tree and the popup again.
+    fn present_deferred_child_frames(&mut self) -> Result<(), ShellRunError> {
+        for index in 0..self.components.len() {
+            let mut child_index = 0;
+            while child_index < self.components[index].children.len() {
+                let child = &self.components[index].children[child_index];
+                let surface_id = child.target.surface_id.as_str();
+                let ready = child.present_deferred
+                    && child.target.popup_config.is_some()
+                    && self
+                        .presentation_engine
+                        .surface_ready_to_present(surface_id)
+                    && !self
+                        .presentation_engine
+                        .surface_waiting_for_frame_callback(surface_id)
+                    && !self
+                        .presentation_engine
+                        .surface_waiting_for_buffer_release(surface_id);
+                let Some((width, height)) = child.target.known_surface_size.filter(|_| ready)
+                else {
+                    child_index += 1;
+                    continue;
+                };
+                let scale = match self.presentation_engine.surface_scale(surface_id) {
+                    scale if scale > 0.0 => scale,
+                    _ => self
+                        .presentation_engine
+                        .surface_scale(&self.components[index].surface_id),
+                };
+                let component_id = self.components[index].surface_id.clone();
+                self.components[index].children[child_index].present_deferred = false;
+                match self.present_surface_target(
+                    index,
+                    TargetRef::Child(child_index),
+                    &component_id,
+                    width,
+                    height,
+                    scale,
+                    None,
+                    None,
+                ) {
+                    Ok(_) => child_index += 1,
+                    Err(ShellRunError::Presentation(error)) => {
+                        tracing::warn!(
+                            "presenting deferred popup frame for {component_id} failed; destroying popup: {error}"
+                        );
+                        self.destroy_child_surface_at(index, child_index);
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        Ok(())
     }
 
     fn reconcile_scene_completions(&mut self) {
@@ -1398,6 +1481,11 @@ impl Shell {
         let is_parent = matches!(target, TargetRef::Parent);
 
         if visible && is_parent {
+            // Outside the region cache below: a recreated compositor object
+            // starts with no restriction and must get it back on this commit.
+            let pointer_rect = self.components[index].component.pointer_input_rect();
+            self.presentation_engine
+                .update_pointer_input_rect(&surface_id, pointer_rect);
             let generation = self.components[index].component.display_list_generation();
             let surface_size = self.components[index].target(target).known_surface_size;
             let content_size = self.components[index].component.content_input_size();
@@ -1620,7 +1708,14 @@ impl Shell {
                     self.components[index]
                         .target_mut(target)
                         .pending_present_damage = present_damage;
-                    self.components[index].component.request_paint();
+                    match target {
+                        // The painted canvas stays valid; repainting the
+                        // shared tree to retry would cost a parent frame.
+                        TargetRef::Child(child_index) => {
+                            self.components[index].children[child_index].present_deferred = true;
+                        }
+                        TargetRef::Parent => self.components[index].component.request_paint(),
+                    }
                 }
                 Ok(PresentStatus::SurfaceMissing) => {
                     let target = self.components[index].target_mut(target);
@@ -1677,6 +1772,9 @@ impl Shell {
                     return Err(ShellRunError::Presentation(error));
                 }
             }
+        }
+        if presented && let TargetRef::Child(child_index) = target {
+            self.components[index].children[child_index].present_deferred = false;
         }
         let allocation_counters = allocation_started
             .map(|started| mesh_core_debug::allocation::snapshot().saturating_delta(started));
@@ -1801,10 +1899,9 @@ impl Shell {
         );
         let started = std::time::Instant::now();
         let _resource_scope = self.components[index].parent.resource_paints.enter();
-        let result =
-            self.components[index]
-                .component
-                .paint(self.theme.active(), extent, &mut canvas, scale);
+        let runtime = &mut self.components[index];
+        let theme = runtime.pinned_theme.as_deref().unwrap_or(self.theme.active());
+        let result = runtime.component.paint(theme, extent, &mut canvas, scale);
         if let Err(error) = result {
             self.contain_component_failure(index, "build", &error);
             return Ok(true);
@@ -1851,27 +1948,28 @@ impl Shell {
         }
     }
 
+    /// The size a spanning layer axis lays out at: the compositor's configure
+    /// when one has arrived, else the last size the component was told.
+    ///
+    /// It leaves `known_surface_size` alone. That field is the size the
+    /// component last received through `surface_size_changed`, and callers
+    /// compare against it to deliver the change; caching a configure here
+    /// would skip that delivery and keep the component's measurement from
+    /// before the configure.
     fn resolve_dynamic_surface_size(
         &mut self,
         index: usize,
         surface_id: &str,
     ) -> Result<Option<(u32, u32)>, ShellRunError> {
         if let Some(size) = self.presentation_engine.surface_size_if_known(surface_id) {
-            let content_size = self.content_size_for_target(index, TargetRef::Parent, size);
-            self.components[index].parent.known_surface_size = Some(content_size);
-            return Ok(Some(content_size));
+            return Ok(Some(self.content_size_for_target(index, TargetRef::Parent, size)));
         }
         if let Some(size) = self.components[index].parent.known_surface_size {
             return Ok(Some(size));
         }
-        let size = self
-            .presentation_engine
+        self.presentation_engine
             .surface_size(surface_id)
-            .map_err(ShellRunError::Presentation)?;
-        if let Some(size) = size {
-            self.components[index].parent.known_surface_size = Some(size);
-        }
-        Ok(size)
+            .map_err(ShellRunError::Presentation)
     }
 
     fn popup_intrinsic_measurement_bound(&self, index: usize) -> Option<(u32, u32)> {

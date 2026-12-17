@@ -143,6 +143,33 @@ tree, so automation targets the widget without relying on coordinates.
 `shell:toggle_surface_role:<id>`); the typed `surface.*` envelope and the `mesh`
 CLI subcommand land with the rest of this document.
 
+`shell:lock` (CLI `mesh-shell lock`) asks the session-lock authority to lock
+the session ([01 §5.4](01-module-system.md#session-lock)), so a compositor bind
+or an idle daemon can trigger it. There is deliberately no unlock command:
+only authentication through the lock screen or the core fallback unlocks.
+The line protocol answers once the outcome is known, as one JSON line:
+`{"ok":true,"status":"locked"}` after the compositor confirmed the lock (or
+when the session was already locked), or
+`{"ok":false,"status":"refused","reason":…}` when the lock was refused (no PAM
+service, no `ext-session-lock-v1`, the compositor refused or ended it before
+confirming). A refusal is also logged and recorded as a diagnostic. The CLI
+prints `locked` or exits non-zero with the reason; it gives up after 10 s
+without an answer, leaving the request pending in the shell.
+**Status: shipped** on the raw line protocol.
+
+```
+hl.bind("SUPER + L", hl.dsp.exec_cmd("mesh-shell lock"))
+```
+
+`shell:render_path` (CLI `mesh-shell debug render-path [--json]`) reports
+whether the shell paints on the GPU, as one JSON line:
+`{"ok":true,"path":"gpu"|"cpu","state":"active"|"suspended"|"unavailable","detail":…,"retry_in_ms":…,"faults":…,"last_fault":…,"summary":…}`.
+`detail` is the device and format on the GPU path and the fallback reason
+otherwise; `faults` counts GPU faults this session including recovered ones;
+`retry_in_ms` is set while a suspended path waits to be retried. The CLI
+prints `summary` and exits non-zero on the CPU path.
+**Status: shipped** on the raw line protocol.
+
 `shell.publish` validates the channel against the declared shell-owned list;
 interface-domain commands are *not* exposed as raw publishes — drive UI or
 use settings, the same rule modules live under
@@ -164,6 +191,13 @@ The IPC is the intended substrate for end-to-end shell tests (drive a real
 surface semantically, assert tree state), `mesh` CLI subcommands
 (`mesh tree`, `mesh settings` against a running shell), and the MCP server.
 One surface to harden instead of three.
+
+**Shipped in-process:** component tests (`mesh-shell test`, see
+[component tests](../testing/component-tests.md)) already drive a surface this
+way inside a private headless shell. They resolve elements by the semantic
+fields of §3.1 and apply the §4.1 action set through
+`ShellComponent::apply_element_action(node_key, action, args)`, the entry the
+socket's `element.*` methods are to call.
 
 ## 6. Non-goals
 

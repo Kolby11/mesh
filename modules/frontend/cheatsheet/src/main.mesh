@@ -92,7 +92,7 @@ effect(function()
         heights[index] = 0
     end
     local any = false
-    for _, section in keybinds.sections or {} do
+    for _, section in keybinds.sections do
         local binds = {}
         for index, bind in section.binds or {} do
             binds[#binds + 1] = {

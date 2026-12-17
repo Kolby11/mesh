@@ -43,16 +43,51 @@ fn glass_notification_cue_respects_silent_events_and_installed_sounds() {
 
 #[test]
 fn observatory_renders_live_readings_and_localized_instrument_labels() {
-    fn forecast(node: &WidgetNode) -> Option<&WidgetNode> {
+    fn card<'a>(node: &'a WidgetNode, heading: &str) -> Option<&'a WidgetNode> {
         if node.children.iter().any(|child| {
             child
                 .attributes
                 .get(Prop::Content)
-                .is_some_and(|text| text == "Daily forecast")
+                .is_some_and(|text| text == heading)
         }) {
             return Some(node);
         }
-        node.children.iter().find_map(forecast)
+        node.children.iter().find_map(|child| card(child, heading))
+    }
+    fn forecast(node: &WidgetNode) -> Option<&WidgetNode> {
+        card(node, "Daily forecast")
+    }
+    // Card and step-button layout rects at the full width; the surface
+    // returns to the narrow width the clicks use.
+    fn transfer_layout(
+        surface: &mut FrontendSurfaceComponent,
+        theme: &mesh_core_theme::Theme,
+    ) -> ((f32, f32, f32, f32), Vec<(f32, f32, f32, f32)>) {
+        let paint = |surface: &mut FrontendSurfaceComponent, width| {
+            surface.surface_size_changed(width, 720);
+            surface
+                .paint_raster(
+                    theme,
+                    SurfaceExtent::unpadded(width, 720),
+                    &mut PixelBuffer::new(width, 720),
+                    1.0,
+                )
+                .unwrap();
+        };
+        paint(surface, 1280);
+        let tree = surface.last_tree.as_ref().unwrap();
+        let bounds = |node: &WidgetNode| {
+            let rect = node.layout;
+            (rect.x, rect.y, rect.x + rect.width, rect.y + rect.height)
+        };
+        let card = bounds(card(tree, "Network transfer").unwrap());
+        let steps = ["previousTransferSample", "nextTransferSample"]
+            .into_iter()
+            .filter_map(|step| first_node_with_ref(tree, step))
+            .map(bounds)
+            .collect();
+        paint(surface, 390);
+        (card, steps)
     }
 
     // Calendar progress can show the same percentage as humidity.
@@ -64,13 +99,7 @@ fn observatory_renders_live_readings_and_localized_instrument_labels() {
     };
     let catalog = GlassCatalog::with_extra_modules(&["observatory-instruments"]);
     let mut surface = catalog.mount("observatory-instruments");
-    let source = mesh_core_theme::ThemeSourceHandle::new(
-        root().join("modules/themes/observatory"),
-        "theme.css",
-    )
-    .unwrap();
-    let theme =
-        mesh_core_theme::load_theme_from_source(&source, "observatory", "Observatory").unwrap();
+    let theme = shipped_theme_file("observatory", "theme.css");
     update(
         &mut surface,
         "mesh.weather",
@@ -129,30 +158,30 @@ fn observatory_renders_live_readings_and_localized_instrument_labels() {
         }
     }
 
+    let (running, _) = transfer_layout(&mut surface, &theme);
     click_on_narrow_surface(&mut surface, &theme, "toggleTransferHistory");
-    assert!(
-        rendered_text(&surface)
-            .iter()
-            .any(|label| label == "Resume")
-    );
-    assert!(
-        rendered_text(&surface)
-            .iter()
-            .any(|label| label == "Sample 2 of 2")
-    );
-    assert!(
-        rendered_text(&surface)
-            .iter()
-            .any(|label| label == "End of capture")
-    );
+    let paused = rendered_text(&surface);
+    for expected in ["Resume", "Sample 2 of 2", "End of capture"] {
+        assert!(paused.iter().any(|label| label == expected), "{paused:?}");
+    }
+    // The paused controls stay inside the card, and pausing adds one row
+    // rather than a row per rate.
+    let (card, steps) = transfer_layout(&mut surface, &theme);
+    assert_eq!(steps.len(), 2);
+    for (left, _, right, _) in steps {
+        assert!(
+            left >= card.0 && right <= card.2,
+            "step {left}..{right} outside card {}..{}",
+            card.0,
+            card.2
+        );
+    }
+    let growth = (card.3 - card.1) - (running.3 - running.1);
+    assert!(growth <= 60.0, "paused card grew by {growth}px");
+
     click_on_narrow_surface(&mut surface, &theme, "previousTransferSample");
     let inspected = rendered_text(&surface);
-    for expected in [
-        "Sample 1 of 2",
-        "7.25 s before end",
-        "Sample · 4.0 KiB/s",
-        "Sample · 900 B/s",
-    ] {
+    for expected in ["Sample 1 of 2", "7.25 s before end", "4.0 KiB/s", "900 B/s"] {
         assert!(
             inspected.iter().any(|label| label == expected),
             "{inspected:?}"
@@ -162,14 +191,14 @@ fn observatory_renders_live_readings_and_localized_instrument_labels() {
     assert!(
         rendered_text(&surface)
             .iter()
-            .any(|label| label == "Sample · 420 B/s")
+            .any(|label| label == "420 B/s")
     );
-    click_on_narrow_surface(&mut surface, &theme, "toggleTransferUnit");
+    click_on_narrow_surface(&mut surface, &theme, "showTransferBits");
     let rates = rendered_text(&surface);
     assert!(rates.iter().any(|label| label == "16.4 kbit/s"));
     assert!(rates.iter().any(|label| label == "3.4 kbit/s"));
     assert!(rates.iter().any(|label| label == "Peak · 32.8 kbit/s"));
-    click_on_narrow_surface(&mut surface, &theme, "toggleTransferUnit");
+    click_on_narrow_surface(&mut surface, &theme, "showTransferBytes");
     assert!(
         rendered_text(&surface)
             .iter()
@@ -190,14 +219,14 @@ fn observatory_renders_live_readings_and_localized_instrument_labels() {
         )
         .unwrap();
     let held = rendered_text(&surface);
-    assert!(held.iter().any(|label| label == "8.0 KiB/s"));
+    assert!(held.iter().any(|label| label == "2.0 KiB/s"), "{held:?}");
+    assert!(!held.iter().any(|label| label == "8.0 KiB/s"), "{held:?}");
     assert!(held.iter().any(|label| label == "Peak · 4.0 KiB/s"));
     click_on_narrow_surface(&mut surface, &theme, "toggleTransferHistory");
-    assert!(
-        rendered_text(&surface)
-            .iter()
-            .any(|label| label == "Peak · 8.0 KiB/s")
-    );
+    let resumed = rendered_text(&surface);
+    for expected in ["8.0 KiB/s", "Peak · 8.0 KiB/s"] {
+        assert!(resumed.iter().any(|label| label == expected), "{resumed:?}");
+    }
 
     update(
         &mut surface,
@@ -230,6 +259,48 @@ fn observatory_renders_live_readings_and_localized_instrument_labels() {
     let before = date(&surface);
     click_on_narrow_surface(&mut surface, &theme, "nextLunarDay");
     assert!(date(&surface) > before);
+}
+
+#[test]
+fn observatory_toolbar_buttons_show_their_tooltips() {
+    let catalog = GlassCatalog::with_extra_modules(&["observatory-instruments"]);
+    let mut surface = catalog.mount("observatory-instruments");
+    let theme = default_theme();
+    surface.surface_size_changed(1280, 720);
+    surface
+        .paint_raster(
+            &theme,
+            SurfaceExtent::unpadded(1280, 720),
+            &mut PixelBuffer::new(1280, 720),
+            1.0,
+        )
+        .unwrap();
+    for (reference, expected) in [("settingsTool", "Settings"), ("profileButton", "Shell")] {
+        let tree = surface.last_tree.as_ref().unwrap();
+        let node = first_node_with_ref(tree, reference).unwrap();
+        let (left, top, right, bottom) =
+            find_node_bounds_by_key(tree, node.mesh_key().unwrap(), 0.0, 0.0).unwrap();
+        surface
+            .handle_input(
+                &theme,
+                1280,
+                720,
+                ComponentInput::PointerMove {
+                    x: (left + right) / 2.0,
+                    y: (top + bottom) / 2.0,
+                },
+            )
+            .unwrap();
+        let text = surface
+            .hovered_tooltip
+            .as_ref()
+            .map(|(_, text)| text.clone());
+        assert!(
+            text.as_deref()
+                .is_some_and(|text| text.starts_with(expected)),
+            "{reference}: {text:?}"
+        );
+    }
 }
 
 fn click_on_narrow_surface(
@@ -407,12 +478,7 @@ fn showcase_workspaces_mount_their_localized_controls() {
             _ => showcase_feed(&mut surface),
         }
         let theme = if paneled(module) {
-            let source = mesh_core_theme::ThemeSourceHandle::new(
-                root().join("modules/themes").join(id),
-                "theme.css",
-            )
-            .unwrap();
-            mesh_core_theme::load_theme_from_source(&source, id, id).unwrap()
+            shipped_theme_file(id, "theme.css")
         } else {
             profile_theme(id, "theme.css", &[module])
         };
@@ -756,13 +822,8 @@ fn profile_filter_matches_names_and_ids_and_bounds_the_list() {
 }
 
 fn profile_theme(id: &str, file: &str, modules: &[&str]) -> mesh_core_theme::Theme {
-    use mesh_core_theme::{ThemeModule, ThemeModuleLayer, ThemeSourceHandle};
-    let pack = mesh_core_theme::load_theme_from_source(
-        &ThemeSourceHandle::new(root().join("modules/themes").join(id), file).unwrap(),
-        id,
-        id,
-    )
-    .unwrap();
+    use mesh_core_theme::{ThemeModule, ThemeModuleLayer};
+    let pack = shipped_theme_file(id, file);
     let read = |dir: PathBuf| -> serde_json::Value {
         serde_json::from_str(&std::fs::read_to_string(dir.join("module.json")).unwrap()).unwrap()
     };
@@ -806,7 +867,7 @@ fn showcase_feed(surface: &mut FrontendSurfaceComponent) {
         ("mesh.power", json!({"available":true,"level":72,"charging":false,"energy_full_watt_hours":50.0})),
         ("mesh.system", json!({"available":true,"cpu":34,"memory_used":6442450944_u64,"memory_total":17179869184_u64,"uptime":9330})),
         ("mesh.weather", json!({"available":true,"location":"Bratislava","temperature":19,"feels_like":18,"unit":"C","condition":"clear","is_day":true})),
-        ("mesh.media", json!({"available":true,"state":"playing","player":"Music","title":"Night train","artist":"Studio session","album":"Platform four","art_path":"","position":92,"length":218})),
+        ("mesh.media", json!({"available":true,"playback_state":"playing","player":"Music","title":"Night train","artist":"Studio session","album":"Platform four","art_path":"","position":92,"length":218})),
         ("mesh.audio", json!({"available":true,"percent":64,"muted":false})),
     ] {
         update(surface, service, payload);

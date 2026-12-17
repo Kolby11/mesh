@@ -680,12 +680,32 @@ fn compose_node() -> Node {
                     Kind::Map(Box::new(obj(
                         "A root instance.",
                         vec![
-                            field("module", true, scalar("Module id.", "string")),
+                            field(
+                                "module",
+                                false,
+                                scalar(
+                                    "Module id. Omit it to override a root an `extends` \
+                                     parent already composes.",
+                                    "string",
+                                ),
+                            ),
                             field("entrypoint", false, scalar("Entrypoint id.", "string")),
                             field(
                                 "active",
                                 false,
                                 scalar("Whether it is composed.", "boolean"),
+                            ),
+                            field(
+                                "role",
+                                false,
+                                node(
+                                    "What this root is to the user; omitted, it inherits \
+                                     the module's `mesh.surface.shell_role`. The user's \
+                                     `shell.layout.dock_side` preference moves the layout \
+                                     around the root tagged `dock`.",
+                                    "enum",
+                                    Kind::Enum(&["dock", "panel", "notifications", "dashboard"]),
+                                ),
                             ),
                             field(
                                 "surface",
@@ -759,6 +779,18 @@ fn compose_node() -> Node {
                                 "Ordered language pack chain.",
                                 "array",
                                 Kind::Array(Box::new(scalar("Module id.", "string"))),
+                            ),
+                        ),
+                        field(
+                            "themeBinding",
+                            false,
+                            node(
+                                "`recommended` (default): every surface follows the user's \
+                                 theme. `paired`: an art-directed shell whose own surfaces \
+                                 keep their design under any theme; the theme styles \
+                                 Settings, menus and popups.",
+                                "enum",
+                                Kind::Enum(&["recommended", "paired"]),
                             ),
                         ),
                     ],
@@ -865,6 +897,15 @@ fn compose_node() -> Node {
                     "Composition-scoped sparse settings, by namespace.",
                     "object",
                     Kind::Map(Box::new(scalar("Namespace object.", "object"))),
+                ),
+            ),
+            field(
+                "context",
+                false,
+                node(
+                    "Context keys this layout writes at every surface root, over the design language and the user's `shell.theme.context`. Each key holds a value or a fallback list ending in a contract value: orientation, edge, form (glyph, compact, regular, expanded), density (compact, regular, spacious), glyphs (icon, label, both, or your own first), motion (full, reduced, none), content (essential, useful, detail, or rows of the form × density table).",
+                    "object",
+                    Kind::Map(Box::new(scalar("A value or a list of values.", "string | string[]"))),
                 ),
             ),
         ],
@@ -980,6 +1021,23 @@ fn mesh_contributes(doc: &'static str) -> Node {
                             field("default_mode", false, scalar("Default mode id.", "string")),
                             field("modes", false, dependency_map("Mode id → token-set path.")),
                             field(
+                                "context",
+                                false,
+                                node(
+                                    "Context keys this design language writes at every surface root, e.g. `{ \"density\": \"compact\", \"glyphs\": [\"ascii\", \"label\"] }`. Each key holds a value or a fallback list ending in a contract value: orientation, edge, form (glyph, compact, regular, expanded), density (compact, regular, spacious), glyphs (icon, label, both, or your own first), motion (full, reduced, none), content (essential, useful, detail, or rows of the form × density table).",
+                                    "object",
+                                    Kind::Map(Box::new(scalar("A value or a list of values.", "string | string[]"))),
+                                ),
+                            ),
+                            field(
+                                "extends",
+                                false,
+                                scalar(
+                                    "Scoped id of the theme this one extends, e.g. `@mesh/material:material`; its CSS loads first and this theme's CSS overrides it. List its module in `mesh.uses.modules`.",
+                                    "string",
+                                ),
+                            ),
+                            field(
                                 "mode_metadata",
                                 false,
                                 node(
@@ -1070,6 +1128,23 @@ fn mesh_contributes(doc: &'static str) -> Node {
                             field("locale", true, scalar("Locale code, e.g. `en`.", "string")),
                             field("path", true, scalar("Path to the locale bundle.", "path")),
                         ],
+                    ))),
+                ),
+            ),
+            field(
+                "components",
+                false,
+                node(
+                    "Named component exports, keyed by export name. Another module imports one \
+                     with `require(\"@scope/name/<export>\")`.",
+                    "object",
+                    Kind::Map(Box::new(obj(
+                        "A named component export.",
+                        vec![field(
+                            "entry",
+                            true,
+                            scalar("The `.mesh` file that roots the component.", "path"),
+                        )],
                     ))),
                 ),
             ),
@@ -1441,7 +1516,9 @@ fn contract_node() -> Node {
                 false,
                 node(
                     "Public state fields every provider must emit, keyed by name; read \
-                     through the service proxy as plain field access.",
+                     through the service proxy as plain field access. `state`, `events`, \
+                     `supports` and names starting with `__mesh_` are reserved by the \
+                     proxy and cannot name a state field, method or event.",
                     "object<string, type | object>",
                     Kind::Map(Box::new(state_field)),
                 ),
@@ -1583,10 +1660,26 @@ fn surface_layout_node() -> Node {
                 false,
                 node(
                     "Which compositor protocol realizes the surface: shell \
-                          chrome (`layer`, the default) or an ordinary \
-                          application window (`window`).",
+                          chrome (`layer`, the default), an ordinary \
+                          application window (`window`), or a session-lock \
+                          surface shown only while the session is locked \
+                          (`lock`).",
                     "enum",
-                    Kind::Enum(&["layer", "window"]),
+                    Kind::Enum(&["layer", "window", "lock"]),
+                ),
+            ),
+            field(
+                "shell_role",
+                false,
+                node(
+                    "What the surface is to the user, as opposed to `role`, its \
+                     protocol role: the bar, rail or dock the user thinks of as \
+                     \"the dock\" (`dock`), another bar (`panel`), a notification \
+                     column (`notifications`) or a dashboard (`dashboard`). A \
+                     composition or profile root overrides it with `role`. The \
+                     user's `shell.layout.dock_side` preference keys on `dock`.",
+                    "enum",
+                    Kind::Enum(&["dock", "panel", "notifications", "dashboard"]),
                 ),
             ),
             field(
@@ -1599,6 +1692,29 @@ fn surface_layout_node() -> Node {
                      which it starts as. Runtime role changes are refused for \
                      surfaces that do not set this.",
                     "boolean",
+                ),
+            ),
+            field(
+                "aliases",
+                false,
+                string_array(
+                    "Well-known names (`launcher`, `control-center`, `settings`, …) \
+                     that `mesh-shell surface show|hide|toggle|focus` accepts in \
+                     place of the module or instance id, so a compositor keybind \
+                     reaches whichever surface the active profile provides. A name \
+                     addresses every active root surface that declares it.",
+                    "Surface alias.",
+                ),
+            ),
+            field(
+                "exclusive_group",
+                false,
+                scalar(
+                    "Mutually exclusive overlays: showing this root surface hides \
+                     every other visible root surface whose manifest names the \
+                     same group (for example `overlay` for settings, dashboards \
+                     and launchers that must not stack).",
+                    "string",
                 ),
             ),
             field(

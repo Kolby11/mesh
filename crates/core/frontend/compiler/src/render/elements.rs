@@ -2,6 +2,7 @@ use crate::FrontendCompositionResolver;
 use mesh_core_elements::Prop;
 
 use mesh_core_component::SourceSpan;
+use mesh_core_component::style::ModuleScope;
 use mesh_core_component::template::{
     Attribute, AttributeValue, ComponentRef, ElementNode, SourceTag, TemplateNode,
 };
@@ -178,6 +179,22 @@ pub(super) fn build_component_ref(
     }
     if let Some(composition) = composition {
         let owner_source_path = super::current_component_source_path();
+        let projection = (!component.children.is_empty()).then(|| {
+            composition_props.slots = component
+                .filled_slots()
+                .into_iter()
+                .map(Arc::from)
+                .collect();
+            ParentProjection {
+                component,
+                manifest,
+                build_style,
+                state,
+                host_instance_key,
+                composition: Some(composition),
+                owner_source_path: owner_source_path.clone(),
+            }
+        });
         if let Some(node) = composition.render_import(
             manifest,
             host_instance_key,
@@ -189,6 +206,9 @@ pub(super) fn build_component_ref(
             state.and_then(VariableStore::loop_identity),
             &composition_props,
             &prop_handler_calls,
+            projection
+                .as_ref()
+                .map(|projection| projection as &dyn crate::ProjectedContent),
             container_context.container_width,
             container_context.container_height,
         ) {
@@ -219,6 +239,54 @@ pub(super) fn build_component_ref(
     node
 }
 
+/// The children of one component reference, held with everything needed to
+/// build them as part of the referencing template.
+struct ParentProjection<'a, 'style, 'theme> {
+    component: &'a ComponentRef,
+    manifest: &'a Manifest,
+    build_style: &'a BuildStyleContext<'style, 'theme>,
+    state: Option<&'a dyn VariableStore>,
+    host_instance_key: &'a str,
+    composition: Option<&'a dyn FrontendCompositionResolver>,
+    owner_source_path: Option<std::path::PathBuf>,
+}
+
+impl crate::ProjectedContent for ParentProjection<'_, '_, '_> {
+    fn render_slot(
+        &self,
+        slot: &str,
+        parent_style: Option<&ComputedStyle>,
+        container: StyleContext,
+        output: &mut Vec<WidgetNode>,
+    ) -> bool {
+        let mut filled = false;
+        // Imports inside the content belong to the referencing file, while
+        // the build that reached the outlet is inside the child's.
+        let _source_path_guard =
+            super::ComponentSourcePathGuard::enter(self.owner_source_path.as_deref());
+        let build_style = self.build_style.for_projected_content();
+        for (index, child) in self.component.children.iter().enumerate() {
+            if self.component.child_slot(index) != slot {
+                continue;
+            }
+            filled = true;
+            append_widget_nodes(
+                output,
+                child,
+                self.manifest,
+                &build_style,
+                parent_style,
+                container,
+                self.state,
+                self.host_instance_key,
+                self.composition,
+                None,
+            );
+        }
+        filled
+    }
+}
+
 /// Opaque per-prop value used while rendering a component subtree.
 ///
 /// Handler props are represented as strings in the child script state. A
@@ -237,30 +305,27 @@ pub(super) fn component_prop_handler_token(host_instance_key: &str, prop_name: &
 }
 
 thread_local! {
-    /// Module identities seen while building trees on this thread, most
-    /// recently used first. A tree draws from very few modules (its own, plus
-    /// one per embedded component), so a short move-to-front list resolves
-    /// every node after the first.
-    static SHARED_MODULE_IDS: RefCell<Vec<Arc<str>>> = const { RefCell::new(Vec::new()) };
+    /// Module scopes seen while building trees on this thread, most recently
+    /// used first. A tree draws from very few modules (its own, plus one per
+    /// embedded component), so a short move-to-front list resolves every node
+    /// after the first without taking the global intern lock.
+    static SHARED_MODULE_IDS: RefCell<Vec<ModuleScope>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(super) const SHARED_MODULE_ID_CACHE_LIMIT: usize = 16;
 
-/// Resolve a module id to a shared allocation.
-///
-/// Every node built from one module carries the same identity string, so
-/// cloning an `Arc` here replaces one malloc-and-copy per node with a
-/// refcount bump. The lookup is a short string comparison, not a hash.
-pub(super) fn shared_module_id(module_id: &str) -> Arc<str> {
+/// Resolve a module id to its interned scope. The lookup is a short string
+/// comparison, not a hash.
+pub(super) fn shared_module_id(module_id: &str) -> ModuleScope {
     SHARED_MODULE_IDS.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if let Some(position) = cache.iter().position(|entry| entry.as_ref() == module_id) {
+        if let Some(position) = cache.iter().position(|entry| entry.as_str() == module_id) {
             if position != 0 {
                 cache.swap(0, position);
             }
             return cache[0].clone();
         }
-        let shared: Arc<str> = Arc::from(module_id);
+        let shared = ModuleScope::intern(module_id);
         if cache.len() >= SHARED_MODULE_ID_CACHE_LIMIT {
             cache.pop();
         }
@@ -270,7 +335,7 @@ pub(super) fn shared_module_id(module_id: &str) -> Arc<str> {
 }
 
 pub(super) fn attach_module_id(node: &mut WidgetNode, module_id: &str) {
-    node.set_module_id(shared_module_id(module_id));
+    node.set_module_scope(shared_module_id(module_id));
 }
 
 #[cfg(test)]

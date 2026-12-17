@@ -47,9 +47,21 @@ Component rules (shipped):
   from the Luau AST; script source is preserved unchanged. Legacy
   `import ItemRow from "…"` statements are unsupported and must migrate to
   `local ItemRow = require("…")`.
+- A module imports another module's default component with
+  `local Volume = require("@mesh/volume-widget")` and one of its named
+  exports with `local Mixer = require("@mesh/audio/mixer")`, where `mixer`
+  is a key of the exporter's `mesh.provides.components`
+  ([01 §3](01-module-system.md#3-the-manifest--modulejson)). Both need the
+  exporter in `mesh.uses.modules`. A named export takes props, callbacks,
+  `bind:this` and projected content like any component, and its public
+  `<props>` and slots are checked at the import. Importing a name the module
+  does not export is a composition error that lists the module's exports.
 - Bare non-local script assignments are public reactive members; templates
   bind `{name}`. `local` is private. Scripts and hooks can access `self`
   (`self.meta`, `self.storage`, and component event channels).
+- Content between an imported component's tags is projected into the
+  child's `<slot>` outlets; the child reads which slots were filled from the
+  read-only `slots` table (§2.3).
 - `bind:this={ref}` is a **live reference** into the child's environment (all
   current same-thread contexts share a single Lua realm, each in its own
   `_ENV`): reads see current values, calls are synchronous, and named event
@@ -57,7 +69,10 @@ Component rules (shipped):
   lifecycle hooks stay private.
 - `refs.<name>` is the element-node analog: last-painted geometry/state reads
   plus imperative actions (`focus`, `blur`, `click`, `scroll_into_view`,
-  `scroll_to`, `set_value`) routed through the real interaction paths.
+  `scroll_to`, `set_value`) routed through the real interaction paths. Ref
+  names resolve surface-wide, and actions from any component instance on the
+  surface apply. Geometry reads are published to the root and to every child
+  instance whose own script or template reads `refs`.
 - Service data comes from interface proxies (`require("mesh.audio@>=1.0")`);
   display state (icon names, labels) is computed in the component's own
   script — never injected by the core.
@@ -99,10 +114,20 @@ failed expressions retain the last good tree and use normal failure reporting.
 A service update whose changed fields no evaluated expression reads settles
 effects at delivery; when they write nothing a template reads, no frame is
 scheduled.
-The script body runs once as setup. Templates and lexical helpers derive
-presentation; `effect(fn)` runs reactive side effects with tracked public scalar
-and service-field reads, conservative compound-input invalidation, per-callback
-budgets, and bounded settling. Host requests and published events produced by
+The script body runs once as setup. Templates, lexical helpers and
+`computed(fn)` derive presentation. A computed is lazy and cached: it runs when
+read and stale, tracks the globals it reads by name, service fields, props,
+settings, locale, storage and other computeds, and notifies readers only when
+its result changes as data. A `local` computed is a callable handle; a computed
+assigned to a global reads as its value to scripts, templates and `bind:this`
+parents, is published as ordinary state (so its template bindings patch like
+any global's) and rejects assignment. Failures report the computed's name, file
+and line and keep the last value; cycles fail naming their path.
+`effect(fn)` runs reactive side effects with tracked reads of
+public globals (scalar and table) and service fields, conservative prop and
+settings invalidation, per-callback budgets, and bounded settling. A table
+global an effect reads by name re-runs it on replacement or in-place change;
+one it holds only through an earlier alias re-runs it on in-place change. Host requests and published events produced by
 paint-time effects are queued at that paint boundary with the component's
 origin; the shell schedules immediate work instead of waiting for another input
 handler. A returned cleanup runs before replacement and on reload or unmount; the returned handle supports idempotent `cancel()`.
@@ -124,6 +149,10 @@ reload or unmount, use normal execution budgets and local diagnostics, and
 admit at most 4096 live bindings per component. Stable function references and
 equivalent deferred calls reuse their leases. Reassigning a referenced function
 invalidates its template binding even when JSON state did not change.
+A callback attribute is one named `on` followed by ASCII letters only; every
+other attribute is a value binding, and a value binding that evaluates to a
+function is rejected with a diagnostic naming that rule. `<props>` has no
+function type: its declarations are static, persistable data.
 Backend and interface props remain targets (§2); this function transport is
 for component callbacks.
 
@@ -221,6 +250,12 @@ box needs joins those transparent reserves until it settles. Small
 menus are embeddable `ui` modules with no surface geometry; only
 true top-level surfaces own `mesh.surface` placement.
 
+An absolutely positioned box that escapes its surface (and no clipping
+ancestor or popover holds it) gets an overflow copy: a child popup at the
+box's exact position, never flipped or slid by the compositor, painting the
+box's whole subtree. Escaping descendants of a copied box get no copy of their
+own.
+
 Tooltips that do not fit inside their owning surface are promoted to a child
 popup. Their enter animation repaints that popup independently; it does not
 invalidate the parent surface. Inline tooltips repaint their owning surface.
@@ -272,6 +307,88 @@ Coders change fixed structure and precise behavior in component source. Visual
 editors arrange only compatible public components inside the regions the author
 chose to expose. An editor is a replaceable `ui` module consuming the
 generic mesh.composition interface.
+
+### 2.2 An embedded component's root is the parent's flex item
+
+**Status: shipped.** A component embedded in another component's template lays
+out as if its root element were a direct child of the element that contains it.
+The root's `flex-grow`, `flex-shrink`, `flex-basis`, `align-self`, `width`,
+`height`, `min-*`, `max-*`, `aspect-ratio` and `margin` act in that parent's
+flex container, and their percentages resolve against that parent's box. A
+root that sets no flex-item property keeps its content size, and a root that
+clips its overflow has a zero automatic minimum size, as in CSS. An
+`align-self: auto` root follows the parent's `align-items`.
+
+The instance's synthetic wrapper node (which carries instance identity, slot
+provenance and the instance's props) takes those properties during layout and
+its root fills it exactly, so the wrapper and the root report the same box.
+This holds for local and imported components and through a component whose
+root is itself a component. It applies when the template has exactly one root
+in flow; a template with several roots, an absolutely or fixed positioned
+root, and a promoted popover keep the wrapper as an ordinary box sized by its
+contents.
+
+### 2.3 Content projection
+
+**Status: shipped.** A parent passes child content into an imported component
+by writing it between the component's tags. The child places it with `<slot>`.
+
+```html
+<!-- parent -->
+<Card title={name}>
+  <text>{body}</text>                      <!-- default slot -->
+  <Devices slot="detail" />                <!-- named slot -->
+  <row slot="actions"> <button onclick={save}>…</button> </row>
+</Card>
+
+<!-- child (card.mesh) -->
+<box class="card">
+  <text>{title}</text>
+  <slot />                                  <!-- default content lands here -->
+  {#if slots.actions} <row class="bar"><slot name="actions" /></row> {/if}
+  <slot name="detail"> <text>{t("card.empty")}</text> </slot>   <!-- fallback -->
+</box>
+```
+
+- A `<slot>` **without** `extension-point` is a projection outlet. It renders
+  the content the parent passed for its `name` (`default` when omitted) and
+  adds no element of its own: the content becomes children of the element
+  that contains the outlet. A `<slot>` **with** `extension-point` hosts
+  contributions (§2.1) and takes no children.
+- `slot="name"` is a static attribute on a **direct child** of a component
+  instance, element or component. Children without it, including `{#if}` and
+  `{#for}` blocks and text, go to the default slot. Several children may
+  target one slot and keep source order. `slot` anywhere else is a parse
+  error. `<slot slot="x" name="y" />` forwards this component's own slot `y`
+  into the child's slot `x`.
+- Projected content is evaluated in the **parent's** scope: its state,
+  handlers, loop locals, imports, module id and module-scoped styles. It runs
+  with the parent's grants and environment, never the child's. A component
+  instance inside projected content is an instance of the parent.
+- It is placed in the **child's** tree, so layout and inherited values (text
+  style, custom properties) come from where it lands. A `prop()` reference in
+  the parent's styles therefore resolves against the nearest instance above
+  the node; a child that declares a prop of the same name shadows the
+  parent's for projected nodes.
+- The child reads `slots.<name>` in template and script: `true` when the
+  parent filled that slot, `nil` otherwise; `slots.default` is the default
+  slot. The table is read-only and is fixed by the parent's source, so it
+  never changes while an instance lives. A slot is filled when the parent
+  wrote any child for it, even one that currently renders nothing.
+- An outlet's own children are fallback content, rendered in the child's
+  scope when the parent filled nothing.
+- Filling a slot the child does not declare is a compile error
+  (`unknown_slot`, naming the child's slots).
+
+Child-to-content data passing (scoped slots) is not part of the model.
+
+**Update paths.** Bindings inside projected content are recorded against the
+parent, so a parent write that only changes them is patched in place inside
+the child without rebuilding either template. An instance that holds
+projected content is reused from the component memo only while nothing in the
+parent's runtime subtree changed, and it is rebuilt with its parent instead of
+taking the child-only prop refresh, because its content exists only while the
+parent's template is being built.
 
 ## 3. The `<props>` block
 
@@ -329,6 +446,27 @@ compile error. `prop(name)` is usable anywhere `var()` is, including inside
 `calc()` and shorthand positions; substitution happens with `var()` in the
 same pass, before `calc()` evaluation, and each position type-checks against
 its sub-property's domain.
+
+An embedded instance's `prop()` always resolves to that instance's value, on
+the first build and on later restyles alike, for local components and for
+components imported from other modules, including inside a `<popover>`
+promoted to a child surface. Style rules are scoped to their module
+([04 §6.1](04-styling.md#61-selector-support--cascade-order)), so a rule that
+reads `prop(ink)` never lands on another module's node, where `ink` would
+resolve against the wrong instance or not at all. A value may itself be a `var()` reference
+(`default = "var(--color-on-surface)"`) and resolves against the theme where
+it is used. **Shipped.**
+
+A prop value is resolved in the scope of the module that wrote it. When a
+template passes a value naming one of its own module's tokens to a component
+from another module (`<ProfileSwitcher menu_surface="var(--deck-metal)" />`),
+the runtime rewrites that reference to the explicitly qualified token
+(`var(--\@mesh\/tapedeck-deck\.deck\.metal)`, see
+[04 §4](04-styling.md#4-module-theme-contributions-meshtheme)) before the
+child receives it, so the child — and any component it passes the value on
+to — resolves the author's token even when it declares a token of the same
+name. Root tokens and names the author's module does not declare pass
+unchanged. **Shipped.**
 
 ### 3.2 Types
 

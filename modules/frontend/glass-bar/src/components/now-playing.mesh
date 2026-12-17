@@ -14,7 +14,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 
 local MusicPanel = require("./music-panel.mesh")
 
@@ -24,18 +24,19 @@ title = ""
 art = ""
 
 effect(function()
-    local text = media.title or ""
-    has_track = media.available == true and text ~= ""
-    playing = has_track and media.state.state == "playing"
+    local track = media.now_playing()
+    local text = track.title
+    has_track = track.has_track
+    playing = track.playing
     title = text
     if (utf8.len(text) or #text) > 26 then
         title = string.sub(text, 1, (utf8.offset(text, 26) or 26) - 1) .. "…"
     end
-    art = media.art_path or ""
+    art = track.art
 end)
 
 function onToggle()
-    media.play_pause()
+    media.toggle()
 end
 </script>
 

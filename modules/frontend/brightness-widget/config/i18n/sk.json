@@ -1,3 +1,5 @@
 {
-  "nav.brightness": "Jas"
+  "nav.brightness": "Jas",
+  "nav.brightness_unavailable": "Jas nie je dostupný",
+  "nav.brightness_unavailable.copy": "Pre tento displej sa nenašlo ovládanie podsvietenia."
 }

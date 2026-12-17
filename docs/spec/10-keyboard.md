@@ -11,11 +11,15 @@ surface** (`keyboard_mode` + runtime focus transfers, shell-owned).
 
 **Status: shipped.**
 
-- `Tab` / `Shift+Tab` move through the final rendered visual order. Controls
+- `Tab` / `Shift+Tab` move through the final rendered visual order: rows top
+  to bottom, each left to right. Two controls share a row only when each one's
+  vertical centre lies within the other, so a full-height edge control is a
+  row of its own rather than pulling its neighbours into one band. Controls
   scrolled outside a scroll container's viewport stay in the order, and
-  focusing one scrolls each scrollable ancestor just enough to show it
-  (smoothly, unless reduced motion is on). Content clipped by `overflow: hidden`
-  is not reachable.
+  focusing one scrolls each scrollable ancestor just enough to show it with
+  its `scroll-margin` and focus ring ([04 §12](04-styling.md)), checked again
+  once the frame that styles the ring has painted (smoothly, unless reduced
+  motion is on). Content clipped by `overflow: hidden` is not reachable.
   `tabindex` overrides: `0` = normal order, positive sorts earlier, `-1` =
   pointer/script-focusable but skipped by Tab.
 - A `tabs` group is one Tab stop: the focused tab while focus is inside the
@@ -249,6 +253,13 @@ marked `autofocus`, else the first editable text field, else the first Tab
 stop. `autofocus="false"` on the dialog, sheet or popover keeps focus where it
 was. A hover-opened popover does not take focus. Focus that a press opened
 shows no ring until the next key press; focus that a key opened shows it.
+The first Tab on a surface whose initial focus has no ring yet shows that
+control's ring instead of moving past it, so the leading control is a stop of
+its own; Shift+Tab moves to the last stop. An editable text field is left by
+Tab as usual, since its caret already shows focus.
+A pointer press focuses its control without a ring, except a text input or a
+slider, whose next step is keyboard work. `Escape` and lone modifier keys do
+not light a ring: they dismiss or begin a shortcut rather than navigate.
 
 Popover focus ownership: activation may transfer focus into the promoted
 popover (`options.focus`), the shell records return focus as
@@ -258,7 +269,8 @@ on dismiss. Modules never maintain durable focus state themselves.
 A `<popover open-on="hover|click">` trigger opens its popup with `ArrowDown`,
 and with the button activation keys when the trigger has no `onclick` of its
 own; focus then moves into the popup. `Escape` on the trigger or inside the
-popup closes it and returns focus to the trigger, and `Tab` out of both closes
+popup closes it and returns focus to the trigger, with a ring only if the
+popup's focus showed one, and `Tab` out of both closes
 it ([elements guide](../frontend/elements.md#popover-disclosure)).
 
 ## 4. Settings shapes
@@ -290,8 +302,31 @@ category, current effective binding, conflicts) and writes
 
 ## 5. Global hotkeys
 
-**Status: deferred non-goal for now.** MESH surfaces are layer-shell
-clients; compositor-global hotkeys belong to the compositor. Keybinds here
-are focused-surface scoped by design. If a global-hotkey story arrives, it
-will be a separate capability-gated contract, not an extension of
-`mesh.contributes.keybinds` semantics.
+**Status: grabbing global keys is a non-goal; compositor binds are shipped.**
+MESH surfaces are layer-shell clients; compositor-global hotkeys belong to the
+compositor. Keybinds here are focused-surface scoped by design. If a
+global-hotkey story arrives, it will be a separate capability-gated contract,
+not an extension of `mesh.contributes.keybinds` semantics.
+
+A compositor bind reaches the shell through the CLI, which sends a line on the
+shell's IPC socket:
+
+| Command | Effect |
+| ------- | ------ |
+| `mesh-shell surface toggle\|show\|hide\|focus <name>` | Drive a surface by instance id, module id or alias ([01 §3.3](01-module-system.md#33-surface-placement-meshsurface)) |
+| `mesh-shell keys help` | Toggle the keybind help window |
+| `mesh-shell profile next` | Switch to the next profile |
+| `mesh-shell focus <surface>` | Give a visible surface the keyboard |
+
+Binding an alias (`mesh-shell surface toggle launcher`) rather than a module
+id keeps a bind working across profiles.
+
+**Shipped — managed Hyprland binds.** The opt-in `@mesh/hyprland-config`
+backend writes these binds, and theme-derived appearance, into a MESH-owned
+Hyprland Lua include. Each action is a provider setting (`bind_launcher`,
+`bind_control_center`, …, empty to unbind) and `extra_binds` maps further
+chords to `mesh-shell` arguments. See the
+[compositor integration guide](../guides/compositor-integration.md).
+
+**Target:** the `hyprland_global_shortcuts_v1` protocol, so binds could name
+`hl.dsp.global("mesh:<action>")` without starting a process per press.

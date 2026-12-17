@@ -52,10 +52,11 @@
                 <icon class="shelf-key-glyph" name="settings" size="16" />
             </button>
             <box class="shelf-key shelf-switcher">
-                <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface)" trigger_hover="transparent" />
+                <ProfileSwitcher side="bottom" trigger_color="var(--shelf-marker)" trigger_hover="transparent" />
             </box>
             <button class="shelf-breaker" ref="shelfBreaker" aria-haspopup="true" title={t("shelf.power")} aria-label={t("shelf.power")}>
                 <box class="shelf-breaker-lever" aria-hidden="true" />
+                <icon class="shelf-breaker-glyph" name="system-shutdown" size="12" aria-hidden="true" />
             </button>
             <Breaker />
         </row>
@@ -67,6 +68,7 @@
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local Breaker = require("./components/breaker.mesh")
+local clock_model = require("@mesh/clock/model")
 local t = import("mesh.i18n", "t")
 
 local function optional(name)
@@ -75,9 +77,9 @@ local function optional(name)
 end
 
 local wm = optional("mesh.wm")
-local audio = optional("mesh.audio")
-local power = optional("mesh.power")
-local network = optional("mesh.network")
+local audio = require("@mesh/audio/model")
+local power = require("@mesh/power/model")
+local network = require("@mesh/network/model")
 
 bins = {}
 clock_text = ""
@@ -97,8 +99,8 @@ effect(function()
     local occupied = {}
     local active = 1
     if wm and wm.available then
-        active = wm.active_workspace or 1
-        for _, workspace in wm.workspaces or {} do
+        active = wm.active_workspace
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 count = math.max(count, math.min(workspace.id, 10))
@@ -119,43 +121,35 @@ effect(function()
 end)
 
 effect(function()
-    if power == nil or power.available ~= true then
+    local cell = power.battery()
+    if not cell.present then
         battery_glyph = "battery-full-charging"
         battery_text = t("shelf.ac")
         battery_label = t("shelf.mains")
         return
     end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
-    battery_glyph = power.charging and "battery-full-charging"
-        or level >= 90 and "battery-full"
-        or level >= 50 and "battery-good"
-        or level >= 20 and "battery-low"
-        or "battery-caution"
+    local level = cell.percent
+    battery_glyph = cell.icon
     battery_text = string.format("%d%%", level)
-    battery_label = t(power.charging and "shelf.battery_charging" or "shelf.battery", { value = tostring(level) })
+    battery_label = t(cell.charging and "shelf.battery_charging" or "shelf.battery", { value = tostring(level) })
 end)
 
 effect(function()
-    if network == nil or network.available ~= true or network.kind == "none" then
-        network_glyph = "network-wireless-offline"
+    local link = network.status()
+    network_glyph = link.icon
+    if not link.connected then
         network_label = t("shelf.offline")
-    elseif network.kind == "ethernet" then
-        network_glyph = "network-wired"
+    elseif link.kind == "ethernet" then
         network_label = t("shelf.wired")
     else
-        local signal = network.signal or 0
-        network_glyph = signal >= 66 and "network-wireless-signal-excellent"
-            or signal >= 33 and "network-wireless-signal-ok"
-            or "network-wireless-signal-weak"
-        network_label = t("shelf.wifi", { name = network.ssid or "", signal = tostring(signal) })
+        network_label = t("shelf.wifi", { name = link.ssid, signal = tostring(link.strength) })
     end
 end)
 
 effect(function()
-    local present = audio ~= nil and audio.available == true
-    local percent = present and math.floor((audio.percent or 0) + 0.5) or 0
-    local muted = present and audio.muted == true
-    volume_glyph = (not present or muted or percent == 0) and "audio-volume-muted"
+    local output = audio.volume()
+    local present, percent, muted = output.available, output.percent, output.muted
+    volume_glyph = output.level == 0 and "audio-volume-muted"
         or percent < 50 and "audio-volume-low"
         or "audio-volume-high"
     volume_text = present and (muted and t("shelf.muted") or string.format("%d%%", percent)) or "—"
@@ -163,21 +157,14 @@ effect(function()
 end)
 
 local function tick()
-    local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    clock_text = string.upper(os.date("%a %d %b   %H:%M", now))
-    date_label = mesh.locale.format_date(now, "full")
+    local parts = clock_model.parts()
+    clock_text = mesh.locale.upper(parts.weekday_short .. " " .. parts.dd .. " " .. parts.month_short) .. "   " .. parts.time
+    date_label = mesh.locale.format_date(parts.now, "full")
     clock_label = clock_text
-    return ok and parts and parts.sec or 0
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
 function onWorkspace(id)
     if wm and wm.available then wm.focus_workspace(id) end
@@ -362,6 +349,7 @@ end
         flex-direction: column;
         align-items: center;
         justify-content: start;
+        gap: 3px;
         border-radius: 4px;
         background: #2a2a2c; /* mesh-allow-literal */
         box-shadow: 0 3px 4px rgba(40, 20, 0, 0.45);
@@ -374,6 +362,12 @@ end
         background: #e0533a; /* mesh-allow-literal */
         transform: translate(0px, 0px);
         transition: transform 160ms cubic-bezier(0.3, 1.4, 0.5, 1);
+    }
+
+    .shelf-breaker-glyph {
+        width: 12px;
+        height: 12px;
+        color: #d8d2c4; /* mesh-allow-literal */
     }
 
     .shelf-breaker:hover { background: #3a3a3c; /* mesh-allow-literal */ }

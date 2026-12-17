@@ -24,8 +24,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local ok, power = pcall(require, "mesh.power")
-if not ok then power = nil end
+local power = require("@mesh/power/model")
 
 -- Ruler markings in blade pixels: a tick every 8 px, longer every 40 px.
 RULER = [[
@@ -49,17 +48,16 @@ label = ""
 charging = false
 
 effect(function()
-    local present = power ~= nil and power.available == true
-    if not present then
+    local cell = power.battery()
+    charging = cell.charging
+    if not cell.present then
         blade = string.format("%dpx", MIN + SPAN)
         value_text = "AC"
         tape_text = t("tape.mains")
         label = t("tape.mains")
-        charging = false
         return
     end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
-    charging = power.charging == true
+    local level = cell.percent
     blade = string.format("%dpx", MIN + math.floor(SPAN * level / 100))
     value_text = string.format("%d", level)
     tape_text = t(charging and "tape.charging" or "tape.battery", { value = tostring(level) })

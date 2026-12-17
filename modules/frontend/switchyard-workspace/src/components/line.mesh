@@ -68,18 +68,26 @@
             <box class="yard-tool-face"><icon class="yard-tool-glyph" name="video-display" size="18" /></box>
             <text class="yard-signal-label yard-signal-label-live">{t("line.desk")}</text>
         </button>
-        <ProfileMenu side="bottom" />
+        <ProfileMenu
+            side="bottom"
+            surface="var(--color-surface)"
+            outline="var(--color-primary)"
+            radius="0px"
+            row_radius="0px"
+            accent="var(--color-primary)"
+            on_accent="var(--color-on-primary)"
+        />
         <button class="yard-tool" onclick={openSettings} title={t("line.settings_hint")} aria-label={t("line.settings_hint")}>
             <box class="yard-tool-face"><icon class="yard-tool-glyph" name="settings" size="18" /></box>
             <text class="yard-signal-label yard-signal-label-live">{t("line.settings")}</text>
         </button>
 
-        <row class="yard-mini-clock" aria-label={clock}>
-            <box class="yard-mini-flap"><text class="yard-mini-digit">{string.sub(clock, 1, 1)}</text></box>
-            <box class="yard-mini-flap"><text class="yard-mini-digit">{string.sub(clock, 2, 2)}</text></box>
+        <row class="yard-mini-clock" aria-label={clock_label}>
+            <box class="yard-mini-flap"><text class="yard-mini-digit">{clock_digits[1]}</text></box>
+            <box class="yard-mini-flap"><text class="yard-mini-digit">{clock_digits[2]}</text></box>
             <text class="yard-mini-colon">:</text>
-            <box class="yard-mini-flap"><text class="yard-mini-digit">{string.sub(clock, 4, 4)}</text></box>
-            <box class="yard-mini-flap"><text class="yard-mini-digit">{string.sub(clock, 5, 5)}</text></box>
+            <box class="yard-mini-flap"><text class="yard-mini-digit">{clock_digits[3]}</text></box>
+            <box class="yard-mini-flap"><text class="yard-mini-digit">{clock_digits[4]}</text></box>
         </row>
 
         <button class="yard-buffer" ref="yardPower" aria-haspopup="true" title={t("power.title")} aria-label={t("power.title")}>
@@ -102,29 +110,28 @@ local NotesPop = require("./pop-notes.mesh")
 local PowerPop = require("./pop-power.mesh")
 local t = import("mesh.i18n", "t")
 local wm = require("mesh.wm")
-local audio = require("mesh.audio")
-local network = require("mesh.network")
-local power = require("mesh.power")
+local audio = require("@mesh/audio/model")
+local network = require("@mesh/network/model")
+local power = require("@mesh/power/model")
+local clock_model = require("@mesh/clock/model")
 local notifications = require("mesh.notifications")
 
-clock = "00:00"
+clock_digits = { "0", "0", "0", "0" }
+clock_label = ""
 local function tick()
-    clock = os.date("%H:%M")
+    local parts = clock_model.parts()
+    clock_digits = parts.digits
+    clock_label = parts.time
 end
 tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - os.time() % 60) * 1000)
-        tick()
-    end
-end)
+task.every(60000, tick, { align = "minute" })
 
 effect(function()
     local active = wm.available and wm.active_workspace or 1
     local occupied, names = {}, {}
     local highest = 6
     if wm.available then
-        for _, workspace in wm.workspaces or {} do
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 and workspace.id <= 10 then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 local name = workspace.name or ""
@@ -139,7 +146,7 @@ effect(function()
         list[id] = {
             id = id,
             number = tostring(id),
-            name = string.upper(name),
+            name = mesh.locale.upper(name),
             active = active == id,
             occupied = occupied[id] == true,
             label = t("line.station", { id = tostring(id), name = name }),
@@ -149,33 +156,33 @@ effect(function()
 end)
 
 effect(function()
-    local online = network.available == true and network.kind ~= "none"
-    local limited = online and network.connectivity ~= nil and network.connectivity ~= "full" and network.connectivity ~= ""
-    net_state = not online and "red" or limited and "amber" or "green"
-    local name = not online and t("status.offline") or network.kind == "ethernet" and t("status.wired")
-        or ((network.ssid or "") ~= "" and network.ssid or t("status.wifi"))
+    local link = network.status()
+    net_state = not link.connected and "red" or link.limited and "amber" or "green"
+    local name = not link.connected and t("status.offline") or link.kind == "ethernet" and t("status.wired")
+        or (link.ssid ~= "" and link.ssid or t("status.wifi"))
     net_label = t("signal.net_long", { value = name })
 end)
 
 effect(function()
-    audio_ready = audio.available == true
-    volume = math.floor((audio.percent or 0) + 0.5)
-    local muted = not audio_ready or audio.muted == true or volume == 0
+    local output = audio.volume()
+    audio_ready = output.available
+    volume = output.percent
+    local muted = output.level == 0
     snd_state = muted and "red" or volume < 25 and "amber" or "green"
-    snd_label = t("signal.snd_long", { value = muted and t("status.muted") or mesh.locale.format_percent(volume) })
+    snd_label = t("signal.snd_long", { value = not audio_ready and t("volume.none") or muted and t("status.muted") or output.text })
 end)
 
 effect(function()
-    local present = power.available == true and ((power.level or 0) > 0 or power.charging == true)
-    local level = present and math.floor((power.level or 0) + 0.5) or 100
-    pwr_state = (not present or power.charging) and "green" or level < 20 and "red" or level < 50 and "amber" or "green"
+    local cell = power.battery()
+    local present, level = cell.present, cell.percent
+    pwr_state = (not present or cell.charging) and "green" or level < 20 and "red" or level < 50 and "amber" or "green"
     pwr_label = t("signal.pwr_long", { value = present and mesh.locale.format_percent(level) or t("status.mains") })
 end)
 
 effect(function()
-    local ready = notifications.available == true
-    local count = ready and #(notifications.notifications or {}) or 0
-    msg_state = ready and notifications.dnd == true and "red" or count > 0 and "amber" or "green"
+    local ready = notifications.available
+    local count = ready and #notifications.notifications or 0
+    msg_state = ready and notifications.dnd and "red" or count > 0 and "amber" or "green"
     msg_label = t("signal.msg_long", { count = tostring(count) })
 end)
 
@@ -183,8 +190,8 @@ function focusStation(id) if wm.available then wm.focus_workspace(id) end end
 function openSettings() pcall(mesh.shell.show_surface, "@mesh/settings") end
 function onVolumeScroll(event)
     local dy = tonumber(event and event.delta and event.delta.y) or 0
-    if not audio_ready or dy == 0 then return end
-    audio.set_volume("default", math.clamp(volume + (dy < 0 and 5 or -5), 0, 100))
+    if dy == 0 then return end
+    audio.nudge(dy < 0 and 5 or -5)
 end
 </script>
 

@@ -1,0 +1,146 @@
+<template>
+    <row class="md-media">
+        <box class="md-cover">
+            {#if art ~= ""}
+                <image class="md-cover-image" src={art} alt={t("media.cover", { title = title })} />
+            {:else}
+                <icon class="md-cover-glyph" name="audio-x-generic" size="96" />
+            {/if}
+        </box>
+        <column class="md-body">
+            <text class="md-player">{player}</text>
+            <column class="md-copy">
+                <text class="md-title">{title}</text>
+                <text class="md-artist">{artist}</text>
+                <text class="md-album">{album}</text>
+            </column>
+            <column class="md-timeline">
+                <slider class="md-seek" value={position} min="0" max={length} onrelease={onSeek} disabled={length <= 0} aria-label={t("media.seek")} />
+                <row class="md-times">
+                    <text class="md-time" font-features="tnum">{position_label}</text>
+                    <text class="md-time" font-features="tnum">{length_label}</text>
+                </row>
+            </column>
+            <row class="md-controls">
+                <button class="md-control" onclick={onPrevious} disabled={not has_track} aria-label={t("media.previous")} title={t("media.previous")}>
+                    <icon class="md-control-glyph" name="media-skip-backward" size="28" />
+                </button>
+                <button class="md-control md-control-main" onclick={onToggle} disabled={not has_track} aria-label={playing and t("media.pause") or t("media.play")}>
+                    <icon class="md-main-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="34" />
+                </button>
+                <button class="md-control" onclick={onNext} disabled={not has_track} aria-label={t("media.next")} title={t("media.next")}>
+                    <icon class="md-control-glyph" name="media-skip-forward" size="28" />
+                </button>
+            </row>
+        </column>
+    </row>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local media = require("@mesh/media/model")
+
+has_track = false
+playing = false
+player = ""
+title = ""
+artist = ""
+album = ""
+art = ""
+position = 0
+length = 0
+position_label = "0:00"
+length_label = "0:00"
+
+local function sample()
+    if not has_track then
+        position, position_label = 0, "0:00"
+        return
+    end
+    position = math.min(length, math.floor(media.position()))
+    position_label = media.duration(position)
+end
+
+effect(function()
+    local track = media.now_playing()
+    has_track = track.has_track
+    playing = track.playing
+    player = has_track and track.player or ""
+    title = has_track and track.title or t("media.idle")
+    artist = has_track and track.artist or t("media.idle_detail")
+    album = has_track and track.album or ""
+    art = has_track and track.art or ""
+    length = has_track and math.floor(track.length) or 0
+    length_label = media.duration(length)
+    sample()
+end)
+task.every(1000, sample)
+
+function onToggle()
+    if has_track then media.toggle() end
+end
+
+function onPrevious()
+    if has_track then media.previous() end
+end
+
+function onNext()
+    if has_track then media.next() end
+end
+
+function onSeek(value)
+    if has_track then media.seek(tonumber(value) or 0) end
+end
+</script>
+
+<style>
+    .md-media { width: 100%; height: 100%; gap: 24px; padding: 14px; align-items: center; }
+
+    .md-cover {
+        width: 398px;
+        height: 398px;
+        flex-shrink: 0;
+        border-radius: 22px;
+        overflow: hidden;
+        align-items: center;
+        justify-content: center;
+        background: var(--island-tile);
+        color: var(--island-text-muted);
+    }
+
+    .md-cover-image { width: 398px; height: 398px; }
+    .md-cover-glyph { width: 96px; height: 96px; color: inherit; }
+    .md-body { flex-grow: 1; flex-shrink: 1; min-width: 0; height: 100%; gap: 16px; padding: 10px 4px; }
+    .md-player { font-size: 12px; font-weight: 600; text-transform: uppercase; color: var(--island-accent); }
+    .md-copy { flex-grow: 1; gap: 4px; justify-content: center; }
+    .md-title { height: auto; font-size: 30px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text); }
+    .md-artist { height: auto; font-size: 18px; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text); }
+    .md-album { font-size: 14px; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text-muted); }
+    .md-timeline { gap: 6px; }
+    .md-seek { width: 100%; height: 28px; padding: 0; }
+    .md-seek::track { height: 6px; border-radius: 3px; background-color: var(--island-tile-hover); }
+    .md-seek::fill { height: 6px; border-radius: 3px; background-color: var(--island-accent); }
+    .md-seek::thumb { width: 18px; height: 18px; border-radius: 9px; background-color: var(--island-text); }
+    .md-times { justify-content: space-between; }
+    .md-time { font-size: 12px; color: var(--island-text-muted); }
+    .md-controls { gap: 18px; justify-content: center; align-items: center; padding-bottom: 6px; }
+
+    .md-control {
+        width: 52px;
+        height: 52px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: 26px;
+        background: transparent;
+        color: var(--island-text);
+        transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .md-control:hover { background: var(--island-tile); }
+    .md-control:active { transform: scale(0.92); }
+    .md-control.md-control-main { width: 72px; height: 72px; border-radius: 36px; background: var(--island-accent); color: var(--island-on-accent); }
+    .md-control.md-control-main:hover { background: var(--island-accent); transform: scale(1.04); }
+    .md-control-glyph { width: 28px; height: 28px; color: inherit; }
+    .md-main-glyph { width: 34px; height: 34px; color: inherit; }
+</style>

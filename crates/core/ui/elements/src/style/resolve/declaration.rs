@@ -10,6 +10,7 @@ use crate::style::*;
 use mesh_core_component::style::{Declaration, Selector, StyleValue};
 use mesh_core_theme::TokenValue;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 struct ContextualStyleResolver<'a, 'b> {
     resolver: &'a StyleResolver<'b>,
@@ -17,13 +18,13 @@ struct ContextualStyleResolver<'a, 'b> {
 }
 
 impl<'a, 'b> ContextualStyleResolver<'a, 'b> {
-    fn resolve_color_with_variables(
+    fn resolve_color_value_with_variables(
         &mut self,
         value: &StyleValue,
         variables: &HashMap<String, StyleValue>,
-    ) -> Color {
+    ) -> ColorValue {
         self.resolver
-            .resolve_color_with_variables_context(value, variables, self.context)
+            .resolve_color_value_with_variables_context(value, variables, self.context)
     }
 
     fn resolve_number_with_variables(
@@ -168,6 +169,10 @@ macro_rules! css_property_table {
                     "color" | "font-family" | "font-size" | "font-weight" | "line-height"
                 )
             {
+                // An earlier rule may have marked `color` explicit.
+                if $property == "color" {
+                    $style.current_color.color = true;
+                }
                 return false;
             }
             match $property {
@@ -177,6 +182,20 @@ macro_rules! css_property_table {
             true
         }
     };
+}
+
+/// The diagnostic for a resolved `background-image` or `mask-image` value
+/// the painter cannot draw; `None` when it is supported.
+pub(super) fn unsupported_image_message(property: &str, resolved: &str) -> Option<String> {
+    match property {
+        "background-image" if !is_supported_background_image(resolved) => {
+            Some(format!("unsupported background-image '{resolved}'"))
+        }
+        "mask-image" if parse_mask_image(resolved).is_none() => Some(format!(
+            "unsupported mask-image '{resolved}'; use none or one linear-gradient()"
+        )),
+        _ => None,
+    }
 }
 
 pub(crate) fn lowered_css_properties() -> &'static [&'static str] {
@@ -421,7 +440,7 @@ impl<'a> StyleResolver<'a> {
             IndexedProperty::Lowered {
                 name,
                 strict_animation,
-                background_image,
+                validates_image,
                 literal_property,
             } => {
                 let mut context = ResolutionContext::default();
@@ -469,7 +488,7 @@ impl<'a> StyleResolver<'a> {
                     );
                     return;
                 }
-                if *background_image {
+                if *validates_image {
                     let resolved = self
                         .resolve_value_with_variables_mode_context(
                             &decl.value,
@@ -478,21 +497,11 @@ impl<'a> StyleResolver<'a> {
                             &mut context,
                         )
                         .unwrap_or_default();
-                    if !is_supported_background_image(&resolved) {
+                    if let Some(message) = unsupported_image_message(name, &resolved) {
                         push_indexed_cycle_diagnostics(&mut diagnostics, name, &mut context);
-                        push_indexed_style_diagnostic(
-                            &mut diagnostics,
-                            name.clone(),
-                            format!("unsupported background-image '{resolved}'"),
-                        );
+                        push_indexed_style_diagnostic(&mut diagnostics, name.clone(), message);
                         return;
                     }
-                }
-                if diagnostics.is_some()
-                    && let Some(message) =
-                        self.border_side_color_conflict(style, name, &decl.value, variables)
-                {
-                    push_indexed_style_diagnostic(&mut diagnostics, name.clone(), message);
                 }
                 let applied = apply_declaration_with_context(
                     style,
@@ -544,11 +553,11 @@ impl<'a> StyleResolver<'a> {
         {
             return;
         }
-        if property == "background-image" {
+        if matches!(property, "background-image" | "mask-image") {
             let resolved = self
                 .resolve_value_with_variables_mode_context(value, variables, false, &mut context)
                 .unwrap_or_default();
-            if !is_supported_background_image(&resolved) {
+            if unsupported_image_message(property, &resolved).is_some() {
                 return;
             }
         }
@@ -670,7 +679,7 @@ impl<'a> StyleResolver<'a> {
             });
             return;
         }
-        if decl.property == "background-image" {
+        if matches!(decl.property.as_str(), "background-image" | "mask-image") {
             let resolved = self
                 .resolve_value_with_variables_mode_context(
                     &decl.value,
@@ -679,7 +688,7 @@ impl<'a> StyleResolver<'a> {
                     &mut context,
                 )
                 .unwrap_or_default();
-            if !is_supported_background_image(&resolved) {
+            if let Some(message) = unsupported_image_message(&decl.property, &resolved) {
                 push_cycle_diagnostics(
                     diagnostics,
                     &decl.property,
@@ -689,19 +698,10 @@ impl<'a> StyleResolver<'a> {
                 diagnostics.push(StyleDiagnostic {
                     property: decl.property.clone(),
                     selector,
-                    message: format!("unsupported background-image '{resolved}'"),
+                    message,
                 });
                 return;
             }
-        }
-        if let Some(message) =
-            self.border_side_color_conflict(style, &decl.property, &decl.value, variables)
-        {
-            diagnostics.push(StyleDiagnostic {
-                property: decl.property.clone(),
-                selector: selector.clone(),
-                message,
-            });
         }
         let applied = apply_declaration_with_context(
             style,
@@ -720,35 +720,6 @@ impl<'a> StyleResolver<'a> {
             selector.as_deref(),
             &mut context,
         );
-    }
-}
-
-impl StyleResolver<'_> {
-    /// The painter draws one border color. A `border-<side>` color that
-    /// differs from the color already painting another visible side would
-    /// recolor that side too, so it is reported instead of silently applied.
-    fn border_side_color_conflict(
-        &self,
-        style: &ComputedStyle,
-        property: &str,
-        value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
-    ) -> Option<String> {
-        let side = BorderSide::from_shorthand(property)?;
-        if style.border_color.a == 0 || !side.others_have_width(&style.border_width) {
-            return None;
-        }
-        let color = self.with_resolved_str_context(
-            value,
-            variables,
-            &mut ResolutionContext::default(),
-            border_shorthand_color,
-        )?;
-        (color != style.border_color).then(|| {
-            format!(
-                "per-side border colors are not supported; the '{property}' color replaces the color of every side"
-            )
-        })
     }
 }
 
@@ -837,14 +808,31 @@ fn apply_declaration_with_context(
 ) {
         "background" => {
             resolver.with_resolved_str(value, variables, |resolved| {
-                style.background_paint = parse_background_image(resolved);
-                style.background_color = Color::from_css(resolved).unwrap_or(Color::TRANSPARENT);
+                style.set_background_shorthand_paint(parse_background_image_with_current_color(
+                    resolved,
+                ));
+                style.set_background_color(
+                    parse_color_value(resolved).unwrap_or(ColorValue::TRANSPARENT),
+                );
             });
         }
         "background-color" => {
-            style.background_color = resolver.resolve_color_with_variables(value, variables)
+            style.set_background_color(
+                resolver.resolve_color_value_with_variables(value, variables),
+            )
         }
-        "color" => style.color = resolver.resolve_color_with_variables(value, variables),
+        "color" => {
+            match resolver.resolve_color_value_with_variables(value, variables) {
+                ColorValue::Color(color) => {
+                    style.color = color;
+                    style.current_color.color = false;
+                }
+                // `currentColor` in `color` is the inherited color, which
+                // inheritance writes once the parent is known.
+                ColorValue::Current => style.current_color.color = true,
+            }
+            style.resolve_current_color();
+        }
         "border" => resolver.with_resolved_str(value, variables, |resolved| {
             apply_border_shorthand(style, resolved)
         }),
@@ -856,9 +844,16 @@ fn apply_declaration_with_context(
             }
         }
         "border-color" => {
-            style.border_color = resolver.with_resolved_str(value, variables, |resolved| {
-                parse_border_color_shorthand(resolved)
-            })
+            style.set_border_colors(resolver.with_resolved_str(value, variables, parse_border_colors))
+        }
+        "border-top-color" | "border-right-color" | "border-bottom-color"
+        | "border-left-color" => {
+            if let Some(side) = BorderSide::from_color_property(property) {
+                style.set_border_side_color(
+                    side,
+                    resolver.resolve_color_value_with_variables(value, variables),
+                );
+            }
         }
         "font" => apply_font_shorthand(
             style,
@@ -881,10 +876,24 @@ fn apply_declaration_with_context(
         "letter-spacing" => {
             style.letter_spacing = resolver.resolve_number_with_variables(value, variables)
         }
+        "text-transform" => {
+            style.text_transform =
+                resolver.with_resolved_str(value, variables, TextTransform::parse);
+        }
+        "font-feature-settings" => {
+            style.font_feature_settings = resolver.with_resolved_str(value, variables, |resolved| {
+                Arc::from(parse_font_feature_settings(resolved))
+            });
+        }
         "text-overflow" => {
             style.text_overflow = resolver.with_resolved_str(value, variables, |resolved| match resolved {
                 "ellipsis" => TextOverflow::Ellipsis,
                 _ => TextOverflow::Clip,
+            });
+        }
+        "line-clamp" | "-webkit-line-clamp" => {
+            style.line_clamp = resolver.with_resolved_str(value, variables, |resolved| {
+                resolved.trim().parse::<u32>().ok().filter(|lines| *lines > 0)
             });
         }
         "white-space" => {
@@ -953,15 +962,13 @@ fn apply_declaration_with_context(
         }
         "gap" => {
             let (row, column) = resolver.with_resolved_str(value, variables, parse_gap_shorthand);
-            style.gap = row;
-            style.row_gap = None;
-            style.column_gap = (row != column).then_some(column);
+            style.set_gap(row, column);
         }
         "column-gap" | "gap-x" => {
-            style.column_gap = Some(resolver.resolve_number_with_variables(value, variables))
+            style.set_column_gap(resolver.with_resolved_str(value, variables, parse_gap_length))
         }
         "row-gap" => {
-            style.row_gap = Some(resolver.resolve_number_with_variables(value, variables))
+            style.set_row_gap(resolver.with_resolved_str(value, variables, parse_gap_length))
         }
         "border-radius" => {
             style.border_radius = resolver
@@ -1034,22 +1041,57 @@ fn apply_declaration_with_context(
             style.outline.offset = resolver.resolve_number_with_variables(value, variables)
         }
         "outline-color" => {
-            style.outline.color = resolver.with_resolved_str(value, variables, |resolved| {
-                parse_border_color_shorthand(resolved)
-            })
+            style.set_outline_color(resolver.with_resolved_str(value, variables, parse_outline_color))
         }
         "outline-style" => resolver.with_resolved_str(value, variables, |resolved| {
             apply_outline_style(style, resolved)
         }),
+        "scroll-margin" => {
+            style.scroll_margin = resolver
+                .with_resolved_str(value, variables, |resolved| parse_edges_shorthand(resolved))
+        }
+        "scroll-margin-top" | "scroll-margin-right" | "scroll-margin-bottom"
+            | "scroll-margin-left" => {
+            let length = resolver.resolve_number_with_variables(value, variables);
+            let margin = &mut style.scroll_margin;
+            *match property {
+                "scroll-margin-top" => &mut margin.top,
+                "scroll-margin-right" => &mut margin.right,
+                "scroll-margin-bottom" => &mut margin.bottom,
+                _ => &mut margin.left,
+            } = length;
+        }
         "box-shadow" => {
-            let mut shadows = resolver.with_resolved_str(value, variables, parse_box_shadows);
+            let (mut shadows, current) =
+                resolver.with_resolved_str(value, variables, parse_box_shadows_with_current_color);
             style.box_shadow = if shadows.is_empty() { BoxShadow::NONE } else { shadows.remove(0) };
             style.additional_box_shadows = shadows;
+            style.current_color.box_shadows = current;
+            style.resolve_current_color();
+        }
+        "text-shadow" => {
+            let shadows = resolver.with_resolved_str(value, variables, parse_text_shadows);
+            style.text_shadows = shadows.into();
+            style.resolve_current_color();
         }
         "background-image" => {
-            style.background_paint = resolver.with_resolved_str(value, variables, |resolved| {
-                parse_background_image(resolved)
-            });
+            style.set_background_paint(resolver.with_resolved_str(
+                value,
+                variables,
+                parse_background_image_with_current_color,
+            ));
+        }
+        "background-size" => {
+            if let Some(size) = resolver.with_resolved_str(value, variables, BackgroundSize::from_css) {
+                style.background_size = size;
+            }
+        }
+        "background-repeat" => {
+            if let Some(repeat) =
+                resolver.with_resolved_str(value, variables, BackgroundRepeat::from_css)
+            {
+                style.background_repeat = repeat;
+            }
         }
         "filter" => {
             style.filter =
@@ -1058,6 +1100,20 @@ fn apply_declaration_with_context(
         "backdrop-filter" => {
             style.backdrop_filter = resolver
                 .with_resolved_str(value, variables, |resolved| parse_backdrop_filter(resolved))
+        }
+        "mask-image" => {
+            style.mask_image = resolver
+                .with_resolved_str(value, variables, parse_mask_image)
+                .flatten()
+                .map(Arc::new);
+        }
+        "scroll-fade" => {
+            style.scroll_fade = resolver.with_resolved_str(value, variables, |resolved| {
+                match resolved.trim() {
+                    "none" => 0.0,
+                    resolved => parse_px(resolved).max(0.0),
+                }
+            });
         }
         "transition-duration" => {
             resolver.with_resolved_str(value, variables, |resolved| {
@@ -1364,6 +1420,7 @@ fn apply_declaration_with_context(
 pub(super) fn selector_to_diagnostic_string(selector: &Selector) -> String {
     match selector {
         Selector::Universal => "*".to_string(),
+        Selector::Module(_) => String::new(),
         Selector::Tag(tag) => tag.clone(),
         Selector::Class(class) => format!(".{class}"),
         Selector::Id(id) => format!("#{id}"),

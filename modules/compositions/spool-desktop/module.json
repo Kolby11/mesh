@@ -1,7 +1,7 @@
 {
   "name": "@mesh/spool-desktop",
   "version": "0.1.0",
-  "description": "Spool desktop: a dark picture house framed by red velvet curtains, with a strip of film along the top edge \u2014 a clapperboard launcher, a timecode clock, one frame per workspace with its windows exposed as thumbnails, edge print for battery, network and volume, and a reel that plays media \u2014 and notifications arriving as subtitles.",
+  "description": "Spool desktop: a dark picture house framed by red velvet curtains, with a strip of film along the top edge — a clapperboard launcher, a timecode clock, one frame per workspace with its windows exposed as thumbnails, edge print for battery, network and volume, and a reel that plays media — and notifications arriving as subtitles.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
@@ -14,7 +14,8 @@
         "@mesh/glass-notifications": ">=0.1.0",
         "@mesh/level-osd": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
-        "@mesh/keybind-help": ">=0.1.0"
+        "@mesh/keybind-help": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0"
       }
     },
     "compose": {
@@ -57,6 +58,11 @@
           "module": "@mesh/keybind-help",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
         }
       },
       "settings": {
@@ -64,17 +70,20 @@
           "fonts": {
             "ui_family": "Gabarito"
           }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "keybinds": false
         }
       },
       "providers": {
+        "mesh.device": "@mesh/device-info",
         "mesh.wm": "@mesh/hyprland-wm",
         "mesh.audio": "@mesh/pipewire-audio",
         "mesh.brightness": "@mesh/backlight-brightness",
         "mesh.media": "@mesh/mpris-media",
         "mesh.network": "@mesh/networkmanager-network",
         "mesh.power": "@mesh/upower-power",
-        "mesh.apps": "@mesh/hyprland-apps",
-        "mesh.notifications": "@mesh/freedesktop-notifications",
         "mesh.sounds": "@mesh/pipewire-sounds",
         "mesh.wm-keybinds": "@mesh/hyprland-keybinds",
         "mesh.session": "@mesh/systemd-session",
@@ -82,6 +91,7 @@
       },
       "resources": {
         "theme": "@mesh/spool",
+        "themeBinding": "paired",
         "icons": [
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"
@@ -96,7 +106,8 @@
         "@mesh/hypridle-idle",
         "@mesh/nmcli-network-details",
         "@mesh/sysfs-hardware",
-        "@mesh/wpctl-audio-devices"
+        "@mesh/wpctl-audio-devices",
+        "@mesh/hyprland-config"
       ]
     }
   }

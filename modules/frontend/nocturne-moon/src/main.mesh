@@ -29,16 +29,19 @@
             <text class="moon-date">{date_text}</text>
             <row class="moon-status">
                 <row class="moon-stat" title={battery_label} aria-label={battery_label} hidden={not battery_present}>
-                    <icon class="moon-stat-glyph" name={battery_glyph} size="13" />
+                    <icon class="moon-stat-glyph" name={battery_glyph} size="16" />
                     <text class="moon-stat-text">{battery_text}</text>
                 </row>
-                <row class="moon-stat" title={network_label} aria-label={network_label}>
-                    <icon class="moon-stat-glyph" name={network_glyph} size="13" />
-                </row>
-                <row class="moon-stat" title={volume_label} aria-label={volume_label}>
-                    <icon class="moon-stat-glyph" name={volume_glyph} size="13" />
+                <button class="moon-stat moon-stat-key" onclick={onSettings} title={network_label .. ". " .. t("moon.network_settings")} aria-label={network_label .. ". " .. t("moon.network_settings")}>
+                    <icon class="moon-stat-glyph" name={network_glyph} size="18" />
+                </button>
+                <button class="moon-stat moon-stat-key" ref="volumeButton" aria-haspopup="true" title={volume_label} aria-label={volume_label}>
+                    <icon class="moon-stat-glyph" name={volume_glyph} size="18" />
                     <text class="moon-stat-text">{volume_text}</text>
-                </row>
+                    <AudioPopover side="left" blur_background="var(--moon-panel-solid)" />
+                </button>
+                <box class="moon-stat-slot"><BrightnessControl side="left" ink="var(--moon-ink)" /></box>
+                <box class="moon-stat-slot"><DndControl ink="var(--moon-ink)" /></box>
                 <row class="moon-stat" title={notes_label} aria-label={notes_label} hidden={note_count == 0}>
                     <box class="moon-note-dot" />
                     <text class="moon-stat-text">{note_count_text}</text>
@@ -46,14 +49,14 @@
             </row>
             <row class="moon-actions">
                 <button class="moon-action" ref="glassLauncher" aria-haspopup="true" title={t("moon.apps")} aria-label={t("moon.apps")}>
-                    <icon class="moon-action-glyph" name="applications-all" size="15" />
+                    <icon class="moon-action-glyph" name="applications-all" size="18" />
                     <Launcher side="left" />
                 </button>
                 <button class="moon-action" onclick={onSettings} title={t("moon.settings")} aria-label={t("moon.settings")}>
-                    <icon class="moon-action-glyph" name="settings" size="15" />
+                    <icon class="moon-action-glyph" name="settings" size="18" />
                 </button>
                 <box class="moon-action moon-switcher">
-                    <ProfileSwitcher side="bottom" trigger_color="var(--color-on-surface-variant)" trigger_hover="transparent" />
+                    <ProfileSwitcher side="bottom" trigger_color="var(--moon-ink)" trigger_hover="transparent" />
                 </box>
             </row>
         </column>
@@ -65,6 +68,9 @@
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local NightPanel = require("./components/night-panel.mesh")
+local AudioPopover = require("@mesh/audio-popover")
+local BrightnessControl = require("@mesh/brightness-widget")
+local DndControl = require("@mesh/dnd-widget")
 local t = import("mesh.i18n", "t")
 
 local function optional(name)
@@ -73,10 +79,10 @@ local function optional(name)
 end
 
 local wm = optional("mesh.wm")
-local media = optional("mesh.media")
-local audio = optional("mesh.audio")
-local power = optional("mesh.power")
-local network = optional("mesh.network")
+local media = require("@mesh/media/model")
+local audio = require("@mesh/audio/model")
+local power = require("@mesh/power/model")
+local network = require("@mesh/network/model")
 local notifications = optional("mesh.notifications")
 
 -- The moon is a disk of radius 170 centred at (290, 140) in the 460x420
@@ -122,8 +128,8 @@ effect(function()
     local occupied = {}
     local active = 1
     if wm and wm.available then
-        active = wm.active_workspace or 1
-        for _, workspace in wm.workspaces or {} do
+        active = wm.active_workspace
+        for _, workspace in wm.workspaces do
             if workspace.id > 0 then
                 occupied[workspace.id] = (workspace.windows or 0) > 0
                 count = math.max(count, math.min(workspace.id, 10))
@@ -150,55 +156,43 @@ effect(function()
 end)
 
 effect(function()
-    local present = media ~= nil and media.available == true and (media.title or "") ~= ""
-    if not present then
+    local track = media.now_playing()
+    if not track.has_track then
         rim_text = ""
         return
     end
-    local artist = media.artist or ""
-    local playing = media.state.state == "playing"
-    local mark = playing and "♪  " or "‖  "
-    rim_text = mark .. media.title .. (artist ~= "" and ("  ·  " .. artist) or "")
+    local artist = track.artist
+    local mark = track.playing and "♪  " or "‖  "
+    rim_text = mark .. track.title .. (artist ~= "" and ("  ·  " .. artist) or "")
 end)
 
 effect(function()
-    battery_present = power ~= nil and power.available == true
+    local cell = power.battery()
+    battery_present = cell.present
     if not battery_present then return end
-    local level = math.clamp(math.floor((power.level or 0) + 0.5), 0, 100)
-    battery_glyph = power.charging and "battery-full-charging"
-        or level >= 90 and "battery-full"
-        or level >= 50 and "battery-good"
-        or level >= 20 and "battery-low"
-        or "battery-caution"
+    local level = cell.percent
+    battery_glyph = cell.icon
     battery_text = string.format("%d%%", level)
-    battery_label = t(power.charging and "moon.battery_charging" or "moon.battery", { value = tostring(level) })
+    battery_label = t(cell.charging and "moon.battery_charging" or "moon.battery", { value = tostring(level) })
 end)
 
 effect(function()
-    if network == nil or network.available ~= true or network.kind == "none" then
-        network_glyph = "network-wireless-offline"
+    local link = network.status()
+    network_glyph = link.icon
+    if not link.connected then
         network_label = t("net.offline")
-    elseif network.kind == "ethernet" then
-        network_glyph = "network-wired"
+    elseif link.kind == "ethernet" then
         network_label = t("net.wired")
     else
-        local signal = network.signal or 0
-        network_glyph = signal >= 66 and "network-wireless-signal-excellent"
-            or signal >= 33 and "network-wireless-signal-ok"
-            or "network-wireless-signal-weak"
-        local name = (network.ssid or "") ~= "" and network.ssid or t("net.wifi")
-        network_label = t("net.wifi_value", { name = name, signal = tostring(signal) })
+        local name = link.ssid ~= "" and link.ssid or t("net.wifi")
+        network_label = t("net.wifi_value", { name = name, signal = tostring(link.strength) })
     end
 end)
 
 effect(function()
-    local present = audio ~= nil and audio.available == true
-    local percent = present and math.floor((audio.percent or 0) + 0.5) or 0
-    local muted = present and audio.muted == true
-    volume_glyph = (not present or muted or percent == 0) and "audio-volume-muted"
-        or percent < 34 and "audio-volume-low"
-        or percent < 67 and "audio-volume-medium"
-        or "audio-volume-high"
+    local output = audio.volume()
+    local present, percent, muted = output.available, output.percent, output.muted
+    volume_glyph = output.icon
     volume_text = present and (muted and t("moon.muted") or string.format("%d%%", percent)) or ""
     volume_label = not present and t("moon.audio_unavailable")
         or muted and t("moon.muted")
@@ -208,7 +202,7 @@ end)
 effect(function()
     local count = 0
     if notifications and notifications.available then
-        count = #(notifications.notifications or {})
+        count = #notifications.notifications
     end
     note_count = count
     note_count_text = tostring(count)
@@ -217,22 +211,13 @@ end)
 
 local function tick()
     local now = os.time()
-    local ok, parts = pcall(os.date, "*t", now)
-    if ok and parts then
-        clock = string.format("%02d:%02d", parts.hour, parts.min)
-    end
-    date_text = string.lower(os.date("%A · %d %B", now))
+    clock = mesh.locale.format_time(now)
+    date_text = mesh.locale.lower(mesh.locale.format_weekday(now) .. " · " .. mesh.locale.format_date(now, "month_day_long"))
     time_label = t("moon.time", { time = clock, date = mesh.locale.format_date(now, "full") })
-    return ok and parts and parts.sec or 0
 end
 
-local second = tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - second) * 1000)
-        second = tick()
-    end
-end)
+tick()
+task.every(60000, tick, { align = "minute" })
 
 function onWorkspace(id)
     if wm and wm.available then wm.focus_workspace(id) end
@@ -386,14 +371,28 @@ end
         align-items: center;
     }
 
-    .moon-stat { gap: 4px; align-items: center; }
-    .moon-stat-glyph { width: 13px; height: 13px; color: var(--moon-ink-dim); }
+    /* Status sits above the action row, so its tooltips open upward and
+    never cover the actions. */
+    .moon-stat { gap: 4px; align-items: center; tooltip-anchor: top; }
+    .moon-stat-glyph { width: 18px; height: 18px; color: var(--moon-ink); }
+    .moon-stat-slot { width: 28px; height: 28px; }
+
+    .moon-stat-key {
+        height: 28px;
+        padding: 0 6px;
+        border-radius: 9999px;
+        background: transparent;
+        transition: background-color 400ms ease-out;
+    }
+
+    .moon-stat-key:hover,
+    .moon-stat-key:expanded { background: var(--moon-well); }
 
     .moon-stat-text {
         height: 16px;
         font-size: 12px;
         letter-spacing: 0.6px;
-        color: var(--moon-ink-dim);
+        color: var(--moon-ink);
     }
 
     .moon-note-dot {
@@ -405,24 +404,24 @@ end
     }
 
     .moon-actions {
-        margin-top: 12px;
-        gap: 6px;
+        margin-top: 10px;
+        gap: 8px;
     }
 
     .moon-action {
-        width: 30px;
-        height: 30px;
+        width: 36px;
+        height: 36px;
         padding: 0;
         justify-content: center;
         align-items: center;
         border-radius: 9999px;
         background: transparent;
-        color: var(--moon-ink-dim);
+        color: var(--moon-ink);
         transition: background-color 400ms ease-out, color 400ms ease-out;
     }
 
     .moon-action:hover { background: var(--moon-well); color: var(--moon-light); }
     .moon-action:expanded { background: var(--moon-well); color: var(--moon-light); }
-    .moon-action-glyph { width: 15px; height: 15px; color: inherit; }
+    .moon-action-glyph { width: 18px; height: 18px; color: inherit; }
     .moon-switcher:hover { background: var(--moon-well); }
 </style>

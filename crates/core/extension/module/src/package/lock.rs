@@ -702,7 +702,12 @@ fn module_tree_digest_excluding(
             is_executable(&metadata),
         ));
     }
-    let key = (root.to_path_buf(), excluded.map(str::to_owned));
+    // One module reached through different spellings of its path (`..`
+    // segments, symlinks) shares one entry.
+    let key = (
+        root.canonicalize().unwrap_or_else(|_| root.to_path_buf()),
+        excluded.map(str::to_owned),
+    );
     if let Ok(memo) = DIGEST_MEMO.lock()
         && let Some(entry) = memo.as_ref().and_then(|memo| memo.get(&key))
         && entry.stamps == stamps
@@ -830,6 +835,26 @@ mod tests {
         fs::write(dir.join("b.mesh"), "added").unwrap();
         age(&dir.join("b.mesh"));
         assert_ne!(module_tree_digest(&dir).unwrap(), edited);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn tree_digest_memo_is_shared_by_every_spelling_of_a_path() {
+        let dir = temp_dir("digest-memo-spelling");
+        fs::create_dir_all(dir.join("other")).unwrap();
+        fs::write(dir.join("module.json"), "{}").unwrap();
+        fs::write(dir.join("a.mesh"), "one").unwrap();
+        age(&dir.join("module.json"));
+        age(&dir.join("a.mesh"));
+
+        let first = module_tree_digest(&dir).unwrap();
+        let computed = full_computations();
+        let detour = dir
+            .join("other/..")
+            .join("..")
+            .join(dir.file_name().unwrap());
+        assert_eq!(module_tree_digest(&detour).unwrap(), first);
+        assert_eq!(full_computations(), computed, "a detour path reuses the entry");
         let _ = fs::remove_dir_all(dir);
     }
 

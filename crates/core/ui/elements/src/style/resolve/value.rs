@@ -2,6 +2,7 @@ use super::StyleResolver;
 use super::cache::*;
 use super::index::*;
 use crate::style::parse::*;
+#[cfg(test)]
 use crate::style::*;
 use mesh_core_component::style::{StyleValue, prop_variable_key};
 use mesh_core_theme::TokenValue;
@@ -16,6 +17,28 @@ pub(super) const MAX_REFERENCE_DEPTH: usize = 64;
 /// Total references one value may resolve, counting repeats; a chain whose
 /// values each reference the next one twice would otherwise grow exponentially.
 pub(super) const MAX_REFERENCE_STEPS: usize = 4096;
+
+/// Distinct (theme revision, token) misses remembered before the set resets.
+const MAX_REMEMBERED_TOKEN_MISSES: usize = 4096;
+
+/// Whether this is the first miss of `token` under the theme revision, so a
+/// missing token is reported once per theme rather than once per node and
+/// restyle.
+fn first_miss_for_theme_revision(revision: u64, token: &str) -> bool {
+    static MISSES: std::sync::Mutex<Option<std::collections::HashSet<(u64, Box<str>)>>> =
+        std::sync::Mutex::new(None);
+    let mut misses = MISSES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let misses = misses.get_or_insert_with(Default::default);
+    let key = (revision, Box::<str>::from(token));
+    if misses.contains(&key) {
+        return false;
+    }
+    if misses.len() >= MAX_REMEMBERED_TOKEN_MISSES {
+        misses.clear();
+    }
+    misses.insert(key);
+    true
+}
 
 #[derive(Debug, Default)]
 pub struct ResolutionContext {
@@ -439,7 +462,9 @@ impl<'a> StyleResolver<'a> {
                 if strict_animation_tokens && token_name.starts_with("animation.") {
                     return Err(token_name.to_string());
                 }
-                tracing::warn!("unresolved theme token: {token_name}");
+                if first_miss_for_theme_revision(self.theme.revision(), &token_name) {
+                    tracing::warn!("unresolved theme token: {token_name}");
+                }
                 Ok(String::new())
             }
         }
@@ -518,19 +543,36 @@ impl<'a> StyleResolver<'a> {
         self.resolve_color_with_variables_context(value, variables, &mut context)
     }
 
+    #[cfg(test)]
     pub(super) fn resolve_color_with_variables_context(
         &self,
         value: &StyleValue,
         variables: &HashMap<String, StyleValue>,
         context: &mut ResolutionContext,
     ) -> Color {
+        match self.resolve_color_value_with_variables_context(value, variables, context) {
+            ColorValue::Color(color) => color,
+            ColorValue::Current => Color::TRANSPARENT,
+        }
+    }
+
+    /// Like [`Self::resolve_color_with_variables_context`], keeping
+    /// `currentColor` for the caller to resolve against the node's `color`.
+    pub(super) fn resolve_color_value_with_variables_context(
+        &self,
+        value: &StyleValue,
+        variables: &HashMap<String, StyleValue>,
+        context: &mut ResolutionContext,
+    ) -> ColorValue {
         self.resolve_color_with_variables_inner(value, variables, 0, context)
             .unwrap_or_else(|| {
                 match self
                     .resolve_value_with_variables_mode_context(value, variables, false, context)
                 {
-                    Ok(resolved) => Color::from_css(&resolved).unwrap_or(Color::TRANSPARENT),
-                    Err(_) => Color::TRANSPARENT,
+                    Ok(resolved) => {
+                        parse_color_value(&resolved).unwrap_or(ColorValue::TRANSPARENT)
+                    }
+                    Err(_) => ColorValue::TRANSPARENT,
                 }
             })
     }
@@ -541,7 +583,7 @@ impl<'a> StyleResolver<'a> {
         variables: &HashMap<String, StyleValue>,
         depth: u8,
         context: &mut ResolutionContext,
-    ) -> Option<Color> {
+    ) -> Option<ColorValue> {
         if depth > 16 {
             return None;
         }
@@ -550,14 +592,14 @@ impl<'a> StyleResolver<'a> {
                 if references_style_function(value) {
                     None
                 } else {
-                    Some(Color::from_css(value).unwrap_or(Color::TRANSPARENT))
+                    Some(parse_color_value(value).unwrap_or(ColorValue::TRANSPARENT))
                 }
             }
             StyleValue::Var(name) if name.contains(',') => {
                 let resolved = self
                     .resolve_value_with_variables_mode_context(value, variables, false, context)
                     .ok()?;
-                Some(Color::from_css(&resolved).unwrap_or(Color::TRANSPARENT))
+                Some(parse_color_value(&resolved).unwrap_or(ColorValue::TRANSPARENT))
             }
             StyleValue::Var(name) => {
                 if let Some(value) = self.lookup_variable(variables, name) {
@@ -576,7 +618,7 @@ impl<'a> StyleResolver<'a> {
                 match self.cached_theme_token_value(name) {
                     CachedThemeTokenValue::String(value) => Some(value.color),
                     CachedThemeTokenValue::Number(_) | CachedThemeTokenValue::Bool(_) => {
-                        Some(Color::TRANSPARENT)
+                        Some(ColorValue::TRANSPARENT)
                     }
                     CachedThemeTokenValue::Error(_) => None,
                     CachedThemeTokenValue::Missing => None,
@@ -818,7 +860,17 @@ mod reference_scan_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::ResolutionContext;
+    use super::{ResolutionContext, first_miss_for_theme_revision};
+
+    #[test]
+    fn a_missing_token_is_reported_once_per_theme_revision() {
+        let token = "test.once-per-revision-token";
+        assert!(first_miss_for_theme_revision(u64::MAX - 7, token));
+        assert!(!first_miss_for_theme_revision(u64::MAX - 7, token));
+        assert!(!first_miss_for_theme_revision(u64::MAX - 7, token));
+        assert!(first_miss_for_theme_revision(u64::MAX - 6, token));
+        assert!(first_miss_for_theme_revision(u64::MAX - 7, "test.another-token"));
+    }
 
     #[test]
     fn short_reference_paths_stay_inline_and_spilled_cycles_keep_full_names() {

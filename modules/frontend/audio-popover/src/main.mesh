@@ -1,5 +1,6 @@
 <props>
 {
+    side = { type = "enum", options = { "top", "bottom", "left", "right" }, default = "bottom" },
     track_width = { type = "size", default = "32px", label = t("var.track_width") },
     track_height = { type = "size", default = "100px", label = t("var.track_height") },
     anim_ms = { type = "duration", default = 120, min = 0, max = 600, label = t("var.anim_ms") },
@@ -13,124 +14,61 @@
     <popover
         open={open}
         class="audio-popover-shell"
+        class:audio-popover-shell-off={not available}
         anchor-ref="volumeButton"
-        anchor="bottom"
-        gravity="bottom"
+        anchor={props.side}
+        gravity={props.side}
         open-on="hover"
         aria-label="Audio controls"
     >
         <column class="audio-popover" class:audio-popover-blur={props.blur_enabled}>
-            <slider
-                class="audio-slider"
-                min="0"
-                max="100"
-                value={slider_value}
-                orient="vertical"
-                onchange={onVolumeChange}
-                onrelease={onVolumeRelease}
-            />
-            <text class="audio-percent">{audio_percent_label}</text>
+            {#if available}
+                <slider
+                    class="audio-slider"
+                    min="0"
+                    max="100"
+                    value={slider_value}
+                    orient="vertical"
+                    onchange={onVolumeChange}
+                    aria-label={t("audio.volume")}
+                />
+            {/if}
+            <text class="audio-percent" class:audio-percent-off={not available}>{audio_percent_label}</text>
+            <text class="audio-unavailable-copy" hidden={available}>{t("audio.unavailable.copy")}</text>
         </column>
     </popover>
 </template>
 
 <script lang="luau">
-local audio = require("mesh.audio")
+local audio = require("@mesh/audio/model")
+local t = import("mesh.i18n", "t")
 
 open = false
+available = false
 audio_percent_label = "--%"
 slider_value = 0
-volume_dragging = false
-pending_slider_value = nil
-last_sent_slider_value = nil
 
-local function clamp_percent(value)
-    local numeric = tonumber(value) or 0
-    if numeric < 0 then
-        return 0
-    end
-    if numeric > 100 then
-        return 100
-    end
-    return math.floor(numeric + 0.5)
-end
-
-local function sync_audio_copy(percent)
-    local safe = clamp_percent(percent)
-    slider_value = safe
-    audio_percent_label = mesh.locale.format_percent(safe)
-end
-
-if audio and audio.VolumeChanged then
-    audio.VolumeChanged:on(function(event)
-        local percent = clamp_percent(event.level)
-        -- The backend echoing the last value we sent ends a drag that never
-        -- reports a release, such as keyboard slider changes. The pending
-        -- value keeps the displayed position until the backend agrees.
-        if volume_dragging and last_sent_slider_value ~= nil
-            and math.abs(percent - last_sent_slider_value) <= 1 then
-            volume_dragging = false
-            return
-        end
-        -- While the user is actively dragging, keep showing the drag
-        -- position instead of snapping to a stale backend value.
-        if not volume_dragging then
-            pending_slider_value = nil
-            sync_audio_copy(percent)
-        end
-    end)
-end
-
+-- `set_volume` declares a state binding, so a drag step shows in
+-- `audio.percent` at once; the slider follows it without local bookkeeping.
 effect(function(self)
-    if not audio or audio.available == false then
-        audio_percent_label = "--%"
-        slider_value = 0
-        volume_dragging = false
-        pending_slider_value = nil
-        return
-    end
-
-    -- While the slider is mid-drag, keep the drag position
-    -- (already set by onVolumeChange). Don't read from the
-    -- backend until the user releases.
-    if volume_dragging then
-        return
-    end
-
-    local percent = clamp_percent(audio.percent)
-
-    -- If a pending value still exists (drag just ended), converge
-    -- toward the backend value. Once they match, clear the pending
-    -- state so future renders track the backend normally.
-    if pending_slider_value ~= nil then
-        if math.abs(percent - pending_slider_value) <= 2 then
-            pending_slider_value = nil
-        else
-            sync_audio_copy(pending_slider_value)
-            return
-        end
-    end
-
-    sync_audio_copy(percent)
+    local output = audio.volume()
+    available = output.available
+    slider_value = output.percent
+    -- A slider with nothing to drive would read as a broken control.
+    audio_percent_label = available and output.text or t("audio.unavailable")
 end)
 
-function onVolumeChange(value)
-    local pct = clamp_percent(value)
-    volume_dragging = true
-    pending_slider_value = pct
-    sync_audio_copy(pct)
-    if audio and audio.available ~= false then
-        if last_sent_slider_value == nil or math.abs(last_sent_slider_value - pct) >= 1 then
-            last_sent_slider_value = pct
-            audio.set_volume("default", pct)
-        end
-    end
+-- The volume button opens the popover on a press while there is nothing to
+-- mute, so the reason is reachable without hovering. A press after hover
+-- already opened it must not close it again.
+function show()
+    open = true
 end
 
-function onVolumeRelease(value)
-    volume_dragging = false
-    pending_slider_value = clamp_percent(value)
-    last_sent_slider_value = nil
+function onVolumeChange(value)
+    if audio.percent(value) ~= slider_value then
+        audio.set(value)
+    end
 end
 </script>
 
@@ -142,7 +80,7 @@ end
         max-width: 72px;
         min-height: 180px;
         max-height: 260px;
-        padding: 0 var(--spacing-sm) var(--spacing-sm) var(--spacing-sm);
+        padding: var(--spacing-sm);
         background: transparent;
         overflow: visible;
         opacity: 1;
@@ -183,5 +121,25 @@ end
         font-weight: 700;
         color: var(--color-on-surface);
         text-align: center;
+    }
+
+    .audio-popover-shell-off {
+        min-height: 0;
+        max-width: none;
+    }
+
+    .audio-unavailable-copy {
+        max-width: 200px;
+        padding: 0 var(--spacing-xs) var(--spacing-xs);
+        font-size: var(--typography-size-xs);
+        white-space: normal;
+        text-align: center;
+        color: var(--color-on-surface-variant);
+    }
+
+    .audio-percent-off {
+        padding: var(--spacing-xs);
+        font-weight: 500;
+        color: var(--color-on-surface-variant);
     }
 </style>

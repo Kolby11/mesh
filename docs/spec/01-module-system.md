@@ -105,6 +105,19 @@ Rules:
   extension points, libraries, and fonts. The shared typed envelope
   for theme packs, icon packs, i18n catalogs, and keybind actions is
   `mesh.contributes`; each bucket keeps its domain-specific payload.
+- **Shipped — named component exports.** `mesh.provides.components` maps an
+  export name to the `.mesh` file that roots it, beside the default `entry`:
+  `"components": { "mixer": { "entry": "src/mixer.mesh" } }`. A module that
+  lists the exporter in `mesh.uses.modules` imports it with
+  `local Mixer = require("@scope/name/mixer")` and writes `<Mixer />`
+  ([03 §1](03-components.md#1-the-mesh-file)). Names start with a lowercase
+  letter and contain lowercase letters, digits, `-` and `_`; the entry is a
+  `.mesh` file inside the module. An exported component runs as its module:
+  the module's id, grants, catalogs, settings namespace and module-scoped
+  styles. A file that is not exported cannot be imported from another module.
+  Graph diagnostics: `component_export_missing_entry` (the file does not
+  exist) and `component_export_shadows_library` (a library file of the same
+  name under the module's own namespace could no longer be loaded).
 - `mesh.implements` is only for backend provider records.
 - The validator keeps buckets strict: module/resource deps are `@scope/name`
   ids; interface deps are dotted contract names (`mesh.audio`); capabilities
@@ -179,10 +192,39 @@ of the other fields apply:
 | ------ | -------- | ---------------- |
 | `layer` (default) | `zwlr_layer_shell_v1` — shell chrome: panels, launchers, overlays | `anchor`, `center`, `layer`, `keyboard_mode` |
 | `window` | `xdg_toplevel` — an ordinary application window that tiles, floats, moves between workspaces, and closes | `title`, `appId`, `resizable`, `decorations` |
+| `lock` | `ext_session_lock_surface_v1` — the lock screen, covering one whole output while the session is locked | none |
 
-`visible_on_start` and `blur` apply to both. A `left` or `right` layer surface
+`visible_on_start` and `blur` apply to `layer` and `window`. A `lock` surface
+ignores `visible_on_start`: it starts hidden, and only the session-lock
+authority (§5.4) maps and unmaps it. Show, hide and role requests from scripts,
+keybinds or the IPC are refused for it, `promotable` is a graph diagnostic on
+it, and no setting moves a surface into or out of the role. A `left` or `right` layer surface
 sits in the top corner of its edge; `center: true` centers it vertically on
 that edge instead.
+
+**Shipped — surface aliases.** `aliases` (both roles) lists well-known names
+such as `launcher`, `control-center`, `settings` or `bar`. The surface
+commands (`shell:show_surface:`, `hide_surface`, `toggle_surface`,
+`focus_surface`, and `mesh-shell surface show|hide|toggle|focus`) accept an
+alias where no surface instance or module id matches, and address every
+active root surface that declares it; toggling shows them all unless one is
+visible. A compositor keybind bound to an alias therefore reaches whichever
+surface the active profile provides ([10 §5](10-keyboard.md#5-global-hotkeys)).
+Like `promotable`, aliases are author-only and never a user setting. The
+shipped vocabulary is `launcher`, `control-center`, `notifications`,
+`session`, `settings`, `keybinds`, `cheatsheet`, `wallpapers`, `bar`,
+`inspector` and `layout-editor`.
+
+**Shipped — exclusive groups.** `exclusive_group` (both roles) names a set of
+mutually exclusive overlays. When a show or toggle request makes a root
+surface visible, the shell first hides every other visible root surface whose
+manifest declares the same group; surfaces in other groups or in none are
+untouched, and hiding never shows anything. The shipped `overlay` group holds
+Settings, the Glass dashboard, the wallpaper picker and the radial launcher, so
+their translucent panels never stack. The group is the module's own statement
+about its surface: it is author-only, never a user setting, and grants no
+privilege — any surface may join a group, and joining only lets other members
+hide it. Popovers are not root surfaces and do not take part.
 
 ```json
 "surface": {
@@ -219,7 +261,7 @@ names the role it **starts** as.
 ```json
 "surface": {
   "role": "layer", "promotable": true,
-  "anchor": "right", "layer": "overlay", "keyboard_mode": "on_demand",
+  "anchor": "top", "layer": "overlay", "keyboard_mode": "on_demand",
   "title": { "t": "settings.title", "fallback": "Settings" },
   "appId": "mesh.settings"
 }
@@ -278,13 +320,25 @@ Surface **sizing is CSS**: the laid-out box of the component root
 `min-*`/`max-*` clamp), measured by `measure_content_size()`. A top or bottom
 root whose width is `auto` or `100%` requests the protocol's spanning width;
 a fit or fixed width is requested as measured, and the compositor centres it
-along that edge. A docked left or right root (positive exclusive zone) whose
+along that edge. Before the compositor has configured a spanning root's width,
+it is laid out at the surface's last width, else its output's width, less its
+horizontal margins, so the height it requests holds its text wrapped at that
+width. A docked left or right root (positive exclusive zone) whose
 height is `auto` or `100%` spans the output height and lays out into the
 configured height; a fit or fixed height is requested as measured. Top-anchored desktop surfaces on the `bottom` layer with a
 measured height reserve buffer space down to the lowest visible effect across
 all widgets, including transformed shadows. Core recomputes this space when
 widgets change, even if the layout height stays fixed. The reserve leaves
-layout, the exclusive zone and the input region unchanged. The show/hide
+layout, the exclusive zone and the input region unchanged. Every top-level
+surface likewise gets transparent room for its root's own `box-shadow`,
+outline and `filter` blur (up to 256 logical pixels a side): none on an axis
+it spans, equal room on both sides of an axis it is centred on, and on a side
+pinned to an output edge only as much as that side's margin, which gives the
+room up so the content does not move (a positive exclusive zone grows by the
+same amount). A floating window gets room on every side and sets its
+`xdg_surface` window geometry to the content; a maximized, fullscreen or tiled
+window gets none. The content keeps its place and its input region in either
+role. The show/hide
 transition is a CSS `transition` on the root. There are no manifest sizing
 fields and no compatibility aliases. See [03 — Components](03-components.md).
 
@@ -484,7 +538,11 @@ same keyed objects; there is no list form:
 Every declared name (state field, method, argument, event, payload field,
 type and type field) must be a Luau identifier that is not a keyword, because
 consumers read members as `service.name` and tooling generates declarations
-from them. An optional argument (`T?`) may be omitted only when no required
+from them. A state field, method or event cannot be named `state`, `events`
+or `supports`, or start with `__mesh_`: the service proxy owns those members
+(`service.state` is the whole state table, `service.events` the event
+channels, `service:supports(feature)` the feature check), so such a
+declaration is rejected when the contract compiles. An optional argument (`T?`) may be omitted only when no required
 argument follows it. Adding a trailing optional argument is additive; removing
 any argument, optional or not, is breaking. Adding a required field to a named
 type that a method argument reaches, directly or through other named types, is
@@ -525,11 +583,8 @@ contract-less binding.
   named features, `"features": { "per-app-volume": { "description": "…",
   "members": ["apps", "set_app_volume", "AppsChanged"] } }`. Names are
   lowercase words joined by `-`; members are declared state fields (which must
-  have optional types), methods or events, each in at most one feature;
-  `supports` is reserved for every member, and `state` and `events` (the proxy's
-  own namespaces) for methods and events; a state field so named stays readable
-  as `svc.state.state`. A provider lists what it supplies in
-  `implements[].features`; an undeclared name is the graph diagnostic
+  have optional types), methods or events, each in at most one feature. A
+  provider lists what it supplies in `implements[].features`; an undeclared name is the graph diagnostic
   `unknown_provider_feature`. A missing feature never makes a provider
   ineligible. Consumers call `svc:supports(name)`, which is false without a
   provider. A method of an unsupported feature returns `{ ok = false, error }`
@@ -577,12 +632,31 @@ contract-less binding.
   §5), its proxy reads `available` as `false` and each field as its default,
   and `require` and static imports return that proxy instead of raising. Widening or dropping a range, or
   dropping a default, is a breaking contract change; narrowing is additive.
+- **Shipped — every required state field has a default.** A required field
+  without one would read nil before the first publication, which its type
+  does not allow; `mesh-shell doctor --contracts [--json]` warns about each.
+  A default is the provider's empty state: `false`, `0`, `""`, `[]` or `{}`,
+  or a neutral value of the domain (`media.playback_state` `"stopped"`,
+  `network.kind` `"none"`, `wm.active_workspace` `1`). Where a provider
+  reports no value as zero (`power.time_remaining_minutes`), the default is
+  that zero. A field keeps nil, typed `T?` with no default, only where
+  "not reported" differs from any value: optional `system` sensors and
+  `net_history`, optional `weather` forecast figures and `daily`,
+  `wm.active_window`, `surface-geometry.compositor_refraction`. Consumers
+  read defaulted fields directly (`audio.percent`, not `audio.percent or 0`)
+  and check `available` to tell published data from the default. `available`
+  itself declares no default: it reads `false` while no provider has
+  published, and `true` once one has unless the payload says `false`. The
+  shipped contracts declare a default for every other required field.
 - **Reactive command state.** A method may declare
   `"stateBinding": { "field", "fromArg" }` or
   `"stateBinding": { "field", "toggle": true }`: on successful dispatch the
   shell updates that field in the interface's canonical shared state,
   publishes it to every observer, retains it across stale provider snapshots,
   and releases the pending binding when the provider confirms the value.
+  A failed write restores the value of the last earlier write that can still
+  reach the provider, or the provider's value. A coalesced write that a newer
+  call supersedes publishes nothing, so observers of a drag see each step once.
   A hidden observer can issue shell requests from an effect on an optimistic
   change or its rollback. The shell schedules these requests with the observer’s
   identity and generation, as it does for provider updates.
@@ -985,11 +1059,40 @@ Rules:
   this a composition becomes the privileged layer replaceable modules exist to
   avoid.
 - A composition declares no `entry`, no `mesh.surface`, and no `mesh.implements`.
+- **A root may say what it is to the user.** `roots.<id>.role` is `dock`,
+  `panel`, `notifications` or `dashboard`; any other value is a manifest error.
+  A UI module states its default as `mesh.surface.shell_role` (`mesh.surface.role`
+  is the protocol role: layer, window or lock), and a profile root may override
+  it. `dock` is the bar, rail or dock the user thinks of as "the dock"; it is
+  the only role with a rule today. No role is ever inferred from geometry.
+- **Placement order.** A root's anchor is the module's `mesh.surface`, then the
+  composition's placement (`settings.<id>.surface`, then `roots.<id>.surface`),
+  then the user's layout preferences
+  ([08 §1.2](08-settings.md#12-user-layout-preferences)), which may mirror the
+  composition's side anchors around its `dock`, then the placement the user
+  wrote for that root in the profile, which always wins.
+  `compose.settings.shell.layout` is a validation error.
+- **A layout may write context.** `compose.context` is an object of context
+  keys ([04 §6.1](04-styling.md#context-rules-context)) written at every surface
+  root over the design language's and the user's, such as
+  `{ "density": "compact" }` for a dense bar layout. A derived composition's
+  keys replace its base's one by one. An unknown key or value is a manifest
+  error.
 - **A composition recommends a theme; it never sets one.** `resources.theme`
   (a theme module id) applies only while the user has not chosen a theme, so
   switching shells keeps the user's theme. `compose.settings.shell.theme` is a
   validation error. A profile may still pin a theme in its own settings
   ([08 §1.1](08-settings.md#11-profile-scope)).
+- `resources.themeBinding` states how the shell relates to that theme.
+  `recommended` (the default) is a standard shell: every surface it draws
+  reads contract tokens, so any theme restyles all of it. `paired` is an
+  art-directed shell: its own bars and desktop take surfaces *and* the ink on
+  them from module tokens, so they keep their design under any theme, while
+  the user's theme styles Settings, menus, popups and other shared surfaces.
+  **Shipped:** the declaration, `extends` inheritance and the theme state's
+  `binding`, which Settings › Appearance uses to say which applies.
+  **Target:** profiles created from a `paired` composition start with its
+  theme pinned, replacing the hand-written pins in `config/profiles`.
 - `slots.<point>.replace` gives the replaced module's position to the target
   module's own contribution at that point — its id, entry and props — and folds
   in the target's separate entry so it renders once. A target that contributes
@@ -1139,10 +1242,27 @@ explicitly pin a theme.
 Live profile switching is transactional: validate the candidate, diff it
 against the active graph, retain identical service instances, initialize new
 services and hidden surfaces, reveal the new roots, then remove orphaned
-objects. Failure before commit leaves the active profile untouched. Changes to
+objects. Failure before commit leaves the active profile untouched. A
+switch starts its new service providers when it is requested, alongside
+resource and surface preparation. It commits once every candidate provider
+is ready, or 250 ms after they started if some are still starting. A provider
+adopted while starting serves its interface's contract defaults until its first
+snapshot; if it then fails, it enters the ordinary bounded recovery of an
+active provider. A provider that fails or emits an invalid snapshot before
+commit aborts the switch, and cancelling a switch stops the providers it
+started. Changes to
 the authored graph or active profile observed during preparation are reconciled
 after the candidate commits or aborts. Cooperating profile pointer writers use
 a control-plane lock to reject a pointer changed during preparation.
+
+Switch requests coalesce, latest first. A request that arrives while resources
+are still being prepared for an earlier one cancels that preparation. One that
+arrives while a candidate's services are starting, a provider switch (including
+startup's) is being prepared, or a durable control-plane write is pending waits
+and starts once that work commits or aborts. A later request replaces a waiting
+one. A replaced request is answered `superseded` (`"status": "superseded"`, with
+`superseded_by`), and only the final request receives the real outcome. A
+relative "next profile" request counts from the waiting target.
 
 `mesh-shell profile use <id>` requests that transaction from a running shell
 over its private IPC socket; when no shell is running it updates the pointer for
@@ -1154,7 +1274,7 @@ the next start. `profile set` and `profile unset` edit sparse profile settings.
 
 The shell is the provider for six interfaces. They are declared, resolved, and
 capability-checked exactly like a backend module's, and they are how a module
-changes composition or configuration or reads the shell's diagnostics:
+changes composition or configuration, locks the session or reads the shell's diagnostics:
 
 These are core-owned platform mechanisms. Settings, devtools, and package UIs
 are ordinary `.mesh` components consuming them; replacing a UI does not replace
@@ -1168,6 +1288,7 @@ the authoritative settings engine or transaction machinery. See
 | `mesh.settings` | `set_prop`, `unset_prop`, `set_provider_setting` | `service.settings.control` |
 | `mesh.theme` | `set_theme`, `set_icon_theme`, `set_font_family`, `set_font_size`, `set_shell_scale`, `set_backdrop_image` | `service.theme.control` |
 | `mesh.locale` | — (state projection; host read/write APIs) | `locale.read` / `locale.write` |
+| `mesh.session-lock` | `lock`, `authenticate(password)` | `service.session-lock.control` / `service.session-lock.authenticate` |
 | `mesh.diagnostics` | `dismiss`, `reveal` | `service.diagnostics.read` / `service.diagnostics.control` |
 
 At startup and after a profile switch commits, `mesh.packages.profiles` lists
@@ -1176,6 +1297,17 @@ running profile. Shell pickers use these fields to display the available shells
 and mark the current selection. A newly mounted frontend can read the latest
 state of its declared services even if its first read occurs on a page opened
 after activation and the provider has published no changes.
+
+`mesh.packages` 1.1 also describes each installed module in `modules`: `id`,
+`kind`, `enabled`, `root_layout` and `path`; `uses` (modules, required and
+optional interfaces, the active `interface=provider` bindings, resource packs,
+keybind actions, native binaries with availability, required and optional
+capabilities); `provides` (interfaces and themes with localized labels,
+settings namespaces, the localized generated prop schema, live root instances
+and any settings page); and graph `diagnostics` and `health`. The shell
+rebuilds it when the graph, profile, packages or locale change, independent of
+the debug overlay. Prop values are not repeated there: they are read from
+`mesh.settings.namespaces`, which republishes on every write.
 
 The fifth core interface, mesh.composition, publishes the active profile
 generation, roots, named slots, effective/default placements, and compatible
@@ -1215,6 +1347,54 @@ A command whose payload does not match the declared arguments is reported as
 unsupported and applied nowhere — core-provided methods never substitute a
 default for a malformed argument.
 
+#### Session lock
+
+**Status: shipped.** `mesh.session-lock` is the core session-lock authority.
+Its state is `available`, `unavailable_reason`, `phase` (`unlocked`,
+`locking`, `locked`, `authenticating`), `failures`, `retry_after_ms`,
+`last_error` (`wrong_password`, `backoff`, `authentication_error`,
+`compositor_ended`, `unavailable`), `caps_lock`, `fallback` and `user`
+(`name`, `real_name`, `avatar` path or null). Reading it needs
+`service.session-lock.read` (standard); `lock` needs
+`service.session-lock.control` (elevated); `authenticate` needs
+`service.session-lock.authenticate` (elevated). There is no unlock method.
+
+The authority keeps these invariants:
+
+- It locks through `ext-session-lock-v1` and covers every output, including
+  outputs plugged in while locked. The root component whose manifest declares
+  `role: "lock"` is mapped as the lock surface on the first output; every other
+  output shows a core fallback surface. Typing on a fallback surface reaches the
+  lock UI.
+- It refuses to lock when it could not unlock: without the protocol, without
+  `libpam`, or without a PAM service file (`/etc/pam.d/mesh-lock`, else
+  `/etc/pam.d/login`). The refusal is logged and recorded as the
+  `session_lock_unavailable` diagnostic.
+- Only a successful PAM authentication unlocks. A wrong password, a PAM error,
+  an authenticator that has not answered after 30 s, a crashed worker, a crashed
+  or missing lock UI, a shell shutdown and a closed Wayland connection all leave
+  the session locked. Dropping the held lock without `unlock_and_destroy` is a
+  protocol error, so a dying shell leaves the compositor's lock in place.
+- After three free failures each further failure waits 1, 2, 4 … s, up to 30 s.
+  A password sent while `retry_after_ms` is non-zero never reaches PAM.
+- When the lock UI is quarantined, reports a runtime failure, or is absent, it
+  is unmapped for the rest of that lock and the core fallback takes input on
+  every output. The fallback depends on no script, font or layout code: a dark
+  backdrop and a field whose frame shows idle, checking or failed and whose dots
+  count typed characters. Enter submits, Backspace deletes and Escape clears.
+- While the lock is held, keyboard input reaches only the lock UI or the
+  fallback, whichever surface the shell focused before locking.
+- Passwords are never logged, persisted, published in state or recorded in the
+  method-call journal. Core copies are wiped on drop, and a focused
+  `<password>` field publishes no surrounding text to the input method. The
+  string a script passes to `authenticate` lives in its VM until collected,
+  outside that guarantee.
+
+`mesh-shell lock` and the `shell:lock` IPC command request the lock
+([11](11-automation-ipc.md)). The shipped lock UI is `@mesh/lock-screen`; the
+`@mesh/desk` composition includes it. A profile without a `lock` root still
+locks and unlocks through the core fallback.
+
 ## 6. Scripting model
 
 **Status: shipped.** Backend and frontend scripts run in a real Luau VM
@@ -1227,7 +1407,11 @@ default for a malformed argument.
   reads rerender only affected components).
 - `require`/`import` are the single resolver for builtin `mesh.*` libraries,
   interface proxies, Luau libraries (`@scope/kit/file`), and component
-  definitions (`./x.mesh`, `@scope/name`).
+  definitions (`./x.mesh`, `@scope/name`, and `@scope/name/export` for a
+  named component export). `@scope/name/x` is a component only when it is
+  bound to a name the template uses as a tag; otherwise it loads the library
+  file, so a component export takes precedence over a library file of the
+  same name.
 - **Shipped — frontend Luau libraries.** `require("@scope/name/path")` loads
   `path.luau` under a `mesh.provides.libraries` root (`@scope/name` alone loads
   `init.luau`) of a module the requiring module lists in `mesh.uses.modules`.
@@ -1240,6 +1424,14 @@ default for a malformed argument.
 - Ambient `mesh` global keeps genuinely ambient backend powers (`mesh.exec`,
   `mesh.service`, `mesh.config`); discoverable subsystems prefer explicit
   `require`.
+- **Shipped:** `mesh.config().__shell` is the ambient shell context every
+  backend sees: `theme`, `theme_mode`, `theme_color_scheme`, `theme_contrast`,
+  `theme_is_dark` and `locale`. A backend granted `theme.read` also receives
+  `theme_tokens`, the active theme's resolved token map keyed by canonical
+  dotted names (`color.primary`, `radius.lg`). Theme, mode and token commits
+  update running backends in place and run their `on_poll` once. A backend a
+  profile switch restarts starts with the switched-to profile's context,
+  including its token map.
 - Backends expose `start(self)` (setup, poll registration), optional
   `on_poll(self)`, `on_command_<method>()` returning `{ ok = true }` /
   `{ ok = false, error = "…" }`, optional `on_demand(self, active)` for a
@@ -1253,7 +1445,8 @@ default for a malformed argument.
   runtime JSON boundaries may impose stricter limits.
 - **Shipped — backend tasks.** Backends have the frontend `task` library
   (`task.spawn`, `task.delay`, `task.sleep`, `task.cancel`) once `start(self)`
-  runs. `start`, `on_poll`, `on_demand`, `on_command_<method>`, stream hooks and `stop` run as coroutines, as do
+  runs. The frontend's repeating `task.every` is not installed; a backend
+  repeats work through `on_poll`. `start`, `on_poll`, `on_demand`, `on_command_<method>`, stream hooks and `stop` run as coroutines, as do
   tasks: inside them `mesh.exec`, `mesh.socket_request` and `mesh.read_file`
   (`fs.read:<pattern>`, absolute regular files up to the output limit) suspend the
   callback while a host worker runs, and other callbacks keep running. The
@@ -1379,6 +1572,12 @@ without the grant.
   own environment. The option requires the elevated `exec.locale` capability,
   sets only `LC_ALL`, and accepts names of letters, digits and `_ . @ -` up to
   64 bytes; no other environment variable is settable.
+- **Shipped — helper lifetime.** `mesh.exec` and `mesh.exec_stream` children
+  are forked from one process-lifetime thread with `PR_SET_PDEATHSIG`, so the
+  kernel kills them when the shell process dies, including on SIGKILL or a
+  crash; provider shutdown still stops them first. Only the direct child is
+  bound: a descendant it starts itself can outlive the shell. Launched
+  applications are deliberately not bound.
 - **Shipped — application launch.** `exec.launch-app` exposes
   `mesh.launch_app(desktop_id)`, which finds `<desktop_id>.desktop` under
   `$XDG_DATA_HOME/applications` and `$XDG_DATA_DIRS/*/applications`, expands
@@ -1498,7 +1697,9 @@ Discovered → Resolved → Loaded → Initialized → Running ⇄ Suspended →
 - **Execution boundary:** modules run within the shell process, with private
   environments and explicit public communication. Current same-thread Luau
   contexts share a sandboxed VM. Script errors must be logged and displayed
-  locally with bounded failure handling; recovery, capability enforcement, and
+  locally with bounded failure handling, naming the file as `<module
+  id>/<path inside the module>` and its line (Shipped for component scripts,
+  template expressions and backend entrypoints); recovery, capability enforcement, and
   resource accounting are distinct obligations. This is not a guarantee against
   native process crashes or process-wide exhaustion.
 - **Backend output accounting:** each callback or task resumption includes

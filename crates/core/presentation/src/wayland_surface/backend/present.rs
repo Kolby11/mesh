@@ -269,7 +269,8 @@ impl WaylandSurfaceBackend {
             Some(frame) if matches!(entry.role, WaylandRole::Window(_)) => frame,
             _ => entry.resolved_extent(output_size),
         };
-        let input_region = entry.content_input_region_for_extent(extent);
+        let content_region = entry.content_input_region_for_extent(extent);
+        let input_region = entry.input_region_for_extent(extent);
         let input_region_staged = entry.input_region_needs_commit(input_region)
             && entry.stage_input_region(input_region, &state.compositor_state);
         let opaque_region_staged = entry.stage_opaque_region(&state.compositor_state);
@@ -278,7 +279,7 @@ impl WaylandSurfaceBackend {
         let geometry = if entry.role.is_popup() {
             entry.padding.content_rect(extent.0, extent.1)
         } else {
-            input_region
+            content_region
         };
         let window_geometry = entry.stage_window_geometry(geometry.unwrap_or(DamageRect {
             x: 0,
@@ -325,6 +326,16 @@ impl WaylandSurfaceBackend {
         }
     }
 
+    pub(crate) fn update_pointer_input_rect(
+        &mut self,
+        surface_id: &str,
+        pointer_rect: Option<DamageRect>,
+    ) {
+        if let Some(entry) = self.state.surfaces.get_mut(surface_id) {
+            entry.pointer_input_rect = pointer_rect;
+        }
+    }
+
     /// The input region currently derived for a surface, for tests and
     /// diagnostics. `None` for an unknown surface or one whose whole area is
     /// content.
@@ -337,7 +348,7 @@ impl WaylandSurfaceBackend {
     pub(crate) fn input_region(&self, surface_id: &str) -> Option<DamageRect> {
         let output_size = self.output_logical_size_for_surface(surface_id);
         let entry = self.state.surfaces.get(surface_id)?;
-        entry.content_input_region_for_extent(entry.resolved_extent(output_size))
+        entry.input_region_for_extent(entry.resolved_extent(output_size))
     }
 
     /// Set the logical-coordinate blur regions for a surface. They are staged

@@ -1,0 +1,466 @@
+<template>
+    <column class="lock">
+        {#if wallpaper ~= ""}
+            <image class="lock-layer lock-wallpaper" src={wallpaper} alt="" aria-hidden="true" />
+            <box class="lock-layer lock-scrim" aria-hidden="true" />
+        {/if}
+        <column class="clock" aria-label={clockLabel()}>
+            <text class="clock-time">{timeText()}</text>
+            <text class="clock-date">{dateText()}</text>
+        </column>
+
+        <column class="card" class:card-shake={shaking}>
+            <box class="avatar" aria-hidden="true">
+                {#if avatarPath() ~= ""}
+                    <image class="avatar-image" src={avatarPath()} alt="" />
+                {:else if initials() ~= ""}
+                    <text class="avatar-initials">{initials()}</text>
+                {:else}
+                    <icon class="avatar-glyph" name="avatar-default" size="48" />
+                {/if}
+            </box>
+            <text class="user">{displayName()}</text>
+            <row class="field-row">
+                <password
+                    class="field"
+                    class:field-error={hasError()}
+                    ref="field"
+                    value={password}
+                    oninput={onInput}
+                    onkeydown={onKey}
+                    placeholder={t("lock.placeholder")}
+                    aria-label={t("lock.password")}
+                    disabled={busy()}
+                />
+                <button class="submit" onclick={submit} disabled={busy()} title={t("lock.unlock")} aria-label={t("lock.unlock")}>
+                    <icon class="submit-glyph" name="go-next" size="20" />
+                </button>
+            </row>
+            {#if lock.caps_lock}
+                <row class="caps" role="status">
+                    <icon class="caps-glyph" name="dialog-warning" size="16" />
+                    <text class="caps-text">{t("lock.caps")}</text>
+                </row>
+            {/if}
+            <text class="message" class:message-error={hasError()} role="status" aria-live="polite">{message()}</text>
+        </column>
+
+        <row class="widgets">
+            {#if hasMedia()}
+                <row class="widget media" aria-label={t("lock.media.label", { title = mediaTitle() })}>
+                    <text class="media-title">{mediaTitle()}</text>
+                    <button class="media-toggle" onclick={onPlayPause} title={mediaAction()} aria-label={mediaAction()}>
+                        <icon name={mediaPlaying() and "media-playback-pause" or "media-playback-start"} size="18" />
+                    </button>
+                </row>
+            {/if}
+            {#if notificationCount() > 0}
+                <row class="widget notifications" role="status">
+                    <icon name="preferences-system-notifications" size="16" />
+                    <text class="notifications-text">{notificationText()}</text>
+                </row>
+            {/if}
+        </row>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local lock = require("mesh.session-lock")
+local media = require("@mesh/media/model")
+local notifications = require("mesh.notifications")
+local theme = require("mesh.theme")
+
+local SHAKE_MS = 420
+
+-- A lock surface hides the whole session, so it paints the configured
+-- wallpaper itself; the card's backdrop filter then frosts that image.
+wallpaper = ""
+effect(function()
+    local image = theme.backdrop_image
+    wallpaper = type(image) == "string" and image or ""
+end)
+
+password = ""
+shaking = false
+clock_now = os.time()
+wait_seconds = 0
+
+local seen_failures = 0
+local shake_generation = 0
+local wait_generation = 0
+
+task.every(60000, function() clock_now = os.time() end, { align = "minute" })
+
+local function shake()
+    shake_generation += 1
+    local generation = shake_generation
+    shaking = true
+    task.spawn(function()
+        task.sleep(SHAKE_MS)
+        if generation == shake_generation then shaking = false end
+    end)
+end
+
+-- A new failure clears the field and shakes the card; the animation engine
+-- drops the shake when the user asked for reduced motion.
+effect(function()
+    local failures = lock.failures or 0
+    if failures > seen_failures then
+        password = ""
+        shake()
+    end
+    seen_failures = failures
+end)
+
+-- The core publishes the backoff once; count it down locally.
+effect(function()
+    local ms = lock.retry_after_ms or 0
+    wait_generation += 1
+    local generation = wait_generation
+    wait_seconds = math.ceil(ms / 1000)
+    if wait_seconds <= 0 then return end
+    task.spawn(function()
+        while generation == wait_generation and wait_seconds > 0 do
+            task.sleep(1000)
+            if generation == wait_generation then wait_seconds = math.max(0, wait_seconds - 1) end
+        end
+    end)
+end)
+
+effect(function()
+    if lock.phase == "locked" and refs.field.present then refs.field:focus() end
+end)
+
+function busy()
+    return lock.phase == "authenticating"
+end
+
+function hasError()
+    return lock.last_error == "wrong_password" or lock.last_error == "authentication_error"
+        or wait_seconds > 0
+end
+
+function message()
+    if busy() then return t("lock.checking") end
+    if wait_seconds > 0 then return t("lock.wait", { seconds = tostring(wait_seconds) }) end
+    if lock.last_error == "wrong_password" then return t("lock.wrong") end
+    if lock.last_error == "authentication_error" then return t("lock.error") end
+    return ""
+end
+
+function timeText()
+    return mesh.locale.format_time(clock_now)
+end
+
+function dateText()
+    return mesh.locale.format_date(clock_now, "full")
+end
+
+function clockLabel()
+    return dateText() .. ", " .. timeText()
+end
+
+local function user()
+    return type(lock.user) == "table" and lock.user or {}
+end
+
+function displayName()
+    local entry = user()
+    if entry.real_name and entry.real_name ~= "" then return entry.real_name end
+    return entry.name or ""
+end
+
+function initials()
+    local letters = {}
+    for word in string.gmatch(displayName(), "%S+") do
+        letters[#letters + 1] = mesh.locale.upper(string.sub(word, 1, (utf8.offset(word, 2) or 2) - 1))
+        if #letters == 2 then break end
+    end
+    return table.concat(letters)
+end
+
+-- An absent avatar arrives as JSON null, which is not a string.
+function avatarPath()
+    local avatar = user().avatar
+    return type(avatar) == "string" and avatar or ""
+end
+
+function onInput(event)
+    password = tostring(type(event) == "table" and event.value or event or "")
+end
+
+function submit()
+    if password == "" or busy() or wait_seconds > 0 then return end
+    local secret = password
+    password = ""
+    lock.authenticate(secret)
+end
+
+function onKey(event)
+    if event.key == "Enter" then
+        submit()
+    elseif event.key == "Escape" then
+        password = ""
+    end
+end
+
+function hasMedia()
+    return media.now_playing().has_track
+end
+
+function mediaPlaying()
+    return media.now_playing().playing
+end
+
+function mediaTitle()
+    local track = media.now_playing()
+    if track.artist == "" then return track.title end
+    return track.title .. " — " .. track.artist
+end
+
+function mediaAction()
+    return mediaPlaying() and t("lock.media.pause") or t("lock.media.play")
+end
+
+function onPlayPause()
+    media.toggle()
+end
+
+-- Only the count is shown: notification content stays private while locked.
+function notificationCount()
+    if notifications.available ~= true then return 0 end
+    return #notifications.notifications
+end
+
+function notificationText()
+    local count = notificationCount()
+    if count == 1 then return t("lock.notifications.one") end
+    return t("lock.notifications", { count = tostring(count) })
+end
+</script>
+
+<style>
+    .lock {
+        width: 100%;
+        height: 100%;
+        align-items: center;
+        justify-content: center;
+        gap: var(--spacing-lg);
+        padding: var(--spacing-lg);
+        background: var(--lock-background);
+        color: var(--lock-text);
+    }
+
+    .lock-layer {
+        position: absolute;
+        left: 0px;
+        top: 0px;
+        width: 100%;
+        height: 100%;
+    }
+
+    .lock-wallpaper {
+        object-fit: cover;
+        filter: var(--lock-wallpaper-filter);
+    }
+
+    /* Keeps the clock and card legible on any wallpaper. */
+    .lock-scrim {
+        background: var(--lock-scrim);
+    }
+
+    .clock {
+        align-items: center;
+        gap: var(--spacing-xs);
+    }
+
+    .clock-time {
+        height: auto;
+        font-family: var(--typography-family-brand);
+        font-size: var(--lock-clock-size);
+        font-weight: 300;
+        line-height: 1;
+        text-wrap: none;
+        color: var(--lock-text);
+    }
+
+    .clock-date {
+        height: auto;
+        font-size: var(--typography-size-md);
+        text-wrap: none;
+        color: var(--lock-text-muted);
+    }
+
+    .card {
+        width: var(--lock-card-width);
+        align-items: center;
+        gap: var(--spacing-md);
+        padding: var(--spacing-lg);
+        border-radius: var(--lock-card-radius);
+        background: var(--lock-card-surface);
+        backdrop-filter: var(--lock-card-backdrop);
+        border: 1px solid var(--lock-card-border);
+        box-shadow: var(--lock-card-shadow);
+        transform: translate(0px, 0px);
+    }
+
+    .card-shake {
+        animation: lock-shake 420ms var(--animation-curves-bezier-standard);
+    }
+
+    @keyframes lock-shake {
+        0% { transform: translate(0px, 0px); }
+        15% { transform: translate(-12px, 0px); }
+        30% { transform: translate(10px, 0px); }
+        45% { transform: translate(-8px, 0px); }
+        60% { transform: translate(6px, 0px); }
+        75% { transform: translate(-3px, 0px); }
+        100% { transform: translate(0px, 0px); }
+    }
+
+    .avatar {
+        width: var(--lock-avatar-size);
+        height: var(--lock-avatar-size);
+        border-radius: var(--radius-full);
+        align-items: center;
+        justify-content: center;
+        background: var(--lock-avatar-surface);
+        color: var(--lock-avatar-text);
+        overflow: hidden;
+    }
+
+    .avatar-initials {
+        height: auto;
+        font-size: 40px;
+        font-weight: 500;
+        line-height: 1;
+        text-wrap: none;
+        color: var(--lock-avatar-text);
+    }
+
+    .avatar-glyph {
+        color: var(--lock-avatar-text);
+    }
+
+    .avatar-image {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .user {
+        height: auto;
+        font-size: var(--typography-size-lg);
+        font-weight: 600;
+        text-wrap: none;
+        color: var(--lock-text);
+    }
+
+    .field-row {
+        width: 100%;
+        gap: var(--spacing-sm);
+        align-items: center;
+    }
+
+    .field {
+        flex-grow: 1;
+        height: 44px;
+        padding-inline: var(--spacing-md);
+        border-radius: var(--radius-full);
+        border: 2px solid var(--lock-field-border);
+        background: var(--lock-field-surface);
+        color: var(--lock-text);
+        transition: border-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+
+    .field-error {
+        border-color: var(--color-error);
+    }
+
+    .submit {
+        width: 44px;
+        height: 44px;
+        border-radius: var(--radius-full);
+        align-items: center;
+        justify-content: center;
+        background: var(--color-primary);
+        color: var(--color-on-primary);
+        transform: scale(1);
+        transition: transform var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .submit:hover {
+        transform: scale(var(--animation-scale-hover));
+    }
+
+    .submit:active {
+        transform: scale(var(--animation-scale-press));
+    }
+
+
+    .caps {
+        gap: var(--spacing-xs);
+        align-items: center;
+        color: var(--color-tertiary);
+    }
+
+    .caps-text {
+        height: auto;
+        font-size: var(--typography-size-sm);
+        color: var(--color-tertiary);
+    }
+
+    .message {
+        height: auto;
+        min-height: 18px;
+        font-size: var(--typography-size-sm);
+        text-align: center;
+        color: var(--lock-text-muted);
+    }
+
+    .message-error {
+        color: var(--color-error);
+    }
+
+    .widgets {
+        gap: var(--spacing-sm);
+        align-items: center;
+    }
+
+    .widget {
+        gap: var(--spacing-sm);
+        align-items: center;
+        padding-block: var(--spacing-xs);
+        padding-inline: var(--spacing-md);
+        border-radius: var(--radius-full);
+        background: color-mix(in srgb, var(--color-surface) 60%, transparent);
+        color: var(--color-on-surface);
+    }
+
+    .media-title,
+    .notifications-text {
+        height: auto;
+        max-width: 280px;
+        font-size: var(--typography-size-sm);
+        text-wrap: none;
+        text-overflow: ellipsis;
+        color: var(--color-on-surface);
+    }
+
+    .media-toggle {
+        width: 32px;
+        height: 32px;
+        border-radius: var(--radius-full);
+        align-items: center;
+        justify-content: center;
+        background: transparent;
+        color: var(--color-on-surface);
+    }
+
+    .media-toggle:hover,
+    .media-toggle:focus-visible {
+        background: var(--color-surface-container-highest);
+    }
+</style>

@@ -187,6 +187,8 @@ pub enum FrontendEffect {
     Surface(SurfaceEffect),
     Service(ServiceEffect),
     SetLocale { locale: String },
+    /// `h12`, `h23`, or `None` for the locale's own convention.
+    SetHourCycle { hour_cycle: Option<String> },
     WriteClipboard { text: String },
     Debug(DebugEffect),
 }
@@ -197,6 +199,7 @@ impl FrontendEffect {
             Self::Surface(effect) => effect.kind(),
             Self::Service(effect) => effect.kind(),
             Self::SetLocale { .. } => "set-locale",
+            Self::SetHourCycle { .. } => "set-hour-cycle",
             Self::WriteClipboard { .. } => "write-clipboard",
             Self::Debug(effect) => effect.kind(),
         }
@@ -206,7 +209,9 @@ impl FrontendEffect {
         match self {
             Self::Surface(_) => vec![Capability::new("shell.surface")],
             Self::Service(_) => Vec::new(),
-            Self::SetLocale { .. } => vec![Capability::new("locale.write")],
+            Self::SetLocale { .. } | Self::SetHourCycle { .. } => {
+                vec![Capability::new("locale.write")]
+            }
             Self::WriteClipboard { .. } => vec![Capability::new("shell.clipboard.write")],
             Self::Debug(_) => vec![
                 CapabilityCatalog::builtin()

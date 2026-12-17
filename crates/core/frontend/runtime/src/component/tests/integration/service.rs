@@ -291,7 +291,7 @@ audio_percent = -1
 
 function init()
     local audio = require("mesh.audio@>=1.0")
-    audio_percent = audio.percent or -1
+    audio_percent = audio.percent
 end
 </script>
 "#,
@@ -312,7 +312,8 @@ end
     assert_eq!(runtime.script_ctx.service_context_generation(), 0);
     assert_eq!(
         runtime.script_ctx.state().get("audio_percent"),
-        Some(serde_json::json!(-1))
+        Some(serde_json::json!(0)),
+        "a control-only component reads the contract default, not the published 64"
     );
 }
 

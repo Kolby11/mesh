@@ -29,6 +29,87 @@ pub fn complete(
         StyleContext::Prop { prefix } => complete_props(&prefix, doc),
         StyleContext::Selector => vec![],
         StyleContext::Part { host } => complete_parts(host.as_deref()),
+        StyleContext::AtRule { prefix } => complete_at_rules(&prefix),
+        StyleContext::AtRulePrelude { rule, key } => complete_at_rule_prelude(&rule, key.as_deref()),
+    }
+}
+
+fn complete_at_rules(prefix: &str) -> Vec<CompletionItem> {
+    [
+        (
+            "context",
+            "@context (${1:orientation}: ${2:vertical}) {\n\t$0\n}",
+            "Rules that apply where the inherited context set satisfies every `(key: value)` term.",
+        ),
+        (
+            "container",
+            "@container (${1:max-width}: ${2:480px}) {\n\t$0\n}",
+            "Rules that apply while the surface's container meets the size condition.",
+        ),
+        (
+            "keyframes",
+            "@keyframes ${1:name} {\n\t0% { $2 }\n\t100% { $0 }\n}",
+            "A named animation with percentage stops.",
+        ),
+    ]
+    .into_iter()
+    .filter(|(name, _, _)| name.starts_with(prefix))
+    .map(|(name, snippet, detail)| CompletionItem {
+        label: format!("@{name}"),
+        kind: Some(CompletionItemKind::KEYWORD),
+        detail: Some(detail.to_string()),
+        filter_text: Some(name.to_string()),
+        // The `@` is already typed.
+        insert_text: Some(snippet[1..].to_string()),
+        insert_text_format: Some(InsertTextFormat::SNIPPET),
+        ..Default::default()
+    })
+    .collect()
+}
+
+/// Keys, then values, inside `@context (…)` and `@container (…)`. A context
+/// value's detail is the fallback chain a node with that value carries, which
+/// is every value an `@context` term on that key can match.
+fn complete_at_rule_prelude(rule: &str, key: Option<&str>) -> Vec<CompletionItem> {
+    let vocabulary = mesh_core_theme::ContextVocabulary::shared();
+    match (rule, key) {
+        ("context", None) => vocabulary
+            .iter()
+            .map(|(key, spec)| CompletionItem {
+                label: key.to_string(),
+                kind: Some(CompletionItemKind::PROPERTY),
+                detail: Some(spec.values.join(" | ")),
+                insert_text: Some(format!("{key}: ")),
+                ..Default::default()
+            })
+            .collect(),
+        ("context", Some(key)) => vocabulary
+            .key(key)
+            .into_iter()
+            .flat_map(|spec| &spec.values)
+            .map(|value| {
+                let chain = vocabulary
+                    .chain(key, value)
+                    .map(|chain| chain.iter().map(|value| &**value).collect::<Vec<_>>().join(" → "))
+                    .unwrap_or_else(|_| value.clone());
+                CompletionItem {
+                    label: value.clone(),
+                    kind: Some(CompletionItemKind::ENUM_MEMBER),
+                    detail: Some(format!("a {value} node matches: {chain}")),
+                    ..Default::default()
+                }
+            })
+            .collect(),
+        ("container", None) => ["min-width", "max-width", "min-height", "max-height"]
+            .into_iter()
+            .map(|feature| CompletionItem {
+                label: feature.to_string(),
+                kind: Some(CompletionItemKind::PROPERTY),
+                insert_text: Some(format!("{feature}: ")),
+                ..Default::default()
+            })
+            .collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -107,7 +188,14 @@ fn complete_values(property: &str) -> Vec<CompletionItem> {
     // Color keywords for color properties
     if matches!(
         property,
-        "color" | "background" | "background-color" | "border-color"
+        "color"
+            | "background"
+            | "background-color"
+            | "border-color"
+            | "border-top-color"
+            | "border-right-color"
+            | "border-bottom-color"
+            | "border-left-color"
     ) {
         for color in &["transparent", "black", "white", "currentColor"] {
             items.push(CompletionItem {
@@ -289,6 +377,43 @@ mod tests {
         assert!(labels(&items).contains(&"--font-body"));
         assert!(labels(&items).contains(&"--icon-size-md"));
         assert!(!labels(&items).contains(&"--base16-base00"));
+    }
+
+    #[test]
+    fn context_preludes_complete_keys_then_values_with_their_chain() {
+        use crate::util::{StyleContext, style_context_at};
+        let at = |source: &str| style_context_at(source, source.len());
+
+        assert!(matches!(at(".a { gap: 0; }\n@con"), StyleContext::AtRule { prefix } if prefix == "con"));
+        assert!(matches!(
+            at("@context ("),
+            StyleContext::AtRulePrelude { rule, key: None } if rule == "context"
+        ));
+        assert!(matches!(
+            at("@context (form: glyph) and (dens"),
+            StyleContext::AtRulePrelude { key: None, .. }
+        ));
+        assert!(matches!(
+            at("@container (min-width: 200px) { @context (form: "),
+            StyleContext::AtRulePrelude { rule, key: Some(key) } if rule == "context" && key == "form"
+        ));
+        // Inside the block the cursor is at a selector, not a property.
+        assert!(matches!(at("@context (form: glyph) { .fr"), StyleContext::Selector));
+        assert!(matches!(at("@context (form: glyph) { .frame { pad"), StyleContext::Property));
+
+        let rules = complete_at_rules("con");
+        assert_eq!(labels(&rules), ["@context", "@container"]);
+        let keys = complete_at_rule_prelude("context", None);
+        for key in ["orientation", "edge", "form", "density", "glyphs", "motion", "content"] {
+            assert!(labels(&keys).contains(&key), "{key}");
+        }
+        let values = complete_at_rule_prelude("context", Some("form"));
+        assert_eq!(labels(&values), ["glyph", "compact", "regular", "expanded"]);
+        assert_eq!(
+            values[0].detail.as_deref(),
+            Some("a glyph node matches: glyph → compact → regular")
+        );
+        assert!(complete_at_rule_prelude("context", Some("shape")).is_empty());
     }
 
     #[test]

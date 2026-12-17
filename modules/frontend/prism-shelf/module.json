@@ -49,7 +49,14 @@
         "service.session.control"
       ],
       "modules": {
-        "@mesh/app-launcher": ">=0.1.0"
+        "@mesh/media": ">=0.1.0",
+        "@mesh/network": ">=0.1.0",
+        "@mesh/bluetooth": ">=0.1.0",
+        "@mesh/power": ">=0.1.0",
+        "@mesh/brightness": ">=0.1.0",
+        "@mesh/audio": ">=0.1.0",
+        "@mesh/app-launcher": ">=0.1.0",
+        "@mesh/profile-switcher": ">=0.1.0"
       }
     },
     "entry": "src/main.mesh",

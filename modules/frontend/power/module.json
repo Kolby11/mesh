@@ -1,0 +1,22 @@
+{
+  "name": "@mesh/power",
+  "version": "0.1.0",
+  "description": "Power presentation model: the battery level, charging state, low-charge flags, icon and time estimates, for any battery frontend.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "library",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.power": ">=1.0"
+      }
+    },
+    "provides": {
+      "libraries": [
+        {
+          "namespace": "@mesh/power",
+          "path": "lib"
+        }
+      ]
+    }
+  }
+}

@@ -1,4 +1,6 @@
 mod backend;
+mod background_tiling;
+pub(crate) use backend::release_unreferenced_effect_rasters;
 mod geometry;
 mod material;
 pub(crate) use material::NamedRenderPicture;
@@ -26,7 +28,8 @@ pub(crate) use backend::{
     PainterDiagnosticSource,
     PainterFilter, PainterImage, PainterImageSource, PainterLayer, PainterLayerStack,
     PainterLinearGradient, PainterPaint, PainterPaintStyle, PainterPath, PainterPathElement,
-    PainterStroke, SkiaPaintBackend, UnsupportedPainterFeature,
+    PainterStroke, SkiaPaintBackend, TiledBackground, TiledBackgroundSource,
+    UnsupportedPainterFeature,
 };
 
 use mesh_core_elements::style::{

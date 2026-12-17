@@ -71,8 +71,8 @@ local function meter(id, glyph, label, value, fraction)
 end
 
 effect(function()
-    available = system.available == true
-    local cpu = system.cpu or 0
+    available = system.available
+    local cpu = system.cpu
     local memory = percent(system.memory_used, system.memory_total)
     local disk = percent(system.disk_used, system.disk_total)
     local temperature = system.temperature
@@ -89,7 +89,7 @@ effect(function()
         ),
     }
     local points = {}
-    local samples = system.cpu_history or {}
+    local samples = system.cpu_history
     for index = 1, HISTORY_POINTS do
         local sample = samples[#samples - HISTORY_POINTS + index] or 0
         points[index] = {

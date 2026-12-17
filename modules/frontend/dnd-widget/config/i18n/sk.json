@@ -1,0 +1,15 @@
+{
+  "dnd.on": "Nerušiť je zapnuté: upozornenia sú pozdržané",
+  "dnd.off": "Upozornenia zapnuté",
+  "dnd.waiting": "Čaká: {count}",
+  "dnd.toggle_on": "Zapnúť režim nerušiť",
+  "dnd.toggle_off": "Vypnúť režim nerušiť",
+  "dnd.unavailable": "Upozornenia nie sú dostupné",
+  "dnd.title": "Upozornenia",
+  "dnd.clear": "Vymazať všetko",
+  "dnd.mode": "Nerušiť",
+  "dnd.mode_on": "Upozornenia sa nezobrazia, kým to nevypnete",
+  "dnd.mode_off": "Nové upozornenia sa zobrazia",
+  "dnd.empty": "Žiadne upozornenia",
+  "dnd.dismiss": "Zavrieť"
+}

@@ -232,6 +232,22 @@ pub enum ChildSurfaceKind {
     Tooltip,
 }
 
+/// Paint-only overshoot of a surface root beyond its content box, in logical
+/// pixels per side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub struct PaintOverflow {
+    pub left: u32,
+    pub top: u32,
+    pub right: u32,
+    pub bottom: u32,
+}
+
+impl PaintOverflow {
+    pub fn is_zero(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// The two sizes a surface paints against, which are not the same size.
 ///
 /// `content` is the UI's own extent: what the component lays out into, what the
@@ -256,6 +272,10 @@ pub struct SurfaceExtent {
     /// Logical size of the buffer, i.e. `content` plus its declared reserve.
     /// Never smaller than `content`.
     pub padded: (u32, u32),
+    /// Where `content` starts inside `padded`: the leading (left, top) part of
+    /// the reserve. The component lays its root out at this offset, so layout,
+    /// input and damage coordinates all stay buffer-local.
+    content_origin: (u32, u32),
     /// The content values are generous bounds for an intrinsic first layout,
     /// rather than sizes the shell is allowed to stamp onto the surface root.
     /// This is used while a promoted popup is measuring before its first
@@ -274,6 +294,7 @@ impl SurfaceExtent {
         Self {
             content: (width, height),
             padded: (width, height),
+            content_origin: (0, 0),
             intrinsic_bound: false,
             compositor_bound: false,
         }
@@ -286,6 +307,7 @@ impl SurfaceExtent {
         Self {
             content,
             padded: (padded.0.max(content.0), padded.1.max(content.1)),
+            content_origin: (0, 0),
             intrinsic_bound: false,
             compositor_bound: false,
         }
@@ -301,9 +323,24 @@ impl SurfaceExtent {
         Self {
             content: bound,
             padded: bound,
+            content_origin: (0, 0),
             intrinsic_bound: true,
             compositor_bound: false,
         }
+    }
+
+    /// Place `content` at `origin` inside `padded`, clamped so the content
+    /// never extends past the buffer.
+    pub fn with_content_origin(mut self, origin: (u32, u32)) -> Self {
+        self.content_origin = (
+            origin.0.min(self.padded.0.saturating_sub(self.content.0)),
+            origin.1.min(self.padded.1.saturating_sub(self.content.1)),
+        );
+        self
+    }
+
+    pub fn content_origin(&self) -> (u32, u32) {
+        self.content_origin
     }
 
     /// Mark `content` as decided by the compositor. See
@@ -614,6 +651,9 @@ pub enum CoreRequest {
     SetLocale {
         locale: String,
     },
+    SetHourCycle {
+        hour_cycle: Option<String>,
+    },
     SetIconTheme {
         theme_id: String,
     },
@@ -626,7 +666,9 @@ pub enum CoreRequest {
     SetFontSize {
         size: u32,
     },
-    SetShellScale { scale: u32 },
+    SetShellScale {
+        scale: u32,
+    },
     SetFontFamily {
         family: String,
     },
@@ -680,6 +722,14 @@ pub enum CoreRequest {
         module_id: String,
         instance_id: Option<String>,
         prop: String,
+    },
+    /// Set or clear one `shell.layout` preference. `scope` is `"global"` (the
+    /// shared settings, every shell) or `"profile"` (the active shell only);
+    /// `value = None` removes that layer's entry.
+    SetLayoutPreference {
+        key: String,
+        value: Option<String>,
+        scope: String,
     },
     /// Atomically replace one author-declared customizable slot list.
     ApplyNodeSlot {
@@ -741,7 +791,137 @@ pub enum CoreRequest {
     RunDebugBenchmark {
         scenario_id: String,
     },
+    /// Ask the session-lock authority to lock the session.
+    LockSession,
+    /// Check a password against the session-lock authority. The secret is
+    /// redacted from `Debug` and zeroed on drop.
+    AuthenticateSession {
+        secret: SessionSecret,
+    },
     Shutdown,
+}
+
+/// A password on its way to the session-lock authority.
+///
+/// `Debug` never prints it, and every owned copy overwrites its bytes when
+/// dropped. Copies made before it reached core (script strings, JSON payloads)
+/// are outside this guarantee.
+#[derive(Clone, Default)]
+pub struct SessionSecret(Vec<u8>);
+
+impl SessionSecret {
+    pub fn new(secret: &str) -> Self {
+        Self(secret.as_bytes().to_vec())
+    }
+
+    /// Take ownership of `secret`'s buffer, so it is wiped on drop.
+    pub fn from_string(secret: String) -> Self {
+        Self(secret.into_bytes())
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Characters held, for an indicator that must not reveal the bytes.
+    pub fn char_count(&self) -> usize {
+        std::str::from_utf8(&self.0).map_or(self.0.len(), |text| text.chars().count())
+    }
+
+    /// Append typed text, refusing to grow past `max_bytes`.
+    pub fn push_str(&mut self, text: &str, max_bytes: usize) {
+        if self.0.len().saturating_add(text.len()) > max_bytes {
+            return;
+        }
+        if self.0.capacity() < max_bytes {
+            // Reserve once, so appending never reallocates and strands an
+            // unwiped copy in the old allocation.
+            let mut grown = Vec::with_capacity(max_bytes);
+            grown.extend_from_slice(&self.0);
+            self.wipe();
+            self.0 = grown;
+        }
+        self.0.extend_from_slice(text.as_bytes());
+    }
+
+    /// Remove the last character.
+    pub fn pop_char(&mut self) {
+        let Ok(text) = std::str::from_utf8(&self.0) else {
+            self.wipe();
+            return;
+        };
+        let Some((index, _)) = text.char_indices().next_back() else {
+            return;
+        };
+        wipe_bytes(&mut self.0[index..]);
+        self.0.truncate(index);
+    }
+
+    /// Overwrite and clear the held bytes.
+    pub fn wipe(&mut self) {
+        wipe_bytes(&mut self.0);
+        self.0.clear();
+    }
+
+    pub fn take(&mut self) -> Self {
+        Self(std::mem::take(&mut self.0))
+    }
+}
+
+/// Volatile writes keep the optimizer from eliding a wipe of memory that is
+/// about to be freed.
+fn wipe_bytes(bytes: &mut [u8]) {
+    for byte in bytes.iter_mut() {
+        // SAFETY: `byte` is a valid, exclusively borrowed `u8`.
+        unsafe { std::ptr::write_volatile(byte, 0) };
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+}
+
+impl Drop for SessionSecret {
+    fn drop(&mut self) {
+        self.wipe();
+    }
+}
+
+impl std::fmt::Debug for SessionSecret {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SessionSecret(<redacted>)")
+    }
+}
+
+#[cfg(test)]
+mod session_secret_tests {
+    use super::SessionSecret;
+
+    #[test]
+    fn debug_never_prints_the_secret() {
+        let secret = SessionSecret::new("hunter2");
+        assert!(!format!("{secret:?}").contains("hunter2"));
+        let request = super::CoreRequest::AuthenticateSession { secret };
+        assert!(!format!("{request:?}").contains("hunter2"));
+    }
+
+    #[test]
+    fn editing_counts_characters_and_respects_the_cap() {
+        let mut secret = SessionSecret::default();
+        secret.push_str("pä", 8);
+        secret.push_str("ss", 8);
+        assert_eq!(secret.char_count(), 4);
+        secret.push_str("toolong", 8);
+        assert_eq!(secret.as_bytes(), "päss".as_bytes());
+        secret.pop_char();
+        secret.pop_char();
+        secret.pop_char();
+        assert_eq!(secret.as_bytes(), b"p");
+        let taken = secret.take();
+        assert!(secret.is_empty());
+        assert_eq!(taken.as_bytes(), b"p");
+    }
 }
 
 /// Effects produced while preparing one frontend frame. Host requests are
@@ -1217,6 +1397,7 @@ impl ShellEffectAdapter {
                 },
             },
             FrontendEffect::SetLocale { locale } => CoreRequest::SetLocale { locale },
+            FrontendEffect::SetHourCycle { hour_cycle } => CoreRequest::SetHourCycle { hour_cycle },
             FrontendEffect::WriteClipboard { text } => CoreRequest::WriteClipboard { text },
             FrontendEffect::Debug(effect) => match effect {
                 DebugEffect::ToggleOverlay => CoreRequest::ToggleDebugOverlay,
@@ -1647,6 +1828,11 @@ pub trait ShellComponent: Send {
         None
     }
     fn mount(&mut self, ctx: ComponentContext) -> Result<Vec<CoreRequest>, ComponentError>;
+    /// Diagnostic work the component skipped at mount, packaged to run on
+    /// another thread. It must not touch the component itself.
+    fn take_deferred_mount_check(&mut self) -> Option<Box<dyn FnOnce() + Send>> {
+        None
+    }
     /// Contain a failure raised at the shell/component boundary. Frontend
     /// implementations can retain their last-known-good tree or install a
     /// bounded placeholder; simpler components may leave this as a no-op while
@@ -1995,6 +2181,13 @@ pub trait ShellComponent: Send {
     fn content_input_size(&self) -> Option<(u32, u32)> {
         None
     }
+    /// Where the content takes pointer input, in content coordinates, when its
+    /// root declares `pointer-events: none`: the bounding box of the nodes that
+    /// still receive pointer input, empty when none do. `None` keeps the whole
+    /// content rect interactive.
+    fn pointer_input_rect(&self) -> Option<DamageRect> {
+        None
+    }
     /// Whether the surface root asked for the whole output (`height: 100%` on
     /// a top/bottom surface). Its zero height is then a deliberate span, not
     /// a missing measurement.
@@ -2003,6 +2196,19 @@ pub trait ShellComponent: Send {
     }
     /// Return the last widget tree built by `paint`, for the debug layout inspector.
     fn last_widget_tree(&self) -> Option<&WidgetNode> {
+        None
+    }
+    /// Apply an element action (`click`, `focus`, `blur`, `set_value`,
+    /// `scroll_into_view`, `scroll_to`) to the node whose `_mesh_key` is
+    /// `node_key`, through the same paths a script's `refs.<name>` action
+    /// takes. `args` is the action's positional arguments as a JSON array.
+    /// `None` when this component has no such node in its last tree.
+    fn apply_element_action(
+        &mut self,
+        _node_key: &str,
+        _action: &str,
+        _args: serde_json::Value,
+    ) -> Option<Result<Vec<CoreRequest>, ComponentError>> {
         None
     }
     /// Return a child-surface subtree normalized to child-local coordinates,
@@ -2062,6 +2268,13 @@ pub trait ShellComponent: Send {
     ) -> Result<Vec<CoreRequest>, ComponentError> {
         Ok(Vec::new())
     }
+    /// A primary press landed on a surface owned by another component. A
+    /// component should treat it as a press outside every popover it shows:
+    /// the compositor does not dismiss a popup for presses on surfaces of its
+    /// own client, and keyboard focus has moved to the pressed surface.
+    fn pointer_pressed_on_other_surface(&mut self) -> Result<Vec<CoreRequest>, ComponentError> {
+        Ok(Vec::new())
+    }
     /// Borrowed variant for hot reconciliation paths. Implementations can
     /// compare against their existing state before allocating an owned set.
     fn set_closing_child_keys_from_slice(&mut self, keys: &[&str]) {
@@ -2077,9 +2290,11 @@ pub trait ShellComponent: Send {
     fn set_entering_child_keys_from_slice(&mut self, keys: &[&str]) {
         self.set_entering_child_keys(keys.iter().map(|key| (*key).to_owned()).collect());
     }
-    /// Logical pixels below the measured content needed by visible desktop effects.
-    fn bottom_paint_overflow(&self) -> u32 {
-        0
+    /// Logical pixels on each side of the surface root that its painted
+    /// effects (the root's own `box-shadow`/`filter`, and for desktop layers
+    /// its subtree below the content) need outside the content box.
+    fn paint_overflow(&self) -> PaintOverflow {
+        PaintOverflow::default()
     }
 
     /// Best-known logical content size for surface sizing: the measured content
@@ -2145,4 +2360,7 @@ pub trait ShellComponent: Send {
 }
 
 mod builtin_contracts;
-pub use builtin_contracts::builtin_interface_catalog;
+pub use builtin_contracts::{
+    PACKAGES_INTERFACE, PACKAGES_INTERFACE_VERSION, SESSION_LOCK_AUTHENTICATE_CAPABILITY,
+    SESSION_LOCK_INTERFACE, builtin_interface_catalog,
+};

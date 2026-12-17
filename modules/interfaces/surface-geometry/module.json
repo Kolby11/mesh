@@ -18,6 +18,7 @@
           },
           "surfaces": {
             "type": "LayerRect[]",
+            "default": [],
             "description": "Layer rectangles in output-local logical coordinates"
           },
           "compositor_refraction": {

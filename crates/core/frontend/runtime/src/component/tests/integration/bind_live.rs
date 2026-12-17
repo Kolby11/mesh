@@ -15,9 +15,12 @@ fn bind_live_surface(parent_src: &str, child_src: &str) -> FrontendSurfaceCompon
     let compiled = CompiledFrontendModule {
         manifest: minimal_test_manifest(PARENT_ID),
         source_path: PathBuf::from("src/main.mesh"),
-        component: parse_component(parent_src).unwrap(),
+        component: parse_component(parent_src).unwrap().into(),
         public_props: Default::default(),
-        local_components: HashMap::from([("Child".into(), parse_component(child_src).unwrap())]),
+        local_components: HashMap::from([(
+            "Child".into(),
+            parse_component(child_src).unwrap().into(),
+        )]),
         module_component_imports: HashMap::new(),
         watched_paths: Vec::new(),
         source_bytes: Default::default(),
@@ -306,5 +309,104 @@ local function choose(value) selected = value.id; return value.id end
     assert_eq!(
         callbacks.values().map(|values| values.len()).sum::<usize>(),
         1
+    );
+}
+
+#[test]
+fn child_component_ref_focus_moves_surface_focus() {
+    // Ref names resolve surface-wide, so a child component's own
+    // `refs.<name>:focus()` must reach the real focus path like the root's.
+    let mut component = bind_live_surface(
+        r#"
+<template>
+    <box>
+        <Child />
+    </box>
+</template>
+<script lang="luau">
+local Child = require("./components/child.mesh")
+</script>
+"#,
+        r#"
+<template>
+    <button ref="inner">Inner</button>
+</template>
+<script lang="luau">
+function focus_inner()
+    refs.inner:focus()
+end
+</script>
+"#,
+    );
+
+    let theme = default_theme();
+    let mut buffer = PixelBuffer::new(120, 40);
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(120, 40), &mut buffer, 1.0)
+        .unwrap();
+    let inner = component.ref_node_keys.borrow().get("inner").cloned();
+    assert!(inner.is_some(), "the child's ref is indexed surface-wide");
+    assert_eq!(component.focused_key, None);
+
+    let child_handler = format!("__mesh_embed__::{PARENT_ID}/local:Child::focus_inner");
+    component
+        .call_namespaced_handler(&child_handler, &[])
+        .unwrap();
+    assert_eq!(component.focused_key, inner);
+}
+
+#[test]
+fn child_component_refs_read_live_geometry() {
+    // A child instance's `refs.<name>` reads the painted geometry like the
+    // root's, although the root itself never reads refs.
+    let mut component = bind_live_surface(
+        r#"
+<template>
+    <box>
+        <Child />
+    </box>
+</template>
+<script lang="luau">
+local Child = require("./components/child.mesh")
+</script>
+"#,
+        r#"
+<style>
+.inner { width: 90px; height: 24px; }
+</style>
+<template>
+    <button ref="inner" class="inner">Inner</button>
+</template>
+<script lang="luau">
+inner_present = false
+inner_width = 0
+function inspect()
+    inner_present = refs.inner.present == true
+    inner_width = refs.inner.width or -1
+end
+</script>
+"#,
+    );
+
+    let theme = default_theme();
+    let mut buffer = PixelBuffer::new(160, 40);
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(160, 40), &mut buffer, 1.0)
+        .unwrap();
+
+    let child_handler = format!("__mesh_embed__::{PARENT_ID}/local:Child::inspect");
+    component
+        .call_namespaced_handler(&child_handler, &[])
+        .unwrap();
+    assert_eq!(
+        child_runtime_value(&component, "inner_present"),
+        Some(serde_json::json!(true))
+    );
+    let width = child_runtime_value(&component, "inner_width")
+        .and_then(|value| value.as_f64())
+        .unwrap_or(0.0);
+    assert!(
+        (width - 90.0).abs() < 2.0,
+        "the child's refs.inner.width reads the painted width, got {width}"
     );
 }

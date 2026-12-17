@@ -211,9 +211,19 @@ fn discovered_values(path: &str, found: &Discovered) -> Option<Node> {
 /// and the runtime structs the values feed.
 fn doc_for(path: &str) -> &'static str {
     match path {
+        // shell.layout
+        "shell.layout" => {
+            "User layout preferences. Each key resolves from the layout's own design, then this shared default, then a profile's settings.shell.layout override."
+        }
+        "shell.layout.dock_side" => {
+            "Side for a dock the layout designed on a side edge: left, right, or layout (as designed). When it differs from the design, the whole layout is mirrored left to right. In a profile, layout keeps that shell as designed whatever the shared default says."
+        }
         // shell.theme
         "shell.theme" => "Theme selection. Winner-takes-all: exactly one theme is active.",
         "shell.theme.active" => "Id of the active theme.",
+        "shell.theme.context" => {
+            "Context keys written at every surface root, over the design language's: density (compact, regular, spacious), form, glyphs, motion (full, reduced, none), content. Components and theme token layers read them with @context. Not a theme pin when set in a profile."
+        }
         "shell.theme.stylesheet" => {
             "User CSS targeting @scope/module::part(name). Store in a profile settings.shell.theme.stylesheet to customize that shell; applies after component and inline styles. Exposed parts form a versioned module API."
         }
@@ -226,6 +236,9 @@ fn doc_for(path: &str) -> &'static str {
         "shell.i18n.locale" => "Active locale, e.g. `en` or `sk-SK`.",
         "shell.i18n.fallback_locale" => {
             "Locale used for keys the active locale has no translation for."
+        }
+        "shell.i18n.hour_cycle" => {
+            "`h12` or `h23` for formatted times; absent follows the locale's convention."
         }
 
         // shell.sounds

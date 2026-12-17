@@ -40,8 +40,9 @@ impl Shell {
                 .drain()
                 .map(|(_, pending)| pending.slot),
         );
-        if let Some(pending) = self.pending_profile_switch.take() {
-            slots.extend(pending.candidate_backends.into_values());
+        self.pending_profile_switch = None;
+        if let Some(backends) = self.profile_candidates.take() {
+            slots.extend(backends.slots.into_values());
         }
         for (interface, provider_id, identity) in active_modules {
             self.record_backend_runtime_status_with_identity_and_lifecycle(
@@ -121,6 +122,49 @@ impl Shell {
                         entry.identity == identity && entry.status.rejects_provider_messages()
                     })
         })
+    }
+
+    /// Routes a state snapshot queued by the active runtime under an older tag.
+    ///
+    /// A profile candidate sends under its candidate event id, and committing an
+    /// activation retags every kept runtime's activation generation. Snapshots
+    /// the bridge queued before either change still come from the same
+    /// incarnation (same provider epoch), so they are routed to the current tag
+    /// rather than dropped as obsolete; the last one may be the only update the
+    /// provider ever sends.
+    pub(in crate::shell) fn current_incarnation_update_route(
+        &self,
+        interface: &str,
+        provider_id: String,
+        identity: mesh_core_backend::BackendIdentity,
+    ) -> (String, mesh_core_backend::BackendIdentity) {
+        let Some(slot) = self.backend_runtimes.get(interface) else {
+            return (provider_id, identity);
+        };
+        let current_identity = *slot
+            .identity
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let current_event_id = slot
+            .event_provider_id
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        if current_identity.provider_epoch != identity.provider_epoch
+            || identity.activation_generation > current_identity.activation_generation
+        {
+            return (provider_id, identity);
+        }
+        let same_runtime = provider_id == current_event_id
+            || provider_id
+                .strip_prefix(crate::shell::profile::PROFILE_CANDIDATE_EVENT_PREFIX)
+                .and_then(|rest| rest.rsplit_once(&format!("/{interface}/")))
+                .is_some_and(|(_, module_id)| module_id == slot.provider_id);
+        if same_runtime {
+            (current_event_id, current_identity)
+        } else {
+            (provider_id, identity)
+        }
     }
 
     pub(in crate::shell) fn backend_runtime_status(
@@ -1116,6 +1160,16 @@ impl Shell {
         status: String,
         message: String,
     ) {
+        // A provider adopted by a profile commit while still starting may
+        // have queued its readiness or failure under the candidate tag.
+        let (provider_id, identity) = if provider_id
+            .starts_with(crate::shell::profile::PROFILE_CANDIDATE_EVENT_PREFIX)
+            && !self.profile_candidate_is_pending_at_identity(&interface, &provider_id, identity)
+        {
+            self.current_incarnation_update_route(&interface, provider_id, identity)
+        } else {
+            (provider_id, identity)
+        };
         let runtime_status = BackendRuntimeStatus::from_str(&status);
         let is_prepared_provider =
             self.pending_backend_runtimes

@@ -62,7 +62,7 @@ impl FrontendSurfaceComponent {
         self.interaction_frame.prepare_for_paint(
             self.frame_revision.saturating_add(1),
             mesh_core_interaction::InteractionStateSnapshot::from_state(&self.interaction_state),
-            Instant::now(),
+            mesh_core_scripting::clock::now(),
         );
     }
 
@@ -298,6 +298,18 @@ impl FrontendSurfaceComponent {
         }
     }
 
+    /// The module's own usage plus that of every mounted instance, which
+    /// includes components imported from other modules.
+    pub(super) fn surface_element_metric_usage(&self) -> ElementMetricUsage {
+        self.runtimes
+            .lock()
+            .unwrap()
+            .values()
+            .fold(self.element_metric_usage, |usage, runtime| {
+                usage.union(runtime.element_metric_usage)
+            })
+    }
+
     pub(super) fn publish_element_metrics(&self, tree: &WidgetNode, usage: ElementMetricUsage) {
         #[cfg(test)]
         self.element_metric_publications
@@ -329,36 +341,45 @@ impl FrontendSurfaceComponent {
             .refs
             .then(|| Arc::new(serde_json::Value::Object(refs)));
 
-        if let Some(root_runtime) = self
-            .runtimes
-            .lock()
-            .unwrap()
-            .get_mut(self.root_instance_key())
-        {
+        let elements = usage
+            .elements
+            .then(|| Arc::new(serde_json::Value::Object(elements)));
+        let root = self.root_instance_key();
+        for (key, runtime) in self.runtimes.lock().unwrap().iter_mut() {
+            // The root receives every table the surface collects; a child
+            // instance receives the tables its own script or template reads.
+            let reads = if key.as_ref() == root {
+                usage
+            } else {
+                runtime.element_metric_usage
+            };
             // `elements` and the `refs` snapshot stay in script state (templates can
-            // bind `{refs.x.width}`); `apply_element_metrics` additionally feeds the
+            // bind `{refs.x.width}`); the shared metrics additionally feed the
             // live `refs.<name>` proxy that scripts read, which also exposes
-            // imperative methods (`refs.x:focus()`).
-            if let Some(fingerprint) = elements_fingerprint {
-                root_runtime
+            // imperative methods (`refs.x:focus()`). Every instance shares one
+            // snapshot, so no publication clones the complete JSON tree.
+            if reads.elements
+                && let (Some(elements), Some(fingerprint)) = (&elements, elements_fingerprint)
+            {
+                runtime
                     .script_ctx
                     .state_mut()
-                    .set_host_value_with_fingerprint(
+                    .set_host_shared_value_with_fingerprint(
                         "elements",
-                        serde_json::Value::Object(elements),
+                        Arc::clone(elements),
                         fingerprint,
                     );
             }
-            if let (Some(refs), Some(fingerprint)) = (refs, refs_fingerprint) {
-                // The live proxy and template state share this snapshot, so
-                // neither publication clones the complete refs JSON tree.
-                root_runtime
+            if reads.refs
+                && let (Some(refs), Some(fingerprint)) = (&refs, refs_fingerprint)
+            {
+                runtime
                     .script_ctx
-                    .apply_shared_element_metrics_with_fingerprint(Arc::clone(&refs), fingerprint);
-                root_runtime
+                    .apply_shared_element_metrics_with_fingerprint(Arc::clone(refs), fingerprint);
+                runtime
                     .script_ctx
                     .state_mut()
-                    .set_host_shared_value_with_fingerprint("refs", refs, fingerprint);
+                    .set_host_shared_value_with_fingerprint("refs", Arc::clone(refs), fingerprint);
             }
         }
         // Remember name -> node key so drained element actions resolve their target.
@@ -372,15 +393,33 @@ impl FrontendSurfaceComponent {
     /// A handler run by input dispatch executes while the dispatch holds the
     /// tree; its actions wait in `pending_element_actions` until the dispatch
     /// calls this again with the tree back in place.
+    ///
+    /// Every component instance on the surface queues into its own context, and
+    /// ref names resolve surface-wide, so a child component's `refs.x:focus()`
+    /// is applied like the root's: root first, then children in key order.
     pub(super) fn apply_element_actions(&mut self) -> Result<Vec<CoreRequest>, ComponentError> {
-        let drained = match self
-            .runtimes
-            .lock()
-            .unwrap()
-            .get_mut(self.root_instance_key())
-        {
-            Some(runtime) => runtime.script_ctx.drain_element_actions(),
-            None => Vec::new(),
+        let drained = {
+            let mut runtimes = self.runtimes.lock().unwrap();
+            let root = self.root_instance_key();
+            let mut drained = runtimes
+                .get_mut(root)
+                .map(|runtime| runtime.script_ctx.drain_element_actions())
+                .unwrap_or_default();
+            let mut children = Vec::new();
+            for (key, runtime) in runtimes.iter_mut() {
+                if key.as_ref() == root {
+                    continue;
+                }
+                let actions = runtime.script_ctx.drain_element_actions();
+                if !actions.is_empty() {
+                    children.push((Arc::clone(key), actions));
+                }
+            }
+            children.sort_by(|(left, _), (right, _)| left.cmp(right));
+            for (_, actions) in children {
+                drained.extend(actions);
+            }
+            drained
         };
         self.pending_element_actions.extend(drained);
         if self.pending_element_actions.is_empty() {
@@ -407,6 +446,39 @@ impl FrontendSurfaceComponent {
         result
     }
 
+    /// Apply one element action to the node with `node_key`, as automation
+    /// and the component test harness address nodes. `None` when the last
+    /// tree has no such node.
+    pub(super) fn apply_keyed_element_action(
+        &mut self,
+        node_key: &str,
+        action: &str,
+        args: serde_json::Value,
+    ) -> Option<Result<Vec<CoreRequest>, ComponentError>> {
+        // Not a valid `ref` name, so it cannot collide with an authored one.
+        const TARGET: &str = "\u{0}keyed";
+        let tree = self.last_tree.take()?;
+        if find_node_by_key(&tree, node_key).is_none() {
+            self.last_tree = Some(tree);
+            return None;
+        }
+        let ref_keys = HashMap::from([(TARGET.to_string(), node_key.to_string())]);
+        let held = self.begin_held_tree_dispatch();
+        let result = self.apply_element_actions_with_tree(
+            &tree,
+            &ref_keys,
+            vec![mesh_core_scripting::ElementAction {
+                target: TARGET.to_string(),
+                action: action.to_string(),
+                args,
+                options: serde_json::Value::Null,
+            }],
+        );
+        self.last_tree = Some(tree);
+        self.end_held_tree_dispatch(held);
+        Some(result)
+    }
+
     fn apply_element_actions_with_tree(
         &mut self,
         tree: &WidgetNode,
@@ -417,7 +489,15 @@ impl FrontendSurfaceComponent {
         for action in actions {
             match action.action.as_str() {
                 "focus" => {
-                    if let Some(key) = ref_keys.get(&action.target) {
+                    let key = ref_keys.get(&action.target).filter(|key| {
+                        node_can_receive_interaction(tree, key, InteractionTarget::Focus)
+                    });
+                    if let Some(key) = key {
+                        self.deferred_script_focus = None;
+                        requests.extend(self.set_focus_target(tree, Some(key.clone()), true)?);
+                    } else if !self.defer_script_focus(&action.target)
+                        && let Some(key) = ref_keys.get(&action.target)
+                    {
                         requests.extend(self.set_focus_target(tree, Some(key.clone()), true)?);
                     }
                 }
@@ -602,7 +682,7 @@ impl FrontendSurfaceComponent {
                 ScrollAnimation {
                     start: current,
                     target,
-                    start_time: std::time::Instant::now(),
+                    start_time: mesh_core_scripting::clock::now(),
                     duration,
                 },
             );

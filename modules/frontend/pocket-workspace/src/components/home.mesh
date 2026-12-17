@@ -43,22 +43,23 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local power = require("mesh.power")
-local network = require("mesh.network")
-local media = require("mesh.media")
+local power = require("@mesh/power/model")
+local clock_model = require("@mesh/clock/model")
+local network = require("@mesh/network/model")
+local media = require("@mesh/media/model")
 local apps = require("mesh.apps")
 
 effect(function()
     local list = {}
-    local source = apps.apps or {}
-    if #source == 0 then source = apps.installed or {} end
+    local source = apps.apps
+    if #source == 0 then source = apps.installed end
     for _, app in source do
         if #list >= 6 then break end
         list[#list + 1] = {
             id = app.id,
             name = app.name or app.id,
             icon = app.icon or "",
-            letter = string.upper(string.sub(app.name or "?", 1, 1)),
+            letter = mesh.locale.upper(string.sub(app.name or "?", 1, (utf8.offset(app.name or "?", 2) or 2) - 1)),
             running = app.running == true,
         }
     end
@@ -76,41 +77,36 @@ date_label = ""
 clock_label = ""
 
 local function tick()
-    local now = os.time()
-    hours = os.date("%H", now)
-    minutes = os.date("%M", now)
-    date_label = mesh.locale.format_date(now, "full")
+    local time = clock_model.parts()
+    hours = time.hh
+    minutes = time.mm
+    date_label = mesh.locale.format_date(time.now, "full")
     clock_label = hours .. ":" .. minutes .. ", " .. date_label
 end
 tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - os.time() % 60) * 1000)
-        tick()
-    end
-end)
+task.every(60000, tick, { align = "minute" })
 
 effect(function()
-    local present = power.available == true and ((power.level or 0) > 0 or power.charging == true)
-    local level = present and math.clamp(math.floor((power.level or 0) + 0.5), 0, 100) or 0
+    local cell = power.battery()
+    local present, level = cell.present, cell.percent
     battery_figure = present and mesh.locale.format_percent(level) or t("status.mains")
-    battery_icon = not present and "battery-full-charging" or power.charging and "battery-full-charging"
-        or level >= 80 and "battery-full" or level >= 40 and "battery-good" or level >= 15 and "battery-low" or "battery-caution"
-    battery_label = present and t(power.charging and "status.charging" or "status.battery", { value = tostring(level) }) or t("status.mains")
+    battery_icon = present and cell.icon or "battery-full-charging"
+    battery_label = present and t(cell.charging and "status.charging" or "status.battery", { value = tostring(level) }) or t("status.mains")
 end)
 
 effect(function()
-    local online = network.available == true and network.kind ~= "none"
-    network_icon = not online and "network-wireless-offline" or network.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent"
-    network_name = not online and t("status.offline") or network.kind == "ethernet" and t("status.wired")
-        or ((network.ssid or "") ~= "" and network.ssid or t("status.wifi"))
+    local link = network.status()
+    network_icon = link.icon
+    network_name = not link.connected and t("status.offline") or link.kind == "ethernet" and t("status.wired")
+        or (link.ssid ~= "" and link.ssid or t("status.wifi"))
     network_label = network_name
 end)
 
 effect(function()
-    media_ready = media.available == true and (media.title or "") ~= ""
-    playing = media_ready and media.state.state == "playing"
-    track = media_ready and ((media.artist or "") ~= "" and media.title .. " · " .. media.artist or media.title) or ""
+    local now = media.now_playing()
+    media_ready = now.has_track
+    playing = now.playing
+    track = media_ready and (now.artist ~= "" and now.title .. " · " .. now.artist or now.title) or ""
 end)
 </script>
 
@@ -194,6 +190,6 @@ end)
     .pocket-app-icon { width: 38px; height: 38px; }
     .pocket-app-letter { height: 30px; font-size: 24px; font-weight: 600; color: var(--pocket-lime); }
     .pocket-app-slot { width: 80px; gap: 8px; align-items: center; }
-    .pocket-app-name { max-width: 80px; height: 18px; font-size: 13px; text-align: center; color: var(--pocket-dim); text-overflow: ellipsis; }
+    .pocket-app-name { max-width: 80px; height: auto; font-size: 13px; text-align: center; line-clamp: 2; color: var(--pocket-dim); }
     .pocket-app-dot { position: absolute; left: 28px; top: 66px; width: 6px; height: 6px; border-radius: 3px; background: var(--pocket-lime); }
 </style>

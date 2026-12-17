@@ -1,0 +1,86 @@
+:root {
+  --color-background: #f6f6f1;
+  --color-on-background: #1b1b1d;
+  --color-surface: #fbfbf7;
+  --color-surface-dim: #dcdcd7;
+  --color-surface-bright: #ffffff;
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-container-low: #f6f6f1;
+  --color-surface-container: #efefea;
+  --color-surface-container-high: #e8e8e3;
+  --color-surface-container-highest: #e2e2dd;
+  --color-surface-variant: #dbe4e6;
+  --color-surface-tint: #a4119b;
+  --color-on-surface: #1b1b1d;
+  --color-on-surface-variant: #3f484a;
+  --color-inverse-surface: #303032;
+  --color-inverse-on-surface: #f3f0f2;
+  --color-inverse-primary: #ffabf0;
+  --color-outline: #6f797a;
+  --color-outline-variant: #bfc8ca;
+  --color-border: #bfc8ca;
+  --color-border-muted: #e2e2dd;
+  --color-primary: #a4119b;
+  --color-on-primary: #ffffff;
+  --color-primary-container: #ffd7f3;
+  --color-on-primary-container: #3a0037;
+  --color-primary-fixed: #ffd7f3;
+  --color-primary-fixed-dim: #ffabf0;
+  --color-on-primary-fixed: #3a0037;
+  --color-on-primary-fixed-variant: #640060;
+  --color-secondary: #8e2d85;
+  --color-on-secondary: #ffffff;
+  --color-secondary-container: #ffd6f6;
+  --color-on-secondary-container: #360032;
+  --color-secondary-fixed: #ffd6f6;
+  --color-secondary-fixed-dim: #ffaaf1;
+  --color-on-secondary-fixed: #360032;
+  --color-on-secondary-fixed-variant: #6b1e64;
+  --color-tertiary: #a63b14;
+  --color-on-tertiary: #ffffff;
+  --color-tertiary-container: #ffdbcf;
+  --color-on-tertiary-container: #390c00;
+  --color-tertiary-fixed: #ffdbcf;
+  --color-tertiary-fixed-dim: #ffb59c;
+  --color-on-tertiary-fixed: #390c00;
+  --color-on-tertiary-fixed-variant: #7f2b08;
+  --color-link: #a4119b;
+  --color-on-link: #ffffff;
+  --color-selection-background: #a4119b;
+  --color-selection-foreground: #ffffff;
+  --effect-backdrop-blur-surface-background: #f6f6f1b3;
+  --effect-backdrop-blur-popup-background: #fbfbf7cc;
+  --typography-family: Adwaita Sans;
+  --typography-family-brand: Adwaita Sans;
+  --typography-family-plain: Adwaita Sans;
+  --window-radius: 13px;
+  --window-border-width: 2px;
+  --window-gap-inner: 5px;
+  --window-gap-outer: 10px;
+  --window-border-active: color-mix(in srgb, var(--color-primary) 85%, transparent);
+  --window-border-inactive: color-mix(in srgb, var(--color-outline-variant) 60%, transparent);
+  --window-shadow: 0 4px 20px #0000002e;
+}
+
+@module "@mesh/dynamic-island" {
+  :root {
+    --island-fill: #f6f6f1eb;
+    --island-text: #1b1b1d;
+    --island-text-muted: #4a5254;
+    --island-border: #0000001a;
+    --island-shadow: 0 8px 28px #00000024;
+    --island-tile: #0000000d;
+    --island-tile-hover: #00000017;
+    --island-accent: #a4119b;
+    --island-on-accent: #ffffff;
+    --island-radius: 18px;
+  }
+}
+
+@module "@mesh/glass-wallpaper" {
+  :root {
+    --wallpaper-base: linear-gradient(165deg, #f7eef6, #eceae3);
+    --wallpaper-glow-primary: radial-gradient(ellipse at 22% 18%, #ffd7f3, transparent 68%);
+    --wallpaper-glow-secondary: radial-gradient(ellipse at 82% 86%, #ffdbcf, transparent 70%);
+  }
+}

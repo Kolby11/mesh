@@ -29,7 +29,10 @@ pub(crate) use elements::parse_attributes;
 pub(crate) use elements::template_has_dynamic_structure;
 pub(crate) use expr_eval::collect_component_tags;
 pub(crate) use style_context::BuildStyleContext;
-pub use style_context::{PreparedComponentStyleRules, props_settings_schema, resolve_css_props};
+pub use style_context::{
+    PreparedComponentStyleRules, declare_instance_css_props, props_settings_schema,
+    resolve_css_props,
+};
 
 thread_local! {
     static CURRENT_COMPONENT_SOURCE_PATH: std::cell::RefCell<Option<PathBuf>> =
@@ -92,7 +95,7 @@ pub fn build_widget_tree_from_component(
         host_rules,
         None,
         false,
-        None,
+        None,        None,
     )
 }
 
@@ -123,7 +126,7 @@ pub fn build_embedded_widget_tree_from_component(
         host_rules,
         None,
         true,
-        None,
+        None,        None,
     )
 }
 
@@ -153,7 +156,7 @@ pub fn build_embedded_widget_tree_from_component_with_prepared_styles(
         &[],
         Some(prepared_styles),
         true,
-        None,
+        None,        None,
     )
 }
 
@@ -171,6 +174,7 @@ pub fn build_embedded_widget_tree_from_component_with_prepared_styles_and_owner(
     state: Option<&dyn VariableStore>,
     prepared_styles: &PreparedComponentStyleRules,
     owner_source_path: &Path,
+    projection: Option<&dyn crate::ProjectedContent>,
 ) -> WidgetNode {
     build_widget_tree_from_component_inner(
         component,
@@ -185,6 +189,7 @@ pub fn build_embedded_widget_tree_from_component_with_prepared_styles_and_owner(
         Some(prepared_styles),
         true,
         Some(owner_source_path),
+        projection,
     )
 }
 
@@ -202,10 +207,11 @@ fn build_widget_tree_from_component_inner(
     prepared_styles: Option<&PreparedComponentStyleRules>,
     namespace_handlers: bool,
     owner_source_path: Option<&Path>,
+    projection: Option<&dyn crate::ProjectedContent>,
 ) -> WidgetNode {
     let _source_path_guard = ComponentSourcePathGuard::enter(owner_source_path);
-    let resolver =
-        StyleResolver::new(theme).with_props(resolve_css_props(component.props.as_ref(), state));
+    let css_props = resolve_css_props(component.props.as_ref(), state);
+    let resolver = StyleResolver::new(theme).with_props(css_props.clone());
     let component_rules = component
         .style
         .as_ref()
@@ -234,7 +240,8 @@ fn build_widget_tree_from_component_inner(
             Some(prepared) => BuildStyleContext::from_prepared(prepared, &resolver),
             None => BuildStyleContext::new(rules, &resolver),
         }
-        .with_handler_namespacing(namespace_handlers);
+        .with_handler_namespacing(namespace_handlers)
+        .with_projection(projection);
         let mut children = Vec::with_capacity(fixed_child_count(&template.root));
         for node in &template.root {
             append_widget_nodes(
@@ -254,12 +261,15 @@ fn build_widget_tree_from_component_inner(
             unwrap_root_popover(child);
         }
         let mut container = WidgetNode::new("box");
+        container.mark_component_wrapper();
         attach_module_id(&mut container, &host_manifest.package.id);
+        style_context::declare_instance_css_props(&mut container, &css_props);
         container.children = children.into();
         normalize_accessibility(&mut container);
         container
     } else {
         let mut container = WidgetNode::new("box");
+        container.mark_component_wrapper();
         attach_module_id(&mut container, &host_manifest.package.id);
         normalize_accessibility(&mut container);
         container
@@ -295,7 +305,7 @@ pub(crate) fn fixed_child_count(nodes: &[TemplateNode]) -> usize {
     fn unconditional(node: &TemplateNode) -> bool {
         match node {
             TemplateNode::If(_) | TemplateNode::For(_) => false,
-            TemplateNode::Slot(slot) => !slot.customizable,
+            TemplateNode::Slot(slot) => !slot.customizable && slot.extension_point.is_some(),
             _ => true,
         }
     }
@@ -416,6 +426,31 @@ pub(crate) fn append_widget_nodes(
                 children.truncate(max as usize);
             }
             output.extend(children);
+        }
+        TemplateNode::Slot(slot) if slot.extension_point.is_none() => {
+            let name = slot
+                .name
+                .as_deref()
+                .unwrap_or(mesh_core_component::template::DEFAULT_SLOT);
+            let projected = build_style.projection.is_some_and(|projection| {
+                projection.render_slot(name, parent_style, container_context, output)
+            });
+            if !projected {
+                for child in &slot.children {
+                    append_widget_nodes(
+                        output,
+                        child,
+                        manifest,
+                        build_style,
+                        parent_style,
+                        container_context,
+                        state,
+                        instance_key,
+                        composition,
+                        None,
+                    );
+                }
+            }
         }
         _ => output.push(build_widget_node_inner(
             node,
@@ -592,7 +627,11 @@ pub(crate) fn build_widget_node_inner(
             }
             node
         }
-        fragment @ TemplateNode::For(_) => {
+        fragment @ (TemplateNode::For(_)
+        | TemplateNode::Slot(mesh_core_component::template::SlotNode {
+            extension_point: None,
+            ..
+        })) => {
             let mut node = WidgetNode::new("column");
             attach_module_id(&mut node, &manifest.package.id);
             node.computed_style = synthetic_wrapper_style();
@@ -784,6 +823,7 @@ fn append_for_children(
             key: for_node.key.clone().unwrap(),
             keys: keys.into(),
             valid_keys,
+            nested: crate::keyed_loop_has_nested_loops(for_node),
             key_path: mesh_core_expression::compile_expression(for_node.key.as_deref().unwrap())
                 .ok()
                 .and_then(|expression| {
@@ -1266,6 +1306,10 @@ fn build_unwrapped_element_node(
             letter_spacing: inherited_mask.letter_spacing || explicit.letter_spacing,
             text_align: inherited_mask.text_align || explicit.text_align,
             text_direction: inherited_mask.text_direction || explicit.text_direction,
+            text_shadow: inherited_mask.text_shadow || explicit.text_shadow,
+            text_transform: inherited_mask.text_transform || explicit.text_transform,
+            font_feature_settings: inherited_mask.font_feature_settings
+                || explicit.font_feature_settings,
         };
         inherit_text_style(&mut node.computed_style, parent_style, mask);
     }

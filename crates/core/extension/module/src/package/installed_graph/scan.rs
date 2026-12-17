@@ -1,6 +1,6 @@
 use super::super::luau_scan;
 use mesh_core_component::{
-    Attribute, AttributeValue, ComponentFile, SourceTag, TemplateNode, parse_component,
+    Attribute, AttributeValue, ComponentFile, SourceTag, TemplateNode, parse_component_shared,
 };
 use std::path::{Path, PathBuf};
 
@@ -53,7 +53,12 @@ fn collect_icon_names_from_template_node(node: &TemplateNode, names: &mut Vec<St
                 collect_icon_names_from_template_node(child, names);
             }
         }
-        TemplateNode::Text(_) | TemplateNode::Expr(_) | TemplateNode::Slot(_) => {}
+        TemplateNode::Slot(slot) => {
+            for child in &slot.children {
+                collect_icon_names_from_template_node(child, names);
+            }
+        }
+        TemplateNode::Text(_) | TemplateNode::Expr(_) => {}
     }
 }
 
@@ -152,7 +157,12 @@ fn collect_luau_expressions_from_template_node<'a>(
                 collect_luau_expressions_from_template_node(child, expressions);
             }
         }
-        TemplateNode::Text(_) | TemplateNode::Slot(_) => {}
+        TemplateNode::Slot(slot) => {
+            for child in &slot.children {
+                collect_luau_expressions_from_template_node(child, expressions);
+            }
+        }
+        TemplateNode::Text(_) => {}
     }
 }
 
@@ -180,21 +190,16 @@ fn collect_luau_expressions_from_attributes<'a>(
 pub(crate) fn extract_frontend_interface_event_subscriptions(
     content: &str,
 ) -> Vec<(String, String)> {
-    // Both proxy event forms require a Luau method call. A comment
-    // between the colon and method can hide either name from this filter.
-    if !content.split(':').skip(1).any(|suffix| {
-        let method = suffix.trim_start();
-        method.starts_with("on") || method.starts_with("subscribe") || method.starts_with("--")
-    }) {
+    if !mesh_core_component::parser::may_have_interface_event_subscriptions(content) {
         return Vec::new();
     }
-    let Ok(component) = parse_component(content) else {
+    let Ok(component) = parse_component_shared(content) else {
         return Vec::new();
     };
-    let Some(script) = component.script else {
+    let Some(script) = component.script.as_ref() else {
         return Vec::new();
     };
-    let mut subscriptions = script.metadata.interface_event_subscriptions;
+    let mut subscriptions = script.metadata.interface_event_subscriptions.clone();
     subscriptions.sort();
     subscriptions.dedup();
     subscriptions
@@ -224,7 +229,7 @@ pub(crate) struct MeshSourceScan {
 }
 
 pub(crate) fn scan_mesh_source(content: &str) -> MeshSourceScan {
-    let Ok(component) = parse_component(content) else {
+    let Ok(component) = parse_component_shared(content) else {
         return MeshSourceScan::default();
     };
     MeshSourceScan {
@@ -266,7 +271,12 @@ fn collect_keybind_subscriptions_from_template_node(
                 collect_keybind_subscriptions_from_template_node(child, subscriptions);
             }
         }
-        TemplateNode::Text(_) | TemplateNode::Expr(_) | TemplateNode::Slot(_) => {}
+        TemplateNode::Slot(slot) => {
+            for child in &slot.children {
+                collect_keybind_subscriptions_from_template_node(child, subscriptions);
+            }
+        }
+        TemplateNode::Text(_) | TemplateNode::Expr(_) => {}
     }
 }
 

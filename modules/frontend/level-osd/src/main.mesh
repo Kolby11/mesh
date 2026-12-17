@@ -8,9 +8,8 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local audio = require("mesh.audio")
-local brightness = require("mesh.brightness")
-local volume = require("@mesh/volume-presentation/volume")
+local audio = require("@mesh/audio/model")
+local brightness = require("@mesh/brightness/model")
 local SURFACE = "@mesh/level-osd"
 local timer
 local last_volume, last_mute, last_brightness
@@ -34,23 +33,25 @@ local function show(kind, icon, value, is_muted)
 end
 
 effect(function()
-    if not audio.available then
+    local output = audio.volume()
+    if not output.available then
         last_volume, last_mute = nil, nil
         return
     end
-    local value, mute = volume.percent(audio.percent), audio.muted == true
+    local value, mute = output.percent, output.muted
     if last_volume ~= nil and (last_volume ~= value or last_mute ~= mute) then
-        show("volume", volume.icon(value, mute), value, mute)
+        show("volume", output.icon, value, mute)
     end
     last_volume, last_mute = value, mute
 end)
 
 effect(function()
-    if not brightness.available then
+    local backlight = brightness.level()
+    if not backlight.available then
         last_brightness = nil
         return
     end
-    local value = math.clamp(math.round(brightness.level or 0), 0, 100)
+    local value = backlight.percent
     if last_brightness ~= nil and last_brightness ~= value then
         show("brightness", "display-brightness-high", value, false)
     end

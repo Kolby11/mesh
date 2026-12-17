@@ -6,6 +6,9 @@
     "apiVersion": "0.1",
     "kind": "ui",
     "uses": {
+      "modules": {
+        "@mesh/brightness": ">=0.1.0"
+      },
       "optionalInterfaces": {
         "mesh.brightness": ">=1.0"
       },

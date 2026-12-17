@@ -740,3 +740,43 @@ fn pointer_click_after_transfer_clears_transfer_forced_exclusive_override() {
         Some(mesh_core_wayland::KeyboardMode::OnDemand)
     );
 }
+
+/// The compositor's popup grab lets a press through to another surface of the
+/// same client, so the shell tells every other component the press happened
+/// outside the popovers it shows.
+#[test]
+fn a_primary_press_reports_outside_presses_to_other_components_only() {
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    let bar_state = Arc::new(Mutex::new(FocusRecordingState::default()));
+    let dock_state = Arc::new(Mutex::new(FocusRecordingState::default()));
+    shell.register_component(Box::new(FocusRecordingComponent::new(
+        "@test/bar",
+        bar_state.clone(),
+    )));
+    shell.register_component(Box::new(FocusRecordingComponent::new(
+        "@test/dock",
+        dock_state.clone(),
+    )));
+
+    for (button, pressed) in [
+        (mesh_core_presentation::PRIMARY_POINTER_BUTTON, true),
+        (mesh_core_presentation::PRIMARY_POINTER_BUTTON, false),
+        (0x111, true),
+    ] {
+        shell.presentation_engine.testing_push_event(
+            mesh_core_presentation::WindowEvent::PointerButton {
+                surface_id: "@test/dock".into(),
+                x: 4.0,
+                y: 4.0,
+                button,
+                pressed,
+            },
+        );
+    }
+    shell.dispatch_wayland().unwrap();
+
+    assert_eq!(bar_state.lock().unwrap().presses_elsewhere, 1);
+    assert_eq!(dock_state.lock().unwrap().presses_elsewhere, 0);
+}

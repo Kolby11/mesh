@@ -143,16 +143,14 @@ fn release_profile_theme(profile: &mut mesh_core_module::package::ShellProfile) 
     else {
         return;
     };
-    let stylesheet = shell
-        .get("theme")
-        .and_then(|theme| theme.get("stylesheet"))
-        .cloned();
+    // The user stylesheet and context are not part of the pinned look.
+    let kept = ["stylesheet", "context"]
+        .into_iter()
+        .filter_map(|key| Some((key.to_owned(), shell.get("theme")?.get(key)?.clone())))
+        .collect::<serde_json::Map<_, _>>();
     shell.remove("theme");
-    if let Some(stylesheet) = stylesheet {
-        shell.insert(
-            "theme".into(),
-            serde_json::json!({ "stylesheet": stylesheet }),
-        );
+    if !kept.is_empty() {
+        shell.insert("theme".into(), kept.into());
     }
     if shell.is_empty() {
         profile.settings.remove(mesh_core_config::SHELL_NAMESPACE);
@@ -259,18 +257,13 @@ pub(super) fn theme_source_fingerprint_for(
         .get(&settings.theme.active)
         .ok_or_else(|| mesh_core_theme::ThemeError::NotFound(settings.theme.active.clone()))?;
     let mode = selected_theme_mode(settings, descriptor)?;
-    let source = descriptor.mode(&mode).ok_or_else(|| {
-        mesh_core_theme::ThemeError::Composition(format!(
-            "theme '{}' has no mode '{mode}'", descriptor.id
-        ))
-    })?;
-    source
-        .source
-        .fingerprint()
-        .map_err(|error| mesh_core_theme::ThemeError::Source {
-            path: source.source.candidate_path(),
-            message: error.to_string(),
-        })
+    if descriptor.mode(&mode).is_none() {
+        return Err(mesh_core_theme::ThemeError::Composition(format!(
+            "theme '{}' has no mode '{mode}'",
+            descriptor.id
+        )));
+    }
+    graph.theme_catalog().pack_fingerprint(&descriptor.id, &mode)
 }
 
 fn theme_source_fingerprint(shell: &Shell) -> Result<u64, mesh_core_theme::ThemeError> {
@@ -417,9 +410,19 @@ impl Shell {
         let (mut store, shared_update, profile_commit) = if let Some((paths, profile_id, profile)) =
             profile_commit
         {
-            let store =
-                super::super::discovery::effective_profile_settings(shared.clone(), Some(&profile))
-                    .map_err(|error| ShellRunError::Package(error.to_string()))?;
+            // The sparse profile is what gets written, but the live store must
+            // keep its composition's settings (instance props, surfaces),
+            // exactly as startup and profile switches resolve them.
+            let effective = match self.installed_module_graph.as_ref() {
+                Some(graph) => super::super::discovery::resolve_profile(&profile, graph)
+                    .map_err(|error| ShellRunError::Package(error.to_string()))?,
+                None => profile.clone(),
+            };
+            let store = super::super::discovery::effective_profile_settings(
+                shared.clone(),
+                Some(&effective),
+            )
+            .map_err(|error| ShellRunError::Package(error.to_string()))?;
             let changed = profile_before != Some(serde_json::to_value(&profile).ok());
             let shared_update = (shared.to_value() != shared_before).then_some(shared);
             let expected_revision = profile.revision;
@@ -513,11 +516,52 @@ impl Shell {
             "revision": revision.clone(),
             "durable_revision": revision,
             "namespaces": namespaces,
+            "layout": self.layout_preferences_payload(),
         });
         self.broadcast_service_event(ServiceEvent::Updated {
             service: "mesh.settings".into(),
             source_module: self.active_service_provider_or("mesh.settings", "@mesh/shell"),
             payload,
+        })
+    }
+
+    /// Each `shell.layout` preference with the value in effect, the layer
+    /// that supplied it (`layout`, `global` or `profile`) and what each user
+    /// layer holds (`null` when that layer leaves it alone).
+    fn layout_preferences_payload(&self) -> serde_json::Value {
+        let dock_side = |shell: &serde_json::Value| {
+            shell
+                .get("layout")
+                .and_then(|layout| layout.get("dock_side"))
+                .and_then(serde_json::Value::as_str)
+                .and_then(mesh_core_config::canonical_dock_side)
+        };
+        let profile_shell = self
+            .active_profile_authoring
+            .as_ref()
+            .and_then(|(_, profile)| profile.get("settings"))
+            .and_then(|settings| settings.get(mesh_core_config::SHELL_NAMESPACE));
+        // Without a profile the effective store is the shared document; with
+        // one, the shared default may be hidden behind the profile's value.
+        let shared_shell = if profile_shell.is_some() {
+            SettingsStore::load_from(&self.settings_watch.path)
+                .map(|shared| shared.namespace(mesh_core_config::SHELL_NAMESPACE))
+                .unwrap_or_else(|_| serde_json::json!({}))
+        } else {
+            self.settings_store
+                .namespace(mesh_core_config::SHELL_NAMESPACE)
+        };
+        let profile = profile_shell.and_then(dock_side);
+        let global = dock_side(&shared_shell);
+        let source = mesh_core_module::package::dock_side_source(&shared_shell, profile_shell);
+        serde_json::json!({
+            "dock_side": {
+                "value": self.settings.layout.dock_side.as_str(),
+                "source": source.as_str(),
+                "global": global,
+                "profile": profile,
+                "has_profile": self.active_profile_id.is_some(),
+            },
         })
     }
 
@@ -550,9 +594,11 @@ impl Shell {
         }
         let wallpaper_changed =
             self.settings.render.backdrop.image != commit.store.shell().render.backdrop.image;
+        let layout_changed = self.settings.layout != commit.store.shell().layout;
         self.settings_store = Arc::new(commit.store);
         self.settings =
             mesh_core_config::resolve_shell_locale_settings(self.settings_store.shell());
+        mesh_core_locale::set_hour_cycle(self.settings.i18n.hour_cycle);
         self.control_plane_revision = commit.revision;
 
         if let Some((theme, watch)) = theme {
@@ -566,7 +612,8 @@ impl Shell {
         }
 
         self.reconcile_icon_shell_default();
-        super::apply_backdrop_settings(&self.settings.render.backdrop);
+        self.finish_backdrop_load();
+        self.apply_backdrop();
         if wallpaper_changed {
             self.schedule_heap_reclaim();
         }
@@ -581,6 +628,10 @@ impl Shell {
         #[cfg(test)]
         profile_commit_phase!("component_settings");
         requests.extend(self.sync_settings_service_state()?);
+        if layout_changed {
+            // Placed anchors are part of the composition snapshot.
+            requests.extend(self.sync_composition_service_state()?);
+        }
         #[cfg(test)]
         profile_commit_phase!("settings_publish");
         if theme_effect {
@@ -743,8 +794,11 @@ impl Shell {
         &mut self,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         let snapshot = self.theme.active_snapshot().clone();
+        self.refresh_backend_ambient_context();
         for component_index in 0..self.components.len() {
-            if self.component_is_quarantined(component_index) {
+            if self.component_is_quarantined(component_index)
+                || self.components[component_index].pinned_theme.is_some()
+            {
                 continue;
             }
             match self.components[component_index].component.theme_changed() {
@@ -982,7 +1036,8 @@ impl Shell {
             .iter()
             .any(|theme| theme.id == id && !theme.hidden)
             || self
-                .resource_explanation_snapshot()
+                .resource_explanation
+                .base()
                 .icons
                 .available
                 .iter()
@@ -1239,6 +1294,24 @@ impl Shell {
         }
     }
 
+    /// The active composition's declared relation to its theme, so Settings
+    /// can say whether a theme pick restyles the shell's own surfaces.
+    fn active_theme_binding(&self) -> mesh_core_module::package::ThemeBinding {
+        let (Some(profile_id), Some(graph)) =
+            (self.active_profile_id.as_ref(), self.installed_module_graph.as_ref())
+        else {
+            return Default::default();
+        };
+        mesh_core_module::package::ProfilePaths::from_root_graph(
+            &self.installed_module_graph_path(),
+        )
+        .and_then(|paths| paths.load(profile_id))
+        .and_then(|profile| crate::shell::discovery::resolve_profile(&profile, graph))
+        .ok()
+        .and_then(|profile| profile.resources.theme_binding)
+        .unwrap_or_default()
+    }
+
     pub(in crate::shell) fn authoritative_theme_service_payload(&self) -> serde_json::Value {
         mesh_core_theme::transport::bounded_snapshot(self.full_theme_service_payload())
     }
@@ -1272,20 +1345,29 @@ impl Shell {
                     })]
                 })
         };
+        // Each theme's coverage parses its stylesheets; do them side by side.
+        let coverages = {
+            use rayon::prelude::*;
+            let graph = self.installed_module_graph.as_ref();
+            self.theme
+                .available_themes()
+                .par_iter()
+                .filter_map(|theme| {
+                    let coverage = graph?.theme_coverage(&theme.id)?;
+                    Some((theme.id.clone(), coverage))
+                })
+                .collect::<std::collections::HashMap<_, _>>()
+        };
         let theme_entry = |theme: &mesh_core_theme::Theme| {
-            let coverage = self
-                .installed_module_graph
-                .as_ref()
-                .and_then(|graph| graph.theme_coverage(&theme.id))
-                .map(|coverage| {
-                    serde_json::json!({
-                        "tuned": coverage.tuned.len(),
-                        "defaults": coverage.defaults.len(),
-                        "independent": coverage.independent.len(),
-                        "internal_selectors": coverage.internal_selectors.len(),
-                        "absent_targets": coverage.absent_targets.len(),
-                    })
-                });
+            let coverage = coverages.get(&theme.id).map(|coverage| {
+                serde_json::json!({
+                    "tuned": coverage.tuned.len(),
+                    "defaults": coverage.defaults.len(),
+                    "independent": coverage.independent.len(),
+                    "internal_selectors": coverage.internal_selectors.len(),
+                    "absent_targets": coverage.absent_targets.len(),
+                })
+            });
             serde_json::json!({
                 "id": theme.id,
                 "label": theme.name,
@@ -1345,6 +1427,7 @@ impl Shell {
             "available": available,
             "scope": self.active_theme_scope().as_str(),
             "can_pin": self.active_profile_id.is_some(),
+            "binding": self.active_theme_binding().as_str(),
             "system_resources": system_resources_json(
                 &self.settings,
                 &self.resource_snapshot.host_catalog,
@@ -1766,6 +1849,70 @@ impl Shell {
 
         tracing::info!("active locale changed to '{}'", locale.current());
         self.commit_control_plane_settings(candidate, None, Some(locale), false, true)
+    }
+
+    /// Persist the 12/24-hour preference where the locale lives (the active
+    /// profile, else shared settings); `None` returns to the locale's own.
+    pub(in crate::shell) fn apply_set_hour_cycle(
+        &mut self,
+        hour_cycle: Option<&str>,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let cycle = match hour_cycle {
+            None => None,
+            Some(value) => match mesh_core_locale::HourCycle::parse(value) {
+                Some(cycle) => Some(cycle),
+                None => {
+                    tracing::warn!(value, "ignoring an unknown hour cycle");
+                    return Ok(VecDeque::new());
+                }
+            },
+        };
+        if cycle == self.settings.i18n.hour_cycle {
+            return Ok(VecDeque::new());
+        }
+        // Sparse settings: the locale's own convention is the absent key.
+        let write = move |shell: &mut serde_json::Value| {
+            if !shell.is_object() {
+                *shell = serde_json::json!({});
+            }
+            let i18n = shell
+                .as_object_mut()
+                .expect("replaced by an object above")
+                .entry("i18n")
+                .or_insert_with(|| serde_json::json!({}));
+            if let Some(i18n) = i18n.as_object_mut() {
+                match cycle {
+                    Some(cycle) => {
+                        i18n.insert("hour_cycle".into(), cycle.as_str().into());
+                    }
+                    None => {
+                        i18n.remove("hour_cycle");
+                    }
+                }
+            }
+        };
+        let candidate = self.prepare_control_plane_settings(|shared, profile| {
+            if let Some(profile) = profile {
+                write(
+                    profile
+                        .settings
+                        .entry(mesh_core_config::SHELL_NAMESPACE.to_string())
+                        .or_insert_with(|| serde_json::json!({})),
+                );
+            } else {
+                let mut shell = shared.namespace(mesh_core_config::SHELL_NAMESPACE);
+                write(&mut shell);
+                shared.set_namespace(mesh_core_config::SHELL_NAMESPACE, shell);
+            }
+            Ok(())
+        });
+        match candidate {
+            Ok(candidate) => self.commit_control_plane_settings(candidate, None, None, false, true),
+            Err(error) => {
+                tracing::warn!(%error, "hour cycle change rejected");
+                self.sync_locale_service_state()
+            }
+        }
     }
 
     /// Prepare the normalized locale and complete catalog before committing a

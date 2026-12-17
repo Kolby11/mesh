@@ -26,7 +26,7 @@
                 {#for point in forecast key={point.key}}
                     <column class="weather-point" hidden={point.key > fit(props.card_width, props.card_height).slots}>
                         <text class="weather-point-temp">{point.temperature}</text>
-                        <icon class="weather-point-glyph" name={point.glyph} size="26" />
+                        <icon class="weather-point-glyph" name={"material-rounded/" .. point.glyph} size="26" />
                         <text class="weather-point-time">{point.time}</text>
                     </column>
                 {/for}
@@ -84,12 +84,12 @@ feels = ""
 forecast = {}
 
 local function hour(time)
-    local ok, value = pcall(os.date, "%H:00", time)
+    local ok, value = pcall(mesh.locale.format_time, time - time % 3600)
     return ok and value or ""
 end
 
 effect(function()
-    available = weather.available == true
+    available = weather.available
     if not available then
         location = t("weather.title")
         condition = t("weather.waiting")
@@ -98,14 +98,14 @@ effect(function()
         forecast = {}
         return
     end
-    local state = weather.condition or "cloudy"
+    local state = weather.condition
     glyph = (state == "clear" and weather.is_day == false) and "weather-clear-night" or GLYPHS[state] or GLYPHS.cloudy
-    location = (weather.location or "") ~= "" and weather.location or t("weather.here")
+    location = weather.location ~= "" and weather.location or t("weather.here")
     condition = GLYPHS[state] and t("weather." .. state) or state
-    temperature = tostring(math.floor((weather.temperature or 0) + 0.5))
-    feels = t("weather.feels", { temperature = tostring(math.floor((weather.feels_like or 0) + 0.5)) })
+    temperature = tostring(math.floor(weather.temperature + 0.5))
+    feels = t("weather.feels", { temperature = tostring(math.floor(weather.feels_like + 0.5)) })
     local points = {}
-    for index, point in weather.hourly or {} do
+    for index, point in weather.hourly do
         if index > 8 then break end
         points[#points + 1] = {
             key = index,

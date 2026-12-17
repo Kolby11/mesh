@@ -44,6 +44,7 @@ fn component_runtime_resolves_parent_and_child_surface_targets() {
             last_paint_scale_bits: None,
             last_paint_content_offset: None,
             pending_present_damage: Vec::new(),
+            present_deferred: false,
         });
 
     // Both surface ids now map to the same component, each tagged with its
@@ -211,9 +212,24 @@ fn overflow_child_surface_uses_geometry_placement_without_popover_ownership() {
         config.placement.anchor,
         mesh_core_presentation::PopupAnchor::TopLeft
     );
+    // xdg gravity is the direction the popup grows from the anchor point:
+    // `top_left` drew the copy one node size up and left of the node.
     assert_eq!(
         config.placement.gravity,
-        mesh_core_presentation::PopupGravity::TopLeft
+        mesh_core_presentation::PopupGravity::BottomRight,
+        "the copy must start at the node's top-left corner"
+    );
+    assert_eq!(
+        config.placement.constraint,
+        mesh_core_presentation::PopupConstraint {
+            flip_x: false,
+            flip_y: false,
+            slide_x: false,
+            slide_y: false,
+            resize_x: false,
+            resize_y: false,
+        },
+        "a flipped or slid copy lands beside the node it duplicates"
     );
     assert_eq!(
         config.placement.offset,
@@ -222,6 +238,59 @@ fn overflow_child_surface_uses_geometry_placement_without_popover_ownership() {
     );
     assert!(!config.grab);
     assert!(config.grab_identity.is_none());
+}
+
+/// Paper's launcher opens from a press inside the margin drawer's popup, not
+/// on the bar: that press is still the click credential for the launcher's
+/// grab.
+#[test]
+fn a_press_on_a_child_popup_authorizes_the_popover_nested_in_it() {
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    let state = Arc::new(Mutex::new(PopoverHarnessState {
+        placement: mesh_core_elements::PopoverPlacement {
+            grab: mesh_core_elements::PopoverGrab::Click,
+            ..Default::default()
+        },
+        ..PopoverHarnessState::default()
+    }));
+    shell.register_component(Box::new(PopoverHarnessComponent::new(state.clone())));
+    render_components_until_child_popup(&mut shell);
+    let drawer = shell.components[0].children[0].target.surface_id.clone();
+
+    let identity = mesh_core_presentation::PointerButtonIdentity {
+        seat_id: 1,
+        serial: 42,
+    };
+    shell
+        .presentation_engine
+        .testing_push_event(mesh_core_presentation::WindowEvent::PointerButtonWithIdentity {
+            surface_id: drawer.as_str().into(),
+            x: 4.0,
+            y: 4.0,
+            button: mesh_core_presentation::PRIMARY_POINTER_BUTTON,
+            pressed: true,
+            identity,
+        });
+    shell.dispatch_wayland().unwrap();
+    state.lock().unwrap().nested_node_key = Some("root/popover/launcher".into());
+    render_components_until_child_popup(&mut shell);
+
+    let launcher = shell.components[0]
+        .children
+        .iter()
+        .find(|child| child.node_key == "root/popover/launcher")
+        .expect("nested popover is created")
+        .target
+        .surface_id
+        .clone();
+    let config = shell
+        .presentation_engine
+        .testing_popup_config(&launcher)
+        .expect("nested popover is configured");
+    assert!(config.grab);
+    assert_eq!(config.grab_identity, Some(identity));
 }
 
 #[test]
@@ -1144,6 +1213,58 @@ fn child_popup_input_region_excludes_the_shadow_overshoot_ring() {
         (region.x, region.y, region.width, region.height),
         (PADDING.0, PADDING.1, CONTENT.0, CONTENT.1),
         "input stops at the visible popover content, not at the padded buffer"
+    );
+}
+
+#[test]
+fn popup_frame_painted_before_its_configure_presents_without_repainting() {
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    let state = Arc::new(Mutex::new(PopoverHarnessState {
+        paint_generation: Some(1),
+        ..PopoverHarnessState::default()
+    }));
+    shell.register_component(Box::new(PopoverHarnessComponent::new(state.clone())));
+    let parent_id = shell.components[0].surface_id.clone();
+    let child_id = format!(
+        "{parent_id}::child::{}",
+        "root/popover"
+            .bytes()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    );
+    shell
+        .presentation_engine
+        .testing_set_surface_configured(&child_id, false);
+    render_components_until_child_popup(&mut shell);
+    assert_eq!(shell.components[0].children.len(), 1);
+    assert_eq!(state.lock().unwrap().painted_nodes.len(), 1);
+    assert!(shell.components[0].children[0].present_deferred);
+    assert!(
+        !shell
+            .presentation_engine
+            .testing_presented_surfaces()
+            .contains(&child_id)
+    );
+
+    let paints = state.lock().unwrap().painted_nodes.len();
+    shell
+        .presentation_engine
+        .testing_set_surface_configured(&child_id, true);
+    shell.render_components().unwrap();
+    assert!(
+        shell
+            .presentation_engine
+            .testing_presented_surfaces()
+            .contains(&child_id),
+        "the frame painted while the configure was in flight is presented"
+    );
+    assert!(!shell.components[0].children[0].present_deferred);
+    assert_eq!(
+        state.lock().unwrap().painted_nodes.len(),
+        paints,
+        "the popup is not painted again"
     );
 }
 

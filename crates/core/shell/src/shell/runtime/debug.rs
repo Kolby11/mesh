@@ -200,7 +200,7 @@ impl Shell {
             interface_generation: self.interfaces.snapshot().generation(),
             frontend_catalog_version: self.frontend_catalog.snapshot().version,
             resource_revision: self.resource_snapshot.revision,
-            resource_explanation_revision: self.resource_explanation.revision,
+            resource_explanation_revision: self.resource_explanation.revision(),
             settings_revision: self.settings_store.revision(),
             theme_revision: self.theme.active_snapshot().revision,
             locale_revision: self.locale.revision(),
@@ -771,7 +771,9 @@ fn debug_service_payload(
 }
 
 impl Shell {
-    fn module_graph_entries(&mut self) -> Vec<mesh_core_debug::ModuleGraphEntry> {
+    pub(in crate::shell) fn module_graph_entries(
+        &mut self,
+    ) -> Vec<mesh_core_debug::ModuleGraphEntry> {
         let Some(graph) = self.installed_module_graph.as_ref() else {
             return Vec::new();
         };

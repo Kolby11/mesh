@@ -4,10 +4,15 @@
 //! spacing, radius, elevation, borders, motion, shadows — which components
 //! inherit from the active theme.
 mod contract;
+pub mod context;
 pub mod css;
 pub mod parts;
 pub mod transport;
 pub use contract::*;
+pub use context::{
+    ContextCondition, ContextError, ContextSet, ContextSetId, ContextVocabulary, ContextWrites,
+    ContextWritesId,
+};
 
 use serde::de::{MapAccess, Visitor};
 use serde::ser::SerializeMap;
@@ -227,6 +232,21 @@ pub enum ThemeProvenance {
     },
     UserOverride,
     AccessibilityOverride,
+    /// A theme `@context` token layer whose condition the surface-root
+    /// context set satisfies.
+    ContextLayer {
+        condition: String,
+    },
+}
+
+/// Token declarations a theme makes under `@context (…) { :root { … } }`.
+/// They replace the theme's own values wherever the context set satisfies
+/// the condition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ContextTokenLayer {
+    pub condition: ContextCondition,
+    /// `(custom property as written, token name, value)`, in source order.
+    pub tokens: Vec<(String, String, TokenValue)>,
 }
 
 /// Rendering metadata selected together with a theme mode.
@@ -388,12 +408,24 @@ impl ThemeModePolicy {
         }
 
         match self {
+            // The explicit mode is one preference shared by every theme, so a
+            // theme without it resolves the mode of the same colour scheme,
+            // then its default, instead of becoming unusable.
             Self::Manual => {
-                let mode = explicit_mode.unwrap_or(default_mode);
-                modes
-                    .contains_key(mode)
-                    .then(|| mode.to_string())
-                    .ok_or_else(|| format!("theme has no mode '{mode}'"))
+                let Some(mode) = explicit_mode.map(str::trim).filter(|mode| !mode.is_empty())
+                else {
+                    return Ok(default_mode.to_string());
+                };
+                if modes.contains_key(mode) {
+                    return Ok(mode.to_string());
+                }
+                Ok(modes
+                    .iter()
+                    .find(|(_, descriptor)| {
+                        descriptor.metadata.color_scheme.eq_ignore_ascii_case(mode)
+                    })
+                    .map(|(mode, _)| mode.clone())
+                    .unwrap_or_else(|| default_mode.to_string()))
             }
             Self::FollowSystem => {
                 let Some(system_color_scheme) = system_color_scheme
@@ -661,6 +693,11 @@ pub struct ThemePackDescriptor {
     pub modes: BTreeMap<String, ThemeModeDescriptor>,
     pub default_mode: String,
     pub recommends: ThemeRecommendations,
+    /// Scoped identity of the theme this one extends. Its values load first
+    /// and this pack's own CSS overrides them.
+    pub extends: Option<String>,
+    /// Context keys this design language writes at every surface root.
+    pub context: ContextWrites,
 }
 
 impl ThemePackDescriptor {
@@ -719,7 +756,43 @@ impl ThemePackDescriptor {
             modes: descriptors,
             default_mode,
             recommends: ThemeRecommendations::default(),
+            extends: None,
+            context: ContextWrites::default(),
         })
+    }
+
+    /// Attach the manifest's `context` object. Entries that name an unknown
+    /// key or value are left out; the graph reports them.
+    pub fn with_context(mut self, context: Option<&serde_json::Value>) -> Self {
+        if let Some(context) = context {
+            self.context = ContextWrites::from_json(context).0;
+        }
+        self
+    }
+
+    /// Name the scoped theme this pack extends (`owner-module:local-id`).
+    pub fn with_extends(mut self, extends: Option<String>) -> Result<Self, String> {
+        if let Some(parent) = &extends {
+            if parse_scoped_theme_id(parent).is_none() {
+                return Err(format!(
+                    "theme {} extends '{parent}', which is not a scoped theme id (<module>:<theme>)",
+                    self.id
+                ));
+            }
+            if parent == &self.id {
+                return Err(format!("theme {} cannot extend itself", self.id));
+            }
+        }
+        self.extends = extends;
+        Ok(self)
+    }
+
+    /// The mode of this pack that a derived pack's `mode` composes over: the
+    /// same-named mode when declared, otherwise this pack's default mode.
+    pub fn inherited_mode(&self, mode: &str) -> &ThemeModeDescriptor {
+        self.modes
+            .get(mode)
+            .unwrap_or_else(|| &self.modes[&self.default_mode])
     }
 
     /// Attach the pack's preferred fonts and icon themes. Blank entries are
@@ -844,6 +917,83 @@ impl ThemeCatalog {
         self.descriptors.values()
     }
 
+    /// The `extends` chain of a theme, base first and ending with the theme
+    /// itself. A missing base or a cycle ends the chain where it breaks; the
+    /// graph reports both as diagnostics.
+    pub fn lineage(&self, id: &str) -> Vec<&ThemePackDescriptor> {
+        let mut chain = Vec::new();
+        let mut next = self.descriptors.get(id);
+        while let Some(descriptor) = next {
+            if chain
+                .iter()
+                .any(|seen: &&ThemePackDescriptor| seen.id == descriptor.id)
+            {
+                break;
+            }
+            chain.push(descriptor);
+            next = descriptor
+                .extends
+                .as_deref()
+                .and_then(|parent| self.descriptors.get(parent));
+        }
+        chain.reverse();
+        chain
+    }
+
+    /// Fingerprint of every source [`Self::load_pack`] reads for this mode.
+    /// A theme that extends nothing keeps its own source fingerprint.
+    pub fn pack_fingerprint(&self, id: &str, mode: &str) -> Result<u64, ThemeError> {
+        let lineage = self.lineage(id);
+        let mut combined = Vec::with_capacity(lineage.len() * 8);
+        for descriptor in &lineage {
+            let source = &descriptor.inherited_mode(mode).source;
+            let fingerprint = source.fingerprint().map_err(|error| ThemeError::Source {
+                path: source.candidate_path(),
+                message: error.to_string(),
+            })?;
+            if lineage.len() == 1 {
+                return Ok(fingerprint);
+            }
+            combined.extend_from_slice(&fingerprint.to_le_bytes());
+        }
+        if combined.is_empty() {
+            return Err(ThemeError::NotFound(id.to_string()));
+        }
+        Ok(fingerprint_bytes(&combined))
+    }
+
+    /// Load one mode of a theme with every theme it extends composed under
+    /// it. Each base contributes its same-named mode, or its default mode
+    /// when it has no such mode.
+    pub fn load_pack(&self, id: &str, mode: &str) -> Result<Theme, ThemeError> {
+        let lineage = self.lineage(id);
+        let Some(selected) = lineage.last() else {
+            return Err(ThemeError::NotFound(id.to_string()));
+        };
+        let selected_mode = selected.mode(mode).ok_or_else(|| {
+            ThemeError::Composition(format!("theme '{}' has no mode '{mode}'", selected.id))
+        })?;
+        let mut pack: Option<Theme> = None;
+        for descriptor in &lineage {
+            let layer_mode = if descriptor.id == selected.id {
+                selected_mode
+            } else {
+                descriptor.inherited_mode(mode)
+            };
+            let layer = load_theme_from_source(
+                &layer_mode.source,
+                &descriptor.id,
+                descriptor.label.as_deref().unwrap_or(&descriptor.local_id),
+            )?;
+            pack = Some(match pack {
+                None if lineage.len() == 1 => layer,
+                None => layer.with_pack_provenance(&descriptor.id, &layer_mode.name),
+                Some(base) => base.inherit(layer, &descriptor.id, &layer_mode.name),
+            });
+        }
+        Ok(pack.expect("lineage contains the selected theme"))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.descriptors.is_empty()
     }
@@ -889,6 +1039,15 @@ pub struct Theme {
     modules: Shared<HashMap<String, ThemeModule>>,
     #[serde(default)]
     rules: Shared<Vec<ThemeStyleRule>>,
+    #[serde(default)]
+    context_layers: Shared<Vec<ContextTokenLayer>>,
+    /// What the language, the user and the composition write into every
+    /// surface root's context set.
+    #[serde(skip)]
+    root_context: ContextWritesId,
+    /// The token map before any context layer was folded into it.
+    #[serde(skip)]
+    unfolded_tokens: Option<Shared<HashMap<String, TokenValue>>>,
     #[serde(skip)]
     user_stylesheet: Shared<Vec<parts::PartRule>>,
     /// Effective-value provenance for a composed snapshot. It is deliberately
@@ -978,6 +1137,9 @@ impl Theme {
             metadata: ThemeMetadata::default(),
             modules: Shared::default(),
             rules: Shared::default(),
+            context_layers: Shared::default(),
+            root_context: ContextWritesId::NONE,
+            unfolded_tokens: None,
             user_stylesheet: Shared::default(),
             provenance: Shared::default(),
             user_override_diagnostics: Vec::new(),
@@ -991,6 +1153,110 @@ impl Theme {
     fn invalidate_style_snapshot(&mut self) {
         self.revision = next_theme_revision();
         self.resolved_tokens = Arc::default();
+    }
+
+    /// The context keys every surface root starts from.
+    pub fn root_context(&self) -> ContextWritesId {
+        self.root_context
+    }
+
+    /// The set a surface root has before it adds its own edge.
+    pub fn root_context_set(&self) -> ContextSetId {
+        ContextSetId::DEFAULT.derive(self.root_context)
+    }
+
+    pub fn context_layers(&self) -> &[ContextTokenLayer] {
+        &self.context_layers
+    }
+
+    /// Set what the language, the user and the composition write at every
+    /// surface root, and fold the token layers that set satisfies into the
+    /// token map. User and accessibility overrides keep their values.
+    pub fn set_root_context(&mut self, writes: &ContextWrites) {
+        let writes = writes.intern();
+        if writes == self.root_context
+            && (self.context_layers.is_empty() || self.unfolded_tokens.is_some())
+        {
+            return;
+        }
+        self.root_context = writes;
+        self.fold_context_layers();
+    }
+
+    fn fold_context_layers(&mut self) {
+        if self.context_layers.is_empty() {
+            self.invalidate_style_snapshot();
+            return;
+        }
+        let unfolded = self
+            .unfolded_tokens
+            .get_or_insert_with(|| self.tokens.clone())
+            .clone();
+        let set = self.root_context_set();
+        let layers = self.context_layers.clone();
+        for (_, token, _) in layers.iter().flat_map(|layer| &layer.tokens) {
+            if self.context_layer_may_set(token) {
+                match unfolded.get(token) {
+                    Some(value) => self.tokens.insert(token.clone(), value.clone()),
+                    None => self.tokens.remove(token),
+                };
+            }
+        }
+        for layer in layers.iter().filter(|layer| layer.condition.matches(set)) {
+            for (_, token, value) in &layer.tokens {
+                if self.context_layer_may_set(token) {
+                    self.tokens.insert(token.clone(), value.clone());
+                    self.provenance.insert(
+                        token.clone(),
+                        ThemeProvenance::ContextLayer {
+                            condition: layer.condition.to_string(),
+                        },
+                    );
+                }
+            }
+        }
+        self.invalidate_style_snapshot();
+    }
+
+    fn context_layer_may_set(&self, token: &str) -> bool {
+        !matches!(
+            self.provenance.get(token),
+            Some(ThemeProvenance::UserOverride | ThemeProvenance::AccessibilityOverride)
+        )
+    }
+
+    /// Custom properties a node with the context set `set` must define so
+    /// that token layers apply to it and its descendants: every layered token
+    /// whose value under `set` differs from the folded token map. Empty for
+    /// the surface-root set and for themes without layers.
+    pub fn context_token_overrides(&self, set: ContextSetId) -> Vec<(String, String)> {
+        let Some(unfolded) = &self.unfolded_tokens else {
+            return Vec::new();
+        };
+        let mut values: Vec<(&str, &str, Option<&TokenValue>)> = Vec::new();
+        for layer in self.context_layers.iter() {
+            let matches = layer.condition.matches(set);
+            for (css, token, value) in &layer.tokens {
+                if !self.context_layer_may_set(token) {
+                    continue;
+                }
+                let index = match values.iter().position(|(_, known, _)| known == token) {
+                    Some(index) => index,
+                    None => {
+                        values.push((css, token, unfolded.get(token)));
+                        values.len() - 1
+                    }
+                };
+                if matches {
+                    values[index].2 = Some(value);
+                }
+            }
+        }
+        values
+            .into_iter()
+            .filter(|(_, token, value)| *value != self.tokens.get(*token))
+            .filter_map(|(css, _, value)| Some((css.to_owned(), value?.to_string())))
+            .collect()
     }
 
     /// Replace user part rules atomically, preserving this snapshot on invalid CSS.
@@ -1107,6 +1373,53 @@ impl Theme {
         &mut self.modules
     }
 
+    /// Rewrite each `var(--name)` in `value` that names a token visible in
+    /// `module_id`'s scope (its own or a family's) to the explicitly
+    /// qualified `var(--\@module\.token)`, so the value resolves to that
+    /// module's token wherever it is used. The qualified name is written as a
+    /// CSS-escaped identifier so stylesheets and inline styles accept it;
+    /// [`canonical_token_name`] unescapes it. Root tokens and unknown names
+    /// are left alone. `None` when nothing names a module token.
+    pub fn qualify_module_token_references(&self, module_id: &str, value: &str) -> Option<String> {
+        let tokens = &self.modules.get(module_id)?.tokens;
+        if !module_id.starts_with('@') || tokens.is_empty() || !value.contains("var(") {
+            return None;
+        }
+        let mut output = String::with_capacity(value.len());
+        let mut rest = value;
+        let mut changed = false;
+        while let Some(start) = rest.find("var(") {
+            let name_start = start + "var(".len();
+            let after = &rest[name_start..];
+            let leading = after.len() - after.trim_start().len();
+            let name_start = name_start + leading;
+            let name_len = rest[name_start..]
+                .find(|c: char| c == ',' || c == ')' || c.is_whitespace())
+                .unwrap_or(rest.len() - name_start);
+            let name = &rest[name_start..name_start + name_len];
+            output.push_str(&rest[..name_start]);
+            let token = name
+                .strip_prefix("--")
+                .filter(|local| !local.starts_with('@'))
+                .and_then(|local| {
+                    tokens
+                        .keys()
+                        .find(|key| key.len() == local.len() && key.replace('.', "-") == local)
+                });
+            match token {
+                Some(token) => {
+                    output.push_str("--");
+                    push_css_escaped(&mut output, &format!("@{}.{token}", &module_id[1..]));
+                    changed = true;
+                }
+                None => output.push_str(name),
+            }
+            rest = &rest[name_start + name_len..];
+        }
+        output.push_str(rest);
+        changed.then_some(output)
+    }
+
     pub fn style_rules(&self) -> &[ThemeStyleRule] {
         &self.rules
     }
@@ -1138,6 +1451,50 @@ impl Theme {
         Self::compose_layers_with_accessibility(
             base, pack, pack_id, mode, module_layers, user_overrides, &HashMap::new(),
         )
+    }
+
+    /// Record every value of a freshly loaded pack as coming from `id`/`mode`,
+    /// so a pack composed over a base keeps each value's own origin.
+    fn with_pack_provenance(mut self, id: &str, mode: &str) -> Self {
+        let source = ThemeProvenance::ThemePack {
+            id: id.to_string(),
+            mode: mode.to_string(),
+        };
+        let mut keys = self.tokens.keys().cloned().collect::<Vec<_>>();
+        for (component, defaults) in &self.defaults.components {
+            keys.extend(defaults.iter().map(|(property, _)| format!("defaults.{component}.{property}")));
+        }
+        keys.extend(self.keyframes.keys().map(|name| format!("keyframes.{name}")));
+        for (module_id, module) in self.modules.iter() {
+            keys.extend(module.tokens.keys().map(|token| format!("{module_id}.{token}")));
+            for (component, defaults) in &module.defaults.components {
+                keys.extend(defaults.iter().map(|(property, _)| {
+                    format!("module:{module_id}.defaults.{component}.{property}")
+                }));
+            }
+        }
+        for key in keys {
+            self.provenance.insert(key, source.clone());
+        }
+        self
+    }
+
+    /// Compose a derived pack over this base: the derived pack's tokens,
+    /// element defaults, keyframes and `@module` values win; its rules follow
+    /// the base's.
+    pub fn inherit(mut self, derived: Theme, id: &str, mode: &str) -> Theme {
+        let source = ThemeProvenance::ThemePack {
+            id: id.to_string(),
+            mode: mode.to_string(),
+        };
+        merge_theme_layer(&mut self, &derived, &source);
+        merge_theme_modules(&mut self, &derived, &source);
+        self.id = derived.id.clone();
+        self.name = derived.name.clone();
+        self.metadata = derived.metadata.clone();
+        flatten_module_tokens_into(&mut self.tokens, &self.modules);
+        self.invalidate_style_snapshot();
+        self
     }
 
     /// Apply accessibility overrides above the underlying user token layer.
@@ -1232,6 +1589,13 @@ impl Theme {
             );
         }
         merge_theme_modules(&mut composed, pack, &pack_provenance);
+        // A pack composed over the themes it extends knows which of them
+        // supplied each value. Rule keys are positional and stay with the pack.
+        for (key, source) in pack.provenance.iter() {
+            if !key.starts_with("rules.") && composed.provenance.contains_key(key) {
+                composed.provenance.insert(key.clone(), source.clone());
+            }
+        }
         // Overrides land before families are shared, so overriding a family
         // token (`@mesh/glass-material.glass.rim`) reaches every module that
         // uses the family, not only the family's own entry.
@@ -1250,7 +1614,8 @@ impl Theme {
         share_token_families(&mut composed, &module_layers);
 
         flatten_module_tokens_into(&mut composed.tokens, &composed.modules);
-        composed.invalidate_style_snapshot();
+        composed.unfolded_tokens = None;
+        composed.fold_context_layers();
         Ok(composed)
     }
 
@@ -1585,6 +1950,9 @@ impl From<RawTheme> for Theme {
             metadata: raw.metadata,
             modules: Shared(Arc::new(raw.modules)),
             rules: Shared(Arc::new(raw.rules)),
+            context_layers: Shared::default(),
+            root_context: ContextWritesId::NONE,
+            unfolded_tokens: None,
             user_stylesheet: Shared::default(),
             provenance: Shared::default(),
             user_override_diagnostics: Vec::new(),
@@ -1671,6 +2039,9 @@ fn merge_theme_layer(composed: &mut Theme, layer: &Theme, provenance: &ThemeProv
             .provenance
             .insert(format!("keyframes.{name}"), provenance.clone());
     }
+    composed
+        .context_layers
+        .extend(layer.context_layers.iter().cloned());
     let rule_start = composed.rules.len();
     composed.rules.extend_from_slice(&layer.rules);
     for (index, rule) in layer.rules.iter().enumerate() {
@@ -1945,6 +2316,13 @@ pub enum ThemeError {
     Composition(String),
 }
 
+/// Split a scoped theme id (`@scope/module:theme`) into module and theme ids.
+pub fn parse_scoped_theme_id(id: &str) -> Option<(&str, &str)> {
+    let (module, theme) = id.rsplit_once(':')?;
+    (module.starts_with('@') && module.contains('/') && !theme.trim().is_empty() && !theme.contains('/'))
+        .then_some((module, theme))
+}
+
 pub fn default_theme() -> Theme {
     // Recovery is deliberately independent from the filesystem catalog. A
     // configured or discovered path is not an activation authority, so the
@@ -1981,10 +2359,16 @@ pub fn load_theme_from_source(
 }
 
 fn embedded_default_theme() -> Theme {
+    // Tokyo Night extends Material dark; one stylesheet in that order is the
+    // composed pack.
     let mut theme = parse_theme_css(
         "tokyo-night",
         "Tokyo Night",
-        include_str!("../../../../../modules/themes/tokyo-night/theme.css"),
+        concat!(
+            include_str!("../../../../../modules/themes/material/dark.css"),
+            "\n",
+            include_str!("../../../../../modules/themes/tokyo-night/theme.css"),
+        ),
     )
     .expect("embedded default theme css must be valid");
     let platform = parse_theme_css(
@@ -2021,7 +2405,40 @@ pub struct ThemeModuleTarget {
 }
 
 /// Summarize the `@module` blocks of a theme stylesheet, ordered by module id.
+///
+/// Successful summaries are memoized on the full source text: graph
+/// diagnostics and every theme service payload ask for each installed theme,
+/// and parsing them all costs hundreds of milliseconds.
 pub fn theme_module_targets(source: &str) -> Result<Vec<ThemeModuleTarget>, String> {
+    const MAX_ENTRIES: usize = 128;
+    type Memo = HashMap<u64, Vec<(Arc<str>, Arc<Vec<ThemeModuleTarget>>)>>;
+    static MEMO: LazyLock<std::sync::Mutex<Memo>> = LazyLock::new(Default::default);
+    let key = {
+        use std::hash::{BuildHasher, BuildHasherDefault};
+        BuildHasherDefault::<std::collections::hash_map::DefaultHasher>::default().hash_one(source)
+    };
+    let cached = MEMO.lock().ok().and_then(|memo| {
+        memo.get(&key)?
+            .iter()
+            .find(|(text, _)| &**text == source)
+            .map(|(_, targets)| Arc::clone(targets))
+    });
+    if let Some(targets) = cached {
+        return Ok(targets.as_ref().clone());
+    }
+    let targets = Arc::new(parse_theme_module_targets(source)?);
+    if let Ok(mut memo) = MEMO.lock() {
+        if memo.values().map(Vec::len).sum::<usize>() >= MAX_ENTRIES {
+            memo.clear();
+        }
+        memo.entry(key)
+            .or_default()
+            .push((Arc::from(source), Arc::clone(&targets)));
+    }
+    Ok(Arc::unwrap_or_clone(targets))
+}
+
+fn parse_theme_module_targets(source: &str) -> Result<Vec<ThemeModuleTarget>, String> {
     let theme = parse_theme_css("module-targets", "Module targets", source)?;
     let mut targets = theme
         .modules
@@ -2042,7 +2459,9 @@ pub fn theme_module_targets(source: &str) -> Result<Vec<ThemeModuleTarget>, Stri
     Ok(targets)
 }
 
-fn parse_theme_css(id: &str, name: &str, content: &str) -> Result<Theme, String> {
+/// Parse a theme stylesheet held in memory. Relative `url(...)` assets stay
+/// as written.
+pub fn parse_theme_css(id: &str, name: &str, content: &str) -> Result<Theme, String> {
     parse_theme_css_with_asset_base(id, name, content, None)
 }
 
@@ -2104,6 +2523,9 @@ fn lower_theme_rules(
                     "unsupported at-rule '@container' at {:?}",
                     container.span
                 ));
+            }
+            css::Rule::Context(context) => {
+                lower_context_token_layers(context, None, &mut theme.context_layers)?;
             }
             css::Rule::Custom(custom) if custom.name.eq_ignore_ascii_case("module") => {
                 let module_id = parse_module_prelude(&custom.prelude)?;
@@ -2198,10 +2620,62 @@ fn lower_theme_module_rules(rules: &[css::Rule], module: &mut ThemeModule) -> Re
                     container.span
                 ));
             }
+            css::Rule::Context(context) => {
+                return Err(format!(
+                    "@context is not supported inside @module at {:?}; declare the token layer at the top level of the theme stylesheet",
+                    context.span
+                ));
+            }
             css::Rule::Custom(custom) => {
                 return Err(format!(
                     "unsupported at-rule '@{}' at {:?}",
                     custom.name, custom.span
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Lower a theme `@context` block: `:root` token declarations only, with
+/// nested `@context` blocks adding their terms.
+fn lower_context_token_layers(
+    context: &css::ContextRule,
+    outer: Option<&ContextCondition>,
+    layers: &mut Vec<ContextTokenLayer>,
+) -> Result<(), String> {
+    let condition = match outer {
+        Some(outer) => outer.intersect(&context.condition),
+        None => context.condition.clone(),
+    };
+    for rule in &context.rules {
+        match rule {
+            css::Rule::Style(style) if style.selectors.iter().all(is_root_selector) => {
+                let tokens = style
+                    .declarations
+                    .iter()
+                    .filter_map(|declaration| {
+                        Some((
+                            declaration.property.clone(),
+                            css_variable_to_token_name(&declaration.property)?,
+                            parse_token_value(&declaration.raw_value),
+                        ))
+                    })
+                    .collect::<Vec<_>>();
+                if !tokens.is_empty() {
+                    layers.push(ContextTokenLayer {
+                        condition: condition.clone(),
+                        tokens,
+                    });
+                }
+            }
+            css::Rule::Context(nested) => {
+                lower_context_token_layers(nested, Some(&condition), layers)?;
+            }
+            _ => {
+                return Err(format!(
+                    "@context in a theme stylesheet holds only :root token declarations, at {:?}",
+                    context.span
                 ));
             }
         }
@@ -2243,6 +2717,9 @@ fn css_variable_to_token_name(property: &str) -> Option<String> {
 fn css_custom_property_to_token_name(token: &str) -> String {
     if token.starts_with('@') {
         return token.to_string();
+    }
+    if token.starts_with("\\@") {
+        return css_unescape(token);
     }
     let Some((group, rest)) = token.split_once('-') else {
         return token.to_string();
@@ -2325,6 +2802,31 @@ fn parse_token_value(value: &str) -> TokenValue {
     }
 }
 
+/// Append `value` as identifier text, escaping every character an
+/// identifier cannot hold literally.
+fn push_css_escaped(output: &mut String, value: &str) {
+    for c in value.chars() {
+        if !(c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            output.push('\\');
+        }
+        output.push(c);
+    }
+}
+
+/// Undo [`push_css_escaped`]: drop each backslash and keep the character it
+/// escapes.
+fn css_unescape(value: &str) -> String {
+    let mut output = String::with_capacity(value.len());
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => output.extend(chars.next()),
+            c => output.push(c),
+        }
+    }
+    output
+}
+
 /// Split `@scope/module.token.name` into the module ID and its local token.
 ///
 /// Module IDs may themselves contain dots, so the longest known module ID
@@ -2365,6 +2867,38 @@ mod tests {
             );
         }
         theme
+    }
+
+    #[test]
+    fn module_token_references_qualify_to_the_authoring_module() {
+        let mut theme = theme_with_tokens(&[("color.primary", "#111111")]);
+        let mut deck = ThemeModule::default();
+        deck.tokens
+            .insert("deck.metal".into(), TokenValue::String("#123456".into()));
+        theme.modules.insert("@mesh/deck".into(), deck);
+
+        let qualified = theme
+            .qualify_module_token_references(
+                "@mesh/deck",
+                "var( --deck-metal, var(--color-primary)) var(--deck-ink)",
+            )
+            .unwrap();
+        assert_eq!(
+            qualified,
+            r"var( --\@mesh\/deck\.deck\.metal, var(--color-primary)) var(--deck-ink)"
+        );
+        assert_eq!(
+            theme.resolve_token_value(r"--\@mesh\/deck\.deck\.metal"),
+            Ok(Some(TokenValue::String("#123456".into())))
+        );
+        assert_eq!(
+            theme.qualify_module_token_references("@mesh/deck", "var(--color-primary)"),
+            None
+        );
+        assert_eq!(
+            theme.qualify_module_token_references("@mesh/other", "var(--deck-metal)"),
+            None
+        );
     }
 
     #[test]
@@ -3558,6 +4092,153 @@ mod tests {
         .expect("descriptor is valid")
     }
 
+    fn extends_fixture(name: &str, files: &[(&str, &str, &str)]) -> (PathBuf, ThemeCatalog) {
+        let root = std::env::temp_dir().join(format!(
+            "mesh-theme-extends-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut descriptors = Vec::new();
+        for (local, extends, css) in files {
+            let dir = root.join(local);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("theme.css"), css).unwrap();
+            let owner = format!("@t/{local}");
+            descriptors.push(
+                ThemePackDescriptor::new(
+                    format!("{owner}:{local}"),
+                    owner,
+                    *local,
+                    None,
+                    dir,
+                    [("dark".into(), "theme.css".into())],
+                    None,
+                )
+                .unwrap()
+                .with_extends((!extends.is_empty()).then(|| extends.to_string()))
+                .unwrap(),
+            );
+        }
+        (root, ThemeCatalog::from_descriptors(descriptors).unwrap())
+    }
+
+    #[test]
+    fn an_extending_theme_composes_over_its_base() {
+        let (root, catalog) = extends_fixture(
+            "compose",
+            &[
+                (
+                    "base",
+                    "",
+                    ":root { --color-primary: #111111; --spacing-md: 8; }\n\
+                     button { padding: 10; background: var(--color-primary); }\n\
+                     slider::thumb { background: #000000; }\n\
+                     @module \"@t/widget\" { :root { --widget-fill: #222222; --widget-rim: #333333; } }",
+                ),
+                (
+                    "nord",
+                    "@t/base:base",
+                    ":root { --color-primary: #88c0d0; }\n\
+                     button { padding: 12; }\n\
+                     @module \"@t/widget\" { :root { --widget-fill: #444444; } }",
+                ),
+            ],
+        );
+        assert_eq!(
+            catalog
+                .lineage("@t/nord:nord")
+                .iter()
+                .map(|descriptor| descriptor.id.as_str())
+                .collect::<Vec<_>>(),
+            ["@t/base:base", "@t/nord:nord"]
+        );
+        let pack = catalog.load_pack("@t/nord:nord", "dark").unwrap();
+        assert_eq!(pack.id, "@t/nord:nord");
+        let token = |name: &str| pack.resolve_token_value(name).unwrap().map(|value| value.to_string());
+        assert_eq!(token("color.primary").as_deref(), Some("#88c0d0"));
+        assert_eq!(token("spacing.md").as_deref(), Some("8"));
+        assert_eq!(token("@t/widget.widget.fill").as_deref(), Some("#444444"));
+        assert_eq!(token("@t/widget.widget.rim").as_deref(), Some("#333333"));
+        let button = pack.component_defaults("button").unwrap();
+        assert_eq!(button.get("padding").map(String::as_str), Some("12"));
+        assert_eq!(
+            button.get("background").map(String::as_str),
+            Some("var(--color-primary)"),
+            "the base's element rules reach the derived theme and resolve against its roles"
+        );
+        assert_eq!(pack.style_rules().len(), 1);
+
+        let composed = Theme::compose_layers(
+            &default_theme(),
+            &pack,
+            "@t/nord:nord",
+            "dark",
+            Vec::new(),
+            &HashMap::new(),
+        )
+        .unwrap();
+        let from = |pack: &str| ThemeProvenance::ThemePack {
+            id: pack.into(),
+            mode: "dark".into(),
+        };
+        assert_eq!(composed.provenance_for("color.primary"), Some(&from("@t/nord:nord")));
+        assert_eq!(composed.provenance_for("spacing.md"), Some(&from("@t/base:base")));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_base_edit_changes_the_derived_pack_fingerprint() {
+        let (root, catalog) = extends_fixture(
+            "fingerprint",
+            &[
+                ("base", "", ":root { --spacing-md: 8; }"),
+                ("nord", "@t/base:base", ":root { --spacing-sm: 4; }"),
+                ("solo", "", ":root { --spacing-sm: 4; }"),
+            ],
+        );
+        let before = catalog.pack_fingerprint("@t/nord:nord", "dark").unwrap();
+        std::fs::write(root.join("base/theme.css"), ":root { --spacing-md: 9; }").unwrap();
+        assert_ne!(catalog.pack_fingerprint("@t/nord:nord", "dark").unwrap(), before);
+        let solo = catalog.lineage("@t/solo:solo")[0];
+        assert_eq!(
+            catalog.pack_fingerprint("@t/solo:solo", "dark").unwrap(),
+            solo.default_source().fingerprint().unwrap(),
+            "a theme without a base keeps its own source fingerprint"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_broken_extends_chain_loads_what_resolves() {
+        let (root, catalog) = extends_fixture(
+            "broken",
+            &[
+                ("orphan", "@t/missing:missing", ":root { --spacing-md: 8; }"),
+                ("a", "@t/b:b", ":root { --spacing-md: 1; }"),
+                ("b", "@t/a:a", ":root { --spacing-sm: 2; }"),
+            ],
+        );
+        assert_eq!(catalog.lineage("@t/orphan:orphan").len(), 1);
+        assert!(catalog.load_pack("@t/orphan:orphan", "dark").is_ok());
+        let cycle = catalog.lineage("@t/a:a");
+        assert_eq!(
+            cycle.iter().map(|descriptor| descriptor.id.as_str()).collect::<Vec<_>>(),
+            ["@t/b:b", "@t/a:a"]
+        );
+        let pack = catalog.load_pack("@t/a:a", "dark").unwrap();
+        assert_eq!(pack.token("spacing.md"), Some(&TokenValue::Number(1.0)));
+        assert_eq!(pack.token("spacing.sm"), Some(&TokenValue::Number(2.0)));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn extends_must_name_a_scoped_theme() {
+        let descriptor = catalog_descriptor("@mesh/nord", "nord");
+        assert!(descriptor.clone().with_extends(Some("material".into())).is_err());
+        assert!(descriptor.clone().with_extends(Some("@mesh/nord:nord".into())).is_err());
+        assert!(descriptor.with_extends(Some("@mesh/material:material".into())).is_ok());
+    }
+
     #[test]
     fn theme_catalog_resolves_a_bare_local_id_when_one_pack_claims_it() {
         let catalog = ThemeCatalog::from_descriptors([catalog_descriptor("@mesh/nord", "nord")])
@@ -3711,6 +4392,51 @@ mod tests {
                 )
                 .unwrap(),
             "dark"
+        );
+    }
+
+    #[test]
+    fn manual_mode_missing_from_a_theme_resolves_a_declared_mode() {
+        let single = ThemePackDescriptor::new(
+            "@mesh/example-theme:night",
+            "@mesh/example-theme",
+            "night",
+            None,
+            "/modules/@mesh/example-theme",
+            [("dark".into(), "themes/dark/theme.css".into())],
+            Some("dark".into()),
+        )
+        .unwrap();
+        assert_eq!(
+            ThemeModePolicy::Manual
+                .select_mode(&single.modes, &single.default_mode, Some("light"), None, 0)
+                .unwrap(),
+            "dark"
+        );
+
+        let named = ThemePackDescriptor::new(
+            "@mesh/example-theme:paper",
+            "@mesh/example-theme",
+            "paper",
+            None,
+            "/modules/@mesh/example-theme",
+            [
+                ("day".into(), "themes/day/theme.css".into()),
+                ("night".into(), "themes/night/theme.css".into()),
+            ],
+            Some("day".into()),
+        )
+        .unwrap()
+        .with_mode_metadata([
+            ("day".into(), ThemeMetadata::new("day", "light", "normal")),
+            ("night".into(), ThemeMetadata::new("night", "dark", "normal")),
+        ])
+        .unwrap();
+        assert_eq!(
+            ThemeModePolicy::Manual
+                .select_mode(&named.modes, &named.default_mode, Some("dark"), None, 0)
+                .unwrap(),
+            "night"
         );
     }
 
@@ -3916,6 +4642,106 @@ impl From<mesh_core_files::ContainedFileError> for ThemeSourceError {
                 path,
                 source: std::io::Error::new(std::io::ErrorKind::Interrupted, "read cancelled"),
             },
+        }
+    }
+}
+
+#[cfg(test)]
+mod context_layer_tests {
+    use super::*;
+
+    const PACK: &str = r#"
+        :root { --spacing-md: 12px; --color-primary: #112233; }
+        @context (density: compact) { :root { --spacing-md: 6px; --control-target-min: 28px; } }
+        @context (orientation: vertical) {
+            @context (density: compact) { :root { --spacing-md: 4px; } }
+        }
+    "#;
+
+    fn composed(overrides: &HashMap<String, TokenValue>) -> Theme {
+        let pack = parse_theme_css("pack", "Pack", PACK).unwrap();
+        assert_eq!(pack.context_layers().len(), 2);
+        Theme::compose_layers(&default_theme(), &pack, "@me/pack:pack", "dark", Vec::new(), overrides)
+            .unwrap()
+    }
+
+    fn writes(json: serde_json::Value) -> ContextWrites {
+        let (writes, errors) = ContextWrites::from_json(&json);
+        assert!(errors.is_empty(), "{errors:?}");
+        writes
+    }
+
+    #[test]
+    fn layers_fold_for_the_root_set_and_report_their_origin() {
+        let mut theme = composed(&HashMap::new());
+        assert_eq!(theme.token("spacing.md").unwrap().to_string(), "12px");
+        assert_eq!(theme.token("control.target.min").unwrap().to_string(), "32px");
+        assert_eq!(
+            theme.provenance_for("control.target.min"),
+            Some(&ThemeProvenance::ContractDefault)
+        );
+
+        let before = theme.revision();
+        theme.set_root_context(&writes(serde_json::json!({ "density": "compact" })));
+        assert_ne!(theme.revision(), before);
+        assert_eq!(theme.token("spacing.md").unwrap().to_string(), "6px");
+        assert_eq!(theme.token("control.target.min").unwrap().to_string(), "28px");
+        assert_eq!(
+            theme.provenance_for("spacing.md"),
+            Some(&ThemeProvenance::ContextLayer {
+                condition: "(density: compact)".into()
+            })
+        );
+
+        theme.set_root_context(&ContextWrites::default());
+        assert_eq!(theme.token("spacing.md").unwrap().to_string(), "12px");
+        assert_eq!(theme.token("control.target.min").unwrap().to_string(), "32px");
+    }
+
+    #[test]
+    fn a_set_that_differs_from_the_root_gets_the_difference_as_custom_properties() {
+        let mut theme = composed(&HashMap::new());
+        theme.set_root_context(&writes(serde_json::json!({ "density": "compact" })));
+        let root = theme.root_context_set();
+        assert_eq!(theme.context_token_overrides(root), Vec::new());
+
+        let vertical = root.with(&writes(serde_json::json!({ "orientation": "vertical" })));
+        assert_eq!(
+            theme.context_token_overrides(vertical),
+            [("--spacing-md".to_string(), "4px".to_string())]
+        );
+        let mut regular = theme
+            .context_token_overrides(root.with(&writes(serde_json::json!({ "density": "regular" }))));
+        regular.sort();
+        assert_eq!(
+            regular,
+            [
+                ("--control-target-min".to_string(), "32px".to_string()),
+                ("--spacing-md".to_string(), "12px".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn user_overrides_outrank_layers_and_other_selectors_are_rejected() {
+        let overrides = HashMap::from([("spacing.md".to_string(), TokenValue::String("9px".into()))]);
+        let mut theme = composed(&overrides);
+        theme.set_root_context(&writes(serde_json::json!({ "density": "compact" })));
+        assert_eq!(theme.token("spacing.md").unwrap().to_string(), "9px");
+        assert_eq!(theme.token("control.target.min").unwrap().to_string(), "28px");
+        assert!(
+            theme
+                .context_token_overrides(ContextSetId::DEFAULT)
+                .iter()
+                .all(|(name, _)| name != "--spacing-md")
+        );
+
+        for css in [
+            "@context (density: compact) { button { padding: 0; } }",
+            "@module \"@me/a\" { @context (density: compact) { :root { --gap: 0; } } }",
+            "@context (density: tiny) { :root { --gap: 0; } }",
+        ] {
+            assert!(parse_theme_css("pack", "Pack", css).is_err(), "{css}");
         }
     }
 }

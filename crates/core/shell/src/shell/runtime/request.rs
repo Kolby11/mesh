@@ -679,6 +679,19 @@ impl Shell {
                 ..
             } = effect;
             let source_module = context.source.module_id.clone();
+            if let (CoreRequest::SwitchProfile { profile_id }, Some(call_id)) = (&request, call_id)
+            {
+                let profile_id = profile_id.clone();
+                self.effect_scheduler.set_active_context(context);
+                let (outcome, receiver) = tokio::sync::oneshot::channel();
+                let followups = self.apply_switch_profile_with_ack(&profile_id, Some(outcome));
+                self.enqueue_effects(followups);
+                self.effect_scheduler.clear_active_context();
+                self.pending_profile_switch_calls
+                    .push((call_id, profile_id, receiver));
+                self.settle_profile_switch_calls();
+                continue;
+            }
             let writes_before = self.durable_write_pending();
             self.effect_scheduler.set_active_context(context);
             let mut result = self.apply_request(request);
@@ -711,6 +724,7 @@ impl Shell {
                 }
             }
         }
+        self.settle_profile_switch_calls();
         let report = self.effect_scheduler.finish_frame();
         self.report_effect_scheduler(&report);
         report
@@ -752,6 +766,44 @@ impl Shell {
             pending.call_ids.push(call_id);
         } else if let Some(pending) = self.pending_profile_write.as_mut() {
             pending.call_ids.push(call_id);
+        }
+    }
+
+    /// Answer the `switch_profile` calls whose transaction committed or was
+    /// rejected. A switch that ends without either (the requested profile was
+    /// already active, say) is answered from the active profile.
+    pub(in crate::shell) fn settle_profile_switch_calls(&mut self) {
+        if self.pending_profile_switch_calls.is_empty() {
+            return;
+        }
+        for (call_id, profile_id, mut receiver) in
+            std::mem::take(&mut self.pending_profile_switch_calls)
+        {
+            let outcome = match receiver.try_recv() {
+                Ok(crate::shell::types::IpcProfileSwitchResponse::Committed { .. }) => Ok(()),
+                Ok(crate::shell::types::IpcProfileSwitchResponse::Rejected { reason, .. }) => {
+                    Err(reason)
+                }
+                Ok(crate::shell::types::IpcProfileSwitchResponse::Superseded {
+                    superseded_by,
+                    ..
+                }) => Err(format!(
+                    "superseded by a later switch to '{superseded_by}'"
+                )),
+                Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {
+                    self.pending_profile_switch_calls
+                        .push((call_id, profile_id, receiver));
+                    continue;
+                }
+                Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
+                    if self.active_profile_id.as_deref() == Some(profile_id.as_str()) {
+                        Ok(())
+                    } else {
+                        Err(format!("profile switch to '{profile_id}' did not complete"))
+                    }
+                }
+            };
+            self.settle_core_service_call(call_id, outcome);
         }
     }
 
@@ -1514,7 +1566,7 @@ impl Shell {
         // Skipping also protects the window from the synthetic 1x1 hidden
         // geometry below, which on a non-resizable window would be sent to the
         // compositor as a 1x1 min *and* max size.
-        if surface.role == mesh_core_wayland::SurfaceRole::Window {
+        if surface.role.is_compositor_sized() {
             return;
         }
 
@@ -1650,7 +1702,7 @@ impl Shell {
         Ok(requests)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "harness"))]
     pub(in crate::shell) fn drain_requests(
         &mut self,
         requests: &mut VecDeque<impl Into<SourcedRequest>>,
@@ -1708,27 +1760,39 @@ impl Shell {
                 Ok(VecDeque::new())
             }
             CoreRequest::ToggleSurface { surface_id } => {
-                let surface_id = self.resolve_root_surface_id(surface_id);
-                let visible = self
-                    .core
-                    .surfaces
-                    .get(&surface_id)
-                    .map(|state| !state.visible)
-                    .unwrap_or(true);
-                self.set_surface_visibility(surface_id, visible)
+                let targets = self.resolve_surface_targets(surface_id);
+                let visible = !targets.iter().any(|surface_id| {
+                    self.core
+                        .surfaces
+                        .get(surface_id)
+                        .is_some_and(|state| state.visible)
+                });
+                let mut requests = VecDeque::new();
+                if visible {
+                    let peers = self.exclusive_group_peers(&targets);
+                    requests.extend(self.set_surfaces_visibility(peers, false)?);
+                }
+                requests.extend(self.set_surfaces_visibility(targets, visible)?);
+                Ok(requests)
             }
             CoreRequest::ShowSurface { surface_id } => {
-                let surface_id = self.resolve_root_surface_id(surface_id);
-                self.set_surface_visibility(surface_id, true)
+                let targets = self.resolve_surface_targets(surface_id);
+                let peers = self.exclusive_group_peers(&targets);
+                let mut requests = self.set_surfaces_visibility(peers, false)?;
+                requests.extend(self.set_surfaces_visibility(targets, true)?);
+                Ok(requests)
             }
             CoreRequest::HideSurface { surface_id } => {
-                let surface_id = self.resolve_root_surface_id(surface_id);
-                self.pending_popover_hides.remove(&surface_id);
-                self.set_surface_visibility(surface_id, false)
+                let targets = self.resolve_surface_targets(surface_id);
+                for surface_id in &targets {
+                    self.pending_popover_hides.remove(surface_id);
+                }
+                self.set_surfaces_visibility(targets, false)
             }
             CoreRequest::FocusSurface { surface_id } => {
-                let surface_id = self.resolve_root_surface_id(surface_id);
-                self.focus_surface_from_keyboard(&surface_id);
+                if let Some(surface_id) = self.resolve_surface_targets(surface_id).first() {
+                    self.focus_surface_from_keyboard(surface_id);
+                }
                 Ok(VecDeque::new())
             }
             CoreRequest::HidePopover {
@@ -1749,6 +1813,10 @@ impl Shell {
                     }
                     Some(mesh_core_wayland::SurfaceRole::Layer) => {
                         mesh_core_wayland::SurfaceRole::Window
+                    }
+                    Some(mesh_core_wayland::SurfaceRole::Lock) => {
+                        tracing::warn!(%surface_id, "a lock surface never changes role");
+                        return Ok(VecDeque::new());
                     }
                     None => {
                         tracing::warn!(%surface_id, "cannot toggle surface role: no such surface");
@@ -1782,6 +1850,35 @@ impl Shell {
                 source_capabilities,
             } => {
                 let interface_canonical = canonical_interface_name_cow(&interface);
+                if self.stands_in_for(interface_canonical.as_ref()) {
+                    self.pending_service_call_routes.insert(
+                        call_id,
+                        ServiceCallRoute {
+                            interface: interface_canonical.to_string(),
+                            instance_id: source_instance_id,
+                            module_id: source_module_id.clone(),
+                            generation: 0,
+                        },
+                    );
+                    let call = mesh_core_backend::CallId::from_raw(call_id);
+                    let rejected = self.reject_service_command(
+                        &interface,
+                        &command,
+                        &payload,
+                        &source_module_id,
+                        &source_capabilities,
+                        call,
+                    );
+                    let interface = interface_canonical.into_owned();
+                    let stand_ins = self
+                        .service_stand_ins
+                        .as_mut()
+                        .expect("stands_in_for checked the stand-ins");
+                    let (status, result) =
+                        stand_ins.answer(&interface, &command, payload, source_module_id, rejected);
+                    self.complete_service_call_route(call, &status, &result);
+                    return Ok(VecDeque::new());
+                }
                 let generation = self
                     .backend_runtimes
                     .get(interface_canonical.as_ref())
@@ -1793,6 +1890,10 @@ impl Shell {
                     module_id: source_module_id.clone(),
                     generation,
                 };
+                let recorded = self
+                    .service_stand_ins
+                    .is_some()
+                    .then(|| (route.interface.clone(), payload.clone(), source_module_id.clone()));
                 self.pending_service_call_routes.insert(call_id, route);
                 let result = self.dispatch_service_command_with_call_id(
                     &interface,
@@ -1802,6 +1903,19 @@ impl Shell {
                     &source_capabilities,
                     mesh_core_backend::CallId::from_raw(call_id),
                 );
+                if let Some((interface, payload, source)) = recorded
+                    && let Some(stand_ins) = self.service_stand_ins.as_mut()
+                {
+                    let status = if result.get("queued").and_then(|value| value.as_bool()) == Some(true) {
+                        "queued"
+                    } else {
+                        result
+                            .get("status")
+                            .and_then(|value| value.as_str())
+                            .unwrap_or("failed")
+                    };
+                    stand_ins.record_core_call(&interface, &command, payload, source, status);
+                }
                 if result.get("queued").and_then(|value| value.as_bool()) != Some(true) {
                     let status = result
                         .get("status")
@@ -1987,6 +2101,9 @@ impl Shell {
             CoreRequest::SetTheme { theme_id, scope } => self.apply_set_theme(&theme_id, scope),
             CoreRequest::SetThemeMode { mode } => self.apply_set_theme_mode(&mode),
             CoreRequest::SetLocale { locale } => self.apply_set_locale(&locale),
+            CoreRequest::SetHourCycle { hour_cycle } => {
+                self.apply_set_hour_cycle(hour_cycle.as_deref())
+            }
             CoreRequest::SetIconTheme { theme_id } => self.apply_set_icon_theme(&theme_id),
             CoreRequest::SetFontSize { size } => self.apply_set_font_size(size),
             CoreRequest::SetShellScale { scale } => self.apply_set_shell_scale(scale),
@@ -2040,6 +2157,9 @@ impl Shell {
                 instance_id,
                 prop,
             } => self.apply_set_module_prop(&module_id, instance_id.as_deref(), &prop, None),
+            CoreRequest::SetLayoutPreference { key, value, scope } => {
+                self.apply_layout_preference(&key, value.as_deref(), &scope)
+            }
             CoreRequest::ApplyNodeSlot {
                 profile_id,
                 root_instance,
@@ -2121,6 +2241,8 @@ impl Shell {
             CoreRequest::RunDebugBenchmark { scenario_id } => {
                 self.apply_run_debug_benchmark(&scenario_id)
             }
+            CoreRequest::LockSession => self.apply_lock_session(),
+            CoreRequest::AuthenticateSession { secret } => self.apply_authenticate_session(secret),
             CoreRequest::Shutdown => {
                 self.begin_shutdown();
                 Ok(VecDeque::new())
@@ -2156,9 +2278,12 @@ impl Shell {
         )
     }
 
-    /// Every service call passes here, from proxies and from core callers
-    /// alike, so this check is the one authorization no caller can skip.
-    fn dispatch_service_command_with_call_id(
+    /// The error result for a service call that the caller may not make or
+    /// whose payload breaks the contract, recorded as a method call; `None`
+    /// when the call may be dispatched. Every service call passes here, from
+    /// proxies, core callers and stand-in services alike, so this check is the
+    /// one authorization no caller can skip.
+    fn reject_service_command(
         &mut self,
         interface: &str,
         command: &str,
@@ -2166,7 +2291,7 @@ impl Shell {
         source_module_id: &str,
         source_capabilities: &mesh_core_capability::CapabilitySet,
         call_id: mesh_core_backend::CallId,
-    ) -> serde_json::Value {
+    ) -> Option<serde_json::Value> {
         let interface_canonical = canonical_interface_name_cow(interface);
         let service_caps = service_capabilities(interface_canonical.as_ref());
         let required = &service_caps.control;
@@ -2206,12 +2331,12 @@ impl Shell {
                 })),
                 error: Some("capability_denied".to_string()),
             });
-            return serde_json::json!({
+            return Some(serde_json::json!({
                 "ok": false,
                 "error": "capability_denied",
                 "status": "capability_denied",
                 "call_id": call_id.raw(),
-            });
+            }));
         }
 
         if !self.service_command_is_supported(interface_canonical.as_ref(), command) {
@@ -2242,12 +2367,12 @@ impl Shell {
                 })),
                 error: Some(message.clone()),
             });
-            return serde_json::json!({
+            return Some(serde_json::json!({
                 "ok": false,
                 "error": message,
                 "status": "unsupported_service_command",
                 "call_id": call_id.raw(),
-            });
+            }));
         }
 
         if let Err(message) = mesh_core_backend::validate_command_payload(payload) {
@@ -2271,7 +2396,7 @@ impl Shell {
                     .and_then(|value| value.as_str())
                     .map(ToOwned::to_owned),
             });
-            return result;
+            return Some(result);
         }
 
         if let Some(contract) = compiled_contract.as_ref() {
@@ -2310,8 +2435,32 @@ impl Shell {
                         .and_then(|value| value.as_str())
                         .map(ToOwned::to_owned),
                 });
-                return result;
+                return Some(result);
             }
+        }
+
+        None
+    }
+
+    fn dispatch_service_command_with_call_id(
+        &mut self,
+        interface: &str,
+        command: &str,
+        payload: &serde_json::Value,
+        source_module_id: &str,
+        source_capabilities: &mesh_core_capability::CapabilitySet,
+        call_id: mesh_core_backend::CallId,
+    ) -> serde_json::Value {
+        let interface_canonical = canonical_interface_name_cow(interface);
+        if let Some(rejected) = self.reject_service_command(
+            interface,
+            command,
+            payload,
+            source_module_id,
+            source_capabilities,
+            call_id,
+        ) {
+            return rejected;
         }
 
         let interface = interface_canonical.as_ref();
@@ -3059,6 +3208,89 @@ impl Shell {
         }
     }
 
+    /// Visible root surfaces that share a `mesh.surface.exclusive_group` with
+    /// one of `targets` and are not themselves targets: showing a target
+    /// hides them.
+    pub(in crate::shell) fn exclusive_group_peers(&self, targets: &[SurfaceId]) -> Vec<SurfaceId> {
+        let catalog = self.frontend_catalog.snapshot().catalog;
+        let group_of = |runtime: &ComponentRuntime| {
+            catalog
+                .module(runtime.component.id())
+                .and_then(|entry| entry.compiled.manifest.surface_layout.as_ref())
+                .and_then(|layout| layout.exclusive_group.clone())
+        };
+        let roots = || {
+            self.components
+                .iter()
+                .filter(|runtime| runtime.parent.popup_parent_surface.is_none())
+        };
+        let groups = roots()
+            .filter(|runtime| targets.iter().any(|target| *target == runtime.surface_id))
+            .filter_map(group_of)
+            .collect::<std::collections::HashSet<_>>();
+        if groups.is_empty() {
+            return Vec::new();
+        }
+        roots()
+            .filter(|runtime| !targets.iter().any(|target| *target == runtime.surface_id))
+            .filter(|runtime| {
+                self.core
+                    .surfaces
+                    .get(runtime.surface_id.as_str())
+                    .is_some_and(|state| state.visible)
+            })
+            .filter(|runtime| group_of(runtime).is_some_and(|group| groups.contains(&group)))
+            .map(|runtime| runtime.surface_id.to_string())
+            .collect()
+    }
+
+    /// The root surfaces a surface command addresses: the surface or single
+    /// module root `name` identifies, otherwise every active root surface
+    /// whose manifest declares `name` in `mesh.surface.aliases`. An unknown
+    /// name is returned as is, so the caller reports it as before.
+    pub(in crate::shell) fn resolve_surface_targets(&self, name: SurfaceId) -> Vec<SurfaceId> {
+        let resolved = self.resolve_root_surface_id(name.clone());
+        let known = self.surfaces.contains_key(&resolved)
+            || self
+                .components
+                .iter()
+                .any(|runtime| runtime.surface_id == resolved.as_str());
+        if known {
+            return vec![resolved];
+        }
+        let catalog = self.frontend_catalog.snapshot().catalog;
+        let aliased: Vec<SurfaceId> = self
+            .components
+            .iter()
+            .filter(|runtime| runtime.parent.popup_parent_surface.is_none())
+            .filter(|runtime| {
+                catalog
+                    .module(runtime.component.id())
+                    .and_then(|entry| entry.compiled.manifest.surface_layout.as_ref())
+                    .and_then(|layout| layout.aliases.as_ref())
+                    .is_some_and(|aliases| aliases.iter().any(|alias| *alias == name))
+            })
+            .map(|runtime| runtime.surface_id.to_string())
+            .collect();
+        if aliased.is_empty() {
+            vec![resolved]
+        } else {
+            aliased
+        }
+    }
+
+    fn set_surfaces_visibility(
+        &mut self,
+        targets: Vec<SurfaceId>,
+        visible: bool,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let mut requests = VecDeque::new();
+        for surface_id in targets {
+            requests.extend(self.set_surface_visibility(surface_id, visible)?);
+        }
+        Ok(requests)
+    }
+
     /// The surface whose user gesture is showing `surface_id`, or `Some(None)`
     /// for an IPC command. `None` when nothing the user did asked for it, such
     /// as a notification shown by a service event.
@@ -3171,6 +3403,14 @@ impl Shell {
         visible: bool,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         tracing::debug!("set_surface_visibility surface_id={surface_id} visible={visible}");
+        if self
+            .surfaces
+            .get(&surface_id)
+            .is_some_and(|surface| surface.role == mesh_core_wayland::SurfaceRole::Lock)
+        {
+            tracing::warn!(%surface_id, "only the session-lock authority shows or hides a lock surface");
+            return Ok(VecDeque::new());
+        }
         if !visible {
             self.forget_hover_bridge(&surface_id);
             self.pending_popover_hides.remove(&surface_id);
@@ -3231,6 +3471,7 @@ impl Shell {
         }
 
         self.return_keyboard_to_opener(&surface_id);
+        let mut leave_effects = self.release_pointer_from_hidden_surface(&surface_id);
         let hide_transition = self
             .components
             .iter()
@@ -3278,10 +3519,37 @@ impl Shell {
                     surface.keyboard_mode = previous_mode;
                 }
             }
-            return Ok(VecDeque::new());
+            return Ok(leave_effects);
         }
 
-        self.set_surface_visibility_now(surface_id, false)
+        leave_effects.extend(self.set_surface_visibility_now(surface_id, false)?);
+        Ok(leave_effects)
+    }
+
+    /// A surface the shell hides gets no `wl_pointer.leave` while it plays
+    /// its exit or after its role is destroyed, so its hover state and
+    /// tooltip would outlive it and reappear on the next show. Deliver the
+    /// leave the compositor will not.
+    fn release_pointer_from_hidden_surface(&mut self, surface_id: &str) -> VecDeque<SourcedRequest> {
+        let Some(index) = self.component_index_for_surface(surface_id) else {
+            return VecDeque::new();
+        };
+        if self.component_is_quarantined(index) {
+            return VecDeque::new();
+        }
+        let runtime = &mut self.components[index];
+        let (width, height) = runtime.parent.known_surface_size.unwrap_or((1, 1));
+        let theme = runtime.pinned_theme.as_deref().unwrap_or(self.theme.active());
+        match runtime
+            .component
+            .handle_input(theme, width, height, ComponentInput::PointerLeave)
+        {
+            Ok(emitted) => runtime.effect_origin().attribute(emitted).collect(),
+            Err(error) => {
+                self.contain_component_failure(index, "callback", &error);
+                VecDeque::new()
+            }
+        }
     }
 
     fn sibling_popover_hides(
@@ -3480,9 +3748,11 @@ impl Shell {
             .target_mut(crate::shell::types::TargetRef::Child(child_index))
             .known_surface_size = Some(target_surface_size);
 
-        let emitted = match self.components[index].component.handle_child_surface_input(
+        let runtime = &mut self.components[index];
+        let theme = runtime.pinned_theme.as_deref().unwrap_or(self.theme.active());
+        let emitted = match runtime.component.handle_child_surface_input(
             &node_key,
-            self.theme.active(),
+            theme,
             component_surface_size.0,
             component_surface_size.1,
             (content_padding.0 as f32, content_padding.1 as f32),
@@ -3539,7 +3809,7 @@ impl Shell {
             let is_window = self
                 .surfaces
                 .get(&surface_id)
-                .is_some_and(|surface| surface.role == mesh_core_wayland::SurfaceRole::Window);
+                .is_some_and(|surface| surface.role.is_compositor_sized());
             if let Some(index) = self
                 .components
                 .iter()
@@ -3564,6 +3834,10 @@ impl Shell {
                     }
                 }
                 self.destroy_all_child_surfaces(index);
+                // The canvas pins the hidden surface's node recordings, the
+                // images they draw and its GPU targets. Showing again records
+                // into a new canvas; the retained tree and its state stay.
+                self.components[index].parent.paint_buffer = None;
                 if is_window {
                     // A hidden xdg_toplevel is destroyed rather than detached.
                     // Invalidate the shell-side description of that object at
@@ -3698,6 +3972,11 @@ fn core_service_request(
             instance_id: optional_text("instance_id"),
             prop: text("prop")?,
         }),
+        ("mesh.settings", "set_layout_preference") => Some(CoreRequest::SetLayoutPreference {
+            key: text("key")?,
+            value: optional_text("value"),
+            scope: text("scope")?,
+        }),
         ("mesh.packages", "set_module_enabled") => Some(CoreRequest::SetModuleEnabled {
             module_id: text("module_id")?,
             enabled: payload.get("enabled")?.as_bool()?,
@@ -3792,12 +4071,14 @@ fn profiling_trigger_for_request(request: &CoreRequest) -> &'static str {
         CoreRequest::SetKeyboardSetting { .. } => "set_keyboard_setting",
         CoreRequest::SetBackdropImage { .. } => "set_backdrop_image",
         CoreRequest::SetLocale { .. } => "set_locale",
+        CoreRequest::SetHourCycle { .. } => "set_hour_cycle",
         CoreRequest::SetProvider { .. } => "set_provider",
         CoreRequest::SetModuleEnabled { .. } => "set_module_enabled",
         CoreRequest::InstallModule { .. } => "install_module",
         CoreRequest::UninstallModule { .. } => "uninstall_module",
         CoreRequest::SetProviderSetting { .. } => "set_provider_setting",
         CoreRequest::SetModuleProp { .. } => "set_module_prop",
+        CoreRequest::SetLayoutPreference { .. } => "set_layout_preference",
         CoreRequest::ApplyNodeSlot { .. } => "apply_node_slot",
         CoreRequest::ApplyNodeSlots { .. } => "apply_node_slots",
         CoreRequest::ResetNodeSlot { .. } => "reset_node_slot",
@@ -3811,6 +4092,8 @@ fn profiling_trigger_for_request(request: &CoreRequest) -> &'static str {
         CoreRequest::OpenDebugSource { .. } => "open_debug_source",
         CoreRequest::ToggleDebugProfiling => "toggle_debug_profiling",
         CoreRequest::RunDebugBenchmark { .. } => "run_debug_benchmark",
+        CoreRequest::LockSession => "lock_session",
+        CoreRequest::AuthenticateSession { .. } => "authenticate_session",
         CoreRequest::Shutdown => "shutdown",
     }
 }
@@ -3874,7 +4157,7 @@ fn durable_write_key(request: &CoreRequest) -> Option<String> {
     Some(match request {
         CoreRequest::SetTheme { .. } => "theme".into(),
         CoreRequest::SetThemeMode { .. } => "theme_mode".into(),
-        CoreRequest::SetLocale { .. } => "locale".into(),
+        CoreRequest::SetLocale { .. } | CoreRequest::SetHourCycle { .. } => "locale".into(),
         CoreRequest::SetIconTheme { .. } => "icon_theme".into(),
         CoreRequest::SetFontSize { .. } => "font_size".into(),
         CoreRequest::SetShellScale { .. } => "shell_scale".into(),
@@ -3892,6 +4175,7 @@ fn durable_write_key(request: &CoreRequest) -> Option<String> {
             module_id, field, ..
         } => format!("provider_setting:{module_id}:{field}"),
         CoreRequest::SetModuleEnabled { module_id, .. } => format!("enabled:{module_id}"),
+        CoreRequest::SetLayoutPreference { key, scope, .. } => format!("layout:{scope}:{key}"),
         CoreRequest::SetModuleProp {
             module_id,
             instance_id,

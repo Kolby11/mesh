@@ -40,6 +40,7 @@
   "ruler.battery": "Battery {value}%",
   "ruler.battery_charging": "Charging, {value}%",
   "ruler.notes_hint": "{count} notifications. Click to hold popups",
+  "ruler.quiet": "held",
   "ruler.quiet_on_hint": "Popups are held. Click to release",
   "weekday.1": "Sun",
   "weekday.2": "Mon",
@@ -49,5 +50,7 @@
   "weekday.6": "Fri",
   "weekday.7": "Sat",
   "ruler.apps_short": "APPS",
-  "plan.label": "PLAN · LEVEL 01 · 1:100"
+  "plan.label": "PLAN · LEVEL 01 · 1:100",
+  "ruler.settings": "SETUP",
+  "ruler.settings_hint": "Open Settings"
 }

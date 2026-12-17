@@ -1,0 +1,48 @@
+<template>
+    <row class="nf-notice-face" onclick={openList} aria-label={summary}>
+        <icon class="nf-bell" name={unread > 0 and "notifications" or "notifications-disabled"} size="22" />
+        <column class="nf-copy">
+            <text class="nf-summary">{summary}</text>
+            <text class="nf-body">{body}</text>
+        </column>
+        {#if unread > 0}
+            <text class="nf-count">{tostring(unread)}</text>
+        {/if}
+    </row>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ok, notifications = pcall(require, "mesh.notifications")
+
+onopen = nil
+summary = ""
+body = ""
+unread = 0
+
+if ok then
+    effect(function()
+        local list = notifications.available and notifications.notifications or {}
+        unread = #list
+        local latest = list[1]
+        summary = latest and (latest.summary ~= "" and latest.summary or latest.app_name) or t("notifications.none")
+        body = latest and latest.body or t("notifications.caught_up")
+    end)
+else
+    summary = t("notifications.none")
+    body = t("notifications.caught_up")
+end
+
+function openList()
+    if onopen then onopen("notifications") end
+end
+</script>
+
+<style>
+    .nf-notice-face { width: 100%; height: 100%; padding: 0 18px 0 14px; gap: 12px; align-items: center; }
+    .nf-bell { width: 22px; height: 22px; flex-shrink: 0; color: var(--island-text); }
+    .nf-copy { flex-grow: 1; flex-shrink: 1; min-width: 0; gap: 0; justify-content: center; }
+    .nf-summary { height: auto; font-size: 13px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text); }
+    .nf-body { height: auto; font-size: 11px; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text-muted); }
+    .nf-count { font-size: 14px; font-weight: 700; color: var(--island-accent); }
+</style>

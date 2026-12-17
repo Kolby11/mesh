@@ -24,32 +24,32 @@ available = false
 recording = false
 elapsed = "00:00"
 
-local ticking = false
+local ticker = nil
 local render
 
 -- The elapsed time advances once a second only while recording, so an idle
 -- bar does not wake for it.
 local function tick_while_recording()
-    if ticking then return end
-    ticking = true
-    task.spawn(function()
-        while recording do
-            task.sleep(1000)
-            if recording then render() end
+    if ticker then return end
+    ticker = task.every(1000, function()
+        if recording then
+            render()
+        else
+            ticker:cancel()
+            ticker = nil
         end
-        ticking = false
     end)
 end
 
 function render()
-    available = recorder.available == true or recorder.recording == true
-    recording = recorder.available == true and recorder.recording == true
+    available = recorder.available or recorder.recording
+    recording = recorder.available and recorder.recording
     if not recording then
         elapsed = "00:00"
         return
     end
     tick_while_recording()
-    local seconds = math.max(0, os.time() - (recorder.started_at or os.time()))
+    local seconds = math.max(0, os.time() - recorder.started_at)
     elapsed = string.format("%02d:%02d", seconds // 60, seconds % 60)
 end
 

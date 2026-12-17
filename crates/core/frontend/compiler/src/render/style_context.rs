@@ -11,6 +11,8 @@ pub(crate) struct BuildStyleContext<'a, 'theme> {
     pub(super) index: BuildStyleRuleIndex<'a>,
     pub(super) resolver: &'a StyleResolver<'theme>,
     pub(super) namespace_handlers: bool,
+    /// Content the embedding parent passed to the component being built.
+    pub(super) projection: Option<&'a dyn crate::ProjectedContent>,
 }
 
 pub(super) enum BuildStyleRuleIndex<'a> {
@@ -60,12 +62,35 @@ impl<'a, 'theme> BuildStyleContext<'a, 'theme> {
             index: BuildStyleRuleIndex::Owned(StyleRuleIndex::new(rules)),
             resolver,
             namespace_handlers: false,
+            projection: None,
         }
     }
 
     pub(crate) fn with_handler_namespacing(mut self, enabled: bool) -> Self {
         self.namespace_handlers = enabled;
         self
+    }
+
+    pub(crate) fn with_projection(
+        mut self,
+        projection: Option<&'a dyn crate::ProjectedContent>,
+    ) -> Self {
+        self.projection = projection;
+        self
+    }
+
+    /// The context a component's own markup keeps while it is built inside a
+    /// child it was projected into. Handlers always name their instance
+    /// there: the nodes sit under another component's wrapper, so an
+    /// unqualified handler would no longer mean this one.
+    pub(super) fn for_projected_content(&self) -> BuildStyleContext<'_, 'theme> {
+        BuildStyleContext {
+            rules: self.rules,
+            index: BuildStyleRuleIndex::Borrowed(self.index.as_ref()),
+            resolver: self.resolver,
+            namespace_handlers: true,
+            projection: self.projection,
+        }
     }
 
     pub(super) fn from_prepared(
@@ -77,6 +102,7 @@ impl<'a, 'theme> BuildStyleContext<'a, 'theme> {
             index: BuildStyleRuleIndex::Borrowed(&prepared.index),
             resolver,
             namespace_handlers: false,
+            projection: None,
         }
     }
 }
@@ -149,6 +175,39 @@ pub fn resolve_css_props(
         }
     }
     map
+}
+
+/// Declare a component instance's resolved props as inline custom properties
+/// on the node that roots it. Descendants inherit them, so `prop(name)` in
+/// that instance's styles resolves to the instance's own value even when a
+/// retained restyle resolves the whole surface against the root's props.
+/// Values that cannot sit in an inline declaration are left to the resolver
+/// props alone.
+pub fn declare_instance_css_props(node: &mut WidgetNode, props: &HashMap<String, StyleValue>) {
+    let mut declarations = props
+        .iter()
+        .filter_map(|(key, value)| match value {
+            StyleValue::Literal(value)
+                if !value.trim().is_empty()
+                    && !value.contains([';', '{', '}', '\n', '"', '\'']) =>
+            {
+                Some(format!("{key}: {}", value.trim()))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    if declarations.is_empty() {
+        return;
+    }
+    declarations.sort();
+    let mut style = declarations.join("; ");
+    if let Some(existing) = node.attributes.get(Prop::Style)
+        && !existing.trim().is_empty()
+    {
+        style.push_str("; ");
+        style.push_str(existing);
+    }
+    node.attributes.insert(Prop::Style, style);
 }
 
 /// Derive a settings schema from a component's `<props>` — the third projection

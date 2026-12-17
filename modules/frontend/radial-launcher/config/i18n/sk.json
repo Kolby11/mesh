@@ -9,8 +9,8 @@
   "keybind.close.description": "Skryje kruhový spúšťač",
   "keybind.category": "Kruhový spúšťač",
   "launcher.search": "Hľadať aplikácie",
-  "launcher.placeholder": "Nájsť aplikáciu",
-  "keybind.search.label": "Hľadať aplikácie",
-  "keybind.search.description": "Filtruje kruh podľa názvu aplikácie",
-  "launcher.idle_hint": "Stlačte F a hľadajte aplikácie"
+  "launcher.placeholder": "Píšte a hľadajte",
+  "launcher.more": "{shown} z {total} aplikácií · píšte ďalej",
+  "launcher.matches": "Hľadá vo všetkých aplikáciách",
+  "launcher.no_match": "Žiadna aplikácia"
 }

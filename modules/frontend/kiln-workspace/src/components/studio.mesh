@@ -67,8 +67,9 @@
 <script lang="luau">
 local Dial = require("./dial.mesh")
 local t = import("mesh.i18n", "t")
+local clock_model = require("@mesh/clock/model")
 local system = require("mesh.system")
-local media = require("mesh.media")
+local media = require("@mesh/media/model")
 local weather_ok, weather = pcall(require, "mesh.weather")
 if not weather_ok then weather = nil end
 
@@ -91,29 +92,24 @@ date_label = ""
 clock_label = ""
 
 local function tick()
-    local now = os.time()
-    clock = os.date("%H:%M", now)
-    weekday = t("day." .. tostring(os.date("*t", now).wday))
-    date_label = mesh.locale.format_date(now, "long")
+    local parts = clock_model.parts()
+    clock = parts.time
+    weekday = t("day." .. tostring(parts.weekday))
+    date_label = mesh.locale.format_date(parts.now, "long")
     clock_label = clock .. ", " .. date_label
 end
 tick()
-task.spawn(function()
-    while true do
-        task.sleep((60 - os.time() % 60) * 1000)
-        tick()
-    end
-end)
+task.every(60000, tick, { align = "minute" })
 
 effect(function()
-    local ready = system.available == true
+    local ready = system.available
     local heat = ready and tonumber(system.temperature) or nil
     heat_reading = heat and string.format("%d", math.floor(heat + 0.5)) or "—"
     heat_fraction = heat and math.clamp(heat / 100, 0, 1) or 0
-    local load = ready and (system.cpu or 0) or 0
+    local load = ready and system.cpu or 0
     load_reading = ready and string.format("%d", math.floor(load + 0.5)) or "—"
     load_fraction = math.clamp(load / 100, 0, 1)
-    local used, total = system.memory_used or 0, system.memory_total or 0
+    local used, total = system.memory_used, system.memory_total
     local memory = total > 0 and used / total or 0
     memory_reading = ready and total > 0 and string.format("%d", math.floor(memory * 100 + 0.5)) or "—"
     memory_fraction = memory
@@ -131,28 +127,29 @@ local function weatherIcon(condition, day)
 end
 
 effect(function()
-    local ready = weather ~= nil and weather.available == true and weather.temperature ~= nil
+    local ready = weather ~= nil and weather.available
     local unit = ready and (weather.unit == "fahrenheit" and "°F" or "°C") or ""
     weather_temp = ready and string.format("%d%s", math.floor(weather.temperature + 0.5), unit) or "--°"
-    weather_condition = ready and t("condition." .. (weather.condition or "unknown")) or t("studio.no_weather")
+    weather_condition = ready and t("condition." .. weather.condition) or t("studio.no_weather")
     weather_range = ready and weather.high and weather.low and t("studio.range", {
         high = string.format("%d", math.floor(weather.high + 0.5)),
         low = string.format("%d", math.floor(weather.low + 0.5)),
     }) or ""
-    weather_icon = ready and weatherIcon(weather.condition, weather.is_day ~= false) or "weather-overcast"
+    weather_icon = ready and weatherIcon(weather.condition, weather.is_day) or "weather-overcast"
     weather_label = t("studio.weather") .. " " .. weather_temp .. " " .. weather_condition
 end)
 
 effect(function()
-    media_ready = media.available == true and (media.title or "") ~= ""
-    playing = media_ready and media.state.state == "playing"
-    track_title = media_ready and media.title or t("media.silent")
-    track_artist = media_ready and (media.artist or "") or t("media.silent_hint")
-    art = media_ready and (media.art_path or "") or ""
+    local track = media.now_playing()
+    media_ready = track.has_track
+    playing = track.playing
+    track_title = media_ready and track.title or t("media.silent")
+    track_artist = media_ready and track.artist or t("media.silent_hint")
+    art = media_ready and track.art or ""
 end)
 
 function previous() if media_ready then media.previous() end end
-function playPause() if media_ready then media.play_pause() end end
+function playPause() if media_ready then media.toggle() end end
 function nextTrack() if media_ready then media.next() end end
 </script>
 
