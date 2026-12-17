@@ -392,10 +392,12 @@ fn surface_table(lua: &Lua) -> mlua::Result<Table> {
     )?;
     surface.set(
         "wheel",
-        lua.create_function(|_, (_, x, y, dy, dx): (Value, f32, f32, f32, Option<f32>)| {
-            let dx = dx.unwrap_or(0.0);
-            with_harness(|harness| harness.pointer(x, y, PointerAction::Scroll { dx, dy }))
-        })?,
+        lua.create_function(
+            |_, (_, x, y, dy, dx): (Value, f32, f32, f32, Option<f32>)| {
+                let dx = dx.unwrap_or(0.0);
+                with_harness(|harness| harness.pointer(x, y, PointerAction::Scroll { dx, dy }))
+            },
+        )?,
     )?;
     surface.set(
         "leave",
@@ -531,7 +533,10 @@ fn element_table(lua: &Lua, element: ElementSnapshot) -> mlua::Result<Table> {
             })
         })?,
     )?;
-    for (name, action) in [("hover", PointerAction::Move), ("tap", PointerAction::Click)] {
+    for (name, action) in [
+        ("hover", PointerAction::Move),
+        ("tap", PointerAction::Click),
+    ] {
         let key = key.clone();
         table.set(
             name,
@@ -588,7 +593,11 @@ fn module_path(path: &str) -> mlua::Result<PathBuf> {
         )));
     }
     TARGET
-        .with_borrow(|target| target.as_ref().map(|(_, module_dir, _)| module_dir.join(relative)))
+        .with_borrow(|target| {
+            target
+                .as_ref()
+                .map(|(_, module_dir, _)| module_dir.join(relative))
+        })
         .ok_or_else(|| mlua::Error::runtime("no module under test"))
 }
 

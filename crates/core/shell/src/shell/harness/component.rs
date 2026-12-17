@@ -77,7 +77,10 @@ pub struct OutputSize {
 }
 
 /// The output a mounted surface is on unless a test names another.
-pub const DEFAULT_OUTPUT: OutputSize = OutputSize { width: 1920, height: 1080 };
+pub const DEFAULT_OUTPUT: OutputSize = OutputSize {
+    width: 1920,
+    height: 1080,
+};
 const TEST_OUTPUT_ID: u32 = 1;
 
 /// One module mounted in a private headless shell; see the module docs.
@@ -292,7 +295,8 @@ impl ComponentHarness {
         let mut reached = 0u128;
         for frame in 1..=u128::from(frames) {
             let end = total * frame / u128::from(frames);
-            self.clock.advance(Duration::from_nanos((end - reached) as u64));
+            self.clock
+                .advance(Duration::from_nanos((end - reached) as u64));
             reached = end;
             self.frame()?;
         }
@@ -426,11 +430,11 @@ impl ComponentHarness {
 
     /// The pointer leaves the surface, then settle.
     pub fn pointer_leave(&mut self) -> Result<(), HarnessError> {
-        self.shell
-            .pending_wayland_events
-            .push_back(mesh_core_presentation::WindowEvent::PointerLeave {
+        self.shell.pending_wayland_events.push_back(
+            mesh_core_presentation::WindowEvent::PointerLeave {
                 surface_id: std::sync::Arc::from(self.surface_id.as_str()),
-            });
+            },
+        );
         self.shell.dispatch_wayland()?;
         self.shell.process_effects();
         self.settle()
