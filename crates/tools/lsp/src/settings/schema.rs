@@ -218,6 +218,16 @@ fn doc_for(path: &str) -> &'static str {
         "shell.layout.dock_side" => {
             "Side for a dock the layout designed on a side edge: left, right, or layout (as designed). When it differs from the design, the whole layout is mirrored left to right. In a profile, layout keeps that shell as designed whatever the shared default says."
         }
+        // shell.outputs
+        "shell.outputs" => {
+            "Which outputs the shell's surfaces go to. Set in a profile's settings.shell.outputs to give that shell its own mode. Wallpapers (background layer surfaces) are on every output in every mode."
+        }
+        "shell.outputs.primary" => {
+            "Connector name of the primary output, e.g. `DP-1`. Unset or disconnected, the output containing the desktop origin is primary, else the first output."
+        }
+        "shell.outputs.mode" => {
+            "`split` (default): each edge root on the output owning that edge of the desktop (a top bar on the topmost output, a bottom dock on the bottommost), on-demand surfaces on the primary. `primary`: every root on the primary output. `every`: every root on every output."
+        }
         // shell.theme
         "shell.theme" => "Theme selection. Winner-takes-all: exactly one theme is active.",
         "shell.theme.active" => "Id of the active theme.",
@@ -344,6 +354,9 @@ fn doc_for(path: &str) -> &'static str {
         "<module>.surface.keyboard_mode" => "How the surface takes keyboard focus.",
         "<module>.surface.visible_on_start" => {
             "Whether the surface is mapped when the shell starts."
+        }
+        "<module>.surface.output" => {
+            "Outputs this layer surface is shown on: `follow` (shell.outputs.mode, the default), `every`, `primary`, or a connector name such as `DP-1`. A connector that is not connected follows the mode."
         }
         "<module>.surface.blur" => {
             "Ask the compositor to blur behind this surface. Appends `:blur` to the \

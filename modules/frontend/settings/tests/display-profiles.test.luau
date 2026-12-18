@@ -1,0 +1,208 @@
+local test = require("mesh.test")
+
+local function output(name, description, w, h, x, y, transform, scale)
+    local turned = transform % 2 == 1
+    return { name = name, description = description, width = w, height = h, logical_width = turned and h or w, logical_height = turned and w or h,
+        refresh = 60.0, scale = scale or 1.0, transform = transform, x = x, y = y, focused = false, vrr = false, hdr = false, modes = {} }
+end
+
+local function owner(dp2_transform)
+    return {
+        output("DP-1", "HP Inc. HP E32k G5", 3840, 2160, 6580, -373, 0),
+        output("DP-2", "HP Inc. HP U32 4K HDR", 3840, 2160, 10420, -373, dp2_transform or 0),
+        output("eDP-2", "Samsung Display Corp.", 2880, 1800, 7108, 1865, 0),
+    }
+end
+
+local function entry(out, mode)
+    return { name = out.name, description = out.description, mode = mode or string.format("%dx%d@60", out.width, out.height),
+        x = out.x, y = out.y, scale = out.scale, transform = out.transform, hdr = false }
+end
+
+local function profile(name, outputs, extra)
+    local entries = {}
+    for _, out in outputs do entries[#entries + 1] = entry(out) end
+    local value = { name = name, auto = false, outputs = entries, adaptive_sync = false, primary = "DP-1", matches_connected = true }
+    for k, v in extra or {} do value[k] = v end
+    return value
+end
+
+local function mount(h, profiles, active, outputs)
+    local ui = h.mount({
+        services = { ["mesh.display"] = { available = true, outputs = outputs or owner(), profiles = profiles or {}, active_profile = active or "" } },
+        width = 900,
+        output = { width = 1400, height = 900 },
+    })
+    ui:all({ role = "tab" })[4]:click()
+    h.advance(300)
+    return ui
+end
+
+local function calls(ui, method)
+    local found = {}
+    for _, call in ui:calls("mesh.display") do
+        if call.method == method then found[#found + 1] = call end
+    end
+    return found
+end
+
+-- Buttons are named by their text, so the same action on several profiles
+-- is picked by position.
+local function nth(ui, name, index)
+    local found = {}
+    for _, el in ui:all({ role = "button" }) do
+        if el.name == name then found[#found + 1] = el end
+    end
+    return found[index or 1] or error("no button " .. name .. " #" .. tostring(index or 1))
+end
+
+local DESK = profile("Desk", owner())
+local PORTRAIT = profile("Portrait desk", owner(1), { primary = "DP-2", auto = true })
+
+test("saved profiles are listed with their monitors and the active one is marked", function(h)
+    local ui = mount(h, { DESK, PORTRAIT }, "Desk")
+    h.expect(ui:text()).contains("Display profiles").contains("Desk").contains("Portrait desk")
+    h.expect(ui:text()).contains("DP-1 3840×2160 · DP-2 3840×2160 · eDP-2 2880×1800")
+    h.expect(ui:text()).contains("DP-2 2160×3840")
+    h.expect(ui:text()).contains("Active")
+    h.expect(ui:find({ role = "switch", name = "Apply Portrait desk automatically when these monitors are connected" }).checked).equals(true)
+    h.expect(ui:find({ role = "switch", name = "Apply Desk automatically when these monitors are connected" }).checked).equals(false)
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("an empty list says how to start", function(h)
+    local ui = mount(h)
+    h.expect(ui:text()).contains("No profiles yet")
+end)
+
+test("saving sends the name and the configured primary display", function(h)
+    local ui = mount(h)
+    local input = ui:find({ role = "text-input", name = "Save current layout as a profile" })
+    input:type("Laptop only")
+    h.advance(50)
+    ui:find({ role = "button", name = "Save current as profile" }):click()
+    h.advance(100)
+    local sent = calls(ui, "save_profile")
+    h.expect(sent).count(1)
+    h.expect(sent[1].args.name).equals("Laptop only")
+    h.expect(ui:text()).contains("Saved the profile Laptop only.")
+end)
+
+test("saving is disabled until a name is typed", function(h)
+    local ui = mount(h)
+    h.expect(ui:find({ role = "button", name = "Save current as profile" }).disabled).equals(true)
+end)
+
+test("applying a profile that changes orientation asks to keep it and reverts the whole configuration", function(h)
+    local ui = mount(h, { DESK, PORTRAIT }, "Desk")
+    nth(ui, "Apply", 2):click()
+    h.advance(100)
+    local applied = calls(ui, "apply_profile")
+    h.expect(applied).count(1)
+    h.expect(applied[1].args.name).equals("Portrait desk")
+    h.expect(ui:text()).contains("Keep the profile Portrait desk? Reverting in 15 s.")
+    h.advance(16000)
+    local reverted = calls(ui, "apply_config")
+    h.expect(reverted).count(1)
+    local by_name = {}
+    for _, o in reverted[1].args.outputs do by_name[o.name] = o end
+    h.expect(by_name["DP-2"].transform).equals(0)
+    h.expect(by_name["DP-2"].mode).equals("3840x2160@60")
+    h.expect(by_name["eDP-2"].y).equals(1865)
+    h.expect(ui:text()).contains("Not confirmed in time")
+end)
+
+test("keeping the applied profile stops the countdown", function(h)
+    local ui = mount(h, { DESK, PORTRAIT }, "Desk")
+    nth(ui, "Apply", 2):click()
+    h.advance(100)
+    ui:find({ role = "button", name = "Keep" }):click()
+    h.advance(30000)
+    h.expect(calls(ui, "apply_config")).count(0)
+end)
+
+test("a profile that only moves monitors applies without a prompt", function(h)
+    local moved = owner()
+    moved[3].x = 8000
+    local ui = mount(h, { profile("Shifted", moved) }, "")
+    nth(ui, "Apply"):click()
+    h.advance(100)
+    h.expect(calls(ui, "apply_profile")).count(1)
+    h.expect(ui:text()).lacks("Reverting in")
+end)
+
+test("a rejected profile shows a notice and no prompt", function(h)
+    local ui = mount(h, { DESK, PORTRAIT }, "Desk")
+    h.reply("mesh.display", "apply_profile", { ok = false, error = "outputs would overlap" })
+    nth(ui, "Apply", 2):click()
+    h.advance(100)
+    h.expect(ui:text()).contains("did not accept the profile Portrait desk").lacks("Reverting in")
+end)
+
+test("the active profile cannot be applied again", function(h)
+    local ui = mount(h, { DESK }, "Desk")
+    h.expect(nth(ui, "Apply").disabled).equals(true)
+end)
+
+test("the automatic switch flips the flag", function(h)
+    local ui = mount(h, { DESK }, "Desk")
+    ui:find({ role = "switch", name = "Apply Desk automatically when these monitors are connected" }):click()
+    h.advance(100)
+    local sent = calls(ui, "set_profile_auto")
+    h.expect(sent).count(1)
+    h.expect(sent[1].args.name).equals("Desk")
+    h.expect(sent[1].args.enabled).equals(true)
+end)
+
+test("renaming sends the new name", function(h)
+    local ui = mount(h, { DESK }, "Desk")
+    nth(ui, "Rename"):click()
+    h.advance(50)
+    local input = ui:find({ role = "text-input", name = "Rename profile Desk" })
+    input:type("Office")
+    h.advance(50)
+    nth(ui, "Rename"):click()
+    h.advance(100)
+    local sent = calls(ui, "rename_profile")
+    h.expect(sent).count(1)
+    h.expect(sent[1].args.name).equals("Desk")
+    h.expect(sent[1].args.new_name).equals("Office")
+end)
+
+test("deleting asks first", function(h)
+    local ui = mount(h, { DESK }, "Desk")
+    nth(ui, "Delete"):click()
+    h.advance(50)
+    h.expect(calls(ui, "delete_profile")).count(0)
+    h.expect(ui:text()).contains("Delete the profile Desk?")
+    nth(ui, "Delete profile"):click()
+    h.advance(100)
+    h.expect(calls(ui, "delete_profile")).count(1)
+end)
+
+test("cancelling a delete keeps the profile", function(h)
+    local ui = mount(h, { DESK }, "Desk")
+    nth(ui, "Delete"):click()
+    h.advance(50)
+    ui:find({ role = "button", name = "Cancel" }):click()
+    h.advance(50)
+    h.expect(calls(ui, "delete_profile")).count(0)
+    h.expect(ui:text()).lacks("Delete the profile Desk?")
+end)
+
+test("a profile with monitors that are not connected says so", function(h)
+    local ui = mount(h, { profile("Dock", owner(), { matches_connected = false }) }, "")
+    h.expect(ui:text()).contains("some monitors not connected")
+end)
+
+test("the section is localized", function(h)
+    local ui = h.mount({
+        services = { ["mesh.display"] = { available = true, outputs = owner(), profiles = { DESK }, active_profile = "Desk" } },
+        settings = { shell = { i18n = { locale = "sk" } } },
+        width = 900,
+        output = { width = 1400, height = 900 },
+    })
+    ui:all({ role = "tab" })[4]:click()
+    h.advance(300)
+    h.expect(ui:text()).contains("Profily displejov").contains("Aktívny")
+end)

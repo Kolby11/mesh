@@ -1932,6 +1932,14 @@ impl FrontendSurfaceComponent {
         self
     }
 
+    /// Give an extra per-output instance of a root its own surface id. Call
+    /// after [`Self::with_instance_id`]: the instance keeps reading the
+    /// root's settings namespace.
+    pub fn with_output_instance_surface_id(mut self, surface_id: &str) -> Self {
+        self.surface_id = surface_id.to_string();
+        self
+    }
+
     pub fn with_effective_capabilities(
         mut self,
         effective_capabilities: Arc<HashMap<String, EffectiveCapabilities>>,

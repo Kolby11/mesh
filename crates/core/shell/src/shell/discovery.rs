@@ -1928,6 +1928,7 @@ impl Shell {
             candidate_backdrop: None,
             queued_profile_switch: None,
             profile_handoff: None,
+            output_placement: Default::default(),
             startup_timeline: Some(timeline),
             startup_graph,
             backdrop_load,

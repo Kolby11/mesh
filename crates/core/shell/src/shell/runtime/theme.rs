@@ -517,6 +517,7 @@ impl Shell {
             "durable_revision": revision,
             "namespaces": namespaces,
             "layout": self.layout_preferences_payload(),
+            "outputs": self.output_preferences_payload(),
         });
         self.broadcast_service_event(ServiceEvent::Updated {
             service: "mesh.settings".into(),
@@ -536,6 +537,23 @@ impl Shell {
                 .and_then(serde_json::Value::as_str)
                 .and_then(mesh_core_config::canonical_dock_side)
         };
+        let (shared_shell, profile_shell) = self.shell_preference_layers();
+        let profile = profile_shell.and_then(dock_side);
+        let global = dock_side(&shared_shell);
+        let source = mesh_core_module::package::dock_side_source(&shared_shell, profile_shell);
+        serde_json::json!({
+            "dock_side": {
+                "value": self.settings.layout.dock_side.as_str(),
+                "source": source.as_str(),
+                "global": global,
+                "profile": profile,
+                "has_profile": self.active_profile_id.is_some(),
+            },
+        })
+    }
+
+    /// The shared document's and the active profile's own `shell` sections.
+    fn shell_preference_layers(&self) -> (serde_json::Value, Option<&serde_json::Value>) {
         let profile_shell = self
             .active_profile_authoring
             .as_ref()
@@ -551,17 +569,61 @@ impl Shell {
             self.settings_store
                 .namespace(mesh_core_config::SHELL_NAMESPACE)
         };
-        let profile = profile_shell.and_then(dock_side);
-        let global = dock_side(&shared_shell);
-        let source = mesh_core_module::package::dock_side_source(&shared_shell, profile_shell);
-        serde_json::json!({
-            "dock_side": {
-                "value": self.settings.layout.dock_side.as_str(),
-                "source": source.as_str(),
+        (shared_shell, profile_shell)
+    }
+
+    /// `shell.outputs` as `{ mode, primary, connected }`: each preference
+    /// with the value in effect, its source (`default`, `global` or
+    /// `profile`) and what each user layer holds; `primary.value` is the
+    /// resolved primary connector. `connected` lists the outputs in
+    /// compositor order with their logical geometry.
+    fn output_preferences_payload(&self) -> serde_json::Value {
+        let (shared_shell, profile_shell) = self.shell_preference_layers();
+        let read = |shell: &serde_json::Value, key: &str| {
+            shell
+                .get("outputs")
+                .and_then(|outputs| outputs.get(key))
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string)
+        };
+        let entry = |key: &str, value: serde_json::Value| {
+            let profile = profile_shell.and_then(|shell| read(shell, key));
+            let global = read(&shared_shell, key);
+            let source = if profile.is_some() {
+                "profile"
+            } else if global.is_some() {
+                "global"
+            } else {
+                "default"
+            };
+            serde_json::json!({
+                "value": value,
+                "source": source,
                 "global": global,
                 "profile": profile,
                 "has_profile": self.active_profile_id.is_some(),
-            },
+            })
+        };
+        let outputs = self.output_placement.outputs();
+        let primary = mesh_core_surface_policy::outputs::primary_output(
+            outputs,
+            self.settings.outputs.primary.as_deref(),
+        )
+        .map(|index| outputs[index].name.clone());
+        serde_json::json!({
+            "mode": entry("mode", self.settings.outputs.mode.as_str().into()),
+            "primary": entry("primary", primary.clone().into()),
+            "connected": outputs
+                .iter()
+                .map(|output| serde_json::json!({
+                    "name": output.name,
+                    "x": output.x,
+                    "y": output.y,
+                    "width": output.width,
+                    "height": output.height,
+                    "primary": primary.as_deref() == Some(output.name.as_str()),
+                }))
+                .collect::<Vec<_>>(),
         })
     }
 

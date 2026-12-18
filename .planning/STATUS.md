@@ -1,10 +1,11 @@
 # Status
 
-**Updated:** 2026-12-17 (evening)
+**Updated:** 2026-12-18
 
 Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurements live in [`log/`](log/README.md).
 
 ## Now
+- **Multi-monitor placement (2026-12-18, worktree lane, not merged):** a wallpaper on every output, `shell.outputs.mode` split/primary/every and `shell.outputs.primary`, per-root `surface.output`, hotplug re-placement. Verified headless on a 3-output layout; needs a live Hyprland check on the owner's monitors. Remainder (lock UI on every output, pointer-output overlays, safe-area insets) is one backlog line.
 - **Component tests (2026-12-17):** `mesh-shell test` covers 21 shipped modules (105 tests; the whole tree runs in ~19 s release). The harness has `ui:measure`, keys and typing, pixel references, a held clock for `os.time`/`Date`, every service call recorded, and runs against the checkout it is started in. Open harness gaps (bar-width host, hover/scroll input, popover content, shell-service state) are one backlog line. Lanes 2b and 6a are uncompiled WIP worktrees; domain models for workspaces, system, weather and notifications remain.
 - **Template patching (2026-12-17):** keyed lists with nested keyed loops now skip unchanged items; a changed item still rebuilds (backlog: patch it in place).
 - **Dynamic island (2026-12-16, worktree lane, not merged):** `@mesh/dynamic-island`, `@mesh/onyx`, `@mesh/island` and the `island` profile, after the owner's DynamicShell Quickshell island; verified headless and in a fixture test. Needs a live Hyprland check: click-through around the island, blur, workspace/audio activities (2026-12 log).

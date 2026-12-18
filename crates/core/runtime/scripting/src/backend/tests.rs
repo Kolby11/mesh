@@ -1861,6 +1861,206 @@ fn bundled_hyprland_display_rotates_in_one_eval_without_overlap_and_persists() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+const DISPLAY_PROFILE_STUB: &str = r#"
+evals = {}
+session = "instance"
+vrr = 0
+monitors = {
+    { name = "DP-1", description = "HP Inc. HP E32k G5", width = 3840, height = 2160, refreshRate = 60.0, scale = 1.0, x = 6580, y = -373, transform = 0, connected = true },
+    { name = "DP-2", description = "HP Inc. HP U32 4K HDR", width = 3840, height = 2160, refreshRate = 60.0, scale = 1.0, x = 10420, y = -373, transform = 0, connected = true },
+    { name = "eDP-2", description = "Samsung Display Corp.", width = 2880, height = 1800, refreshRate = 120.0, scale = 1.0, x = 7108, y = 1865, transform = 0, connected = true },
+}
+mesh.socket_stream = function() return nil end
+mesh.exec = function(program, args)
+    if program == "sh" then return { success = true, stdout = session } end
+    if args[1] == "monitors" then
+        local rows = {}
+        for _, m in monitors do
+            if m.connected then
+                rows[#rows + 1] = string.format(
+                    '{"name":"%s","description":"%s","width":%d,"height":%d,"refreshRate":%f,"scale":%f,"x":%d,"y":%d,"transform":%d,"vrr":%s}',
+                    m.name, m.description, m.width, m.height, m.refreshRate, m.scale, m.x, m.y, m.transform, vrr == 1 and "true" or "false")
+            end
+        end
+        return { success = true, stdout = "[" .. table.concat(rows, ",") .. "]" }
+    end
+    if args[1] == "eval" then
+        table.insert(evals, args[2])
+        for line in string.gmatch(args[2], "[^\n]+") do
+            local name, mode, x, y, scale, t = string.match(line, 'output = "([^"]+)", mode = "([^"]+)", position = "(%-?%d+)x(%-?%d+)", scale = ([%d%.]+), transform = (%d)')
+            for _, m in monitors do
+                if m.name == name then
+                    local w, h = string.match(mode, "^(%d+)x(%d+)")
+                    m.width, m.height = tonumber(w), tonumber(h)
+                    m.x, m.y, m.scale, m.transform = tonumber(x), tonumber(y), tonumber(scale), tonumber(t)
+                end
+            end
+            local v = string.match(line, "vrr = (%d)")
+            if v then vrr = tonumber(v) end
+        end
+        return { success = true, stdout = "ok" }
+    end
+    return { success = false }
+end
+"#;
+
+#[test]
+fn bundled_hyprland_display_saves_and_applies_profiles_in_one_eval() {
+    let root = temp_storage_root("hyprland display profiles");
+    let script = bundled_backend_script("../../../../modules/backend/hyprland-display/src/main.luau");
+    let mut ctx = BackendScriptContext::new_with_storage_root("@mesh/hyprland-display", &root);
+    ctx.load_script(&script).unwrap();
+    ctx.ensure_lua().unwrap().load(DISPLAY_PROFILE_STUB).exec().unwrap();
+    ctx.set_has_consumers(true);
+    let initial = ctx.call_init().unwrap().unwrap();
+    assert!(initial["profiles"].as_array().is_none_or(Vec::is_empty) && initial["profiles"].as_object().is_none_or(|o| o.is_empty()), "{initial:?}");
+    let lua = ctx.ensure_lua().unwrap().clone();
+    let evals = || lua.globals().get::<Table>("evals").unwrap();
+    let run = |ctx: &mut BackendScriptContext, name: &str, payload: serde_json::Value| {
+        match ctx.run_command_with_result(name, &payload).unwrap() {
+            BackendCommandRun::Finished(outcome) => outcome,
+            BackendCommandRun::Suspended { task, .. } => panic!("{name} suspended as task {task}"),
+        }
+    };
+    let result = |ctx: &mut BackendScriptContext, name: &str, payload: serde_json::Value| {
+        run(ctx, name, payload).result
+    };
+
+    let saved = result(&mut ctx, "save_profile", serde_json::json!({ "name": "  Desk  ", "primary": "DP-1" }));
+    assert_eq!(saved["ok"], true, "{saved}");
+    assert_eq!(evals().raw_len(), 0, "saving touches no compositor");
+    let state = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(state["active_profile"], "Desk", "{state:?}");
+    let profile = &state["profiles"][0];
+    assert_eq!(profile["name"], "Desk");
+    assert_eq!(profile["matches_connected"], true);
+    assert_eq!(profile["primary"], "DP-1");
+    assert_eq!(profile["outputs"].as_array().map(Vec::len), Some(3));
+    assert_eq!(profile["outputs"][2]["mode"], "2880x1800@120");
+
+    // Rotating one monitor and scaling the laptop panel leaves the Desk profile.
+    assert_eq!(result(&mut ctx, "set_scale", serde_json::json!({ "name": "eDP-2", "scale": 1.5 }))["ok"], true);
+    assert_eq!(result(&mut ctx, "set_transform", serde_json::json!({ "name": "DP-2", "transform": 1 }))["ok"], true);
+    assert_eq!(evals().raw_len(), 2);
+    let state = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(state["active_profile"], "", "{state:?}");
+    assert_eq!(result(&mut ctx, "set_adaptive_sync", serde_json::json!({ "enabled": true }))["ok"], true);
+    assert_eq!(result(&mut ctx, "save_profile", serde_json::json!({ "name": "Presentation", "primary": "eDP-2" }))["ok"], true);
+    assert_eq!(result(&mut ctx, "set_profile_auto", serde_json::json!({ "name": "Presentation", "enabled": true }))["ok"], true);
+    assert_eq!(evals().raw_len(), 3);
+
+    // Applying Desk undoes the scale, rotation and adaptive sync in ONE eval.
+    let applied = result(&mut ctx, "apply_profile", serde_json::json!({ "name": "Desk" }));
+    assert_eq!(applied["ok"], true, "{applied}");
+    assert_eq!(evals().raw_len(), 4, "one eval for the whole profile");
+    let code = evals().get::<String>(4).unwrap();
+    let lines: Vec<&str> = code.lines().collect();
+    assert_eq!(lines.len(), 3, "{code}");
+    assert!(lines[0].contains(r#"output = "DP-2""#) && lines[0].contains("transform = 0"), "{code}");
+    assert!(lines[1].contains(r#"output = "eDP-2""#) && lines[1].contains("scale = 1,") && lines[1].contains(r#"mode = "2880x1800@120""#), "{code}");
+    assert!(lines[2].contains("vrr = 0"), "{code}");
+    let state = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(state["active_profile"], "Desk", "{state:?}");
+
+    // Applying the profile that is already in effect sends nothing.
+    assert_eq!(result(&mut ctx, "apply_profile", serde_json::json!({ "name": "Desk" }))["ok"], true);
+    assert_eq!(evals().raw_len(), 4);
+    assert_eq!(result(&mut ctx, "apply_profile", serde_json::json!({ "name": "Nope" }))["ok"], false);
+
+    // Rename, collision and delete.
+    assert_eq!(result(&mut ctx, "rename_profile", serde_json::json!({ "name": "Desk", "new_name": "Presentation" }))["ok"], false);
+    assert_eq!(result(&mut ctx, "rename_profile", serde_json::json!({ "name": "Desk", "new_name": "Desk - 3 monitors" }))["ok"], true);
+    assert_eq!(result(&mut ctx, "save_profile", serde_json::json!({ "name": "" , "primary": "" }))["ok"], false);
+    let state = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(state["active_profile"], "Desk - 3 monitors");
+
+    // Unplugging the laptop panel: the 3-monitor profile no longer matches the
+    // set, but still applies to the two monitors that are connected.
+    lua.load(r#"monitors[3].connected = false"#).exec().unwrap();
+    lua.load(r#"monitors[1].x = 0; monitors[2].x = 3840; monitors[2].transform = 1"#).exec().unwrap();
+    let before = evals().raw_len();
+    let state = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(state["outputs"].as_array().map(Vec::len), Some(2));
+    assert_eq!(evals().raw_len(), before, "no automatic profile for this set");
+    assert_eq!(state["profiles"][0]["matches_connected"], false);
+    assert_eq!(state["active_profile"], "");
+    let partial = result(&mut ctx, "apply_profile", serde_json::json!({ "name": "Desk - 3 monitors" }));
+    assert_eq!(partial["ok"], true, "{partial}");
+    let code = evals().get::<String>(before + 1).unwrap();
+    assert!(code.contains(r#"position = "6580x-373""#) && code.contains(r#"position = "10420x-373""#), "{code}");
+    assert!(!code.contains("eDP-2"), "a disconnected output is ignored: {code}");
+
+    // Hotplug: the automatic profile is applied once its monitors are all there.
+    lua.load(r#"monitors[3].connected = true; monitors[3].scale = 1.5"#).exec().unwrap();
+    let before = evals().raw_len();
+    let state = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(evals().raw_len(), before + 1, "the automatic profile applied on hotplug");
+    let code = evals().get::<String>(before + 1).unwrap();
+    assert!(code.contains(r#"output = "DP-2""#) && code.contains("transform = 1") && code.contains("vrr = 1"), "{code}");
+    assert_eq!(state["active_profile"], "Presentation", "{state:?}");
+    // An unchanged set triggers nothing more.
+    let before = evals().raw_len();
+    ctx.run_poll().unwrap();
+    assert_eq!(evals().raw_len(), before);
+
+    // Delete and persistence across a restart.
+    assert_eq!(result(&mut ctx, "delete_profile", serde_json::json!({ "name": "Desk - 3 monitors" }))["ok"], true);
+    assert_eq!(result(&mut ctx, "delete_profile", serde_json::json!({ "name": "Desk - 3 monitors" }))["ok"], false);
+    drop(ctx);
+    let mut next = BackendScriptContext::new_with_storage_root("@mesh/hyprland-display", &root);
+    next.load_script(&script).unwrap();
+    next.ensure_lua().unwrap().load(DISPLAY_PROFILE_STUB).exec().unwrap();
+    next.set_has_consumers(true);
+    let restored = next.call_init().unwrap().unwrap();
+    let names: Vec<&str> = restored["profiles"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str()).collect();
+    assert_eq!(names, vec!["Presentation"]);
+    assert_eq!(restored["profiles"][0]["auto"], true);
+    drop(next);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn bundled_hyprland_display_profiles_refuse_overlap_and_unknown_shapes() {
+    let root = temp_storage_root("hyprland display profile refusal");
+    let script = bundled_backend_script("../../../../modules/backend/hyprland-display/src/main.luau");
+    let mut ctx = BackendScriptContext::new_with_storage_root("@mesh/hyprland-display", &root);
+    ctx.load_script(&script).unwrap();
+    ctx.ensure_lua().unwrap().load(DISPLAY_PROFILE_STUB).exec().unwrap();
+    ctx.call_init().unwrap();
+    let lua = ctx.ensure_lua().unwrap().clone();
+    let evals = || lua.globals().get::<Table>("evals").unwrap();
+    let mut run = |name: &str, payload: serde_json::Value| match ctx.run_command_with_result(name, &payload).unwrap() {
+        BackendCommandRun::Finished(outcome) => outcome.result,
+        BackendCommandRun::Suspended { task, .. } => panic!("{name} suspended as task {task}"),
+    };
+    let entry = |name: &str, description: &str, x: i64, y: i64, mode: &str| serde_json::json!({
+        "name": name, "description": description, "mode": mode, "x": x, "y": y, "scale": 1.0, "transform": 0, "hdr": false,
+    });
+    // Both monitors at the origin would overlap.
+    let overlap = run("apply_config", serde_json::json!({ "adaptive_sync": false, "outputs": [
+        entry("DP-1", "HP Inc. HP E32k G5", 0, 0, "3840x2160@60"),
+        entry("DP-2", "HP Inc. HP U32 4K HDR", 100, 0, "3840x2160@60"),
+    ] }));
+    assert_eq!(overlap["ok"], false, "{overlap}");
+    let bad_mode = run("apply_config", serde_json::json!({ "adaptive_sync": false, "outputs": [
+        entry("DP-1", "HP Inc. HP E32k G5", 0, 0, "big"),
+    ] }));
+    assert_eq!(bad_mode["ok"], false);
+    let stranger = run("apply_config", serde_json::json!({ "adaptive_sync": false, "outputs": [
+        entry("DP-1", "Other Brand 24", 0, 0, "1920x1080@60"),
+    ] }));
+    assert_eq!(stranger["ok"], false, "a different monitor on a known connector is not matched: {stranger}");
+    assert_eq!(evals().raw_len(), 0, "refused configurations reach no compositor");
+    // A dock that renames the connector still matches by description.
+    let moved = run("apply_config", serde_json::json!({ "adaptive_sync": false, "outputs": [
+        entry("DP-7", "HP Inc. HP E32k G5", 0, 0, "3840x2160@60"),
+    ] }));
+    assert_eq!(moved["ok"], true, "{moved}");
+    assert!(evals().get::<String>(1).unwrap().contains(r#"output = "DP-1""#));
+    drop(ctx);
+    let _ = std::fs::remove_dir_all(root);
+}
+
 #[test]
 fn bundled_recorder_announces_only_successful_owned_recordings() {
     let mut ctx = BackendScriptContext::new("@mesh/wf-recorder");

@@ -5,6 +5,7 @@ use mesh_core_config::validate::{
     FieldKind, FieldSpec, SettingsDiagnostic, unknown_key_diagnostic_from, validate_object,
 };
 use mesh_core_module::{LocalizedText, Manifest};
+use mesh_core_surface_policy::outputs::OutputOverride;
 use mesh_core_surface_policy::{
     DeclaredSurfaceContract, EffectiveSurfacePolicy, SURFACE_ROLE_FIELD_METADATA,
     SurfacePolicyCompiler, SurfacePolicyDecorations, SurfacePolicyEdge, SurfacePolicyKeyboardMode,
@@ -40,6 +41,8 @@ pub struct SurfaceLayoutSettings {
     pub blur: bool,
     /// Centers a left/right surface on its edge rather than the top corner.
     pub center: bool,
+    /// Which outputs the surface is shown on (`surface.output`).
+    pub output: OutputOverride,
 }
 
 /// Toplevel-only placement settings (`role: "window"`).
@@ -122,6 +125,7 @@ impl SurfaceLayoutSettings {
                 self.margin_left,
             ],
             padding: [0; 4],
+            output: None,
         }
     }
 }
@@ -186,6 +190,7 @@ pub fn generic_surface_layout_fallback() -> SurfaceLayoutSettings {
         margin_left: 0,
         blur: false,
         center: false,
+        output: OutputOverride::Follow,
     }
 }
 
@@ -267,6 +272,9 @@ pub fn surface_layout_from_manifest(manifest: &Manifest) -> SurfaceLayoutSetting
     }
     if let Some(center) = surface.center {
         layout.center = center;
+    }
+    if let Some(output) = &surface.output {
+        layout.output = OutputOverride::parse(output);
     }
 
     layout
@@ -384,6 +392,13 @@ pub fn resolve_frontend_module_settings_with_props(
         .and_then(serde_json::Value::as_bool)
     {
         layout.center = center;
+    }
+
+    if let Some(output) = surface
+        .and_then(|value| value.get("output"))
+        .and_then(serde_json::Value::as_str)
+    {
+        layout.output = OutputOverride::parse(output);
     }
 
     let props = load_prop_settings(&checked_props);
@@ -515,6 +530,9 @@ pub fn surface_layout_to_json(layout: &SurfaceLayoutSettings) -> serde_json::Val
         );
     }
     block.insert("visible_on_start".into(), layout.visible_on_start.into());
+    if layout.role == SurfaceRole::Layer && layout.output != OutputOverride::Follow {
+        block.insert("output".into(), layout.output.as_str().into());
+    }
 
     serde_json::Value::Object(block)
 }
@@ -750,6 +768,7 @@ pub const SURFACE_FIELDS: &[FieldSpec] = &[
     FieldSpec::new("visible_on_start", FieldKind::Bool),
     FieldSpec::new("blur", FieldKind::Bool),
     FieldSpec::new("center", FieldKind::Bool),
+    FieldSpec::new("output", FieldKind::Str),
 ];
 
 /// A module namespace's top-level keys. `props` has a component-specific

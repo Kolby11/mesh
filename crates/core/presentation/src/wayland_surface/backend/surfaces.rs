@@ -62,6 +62,7 @@ impl WaylandSurfaceBackend {
             registry_state,
             output_state,
             output_sizes: Default::default(),
+            outputs_revision: 0,
             compositor_state,
             shm,
             layer_shell,
@@ -119,11 +120,11 @@ impl WaylandSurfaceBackend {
             #[cfg(feature = "gpu")]
             scene_results: Vec::new(),
         };
-        // Dmabuf feedback names the device to render on; it must have
-        // arrived before the first canvas is allocated.
-        #[cfg(feature = "gpu")]
+        // Output names and logical geometry place the first surfaces, and
+        // dmabuf feedback names the device to render on; both must have
+        // arrived before the first surface or canvas is created.
         if let Err(error) = backend.event_queue.roundtrip(&mut backend.state) {
-            tracing::warn!("gpu present: dmabuf feedback roundtrip failed: {error}");
+            tracing::warn!("initial output and dmabuf feedback roundtrip failed: {error}");
         }
         #[cfg(feature = "gpu")]
         backend.gpu.prestart(&backend.state.dmabuf);
@@ -326,7 +327,7 @@ impl WaylandSurfaceBackend {
         qh: &QueueHandle<State>,
     ) -> Result<WaylandRole, PresentationError> {
         if cfg.role == SurfaceRole::Lock {
-            return self.create_lock_role(qh);
+            return self.create_lock_role(cfg.output.as_deref(), qh);
         }
         if cfg.role == SurfaceRole::Window {
             let xdg_shell = self.state.xdg_shell.as_ref().ok_or_else(|| {
@@ -355,6 +356,18 @@ impl WaylandSurfaceBackend {
             }));
         }
 
+        let output = cfg
+            .output
+            .as_deref()
+            .and_then(|name| self.state.output_named(name));
+        if output.is_none()
+            && let Some(name) = &cfg.output
+        {
+            tracing::debug!(
+                output = name.as_str(),
+                "assigned output is not connected; the compositor chooses one"
+            );
+        }
         let wl_surface = self.state.compositor_state.create_surface(qh);
         Ok(WaylandRole::Layer(
             self.state.layer_shell.create_layer_surface(
@@ -362,7 +375,7 @@ impl WaylandSurfaceBackend {
                 wl_surface,
                 map_layer(cfg.layer),
                 Some(cfg.wayland_namespace(&self.namespace_suffix)),
-                None,
+                output.as_ref(),
             ),
         ))
     }
@@ -834,7 +847,52 @@ impl WaylandSurfaceBackend {
     }
 
     fn clamp_surface_config(&self, surface_id: &str, cfg: SurfaceConfig) -> SurfaceConfig {
-        clamp_surface_config_to_output(cfg, self.output_logical_size_for_surface(surface_id))
+        // A surface bound to an output is created there, so its size is known
+        // before `wl_surface.enter`, and a surface moving to another output
+        // is clamped to the new one rather than the one it is leaving.
+        let output_size = cfg
+            .output
+            .as_deref()
+            .and_then(|name| self.state.output_named(name))
+            .and_then(|output| self.cached_output_size(&output))
+            .or_else(|| self.output_logical_size_for_surface(surface_id));
+        clamp_surface_config_to_output(cfg, output_size)
+    }
+
+    fn cached_output_size(&self, output: &wl_output::WlOutput) -> Option<(u32, u32)> {
+        let mut sizes = self.state.output_sizes.lock().ok()?;
+        *sizes
+            .entry(output.id())
+            .or_insert_with(|| Self::logical_size_of(&self.state.output_state, output))
+    }
+
+    /// Every output with a connector name and logical geometry, in
+    /// compositor order, and the revision output events advance.
+    pub fn outputs(&self) -> (u64, Vec<mesh_core_surface_policy::outputs::OutputGeometry>) {
+        let outputs = self
+            .state
+            .output_state
+            .outputs()
+            .filter_map(|output| {
+                let info = self.state.output_state.info(&output)?;
+                let name = info.name.clone()?;
+                let (x, y) = info.logical_position?;
+                let (width, height) = self
+                    .cached_output_size(&output)
+                    .or_else(|| {
+                        let (width, height) = info.logical_size?;
+                        Some((u32::try_from(width).ok()?, u32::try_from(height).ok()?))
+                    })?;
+                Some(mesh_core_surface_policy::outputs::OutputGeometry::new(
+                    name, x, y, width, height,
+                ))
+            })
+            .collect();
+        (self.state.outputs_revision, outputs)
+    }
+
+    pub fn outputs_revision(&self) -> u64 {
+        self.state.outputs_revision
     }
 
     pub(crate) fn with_layer_placement_identity<T>(
@@ -881,16 +939,21 @@ impl WaylandSurfaceBackend {
     /// both sides. Every value clamped here already came from this surface's
     /// own compositor `configure` ack, so skipping the clamp when the real
     /// output isn't known yet is safe — there is nothing to protect against.
+    ///
+    /// A surface created on an assigned output (`SurfaceConfig::output`)
+    /// knows its output from the start, so that output stands in until
+    /// `enter` arrives.
     pub(super) fn output_logical_size_for_surface(&self, surface_id: &str) -> Option<(u32, u32)> {
-        let output = self
-            .state
-            .surfaces
-            .get(surface_id)
-            .and_then(|entry| entry.active_output())?;
-        let mut sizes = self.state.output_sizes.lock().ok()?;
-        *sizes
-            .entry(output.id())
-            .or_insert_with(|| Self::logical_size_of(&self.state.output_state, output))
+        let entry = self.state.surfaces.get(surface_id)?;
+        let output = match entry.active_output() {
+            Some(output) => output.clone(),
+            None => entry
+                .cfg
+                .output
+                .as_deref()
+                .and_then(|name| self.state.output_named(name))?,
+        };
+        self.cached_output_size(&output)
     }
 
     pub(crate) fn initial_style_container_size(&self, surface_id: &str) -> Option<(u32, u32)> {

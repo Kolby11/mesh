@@ -44,6 +44,8 @@
                     </SettingsHero>
                 {:else if section.kind == "arrangement"}
                     <DisplayArrangement onopen={onNav} />
+                {:else if section.kind == "display_profiles"}
+                    <DisplayProfiles />
                 {:else if section.kind == "objects"}
                     <SettingsGroup title={section.title_text} description={section.copy_text} first={section.first}>
                         <row class="kit-object-grid">
@@ -154,6 +156,7 @@
                             <column class="pref-section">
                                 {#if section.id == "master"}<AudioPage />{/if}
                                 {#if section.id == "arrangement"}<DisplayArrangement onopen={onNav} />{/if}
+                                {#if section.id == "display_profiles"}<DisplayProfiles />{/if}
                                 {#if section.id == "profiles" and has_profiles}
                                     <row class="profile-grid">
                                         {#for row in section.rows key={row.id}}
@@ -176,7 +179,7 @@
                                         {/for}
                                     </row>
                                 {/if}
-                                {#if section.id ~= "master" and section.id ~= "arrangement" and not (section.id == "profiles" and has_profiles)}
+                                {#if section.id ~= "master" and section.id ~= "arrangement" and section.id ~= "display_profiles" and not (section.id == "profiles" and has_profiles)}
                                     <column class="pref-group">
                                         <text class="pref-section-title" hidden={section.title_text == "" and section.title == ""}>{section.title_text ~= "" and section.title_text or t(section.title)}</text>
                                         <text class="pref-section-copy" hidden={section.copy_text == ""}>{section.copy_text}</text>
@@ -264,6 +267,7 @@
 <script lang="luau">
 local AudioPage = require("./audio-page.mesh")
 local DisplayArrangement = require("./display-arrangement.mesh")
+local DisplayProfiles = require("./display-profiles.mesh")
 local SettingsGroup = require("./kit/settings-group.mesh")
 local SettingsHero = require("./kit/settings-hero.mesh")
 local SettingsObject = require("./kit/settings-object.mesh")
@@ -425,6 +429,8 @@ local HAS_COPY = {
     ["caffeine"] = true,
     ["dock_side"] = true,
     ["dock_side_shell"] = true,
+    ["output_mode"] = true,
+    ["output_mode_shell"] = true,
     ["adaptive_sync"] = true,
     ["apps_empty"] = true,
     ["auto_time"] = true,
@@ -1876,6 +1882,22 @@ local function dynamic_sections(page)
                 return t("pref.dock_side_source." .. tostring(state.source or "layout"), { side = t("pref.dock_side." .. tostring(state.value or "layout")) })
             end),
         }
+        local function output_mode() return settings and type(settings.outputs) == "table" and settings.outputs.mode or {} end
+        local function write_output_mode(value, scope)
+            if settings and type(settings.set_output_preference) == "function" then
+                write_notice = ""
+                report(settings.set_output_preference("mode", value, scope))
+            end
+        end
+        placement[#placement + 1] = choice("output_mode", { "split", "primary", "every" }, {
+            get = function() return layer_value(output_mode().global, "split") end,
+            set = function(value) write_output_mode(value, "global") end,
+        })
+        placement[#placement + 1] = choice("output_mode_shell", { "default", "split", "primary", "every" }, {
+            get = function() return layer_value(output_mode().profile, "default") end,
+            set = function(value) write_output_mode(value ~= "default" and value or nil, "profile") end,
+            disabled = function() return output_mode().has_profile ~= true end,
+        })
         return {
             { id = "profiles", title = "pref.section.profiles", copy = "pref.section.profiles.copy", rows = list },
             { id = "placement", title = "pref.section.placement", copy = "pref.section.placement.copy", rows = placement },
@@ -1933,7 +1955,7 @@ has_profiles = false
 
 local PAGE_LAYOUT = {
     wifi = { { { "radio" } }, { { "available" }, { "vpn", "sharing", "saved" } } },
-    display = { { { "arrangement" } }, { { "outputs" } }, { { "screen" }, { "comfort" } }, { { "refresh_policy" } } },
+    display = { { { "arrangement" } }, { { "display_profiles" } }, { { "outputs" } }, { { "screen" }, { "comfort" } }, { { "refresh_policy" } } },
     pointer = { { { "pointer" }, { "scroll" } } },
     power = { { { "battery" } }, { { "profile" } }, { { "idle" }, { "session" } } },
     audio = { { { "master", "sinks" }, { "sources", "none" } }, { { "streams" } } },
@@ -2063,6 +2085,7 @@ local function build_view(page)
             end
         end
         table.insert(sections, 1, { id = "arrangement" })
+        if type(display.profiles) == "table" then table.insert(sections, 2, { id = "display_profiles" }) end
     end
     if page == "audio" and detail == "" then sections[#sections + 1] = { id = "master" } end
     kit = is_kit
@@ -2073,7 +2096,7 @@ local function build_view(page)
         view = {}
         local list = {}
         for _, section in ipairs(sections) do
-            if section.id == "arrangement" then section.kind = "arrangement" end
+            if section.id == "arrangement" or section.id == "display_profiles" then section.kind = section.id end
             if section.title_text == "" and section.title ~= nil and section.title ~= "" then section.title_text = t(section.title) end
             section.first = #list == 0 and KIT_PAGES[page] ~= "embedded"
             list[#list + 1] = section

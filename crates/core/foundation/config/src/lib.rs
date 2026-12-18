@@ -32,6 +32,8 @@ pub struct ShellSettings {
     #[serde(default)]
     pub layout: LayoutSettings,
     #[serde(default)]
+    pub outputs: OutputSettings,
+    #[serde(default)]
     pub i18n: I18nSettings,
     #[serde(default)]
     pub sounds: ShellSounds,
@@ -74,6 +76,19 @@ pub const SHELL_SETTINGS_FIELDS: &[FieldSpec] = &[
                 values: DOCK_SIDES,
             },
         )]),
+    ),
+    FieldSpec::new(
+        "outputs",
+        FieldKind::Section(&[
+            FieldSpec::new("primary", FieldKind::Str),
+            FieldSpec::new(
+                "mode",
+                FieldKind::Enum {
+                    canonicalize: canonical_output_mode,
+                    values: OUTPUT_MODES,
+                },
+            ),
+        ]),
     ),
     FieldSpec::new(
         "i18n",
@@ -418,6 +433,52 @@ pub const DOCK_SIDES: &[&str] = &["layout", "left", "right"];
 
 pub fn canonical_dock_side(value: &str) -> Option<&'static str> {
     DOCK_SIDES
+        .iter()
+        .copied()
+        .find(|candidate| *candidate == value.trim())
+}
+
+/// Which outputs the shell's surfaces go to (`shell.outputs`). Resolved like
+/// every shell setting: the profile's settings over the shared document.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutputSettings {
+    /// The primary output's connector name. Unset or disconnected, the output
+    /// containing the desktop origin is primary, else the first output.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary: Option<String>,
+    #[serde(default)]
+    pub mode: OutputMode,
+}
+
+/// How a profile spreads its roots over the outputs. Wallpapers (background
+/// layer surfaces) are on every output in every mode.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputMode {
+    /// Each edge root on the output owning that edge of the desktop; on-demand
+    /// surfaces on the primary.
+    #[default]
+    Split,
+    /// Every root on the primary output.
+    Primary,
+    /// Every root on every output.
+    Every,
+}
+
+impl OutputMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Split => "split",
+            Self::Primary => "primary",
+            Self::Every => "every",
+        }
+    }
+}
+
+pub const OUTPUT_MODES: &[&str] = &["split", "primary", "every"];
+
+pub fn canonical_output_mode(value: &str) -> Option<&'static str> {
+    OUTPUT_MODES
         .iter()
         .copied()
         .find(|candidate| *candidate == value.trim())

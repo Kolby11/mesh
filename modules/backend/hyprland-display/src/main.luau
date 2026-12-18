@@ -13,6 +13,8 @@ state = {
     night_light = false,
     night_light_kelvin = 4500,
     adaptive_sync = false,
+    profiles = {},
+    active_profile = "",
 }
 
 local POLL_MS = 3000
@@ -177,16 +179,148 @@ local function read_kelvin(force)
     return external_kelvin
 end
 
+-- Saved display profiles live in provider storage as `profiles`, a list of
+-- { name, auto, adaptive_sync, primary, outputs = { { name, description, mode,
+-- x, y, scale, transform, hdr } } }. A profile output is matched to a connected
+-- one by its description (make, model and serial), which survives a changed
+-- connector name; the connector name only breaks ties between identical panels.
+-- `primary` is the primary output's description. Outputs a profile does not
+-- name keep their current settings; disabling an output is not supported.
+local MAX_PROFILES = 32
+local MAX_NAME = 48
+local store = nil
+-- The connected monitors' identities at the last read: a change is a hotplug.
+local known_key = nil
+
+local function stored_profiles()
+    local list = store and store.profiles
+    if type(list) ~= "table" then return {} end
+    return list
+end
+
+local function mode_of(output)
+    return string.format("%dx%d@%d", output.width, output.height, math.floor(output.refresh + 0.5))
+end
+
+local function identity_key(descriptions)
+    local sorted = {}
+    for _, description in ipairs(descriptions) do sorted[#sorted + 1] = description end
+    table.sort(sorted)
+    return table.concat(sorted, "\n")
+end
+
+local function connected_key(outputs)
+    local descriptions = {}
+    for _, output in ipairs(outputs) do descriptions[#descriptions + 1] = output.description end
+    return identity_key(descriptions)
+end
+
+local function profile_key(entries)
+    local descriptions = {}
+    for _, entry in ipairs(entries) do descriptions[#descriptions + 1] = tostring(entry.description) end
+    return identity_key(descriptions)
+end
+
+-- Pairs each entry (by index) with the connected output it describes.
+local function resolve_entries(entries, outputs)
+    local used, paired = {}, {}
+    for i, entry in ipairs(entries) do
+        for _, output in ipairs(outputs) do
+            if output.name == entry.name and output.description == entry.description and not used[output.name] then
+                paired[i], used[output.name] = output, true
+                break
+            end
+        end
+    end
+    for i, entry in ipairs(entries) do
+        if not paired[i] then
+            for _, output in ipairs(outputs) do
+                if output.description == entry.description and not used[output.name] then
+                    paired[i], used[output.name] = output, true
+                    break
+                end
+            end
+        end
+    end
+    return paired
+end
+
+local function entry_matches(entry, output)
+    return entry.mode == mode_of(output)
+        and entry.x == output.x and entry.y == output.y
+        and math.abs((tonumber(entry.scale) or 1) - output.scale) < 0.001
+        and (tonumber(entry.transform) or 0) == (output.transform or 0)
+        and (entry.hdr == true) == (output.hdr == true)
+end
+
+local function profile_views(outputs, vrr)
+    local views, active = {}, ""
+    for _, profile in ipairs(stored_profiles()) do
+        local entries = profile.outputs or {}
+        local paired = resolve_entries(entries, outputs)
+        local resolved, equal = 0, true
+        for i, entry in ipairs(entries) do
+            if paired[i] then
+                resolved += 1
+                if not entry_matches(entry, paired[i]) then equal = false end
+            end
+        end
+        local complete = resolved == #entries and #entries == #outputs
+        local primary = ""
+        for i, entry in ipairs(entries) do
+            if paired[i] and entry.description == profile.primary then primary = paired[i].name end
+        end
+        views[#views + 1] = {
+            name = profile.name,
+            auto = profile.auto == true,
+            outputs = entries,
+            adaptive_sync = profile.adaptive_sync == true,
+            primary = primary,
+            matches_connected = complete,
+        }
+        if active == "" and complete and equal and (profile.adaptive_sync == true) == (vrr == true) then
+            active = profile.name
+        end
+    end
+    return views, active
+end
+
+local apply_config
+
+-- A changed set of monitors applies the first automatic profile saved for
+-- exactly that set, unless it is already in effect.
+local function auto_apply(self)
+    local key = connected_key(state.outputs)
+    if key == "" or state.active_profile ~= "" then return end
+    for _, profile in ipairs(stored_profiles()) do
+        if profile.auto == true and profile_key(profile.outputs or {}) == key then
+            apply_config(self, profile.outputs, profile.adaptive_sync == true)
+            return
+        end
+    end
+end
+
+local hotplug_self = nil
+
 local function refresh(force)
     local outputs, vrr = read_outputs()
     local kelvin = read_kelvin(force)
+    local profiles, active = profile_views(outputs or {}, vrr)
     state = {
         available = outputs ~= nil and #outputs > 0,
         outputs = outputs or {},
         adaptive_sync = vrr or false,
         night_light = kelvin ~= nil and kelvin < IDENTITY_KELVIN,
         night_light_kelvin = kelvin or state.night_light_kelvin,
+        profiles = profiles,
+        active_profile = active,
     }
+    if outputs then
+        local key = connected_key(outputs)
+        local plugged = known_key ~= nil and key ~= known_key
+        known_key = key
+        if plugged and hotplug_self then auto_apply(hotplug_self) end
+    end
 end
 
 local function find_output(name)
@@ -273,6 +407,8 @@ function on_demand(self, active)
 end
 
 function start(self)
+    store = self.storage
+    hotplug_self = self
     session = shell_value("printf '%s' \"$HYPRLAND_INSTANCE_SIGNATURE\"")
     if not session then
         mesh.service.set_poll_interval(0)
@@ -519,4 +655,187 @@ function on_command_set_transform(self)
     local payload = mesh.service.payload()
     if valid_transform(payload.transform) == nil then return { ok = false, error = "invalid transform" } end
     return apply_layout(self, { { name = payload.name, transform = payload.transform } }, true)
+end
+
+local function mode_available(output, mode)
+    if #output.modes == 0 then return true end
+    local w, h, hz = mode:match("^(%d+)x(%d+)@(%d+)$")
+    for _, available in ipairs(output.modes) do
+        local aw, ah, ahz = available:match("^(%d+)x(%d+)@([%d%.]+)")
+        if aw == w and ah == h and math.floor(tonumber(ahz) + 0.5) == tonumber(hz) then return true end
+    end
+    return false
+end
+
+-- Applies full output settings (mode, position, scale, transform, HDR) and the
+-- global adaptive-sync setting to the connected outputs the entries describe,
+-- in one eval, and refuses a result that overlaps. Entries with no connected
+-- output are ignored and outputs without an entry stay as they are.
+apply_config = function(self, entries, adaptive_sync)
+    if type(entries) ~= "table" or #entries == 0 then return { ok = false, error = "no outputs" } end
+    local paired = resolve_entries(entries, state.outputs)
+    local target, changed = {}, {}
+    for _, output in ipairs(state.outputs) do
+        target[output.name] = {
+            mode = mode_of(output), x = output.x, y = output.y, scale = output.scale,
+            transform = output.transform or 0, hdr = output.hdr == true,
+        }
+    end
+    local matched = 0
+    for i, entry in ipairs(entries) do
+        local output = paired[i]
+        if output then
+            if not safe_name(output.name) then return { ok = false, error = "invalid output" } end
+            local x, y, scale = tonumber(entry.x), tonumber(entry.y), tonumber(entry.scale)
+            local transform = valid_transform(entry.transform)
+            if not x or not y or not scale or scale < 0.5 or scale > 4 or not transform
+                or type(entry.mode) ~= "string" or not entry.mode:match("^%d+x%d+@%d+$") then
+                return { ok = false, error = "invalid profile output" }
+            end
+            local at = target[output.name]
+            at.x, at.y, at.scale, at.transform, at.hdr = math.floor(x + 0.5), math.floor(y + 0.5), scale, transform, entry.hdr == true
+            -- A mode this panel no longer offers keeps the one in use.
+            if mode_available(output, entry.mode) then at.mode = entry.mode end
+            matched += 1
+            changed[#changed + 1] = output
+        end
+    end
+    if matched == 0 then return { ok = false, error = "no connected output matches" } end
+    local boxes = {}
+    for _, output in ipairs(state.outputs) do
+        local at = target[output.name]
+        local w, h = at.mode:match("^(%d+)x(%d+)@")
+        local rotated = at.transform % 2 == 1
+        local pw, ph = tonumber(rotated and h or w), tonumber(rotated and w or h)
+        boxes[#boxes + 1] = {
+            name = output.name, x = at.x, y = at.y,
+            w = math.floor(pw / at.scale + 0.5), h = math.floor(ph / at.scale + 0.5),
+        }
+    end
+    for i = 1, #boxes do
+        for j = i + 1, #boxes do
+            if boxes_overlap(boxes[i], boxes[j]) then return { ok = false, error = "outputs would overlap" } end
+        end
+    end
+    local codes, touched = {}, {}
+    for _, output in ipairs(changed) do
+        local at = target[output.name]
+        touched[#touched + 1] = output.name
+        if at.mode ~= mode_of(output) or at.x ~= output.x or at.y ~= output.y
+            or math.abs(at.scale - output.scale) > 0.001 or at.transform ~= (output.transform or 0)
+            or at.hdr ~= (output.hdr == true) then
+            codes[#codes + 1] = monitor_code(output, at.scale, at.hdr, at.mode, at.x, at.y, at.transform)
+        end
+    end
+    local vrr_changed = type(adaptive_sync) == "boolean" and adaptive_sync ~= state.adaptive_sync
+    if vrr_changed then
+        codes[#codes + 1] = string.format("hl.config({ misc = { vrr = %d } })", adaptive_sync and 1 or 0)
+    end
+    local ok = true
+    if #codes > 0 then ok = eval_ok(table.concat(codes, "\n")) end
+    if ok then
+        for _, name in ipairs(touched) do
+            local at = target[name]
+            self.storage["pos:" .. name] = string.format("%dx%d", at.x, at.y)
+            self.storage["transform:" .. name] = at.transform
+            self.storage["scale:" .. name] = at.scale
+            self.storage["mode:" .. name] = at.mode
+            self.storage["hdr:" .. name] = at.hdr
+        end
+        if vrr_changed then self.storage.adaptive_sync = adaptive_sync end
+    end
+    refresh(true)
+    return { ok = ok }
+end
+
+local function clean_name(value)
+    if type(value) ~= "string" then return nil end
+    local name = value:gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" or #name > MAX_NAME or name:find("%c") then return nil end
+    return name
+end
+
+local function profile_index(list, name)
+    for i, profile in ipairs(list) do
+        if profile.name == name then return i end
+    end
+    return nil
+end
+
+local function write_profiles(self, list)
+    self.storage.profiles = list
+    refresh(false)
+    return { ok = true }
+end
+
+-- Captures every connected output's mode, position, scale, transform and HDR
+-- plus the global adaptive-sync setting. `primary` names the primary output
+-- (it may be empty); a profile saved under an existing name replaces it and
+-- keeps its automatic flag.
+function on_command_save_profile(self)
+    local payload = mesh.service.payload()
+    local name = clean_name(payload.name)
+    if not name then return { ok = false, error = "invalid name" } end
+    if #state.outputs == 0 then return { ok = false, error = "no outputs" } end
+    local list = stored_profiles()
+    local index = profile_index(list, name)
+    if not index and #list >= MAX_PROFILES then return { ok = false, error = "too many profiles" } end
+    local outputs, primary = {}, ""
+    for _, output in ipairs(state.outputs) do
+        outputs[#outputs + 1] = {
+            name = output.name, description = output.description, mode = mode_of(output),
+            x = output.x, y = output.y, scale = output.scale, transform = output.transform or 0, hdr = output.hdr == true,
+        }
+        if output.name == payload.primary then primary = output.description end
+    end
+    local record = {
+        name = name, auto = index ~= nil and list[index].auto == true or false,
+        adaptive_sync = state.adaptive_sync, primary = primary, outputs = outputs,
+    }
+    if index then list[index] = record else list[#list + 1] = record end
+    return write_profiles(self, list)
+end
+
+function on_command_apply_profile(self)
+    local name = mesh.service.payload().name
+    for _, profile in ipairs(stored_profiles()) do
+        if profile.name == name then
+            return apply_config(self, profile.outputs, profile.adaptive_sync == true)
+        end
+    end
+    return { ok = false, error = "unknown profile" }
+end
+
+function on_command_apply_config(self)
+    local payload = mesh.service.payload()
+    return apply_config(self, payload.outputs, payload.adaptive_sync)
+end
+
+function on_command_delete_profile(self)
+    local list = stored_profiles()
+    local index = profile_index(list, mesh.service.payload().name)
+    if not index then return { ok = false, error = "unknown profile" } end
+    table.remove(list, index)
+    return write_profiles(self, list)
+end
+
+function on_command_rename_profile(self)
+    local payload = mesh.service.payload()
+    local new_name = clean_name(payload.new_name)
+    local list = stored_profiles()
+    local index = profile_index(list, payload.name)
+    if not index then return { ok = false, error = "unknown profile" } end
+    if not new_name then return { ok = false, error = "invalid name" } end
+    if new_name ~= payload.name and profile_index(list, new_name) then return { ok = false, error = "name in use" } end
+    list[index].name = new_name
+    return write_profiles(self, list)
+end
+
+function on_command_set_profile_auto(self)
+    local payload = mesh.service.payload()
+    local list = stored_profiles()
+    local index = profile_index(list, payload.name)
+    if not index then return { ok = false, error = "unknown profile" } end
+    list[index].auto = payload.enabled == true
+    return write_profiles(self, list)
 end

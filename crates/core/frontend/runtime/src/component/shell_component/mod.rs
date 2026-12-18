@@ -1234,6 +1234,18 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.surface_layout.role
     }
 
+    fn surface_output_hint(
+        &self,
+    ) -> Option<mesh_core_frontend_shell_adapter::SurfaceOutputHint<'_>> {
+        Some(mesh_core_frontend_shell_adapter::SurfaceOutputHint {
+            role: self.surface_layout.role,
+            layer: self.surface_layout.layer,
+            edge: self.surface_layout.edge,
+            visible_on_start: self.surface_layout.visible_on_start,
+            output: self.surface_layout.output.as_str(),
+        })
+    }
+
     fn surface_keyboard_mode(&self) -> KeyboardMode {
         self.keyboard_mode_override
             .unwrap_or(self.surface_layout.keyboard_mode)

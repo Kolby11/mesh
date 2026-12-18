@@ -13634,3 +13634,14 @@ shell-adapter 10 passed; shell lib (`--skip live_`) 528 passed;
 frontend-runtime (`test-support`) 903 passed / 17 failed, every failure either
 in the lane baseline list or failing identically on the base commit (10 Glass
 launcher/popup tests); `mesh-shell test` 110 passed.
+
+## 2026-12-18 — Output placement per-turn cost
+
+New per-turn work: `reconcile_output_placement` runs once per event-loop turn
+and returns early when a hash of (outputs revision, `shell.outputs`, retiring
+set, each component's surface id, output root and placement hint) is unchanged.
+Workload: release `output_placement_turn_cost` (`mesh-core-shell`, ignored
+test); 4 roots in `every` mode on 3 outputs = 12 components; 20,000 unchanged
+calls × 7 samples, on a machine running other lanes' builds. Median 750 ns/turn,
+range 717–876 ns. No baseline: the work is new and resolves nothing unless
+outputs, settings or a root's placement change.

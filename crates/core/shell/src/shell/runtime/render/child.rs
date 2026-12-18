@@ -339,6 +339,7 @@ impl Shell {
                     blur: false,
                     center: false,
                     policy_revision: 0,
+                    output: None,
                 };
                 let previous_config = self.components[index].children[child_index]
                     .target

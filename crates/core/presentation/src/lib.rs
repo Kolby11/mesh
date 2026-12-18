@@ -541,6 +541,8 @@ struct TestingBackend {
     surface_outputs: HashMap<String, OutputMembership<u32>>,
     surface_output_generations: HashMap<String, u64>,
     output_sizes: HashMap<u32, (u32, u32)>,
+    outputs: Vec<mesh_core_surface_policy::outputs::OutputGeometry>,
+    outputs_revision: u64,
     text_input_state: Option<(String, TextInputState)>,
     text_input_surface: Option<String>,
     text_input_pending: TestingPendingTextInput,
@@ -1951,6 +1953,40 @@ impl PresentationEngine {
             Backend::WaylandSurface(bridge) => bridge.active_output_id(surface_id),
             Backend::Testing(backend) => backend.surface_outputs.get(surface_id)?.active().copied(),
             Backend::DevWindow(_) => None,
+        }
+    }
+
+    /// The connected outputs in compositor order with their connector names
+    /// and logical geometry. Empty for the dev window and before the
+    /// compositor has described any output.
+    pub fn outputs(&self) -> Vec<mesh_core_surface_policy::outputs::OutputGeometry> {
+        match &self.backend {
+            Backend::WaylandSurface(bridge) => bridge.outputs().1,
+            Backend::Testing(backend) => backend.outputs.clone(),
+            Backend::DevWindow(_) => Vec::new(),
+        }
+    }
+
+    /// Advanced whenever an output appears, disappears or changes; callers
+    /// re-read [`Self::outputs`] only when it moves.
+    pub fn outputs_revision(&self) -> u64 {
+        match &self.backend {
+            Backend::WaylandSurface(bridge) => bridge.outputs_revision(),
+            Backend::Testing(backend) => backend.outputs_revision,
+            Backend::DevWindow(_) => 0,
+        }
+    }
+
+    /// Replace the testing backend's outputs, as a hotplug or rearrangement
+    /// would.
+    #[doc(hidden)]
+    pub fn testing_set_outputs(
+        &mut self,
+        outputs: Vec<mesh_core_surface_policy::outputs::OutputGeometry>,
+    ) {
+        if let Backend::Testing(backend) = &mut self.backend {
+            backend.outputs = outputs;
+            backend.outputs_revision = backend.outputs_revision.wrapping_add(1);
         }
     }
 

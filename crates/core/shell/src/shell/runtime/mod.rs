@@ -726,6 +726,7 @@ impl Shell {
                 pending.extend(self.start_queued_profile_switch());
                 pending.extend(self.retry_pending_graph_reconciliation());
                 pending.extend(self.advance_profile_handoff());
+                pending.extend(self.reconcile_output_placement());
                 self.enqueue_effects(std::mem::take(&mut pending));
                 self.process_effects();
                 if self.core.shutting_down {

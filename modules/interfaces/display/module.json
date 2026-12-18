@@ -1,13 +1,13 @@
 {
   "name": "@mesh/display-interface",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Standard display output and comfort contract, independent of its providers.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.display",
-      "version": "1.2",
+      "version": "1.3",
       "domain": "display",
       "relationship": "base",
       "contract": {
@@ -35,6 +35,16 @@
             "type": "boolean",
             "default": false,
             "description": "Whether variable refresh is active on any output"
+          },
+          "profiles": {
+            "type": "Profile[]",
+            "default": [],
+            "description": "Saved display profiles"
+          },
+          "active_profile": {
+            "type": "string",
+            "default": "",
+            "description": "Name of the saved profile equal to the current configuration, or empty"
           }
         },
         "methods": {
@@ -45,7 +55,13 @@
           "set_mode": "(name: string, mode: string) -> Result",
           "set_position": "(name: string, x: int, y: int) -> Result",
           "set_layout": "(positions: OutputPosition[]) -> Result",
-          "set_transform": "(name: string, transform: int) -> Result"
+          "set_transform": "(name: string, transform: int) -> Result",
+          "save_profile": "(name: string, primary: string) -> Result",
+          "apply_profile": "(name: string) -> Result",
+          "apply_config": "(outputs: ProfileOutput[], adaptive_sync: boolean) -> Result",
+          "delete_profile": "(name: string) -> Result",
+          "rename_profile": "(name: string, new_name: string) -> Result",
+          "set_profile_auto": "(name: string, enabled: boolean) -> Result"
         },
         "events": {},
         "types": {
@@ -71,6 +87,24 @@
             "x": "int?",
             "y": "int?",
             "transform": "int?"
+          },
+          "ProfileOutput": {
+            "name": "string",
+            "description": "string",
+            "mode": "string",
+            "x": "int",
+            "y": "int",
+            "scale": "float",
+            "transform": "int",
+            "hdr": "boolean"
+          },
+          "Profile": {
+            "name": "string",
+            "auto": "boolean",
+            "outputs": "ProfileOutput[]",
+            "adaptive_sync": "boolean",
+            "primary": "string",
+            "matches_connected": "boolean"
           }
         },
         "capabilities": {
@@ -103,6 +137,24 @@
               "service.display.control"
             ],
             "set_transform": [
+              "service.display.control"
+            ],
+            "save_profile": [
+              "service.display.control"
+            ],
+            "apply_profile": [
+              "service.display.control"
+            ],
+            "apply_config": [
+              "service.display.control"
+            ],
+            "delete_profile": [
+              "service.display.control"
+            ],
+            "rename_profile": [
+              "service.display.control"
+            ],
+            "set_profile_auto": [
               "service.display.control"
             ]
           },
