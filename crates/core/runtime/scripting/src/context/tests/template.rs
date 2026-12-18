@@ -780,3 +780,23 @@ fn loop_variable_shadows_a_script_local_of_the_same_name() {
     assert_eq!(eval("meter.level", Some(&locals)).unwrap().0, serde_json::json!(7));
     assert_eq!(eval("outside()", None).unwrap().0, serde_json::json!("fn:1"));
 }
+
+#[test]
+fn loop_variable_name_leaves_a_script_member_assignable() {
+    use std::sync::Arc;
+    let mut ctx = ScriptContext::new("@test/loop-member", CapabilitySet::default()).unwrap();
+    ctx.set_template_loop_variables(vec!["tab".into()]);
+    ctx.compile_and_execute_component(
+        "tab = \"a\"\n",
+        &[],
+        &["tab".into(), "(function() tab = \"b\" end)()".into()],
+    )
+    .unwrap();
+    let locals = Arc::new(mesh_core_elements::TemplateLocals::bind(None, "tab", serde_json::json!("loop")));
+    let eval = |ctx: &mut ScriptContext, source: &str, locals: Option<&Arc<mesh_core_elements::TemplateLocals>>| {
+        ctx.evaluate_compiled_template_expression_in(&compile_expression(source).unwrap(), locals)
+    };
+    assert_eq!(eval(&mut ctx, "tab", Some(&locals)).unwrap().0, serde_json::json!("loop"));
+    eval(&mut ctx, "(function() tab = \"b\" end)()", None).unwrap();
+    assert_eq!(eval(&mut ctx, "tab", None).unwrap().0, serde_json::json!("b"));
+}

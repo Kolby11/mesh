@@ -40,6 +40,43 @@ pub(super) struct TemplateExpressionHandle {
     pub(super) synced_member_reads_version: Option<i64>,
 }
 
+/// Whether `source` declares `name` with `local` (`local name`, `local a, name`
+/// or `local function name`). A conservative lexical scan: it may also match
+/// a nested local, which only adds a harmless re-declaration.
+fn declares_local(source: &str, name: &str) -> bool {
+    let is_ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut rest = source;
+    while let Some(index) = rest.find("local") {
+        let before_ok = rest[..index].chars().next_back().is_none_or(|c| !is_ident(c));
+        rest = &rest[index + "local".len()..];
+        if !before_ok || rest.chars().next().is_some_and(is_ident) {
+            continue;
+        }
+        let mut names = rest.trim_start();
+        if let Some(after) = names.strip_prefix("function") {
+            if after.chars().next().is_some_and(is_ident) {
+                continue;
+            }
+            let declared: String = after.trim_start().chars().take_while(|&c| is_ident(c)).collect();
+            if declared == name {
+                return true;
+            }
+            continue;
+        }
+        let end = names.find(['=', '\n']).unwrap_or(names.len());
+        names = &names[..end];
+        if names
+            .split(',')
+            .map(|part| part.trim().split(':').next().unwrap_or("").trim())
+            .map(|part| part.split('<').next().unwrap_or("").trim())
+            .any(|declared| declared == name)
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// Append each template expression to the component source as a closure, so
 /// it resolves the component's lexical locals. The host later binds each
 /// closure's environment; see [`install_template_expressions`]. The source is
@@ -50,6 +87,10 @@ pub(super) fn component_source_with_compiled_template_expressions(
     expressions: &[mesh_core_expression::SharedCompiledExpression],
     loop_variables: &[String],
 ) -> String {
+    let shadowed = loop_variables
+        .iter()
+        .filter(|name| declares_local(source, name))
+        .collect::<Vec<_>>();
     let padding = first_line.saturating_sub(1);
     let mut combined = String::with_capacity(padding + source.len() + expressions.len() * 64);
     combined.extend(std::iter::repeat_n('\n', padding));
@@ -63,9 +104,11 @@ pub(super) fn component_source_with_compiled_template_expressions(
         combined.push_str("] = function() ");
         // A script local is a lexical upvalue and would win over the
         // environment's per-call locals, so a loop variable of the same name
-        // is re-declared from them. The outer name is the fallback.
+        // is re-declared from them. The outer name is the fallback. Members
+        // already resolve through the environment and are left alone, so a
+        // handler can still assign them.
         for name in expression.referenced_identifiers() {
-            if loop_variables.contains(name) {
+            if shadowed.iter().any(|shadowed| *shadowed == name) {
                 combined.push_str(&format!("local {name} = __mesh_pick(\"{name}\", {name}) "));
             }
         }
