@@ -94,6 +94,7 @@ save_draft = ""
 rename_draft = ""
 status = ""
 confirm_open = false
+
 confirm_text = ""
 
 -- Seconds a resolution, scale or orientation change stays revertible.
@@ -289,7 +290,6 @@ function onApply(name)
             status = t("pref.profiles.apply_failed", { name = name })
             return
         end
-        if profile.primary ~= "" then write_primary(profile.primary) end
         status = t("pref.profiles.applied", { name = name })
         if risky then
             confirm_token += 1
@@ -297,6 +297,10 @@ function onApply(name)
             describe_confirm()
             tick(confirm_token)
         end
+        -- A frame later: the settings write rebuilds the owning page, and a
+        -- rebuild in the same turn can drop this component's pending state
+        -- writes (2026-12-18 log).
+        if profile.primary ~= "" then task.delay(16, write_primary, profile.primary) end
     end)
 end
 
