@@ -38,6 +38,7 @@
                             <column class="pref-section">
                                 {#if section.id == "master"}<AudioPage />{/if}
                                 {#if section.id == "arrangement"}<DisplayArrangement onopen={onNav} />{/if}
+                                {#if section.id == "display_profiles"}<DisplayProfiles />{/if}
                                 {#if section.id == "profiles" and has_profiles}
                                     <row class="profile-grid">
                                         {#for row in section.rows key={row.id}}
@@ -60,7 +61,7 @@
                                         {/for}
                                     </row>
                                 {/if}
-                                {#if section.id ~= "master" and section.id ~= "arrangement" and not (section.id == "profiles" and has_profiles)}
+                                {#if section.id ~= "master" and section.id ~= "arrangement" and section.id ~= "display_profiles" and not (section.id == "profiles" and has_profiles)}
                                     <column class="pref-group">
                                         <text class="pref-section-title" hidden={section.title_text == "" and section.title == ""}>{section.title_text ~= "" and section.title_text or t(section.title)}</text>
                                         <text class="pref-section-copy" hidden={section.copy_text == ""}>{section.copy_text}</text>
@@ -147,6 +148,7 @@
 <script lang="luau">
 local AudioPage = require("./audio-page.mesh")
 local DisplayArrangement = require("./display-arrangement.mesh")
+local DisplayProfiles = require("./display-profiles.mesh")
 hidden = false
 
 local raw_t = import("mesh.i18n", "t")
@@ -1716,7 +1718,7 @@ has_profiles = false
 
 local PAGE_LAYOUT = {
     wifi = { { { "radio" } }, { { "available" }, { "vpn", "sharing", "saved" } } },
-    display = { { { "arrangement" } }, { { "outputs" } }, { { "screen" }, { "comfort" } }, { { "refresh_policy" } } },
+    display = { { { "arrangement" } }, { { "display_profiles" } }, { { "outputs" } }, { { "screen" }, { "comfort" } }, { { "refresh_policy" } } },
     pointer = { { { "pointer" }, { "scroll" } } },
     power = { { { "battery" } }, { { "profile" } }, { { "idle" }, { "session" } } },
     audio = { { { "master", "sinks" }, { "sources", "none" } }, { { "streams" } } },
@@ -1812,6 +1814,7 @@ local function build_view(page)
     has_profiles = page == "shell" and packages ~= nil and #(packages.profiles or {}) > 0
     if page == "display" and detail == "" and usable(display) and #display.outputs > 0 then
         table.insert(sections, 1, { id = "arrangement" })
+        if type(display.profiles) == "table" then table.insert(sections, 2, { id = "display_profiles" }) end
     end
     if page == "audio" and detail == "" then sections[#sections + 1] = { id = "master" } end
     view = arrange_sections(detail == "" and page or "", sections)

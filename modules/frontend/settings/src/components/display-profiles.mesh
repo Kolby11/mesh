@@ -1,0 +1,382 @@
+<template>
+    <column class="pref-group monitor-card" hidden={not has_outputs}>
+        <text class="pref-section-title">{t('pref.profiles.title')}</text>
+        <text class="pref-section-copy">{t('pref.profiles.copy')}</text>
+        <row class="profile-save" role="group" aria-label={t('pref.profiles.save_label')}>
+            <input class="profile-name-input" value={save_draft} oninput={onSaveInput} onkeydown={onSaveKey}
+                placeholder={t('pref.profiles.name_placeholder')} aria-label={t('pref.profiles.save_label')} />
+            <button class="pref-action" disabled={save_draft == ""} onclick={onSave}><text>{t('pref.profiles.save')}</text></button>
+        </row>
+        <text class="pref-hint profile-status" role="status">{status}</text>
+        <text class="pref-hint profile-empty" hidden={#profile_rows > 0}>{t('pref.profiles.empty')}</text>
+        {#for profile in profile_rows key={profile.id}}
+            <column class="display-profile" class:display-profile-active={profile.active} role="group" aria-label={profile.name}>
+                <row class="display-profile-head">
+                    <column class="pref-copy">
+                        <row class="display-profile-title">
+                            <text class="pref-title">{profile.name}</text>
+                            <text class="monitor-primary" hidden={not profile.active}>{t('pref.profiles.active')}</text>
+                        </row>
+                        <text class="pref-hint">{profile.summary}</text>
+                    </column>
+                    <row class="display-profile-auto">
+                        <text class="pref-hint">{t('pref.profiles.auto')}</text>
+                        <button class="pref-switch" class:pref-switch-on={profile.auto} role="switch" aria-checked={profile.auto}
+                            aria-label={profile.auto_label} onclick={onAuto(profile.name)}>
+                            <box class="pref-switch-thumb" class:pref-switch-thumb-on={profile.auto} />
+                        </button>
+                    </row>
+                </row>
+                <row class="monitor-actions" hidden={profile.renaming or profile.deleting}>
+                    <button class="pref-action" disabled={profile.active} onclick={onApply(profile.name)}>
+                        <text>{t('pref.profiles.apply')}</text>
+                    </button>
+                    <button class="pref-action" onclick={onRename(profile.name)}><text>{t('pref.profiles.rename')}</text></button>
+                    <button class="pref-action pref-action-danger" onclick={onDelete(profile.name)}><text>{t('pref.profiles.delete')}</text></button>
+                </row>
+                <row class="monitor-actions" hidden={not profile.renaming}>
+                    <input class="profile-name-input" value={rename_draft} oninput={onRenameInput} onkeydown={onRenameKey}
+                        aria-label={profile.rename_label} />
+                    <button class="pref-action" disabled={rename_draft == ""} onclick={onRenameConfirm}><text>{t('pref.profiles.rename_confirm')}</text></button>
+                    <button class="pref-action" onclick={onCancel}><text>{t('pref.profiles.cancel')}</text></button>
+                </row>
+                <row class="monitor-confirm" role="alert" hidden={not profile.deleting}>
+                    <text class="pref-hint monitor-confirm-text">{profile.delete_text}</text>
+                    <button class="pref-action pref-action-danger" onclick={onDeleteConfirm}><text>{t('pref.profiles.delete_confirm')}</text></button>
+                    <button class="pref-action" onclick={onCancel}><text>{t('pref.profiles.cancel')}</text></button>
+                </row>
+            </column>
+        {/for}
+        <row class="monitor-confirm profile-keep" role="alert" hidden={not confirm_open}>
+            <text class="pref-hint monitor-confirm-text">{confirm_text}</text>
+            <button class="pref-action" onclick={onKeep}><text>{t('pref.orient.keep')}</text></button>
+            <button class="pref-action" onclick={onRevert}><text>{t('pref.orient.revert')}</text></button>
+        </row>
+    </column>
+</template>
+
+<script lang="luau">
+local raw_t = import("mesh.i18n", "t")
+local function t(key, ...)
+    if key == nil or key == "" then return "" end
+    return raw_t(key, ...)
+end
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    if ok then return service end
+    return nil
+end
+
+local display = optional("mesh.display@>=1.3")
+local settings = optional("mesh.settings")
+
+has_outputs = false
+profile_rows = {}
+save_draft = ""
+rename_draft = ""
+status = ""
+confirm_open = false
+confirm_text = ""
+
+-- Seconds a resolution, scale or orientation change stays revertible.
+local REVERT_SECONDS = 15
+
+local renaming = nil
+local deleting = nil
+local confirm = nil
+local confirm_token = 0
+
+local function usable()
+    return display ~= nil and display.available ~= false and type(display.outputs) == "table" and type(display.profiles) == "table"
+end
+
+local function configured_primary()
+    local ns = settings and settings.namespaces
+    local shell = type(ns) == "table" and ns.shell or nil
+    local outputs = type(shell) == "table" and shell.outputs or nil
+    local name = type(outputs) == "table" and outputs.primary or nil
+    return type(name) == "string" and name or ""
+end
+
+local function resolution(mode)
+    local w, h = tostring(mode or ""):match("^(%d+)x(%d+)")
+    return w and (w .. "×" .. h) or tostring(mode or "")
+end
+
+local function summarize(profile)
+    local parts = {}
+    for _, entry in ipairs(profile.outputs or {}) do
+        local w, h = tostring(entry.mode):match("^(%d+)x(%d+)")
+        local turned = (tonumber(entry.transform) or 0) % 2 == 1
+        local shown = w and (turned and (h .. "×" .. w) or (w .. "×" .. h)) or resolution(entry.mode)
+        parts[#parts + 1] = entry.name .. " " .. shown
+    end
+    local text = table.concat(parts, " · ")
+    if not profile.matches_connected then text = text .. " — " .. t("pref.profiles.partial") end
+    return text
+end
+
+local function rebuild()
+    has_outputs = usable() and #display.outputs > 0
+    if not usable() then
+        profile_rows = {}
+        return
+    end
+    local rows = {}
+    for _, profile in ipairs(display.profiles) do
+        rows[#rows + 1] = {
+            id = "p:" .. profile.name, name = profile.name, summary = summarize(profile),
+            auto = profile.auto == true, active = display.active_profile == profile.name,
+            renaming = renaming == profile.name, deleting = deleting == profile.name,
+            auto_label = t("pref.profiles.auto_label", { name = profile.name }),
+            rename_label = t("pref.profiles.rename_label", { name = profile.name }),
+            delete_text = t("pref.profiles.delete_text", { name = profile.name }),
+        }
+    end
+    profile_rows = rows
+end
+
+local function describe_confirm()
+    if not confirm then
+        confirm_open, confirm_text = false, ""
+        return
+    end
+    confirm_open = true
+    confirm_text = t("pref.profiles.confirm", { name = confirm.name, seconds = confirm.left })
+end
+
+local function settle(call, on_failure)
+    task.spawn(function()
+        local ok, completion = pcall(function() return call:await() end)
+        local result = ok and type(completion) == "table" and completion.result or nil
+        if not ok or (type(result) == "table" and result.ok == false) then
+            on_failure(type(result) == "table" and result.error or nil)
+        end
+    end)
+end
+
+local function write_primary(name)
+    if not settings or type(settings.set_output_preference) ~= "function" or name == "" then return end
+    local call = settings.set_output_preference("primary", name)
+    settle(call, function() status = t("pref.arrange.primary_failed") end)
+end
+
+-- Every output's current settings in the shape `apply_config` takes, so a
+-- change can be undone whole.
+local function snapshot()
+    local entries = {}
+    for _, output in ipairs(display.outputs) do
+        entries[#entries + 1] = {
+            name = output.name, description = output.description,
+            mode = string.format("%dx%d@%d", output.width, output.height, math.floor((tonumber(output.refresh) or 0) + 0.5)),
+            x = output.x, y = output.y, scale = output.scale, transform = math.floor(tonumber(output.transform) or 0), hdr = output.hdr == true,
+        }
+    end
+    return { outputs = entries, adaptive_sync = display.adaptive_sync == true, primary = configured_primary() }
+end
+
+local function find_output(entry)
+    for _, output in ipairs(display.outputs) do
+        if output.name == entry.name and output.description == entry.description then return output end
+    end
+    for _, output in ipairs(display.outputs) do
+        if output.description == entry.description then return output end
+    end
+    return nil
+end
+
+-- Resolution, scale and orientation can leave a screen unusable, so applying
+-- a profile that changes one asks for confirmation.
+local function needs_confirmation(profile)
+    for _, entry in ipairs(profile.outputs or {}) do
+        local output = find_output(entry)
+        if output then
+            local mode = string.format("%dx%d@%d", output.width, output.height, math.floor((tonumber(output.refresh) or 0) + 0.5))
+            if mode ~= entry.mode or math.abs((tonumber(entry.scale) or 1) - (tonumber(output.scale) or 1)) > 0.001
+                or (tonumber(entry.transform) or 0) ~= math.floor(tonumber(output.transform) or 0) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function revert(automatic)
+    local pending = confirm
+    confirm = nil
+    confirm_token += 1
+    describe_confirm()
+    if not pending or not usable() then return end
+    local call = display.apply_config(pending.previous.outputs, pending.previous.adaptive_sync)
+    if pending.previous.primary ~= "" and pending.previous.primary ~= configured_primary() then
+        write_primary(pending.previous.primary)
+    end
+    status = t(automatic and "pref.profiles.reverted_auto" or "pref.profiles.reverted", { name = pending.name })
+    settle(call, function() status = t("pref.arrange.failed") end)
+end
+
+local function tick(token)
+    task.delay(1000, function()
+        if not confirm or token ~= confirm_token then return end
+        confirm.left -= 1
+        if confirm.left <= 0 then
+            revert(true)
+        else
+            describe_confirm()
+            tick(token)
+        end
+    end)
+end
+
+effect(function()
+    local _ = { display and display.outputs, display and display.profiles, display and display.active_profile, display and display.available }
+    rebuild()
+end)
+
+local function find_profile(name)
+    if not usable() then return nil end
+    for _, profile in ipairs(display.profiles) do
+        if profile.name == name then return profile end
+    end
+    return nil
+end
+
+function onSaveInput(value) save_draft = tostring(value or "") end
+
+function onSave()
+    local name = save_draft:gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" or not usable() or type(display.save_profile) ~= "function" then return end
+    local replaced = find_profile(name) ~= nil
+    local call = display.save_profile(name, configured_primary())
+    status = t(replaced and "pref.profiles.replaced" or "pref.profiles.saved", { name = name })
+    save_draft = ""
+    settle(call, function() status = t("pref.profiles.failed") end)
+end
+
+function onSaveKey(event)
+    if event and event.key == "Enter" then onSave() end
+end
+
+function onApply(name)
+    local profile = find_profile(name)
+    if not profile or not usable() then return end
+    local previous = confirm and confirm.previous or snapshot()
+    local risky = needs_confirmation(profile)
+    local call = display.apply_profile(name)
+    status = ""
+    task.spawn(function()
+        local ok, completion = pcall(function() return call:await() end)
+        local result = ok and type(completion) == "table" and completion.result or nil
+        if not ok or (type(result) == "table" and result.ok == false) then
+            status = t("pref.profiles.apply_failed", { name = name })
+            return
+        end
+        if profile.primary ~= "" then write_primary(profile.primary) end
+        status = t("pref.profiles.applied", { name = name })
+        if risky then
+            confirm_token += 1
+            confirm = { name = name, previous = previous, left = REVERT_SECONDS }
+            describe_confirm()
+            tick(confirm_token)
+        end
+    end)
+end
+
+function onKeep()
+    confirm = nil
+    confirm_token += 1
+    describe_confirm()
+end
+
+function onRevert()
+    revert(false)
+end
+
+function onAuto(name)
+    local profile = find_profile(name)
+    if not profile then return end
+    local call = display.set_profile_auto(name, not (profile.auto == true))
+    settle(call, function() status = t("pref.profiles.failed") end)
+end
+
+function onRename(name)
+    renaming, deleting = name, nil
+    rename_draft = name
+    rebuild()
+end
+
+function onRenameInput(value) rename_draft = tostring(value or "") end
+
+function onRenameConfirm()
+    local name = renaming
+    local new_name = rename_draft:gsub("^%s+", ""):gsub("%s+$", "")
+    if not name or new_name == "" then return end
+    renaming = nil
+    rebuild()
+    if new_name == name then return end
+    local call = display.rename_profile(name, new_name)
+    settle(call, function(reason)
+        status = t(reason == "name in use" and "pref.profiles.name_taken" or "pref.profiles.failed", { name = new_name })
+    end)
+end
+
+function onRenameKey(event)
+    if event and event.key == "Enter" then
+        onRenameConfirm()
+    elseif event and event.key == "Escape" then
+        onCancel()
+    end
+end
+
+function onDelete(name)
+    deleting, renaming = name, nil
+    rebuild()
+end
+
+function onDeleteConfirm()
+    local name = deleting
+    deleting = nil
+    rebuild()
+    if not name then return end
+    local call = display.delete_profile(name)
+    status = t("pref.profiles.deleted", { name = name })
+    settle(call, function() status = t("pref.profiles.failed") end)
+end
+
+function onCancel()
+    renaming, deleting = nil, nil
+    rebuild()
+end
+</script>
+
+<style>
+    .profile-save { width: 100%; gap: 8px; padding: 6px 18px 0; height: auto; align-items: center; }
+    .profile-name-input {
+        flex-grow: 1;
+        min-width: 0;
+        height: 36px;
+        padding: 0 12px;
+        align-items: center;
+        border-radius: var(--radius-md);
+        border-width: 1px;
+        border-style: solid;
+        border-color: var(--glass-settings-rim);
+        background: var(--glass-settings-inset);
+        color: var(--glass-settings-text);
+    }
+    .profile-status { padding: 6px 18px 0; min-height: 18px; }
+    .profile-empty { padding: 0 18px; }
+    .display-profile {
+        width: 100%;
+        height: auto;
+        padding: 10px 18px;
+        gap: 8px;
+        border-top: 1px solid var(--glass-settings-rim);
+    }
+    .display-profile-active .pref-title { color: var(--color-primary); }
+    .display-profile-head { width: 100%; height: auto; gap: 12px; align-items: center; }
+    .display-profile-title { height: auto; gap: 8px; align-items: center; }
+    .display-profile-auto { height: auto; gap: 8px; align-items: center; flex-shrink: 0; }
+    .profile-keep { padding: 8px 18px 0; }
+</style>
