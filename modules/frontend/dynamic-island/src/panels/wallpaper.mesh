@@ -10,7 +10,7 @@
                 <text class="wp-empty-text">{t("wallpaper.empty")}</text>
             </column>
         {:else}
-            <scroll class="wp-list" scroll-fade="20px">
+            <scroll class="wp-list" style="scroll-fade: 20px">
                 <row class="wp-grid">
                     {#for item in items key={item.path}}
                         <button class={item.current and "wp-thumb wp-thumb-on" or "wp-thumb"} onclick={pick(item.path)} aria-label={item.name} aria-pressed={item.current} title={item.name}>

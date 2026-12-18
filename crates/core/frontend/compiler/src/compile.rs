@@ -75,6 +75,17 @@ pub enum CompileFrontendError {
         span: SourceSpan,
     },
 
+    #[error(
+        "unsupported attribute `{attribute}` on <{tag}> in component source {path} at bytes {span:?}; {action}"
+    )]
+    UnsupportedElementAttribute {
+        path: PathBuf,
+        tag: String,
+        attribute: String,
+        action: String,
+        span: SourceSpan,
+    },
+
     #[error("unknown element tag <{tag}> in component source {path} at bytes {span:?}")]
     UnknownElementTag {
         path: PathBuf,
@@ -140,6 +151,7 @@ impl CompileFrontendError {
             Self::StandaloneComponentViolation { .. }
             | Self::UnsupportedPseudoState { .. }
             | Self::UnknownPseudoElement { .. }
+            | Self::UnsupportedElementAttribute { .. }
             | Self::UnknownElementTag { .. } => FrontendDiagnosticCategory::Validation,
         }
     }
@@ -153,6 +165,7 @@ impl CompileFrontendError {
             | Self::StandaloneComponentViolation { span, .. }
             | Self::UnsupportedPseudoState { span, .. }
             | Self::UnknownPseudoElement { span, .. }
+            | Self::UnsupportedElementAttribute { span, .. }
             | Self::UnknownElementTag { span, .. } => Some(*span),
             Self::NotFrontendModule { .. }
             | Self::MissingFrontendEntrypoint { .. }
@@ -172,6 +185,7 @@ impl CompileFrontendError {
             | Self::StandaloneComponentViolation { path, .. }
             | Self::UnsupportedPseudoState { path, .. }
             | Self::UnknownPseudoElement { path, .. }
+            | Self::UnsupportedElementAttribute { path, .. }
             | Self::UnknownElementTag { path, .. } => Some(path),
             Self::ConflictingImportAlias { owner, .. } => Some(owner),
             Self::NotFrontendModule { .. }
@@ -905,6 +919,19 @@ fn validate_template_nodes(
                         span: element.span,
                     });
                 }
+                for attr in &element.attributes {
+                    if let Some(diagnostic) =
+                        mesh_core_elements::unsupported_attribute(&element.tag, &attr.name)
+                    {
+                        return Err(CompileFrontendError::UnsupportedElementAttribute {
+                            path: path.to_path_buf(),
+                            tag: element.tag.clone(),
+                            attribute: attr.name.clone(),
+                            action: diagnostic.action,
+                            span: attr.span.unwrap_or(element.span),
+                        });
+                    }
+                }
                 crate::bindings::lower_value_bindings(element).map_err(|message| {
                     CompileFrontendError::StandaloneComponentViolation {
                         path: path.to_path_buf(),
@@ -1564,6 +1591,48 @@ box:value { opacity: 0.3; }
         assert_eq!(error.category(), FrontendDiagnosticCategory::Validation);
         assert_eq!(error.source_path(), Some(source_path.as_path()));
         assert!(error.source_span().is_some());
+    }
+
+    #[test]
+    fn unsupported_element_attribute_is_a_compile_error_at_the_attribute() {
+        let source = "<template><box>\n<text colour=\"red\">hi</text></box></template>";
+        let component = component(source);
+        let source_path = path("unsupported-attribute.mesh");
+        let error = validate_standalone_imports(
+            &component,
+            &source_path,
+            Path::new("/tmp"),
+            &HashMap::new(),
+        )
+        .unwrap_err();
+
+        let CompileFrontendError::UnsupportedElementAttribute {
+            ref tag,
+            ref attribute,
+            span,
+            ..
+        } = error
+        else {
+            panic!("expected an unsupported attribute error, got {error:?}");
+        };
+        assert_eq!((tag.as_str(), attribute.as_str()), ("text", "colour"));
+        assert_eq!(&source[span.start..span.start + 6], "colour");
+        assert_eq!(error.category(), FrontendDiagnosticCategory::Validation);
+        assert!(error.to_string().contains("unsupported attribute `colour` on <text>"));
+    }
+
+    #[test]
+    fn prefixed_and_declared_element_attributes_still_compile() {
+        let component = component(
+            "<template><box class=\"a\" data-x=\"1\" aria-label=\"b\" hidden=\"true\"><text>hi</text></box></template>",
+        );
+        validate_standalone_imports(
+            &component,
+            &path("ok.mesh"),
+            Path::new("/tmp"),
+            &HashMap::new(),
+        )
+        .unwrap();
     }
 
     #[test]

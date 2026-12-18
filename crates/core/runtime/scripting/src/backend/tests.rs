@@ -5307,7 +5307,7 @@ async fn live_hyprland_wm_reads_ext_workspaces() {
 
 #[test]
 fn launch_app_exists_only_with_its_capability() {
-    let script = "function start()\nend\nfunction on_poll()\nif mesh.launch_app == nil then\nmesh.service.emit({ present = false })\nreturn\nend\nlocal result = mesh.launch_app(\"../escape\")\nmesh.service.emit({ present = true, ok = result.ok, error = result.error })\nend";
+    let script = "function start()\nend\nfunction on_poll()\nif rawget(mesh, \"launch_app\") == nil then\nmesh.service.emit({ present = false })\nreturn\nend\nlocal result = mesh.launch_app(\"../escape\")\nmesh.service.emit({ present = true, ok = result.ok, error = result.error })\nend";
 
     let mut denied = BackendScriptContext::new_with_capabilities("@test/backend", []);
     denied.load_script(script).unwrap();
@@ -5327,6 +5327,17 @@ fn launch_app_exists_only_with_its_capability() {
             .is_some_and(|error| error.contains("invalid desktop file id")),
         "{payload:?}"
     );
+}
+
+#[test]
+fn missing_mesh_member_in_a_backend_names_the_member_and_line() {
+    let mut ctx = BackendScriptContext::new("@test/strict-mesh");
+    ctx.load_script("function start(self)\n\nmesh.sheel.show_surface('x')\nend")
+        .unwrap();
+    let message = ctx.call_init().unwrap_err().to_string();
+    assert!(message.contains("mesh.sheel does not exist"), "{message}");
+    assert!(message.contains("members:") && message.contains("service"), "{message}");
+    assert!(message.contains(":3:"), "{message}");
 }
 
 #[test]

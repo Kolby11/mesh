@@ -96,3 +96,38 @@ mod tests {
         );
     }
 }
+
+/// Make reads of absent members on a host table raise instead of yielding
+/// `nil`, so a typo such as `mesh.sheel.show_surface` fails at the access with
+/// the member and the available names rather than as a later nil-index error.
+/// The error is raised at level 2, so Luau prefixes the script's chunk and line.
+/// Scripts that probe an optional member use `rawget(mesh, "name")`, which is
+/// not affected.
+pub(crate) fn make_host_table_strict(
+    lua: &mlua::Lua,
+    table: &mlua::Table,
+    label: &str,
+) -> mlua::Result<()> {
+    let install: mlua::Function = lua
+        .load(
+            r#"
+local host, label = ...
+return setmetatable(host, {
+    __index = function(_, key)
+        local names = {}
+        for name in pairs(host) do
+            if type(name) == "string" then
+                names[#names + 1] = name
+            end
+        end
+        table.sort(names)
+        error(string.format("%s.%s does not exist (members: %s)", label, tostring(key), table.concat(names, ", ")), 2)
+    end,
+})
+"#,
+        )
+        .set_name("=mesh-strict-host-table")
+        .into_function()?;
+    install.call::<mlua::Value>((table.clone(), label))?;
+    Ok(())
+}

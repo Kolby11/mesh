@@ -24,6 +24,7 @@ pub fn from_document_with_theme_context(
         .unwrap_or_default();
     diagnostics.extend(diagnostics_from_script_refs(doc));
     diagnostics.extend(diagnostics_from_quoted_expression_attrs(doc));
+    diagnostics.extend(diagnostics_from_unsupported_attributes(doc));
     if let Some(component) = &doc.parsed {
         if !independent {
             diagnostics.extend(mesh_core_component::component_color_literals(component, &doc.source).into_iter().map(|literal| Diagnostic {
@@ -256,6 +257,64 @@ fn collect_quoted_expression_attrs(
     }
     for child in children {
         collect_quoted_expression_attrs(child, source, diagnostics);
+    }
+}
+
+/// The compiler rejects an attribute the element contract and the core
+/// property vocabulary do not declare; report it in the editor at the same span.
+fn diagnostics_from_unsupported_attributes(doc: &Document) -> Vec<Diagnostic> {
+    let mut diagnostics = Vec::new();
+    if let Some(template) = doc.parsed.as_ref().and_then(|file| file.template.as_ref()) {
+        collect_unsupported_attributes(&template.root, &doc.source, &mut diagnostics);
+    }
+    diagnostics
+}
+
+fn collect_unsupported_attributes(
+    nodes: &[mesh_core_component::template::TemplateNode],
+    source: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    use mesh_core_component::template::TemplateNode;
+
+    for node in nodes {
+        match node {
+            TemplateNode::Element(element) => {
+                for attribute in &element.attributes {
+                    let (Some(span), Some(problem)) = (
+                        attribute.span,
+                        mesh_core_elements::unsupported_attribute(&element.tag, &attribute.name),
+                    ) else {
+                        continue;
+                    };
+                    diagnostics.push(Diagnostic {
+                        range: byte_range_to_lsp_range(source, span.start, span.end),
+                        severity: Some(DiagnosticSeverity::ERROR),
+                        message: format!("{}. {}", problem.message, problem.action),
+                        source: Some("mesh-tools-lsp".to_string()),
+                        code: Some(NumberOrString::String(
+                            "mesh.template.unsupported_attribute".to_string(),
+                        )),
+                        ..Default::default()
+                    });
+                }
+                collect_unsupported_attributes(&element.children, source, diagnostics);
+            }
+            TemplateNode::Component(component) => {
+                collect_unsupported_attributes(&component.children, source, diagnostics)
+            }
+            TemplateNode::If(if_node) => {
+                collect_unsupported_attributes(&if_node.then_children, source, diagnostics);
+                collect_unsupported_attributes(&if_node.else_children, source, diagnostics);
+            }
+            TemplateNode::For(for_node) => {
+                collect_unsupported_attributes(&for_node.children, source, diagnostics)
+            }
+            TemplateNode::Slot(slot) => {
+                collect_unsupported_attributes(&slot.children, source, diagnostics)
+            }
+            TemplateNode::Text(_) | TemplateNode::Expr(_) => {}
+        }
     }
 }
 
@@ -502,6 +561,26 @@ function onTap() end
             .filter(|diag| diag.message.contains("Quoted expression attribute"))
             .count();
         assert_eq!(messages, 2);
+    }
+
+    #[test]
+    fn reports_unsupported_element_attributes_as_errors() {
+        let source = "<template>\n  <box>\n    <text colour=\"red\" hidden=\"true\" data-x=\"1\">hi</text>\n  </box>\n</template>\n";
+        let doc = Document::new(Url::parse("file:///test.mesh").unwrap(), source.to_string());
+        let diags: Vec<_> = from_document(&doc)
+            .into_iter()
+            .filter(|diag| {
+                diag.code
+                    == Some(NumberOrString::String(
+                        "mesh.template.unsupported_attribute".into(),
+                    ))
+            })
+            .collect();
+
+        assert_eq!(diags.len(), 1, "{diags:#?}");
+        assert_eq!(diags[0].severity, Some(DiagnosticSeverity::ERROR));
+        assert_eq!(diags[0].range.start.line, 2);
+        assert!(diags[0].message.contains("unsupported attribute 'colour' on <text>"));
     }
 
     #[test]

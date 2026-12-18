@@ -676,14 +676,17 @@ modules/frontend/settings/src/components/prefs-page.mesh:689: attempt to index n
   `crates/core/ui/expression` into the runtime expression table and attach
   `file:line:col` plus the expression text when one fails (`vm.rs`,
   `template.rs`). (3) Same chunk naming for backends
-  (`backend/runtime.rs`). (4) Runtime diagnostics for the silent cases in F10:
-  comparing a proxy `state` table to a scalar (lint, P1); setting an
-  `expose = false` or undeclared prop from a parent is a compile error at the
-  attribute's span, not a catalog WARN (`frontend/compiler/src/compile.rs`);
-  calling a missing `mesh.*` member reports "this shell binary predates
-  `mesh.locale.upper`; restart it" when the member exists in the module's
-  declared `apiVersion`.
-- **Cost:** (1) and (3) S; (2) M; (4) S each. **Risk:** low. Tests that
+  (`backend/runtime.rs`). (4) Diagnostics for the silent cases in F10.
+  **Done (2026-12):** an attribute the element contract and the core property
+  vocabulary (`prop.rs`) do not declare is a compile error at the attribute's
+  span (`UnsupportedElementAttribute`, also an LSP error), and reading an absent
+  top-level `mesh.*` member raises naming the member, file and line
+  (`rawget(mesh, "name")` probes). Setting an undeclared or `expose = false`
+  prop on a component was already a compile error. **Still open:** comparing a
+  proxy `state` table to a scalar (lint, P1), and the "this shell binary
+  predates `mesh.locale.upper`; restart it" message for a member inside the
+  module's declared `apiVersion`.
+- **Cost:** (1) and (3) S; (2) M; (4) S each (the unsettable-prop and missing-member halves are done). **Risk:** low. Tests that
   assert error strings need updating. The inspector and `ScriptDiagnostic`
   gain a `path` and `line`. **Syntax:** none.
 
@@ -885,7 +888,7 @@ visible reduction, not every file touched.
 | --- | --- | --- | --- | --- |
 | 1 | Lints with quick fixes, then one sweep of `modules/frontend`; scripting test that a script sees global `t` | P1 | S + S | every shell; largest in `workbench-workspace`, `phosphor-rail`, `tapedeck-deck`, `amber-status`, `paper-*`, `settings/*` (about 150 files) |
 | 2 | `task.every` with error isolation and alignment | P2 A | S | 52 files with loops: all clocks (`glass-bar/clock`, `zenith-bar`, `amber-status`, `pocket/shade`, `lock-screen`, `nocturne-moon`, `ledger`, `spool`, `kiln`), `media-card`, `glass-notifications` |
-| 3 | File-and-line runtime errors for scripts, template expressions and backends; compile error for unsettable props | P7 (1)–(3), part of (4) | S–M | every multi-component module; most in `settings` (six files under one chunk name), `glass-bar`, `glass-widgets` |
+| 3 | File-and-line runtime errors for scripts, template expressions and backends; compile error for unsettable props | P7 (1)–(3), (4) except the proxy-comparison lint and the stale-binary message | S–M | every multi-component module; most in `settings` (six files under one chunk name), `glass-bar`, `glass-widgets` |
 | 4 | Contract defaults for all interfaces, doctor warning, `stateBinding` review, consumer sweep | P5 | M | every service consumer; `quick-settings`, `settings/audio-page`, `phosphor-rail/volume`, the eight volume/brightness popovers |
 | 5 | Pin change-handler payload types; `bind:value={x}` spelling and table-path targets | P4 | S + M | `notes-card`, `paper-page`, `draftboard-table`, `phosphor-rail/launcher`, `pocket/launcher`, `settings/keyboard-page`, all slider handlers |
 | 6 | `computed` | P3 | M | `app-launcher`, `amber-status`, `tapedeck-deck`, `prose-shell` (15 effects), `ledger-workspace`, `settings/prefs-page` |

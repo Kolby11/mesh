@@ -1,7 +1,7 @@
 use super::*;
 
 pub fn validate_element_attribute(tag: &str, name: &str, value: &str) -> Option<ElementDiagnostic> {
-    let Some(contract) = element_contract_for_tag(tag) else {
+    let Some(_) = element_contract_for_tag(tag) else {
         return Some(ElementDiagnostic {
             tag: tag.to_string(),
             name: name.to_string(),
@@ -13,7 +13,17 @@ pub fn validate_element_attribute(tag: &str, name: &str, value: &str) -> Option<
     if let Some(diagnostic) = validate_known_attribute_value(tag, name, value) {
         return Some(diagnostic);
     }
+    unsupported_attribute(tag, name)
+}
+
+/// Report an attribute name that is neither declared by the element contract
+/// nor in the closed core property vocabulary ([`crate::prop::Prop`]). Prefixed
+/// families (`data-`, `aria-`, `bind:`, `on*`) are accepted on every element.
+/// Values are not inspected, so dynamic bindings can be checked at compile time.
+pub fn unsupported_attribute(tag: &str, name: &str) -> Option<ElementDiagnostic> {
+    let contract = element_contract_for_tag(tag)?;
     if contract.attributes.iter().any(|attr| attr.name == name)
+        || crate::prop::Prop::from_name(name).is_some()
         || name.starts_with("data-")
         || name.starts_with("aria-")
         || name.starts_with("bind:")

@@ -20,7 +20,7 @@
                 {#if #results == 0 and answer == ""}
                     <text class="sr-none">{t("search.none")}</text>
                 {/if}
-                <scroll class="sr-list" scroll-fade="16px">
+                <scroll class="sr-list" style="scroll-fade: 16px">
                     {#for item in results key={item.id}}
                         <button class={item.index == selected and "sr-result sr-result-on" or "sr-result"} onclick={launch(item.id)} onmouseenter={hover(item.index)} aria-label={item.name}>
                             <icon class="sr-result-icon" name={item.icon} size="28" />

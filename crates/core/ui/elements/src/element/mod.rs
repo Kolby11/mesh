@@ -21,7 +21,7 @@ pub use snapshot::{
     ElementRect, ElementSnapshot, ElementStateSnapshot, divide_lengths, element_snapshot,
     element_snapshot_json, scale_snapshot_lengths,
 };
-pub use validate::{validate_element_attribute, validate_element_event};
+pub use validate::{unsupported_attribute, validate_element_attribute, validate_element_event};
 
 use contracts::*;
 

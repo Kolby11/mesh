@@ -17,7 +17,7 @@
                 <text class="nt-empty-detail">{t("notifications.caught_up")}</text>
             </column>
         {:else}
-            <scroll class="nt-list" scroll-fade="20px">
+            <scroll class="nt-list" style="scroll-fade: 20px">
                 {#for item in items key={item.id}}
                     <column class={item.urgent and "nt-card nt-card-urgent" or "nt-card"}>
                         <row class="nt-card-head">

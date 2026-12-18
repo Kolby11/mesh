@@ -353,6 +353,12 @@ Write static attributes as XML-style name/value pairs:
 <input type="range" min="0" max="100" />
 ```
 
+An attribute the element's contract does not declare is a compile error at the
+attribute (`unsupported attribute `colour` on <text> ...`, listing the accepted
+names), whether its value is static or a binding. `data-*`, `aria-*`, `bind:*`
+and `on*` names are accepted on every element. See [`elements.md`](elements.md)
+for each element's attributes.
+
 ### Public style parts
 
 Expose stable styling targets on native elements with static names:
@@ -1285,6 +1291,14 @@ names the `mesh.shell` replacement, and publishing a service method such as
 `mesh.theme.set_theme` raises an error that names the proxy call
 (`require("mesh.theme").set_theme(...)`). Service calls go through the proxy
 only.
+
+### Missing `mesh` members
+
+Reading a member that is not on the top-level `mesh` table raises at the
+access, naming the member, the script file and line, and the members that do
+exist (`mesh.sheel does not exist (members: ... shell ...)`). To probe an
+optional member, such as one gated by a capability, use `rawget(mesh, "name")`,
+which returns `nil` instead of raising.
 
 ### Timers and tasks
 

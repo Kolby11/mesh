@@ -128,6 +128,7 @@ impl ScriptContext {
             globals.set("t", translate).map_err(lua_err)?;
         }
         self.install_refs_api(globals)?;
+        crate::util::make_host_table_strict(self.lua(), &mesh_for_require, "mesh").map_err(lua_err)?;
         Ok(())
     }
 

@@ -1532,6 +1532,7 @@ impl BackendScriptContext {
             )?;
         }
         globals.set("task", task)?;
+        crate::util::make_host_table_strict(self.lua_ref()?, &mesh, "mesh")?;
         globals.set("mesh", mesh)?;
         Ok(())
     }

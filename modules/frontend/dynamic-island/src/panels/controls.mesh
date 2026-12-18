@@ -53,7 +53,7 @@
                     <text class="ct-empty-text">{empty_label}</text>
                 </column>
             {:else}
-                <scroll class="ct-rows" scroll-fade="20px">
+                <scroll class="ct-rows" style="scroll-fade: 20px">
                     {#for item in rows key={item.id}}
                         <button class={item.active and "ct-row ct-row-active" or "ct-row"} onclick={onRow(item.id)} aria-label={item.label .. ", " .. item.detail}>
                             <icon class="ct-row-glyph" name={item.icon} size="20" />

@@ -386,6 +386,25 @@ end
 }
 
 #[test]
+fn missing_mesh_member_in_a_component_names_the_member_and_line() {
+    let mut ctx = ScriptContext::new("@mesh/strict-mesh-test", CapabilitySet::default()).unwrap();
+    ctx.load_script("function go()\n    mesh.sheel.show_surface('x')\nend")
+        .unwrap();
+    let message = ctx.call_handler("go", &[]).unwrap_err().to_string();
+    assert!(message.contains("mesh.sheel does not exist"), "{message}");
+    assert!(message.contains("members:") && message.contains("shell"), "{message}");
+    assert!(message.contains(":2:"), "{message}");
+}
+
+#[test]
+fn rawget_probes_an_optional_mesh_member_without_raising() {
+    let mut ctx = ScriptContext::new("@mesh/probe-mesh-test", CapabilitySet::default()).unwrap();
+    ctx.load_script("probe = type(rawget(mesh, 'no_such_member'))")
+        .unwrap();
+    assert_eq!(ctx.state.get("probe"), Some(serde_json::json!("nil")));
+}
+
+#[test]
 fn locale_host_members_are_independently_capability_gated() {
     fn member_types(caps: CapabilitySet) -> (Value, Value, Value) {
         let mut ctx = ScriptContext::new("@mesh/locale-capability-test", caps).unwrap();

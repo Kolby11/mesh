@@ -6,7 +6,7 @@
             <text class="apps-label">{t("apps")}</text>
             <Launcher side="bottom" gap={6} surface="linear-gradient(var(--color-surface-container), var(--color-surface-container))" />
         </button>
-        <scroll-area class="task-scroll" orientation="horizontal" aria-label={t("tasks")}>
+        <scroll-area class="task-scroll" aria-orientation="horizontal" aria-label={t("tasks")}>
             <Tasks />
         </scroll-area>
         <row class="quick">
