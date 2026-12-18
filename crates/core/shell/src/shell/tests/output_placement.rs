@@ -439,7 +439,7 @@ fn the_output_preference_writes_the_profile_and_replaces_surfaces() {
         .apply_request(CoreRequest::SetOutputPreference {
             key: "mode".into(),
             value: Some("every".into()),
-            scope: "profile".into(),
+            scope: Some("profile".into()),
         })
         .unwrap();
     shell.drain_requests(&mut requests).unwrap();
@@ -462,7 +462,7 @@ fn the_output_preference_writes_the_profile_and_replaces_surfaces() {
             .apply_request(CoreRequest::SetOutputPreference {
                 key: "mode".into(),
                 value: Some("sideways".into()),
-                scope: "global".into(),
+                scope: Some("global".into()),
             })
             .is_err(),
         "an unknown mode is rejected"

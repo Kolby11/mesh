@@ -9,6 +9,7 @@ mod glyph_pages;
 pub(crate) mod icon;
 pub(crate) mod image_pages;
 mod painter;
+pub(crate) use painter::scrollbar_edge_extent;
 mod profiling;
 mod resource_broker;
 #[cfg(test)]

@@ -935,7 +935,10 @@ scroll {
   width: 48px;
   height: 48px;
   overflow-y: scroll;
-  color: var(--color-primary);
+}
+scroll::track,
+scroll::thumb {
+  background-color: var(--color-primary);
 }
 box {
   width: 48px;

@@ -879,6 +879,34 @@
       "default": "4px"
     },
     {
+      "css": "--scrollbar-radius",
+      "kind": "length",
+      "source": "theme",
+      "since": "1.3",
+      "default": "3px"
+    },
+    {
+      "css": "--scrollbar-thickness",
+      "kind": "length",
+      "source": "theme",
+      "since": "1.3",
+      "default": "6px"
+    },
+    {
+      "css": "--scrollbar-thumb-color",
+      "kind": "color",
+      "source": "theme",
+      "since": "1.3",
+      "default": "color-mix(in srgb, var(--color-on-surface) 64%, transparent)"
+    },
+    {
+      "css": "--scrollbar-track-color",
+      "kind": "color",
+      "source": "theme",
+      "since": "1.3",
+      "default": "color-mix(in srgb, var(--color-on-surface) 20%, transparent)"
+    },
+    {
       "css": "--shadow-colored-primary",
       "kind": "shadow",
       "source": "theme"

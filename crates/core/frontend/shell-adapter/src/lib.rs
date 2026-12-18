@@ -738,11 +738,11 @@ pub enum CoreRequest {
         scope: String,
     },
     /// Set or clear one `shell.outputs` preference (`primary` or `mode`), in
-    /// the same scopes as [`Self::SetLayoutPreference`].
+    /// the scopes of [`Self::SetLayoutPreference`]; no scope means `"global"`.
     SetOutputPreference {
         key: String,
         value: Option<String>,
-        scope: String,
+        scope: Option<String>,
     },
     /// Atomically replace one author-declared customizable slot list.
     ApplyNodeSlot {

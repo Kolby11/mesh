@@ -159,17 +159,40 @@ fn load_library(lua: &Lua) -> mlua::Result<Table> {
     let provided = library.clone();
     lua.globals().set(
         "require",
-        lua.create_function(move |_, name: String| {
+        lua.create_function(move |lua, name: String| -> mlua::Result<Value> {
             if name == "mesh.test" {
-                Ok(provided.clone())
-            } else {
-                Err(mlua::Error::runtime(format!(
-                    "a test can require only \"mesh.test\", not {name:?}"
-                )))
+                return Ok(Value::Table(provided.clone()));
+            }
+            match module_library_source(&name) {
+                Some(source) => lua
+                    .load(source)
+                    .set_name(format!("={name}"))
+                    .eval::<Value>(),
+                None => Err(mlua::Error::runtime(format!(
+                    "a test can require only \"mesh.test\" or a library the module under test provides, not {name:?}"
+                ))),
             }
         })?,
     )?;
     Ok(library)
+}
+
+/// The source of `name` when the module under test provides it through
+/// `mesh.provides.libraries` (`<namespace>/<file>` under the library's path).
+fn module_library_source(name: &str) -> Option<String> {
+    let (_, module_dir, _) = TARGET.with_borrow(Clone::clone)?;
+    let manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(module_dir.join("module.json")).ok()?).ok()?;
+    let libraries = manifest.pointer("/mesh/provides/libraries")?.as_array()?;
+    libraries.iter().find_map(|library| {
+        let namespace = library.get("namespace")?.as_str()?;
+        let path = library.get("path")?.as_str()?;
+        let file = name.strip_prefix(namespace)?.strip_prefix('/')?;
+        if file.is_empty() || file.contains("..") {
+            return None;
+        }
+        std::fs::read_to_string(module_dir.join(path).join(format!("{file}.luau"))).ok()
+    })
 }
 
 /// The table a test receives as `h`.

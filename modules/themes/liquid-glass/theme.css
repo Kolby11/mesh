@@ -1,4 +1,8 @@
 :root {
+  --scrollbar-thickness: 10px;
+  --scrollbar-radius: 5px;
+  --scrollbar-track-color: color-mix(in srgb, var(--color-on-surface) 8%, transparent);
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-on-surface) 34%, transparent);
   --animation-curves-bezier-emphasized-decelerate: spring(170, 20);
   --animation-duration-fast: 110;
   --animation-duration-long: 420;
@@ -345,4 +349,12 @@ tooltip {
     --lock-avatar-surface: linear-gradient(135deg, #64d2ff, #0a6fe0);
     --lock-avatar-text: #ffffff;
   }
+}
+
+scroll::track {
+  border: 1px solid transparent;
+}
+
+scroll::thumb {
+  border: 1px solid color-mix(in srgb, var(--color-on-surface) 28%, transparent);
 }

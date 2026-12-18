@@ -2173,7 +2173,7 @@ impl Shell {
                 self.apply_layout_preference(&key, value.as_deref(), &scope)
             }
             CoreRequest::SetOutputPreference { key, value, scope } => {
-                self.apply_output_preference(&key, value.as_deref(), &scope)
+                self.apply_output_preference(&key, value.as_deref(), scope.as_deref())
             }
             CoreRequest::ApplyNodeSlot {
                 profile_id,
@@ -4003,7 +4003,7 @@ fn core_service_request(
         ("mesh.settings", "set_output_preference") => Some(CoreRequest::SetOutputPreference {
             key: text("key")?,
             value: optional_text("value"),
-            scope: text("scope")?,
+            scope: optional_text("scope"),
         }),
         ("mesh.packages", "set_module_enabled") => Some(CoreRequest::SetModuleEnabled {
             module_id: text("module_id")?,
@@ -4205,7 +4205,9 @@ fn durable_write_key(request: &CoreRequest) -> Option<String> {
         } => format!("provider_setting:{module_id}:{field}"),
         CoreRequest::SetModuleEnabled { module_id, .. } => format!("enabled:{module_id}"),
         CoreRequest::SetLayoutPreference { key, scope, .. } => format!("layout:{scope}:{key}"),
-        CoreRequest::SetOutputPreference { key, scope, .. } => format!("outputs:{scope}:{key}"),
+        CoreRequest::SetOutputPreference { key, scope, .. } => {
+            format!("outputs:{}:{key}", scope.as_deref().unwrap_or("global"))
+        }
         CoreRequest::SetModuleProp {
             module_id,
             instance_id,

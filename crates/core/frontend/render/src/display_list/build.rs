@@ -258,7 +258,8 @@ pub(super) fn collect_node_entries(
             DisplayListEntry {
                 bounds,
                 signature: primitive_signature_for_paint(paint.expect("selected node paint"), slot)
-                    ^ content_size_salt(node),
+                    ^ content_size_salt(node)
+                    ^ scrollbar_salt(node),
                 batch_signature,
                 barrier,
             },
@@ -280,6 +281,35 @@ fn content_size_salt(node: &WidgetNode) -> u64 {
         }
         _ => 0,
     }
+}
+
+/// Scroll metrics place a scroll owner's scrollbar thumb but are absent from
+/// its paint input. An owner without a retained scroll scope (transformed,
+/// inside scroll content, or with content that cannot be retained) gets no
+/// viewport damage when it scrolls, so its entry must change for the old
+/// thumb to be repainted.
+fn scrollbar_salt(node: &WidgetNode) -> u64 {
+    let style = &node.computed_style;
+    let scroll = node.resolved_scroll_metrics();
+    let shows = style.overflow_y.always_shows_scrollbar()
+        || style.overflow_x.always_shows_scrollbar()
+        || (style.overflow_y.shows_scrollbar_when_overflowing() && scroll.max_y > f32::EPSILON)
+        || (style.overflow_x.shows_scrollbar_when_overflowing() && scroll.max_x > f32::EPSILON);
+    if !shows {
+        return 0;
+    }
+    let mut hasher = DisplaySignatureHasher::default();
+    for value in [
+        scroll.x,
+        scroll.y,
+        scroll.max_x,
+        scroll.max_y,
+        scroll.content_width,
+        scroll.content_height,
+    ] {
+        hasher.write_u32(value.to_bits());
+    }
+    hasher.finish() | 2
 }
 
 fn collect_display_entries_with_transform(

@@ -30,19 +30,6 @@
                 <text class="pref-hint" hidden={battery_remaining == ""}>{battery_remaining}</text>
             </column>
         </row>
-        <column class="pref-group monitor-card" hidden={not show_monitors}>
-            <text class="pref-section-title">{t('pref.section.outputs')}</text>
-            <box class="monitor-map">
-                {#for monitor in monitors key={monitor.id}}
-                    <button class="monitor-output" class:monitor-output-active={monitor.focused}
-                        style:left={monitor.left} style:top={monitor.top} style:width={monitor.width} style:height={monitor.height}
-                        aria-label={monitor.name} title={monitor.name} onclick={onNav(monitor.id)}>
-                        <text class="monitor-name" class:on-selected={monitor.focused}>{monitor.name}</text>
-                        <text class="monitor-resolution" class:on-selected={monitor.focused}>{monitor.resolution}</text>
-                    </button>
-                {/for}
-            </box>
-        </column>
         {#for band in view key={band.id}}
             <row class="pref-band">
                 {#for lane in band.lanes key={lane.id}}
@@ -50,6 +37,7 @@
                         {#for section in lane.sections key={section.id}}
                             <column class="pref-section">
                                 {#if section.id == "master"}<AudioPage />{/if}
+                                {#if section.id == "arrangement"}<DisplayArrangement onopen={onNav} />{/if}
                                 {#if section.id == "profiles" and has_profiles}
                                     <row class="profile-grid">
                                         {#for row in section.rows key={row.id}}
@@ -72,7 +60,7 @@
                                         {/for}
                                     </row>
                                 {/if}
-                                {#if section.id ~= "master" and not (section.id == "profiles" and has_profiles)}
+                                {#if section.id ~= "master" and section.id ~= "arrangement" and not (section.id == "profiles" and has_profiles)}
                                     <column class="pref-group">
                                         <text class="pref-section-title" hidden={section.title_text == "" and section.title == ""}>{section.title_text ~= "" and section.title_text or t(section.title)}</text>
                                         <text class="pref-section-copy" hidden={section.copy_text == ""}>{section.copy_text}</text>
@@ -158,6 +146,7 @@
 
 <script lang="luau">
 local AudioPage = require("./audio-page.mesh")
+local DisplayArrangement = require("./display-arrangement.mesh")
 hidden = false
 
 local raw_t = import("mesh.i18n", "t")
@@ -1718,51 +1707,11 @@ local function sync_battery(page)
     battery_remaining = duration_text(remaining)
 end
 
-monitors = {}
-show_monitors = false
 has_profiles = false
-
-local MONITOR_MAP_WIDTH, MONITOR_MAP_HEIGHT = 420, 168
-
-local function sync_monitors(page)
-    monitors = {}
-    show_monitors = false
-    if page ~= "display" or detail ~= "" or not usable(display) then return end
-    local outputs = display.outputs
-    if #outputs == 0 then return end
-    local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
-    for _, output in ipairs(outputs) do
-        local scale = math.max(0.5, output.scale)
-        left, top = math.min(left, output.x), math.min(top, output.y)
-        right = math.max(right, output.x + output.width / scale)
-        bottom = math.max(bottom, output.y + output.height / scale)
-    end
-    local width, height = math.max(1, right - left), math.max(1, bottom - top)
-    -- Insets take no percentages, so the arrangement is fitted to the map's
-    -- fixed pixel box, keeping each screen's proportions.
-    local fit = math.min(MONITOR_MAP_WIDTH / width, MONITOR_MAP_HEIGHT / height)
-    local offset_x = (MONITOR_MAP_WIDTH - width * fit) / 2
-    local offset_y = (MONITOR_MAP_HEIGHT - height * fit) / 2
-    local function px(value) return string.format("%.1fpx", value) end
-    local rows = {}
-    for _, output in ipairs(outputs) do
-        local scale = math.max(0.5, output.scale)
-        rows[#rows + 1] = {
-            id = "out:" .. output.name, name = output.name, focused = output.focused,
-            resolution = string.format("%d×%d", output.width, output.height),
-            left = px(offset_x + (output.x - left) * fit),
-            top = px(offset_y + (output.y - top) * fit),
-            width = px(output.width / scale * fit - 4),
-            height = px(output.height / scale * fit - 4),
-        }
-    end
-    monitors = rows
-    show_monitors = #rows > 0
-end
 
 local PAGE_LAYOUT = {
     wifi = { { { "radio" } }, { { "available" }, { "vpn", "sharing", "saved" } } },
-    display = { { { "outputs" } }, { { "screen" }, { "comfort" } }, { { "refresh_policy" } } },
+    display = { { { "arrangement" } }, { { "outputs" } }, { { "screen" }, { "comfort" } }, { { "refresh_policy" } } },
     pointer = { { { "pointer" }, { "scroll" } } },
     power = { { { "battery" } }, { { "profile" } }, { { "idle" }, { "session" } } },
     audio = { { { "master", "sinks" }, { "sources", "none" } }, { { "streams" } } },
@@ -1854,13 +1803,10 @@ local function build_view(page)
         end
         if #rows > 0 then sections[#sections + 1] = { id = section.id, title = section.title, title_text = section.title_text or "", copy_text = tc(section.copy), rows = rows } end
     end
-    sync_monitors(page)
     sync_battery(page)
     has_profiles = page == "shell" and packages ~= nil and #(packages.profiles or {}) > 0
-    if show_monitors then
-        for index, section in ipairs(sections) do
-            if section.id == "outputs" then table.remove(sections, index); break end
-        end
+    if page == "display" and detail == "" and usable(display) and #display.outputs > 0 then
+        table.insert(sections, 1, { id = "arrangement" })
     end
     if page == "audio" and detail == "" then sections[#sections + 1] = { id = "master" } end
     view = arrange_sections(detail == "" and page or "", sections)
@@ -1989,27 +1935,6 @@ end
         font-weight: 800;
         color: var(--glass-settings-text);
     }
-    .monitor-card { background: var(--glass-settings-sidebar); }
-    .monitor-map { position: relative; width: 420px; height: 168px; margin: 6px 0 12px; align-self: center; }
-    .monitor-output {
-        position: absolute;
-        min-width: 30px;
-        min-height: 28px;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 2px;
-        padding: 4px;
-        overflow: hidden;
-        background: var(--glass-settings-inset);
-        border: 1px solid var(--glass-settings-rim);
-        border-radius: var(--glass-radius-card);
-        color: var(--glass-settings-text);
-    }
-    .monitor-output-active { border-color: var(--color-primary); background-image: var(--glass-settings-selected); }
-    .monitor-name.on-selected, .monitor-resolution.on-selected { color: var(--glass-settings-selected-text); }
-    .monitor-name { font-weight: 700; }
-    .monitor-resolution { font-size: var(--typography-size-xs); color: var(--glass-settings-text-muted); }
     .profile-grid { width: 100%; gap: 14px; flex-wrap: wrap; }
     .profile-choice {
         min-width: 124px;

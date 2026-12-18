@@ -284,7 +284,7 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
                 ),
                 (
                     "set_output_preference",
-                    &[("key", "string"), ("value", "string?"), ("scope", "string")],
+                    &[("key", "string"), ("value", "string?"), ("scope", "string?")],
                 ),
             ],
         ),

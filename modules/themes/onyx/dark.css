@@ -1,4 +1,8 @@
 :root {
+  --scrollbar-thickness: 6px;
+  --scrollbar-radius: 3px;
+  --scrollbar-track-color: color-mix(in srgb, var(--color-on-surface) 6%, transparent);
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-on-surface) 32%, transparent);
   --color-background: #000000;
   --color-on-background: #e2e2e2;
   --color-surface: #0b0b0c;

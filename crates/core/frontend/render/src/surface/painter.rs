@@ -9,6 +9,7 @@ mod text;
 pub use text::{KeyHint, KeyHintCorner};
 mod tree;
 mod widgets;
+pub(crate) use widgets::scrollbar_edge_extent;
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;

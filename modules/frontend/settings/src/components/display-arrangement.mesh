@@ -1,0 +1,365 @@
+<template>
+    <column class="pref-group monitor-card" hidden={not has_outputs}>
+        <text class="pref-section-title">{t('pref.arrange.title')}</text>
+        <text class="pref-section-copy">{t('pref.arrange.copy')}</text>
+        <box class="monitor-map" role="group" aria-label={t('pref.arrange.title')}>
+            {#for monitor in monitors key={monitor.id}}
+                <button class="monitor-output"
+                    class:monitor-output-active={monitor.selected}
+                    class:monitor-output-dragging={monitor.dragging}
+                    style:left={monitor.left} style:top={monitor.top} style:width={monitor.width} style:height={monitor.height}
+                    aria-label={monitor.label} aria-pressed={monitor.selected} title={monitor.label}
+                    onclick={onSelect(monitor.name)}
+                    onpointerdown={onDown(monitor.name)} onpointermove={onMove(monitor.name)} onpointerup={onUp(monitor.name)}
+                    onkeydown={onKey(monitor.name)}>
+                    <text class="monitor-name" class:on-selected={monitor.selected}>{monitor.name}</text>
+                    <text class="monitor-resolution" class:on-selected={monitor.selected}>{monitor.resolution}</text>
+                    <text class="monitor-primary" class:on-selected={monitor.selected} hidden={not monitor.primary}>{t('pref.arrange.primary_badge')}</text>
+                </button>
+            {/for}
+        </box>
+        <row class="monitor-moves" role="group" aria-label={t('pref.arrange.move')}>
+            <button class="pref-choice" disabled={not can_move.left} onclick={onNudge("left")}><text>{t('pref.arrange.move_left')}</text></button>
+            <button class="pref-choice" disabled={not can_move.right} onclick={onNudge("right")}><text>{t('pref.arrange.move_right')}</text></button>
+            <button class="pref-choice" disabled={not can_move.up} onclick={onNudge("up")}><text>{t('pref.arrange.move_up')}</text></button>
+            <button class="pref-choice" disabled={not can_move.down} onclick={onNudge("down")}><text>{t('pref.arrange.move_down')}</text></button>
+        </row>
+        <text class="pref-hint monitor-status">{arrange_status}</text>
+        <column class="monitor-primary-box">
+            <text class="pref-title">{t('pref.arrange.primary')}</text>
+            <text class="pref-hint">{t('pref.arrange.primary_hint')}</text>
+            <row class="pref-choices" role="radiogroup" aria-label={t('pref.arrange.primary')}>
+                {#for choice in primary_choices key={choice.name}}
+                    <button class="pref-choice" class:pref-choice-active={choice.active} role="radio" aria-checked={choice.active}
+                        onclick={onPrimary(choice.name)}>
+                        <text>{choice.name}</text>
+                    </button>
+                {/for}
+            </row>
+            <row class="monitor-actions">
+                <button class="pref-action" disabled={selected_is_primary or not has_selection} onclick={onMakePrimary}>
+                    <text>{make_primary_label}</text>
+                </button>
+                <button class="pref-action" disabled={not has_selection} onclick={onDetails}>
+                    <text>{details_label}</text>
+                </button>
+            </row>
+        </column>
+    </column>
+</template>
+
+<script lang="luau">
+local arrange = require("@mesh/settings/arrange")
+
+local raw_t = import("mesh.i18n", "t")
+local function t(key, ...)
+    if key == nil or key == "" then return "" end
+    return raw_t(key, ...)
+end
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    if ok then return service end
+    return nil
+end
+
+local display = optional("mesh.display@>=1.1")
+local settings = optional("mesh.settings")
+
+-- Declared by the host page: opens an output's detail page.
+onopen = nil
+
+monitors = {}
+has_outputs = false
+arrange_status = ""
+has_selection = false
+selected_is_primary = false
+primary_choices = {}
+can_move = { left = false, right = false, up = false, down = false }
+make_primary_label = ""
+details_label = ""
+
+local MAP_WIDTH, MAP_HEIGHT = 560, 220
+local PAD = 0.25
+-- Screen pixels a drag must travel before it moves the monitor; less is a click.
+local DRAG_SLOP = 4
+-- Logical pixels within which a dropped monitor aligns its edge with a neighbour's.
+local SNAP_PX = 14
+
+-- The arrangement just applied, shown until the provider reports its own.
+local sel = ""
+local pending = nil
+local drag = nil
+
+local function usable()
+    return display ~= nil and display.available ~= false and type(display.outputs) == "table"
+end
+
+local function boxes()
+    local list = {}
+    if not usable() then return list end
+    for _, output in ipairs(display.outputs) do
+        local scale = math.max(0.5, tonumber(output.scale) or 1)
+        local w = tonumber(output.logical_width) or (tonumber(output.width) or 0) / scale
+        local h = tonumber(output.logical_height) or (tonumber(output.height) or 0) / scale
+        local at = pending and pending[output.name]
+        list[#list + 1] = {
+            name = output.name, x = at and at.x or output.x, y = at and at.y or output.y, w = math.max(1, w), h = math.max(1, h),
+            width = output.width, height = output.height,
+        }
+    end
+    return list
+end
+
+local function configured_primary(list)
+    local ns = settings and settings.namespaces
+    local shell = type(ns) == "table" and ns.shell or nil
+    local outputs = type(shell) == "table" and shell.outputs or nil
+    local name = type(outputs) == "table" and outputs.primary or nil
+    if type(name) ~= "string" then return nil end
+    for _, box in ipairs(list) do
+        if box.name == name then return name end
+    end
+    return nil
+end
+
+local function find(list, name)
+    for _, box in ipairs(list) do
+        if box.name == name then return box end
+    end
+    return nil
+end
+
+local function geometry(list)
+    local extent = arrange.extent(list, PAD)
+    local fit = math.min(MAP_WIDTH / extent.w, MAP_HEIGHT / extent.h)
+    return { x = extent.x, y = extent.y, fit = fit, ox = (MAP_WIDTH - extent.w * fit) / 2, oy = (MAP_HEIGHT - extent.h * fit) / 2 }
+end
+
+local function px(value) return string.format("%.1fpx", value) end
+
+local function rebuild()
+    local list = boxes()
+    has_outputs = #list > 0
+    if not has_outputs then
+        monitors, primary_choices, arrange_status = {}, {}, ""
+        return
+    end
+    if sel == "" or not find(list, sel) then sel = list[1].name end
+    local primary = configured_primary(list)
+    local geom = drag and drag.geom or geometry(list)
+    local rows = {}
+    for _, box in ipairs(list) do
+        local x, y = box.x, box.y
+        if drag and drag.name == box.name and drag.moved then x, y = drag.x, drag.y end
+        rows[#rows + 1] = {
+            id = "out:" .. box.name, name = box.name,
+            label = string.format("%s, %d×%d", box.name, box.width or 0, box.height or 0),
+            resolution = string.format("%d×%d", box.width or 0, box.height or 0),
+            selected = box.name == sel, primary = box.name == primary,
+            dragging = drag ~= nil and drag.moved == true and drag.name == box.name,
+            left = px((x - geom.x) * geom.fit + geom.ox),
+            top = px((y - geom.y) * geom.fit + geom.oy),
+            width = px(math.max(30, box.w * geom.fit - 4)),
+            height = px(math.max(28, box.h * geom.fit - 4)),
+        }
+    end
+    monitors = rows
+    local choices = {}
+    for _, box in ipairs(list) do choices[#choices + 1] = { name = box.name, active = box.name == primary } end
+    primary_choices = choices
+    selected_is_primary = sel == primary
+    has_selection = sel ~= ""
+    local moves = {}
+    for _, direction in ipairs({ "left", "right", "up", "down" }) do
+        moves[direction] = #list > 1 and arrange.step(list, sel, direction) ~= nil
+    end
+    can_move = moves
+    make_primary_label = t("pref.arrange.make_primary", { name = sel })
+    details_label = t("pref.arrange.details", { name = sel })
+end
+
+local function fail(message)
+    pending = nil
+    arrange_status = message
+    rebuild()
+end
+
+local function apply(positions, moved_name, at)
+    if not usable() or type(display.set_layout) ~= "function" then return end
+    pending = {}
+    for _, position in ipairs(positions) do pending[position.name] = { x = position.x, y = position.y } end
+    arrange_status = ""
+    rebuild()
+    local call = display.set_layout(positions)
+    task.spawn(function()
+        local ok, completion = pcall(function() return call:await() end)
+        local result = ok and type(completion) == "table" and completion.result or nil
+        if not ok or (type(result) == "table" and result.ok == false) then
+            fail(t("pref.arrange.failed"))
+        end
+    end)
+end
+
+local function announce(name, at, side, anchor)
+    if side and anchor then
+        arrange_status = t("pref.arrange.placed." .. side, { name = name, other = anchor })
+    else
+        arrange_status = t("pref.arrange.placed.here", { name = name })
+    end
+end
+
+local function commit(name, x, y)
+    local list = boxes()
+    local box = find(list, name)
+    if not box then return end
+    local threshold = SNAP_PX / math.max(1e-6, geometry(list).fit)
+    local at = arrange.snap(list, name, x, y, threshold)
+    if at.x == box.x and at.y == box.y then
+        announce(name, at, at.side, at.anchor)
+        rebuild()
+        return
+    end
+    apply(arrange.layout_with(list, name, at), name, at)
+    announce(name, at, at.side, at.anchor)
+end
+
+effect(function()
+    local _ = { display and display.outputs, display and display.available, settings and settings.namespaces }
+    pending = nil
+    rebuild()
+end)
+
+function onSelect(name)
+    sel = name
+    rebuild()
+end
+
+function onDown(name, event)
+    sel = name
+    local list = boxes()
+    local box = find(list, name)
+    if not box or #list < 2 then rebuild() return end
+    local geom = geometry(list)
+    drag = { name = name, px = event.pointer.x, py = event.pointer.y, x0 = box.x, y0 = box.y, x = box.x, y = box.y, geom = geom, moved = false }
+    rebuild()
+end
+
+function onMove(name, event)
+    if not drag or drag.name ~= name then return end
+    local dx, dy = event.pointer.x - drag.px, event.pointer.y - drag.py
+    if not drag.moved and math.abs(dx) < DRAG_SLOP and math.abs(dy) < DRAG_SLOP then return end
+    drag.moved = true
+    drag.x = drag.x0 + dx / drag.geom.fit
+    drag.y = drag.y0 + dy / drag.geom.fit
+    rebuild()
+end
+
+function onUp(name, event)
+    local finished = drag
+    drag = nil
+    if not finished or finished.name ~= name then return end
+    if not finished.moved then rebuild() return end
+    local dx, dy = event.pointer.x - finished.px, event.pointer.y - finished.py
+    commit(name, finished.x0 + dx / finished.geom.fit, finished.y0 + dy / finished.geom.fit)
+end
+
+local ARROWS = { ArrowLeft = "left", ArrowRight = "right", ArrowUp = "up", ArrowDown = "down" }
+
+local function nudge(name, direction)
+    local list = boxes()
+    local slot = arrange.step(list, name, direction)
+    if not slot then
+        arrange_status = t("pref.arrange.nowhere", { name = name })
+        return
+    end
+    apply(arrange.layout_with(list, name, slot), name, slot)
+    announce(name, slot, slot.side, slot.anchor)
+end
+
+function onKey(name, event)
+    local direction = ARROWS[event.key]
+    if direction then
+        sel = name
+        nudge(name, direction)
+        rebuild()
+    elseif event.key == "Escape" and drag then
+        drag = nil
+        rebuild()
+    end
+end
+
+function onNudge(direction)
+    if sel ~= "" then
+        nudge(sel, direction)
+        rebuild()
+    end
+end
+
+local function write_primary(name)
+    if not settings or type(settings.set_output_preference) ~= "function" then return end
+    local call = settings.set_output_preference("primary", name)
+    task.spawn(function()
+        local ok, completion = pcall(function() return call:await() end)
+        local result = ok and type(completion) == "table" and completion.result or nil
+        if not ok or (type(result) == "table" and result.ok == false) then
+            arrange_status = t("pref.arrange.primary_failed")
+        end
+    end)
+end
+
+function onPrimary(name)
+    sel = name
+    arrange_status = t("pref.arrange.primary_set", { name = name })
+    write_primary(name)
+    rebuild()
+end
+
+function onMakePrimary()
+    if sel ~= "" then onPrimary(sel) end
+end
+
+function onDetails()
+    if sel ~= "" and onopen then onopen("out:" .. sel) end
+end
+</script>
+
+<style>
+    .monitor-card { background: var(--glass-settings-sidebar); padding-bottom: 12px; }
+    .monitor-map {
+        position: relative;
+        width: 560px;
+        height: 220px;
+        margin: 6px 0 10px;
+        align-self: center;
+        border-radius: var(--glass-radius-card);
+        background: var(--glass-settings-inset);
+    }
+    .monitor-output {
+        position: absolute;
+        min-width: 30px;
+        min-height: 28px;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        padding: 4px;
+        overflow: hidden;
+        background: var(--glass-settings-inset);
+        border: 1px solid var(--glass-settings-rim);
+        border-radius: var(--glass-radius-card);
+        color: var(--glass-settings-text);
+        cursor: grab;
+    }
+    .monitor-output-active { border-color: var(--color-primary); background-image: var(--glass-settings-selected); }
+    .monitor-output-dragging { opacity: 0.85; cursor: grabbing; }
+    .monitor-name.on-selected, .monitor-resolution.on-selected, .monitor-primary.on-selected { color: var(--glass-settings-selected-text); }
+    .monitor-name { font-weight: 700; }
+    .monitor-resolution { font-size: var(--typography-size-xs); color: var(--glass-settings-text-muted); }
+    .monitor-primary { font-size: var(--typography-size-xs); font-weight: 700; color: var(--color-primary); }
+    .monitor-moves { width: 100%; gap: 6px; padding: 0 18px; height: auto; }
+    .monitor-status { padding: 6px 18px 0; min-height: 18px; }
+    .monitor-primary-box { width: 100%; height: auto; padding: 10px 18px 0; gap: 2px; }
+    .monitor-primary-box .pref-choices { padding: 0; }
+    .monitor-actions { width: 100%; gap: 8px; margin-top: 10px; height: auto; }
+</style>

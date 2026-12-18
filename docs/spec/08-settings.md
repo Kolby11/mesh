@@ -274,9 +274,12 @@ while its component, state and retained tree stay; per-output instances are
 mounted and retired. Popups and tooltips open on their parent's output. Edge
 placement reads the anchor after `shell.layout` (§1.2) has mirrored it.
 
-`mesh.settings.set_output_preference(key, value, scope)` writes `primary` or
-`mode` to the shared document (`scope: "global"`) or the active profile
-(`scope: "profile"`); a `null` value removes that layer's entry. The
+`mesh.settings.set_output_preference(key, value, scope?)` writes `primary` or
+`mode` to the shared document (`scope: "global"`, the default when omitted) or
+the active profile (`scope: "profile"`); a `null` value, or an empty
+`primary`, removes that layer's entry. Settings › Display writes `primary` to
+the shared document, since monitors are hardware rather than layout; Settings ›
+Shell layout writes `mode` at either scope. The
 `mesh.settings` state publishes `outputs` as `{ mode, primary, connected }`:
 `mode` and `primary` carry `{ value, source, global, profile, has_profile }`
 like layout preferences (`source` is `default`, `global` or `profile`, and

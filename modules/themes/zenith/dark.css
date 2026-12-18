@@ -1,4 +1,8 @@
 :root {
+  --scrollbar-thickness: 8px;
+  --scrollbar-radius: 4px;
+  --scrollbar-track-color: color-mix(in srgb, var(--color-primary) 8%, transparent);
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-primary) 60%, transparent);
   --animation-duration-extra-long: 600;
   --animation-duration-fast: 120;
   --animation-duration-long: 400;

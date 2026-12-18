@@ -1,5 +1,9 @@
 /* Tapedeck: brushed aluminium faceplates, black engraving, amber meter lamps and walnut, set in a dim listening room. */
 :root {
+  --scrollbar-thickness: 12px;
+  --scrollbar-radius: 2px;
+  --scrollbar-track-color: #b2b6bb;
+  --scrollbar-thumb-color: #f3f4f5;
   --color-selection-background: #ba501c;
   --color-selection-foreground: #fff6ea;
   --effect-backdrop-blur-surface-radius: 4px;
@@ -326,4 +330,12 @@ switch::thumb {
   --window-border-active: var(--color-primary);
   --window-border-inactive: var(--color-outline);
   --window-blur: 0px;
+}
+
+scroll::track {
+  border: 1px solid #85898f;
+}
+
+scroll::thumb {
+  border: 1px solid #85898f;
 }

@@ -15,3 +15,18 @@
 .mesh-profile-exiting {
   opacity: 0;
 }
+
+/* Scrollbars read the theme's scrollbar roles; the defaults reproduce the
+   built-in look, and a theme restyles one by setting the tokens or by
+   writing its own `scroll::track` / `scroll::thumb` rules. There is no hover
+   rule here: a `:hover` rule makes every component depend on hover state. */
+scroll::track {
+  width: var(--scrollbar-thickness);
+  background-color: var(--scrollbar-track-color);
+  border-radius: var(--scrollbar-radius);
+}
+
+scroll::thumb {
+  background-color: var(--scrollbar-thumb-color);
+  border-radius: var(--scrollbar-radius);
+}

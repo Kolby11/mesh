@@ -1,4 +1,8 @@
 :root {
+  --scrollbar-thickness: 12px;
+  --scrollbar-radius: 6px;
+  --scrollbar-track-color: color-mix(in srgb, var(--color-on-surface) 10%, transparent);
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-on-surface) 36%, transparent);
   --animation-duration-fast: 110;
   --animation-duration-long: 420;
   --animation-duration-medium: 280;
@@ -304,4 +308,12 @@ tooltip {
     --navigation-frame-margin: 12px 14px 0;
     --navigation-frame-radius: 16px;
   }
+}
+
+scroll::track {
+  border: 1px solid transparent;
+}
+
+scroll::thumb {
+  border: 1px solid color-mix(in srgb, var(--color-on-surface) 28%, transparent);
 }

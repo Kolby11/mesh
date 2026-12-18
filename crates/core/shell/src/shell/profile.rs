@@ -2130,13 +2130,15 @@ impl Shell {
     }
 
     /// Write one `shell.outputs` preference (`primary`, a connector name, or
-    /// `mode`), with the scopes of [`Self::apply_layout_preference`].
+    /// `mode`), with the scopes of [`Self::apply_layout_preference`]; `None`
+    /// writes the shared settings. An empty `primary` removes it.
     pub(in crate::shell) fn apply_output_preference(
         &mut self,
         key: &str,
         value: Option<&str>,
-        scope: &str,
+        scope: Option<&str>,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let scope = scope.unwrap_or("global");
         let rejected = |message: String| ShellRunError::Package(message);
         let value = match (key, value.map(str::trim)) {
             (_, None) => None,

@@ -1,4 +1,8 @@
 :root {
+  --scrollbar-thickness: 8px;
+  --scrollbar-radius: 4px;
+  --scrollbar-track-color: color-mix(in srgb, var(--color-on-surface) 8%, transparent);
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-on-surface) 38%, transparent);
   --effect-backdrop-blur-surface-radius: 18px;
   --effect-backdrop-blur-surface-background: #1c1d20e6;
   --effect-backdrop-blur-popup-background: #28292d47;
@@ -170,4 +174,12 @@ slider:disabled::fill { background-color: var(--color-outline-variant); }
   --window-gap-outer: 12px;
   --window-border-active: var(--color-primary);
   --window-border-inactive: var(--color-outline-variant);
+}
+
+scroll::track {
+  border: 1px solid transparent;
+}
+
+scroll::thumb {
+  border: 1px solid color-mix(in srgb, var(--color-on-surface) 18%, transparent);
 }

@@ -114,6 +114,28 @@ fn provider_setting_is_validated_persisted_and_published_in_its_namespace() {
 }
 
 #[test]
+fn output_preference_writes_and_clears_the_shared_primary_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = Shell::new();
+    let primary = |dir: &std::path::Path| {
+        mesh_core_config::SettingsStore::load_from(&dir.join("settings.json"))
+            .unwrap()
+            .namespace(mesh_core_config::SHELL_NAMESPACE)
+            .get("outputs")
+            .and_then(|outputs| outputs.get("primary"))
+            .cloned()
+    };
+    shell.apply_output_preference("primary", Some("DP-2"), None).unwrap();
+    assert_eq!(primary(dir.path()), Some(serde_json::json!("DP-2")));
+    shell.apply_output_preference("primary", Some("eDP-2"), None).unwrap();
+    assert_eq!(primary(dir.path()), Some(serde_json::json!("eDP-2")));
+    shell.apply_output_preference("primary", None, None).unwrap();
+    assert_eq!(primary(dir.path()), None);
+    assert!(shell.apply_output_preference("scale", Some("2"), None).is_err());
+}
+
+#[test]
 fn object_provider_setting_replaces_the_stored_object() {
     let dir = tempfile::tempdir().unwrap();
     let _settings = isolated_settings_file(dir.path());

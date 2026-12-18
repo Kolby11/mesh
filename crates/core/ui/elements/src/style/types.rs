@@ -1176,6 +1176,16 @@ pub struct ComputedStyle {
 }
 
 impl ComputedStyle {
+    /// Scrollbar bar thickness in logical pixels, `ui_scale` included (part
+    /// styles resolve with their host): the `width` of the host's `::track`
+    /// part, or `None` for the built-in 6px.
+    pub fn scrollbar_thickness(&self) -> Option<f32> {
+        match self.paint_parts.get("track").map(|part| part.width) {
+            Some(Dimension::Px(width)) if width >= 1.0 => Some(width),
+            _ => None,
+        }
+    }
+
     /// The most lines a text node lays out: its `line-clamp`, or one line
     /// for `text-overflow: ellipsis` without a clamp.
     pub fn text_line_limit(&self) -> Option<u32> {

@@ -863,3 +863,277 @@ fn large_wrapping_grid_is_windowed_by_whole_lines() {
         assert!((cell.layout.x - line[0].layout.x - column as f32 * 24.0).abs() < 1.0);
     }
 }
+
+/// Scrolling by wheel, thumb drag and over a hovered scrollbar repaints every
+/// frame exactly as a full repaint of the same display list would: the thumb's
+/// old position never survives a partial repaint, an in-place scroll shift
+/// (CPU) or a retained scene recording redrawn inside the plan's damage (GPU).
+#[test]
+fn scrollbar_thumb_leaves_no_ghost_while_scrolling() {
+    use mesh_core_render::prepared_scene::SceneCanvas;
+    use mesh_core_render::{PixelCanvasSession, SurfaceCanvas};
+    let base_theme = default_theme();
+    let mut large_theme = default_theme();
+    large_theme.set_ui_scale(1.5);
+    let filter = std::env::var("MESH_SCROLLBAR_GHOST_CASE").ok();
+    let variants = [
+        ("plain", ""),
+        ("shadow", "box-shadow: 0 4px 16px #00000080;"),
+        ("outline", "outline: 3px solid #ff8800; outline-offset: 2px;"),
+        ("border", "border: 3px solid #88aaff; padding: 5px; border-radius: 12px;"),
+        ("fade", "scroll-fade: 16px;"),
+        ("scaled", "transform: scale(0.9);"),
+        // `shell_scale` above 120%, applied as the theme's UI scale, which
+        // also scales these lengths by 1.5.
+        ("ui", "width: 100px; height: 90px; overflow-x: hidden;"),
+        ("nested", ""),
+        // A themed bar wider than the built-in strip, with a narrower thumb.
+        ("thick", ""),
+        // Transformed rows keep the owner from retaining its content as a
+        // scroll scope, so scrolling damages only the rows that moved.
+        ("unretained", ""),
+    ];
+    for scene in [false, true] {
+    for (name, extra) in variants {
+        for scale in [1.0f32, 1.5] {
+            let case = format!("{}/{name}/{scale}", if scene { "scene" } else { "raster" });
+            if filter.as_deref().is_some_and(|filter| filter != case) {
+                continue;
+            }
+            let source = format!(
+                r##"
+<template><box class="host">{open}<scroll class="viewport"><column class="content">{rows}</column></scroll>{close}</box></template>
+<style>
+.host {{ width: 240px; height: 200px; padding: 20px; background-color: #182028; }}
+.outer {{ width: 200px; height: 160px; overflow-y: auto; flex-shrink: 0; }}
+.tail {{ width: 160px; height: 80px; flex-shrink: 0; background-color: #604050; }}
+.viewport {{ width: 160px; height: 140px; overflow-y: auto; background-color: #203040; color: #ffffff; {extra} }}
+.content {{ width: 160px; flex-shrink: 0; }}
+.row {{ width: 160px; height: 24px; flex-shrink: 0; }}
+.odd {{ background-color: #405060; {odd} }}
+{parts}
+</style>"##,
+                parts = if name == "thick" {
+                    ".viewport::track { width: 16px; } .viewport::thumb { width: 10px; }"
+                } else {
+                    ""
+                },
+                odd = if name == "unretained" { "transform: scale(0.98);" } else { "" },
+                open = if name == "nested" { r#"<scroll class="outer">"# } else { "" },
+                close = if name == "nested" { r#"<box class="tail" /></scroll>"# } else { "" },
+                rows = (0..30)
+                    .map(|i| {
+                        if i % 2 == 0 {
+                            r#"<box class="row" />"#
+                        } else {
+                            r#"<box class="row odd" />"#
+                        }
+                    })
+                    .collect::<String>()
+            );
+            let theme = if name == "ui" { &large_theme } else { &base_theme };
+            let mut component = test_frontend_component(&source);
+            let extent = SurfaceExtent::unpadded(240, 200);
+            let scaling = FractionalScale::new(scale);
+            let (width, height) = (scaling.physical_extent(240), scaling.physical_extent(200));
+            let mut canvas = SurfaceCanvas::Scene(SceneCanvas::new(width, height).unwrap());
+            // The CPU buffer, or the GPU worker's retained target, which each
+            // frame redraws only inside the plan's damage.
+            let mut retained = PixelBuffer::new(width, height);
+            let mut target = vec![0u8; width as usize * height as usize * 4];
+            let frame = |component: &mut FrontendSurfaceComponent,
+                         canvas: &mut SurfaceCanvas,
+                         retained: &mut PixelBuffer,
+                         target: &mut Vec<u8>,
+                         label: &str| {
+                if !scene {
+                    component
+                        .paint_raster(&theme, extent, retained, scale)
+                        .unwrap();
+                } else {
+                    component.paint(&theme, extent, canvas, scale).unwrap();
+                }
+                let selected = component.retained_display_list.select_paint_commands(
+                    Some(DamageRect {
+                        x: 0,
+                        y: 0,
+                        width: 240,
+                        height: 200,
+                    }),
+                    mesh_core_render::DisplayListRepaintPolicy::FullSurface,
+                );
+                let mut fresh = PixelBuffer::new(width, height);
+                if let SurfaceCanvas::Scene(canvas) = canvas
+                    && scene
+                {
+                    if let Some(snapshot) = canvas.snapshot(scaling) {
+                        let mut full = PixelBuffer::new(width, height);
+                        PixelCanvasSession::new(&mut full)
+                            .with_canvas(|canvas| snapshot.resources().draw(canvas));
+                        let damage = mesh_core_render::DeviceDamage::from_logical(
+                            &snapshot.plan().damage.logical,
+                            scale,
+                            width,
+                            height,
+                        );
+                        let stride = width as usize * 4;
+                        for rect in damage.rects() {
+                            for row in rect.y..rect.y + rect.height {
+                                let start = row as usize * stride + rect.x as usize * 4;
+                                let end = start + rect.width as usize * 4;
+                                target[start..end]
+                                    .copy_from_slice(&full.data()[start..end]);
+                            }
+                        }
+                    }
+                    let mut reference = SceneCanvas::new(width, height).unwrap();
+                    reference.begin(component.retained_display_list.frame_paint_plan());
+                    mesh_core_render::paint_selected_display_list_for_module_with_profiling_metrics_and_attribution_in_session(
+                        &selected,
+                        &mut reference.session(),
+                        scale,
+                        None,
+                        None,
+                        None,
+                        Some(component.id()),
+                        false,
+                    );
+                    let reference = reference.snapshot(scaling).unwrap();
+                    PixelCanvasSession::new(&mut fresh)
+                        .with_canvas(|canvas| reference.resources().draw(canvas));
+                } else {
+                    mesh_core_render::paint_selected_display_list_for_module_with_profiling_metrics(
+                        &selected,
+                        &mut fresh,
+                        scale,
+                        None,
+                        None,
+                        None,
+                        Some(component.id()),
+                    );
+                }
+                let painted = if scene { &target[..] } else { retained.data() };
+                let differing: Vec<usize> = painted
+                    .chunks(4)
+                    .zip(fresh.data().chunks(4))
+                    .enumerate()
+                    .filter(|(_, (painted, full))| painted != full)
+                    .map(|(index, _)| index)
+                    .collect();
+                if let (Some(first), Some(last)) = (differing.first(), differing.last()) {
+                    let w = width as usize;
+                    panic!(
+                        "{case}, {label}: {} stale pixels from ({}, {}) to ({}, {})",
+                        differing.len(),
+                        first % w,
+                        first / w,
+                        last % w,
+                        last / w
+                    );
+                }
+                std::thread::sleep(std::time::Duration::from_millis(16));
+            };
+            for _ in 0..3 {
+                component.request_paint();
+                frame(&mut component, &mut canvas, &mut retained, &mut target, "settle");
+            }
+            let viewport = {
+                let tree = component.last_tree.as_ref().unwrap();
+                first_node_with_class_token(tree, "viewport").unwrap().layout
+            };
+            let inside = (viewport.x + 30.0, viewport.y + 30.0);
+            for step in 0..6 {
+                let dy = if step < 4 { -1.0 } else { 1.0 };
+                component
+                    .handle_input(
+                        &theme,
+                        240,
+                        200,
+                        ComponentInput::Scroll {
+                            x: inside.0,
+                            y: inside.1,
+                            dx: 0.0,
+                            dy,
+                        },
+                    )
+                    .unwrap();
+                for tick in 0..8 {
+                    let label = format!("wheel {step}/{tick}");
+                    frame(&mut component, &mut canvas, &mut retained, &mut target, &label);
+                }
+            }
+            let hit = {
+                let tree = component.last_tree.as_ref().unwrap();
+                (0..viewport.height as i32)
+                    .flat_map(|dy| (1..30).map(move |dx| (dx, dy)))
+                    .find_map(|(dx, dy)| {
+                        let (x, y) = (viewport.x + viewport.width - dx as f32, viewport.y + dy as f32);
+                        mesh_core_interaction::find_scrollbar_at(tree, x, y)
+                            .filter(|hit| hit.on_thumb)
+                            .map(|hit| (x, hit))
+                    })
+                    .expect("a painted vertical thumb")
+            };
+            let (x, hit) = hit;
+            let mut y = hit.thumb_start + hit.thumb_extent / 2.0;
+            component
+                .handle_input(&theme, 240, 200, ComponentInput::PointerMove { x, y })
+                .unwrap();
+            frame(&mut component, &mut canvas, &mut retained, &mut target, "hover");
+            component
+                .handle_input(
+                    &theme,
+                    240,
+                    200,
+                    ComponentInput::PointerButton {
+                        button: 0x110,
+                        x,
+                        y,
+                        pressed: true,
+                    },
+                )
+                .unwrap();
+            frame(&mut component, &mut canvas, &mut retained, &mut target, "press");
+            for (index, delta) in [7.0, 5.5, 13.0, -9.0, 3.25, 20.0, -40.0, 11.0]
+                .into_iter()
+                .enumerate()
+            {
+                y += delta;
+                component
+                    .handle_input(&theme, 240, 200, ComponentInput::PointerMove { x, y })
+                    .unwrap();
+                let label = format!("drag {index}");
+                frame(&mut component, &mut canvas, &mut retained, &mut target, &label);
+            }
+            component
+                .handle_input(
+                    &theme,
+                    240,
+                    200,
+                    ComponentInput::PointerButton {
+                        button: 0x110,
+                        x,
+                        y,
+                        pressed: false,
+                    },
+                )
+                .unwrap();
+            frame(&mut component, &mut canvas, &mut retained, &mut target, "release");
+            component
+                .handle_input(&theme, 240, 200, ComponentInput::PointerLeave)
+                .unwrap();
+            for tick in 0..4 {
+                let label = format!("leave {tick}");
+                frame(&mut component, &mut canvas, &mut retained, &mut target, &label);
+            }
+            eprintln!("{case}: {} shifted frames", component.scroll_shifted_frames);
+            // Complete scenes never move retained pixels in place.
+            if scene {
+                assert_eq!(component.scroll_shifted_frames, 0, "{case}");
+            } else if matches!(name, "plain" | "shadow" | "border" | "ui" | "thick") {
+                assert!(component.scroll_shifted_frames > 0, "{case}: no scroll shift");
+            }
+        }
+    }
+    }
+}

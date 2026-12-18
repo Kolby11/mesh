@@ -61,7 +61,7 @@ test("clicking mutes through the audio service", function(h)
 end)
 ```
 
-A test file may `require` only `"mesh.test"`. Each test gets a fresh shell.
+A test file may `require` only `"mesh.test"` and the libraries its module provides (`mesh.provides.libraries`), such as `require("@mesh/settings/arrange")`. Each test gets a fresh shell.
 
 ### `h` — the harness
 
