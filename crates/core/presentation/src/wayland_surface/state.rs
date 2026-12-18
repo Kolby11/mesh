@@ -990,7 +990,29 @@ impl State {
         if self.teardown_surface_with_focus(surface_id, reapply_focus) {
             removed.push(surface_id.to_string());
         }
+        if !removed.is_empty() {
+            self.release_idle_shm_pool();
+        }
         removed
+    }
+
+    /// Replace a grown SHM pool with a minimal one once no surface holds an
+    /// SHM buffer. Freed slots keep their pages resident in the pool's memfd,
+    /// so a pool grown while surfaces painted on the CPU would otherwise keep
+    /// that memory for the rest of the session. Buffers the compositor still
+    /// reads stay valid: it holds its own mapping.
+    pub(super) fn release_idle_shm_pool(&mut self) {
+        if self
+            .pool
+            .as_ref()
+            .is_none_or(|pool| pool.len() <= INITIAL_SHM_POOL_BYTES)
+            || self.surfaces.values().any(SurfaceEntry::holds_shm_buffers)
+        {
+            return;
+        }
+        if let Ok(pool) = SlotPool::new(INITIAL_SHM_POOL_BYTES, &self.shm) {
+            self.pool = Some(pool);
+        }
     }
 
     pub(super) fn take_surface_lifecycle_events(&mut self) -> Vec<SurfaceLifecycleEvent> {

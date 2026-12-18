@@ -112,3 +112,7 @@ use wayland_protocols_plasma::blur::client::{
     org_kde_kwin_blur, org_kde_kwin_blur::OrgKdeKwinBlur, org_kde_kwin_blur_manager,
     org_kde_kwin_blur_manager::OrgKdeKwinBlurManager,
 };
+
+/// Size of the shared SHM pool before any surface paints on the CPU, and
+/// what it returns to once none does.
+const INITIAL_SHM_POOL_BYTES: usize = 256 * 256 * 4;

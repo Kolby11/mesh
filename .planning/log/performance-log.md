@@ -13449,3 +13449,52 @@ before 5 scans = 20 execs (`sh` + 3 `cat`, 1 scan/min after startup); after 1
 exec (the `$HOME` lookup at start), 0 in steady state. All 107 module tests
 pass. Not changed: `wf-recorder`'s 30 s `pgrep` (no process-observation host
 API; backlog keeps it).
+
+## 2026-12-18 — What the debug inspector left behind, and its release
+
+**Where it went.** Per-mapping `smaps` Rss, headless Glass, release, settled
+vs. 15 s after one open/close of the debug overlay: font files +36 MB (203
+mapped font files instead of 6), the SHM pool memfd +12 MB (+23 MB after two
+cycles), `[heap]` +44 MB. Three causes:
+
+- **cosmic-text loaded every installed face.** Its last-resort glyph fallback
+  walks every face until one maps the character, parsing each and mapping its
+  file, and `FontSystem` keeps them all for the session. The inspector's
+  symbol glyphs (for example `⌖`, which three installed families have) run that
+  walk. Idle reclaim now rebuilds the painting thread's font system from the
+  published database when more than 32 file-backed faces are loaded
+  (`release_unused_fonts`); face IDs survive, so cached layouts and glyph
+  images stay valid, and faces still drawn load again on use. This accounts for
+  the file pages and most of the heap growth.
+- **Idle surfaces stayed on CPU canvases.** A canvas switches between CPU and
+  GPU only when its surface paints, so a surface that did not paint after the
+  overlay closed kept its CPU canvas and SHM buffers. The render loop now
+  repaints every surface when the overlays start or stop needing CPU pixels.
+- **The SHM pool never shrank.** Freed slots keep their pages in the pool's
+  memfd. A surface that presents through dmabuf now drops its SHM buffers, and
+  the shared pool is replaced by a minimal one once no surface holds any.
+
+**Measured.** Release build, `tools/headless-shell` Glass at 1920×1080 scale 1,
+GPU path, overlay toggled with `shell:debug_overlay`, 6 s open, sampled 15 s
+after each close, three cycles, two sessions per binary, MiB:
+
+| Step | Before VmRSS | After VmRSS | Before RssAnon / File / Shmem | After RssAnon / File / Shmem |
+| --- | --- | --- | --- | --- |
+| Settled | 293–300 | 298–299 | 170–177 / 123 / 0 | 176 / 122–123 / 0 |
+| Open (1st) | 396–401 | 349–350 | 224–229 / 159 / 12 | 211 / 120–121 / 17 |
+| Closed, 1st | 384–389 | 310 | 212–217 / 159 / 12 | 189 / 120–121 / 0 |
+| Closed, 3rd | 402–408 | 310–311 | 219–225 / 159 / 23 | 189–190 / 120–121 / 0 |
+
+A close now returns to 11–13 MB above the pre-open level and does not grow
+across cycles. The same build without the repaint (one session): closed
+318/332/335 MB, Shmem 12/23/23, since surfaces that never repaint keep their SHM
+buffers. Screenshots before the open and after the close differ in 73 pixels
+(the clock), and `shell:render_path` reports the GPU path after the close.
+
+Tests: render lib 514 passed (new
+`idle_release_unloads_the_faces_a_fallback_scan_loaded`), presentation lib
+(`--features gpu`) 139 passed, shell lib (`--features gpu --skip live_`) 528
+passed, none failed.
+
+Remaining: ~13 MB RssAnon after the close, not attributed; the hidden
+inspector keeps its retained tree and script state by design.

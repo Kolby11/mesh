@@ -76,7 +76,8 @@ impl Shell {
         // trimmed here, before the worker returns the freed pages.
         let effect_rasters = mesh_core_render::release_unreferenced_effect_rasters();
         mesh_core_elements::retain_latest_theme_style_caches();
-        tracing::debug!(effect_rasters, "released idle effect rasters");
+        let fonts = mesh_core_render::release_unused_fonts();
+        tracing::debug!(effect_rasters, fonts, "released idle effect rasters and fonts");
         runtime.spawn_blocking(|| {
             let started = std::time::Instant::now();
             mesh_core_render::release_backdrop_source_pixels();

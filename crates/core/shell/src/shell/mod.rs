@@ -788,6 +788,9 @@ pub struct Shell {
     heap_reclaim_at: Option<std::time::Instant>,
     file_watcher_active: bool,
     debug: DebugOverlayState,
+    /// Whether the last render kept surfaces on CPU canvases for the debug
+    /// overlays; see `Shell::debug_overlays_need_cpu_canvas`.
+    debug_cpu_canvas: bool,
     /// Generation of shell-owned state represented by debug telemetry. The
     /// publisher combines this with immutable subsystem revisions so a
     /// steady frame can reuse its serialized payload without walking the

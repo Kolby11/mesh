@@ -53,7 +53,7 @@ impl WaylandSurfaceBackend {
             globals.bind(&qh, 1..=1, GlobalData).ok();
         let seat_state = SeatState::new(&globals, &qh);
 
-        let pool = SlotPool::new(256 * 256 * 4, &shm).ok();
+        let pool = SlotPool::new(INITIAL_SHM_POOL_BYTES, &shm).ok();
         let session_lock = super::session_lock::SessionLockRuntime::bind(&globals, &qh);
         #[cfg(feature = "gpu")]
         let dmabuf = DmabufProtocol::bind(&globals, &qh);

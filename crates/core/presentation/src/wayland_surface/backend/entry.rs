@@ -874,6 +874,21 @@ impl SurfaceEntry {
         Ok(Some((index, smallvec![full])))
     }
 
+    /// Drop this surface's SHM buffers. A buffer the compositor still reads
+    /// is destroyed when it releases it. Returns whether any were held.
+    pub(super) fn release_shm_buffers(&mut self) -> bool {
+        let held = !self.shm_buffers.is_empty();
+        self.shm_buffers.clear();
+        self.shm_buffer_bytes = 0;
+        self.shm_pool_config = None;
+        self.next_shm_buffer = 0;
+        held
+    }
+
+    pub(in crate::wayland_surface) fn holds_shm_buffers(&self) -> bool {
+        !self.shm_buffers.is_empty()
+    }
+
     #[cfg(feature = "gpu")]
     pub(in crate::wayland_surface) fn retire_dmabuf_buffers(
         &mut self,

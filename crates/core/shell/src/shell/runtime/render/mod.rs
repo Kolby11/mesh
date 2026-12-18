@@ -81,6 +81,15 @@ impl Shell {
                 runtime.component.request_paint();
             }
         }
+        // A canvas changes between CPU and GPU only when its surface paints.
+        // Repaint every surface when the overlays start or stop needing CPU
+        // pixels, or an idle surface keeps the CPU canvas, its pixels and its
+        // SHM buffers after the overlay closes.
+        let debug_cpu_canvas = self.debug_overlays_need_cpu_canvas();
+        if debug_cpu_canvas != self.debug_cpu_canvas {
+            self.debug_cpu_canvas = debug_cpu_canvas;
+            self.invalidate_debug_layout_bounds_targets();
+        }
         mesh_core_render::poll_icon_resolution_jobs();
         mesh_core_render::poll_icon_raster_jobs();
         mesh_core_render::poll_glyph_raster_jobs();
@@ -1810,10 +1819,11 @@ impl Shell {
     /// Whether surfaces paint on the GPU. Debug overlays draw into and
     /// restore CPU pixels, so they keep surfaces on the CPU while active.
     pub(super) fn gpu_canvas_wanted(&mut self) -> bool {
-        !(self.debug.enabled
-            || self.debug.show_layout_bounds
-            || self.debug.inspected_element.is_some())
-            && self.presentation_engine.gpu_canvas_available()
+        !self.debug_overlays_need_cpu_canvas() && self.presentation_engine.gpu_canvas_available()
+    }
+
+    fn debug_overlays_need_cpu_canvas(&self) -> bool {
+        self.debug.enabled || self.debug.show_layout_bounds || self.debug.inspected_element.is_some()
     }
 
     /// Prepare at most one hidden surface per idle turn. Window-capable

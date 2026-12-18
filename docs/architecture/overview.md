@@ -235,7 +235,13 @@ finishes hiding releases its canvas, so its recordings stop pinning images.
 The painting thread likewise drops the box-shadow, rounded-gradient and glass
 rasters nothing still draws, and keeps only the most recent theme revision in
 its shared style caches, so a profile switch does not keep the previous
-theme's resolved values.
+theme's resolved values. When a glyph fallback scan has left more than 32
+file-backed font faces loaded, it also rebuilds its font system from the
+published database, keeping face IDs, so only the faces still drawn load again.
+A surface that presents through dmabuf drops its SHM buffers, and the shared
+SHM pool returns to its minimal size once no surface holds one. Surfaces
+repaint when the debug overlays start or stop needing CPU canvases, so none
+keeps the other path's canvas.
 A hiding surface stays mapped while its `mesh-surface-exiting` styles animate
 and unmaps once it has painted them with no transition or keyframe animation
 still running; its root's opacity transition duration bounds the wait.

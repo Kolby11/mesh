@@ -92,6 +92,10 @@ struct TextEngine {
     /// its own database before the first frame.
     font_system: FontSystem,
     font_system_loaded: bool,
+    /// The database as published, before cosmic-text mapped any face's file.
+    /// Rebuilding the font system from it drops every loaded face while
+    /// keeping face IDs, so shaped layouts and glyph images stay valid.
+    published_database: Option<fontdb::Database>,
     locale: String,
     font_aliases: HashMap<String, String>,
     /// Alias maps seen since `measurer_base` last changed; an index is that
@@ -116,6 +120,10 @@ struct TextEngine {
     measurer_revision: u64,
     metrics: TextCacheMetrics,
 }
+
+/// File-backed faces the text engine keeps loaded across an idle release.
+/// A surface's own text uses a handful; a fallback scan loads every face.
+const RETAINED_FONT_FACES_MAX: usize = 32;
 
 /// Alias sets interned per measurer base before the table restarts.
 const MAX_ALIAS_SETS: u64 = 64;
@@ -481,6 +489,7 @@ impl TextRenderer {
                     fontdb::Database::new(),
                 ),
                 font_system_loaded: false,
+                published_database: None,
                 locale,
                 font_aliases: HashMap::new(),
                 alias_sets: vec![HashMap::new()],
@@ -1523,6 +1532,7 @@ impl TextEngine {
         crate::prepared_scene::resource_completed();
         self.resource_revision = next_text_font_generation();
         self.bump_measurer_base();
+        self.published_database = Some(database.clone());
         self.font_system = FontSystem::new_with_locale_and_db(self.locale.clone(), database);
         self.font_system_loaded = true;
         self.rasterizers = GlyphRasterizers::default();
@@ -1568,6 +1578,29 @@ impl TextEngine {
             .measurer_base
             .saturating_mul(MAX_ALIAS_SETS)
             .saturating_add(self.alias_set_id);
+    }
+
+    /// Drop the loaded faces when a glyph fallback scan loaded more than
+    /// [`RETAINED_FONT_FACES_MAX`] file-backed ones. cosmic-text loads every
+    /// installed face while looking for a glyph none of the preferred families
+    /// has, and keeps each one parsed with its file mapped. Faces still drawn
+    /// load again on their next use. Returns the number of faces released.
+    fn release_unused_fonts(&mut self) -> usize {
+        let loaded = self
+            .font_system
+            .db()
+            .faces()
+            .filter(|face| matches!(face.source, fontdb::Source::SharedFile(..)))
+            .count();
+        if loaded <= RETAINED_FONT_FACES_MAX {
+            return 0;
+        }
+        let Some(database) = self.published_database.clone() else {
+            return 0;
+        };
+        self.font_system = FontSystem::new_with_locale_and_db(self.locale.clone(), database);
+        self.rasterizers = GlyphRasterizers::default();
+        loaded
     }
 
     fn ensure_font_system(&mut self) {
@@ -1751,6 +1784,11 @@ impl SharedTextMeasurer {
 
     pub fn set_font_database(&self, database: fontdb::Database) {
         RENDERER.with(|renderer| renderer.borrow().set_font_database(database));
+    }
+
+    /// See [`release_unused_fonts`](crate::release_unused_fonts).
+    pub fn release_unused_fonts(&self) -> usize {
+        RENDERER.with(|renderer| renderer.borrow().engine.borrow_mut().release_unused_fonts())
     }
 
     pub fn set_font_aliases(&self, aliases: HashMap<String, String>) {
@@ -2554,6 +2592,43 @@ mod tests {
             measure(&renderer);
         }
         assert_eq!(renderer.cache_metrics().layout_misses, 3);
+    }
+
+    #[test]
+    fn idle_release_unloads_the_faces_a_fallback_scan_loaded() {
+        let _resources = crate::resource_state_test_lock();
+        let mut database = fontdb::Database::new();
+        database.load_system_fonts();
+        if database.len() <= RETAINED_FONT_FACES_MAX {
+            return;
+        }
+        let renderer = TextRenderer::new();
+        renderer.set_font_database(database);
+        let loaded = |renderer: &TextRenderer| {
+            renderer
+                .engine
+                .borrow()
+                .font_system
+                .db()
+                .faces()
+                .filter(|face| matches!(face.source, fontdb::Source::SharedFile(..)))
+                .count()
+        };
+        let plain = renderer.measure("Plain text", "sans-serif", 14.0, None);
+        assert_eq!(renderer.engine.borrow_mut().release_unused_fonts(), 0);
+
+        // No installed face maps a noncharacter, so shaping it tries them all.
+        renderer.measure("\u{10FFFE}", "sans-serif", 14.0, None);
+        let scanned = loaded(&renderer);
+        assert!(scanned > RETAINED_FONT_FACES_MAX, "{scanned} faces loaded");
+        let revisions = mesh_core_elements::TextMeasurer::revisions(&renderer);
+        assert_eq!(renderer.engine.borrow_mut().release_unused_fonts(), scanned);
+        assert_eq!(loaded(&renderer), 0);
+        // Face IDs survive, so cached layouts and glyph images stay valid.
+        assert_eq!(mesh_core_elements::TextMeasurer::revisions(&renderer), revisions);
+        assert_eq!(renderer.measure("Plain text", "sans-serif", 14.0, None), plain);
+        assert!(renderer.measure("Other words", "sans-serif", 14.0, None).0 > 0.0);
+        assert!(loaded(&renderer) <= RETAINED_FONT_FACES_MAX);
     }
 
     #[test]

@@ -37,6 +37,14 @@ pub use icon::release_unreferenced_images;
 pub fn release_unreferenced_effect_rasters() -> usize {
     painter::release_unreferenced_effect_rasters() + backdrop::release_unreferenced_glass_rasters()
 }
+
+/// Release this thread's loaded font faces when a glyph fallback scan left
+/// far more of them loaded than its text uses; faces still drawn load again
+/// on their next use. Call on the thread that paints. Returns the number of
+/// faces released.
+pub fn release_unused_fonts() -> usize {
+    SharedTextMeasurer.release_unused_fonts()
+}
 pub use buffer::{PixelBuffer, PixelCanvasSession};
 pub use canvas::{RasterCanvas, RasterReplay, SurfaceCanvas};
 pub use debug_overlay::{DebugOverlay, DebugOverlayRestore, DebugPerfHudSnapshot};

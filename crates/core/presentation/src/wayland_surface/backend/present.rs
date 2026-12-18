@@ -215,11 +215,20 @@ impl WaylandSurfaceBackend {
             return Err(error);
         }
         #[cfg(feature = "gpu")]
-        if let BufferSlot::Dmabuf(index) = slot {
+        let released_shm = if let BufferSlot::Dmabuf(index) = slot {
             entry.mark_dmabuf_attached(index, &mut state.dmabuf);
             state.dmabuf.busy.insert(entry.dmabuf_buffer_id(index));
-        }
+            // The surface left the CPU path (the debug overlay closed, or the
+            // GPU recovered); its SHM buffers would otherwise stay resident.
+            entry.release_shm_buffers()
+        } else {
+            false
+        };
         Self::mark_surface_state_committed(entry, prepared_state);
+        #[cfg(feature = "gpu")]
+        if released_shm {
+            state.release_idle_shm_pool();
+        }
         Ok(PresentStatus::Presented)
     }
 

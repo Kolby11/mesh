@@ -1897,6 +1897,7 @@ impl Shell {
             #[cfg(all(target_os = "linux", target_env = "gnu"))]
             heap_reclaim_at: None,
             file_watcher_active: false,
+            debug_cpu_canvas: false,
             // Interaction tracing reads the profiling stages.
             debug: DebugOverlayState {
                 profiling_enabled: std::env::var_os("MESH_INPUT_LATENCY").is_some(),
