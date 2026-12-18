@@ -18,6 +18,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 
 ---
 
+- [ ] Settings → Display arrangement: pointer drag is not covered by a harness test (the Luau test harness has `tap`/`hover` only; add a `ui:drag`), and the arrangement is unverified on live Hyprland. `shell.outputs` needs its `SHELL_SETTINGS_FIELDS` section and `ShellSettings` field alongside the reader of `shell.outputs.primary`.
 - [ ] Decide whether `mesh-shell start` should set `AMD_DEBUG=useaco` on radeonsi (before threads, beside the EGL vendor choice): it saved about 31–40 MB RSS in headless Glass by keeping LLVM's shader compiler out of the process (2026-12-14 performance log), but it is a Mesa debug flag and needs live checks on the owner's GPU.
 - [ ] `shell.fonts.ui_family` replaces every typography token, so a theme cannot keep a separate display face; decide whether the user's family should apply to body text only.
 - [ ] A pointer leaving a surface for another one can leave the first surface's tooltip and hover state behind; press-dismiss and hide-time leave are fixed (2026-12-14 log), the cross-surface case is unreproduced.

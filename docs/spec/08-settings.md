@@ -234,6 +234,13 @@ a `null` value removes that layer's entry. The `mesh.settings` state publishes
 `mesh.composition` root carries its `role`, placed `anchor` and
 `designed_anchor`.
 
+`mesh.settings.set_output_preference(key, value)` writes one key of
+`shell.outputs` to the shared document: `primary` names the connector (for
+example `DP-1`) that the settings UI offers as the primary display. A `null` or
+empty value removes it. The Display page's arrangement control and primary
+selector are the writers; the key is global because monitors are hardware, not
+part of a layout.
+
 ## 2. Where defaults come from
 
 | Value | Default source | User override location |

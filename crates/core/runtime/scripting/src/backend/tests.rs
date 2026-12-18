@@ -1631,6 +1631,109 @@ end
 }
 
 #[test]
+fn bundled_hyprland_display_applies_layouts_in_one_eval_and_refuses_overlaps() {
+    let root = temp_storage_root("hyprland display layout");
+    let mut ctx = BackendScriptContext::new_with_storage_root("@mesh/hyprland-display", &root);
+    ctx.load_script(&bundled_backend_script(
+        "../../../../modules/backend/hyprland-display/src/main.luau",
+    ))
+    .unwrap();
+    ctx.ensure_lua()
+        .unwrap()
+        .load(
+            r#"
+evals = {}
+monitors = {
+    { name = "DP-1", description = "Left", width = 3840, height = 2160, refreshRate = 60.0, scale = 1.0, x = 6580, y = -373, transform = 0 },
+    { name = "DP-2", description = "Right", width = 3840, height = 2160, refreshRate = 60.0, scale = 1.0, x = 10420, y = -373, transform = 0 },
+    { name = "eDP-2", description = "Panel", width = 2880, height = 1800, refreshRate = 120.0, scale = 1.5, x = 7108, y = 1865, transform = 0 },
+}
+mesh.socket_stream = function() return nil end
+mesh.exec = function(program, args)
+    if program == "sh" then return { success = true, stdout = "instance" } end
+    if args[1] == "monitors" then
+        local rows = {}
+        for _, m in monitors do
+            rows[#rows + 1] = string.format(
+                '{"name":"%s","description":"%s","width":%d,"height":%d,"refreshRate":%f,"scale":%f,"x":%d,"y":%d,"transform":%d}',
+                m.name, m.description, m.width, m.height, m.refreshRate, m.scale, m.x, m.y, m.transform)
+        end
+        return { success = true, stdout = "[" .. table.concat(rows, ",") .. "]" }
+    end
+    if args[1] == "eval" then
+        table.insert(evals, args[2])
+        for line in string.gmatch(args[2], "[^\n]+") do
+            local name, x, y = string.match(line, 'output = "([^"]+)".-position = "(%-?%d+)x(%-?%d+)"')
+            for _, m in monitors do
+                if m.name == name then m.x, m.y = tonumber(x), tonumber(y) end
+            end
+        end
+        return { success = true, stdout = "ok" }
+    end
+    return { success = false }
+end
+"#,
+        )
+        .exec()
+        .unwrap();
+    ctx.call_init().unwrap();
+    let lua = ctx.ensure_lua().unwrap().clone();
+    let evals = || lua.globals().get::<Table>("evals").unwrap();
+    let run = |ctx: &mut BackendScriptContext, name: &str, payload: serde_json::Value| {
+        match ctx.run_command_with_result(name, &payload).unwrap() {
+            BackendCommandRun::Finished(outcome) => outcome.result,
+            BackendCommandRun::Suspended { task, .. } => panic!("{name} suspended as task {task}"),
+        }
+    };
+
+    // The scaled panel's logical box is its pixel size over its scale.
+    let swapped = run(
+        &mut ctx,
+        "set_layout",
+        serde_json::json!({ "positions": [
+            { "name": "DP-1", "x": 10420, "y": -373 },
+            { "name": "DP-2", "x": 6580, "y": -373 },
+        ] }),
+    );
+    assert_eq!(swapped["ok"], true, "{swapped}");
+    assert_eq!(evals().raw_len(), 1, "a layout is one compositor eval");
+    let code = evals().get::<String>(1).unwrap();
+    let lines: Vec<&str> = code.lines().collect();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0].contains(r#"output = "DP-1""#) && lines[0].contains(r#"position = "10420x-373""#), "{code}");
+    assert!(lines[1].contains(r#"output = "DP-2""#) && lines[1].contains(r#"position = "6580x-373""#), "{code}");
+    assert!(lines[0].contains(r#"mode = "3840x2160@60""#) && lines[0].contains("scale = 1"), "{code}");
+
+    // 2880x1800 at 1.5 is 1920x1200 logical: overlapping DP-1's lower edge is refused.
+    let overlap = run(
+        &mut ctx,
+        "set_position",
+        serde_json::json!({ "name": "eDP-2", "x": 10000, "y": 1000 }),
+    );
+    assert_eq!(overlap["ok"], false);
+    assert_eq!(evals().raw_len(), 1, "a refused layout reaches no compositor");
+
+    // Touching edges are not an overlap: the 1920x1200 panel sits right under DP-2's bottom (y 1787).
+    let below = run(
+        &mut ctx,
+        "set_position",
+        serde_json::json!({ "name": "eDP-2", "x": 6580, "y": 1787 }),
+    );
+    assert_eq!(below["ok"], true, "{below}");
+    let code = evals().get::<String>(2).unwrap();
+    assert!(code.contains(r#"output = "eDP-2""#) && code.contains(r#"position = "6580x1787""#), "{code}");
+    assert!(code.contains("scale = 1.5") && code.contains(r#"mode = "2880x1800@120""#), "{code}");
+
+    let unknown = run(&mut ctx, "set_position", serde_json::json!({ "name": "HDMI-9", "x": 0, "y": 0 }));
+    assert_eq!(unknown["ok"], false);
+    let unsafe_name = run(&mut ctx, "set_position", serde_json::json!({ "name": "DP-1\"; os.exit()", "x": 0, "y": 0 }));
+    assert_eq!(unsafe_name["ok"], false);
+    assert_eq!(evals().raw_len(), 2);
+    drop(ctx);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn bundled_recorder_announces_only_successful_owned_recordings() {
     let mut ctx = BackendScriptContext::new("@mesh/wf-recorder");
     ctx.load_script(&bundled_backend_script(

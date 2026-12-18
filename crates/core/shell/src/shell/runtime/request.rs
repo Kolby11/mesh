@@ -2167,6 +2167,9 @@ impl Shell {
             CoreRequest::SetLayoutPreference { key, value, scope } => {
                 self.apply_layout_preference(&key, value.as_deref(), &scope)
             }
+            CoreRequest::SetOutputPreference { key, value } => {
+                self.apply_output_preference(&key, value.as_deref())
+            }
             CoreRequest::ApplyNodeSlot {
                 profile_id,
                 root_instance,
@@ -3984,6 +3987,10 @@ fn core_service_request(
             value: optional_text("value"),
             scope: text("scope")?,
         }),
+        ("mesh.settings", "set_output_preference") => Some(CoreRequest::SetOutputPreference {
+            key: text("key")?,
+            value: optional_text("value"),
+        }),
         ("mesh.packages", "set_module_enabled") => Some(CoreRequest::SetModuleEnabled {
             module_id: text("module_id")?,
             enabled: payload.get("enabled")?.as_bool()?,
@@ -4086,6 +4093,7 @@ fn profiling_trigger_for_request(request: &CoreRequest) -> &'static str {
         CoreRequest::SetProviderSetting { .. } => "set_provider_setting",
         CoreRequest::SetModuleProp { .. } => "set_module_prop",
         CoreRequest::SetLayoutPreference { .. } => "set_layout_preference",
+        CoreRequest::SetOutputPreference { .. } => "set_output_preference",
         CoreRequest::ApplyNodeSlot { .. } => "apply_node_slot",
         CoreRequest::ApplyNodeSlots { .. } => "apply_node_slots",
         CoreRequest::ResetNodeSlot { .. } => "reset_node_slot",
@@ -4183,6 +4191,7 @@ fn durable_write_key(request: &CoreRequest) -> Option<String> {
         } => format!("provider_setting:{module_id}:{field}"),
         CoreRequest::SetModuleEnabled { module_id, .. } => format!("enabled:{module_id}"),
         CoreRequest::SetLayoutPreference { key, scope, .. } => format!("layout:{scope}:{key}"),
+        CoreRequest::SetOutputPreference { key, .. } => format!("outputs:{key}"),
         CoreRequest::SetModuleProp {
             module_id,
             instance_id,

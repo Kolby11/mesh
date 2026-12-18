@@ -127,15 +127,25 @@ local function read_outputs()
     local outputs, vrr = {}, false
     for _, m in ipairs(list) do
         local preset = tostring(m.colorManagementPreset or "")
+        local scale = tonumber(m.scale) or 1
+        if scale <= 0 then scale = 1 end
+        local width, height = math.floor(tonumber(m.width) or 0), math.floor(tonumber(m.height) or 0)
+        -- Odd transforms are the quarter-turn ones: the logical box swaps axes.
+        local transform = math.floor(tonumber(m.transform) or 0)
+        local rotated = transform % 2 == 1
+        local logical_width = math.floor((rotated and height or width) / scale + 0.5)
+        local logical_height = math.floor((rotated and width or height) / scale + 0.5)
         local modes = {}
         for _, mode in ipairs(m.availableModes or {}) do modes[#modes + 1] = tostring(mode) end
         outputs[#outputs + 1] = {
             name = tostring(m.name or ""),
             description = tostring(m.description or m.name or ""),
-            width = math.floor(tonumber(m.width) or 0),
-            height = math.floor(tonumber(m.height) or 0),
+            width = width,
+            height = height,
+            logical_width = logical_width,
+            logical_height = logical_height,
             refresh = tonumber(m.refreshRate) or 0,
-            scale = tonumber(m.scale) or 1,
+            scale = scale,
             x = math.floor(tonumber(m.x) or 0),
             y = math.floor(tonumber(m.y) or 0),
             focused = m.focused == true,
@@ -185,11 +195,15 @@ local function find_output(name)
     return nil
 end
 
-local function monitor_code(output, scale, hdr, mode)
+local function monitor_code(output, scale, hdr, mode, x, y)
     return string.format(
         'hl.monitor({ output = "%s", mode = "%s", position = "%dx%d", scale = %s, cm = "%s" })',
         output.name, mode or string.format("%dx%d@%d", output.width, output.height, math.floor(output.refresh + 0.5)),
-        output.x, output.y, tostring(scale), hdr and "hdr" or "auto")
+        x or output.x, y or output.y, tostring(scale), hdr and "hdr" or "auto")
+end
+
+local function boxes_overlap(a, b)
+    return a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
 end
 
 local function apply_vrr(enabled)
@@ -268,14 +282,20 @@ function start(self)
     if saved.night_light ~= nil then
         apply_night(saved.night_light == true, tonumber(saved.night_light_kelvin) or DEFAULT_NIGHT_KELVIN)
     end
+    local restore = {}
     for _, output in ipairs(state.outputs) do
         local scale = saved["scale:" .. output.name]
         local hdr = saved["hdr:" .. output.name]
         local mode = saved["mode:" .. output.name]
-        if (scale ~= nil and tonumber(scale) ~= output.scale) or (hdr ~= nil and hdr ~= output.hdr) or mode ~= nil then
-            eval_ok(monitor_code(output, tonumber(scale) or output.scale, hdr == true, mode))
+        local px, py = tostring(saved["pos:" .. output.name] or ""):match("^(%-?%d+)x(%-?%d+)$")
+        px, py = tonumber(px), tonumber(py)
+        local moved = px ~= nil and (px ~= output.x or py ~= output.y)
+        if (scale ~= nil and tonumber(scale) ~= output.scale) or (hdr ~= nil and hdr ~= output.hdr) or mode ~= nil or moved then
+            restore[#restore + 1] = monitor_code(output, tonumber(scale) or output.scale, hdr == true, mode, px, py)
         end
     end
+    -- One eval, so the compositor sees the whole saved arrangement at once.
+    if #restore > 0 then eval_ok(table.concat(restore, "\n")) end
     if mesh.service.has_consumers() then refresh(true) end
 end
 
@@ -352,4 +372,64 @@ function on_command_set_mode(self)
     if ok then self.storage["mode:" .. output.name] = mode end
     refresh(true)
     return { ok = ok }
+end
+
+-- Applies positions (logical px) for the named outputs; unnamed outputs keep
+-- theirs. The merged arrangement must not overlap, and all rules go to the
+-- compositor in one eval so it never sees an intermediate arrangement.
+local function apply_positions(self, positions)
+    if type(positions) ~= "table" or #positions == 0 then
+        return { ok = false, error = "no positions" }
+    end
+    local target = {}
+    for _, output in ipairs(state.outputs) do
+        target[output.name] = { x = output.x, y = output.y }
+    end
+    for _, entry in ipairs(positions) do
+        local x, y = tonumber(type(entry) == "table" and entry.x), tonumber(type(entry) == "table" and entry.y)
+        local output = type(entry) == "table" and find_output(entry.name) or nil
+        if not output or not safe_name(output.name) or not x or not y then
+            return { ok = false, error = "invalid output or position" }
+        end
+        target[output.name] = { x = math.floor(x + 0.5), y = math.floor(y + 0.5) }
+    end
+    local boxes = {}
+    for _, output in ipairs(state.outputs) do
+        local at = target[output.name]
+        boxes[#boxes + 1] = { x = at.x, y = at.y, w = output.logical_width, h = output.logical_height }
+    end
+    for i = 1, #boxes do
+        for j = i + 1, #boxes do
+            if boxes_overlap(boxes[i], boxes[j]) then
+                return { ok = false, error = "outputs would overlap" }
+            end
+        end
+    end
+    local codes, changed = {}, {}
+    for _, entry in ipairs(positions) do
+        local output = find_output(entry.name)
+        local at = target[output.name]
+        if at.x ~= output.x or at.y ~= output.y then
+            codes[#codes + 1] = monitor_code(output, output.scale, output.hdr, nil, at.x, at.y)
+            changed[#changed + 1] = output.name
+        end
+    end
+    if #codes == 0 then return { ok = true } end
+    local ok = eval_ok(table.concat(codes, "\n"))
+    if ok then
+        for _, name in ipairs(changed) do
+            self.storage["pos:" .. name] = string.format("%dx%d", target[name].x, target[name].y)
+        end
+    end
+    refresh(true)
+    return { ok = ok }
+end
+
+function on_command_set_layout(self)
+    return apply_positions(self, mesh.service.payload().positions)
+end
+
+function on_command_set_position(self)
+    local payload = mesh.service.payload()
+    return apply_positions(self, { { name = payload.name, x = payload.x, y = payload.y } })
 end

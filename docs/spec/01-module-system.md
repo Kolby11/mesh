@@ -1285,7 +1285,7 @@ the authoritative settings engine or transaction machinery. See
 | --- | --- | --- |
 | mesh.composition | apply_node_slot, apply_node_slots, reset_node_slot | service.composition.control |
 | `mesh.packages` | `install`, `uninstall`, `set_module_enabled`, `set_provider`, `switch_profile` | `service.packages.control` |
-| `mesh.settings` | `set_prop`, `unset_prop`, `set_provider_setting` | `service.settings.control` |
+| `mesh.settings` | `set_prop`, `unset_prop`, `set_provider_setting`, `set_layout_preference`, `set_output_preference` | `service.settings.control` |
 | `mesh.theme` | `set_theme`, `set_icon_theme`, `set_font_family`, `set_font_size`, `set_shell_scale`, `set_backdrop_image` | `service.theme.control` |
 | `mesh.locale` | — (state projection; host read/write APIs) | `locale.read` / `locale.write` |
 | `mesh.session-lock` | `lock`, `authenticate(password)` | `service.session-lock.control` / `service.session-lock.authenticate` |

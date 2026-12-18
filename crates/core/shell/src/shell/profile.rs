@@ -2197,6 +2197,52 @@ impl Shell {
         self.commit_control_plane_settings(candidate, None, None, false, false)
     }
 
+    /// Writes `shell.outputs.<key>` in the shared settings, which every shell
+    /// uses; an empty or absent value removes it.
+    pub(in crate::shell) fn apply_output_preference(
+        &mut self,
+        key: &str,
+        value: Option<&str>,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        if key != "primary" {
+            return Err(ShellRunError::Package(format!(
+                "unknown output preference '{key}'; known preferences: primary"
+            )));
+        }
+        let value = value.map(str::trim).filter(|value| !value.is_empty());
+        let candidate = self.prepare_control_plane_settings(|shared, _profile| {
+            let mut shell = shared.namespace(mesh_core_config::SHELL_NAMESPACE);
+            if !shell.is_object() {
+                shell = serde_json::json!({});
+            }
+            if let Some(fields) = shell.as_object_mut() {
+                let outputs = fields
+                    .entry("outputs")
+                    .or_insert_with(|| serde_json::json!({}));
+                if !outputs.is_object() {
+                    *outputs = serde_json::json!({});
+                }
+                let emptied = outputs.as_object_mut().is_some_and(|outputs| {
+                    match value {
+                        Some(value) => {
+                            outputs.insert(key.to_owned(), value.into());
+                        }
+                        None => {
+                            outputs.remove(key);
+                        }
+                    }
+                    outputs.is_empty()
+                });
+                if emptied {
+                    fields.remove("outputs");
+                }
+            }
+            shared.set_namespace(mesh_core_config::SHELL_NAMESPACE, shell);
+            Ok(())
+        })?;
+        self.commit_control_plane_settings(candidate, None, None, false, false)
+    }
+
     /// The installed profile after the active one (or after the queued
     /// switch target), in id order and wrapping around; the first profile
     /// when none is active. `None` when no other

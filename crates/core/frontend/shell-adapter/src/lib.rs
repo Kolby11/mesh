@@ -737,6 +737,12 @@ pub enum CoreRequest {
         value: Option<String>,
         scope: String,
     },
+    /// Set or clear one `shell.outputs` preference in the shared settings,
+    /// such as the `primary` connector name; `value = None` removes it.
+    SetOutputPreference {
+        key: String,
+        value: Option<String>,
+    },
     /// Atomically replace one author-declared customizable slot list.
     ApplyNodeSlot {
         profile_id: String,
