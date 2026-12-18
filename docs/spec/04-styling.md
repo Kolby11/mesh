@@ -413,6 +413,11 @@ default: `--date-panel-radius` and `--controls-link-radius` (Glass bar), the
 and `--cheatsheet-radius-*` families of the two shortcut windows. Tapedeck sets
 all of them to 0, along with `--radius-full` and `--radius-2xl`, and gives the
 dashboard meters solid navy fills.
+Settings' navigation and row icon tiles, selection indicator and profile preview
+panel read `--glass-radius-nav-tile`, `--glass-radius-row-tile`,
+`--glass-radius-indicator` and `--glass-radius-preview-panel` (defaults 7px, 8px,
+2px, 3px); Tapedeck squares them and its slider, progress, meter and switch
+parts.
 
 The islands layout of the Glass bar keeps a compact now-playing control.
 Activating its artwork or title expands a music panel with track metadata,

@@ -473,7 +473,7 @@ end
         flex-shrink: 0;
         align-items: center;
         justify-content: center;
-        border-radius: 7px;
+        border-radius: var(--glass-radius-nav-tile);
     }
 
 
@@ -616,7 +616,7 @@ end
         top: 9px;
         bottom: 9px;
         width: 3px;
-        border-radius: 2px;
+        border-radius: var(--glass-radius-indicator);
         background: transparent;
     }
 

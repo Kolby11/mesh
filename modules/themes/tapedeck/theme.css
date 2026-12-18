@@ -141,19 +141,20 @@ slider::track {
   height: 6px;
   margin-left: 6px;
   margin-right: 6px;
-  border-radius: 9999px;
+  border-radius: 2px;
+  border: 1px solid #85898f;
   background-color: #b2b6bb;
 }
 
 slider::fill {
-  border-radius: 9999px;
+  border-radius: 2px;
   background-color: var(--color-primary);
 }
 
 slider::thumb {
   width: 16px;
   height: 16px;
-  border-radius: 9999px;
+  border-radius: 2px;
   border-width: 2px;
   border-color: var(--color-primary);
   background-color: #f3f4f5;
@@ -166,13 +167,13 @@ slider:disabled::fill { background-color: var(--color-outline-variant); }
 
 progress::track,
 meter::track {
-  border-radius: 9999px;
+  border-radius: 2px;
   background-color: #b2b6bb;
 }
 
 progress::fill,
 meter::fill {
-  border-radius: 9999px;
+  border-radius: 2px;
   background-color: var(--color-primary);
 }
 
@@ -197,7 +198,7 @@ switch::track {
   width: 36px;
   height: 20px;
   padding: 2px;
-  border-radius: 9999px;
+  border-radius: 2px;
   background-color: #b2b6bb;
 }
 
@@ -206,7 +207,7 @@ switch:checked::track { background-color: var(--color-primary); }
 switch::thumb {
   width: 16px;
   height: 16px;
-  border-radius: 9999px;
+  border-radius: 2px;
   background-color: #f3f4f5;
   transition: margin var(--animation-duration-fast) var(--animation-curves-bezier-standard);
 }
@@ -242,7 +243,11 @@ switch::thumb {
     --glass-settings-heading-size: 20px;
     --glass-border-width: 2px;
     --glass-radius-bar: 4px;
-    --glass-radius-switch: 9999px;
+    --glass-radius-switch: 2px;
+    --glass-radius-nav-tile: 2px;
+    --glass-radius-row-tile: 2px;
+    --glass-radius-preview-panel: 0;
+    --glass-radius-indicator: 0;
     --glass-radius-control: 3px;
     --glass-radius-card: 4px;
     --glass-radius-window: 6px;

@@ -2044,7 +2044,7 @@ end
     .profile-preview-dot { width: 8px; height: 8px; flex-shrink: 0; border-radius: var(--radius-full); }
     .profile-preview-heading { width: 46%; height: 6px; border-radius: var(--radius-full); }
     .profile-preview-line { width: 70%; height: 4px; border-radius: var(--radius-full); }
-    .profile-preview-panel { width: 100%; flex-grow: 1; border-radius: 3px; }
+    .profile-preview-panel { width: 100%; flex-grow: 1; border-radius: var(--glass-radius-preview-panel); }
     .profile-preview-accent {
         position: absolute;
         right: 8px;

@@ -961,7 +961,7 @@ end
         flex-shrink: 0;
         align-items: center;
         justify-content: center;
-        border-radius: 8px;
+        border-radius: var(--glass-radius-row-tile);
         background: var(--color-primary);
     }
 
