@@ -32,48 +32,58 @@
             </row>
         </column>
 
-        <SettingsGroup title={sel_name} description={sel_summary} hidden={not has_selection} show_actions={not selected_is_primary}>
-            <button slot="actions" class="kit-button kit-button-quiet" disabled={selected_is_primary or not has_selection} onclick={onMakePrimary}>
-                <text>{make_primary_label}</text>
-            </button>
-            <SettingsRow first={true} stacked={true} icon="video-display" title={orientation_title} description={t('pref.orient.hint')}>
-                <column class="monitor-orientation">
-                    <row class="pref-choices kit-choices" role="radiogroup" aria-label={orientation_title}>
-                        {#for choice in orientation_choices key={choice.id}}
-                            <button class="pref-choice" class:pref-choice-active={choice.active} role="radio" aria-checked={choice.active}
-                                disabled={not can_rotate} onclick={onOrientation(choice.transform)}>
-                                <text>{choice.label}</text>
-                            </button>
-                        {/for}
-                    </row>
-                    <row class="monitor-confirm" role="alert" hidden={not confirm_open}>
-                        <text class="monitor-confirm-text">{confirm_text}</text>
-                        <button class="kit-button" onclick={onKeepOrientation}><text>{t('pref.orient.keep')}</text></button>
-                        <button class="kit-button" onclick={onRevertOrientation}><text>{t('pref.orient.revert')}</text></button>
-                    </row>
+        <column class="kit-group" role="group" aria-label={sel_name} hidden={not has_selection}>
+            <row class="kit-group-head">
+                <column class="kit-group-copy">
+                    <text class="kit-group-title">{sel_name}</text>
+                    <text class="kit-group-description" hidden={sel_summary == ""}>{sel_summary}</text>
                 </column>
-            </SettingsRow>
-            <SettingsRow nav={true} icon="view-dashboard" title={details_label} description={t('pref.arrange.mode_row')} value={sel_mode} onactivate={onDetails} />
-        </SettingsGroup>
-
-        <SettingsGroup>
-            <SettingsRow first={true} stacked={true} icon="object-select" title={t('pref.arrange.primary')} description={t('pref.arrange.primary_hint')}>
-                <row class="pref-choices kit-choices" role="radiogroup" aria-label={t('pref.arrange.primary')}>
-                    {#for choice in primary_choices key={choice.name}}
-                        <button class="pref-choice" class:pref-choice-active={choice.active} role="radio" aria-checked={choice.active}
-                            onclick={onPrimary(choice.name)}>
-                            <text>{choice.name}</text>
-                        </button>
-                    {/for}
+                <row class="kit-group-actions" hidden={selected_is_primary}>
+                    <button class="kit-button kit-button-quiet" disabled={selected_is_primary or not has_selection} onclick={onMakePrimary}>
+                        <text>{make_primary_label}</text>
+                    </button>
                 </row>
-            </SettingsRow>
-        </SettingsGroup>
+            </row>
+            <column class="kit-group-list">
+                <row class="kit-row kit-row-stacked">
+                    <box class="kit-row-icon" aria-hidden="true"><icon class="kit-row-glyph" name="video-display" size="20" /></box>
+                    <column class="kit-row-copy">
+                        <text class="kit-row-title">{orientation_title}</text>
+                        <text class="kit-row-description">{t('pref.orient.hint')}</text>
+                        <column class="kit-row-below monitor-orientation">
+                            <SettingsChoices label={orientation_title} choices={orientation_choices} disabled={not can_rotate} onpick={onOrientation} />
+                            <row class="monitor-confirm" role="alert" hidden={not confirm_open}>
+                                <text class="monitor-confirm-text">{confirm_text}</text>
+                                <button class="kit-button" onclick={onKeepOrientation}><text>{t('pref.orient.keep')}</text></button>
+                                <button class="kit-button" onclick={onRevertOrientation}><text>{t('pref.orient.revert')}</text></button>
+                            </row>
+                        </column>
+                    </column>
+                </row>
+                <SettingsRow nav={true} icon="view-dashboard" title={details_label} description={t('pref.arrange.mode_row')} value={sel_mode} onactivate={onDetails} />
+            </column>
+        </column>
+
+        <column class="kit-group" role="group" aria-label={t('pref.arrange.primary')}>
+            <column class="kit-group-list">
+                <row class="kit-row kit-row-stacked">
+                    <box class="kit-row-icon" aria-hidden="true"><icon class="kit-row-glyph" name="object-select" size="20" /></box>
+                    <column class="kit-row-copy">
+                        <text class="kit-row-title">{t('pref.arrange.primary')}</text>
+                        <text class="kit-row-description">{t('pref.arrange.primary_hint')}</text>
+                        <column class="kit-row-below">
+                            <SettingsChoices label={t('pref.arrange.primary')} choices={primary_choices} onpick={onPrimary} />
+                        </column>
+                    </column>
+                </row>
+            </column>
+        </column>
     </column>
 </template>
 
 <script lang="luau">
 local arrange = require("@mesh/settings/arrange")
-local SettingsGroup = require("./kit/settings-group.mesh")
+local SettingsChoices = require("./kit/settings-choices.mesh")
 local SettingsRow = require("./kit/settings-row.mesh")
 
 local raw_t = import("mesh.i18n", "t")
@@ -125,7 +135,7 @@ local ORIENTATIONS = {
 local ORIENTATION_KEYS = {}
 for _, entry in ipairs(ORIENTATIONS) do ORIENTATION_KEYS[entry.transform] = entry.key end
 
-local MAP_WIDTH, MAP_HEIGHT = 640, 240
+local MAP_WIDTH, MAP_HEIGHT = 560, 220
 local PAD = 0.25
 -- Screen pixels a drag must travel before it moves the monitor; less is a click.
 local DRAG_SLOP = 4
@@ -214,7 +224,7 @@ local function rebuild()
     end
     monitors = rows
     local choices = {}
-    for _, box in ipairs(list) do choices[#choices + 1] = { name = box.name, active = box.name == primary } end
+    for _, box in ipairs(list) do choices[#choices + 1] = { id = box.name, name = box.name, label = box.name, value = box.name, active = box.name == primary } end
     primary_choices = choices
     selected_is_primary = sel == primary
     has_selection = sel ~= ""
@@ -226,7 +236,7 @@ local function rebuild()
     local current = find(list, sel)
     local choices = {}
     for _, entry in ipairs(ORIENTATIONS) do
-        choices[#choices + 1] = { id = "o:" .. entry.transform, transform = entry.transform, label = t(entry.key), active = current ~= nil and current.transform == entry.transform }
+        choices[#choices + 1] = { id = "o:" .. entry.transform, transform = entry.transform, value = entry.transform, label = t(entry.key), active = current ~= nil and current.transform == entry.transform }
     end
     orientation_choices = choices
     orientation_title = t("pref.orient.title", { name = sel })
@@ -500,9 +510,9 @@ end
     .display-stage-copy { width: 100%; height: auto; gap: 2px; }
     .monitor-map {
         position: relative;
-        width: 640px;
+        width: 560px;
         max-width: 100%;
-        height: 240px;
+        height: 220px;
         flex-shrink: 0;
         align-self: center;
     }

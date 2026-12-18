@@ -1,9 +1,22 @@
 <template>
-    <SettingsGroup title={t('pref.profiles.title')} description={t('pref.profiles.copy')} hidden={not has_outputs}>
+    <column class="kit-group" role="group" aria-label={t('pref.profiles.title')} hidden={not has_outputs}>
+        <row class="kit-group-head">
+            <column class="kit-group-copy">
+                <text class="kit-group-title">{t('pref.profiles.title')}</text>
+                <text class="kit-group-description">{t('pref.profiles.copy')}</text>
+            </column>
+        </row>
+        <column class="kit-group-list">
         <text class="kit-empty-note" hidden={#profile_rows > 0}>{t('pref.profiles.empty')}</text>
         {#for profile in profile_rows key={profile.id}}
-            <SettingsRow icon="video-display" title={profile.name} description={profile.summary}
-                value={profile.active and t('pref.profiles.active') or ""} first={profile.first} stacked={true}>
+            <column class="kit-row-frame">
+                <box class="kit-row-rule" hidden={profile.first} aria-hidden="true" />
+                <row class="kit-row kit-row-stacked">
+                    <box class="kit-row-icon" aria-hidden="true"><icon class="kit-row-glyph" name="video-display" size="20" /></box>
+                    <column class="kit-row-copy">
+                        <text class="kit-row-title">{profile.name}</text>
+                        <text class="kit-row-description">{profile.summary}</text>
+                        <column class="kit-row-below">
                 <row class="display-profile-tools" hidden={profile.renaming or profile.deleting}>
                     <button class="kit-button" disabled={profile.active} onclick={onApply(profile.name)}>
                         <text>{t('pref.profiles.apply')}</text>
@@ -29,28 +42,37 @@
                     <button class="kit-button kit-button-danger" onclick={onDeleteConfirm}><text>{t('pref.profiles.delete_confirm')}</text></button>
                     <button class="kit-button" onclick={onCancel}><text>{t('pref.profiles.cancel')}</text></button>
                 </row>
-            </SettingsRow>
+                        </column>
+                    </column>
+                    <text class="kit-row-value" hidden={not profile.active}>{t('pref.profiles.active')}</text>
+                </row>
+            </column>
         {/for}
-        <SettingsRow icon="list-add" title={t('pref.profiles.save_label')} first={#profile_rows == 0}>
+        <column class="kit-row-frame">
+            <box class="kit-row-rule" hidden={#profile_rows == 0} aria-hidden="true" />
+            <row class="kit-row">
+                <box class="kit-row-icon" aria-hidden="true"><icon class="kit-row-glyph" name="list-add" size="20" /></box>
             <row class="profile-save" role="group" aria-label={t('pref.profiles.save_label')}>
                 <input class="profile-name-input" value={save_draft} oninput={onSaveInput} onkeydown={onSaveKey}
                     placeholder={t('pref.profiles.name_placeholder')} aria-label={t('pref.profiles.save_label')} />
                 <button class="kit-button" disabled={save_draft == ""} onclick={onSave}><text>{t('pref.profiles.save')}</text></button>
             </row>
-        </SettingsRow>
+            </row>
+        </column>
         <text class="display-profile-status" role="status" hidden={status == ""}>{status}</text>
         <row class="display-profile-keep" role="alert" hidden={not confirm_open}>
             <text class="display-profile-confirm">{confirm_text}</text>
             <button class="kit-button" onclick={onKeep}><text>{t('pref.orient.keep')}</text></button>
             <button class="kit-button" onclick={onRevert}><text>{t('pref.orient.revert')}</text></button>
         </row>
-    </SettingsGroup>
+        </column>
+    </column>
 </template>
 
 <script lang="luau">
-local SettingsGroup = require("./kit/settings-group.mesh")
-local SettingsRow = require("./kit/settings-row.mesh")
-
+-- Plain kit markup rather than SettingsGroup/SettingsRow: a component that
+-- hosts slot content and receives changing props stopped this nested
+-- component from refreshing (2026-12-18 log).
 local raw_t = import("mesh.i18n", "t")
 local function t(key, ...)
     if key == nil or key == "" then return "" end

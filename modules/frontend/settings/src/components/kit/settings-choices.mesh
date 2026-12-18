@@ -1,0 +1,25 @@
+<template>
+    <row class="pref-choices kit-choices" role="radiogroup" aria-label={label}>
+        {#for choice in choices key={choice.id}}
+            <button class="pref-choice" class:pref-choice-active={choice.active} role="radio" aria-checked={choice.active}
+                disabled={disabled or choice.disabled == true} onclick={onPick(choice.value)}>
+                <text>{choice.label}</text>
+            </button>
+        {/for}
+    </row>
+</template>
+
+<script lang="luau">
+-- A radio group of chips: `choices` is a list of { id, label, value, active,
+-- disabled? }; picking one calls `onpick(value)`. The loop lives here rather
+-- than in a row's slot: slotted loops two components deep stopped their owner
+-- from refreshing (see the 2026-12-18 log).
+choices = {}
+label = ""
+disabled = false
+onpick = nil
+
+function onPick(value)
+    if onpick and not disabled then onpick(value) end
+end
+</script>
