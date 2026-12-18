@@ -155,6 +155,12 @@ input {
     --glass-fill-inset: #eeebe3;
     --glass-settings-surface: linear-gradient(#f7f5f0, #f7f5f0);
     --glass-settings-inset: #eeebe3;
+    --glass-settings-group-title-size: 11px;
+    --glass-settings-group-title-spacing: 1.5px;
+    --glass-settings-group-title-transform: uppercase;
+    --glass-settings-group-title-color: #5c5a55;
+    --glass-settings-hero-tile: #161616;
+    --glass-settings-hero-tile-text: #f7f5f0;
     --glass-shadow-artwork: none;
     --glass-radius-window: 0px;
     --glass-radius-card: 0px;

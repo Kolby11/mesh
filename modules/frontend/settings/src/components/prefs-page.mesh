@@ -6,6 +6,122 @@
 
 <template>
     <column class="settings-page" hidden={hidden}>
+        {#if kit}
+        <column class="kit-page" class:kit-page-embedded={kit_embedded}>
+            {#if not kit_embedded}
+                <SettingsPageHead parent={detail ~= "" and page_title or ""} title={detail ~= "" and detail_title or page_title}
+                    subtitle={detail == "" and page_subtitle or ""} back_label={t('pref.back_to', { page = page_title })} onback={onBack} />
+            {/if}
+            <row class="pref-notice kit-notice" role="alert" hidden={write_notice == ""}>
+                <text class="pref-notice-text">{write_notice}</text>
+                <button class="pref-notice-dismiss" aria-label={t('pref.dismiss')} title={t('pref.dismiss')} onclick={onDismissNotice}>
+                    <icon name="window-close" size="14" />
+                </button>
+            </row>
+            {#for section in kit_view key={section.id}}
+                {#if section.kind == "hero"}
+                    <SettingsHero icon={section.icon} title={section.title_text} status={section.status} on={section.on}
+                        show_actions={#section.actions > 0}>
+                        {#for row in section.rows key={row.id}}
+                            <button class="pref-switch" class:pref-switch-on={row.on} role="switch" aria-checked={row.on} aria-label={row.label_text ~= "" and row.label_text or t(row.label)} disabled={row.disabled} onclick={onToggle(row.id)}>
+                                <box class="pref-switch-thumb" class:pref-switch-thumb-on={row.on} />
+                            </button>
+                        {/for}
+                        <row slot="actions" class="kit-action-row">
+                            {#for action in section.actions key={action.id}}
+                                {#if action.kind == "nav"}
+                                    <button class="kit-button" disabled={action.disabled} onclick={onNav(action.id)}>
+                                        <text>{action.label_text}</text>
+                                    </button>
+                                {:else}
+                                    <button class="kit-button" class:kit-button-danger={action.danger} disabled={action.disabled} onclick={onAction(action.id)}>
+                                        <icon name={action.icon} size="16" hidden={action.icon == ""} aria-hidden="true" />
+                                        <text>{action.label_text ~= "" and action.label_text or t(action.action_label)}</text>
+                                    </button>
+                                {/if}
+                            {/for}
+                        </row>
+                    </SettingsHero>
+                {:else if section.kind == "arrangement"}
+                    <DisplayArrangement onopen={onNav} />
+                {:else if section.kind == "objects"}
+                    <SettingsGroup title={section.title_text} description={section.copy_text} first={section.first}>
+                        <row class="kit-object-grid">
+                            {#for row in section.rows key={row.id}}
+                                <SettingsObject icon={row.icon} title={row.label_text} status={row.value_text} active={row.active} meter={row.meter} onactivate={onNav(row.id)} />
+                            {/for}
+                        </row>
+                    </SettingsGroup>
+                {:else}
+                    <SettingsGroup title={section.title_text} description={section.copy_text} first={section.first} show_actions={#section.actions > 0}>
+                        <row slot="actions" class="kit-action-row">
+                            {#for action in section.actions key={action.id}}
+                                <button class="kit-button kit-button-quiet" disabled={action.disabled} onclick={onAction(action.id)}>
+                                    <icon name={action.icon} size="16" hidden={action.icon == ""} aria-hidden="true" />
+                                    <text>{t(action.action_label)}</text>
+                                </button>
+                            {/for}
+                        </row>
+                        {#for row in section.rows key={row.id}}
+                            {#if row.kind == "nav"}
+                                <SettingsRow nav={true} icon={row.icon} title={row.title} description={row.copy_text} value={row.value_text} first={row.first} disabled={row.disabled} hidden={row.advanced and not section.open} onactivate={onNav(row.id)} />
+                            {:else if row.kind == "command"}
+                                <SettingsRow command={true} icon={row.icon} title={row.title} description={row.copy_text} first={row.first} disabled={row.disabled} danger={row.danger} hidden={row.advanced and not section.open} onactivate={onAction(row.id)} />
+                            {:else if row.kind == "choice"}
+                                <SettingsRow stacked={true} icon={row.icon} title={row.title} description={row.copy_text} first={row.first} disabled={row.disabled} hidden={row.advanced and not section.open}>
+                                    <row class="pref-choices kit-choices" role="radiogroup" aria-label={row.title}>
+                                        {#for opt in row.options key={opt.id}}
+                                            <button class="pref-choice" class:pref-choice-active={opt.active} role="radio" aria-checked={opt.active} disabled={row.disabled} onclick={onChoice(row.id, opt.id)}>
+                                                <text>{t(opt.label)}</text>
+                                            </button>
+                                        {/for}
+                                    </row>
+                                </SettingsRow>
+                            {:else}
+                                <SettingsRow icon={row.icon} title={row.title} description={row.copy_text} value={row.kind == "info" and row.value_text or ""} first={row.first} disabled={row.disabled and row.kind ~= "info"} danger={row.danger} hidden={row.advanced and not section.open}>
+                                    {#if row.kind == "switch"}
+                                        <button class="pref-switch" class:pref-switch-on={row.on} role="switch" aria-checked={row.on} aria-label={row.title} disabled={row.disabled} onclick={onToggle(row.id)}>
+                                            <box class="pref-switch-thumb" class:pref-switch-thumb-on={row.on} />
+                                        </button>
+                                    {/if}
+                                    {#if row.kind == "stepper"}
+                                        <row class="pref-stepper">
+                                            <button class="pref-step" aria-label={t('pref.decrease') .. " " .. row.title} disabled={row.disabled} onclick={onStep(row.id, -1)}><text aria-hidden="true">−</text></button>
+                                            <text class="pref-value">{row.value_text}</text>
+                                            <button class="pref-step" aria-label={t('pref.increase') .. " " .. row.title} disabled={row.disabled} onclick={onStep(row.id, 1)}><text aria-hidden="true">+</text></button>
+                                        </row>
+                                    {/if}
+                                    {#if row.kind == "text"}
+                                        <input class="pref-input" value={row.query} oninput={onFieldInput} placeholder={row.placeholder} aria-label={row.title} />
+                                    {/if}
+                                    {#if row.kind == "secret"}
+                                        <password class="pref-input" value={row.query} oninput={onSecretInput} placeholder={row.placeholder} aria-label={row.title} />
+                                    {/if}
+                                    {#if row.kind == "meter"}
+                                        <column class="pref-meter-box">
+                                            <progress class="pref-meter" value={row.fraction} min="0" max="1" />
+                                            <text class="pref-hint pref-meter-text">{row.value_text}</text>
+                                        </column>
+                                    {/if}
+                                    {#if row.kind == "action"}
+                                        <button class="kit-button" class:kit-button-danger={row.danger} disabled={row.disabled} aria-label={t(row.action_label) .. " " .. row.title} onclick={onAction(row.id)}>
+                                            <text aria-hidden="true">{t(row.action_label)}</text>
+                                        </button>
+                                    {/if}
+                                </SettingsRow>
+                            {/if}
+                        {/for}
+                        <SettingsRow command={true} title={section.more_label} expanded={section.open} hidden={section.folded == 0} onactivate={onToggleSection(section.id)} />
+                    </SettingsGroup>
+                {/if}
+            {/for}
+            <column class="kit-empty" hidden={empty_title == ""}>
+                <icon class="kit-empty-glyph" name={empty_icon} size="32" aria-hidden="true" />
+                <text class="kit-empty-title">{empty_title}</text>
+                <text class="kit-empty-copy">{empty_copy}</text>
+            </column>
+        </column>
+        {:else}
         <row class="pref-detail-head" hidden={detail == ""}>
             <button class="pref-back" aria-label={t('pref.back')} onclick={onBack}>
                 <icon name="go-previous" size="16" />
@@ -141,12 +257,18 @@
                 {/for}
             </row>
         {/for}
+        {/if}
     </column>
 </template>
 
 <script lang="luau">
 local AudioPage = require("./audio-page.mesh")
 local DisplayArrangement = require("./display-arrangement.mesh")
+local SettingsGroup = require("./kit/settings-group.mesh")
+local SettingsHero = require("./kit/settings-hero.mesh")
+local SettingsObject = require("./kit/settings-object.mesh")
+local SettingsPageHead = require("./kit/settings-page-head.mesh")
+local SettingsRow = require("./kit/settings-row.mesh")
 hidden = false
 
 local raw_t = import("mesh.i18n", "t")
@@ -206,6 +328,22 @@ local DEFAULTS = {
 }
 
 view = {}
+-- Pages drawn with the shared group/row anatomy (kit/), one column in source
+-- order. `embedded` pages sit inside another page and draw no header. The
+-- rest keep the card layout until they are moved over.
+local KIT_PAGES = {
+    wifi = "page", bluetooth = "page", display = "page",
+    appearance = "embedded", appearance_windows = "embedded",
+}
+kit = false
+kit_embedded = false
+-- Groups whose folded rows are shown; `open_revision` makes the view rebuild.
+open_sections = {}
+open_revision = 0
+kit_view = {}
+page_title = ""
+page_subtitle = ""
+empty_icon = "dialog-warning"
 empty_title = ""
 empty_copy = ""
 detail_title = ""
@@ -608,6 +746,7 @@ end
 PAGES.display = {
     { id = "screen", title = "pref.section.screen", copy = "", rows = {
         stepper("brightness", 10, 5, 100, {
+            icon = "display-brightness-medium",
             fmt = suffix("%"),
             get = function() return usable(brightness) and brightness.level or 0 end,
             set = function(value)
@@ -625,6 +764,7 @@ PAGES.display = {
             disabled = needs(brightness),
         }),
         stepper("shell_scale", 25, 75, 200, {
+            icon = "view-grid",
             fmt = suffix("%"),
             get = function() return number(theme_shell().shell_scale, 100) end,
             set = function(value) if theme then theme.set_shell_scale(value) end end,
@@ -633,6 +773,7 @@ PAGES.display = {
     } },
     { id = "comfort", title = "pref.section.comfort", copy = "pref.section.comfort.copy", rows = {
         sw("night_light", {
+            icon = "night-light",
             get = function() return usable(display) and display.night_light end,
             set = function(value) if usable(display) then display.set_night_light(value, display.night_light_kelvin) end end,
             disabled = needs(display),
@@ -641,11 +782,13 @@ PAGES.display = {
             fmt = suffix(" K"),
             get = function() return usable(display) and display.night_light_kelvin or 4500 end,
             set = function(value) if usable(display) then display.set_night_light(display.night_light, value) end end,
-            disabled = needs(display),
+            -- The temperature only means something while night light is on.
+            disabled = function() return not usable(display) or display.night_light ~= true end,
         }),
     } },
-    { id = "refresh_policy", title = "", copy = "", rows = {
+    { id = "refresh_policy", title = "pref.section.refresh_rate", copy = "", rows = {
         sw("adaptive_sync", {
+            icon = "view-refresh",
             get = function() return usable(display) and display.adaptive_sync end,
             set = function(value) if usable(display) then display.set_adaptive_sync(value) end end,
             disabled = needs(display),
@@ -844,11 +987,7 @@ PAGES.accessibility = {
 }
 
 PAGES.appearance = {
-    { id = "transparency", title = "", copy = "", rows = { reduce_transparency_row } },
-}
-
-PAGES.appearance_motion = {
-    { id = "motion", title = "", copy = "", rows = { reduce_motion_row } },
+    { id = "effects", title = "pref.section.effects", copy = "", rows = { reduce_motion_row, reduce_transparency_row } },
 }
 
 PAGES.privacy = {
@@ -946,6 +1085,12 @@ local function theme_seeded(own)
     return own
 end
 
+-- Less-used rows of a group, folded behind its "More options" row.
+local function advanced(row)
+    row.advanced = true
+    return row
+end
+
 local function window_stepper(id, key, hi)
     return stepper(id, 1, 0, hi, {
         fmt = suffix(" px"),
@@ -985,10 +1130,10 @@ LISTS.appearance_windows = function()
             end,
             disabled = absent,
         }),
-        window_stepper("window_radius", "rounding", 64),
-        window_stepper("window_border", "border_size", 16),
-        window_stepper("window_gap_inner", "gaps_in", 64),
-        window_stepper("window_gap_outer", "gaps_out", 128),
+        advanced(window_stepper("window_radius", "rounding", 64)),
+        advanced(window_stepper("window_border", "border_size", 16)),
+        advanced(window_stepper("window_gap_inner", "gaps_in", 64)),
+        advanced(window_stepper("window_gap_outer", "gaps_out", 128)),
     } } }
 end
 
@@ -1056,50 +1201,93 @@ local function ap_summary(n)
     return n.security .. " · " .. n.band .. " · " .. percent(n.signal)
 end
 
+local function signal_icon(signal)
+    local level = tonumber(signal) or 0
+    if level >= 75 then return "network-wireless-signal-excellent" end
+    if level >= 50 then return "network-wireless-signal-good" end
+    if level >= 25 then return "network-wireless-signal-ok" end
+    return "network-wireless-signal-weak"
+end
+
+local function network_description(n)
+    local parts = { n.security == "Open" and t("pref.wifi.open") or t("pref.wifi.secured", { security = n.security }) }
+    if not empty(n.band) then parts[#parts + 1] = n.band end
+    return table.concat(parts, " · ")
+end
+
+-- The radio and the current connection are the page's hero; networks follow
+-- as plain lists, strongest first as the provider reports them.
+local function wifi_hero()
+    local c = usable(nd) and nd.connection or { kind = "none" }
+    local status, icon = t("pref.wifi.status.off"), "network-wireless-offline"
+    local actions = {}
+    if wifi_on() or c.kind == "ethernet" then
+        if c.kind == "wifi" then
+            status = t("pref.wifi.status.connected", { name = c.ssid }) .. " · " .. percent(c.signal)
+            icon = signal_icon(c.signal)
+        elseif c.kind == "ethernet" then
+            status = t("pref.wifi.status.wired", { name = or_dash(c.name) })
+            icon = "network-wired"
+        else
+            status = t("pref.wifi.status.disconnected")
+            icon = "network-wireless"
+        end
+    end
+    if usable(nd) and (c.kind == "wifi" or c.kind == "ethernet") then
+        actions[#actions + 1] = nav("conn", t("pref.wifi.properties"))
+        actions[#actions + 1] = action("disconnect", "pref.disconnect", function() nd.disconnect() end)
+    end
+    return {
+        id = "radio", kind = "hero", icon = icon, title_text = t("pref.wifi_enabled"), status = status, on = wifi_on(),
+        rows = {
+            sw("wifi_enabled", {
+                get = wifi_on,
+                set = function(value) if usable(net) then net.set_wifi_enabled(value) end end,
+                disabled = needs(net),
+            }),
+        },
+        actions = actions,
+    }
+end
+
 LISTS.wifi = function()
-    local sections = {}
-    sections[#sections + 1] = { id = "radio", title = "pref.section.wifi", copy = "", rows = {
-        sw("wifi_enabled", {
-            get = wifi_on,
-            set = function(value) if usable(net) then net.set_wifi_enabled(value) end end,
-            disabled = needs(net),
-        }),
-        action("wifi_scan", "pref.scan", function()
-            if usable(nd) then nd.refresh() elseif usable(net) then net.scan() end
-        end, { disabled = function() return not wifi_on() end }),
-    } }
+    local sections = { wifi_hero() }
     if not usable(nd) then
         sections[#sections + 1] = { id = "none", title = "pref.section.wifi_details", copy = "", rows = { info("nd_missing", function() return t("pref.unavailable") end) } }
         return sections
-    end
-    local c = nd.connection
-    local current = {}
-    if c.kind == "wifi" or c.kind == "ethernet" then
-        local label = c.kind == "wifi" and c.ssid or c.name
-        local value = c.kind == "wifi" and (percent(c.signal) .. " · " .. or_dash(c.security)) or or_dash(c.ip4)
-        current[#current + 1] = nav("conn", label, value)
-    else
-        current[#current + 1] = info("net_offline", function() return t("common.not_connected") end)
-    end
-    for _, row in ipairs(current) do table.insert(sections[1].rows, row) end
-
-    local saved = {}
-    for _, s in ipairs(nd.saved) do
-        if s.kind == "wifi" or s.kind == "ethernet" then
-            saved[#saved + 1] = nav("saved:" .. s.name, s.name, s.active and t("common.connected") or (s.autoconnect and t("pref.auto_connect") or ""))
-        end
-    end
-    if #saved > 0 then
-        sections[#sections + 1] = { id = "saved", title = "pref.section.saved_networks", copy = "pref.section.saved_networks.copy", rows = saved }
     end
 
     if wifi_on() then
         local nearby = {}
         for _, n in ipairs(nd.networks) do
-            if not n.active and #nearby < 20 then nearby[#nearby + 1] = nav("ap:" .. n.ssid, n.ssid, ap_summary(n)) end
+            if not n.active and #nearby < 20 then
+                local row = nav("ap:" .. n.ssid, n.ssid, n.saved and t("pref.wifi.saved") or "")
+                row.icon = signal_icon(n.signal)
+                row.description = network_description(n)
+                nearby[#nearby + 1] = row
+            end
         end
         if #nearby == 0 then nearby[1] = info("no_networks", function() return "" end) end
-        sections[#sections + 1] = { id = "available", title = "pref.section.available_networks", copy = "", rows = nearby }
+        sections[#sections + 1] = {
+            id = "available", title = "pref.section.available_networks", copy = "", rows = nearby,
+            actions = {
+                action("wifi_scan", "pref.scan", function()
+                    if usable(nd) then nd.refresh() elseif usable(net) then net.scan() end
+                end, { icon = "view-refresh", disabled = function() return not wifi_on() end }),
+            },
+        }
+    end
+
+    local saved = {}
+    for _, s in ipairs(nd.saved) do
+        if s.kind == "wifi" or s.kind == "ethernet" then
+            local row = nav("saved:" .. s.name, s.name, s.active and t("common.connected") or (s.autoconnect and t("pref.auto_connect") or ""))
+            row.icon = s.kind == "ethernet" and "network-wired" or "wifi"
+            saved[#saved + 1] = row
+        end
+    end
+    if #saved > 0 then
+        sections[#sections + 1] = { id = "saved", title = "pref.section.saved_networks", copy = "pref.section.saved_networks.copy", rows = saved }
     end
 
     local vpns = {}
@@ -1107,7 +1295,7 @@ LISTS.wifi = function()
         if s.kind == "vpn" then
             local name = s.name
             vpns[#vpns + 1] = sw("vpn:" .. name, {
-                label_text = name, copy = "",
+                label_text = name, copy = "", icon = "lock",
                 get = function() local live = find_saved(name); return live ~= nil and live.active == true end,
                 set = function(value) if value then nd.connection_up(name) else nd.connection_down(name) end end,
             })
@@ -1116,9 +1304,10 @@ LISTS.wifi = function()
     if #vpns > 0 then
         sections[#sections + 1] = { id = "vpn", title = "pref.section.vpn", copy = "pref.section.vpn.copy", rows = vpns }
     end
-    sections[#sections + 1] = { id = "sharing", title = "pref.section.sharing", copy = "", rows = {
-        nav("hotspot", t("pref.hotspot"), nd.hotspot_active and t("common.active") or ""),
-    } }
+    local hotspot = nav("hotspot", t("pref.hotspot"), nd.hotspot_active and t("pref.hotspot.on") or t("pref.hotspot.off"))
+    hotspot.icon = "view-dual"
+    hotspot.description = t("pref.hotspot.row")
+    sections[#sections + 1] = { id = "sharing", title = "pref.section.sharing", copy = "", rows = { hotspot } }
     return sections
 end
 
@@ -1251,28 +1440,72 @@ local function bt_summary(d)
     return table.concat(parts, " · ")
 end
 
+local BT_ICONS = {
+    ["audio-headphones"] = "audio-x-generic", ["audio-headset"] = "audio-x-generic", ["audio-card"] = "audio-volume-high",
+    ["input-keyboard"] = "input-keyboard", ["input-mouse"] = "input-mouse", computer = "computer", ["video-display"] = "video-display",
+}
+
+local function bt_icon(device_entry)
+    return BT_ICONS[device_entry.icon or ""] or "bluetooth"
+end
+
+-- The adapter is the hero; paired devices are objects the user owns, so they
+-- are tiles; nearby devices are a plain list with a Pair button each.
 LISTS.bluetooth = function()
-    local sections = {}
-    sections[#sections + 1] = { id = "radio", title = "pref.section.bluetooth", copy = "", rows = {
-        sw("bt_power", {
-            get = function() return usable(bt) and bt.powered end,
-            set = function(value) if usable(bt) then bt.set_enabled(value) end end,
-            disabled = needs(bt),
-        }),
-        action("bt_scan", "pref.scan", function() bt.scan() end, { disabled = function() return not usable(bt) or bt.powered ~= true or bt.scanning end }),
-        nav("adapter", t("pref.adapter"), usable(bt) and bt.adapter_name or ""),
+    local on = usable(bt) and bt.powered == true
+    local status = t("pref.bt.status.off")
+    if on then
+        if bt.scanning then
+            status = t("pref.bt.status.scanning")
+        elseif bt.discoverable and not empty(bt.adapter_name) then
+            status = t("pref.bt.status.visible", { name = bt.adapter_name })
+        else
+            status = t("pref.bt.status.on")
+        end
+    end
+    local sections = { {
+        id = "radio", kind = "hero", icon = "bluetooth", title_text = t("pref.bt_power"), status = status, on = on,
+        rows = {
+            sw("bt_power", {
+                get = function() return usable(bt) and bt.powered end,
+                set = function(value) if usable(bt) then bt.set_enabled(value) end end,
+                disabled = needs(bt),
+            }),
+        },
+        actions = on and {
+            action("bt_scan", "pref.bt.scan", function() bt.scan() end, {
+                icon = "view-refresh", disabled = function() return not usable(bt) or bt.powered ~= true or bt.scanning end,
+            }),
+        } or {},
     } }
     if not usable(bt) then return sections end
     local paired = {}
-    for _, d in ipairs(bt.paired_devices) do paired[#paired + 1] = nav("dev:" .. d.id, d.name, bt_summary(d)) end
-    if #paired == 0 then paired[1] = info("no_paired", function() return "" end) end
-    sections[#sections + 1] = { id = "paired", title = "pref.section.paired_devices", copy = "", rows = paired }
-    if bt.powered then
-        local nearby = {}
-        for _, d in ipairs(bt.nearby_devices) do nearby[#nearby + 1] = nav("dev:" .. d.id, d.name, bt_kind(d)) end
-        if #nearby == 0 then nearby[1] = info("no_nearby", function() return bt.scanning and t("common.scanning") or "" end) end
-        sections[#sections + 1] = { id = "nearby", title = "pref.section.nearby_devices", copy = "", rows = nearby }
+    for _, d in ipairs(bt.paired_devices) do
+        local row = nav("dev:" .. d.id, d.name, bt_summary(d))
+        row.icon = bt_icon(d)
+        row.active = d.connected == true
+        row.meter = (d.battery or -1) >= 0 and d.battery / 100 or -1
+        paired[#paired + 1] = row
     end
+    if #paired == 0 then
+        sections[#sections + 1] = { id = "paired", title = "pref.section.paired_devices", copy = "", rows = { info("no_paired", function() return "" end) } }
+    else
+        sections[#sections + 1] = { id = "paired", kind = "objects", title = "pref.section.paired_devices", copy = "", rows = paired }
+    end
+    if on then
+        local nearby = {}
+        for _, d in ipairs(bt.nearby_devices) do
+            local mac = d.id
+            nearby[#nearby + 1] = action("pair:" .. mac, "pref.pair", function() bt.pair(mac) end, {
+                label_text = d.name, icon = bt_icon(d), description = bt_kind(d),
+            })
+        end
+        if #nearby == 0 then nearby[1] = info("no_nearby", function() return bt.scanning and t("common.scanning") or "" end) end
+        sections[#sections + 1] = { id = "nearby", title = "pref.section.nearby_devices", copy = "pref.section.nearby_devices.copy", rows = nearby }
+    end
+    local adapter = nav("adapter", t("pref.adapter"), bt.adapter_name or "")
+    adapter.icon = "computer"
+    sections[#sections + 1] = { id = "adapter", title = "pref.section.this_computer", copy = "", rows = { adapter } }
     return sections
 end
 
@@ -1669,6 +1902,8 @@ local function format_value(def, value)
     return tostring(tonumber(value) or 0)
 end
 
+local EMPTY_ICONS = { wifi = "network-wireless-offline", bluetooth = "bluetooth", notifications = "notifications-disabled" }
+
 local MISSING = {
     wifi = function()
         if not usable(net) and not usable(nd) then return "wifi.service_unavailable", "wifi.install_provider" end
@@ -1742,6 +1977,7 @@ local function build_view(page)
     local title_key, copy_key
     if missing then title_key, copy_key = missing() end
     empty_title = title_key and t(title_key) or ""
+    empty_icon = EMPTY_ICONS[page] or "dialog-warning"
     empty_copy = copy_key and t(copy_key) or ""
     local sections = {}
     local source = {}
@@ -1757,46 +1993,96 @@ local function build_view(page)
         for _, section in ipairs(dynamic_sections(page)) do source[#source + 1] = section end
     end
     local profile_themes
+    local is_kit = KIT_PAGES[page] ~= nil
+    local function row_model(def)
+        row_index[def.id] = def
+        local value = (def.kind == "switch" or def.kind == "stepper" or def.kind == "choice") and current_value(def) or nil
+        local row = {
+            id = def.id, kind = def.kind, label = def.label, copy_text = tc(def.copy), disabled = row_disabled(def),
+            on = def.kind == "switch" and value == true or false, query = def.query or "", placeholder = def.placeholder or "",
+            value_text = "", label_text = def.label_text or "", action_label = def.action_label or "",
+            danger = def.danger == true, options = {}, fraction = math.clamp(tonumber(def.fraction) or 0, 0, 1),
+            icon = def.icon or "", active = def.active == true, meter = tonumber(def.meter) or -1,
+        }
+        row.title = row.label_text ~= "" and row.label_text or t(row.label)
+        if def.description then row.copy_text = def.description end
+        if def.profile_id then
+            profile_themes = profile_themes or profile_theme_index()
+            row.preview, row.theme_text = profile_preview(profile_themes, def.profile_id)
+        end
+        if def.kind == "stepper" then
+            row.value_text = format_value(def, value)
+        elseif def.kind == "info" then
+            row.value_text = def.get and tostring(def.get()) or ""
+        elseif def.kind == "nav" then
+            row.value_text = def.value or ""
+        elseif def.kind == "meter" then
+            row.value_text = def.text or ""
+        elseif def.kind == "choice" then
+            for _, option in ipairs(def.options) do
+                row.options[#row.options + 1] = { id = option, label = "pref." .. def.id .. "." .. option, active = tostring(value) == option }
+            end
+        end
+        -- A label-less action is the whole row (Disconnect, Forget).
+        if is_kit and def.kind == "action" and row.label_text == "" then row.kind = "command" end
+        -- A sentence does not fit the value column; it reads as the row's description.
+        if is_kit and def.kind == "info" and #row.value_text > 40 then
+            row.copy_text, row.value_text = row.value_text, ""
+        end
+        row.advanced = def.advanced == true
+        return row
+    end
     for _, section in ipairs(source) do
         local rows = {}
         for _, def in ipairs(section.rows) do
-            row_index[def.id] = def
-            local value = (def.kind == "switch" or def.kind == "stepper" or def.kind == "choice") and current_value(def) or nil
-            local row = {
-                id = def.id, kind = def.kind, label = def.label, copy_text = tc(def.copy), disabled = row_disabled(def),
-                on = def.kind == "switch" and value == true or false, query = def.query or "", placeholder = def.placeholder or "",
-                value_text = "", label_text = def.label_text or "", action_label = def.action_label or "",
-                danger = def.danger == true, options = {}, fraction = math.clamp(tonumber(def.fraction) or 0, 0, 1),
-            }
-            if def.profile_id then
-                profile_themes = profile_themes or profile_theme_index()
-                row.preview, row.theme_text = profile_preview(profile_themes, def.profile_id)
-            end
-            if def.kind == "stepper" then
-                row.value_text = format_value(def, value)
-            elseif def.kind == "info" then
-                row.value_text = def.get and tostring(def.get()) or ""
-            elseif def.kind == "nav" then
-                row.value_text = def.value or ""
-            elseif def.kind == "meter" then
-                row.value_text = def.text or ""
-            elseif def.kind == "choice" then
-                for _, option in ipairs(def.options) do
-                    row.options[#row.options + 1] = { id = option, label = "pref." .. def.id .. "." .. option, active = tostring(value) == option }
-                end
-            end
+            local row = row_model(def)
             row.first = #rows == 0
             rows[#rows + 1] = row
         end
-        if #rows > 0 then sections[#sections + 1] = { id = section.id, title = section.title, title_text = section.title_text or "", copy_text = tc(section.copy), rows = rows } end
+        local actions = {}
+        for _, def in ipairs(section.actions or {}) do actions[#actions + 1] = row_model(def) end
+        local folded = 0
+        for _, row in ipairs(rows) do if row.advanced then folded += 1 end end
+        local open = folded > 0 and open_sections[section.id] == true
+        if #rows > 0 or section.kind == "hero" then
+            sections[#sections + 1] = {
+                id = section.id, title = section.title, title_text = section.title_text or "", copy_text = tc(section.copy), rows = rows,
+                kind = section.kind or "group", icon = section.icon or "", status = section.status or "", on = section.on ~= false, actions = actions,
+                folded = folded, open = open, more_label = t(open and "pref.fewer_options" or "pref.more_options"),
+            }
+        end
     end
     sync_battery(page)
     has_profiles = page == "shell" and packages ~= nil and #(packages.profiles or {}) > 0
     if page == "display" and detail == "" and usable(display) and #display.outputs > 0 then
+        -- The arrangement lists every monitor and opens each one's settings,
+        -- so the kit page drops the separate monitor list.
+        if is_kit then
+            for index = #sections, 1, -1 do
+                if sections[index].id == "outputs" then table.remove(sections, index) end
+            end
+        end
         table.insert(sections, 1, { id = "arrangement" })
     end
     if page == "audio" and detail == "" then sections[#sections + 1] = { id = "master" } end
-    view = arrange_sections(detail == "" and page or "", sections)
+    kit = is_kit
+    kit_embedded = KIT_PAGES[page] == "embedded"
+    page_title = KIT_PAGES[page] == "page" and t("page." .. page .. ".title") or ""
+    page_subtitle = KIT_PAGES[page] == "page" and tc("page." .. page .. ".subtitle") or ""
+    if is_kit then
+        view = {}
+        local list = {}
+        for _, section in ipairs(sections) do
+            if section.id == "arrangement" then section.kind = "arrangement" end
+            if section.title_text == "" and section.title ~= nil and section.title ~= "" then section.title_text = t(section.title) end
+            section.first = #list == 0 and KIT_PAGES[page] ~= "embedded"
+            list[#list + 1] = section
+        end
+        kit_view = list
+    else
+        kit_view = {}
+        view = arrange_sections(detail == "" and page or "", sections)
+    end
 end
 
 -- Sources that change often (scans, per-second counters, PipeWire streams),
@@ -1834,7 +2120,7 @@ effect(function()
         input and input.left_handed, input and input.cursor_size, profile and profile.profile,
         clock and clock.timezone, clock and clock.ntp, clock and clock.timezones,
         idle and idle.managed, idle and idle.inhibited, idle and idle.dim_after_min, idle and idle.blank_after_min, idle and idle.lock_after_min,
-        idle and idle.suspend_after_min, idle and idle.lock_on_suspend, field_text, secret_text, detail,
+        idle and idle.suspend_after_min, idle and idle.lock_on_suspend, field_text, secret_text, detail, open_revision,
         PAGE_SOURCES[page] and PAGE_SOURCES[page](),
     }
     if page ~= notice_page then
@@ -1880,6 +2166,11 @@ function onAction(id)
     if def and not row_disabled(def) and def.run then def.run() end
 end
 
+function onToggleSection(id)
+    open_sections[id] = not open_sections[id]
+    open_revision += 1
+end
+
 function onDismissNotice()
     write_notice = ""
 end
@@ -1913,6 +2204,91 @@ end
 </script>
 
 <style>
+    /* One reading column: groups stack in source order, so focus order is
+    reading order, and long rows stop growing past a comfortable measure. */
+    .kit-page {
+        width: 100%;
+        max-width: 900px;
+        height: auto;
+        flex-shrink: 0;
+        gap: 0;
+    }
+
+    .kit-page-embedded {
+        max-width: 100%;
+    }
+
+    .kit-notice {
+        margin-bottom: 14px;
+    }
+
+    .kit-empty {
+        width: 100%;
+        height: auto;
+        flex-shrink: 0;
+        align-items: center;
+        gap: 6px;
+        padding: 40px 24px;
+        text-align: center;
+    }
+
+    .kit-empty-glyph { color: var(--glass-settings-text-muted); margin-bottom: 6px; }
+    .kit-empty-title { height: auto; color: var(--glass-settings-text); font-size: var(--typography-size-md); font-weight: 700; }
+    .kit-empty-copy { height: auto; max-width: 420px; color: var(--glass-settings-text-muted); font-size: var(--typography-size-sm); line-height: 1.45; }
+
+    .kit-action-row {
+        height: auto;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--spacing-sm);
+    }
+
+    .kit-button {
+        min-height: 32px;
+        flex-shrink: 0;
+        flex-direction: row;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 14px;
+        border-radius: var(--glass-radius-control);
+        border-width: var(--glass-border-width);
+        border-style: solid;
+        border-color: var(--glass-control-rim);
+        background: var(--glass-settings-step-fill);
+        color: var(--glass-settings-text);
+        font-size: var(--typography-size-sm);
+        font-weight: 600;
+    }
+
+    .kit-button:hover { background: var(--glass-settings-step-hover); }
+    .kit-button:disabled { opacity: 0.45; }
+    .kit-button-danger { color: var(--color-error); }
+
+    /* Header actions act on a whole group; they stay quiet so the group title
+    leads. */
+    .kit-button-quiet {
+        min-height: 28px;
+        padding: 2px 10px;
+        border-color: transparent;
+        background: transparent;
+        color: var(--color-primary);
+    }
+
+    .kit-button-quiet:hover { background: var(--glass-control-fill-hover); }
+
+    .kit-object-grid {
+        width: 100%;
+        height: auto;
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+
+    .kit-choices {
+        margin-top: 0;
+        flex-wrap: wrap;
+    }
+
+
     .pref-group.battery-summary { padding: 14px 18px; gap: 22px; align-items: center; }
     .battery-summary-value {
         height: auto;
@@ -2158,4 +2534,13 @@ end
     .pref-action:hover { background-color: var(--color-surface-bright); }
     .pref-action:disabled { opacity: 0.4; }
     .pref-action-danger { color: var(--color-error); }
+
+    /* After the base .pref-choice rules (no specificity): kit choice chips
+    hug their labels, since a row of equal full-width slabs read as several
+    primary buttons. */
+    .kit-choices .pref-choice {
+        flex-grow: 0;
+        min-height: 32px;
+        padding: 4px 14px;
+    }
 </style>

@@ -19,6 +19,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 ---
 
 - [ ] Settings → Display arrangement: pointer drag is not covered by a harness test (the Luau test harness has `tap`/`hover` only; add a `ui:drag`), and the arrangement is unverified on live Hyprland. `shell.outputs` needs its `SHELL_SETTINGS_FIELDS` section and `ShellSettings` field alongside the reader of `shell.outputs.primary`.
+- [ ] Settings redesign phase 2: move the remaining pages onto the grouped-list kit (`settings/src/components/kit/`) and delete the legacy card layout, use sliders for continuous values, and expose the kit to contributed pages. Phase 1 did Wi-Fi, Bluetooth, Display and Appearance. [Design](../.planning/todos/pending/2026-12-18-settings-redesign.md).
 - [ ] Settings → Display orientation is unverified on live Hyprland (`hl.monitor` `transform` rule, restore after a session change, revert prompt); flipped transforms 4-7 are in the contract but not offered in the UI. See the 2026-12-18 log entry.
 - [ ] Decide whether `mesh-shell start` should set `AMD_DEBUG=useaco` on radeonsi (before threads, beside the EGL vendor choice): it saved about 31–40 MB RSS in headless Glass by keeping LLVM's shader compiler out of the process (2026-12-14 performance log), but it is a Mesa debug flag and needs live checks on the owner's GPU.
 - [ ] `shell.fonts.ui_family` replaces every typography token, so a theme cannot keep a separate display face; decide whether the user's family should apply to body text only.

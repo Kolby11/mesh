@@ -395,6 +395,10 @@ tooltip {
     --glass-settings-surface: linear-gradient(var(--color-surface-container), var(--color-surface-container));
     --glass-settings-inset: var(--color-surface-container-low);
     --glass-settings-selected: linear-gradient(var(--color-primary-container), var(--color-primary-container));
+    --glass-settings-group-title-weight: 600;
+    --glass-settings-group-inset: 16px;
+    --glass-settings-hero-tile: var(--color-primary-container);
+    --glass-settings-hero-tile-text: var(--color-on-primary-container);
     --glass-control-fill-selected: linear-gradient(var(--color-primary-container), var(--color-primary-container));
     --glass-control-fill-primary: linear-gradient(var(--color-surface-tint), var(--color-surface-tint));
     --glass-control-fill-danger: linear-gradient(var(--color-error-container), var(--color-error-container));

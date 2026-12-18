@@ -1,0 +1,109 @@
+<template>
+    <row class="kit-hero" role="group" aria-label={title} hidden={hidden}>
+        <box class="kit-hero-tile" class:kit-hero-tile-off={not on} aria-hidden="true">
+            <icon class="kit-hero-glyph" class:kit-hero-glyph-off={not on} name={icon} size="26" />
+        </box>
+        <column class="kit-hero-copy">
+            <text class="kit-hero-title">{title}</text>
+            <text class="kit-hero-status" hidden={status == ""}>{status}</text>
+            <row class="kit-hero-actions" hidden={not has_actions()}>
+                <slot name="actions" />
+            </row>
+        </column>
+        <row class="kit-hero-end" hidden={not slots.default}>
+            <slot />
+        </row>
+    </row>
+</template>
+
+<script lang="luau">
+-- The state of the thing a page manages (a radio, an adapter, a battery):
+-- a tile with its icon, the name, one status line, the master control in the
+-- default slot and the page's main actions in `actions`. `on` dims the tile
+-- while the thing is off or absent.
+icon = ""
+title = ""
+status = ""
+on = true
+hidden = false
+show_actions = nil
+
+function has_actions()
+    if show_actions ~= nil then return show_actions == true end
+    return slots.actions == true
+end
+</script>
+
+<style>
+    .kit-hero {
+        width: 100%;
+        height: auto;
+        flex-shrink: 0;
+        align-items: center;
+        gap: 16px;
+        padding: 16px var(--glass-settings-group-inset);
+        padding-inline-start: 16px;
+        border-radius: var(--glass-radius-card);
+        border-width: var(--glass-border-width);
+        border-style: solid;
+        border-color: var(--glass-settings-rim);
+        background: var(--glass-settings-inset);
+    }
+
+    .kit-hero-tile {
+        width: 52px;
+        height: 52px;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: var(--glass-radius-row-tile);
+        background: var(--glass-settings-hero-tile);
+    }
+
+    .kit-hero-tile-off {
+        background: var(--glass-settings-hero-tile-off);
+    }
+
+    .kit-hero-glyph {
+        color: var(--glass-settings-hero-tile-text);
+    }
+
+    .kit-hero-glyph-off {
+        color: var(--glass-settings-hero-tile-off-text);
+    }
+
+    .kit-hero-copy {
+        flex-grow: 1;
+        min-width: 0;
+        height: auto;
+        gap: 3px;
+    }
+
+    .kit-hero-title {
+        height: auto;
+        color: var(--glass-settings-text);
+        font-size: var(--typography-size-lg);
+        font-weight: 700;
+    }
+
+    .kit-hero-status {
+        height: auto;
+        color: var(--glass-settings-text-muted);
+        font-size: var(--typography-size-sm);
+    }
+
+    .kit-hero-actions {
+        height: auto;
+        margin-top: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--spacing-sm);
+    }
+
+    .kit-hero-end {
+        flex-shrink: 0;
+        height: auto;
+        align-items: center;
+        gap: var(--spacing-sm);
+    }
+</style>

@@ -1,0 +1,92 @@
+<template>
+    <column class="kit-page-head">
+        <row class="kit-crumbs">
+            {#if parent ~= ""}
+                <button class="kit-crumb" aria-label={back_label} onclick={onBack}>
+                    <text class="kit-crumb-label" aria-hidden="true">{parent}</text>
+                </button>
+                <icon class="kit-crumb-separator" name="go-next" size="20" aria-hidden="true" />
+            {/if}
+            <text class="kit-page-title">{title}</text>
+        </row>
+        <text class="kit-page-subtitle" hidden={subtitle == ""}>{subtitle}</text>
+    </column>
+</template>
+
+<script lang="luau">
+-- The page title, or on a subpage a breadcrumb: the page it came from, as a
+-- button back to it, then the subpage's own title. A subpage's title matches
+-- the row that opened it.
+parent = ""
+title = ""
+subtitle = ""
+back_label = ""
+onback = nil
+
+function onBack()
+    if onback then onback() end
+end
+</script>
+
+<style>
+    .kit-page-head {
+        width: 100%;
+        height: auto;
+        flex-shrink: 0;
+        gap: 4px;
+        padding-inline: var(--glass-settings-group-inset);
+        margin-bottom: 18px;
+    }
+
+    .kit-crumbs {
+        width: 100%;
+        height: auto;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 2px;
+    }
+
+    .kit-page-title {
+        height: auto;
+        flex-shrink: 1;
+        min-width: 0;
+        color: var(--glass-settings-text);
+        font-size: var(--glass-settings-heading-size);
+        font-weight: var(--glass-settings-heading-weight);
+        font-family: var(--typography-family-brand);
+    }
+
+    .kit-crumb {
+        height: auto;
+        flex-shrink: 0;
+        padding: 0 6px;
+        margin-inline-start: -6px;
+        border-width: 0;
+        border-radius: var(--glass-radius-control);
+        background: transparent;
+    }
+
+    .kit-crumb:hover,
+    .kit-crumb:focus-visible {
+        background: var(--glass-control-fill-hover);
+    }
+
+    .kit-crumb-label {
+        height: auto;
+        color: var(--glass-settings-text-muted);
+        font-size: var(--glass-settings-heading-size);
+        font-weight: var(--glass-settings-heading-weight);
+        font-family: var(--typography-family-brand);
+    }
+
+    .kit-crumb-separator {
+        flex-shrink: 0;
+        color: var(--glass-settings-text-muted);
+    }
+
+    .kit-page-subtitle {
+        height: auto;
+        color: var(--glass-settings-text-muted);
+        font-size: 13px;
+    }
+</style>

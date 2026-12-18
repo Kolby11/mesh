@@ -1,109 +1,67 @@
 <template>
-    <column class="settings-page" hidden={hidden}>
-        <row class="theme-grid">
-            {#for row in theme_rows key={row.id}}
-                <button class="theme-option" class:theme-option-active={row.active} hidden={hideTheme(row)} aria-pressed={row.active} onclick={onThemeSelect(row.id)}>
-                    <box class="theme-preview" style:background={row.palette.surface}>
-                        <column class="theme-preview-sidebar" style:background={row.palette.surface_container_low}>
-                            <box class="theme-preview-dot" style:background={row.palette.primary} />
-                            <box class="theme-preview-line" style:background={row.palette.outline_variant} />
-                            <box class="theme-preview-line theme-preview-line-short" style:background={row.palette.outline_variant} />
-                        </column>
-                        <column class="theme-preview-body">
-                            <box class="theme-preview-heading" style:background={row.palette.on_surface} />
-                            <box class="theme-preview-panel" style:background={row.palette.surface_container_high} />
-                        </column>
-                    </box>
-                    <column class="theme-option-copy">
-                        <row class="theme-title-row">
-                            <text class="theme-title" class:on-selected={row.active}>{row.label}</text>
-                            <icon class="theme-check" name="object-select" size="16" hidden={not row.active} aria-hidden="true" />
-                        </row>
-                        <text class="theme-variant" class:on-selected={row.active} hidden={row.variant == ""}>{row.active and (row.variant .. " · " .. t('common.selected')) or row.variant}</text>
-                    </column>
-                </button>
-            {/for}
-        </row>
+    <column class="settings-page kit-page" hidden={hidden}>
+        <SettingsPageHead title={t('page.appearance.title')} subtitle={t('page.appearance.subtitle')} />
 
-        <row class="appearance-columns">
-            <column class="settings-group appearance-card">
-                <row class="settings-group-row">
-                    <text class="settings-group-label">{t('appearance.mode')}</text>
-                    {#if #available_modes > 1}
-                        <row class="glass-style-options" aria-label={t('appearance.mode')}>
-                            {#for mode in available_modes key={mode.name}}
-                                <button class="glass-style-option" class:glass-style-option-active={mode.active} aria-pressed={mode.active} onclick={onMode(mode.name)}><text class="glass-style-label" class:glass-style-label-active={mode.active}>{mode.label}</text></button>
-                            {/for}
-                        </row>
-                    {:else}
-                        <text class="settings-group-value">{single_mode_note}</text>
-                    {/if}
-                </row>
-                <box class="settings-group-divider" />
-                <row class="settings-group-row">
-                    <text class="settings-group-label">{t('appearance.accent')}</text>
-                    <row class="accent-options">
-                        {#for accent in accents key={accent.name}}
-                            <button class="accent-swatch" style:background={accent.color} aria-label={t('appearance.accent.' .. accent.name)} aria-pressed={accent_value == accent.color} class:accent-swatch-active={accent_value == accent.color} onclick={onAccent(accent.name)} />
+        <SettingsGroup first={true} title={t('appearance.theme')} description={theme_binding_copy} show_actions={has_other_themes}>
+            <button slot="actions" class="kit-button kit-button-quiet" aria-expanded={other_themes_open} onclick={onToggleThemes}>
+                <text>{t('appearance.other_themes')}</text>
+                <icon name={other_themes_open and "go-up" or "go-down"} size="16" aria-hidden="true" />
+            </button>
+            <row class="theme-grid">
+                {#for row in theme_rows key={row.id}}
+                    <button class="theme-option" class:theme-option-active={row.active} hidden={hideTheme(row)} aria-pressed={row.active} onclick={onThemeSelect(row.id)}>
+                        <box class="theme-preview" style:background={row.palette.surface}>
+                            <column class="theme-preview-sidebar" style:background={row.palette.surface_container_low}>
+                                <box class="theme-preview-dot" style:background={row.palette.primary} />
+                                <box class="theme-preview-line" style:background={row.palette.outline_variant} />
+                                <box class="theme-preview-line theme-preview-line-short" style:background={row.palette.outline_variant} />
+                            </column>
+                            <column class="theme-preview-body">
+                                <box class="theme-preview-heading" style:background={row.palette.on_surface} />
+                                <box class="theme-preview-panel" style:background={row.palette.surface_container_high} />
+                            </column>
+                        </box>
+                        <column class="theme-option-copy">
+                            <row class="theme-title-row">
+                                <text class="theme-title">{row.label}</text>
+                                <icon class="theme-check" name="object-select" size="16" hidden={not row.active} aria-hidden="true" />
+                            </row>
+                            <text class="theme-variant" hidden={row.variant == ""}>{row.active and (row.variant .. " · " .. t('common.selected')) or row.variant}</text>
+                        </column>
+                    </button>
+                {/for}
+            </row>
+            <row class="theme-scope">
+                <column class="theme-scope-copy">
+                    <text class="kit-row-title">{theme_scope_label}</text>
+                    <text class="kit-row-description" hidden={theme_coverage == ""}>{theme_coverage}</text>
+                </column>
+                <GlassButton label={theme_pin_label} onclick={onThemePin} hidden={theme_pin_hidden} />
+                <GlassButton label={shell_offer_label} onclick={onShellSwitch} hidden={shell_offer_hidden} />
+            </row>
+        </SettingsGroup>
+
+        <SettingsGroup title={t('appearance.colour')}>
+            <SettingsRow first={true} icon="palette" title={t('appearance.mode')} value={#available_modes > 1 and "" or single_mode_note}>
+                {#if #available_modes > 1}
+                    <row class="glass-style-options" role="radiogroup" aria-label={t('appearance.mode')}>
+                        {#for mode in available_modes key={mode.name}}
+                            <button class="glass-style-option" class:glass-style-option-active={mode.active} role="radio" aria-checked={mode.active} onclick={onMode(mode.name)}><text class="glass-style-label" class:glass-style-label-active={mode.active}>{mode.label}</text></button>
                         {/for}
-                        <GlassButton variant="ghost" label={t('appearance.reset')} onclick={onAccentReset} />
                     </row>
+                {/if}
+            </SettingsRow>
+            <SettingsRow title={t('appearance.accent')}>
+                <row class="accent-options">
+                    {#for accent in accents key={accent.name}}
+                        <button class="accent-swatch" style:background={accent.color} aria-label={t('appearance.accent.' .. accent.name)} aria-pressed={accent_value == accent.color} class:accent-swatch-active={accent_value == accent.color} onclick={onAccent(accent.name)} />
+                    {/for}
+                    <GlassButton variant="ghost" label={t('appearance.reset')} onclick={onAccentReset} />
                 </row>
-                <PrefsPage page="appearance" />
-            </column>
-            <column class="settings-group appearance-card">
-                <row class="settings-group-row">
-                    <text class="settings-group-label">{t('appearance.icons')}</text>
-                    <button class="appearance-icon-picker" aria-expanded={icons_open} onclick={onToggleIcons}><text>{icon_theme_name ~= '' and icon_theme_name or t('appearance.system_default')}</text></button>
-                </row>
-                <box class="settings-group-divider" />
-                <row class="settings-group-row">
-                    <text class="settings-group-label">{t('appearance.fonts')}</text>
-                    <GlassButton label={font_value ~= '' and font_value or t('appearance.system_default')} active={fonts_open} onclick={onToggleFonts} />
-                </row>
-                <box class="settings-group-divider" />
-                <row class="settings-group-row">
-                    <text class="settings-group-label">{t('appearance.base_size')}</text>
-                    <row class="appearance-size-control">
-                        <slider class="appearance-size" min="10" max="32" step="1" value={base_size} onchange={onBaseSize} onrelease={onBaseSizeCommit} aria-label={t('appearance.base_size')} />
-                        <text class="settings-value">{tostring(base_size) .. " px"}</text>
-                        <GlassButton variant="ghost" label={t('appearance.base_size_reset')} onclick={onBaseSizeReset} hidden={base_size == 14} />
-                    </row>
-                </row>
-            </column>
-        </row>
-        <column class="settings-group" hidden={not icons_open}>
-            <scroll class="settings-list resource-list">
-                {#for row in icon_theme_rows key={row.id}}
-                    <button class="resource-option language-option" class:language-option-active={row.id == icon_theme_value} onclick={onIconThemeSelect(row.id)}>
-                        <column class="settings-card-copy">
-                            <text class="settings-card-title" class:on-selected={row.id == icon_theme_value}>{row.name}</text>
-                            <text class="settings-card-meta" class:on-selected={row.id == icon_theme_value}>{row.detail}</text>
-                        </column>
-                        <text class="language-check on-selected" hidden={row.id ~= icon_theme_value}>{t('common.selected')}</text>
-                    </button>
-                {/for}
-            </scroll>
-            <GlassButton label={t('appearance.show_more')} onclick={onShowMoreIcons} hidden={icon_more_hidden} />
-        </column>
-        <column class="settings-group" hidden={not fonts_open}>
-            <scroll class="settings-list resource-list">
-                {#for row in font_rows key={row.name}}
-                    <button class="resource-option language-option" class:language-option-active={row.name == font_value} style:font-family={row.family} onclick={onFontSelect(row.name)}>
-                        <column class="settings-card-copy">
-                            <text class="settings-card-title" class:on-selected={row.name == font_value}>{row.name}</text>
-                            <text class="settings-card-meta" class:on-selected={row.name == font_value}>{row.detail}</text>
-                        </column>
-                        <text class="language-check on-selected" hidden={row.name ~= font_value}>{t('common.selected')}</text>
-                    </button>
-                {/for}
-            </scroll>
-            <GlassButton label={t('appearance.show_more')} onclick={onShowMoreFonts} hidden={font_more_hidden} />
-        </column>
+            </SettingsRow>
+        </SettingsGroup>
 
-        <column class="settings-group" hidden={not has_wallpapers}>
-            <text class="settings-section-title">{t('appearance.wallpaper')}</text>
-            <text class="settings-section-copy" hidden={draws_wallpaper}>{t('appearance.wallpaper.not_drawn')}</text>
+        <SettingsGroup title={t('appearance.wallpaper')} description={draws_wallpaper and "" or t('appearance.wallpaper.not_drawn')} hidden={not has_wallpapers}>
             <row class="wallpaper-grid">
                 {#for item in wallpaper_rows key={item.path}}
                     <button class="wallpaper-choice" aria-pressed={item.active} aria-label={item.name} title={item.name} onclick={onWallpaper(item.path)}>
@@ -114,67 +72,96 @@
                     </button>
                 {/for}
             </row>
-            <GlassButton label={t('appearance.show_more')} onclick={onShowMoreWallpapers} hidden={wallpaper_more_hidden} />
-        </column>
-
-        <PrefsPage page="appearance_motion" />
-        <PrefsPage page="appearance_windows" />
-
-        <column class="settings-group">
-            <row class="settings-group-row">
-                <text class="settings-group-label">{t('appearance.shell_scale')}</text>
-                <slider class="appearance-size" min="70" max="200" step="5" value={shell_scale} onchange={onShellScale} onrelease={onShellScaleCommit} aria-label={t('appearance.shell_scale')} />
-                <text class="settings-value">{tostring(shell_scale) .. "%"}</text>
-                <GlassButton variant="ghost" label={t('appearance.reset')} onclick={onShellScaleReset} />
+            <row class="kit-more" hidden={wallpaper_more_hidden}>
+                <GlassButton variant="ghost" label={t('appearance.show_more')} onclick={onShowMoreWallpapers} />
             </row>
-            <row class="settings-group-row">
-                <column class="settings-card-copy">
-                    <text class="settings-group-label">{theme_scope_label}</text>
-                    <text class="settings-section-copy" hidden={theme_binding_copy == ""}>{theme_binding_copy}</text>
-                    <text class="settings-section-copy" hidden={theme_coverage == ""}>{theme_coverage}</text>
-                </column>
-                <GlassButton variant="ghost" label={t('appearance.other_themes')} active={other_themes_open} onclick={onToggleThemes} hidden={not has_other_themes} />
+        </SettingsGroup>
 
-                <GlassButton label={theme_pin_label} onclick={onThemePin} hidden={theme_pin_hidden} />
-                <GlassButton label={shell_offer_label} onclick={onShellSwitch} hidden={shell_offer_hidden} />
-            </row>
-        </column>
-        <column class="settings-section" hidden={glass_hidden}>
-            <text class="settings-section-title">{t('appearance.glass')}</text>
-            <text class="settings-section-copy">{t('appearance.glass.copy')}</text>
-            <column class="settings-group">
-                <row class="settings-group-row">
-                    <box class="row-tile row-tile-cyan"><icon class="row-icon" name="texture" size="16" /></box>
-                    <text class="settings-group-label">{t('appearance.glass.style')}</text>
-                    <row class="glass-style-options" aria-label={t('appearance.glass.style')}>
-                        <button class="glass-style-option" class:glass-style-option-active={glass_style == "theme"} onclick={onGlassPresetTheme}><text class="glass-style-label" class:glass-style-label-active={glass_style == "theme"}>{t('appearance.glass.style.theme')}</text></button>
-                        <button class="glass-style-option" class:glass-style-option-active={glass_style == "liquid"} onclick={onGlassPresetLiquid}><text class="glass-style-label" class:glass-style-label-active={glass_style == "liquid"}>{t('appearance.glass.style.liquid')}</text></button>
-                        <button class="glass-style-option" class:glass-style-option-active={glass_style == "soft"} onclick={onGlassPresetSoft}><text class="glass-style-label" class:glass-style-label-active={glass_style == "soft"}>{t('appearance.glass.style.soft')}</text></button>
-                        <button class="glass-style-option" class:glass-style-option-active={glass_style == "frosted"} onclick={onGlassPresetFrosted}><text class="glass-style-label" class:glass-style-label-active={glass_style == "frosted"}>{t('appearance.glass.style.frosted')}</text></button>
-                    </row>
-                </row>
-                <box class="settings-group-divider" />
-                <row class="settings-group-row">
-                    <box class="row-tile row-tile-blue"><icon class="row-icon" name="blur" size="16" /></box>
-                    <text class="settings-group-label">{t('appearance.glass.blur')}</text>
-                    <text class="settings-value">{glass_blur_label}</text>
-                    <slider class="glass-strength" min="0" max="100" step="1" value="{glass_blur}" onchange={onGlassBlur} onrelease={onGlassBlurRelease} aria-label={t('appearance.glass.blur')} />
-                </row>
-                <box class="settings-group-divider" />
-                <row class="settings-group-row">
-                    <box class="row-tile row-tile-purple"><icon class="row-icon" name="water-drop" size="16" /></box>
-                    <text class="settings-group-label">{t('appearance.glass.liquid')}</text>
-                    <text class="settings-value">{glass_liquid_label}</text>
-                    <slider class="glass-strength" min="0" max="100" step="1" value="{glass_liquid}" onchange={onGlassLiquid} onrelease={onGlassLiquidRelease} aria-label={t('appearance.glass.liquid')} />
-                </row>
+        <SettingsGroup title={t('appearance.text_icons')}>
+            <SettingsRow first={true} icon="document-edit" title={t('appearance.fonts')}>
+                <GlassButton label={font_value ~= '' and font_value or t('appearance.system_default')} active={fonts_open} onclick={onToggleFonts} />
+            </SettingsRow>
+            <column class="kit-row-drawer" hidden={not fonts_open}>
+                <scroll class="settings-list resource-list">
+                    {#for row in font_rows key={row.name}}
+                        <button class="resource-option language-option" class:language-option-active={row.name == font_value} style:font-family={row.family} onclick={onFontSelect(row.name)}>
+                            <column class="settings-card-copy">
+                                <text class="settings-card-title" class:on-selected={row.name == font_value}>{row.name}</text>
+                                <text class="settings-card-meta" class:on-selected={row.name == font_value}>{row.detail}</text>
+                            </column>
+                            <text class="language-check on-selected" hidden={row.name ~= font_value}>{t('common.selected')}</text>
+                        </button>
+                    {/for}
+                </scroll>
+                <GlassButton label={t('appearance.show_more')} onclick={onShowMoreFonts} hidden={font_more_hidden} />
             </column>
-        </column>
+            <SettingsRow title={t('appearance.base_size')}>
+                <row class="appearance-size-control">
+                    <slider class="appearance-size" min="10" max="32" step="1" value={base_size} onchange={onBaseSize} onrelease={onBaseSizeCommit} aria-label={t('appearance.base_size')} />
+                    <text class="settings-value">{tostring(base_size) .. " px"}</text>
+                    <GlassButton variant="ghost" label={t('appearance.base_size_reset')} onclick={onBaseSizeReset} hidden={base_size == 14} />
+                </row>
+            </SettingsRow>
+            <SettingsRow icon="applications-all" title={t('appearance.icons')}>
+                <GlassButton label={icon_theme_name ~= '' and icon_theme_name or t('appearance.system_default')} active={icons_open} onclick={onToggleIcons} />
+            </SettingsRow>
+            <column class="kit-row-drawer" hidden={not icons_open}>
+                <scroll class="settings-list resource-list">
+                    {#for row in icon_theme_rows key={row.id}}
+                        <button class="resource-option language-option" class:language-option-active={row.id == icon_theme_value} onclick={onIconThemeSelect(row.id)}>
+                            <column class="settings-card-copy">
+                                <text class="settings-card-title" class:on-selected={row.id == icon_theme_value}>{row.name}</text>
+                                <text class="settings-card-meta" class:on-selected={row.id == icon_theme_value}>{row.detail}</text>
+                            </column>
+                            <text class="language-check on-selected" hidden={row.id ~= icon_theme_value}>{t('common.selected')}</text>
+                        </button>
+                    {/for}
+                </scroll>
+                <GlassButton label={t('appearance.show_more')} onclick={onShowMoreIcons} hidden={icon_more_hidden} />
+            </column>
+            <SettingsRow title={t('appearance.shell_scale')}>
+                <row class="appearance-size-control">
+                    <slider class="appearance-size" min="70" max="200" step="5" value={shell_scale} onchange={onShellScale} onrelease={onShellScaleCommit} aria-label={t('appearance.shell_scale')} />
+                    <text class="settings-value">{tostring(shell_scale) .. "%"}</text>
+                    <GlassButton variant="ghost" label={t('appearance.reset')} onclick={onShellScaleReset} hidden={shell_scale == 100} />
+                </row>
+            </SettingsRow>
+        </SettingsGroup>
+
+        <SettingsGroup title={t('appearance.glass')} description={t('appearance.glass.copy')} hidden={glass_hidden}>
+            <SettingsRow first={true} stacked={true} icon="texture" title={t('appearance.glass.style')}>
+                <row class="glass-style-options" role="radiogroup" aria-label={t('appearance.glass.style')}>
+                    <button class="glass-style-option" class:glass-style-option-active={glass_style == "theme"} role="radio" aria-checked={glass_style == "theme"} onclick={onGlassPresetTheme}><text class="glass-style-label" class:glass-style-label-active={glass_style == "theme"}>{t('appearance.glass.style.theme')}</text></button>
+                    <button class="glass-style-option" class:glass-style-option-active={glass_style == "liquid"} role="radio" aria-checked={glass_style == "liquid"} onclick={onGlassPresetLiquid}><text class="glass-style-label" class:glass-style-label-active={glass_style == "liquid"}>{t('appearance.glass.style.liquid')}</text></button>
+                    <button class="glass-style-option" class:glass-style-option-active={glass_style == "soft"} role="radio" aria-checked={glass_style == "soft"} onclick={onGlassPresetSoft}><text class="glass-style-label" class:glass-style-label-active={glass_style == "soft"}>{t('appearance.glass.style.soft')}</text></button>
+                    <button class="glass-style-option" class:glass-style-option-active={glass_style == "frosted"} role="radio" aria-checked={glass_style == "frosted"} onclick={onGlassPresetFrosted}><text class="glass-style-label" class:glass-style-label-active={glass_style == "frosted"}>{t('appearance.glass.style.frosted')}</text></button>
+                </row>
+            </SettingsRow>
+            <SettingsRow icon="blur" title={t('appearance.glass.blur')}>
+                <row class="appearance-size-control">
+                    <slider class="glass-strength" min="0" max="100" step="1" value="{glass_blur}" onchange={onGlassBlur} onrelease={onGlassBlurRelease} aria-label={t('appearance.glass.blur')} />
+                    <text class="settings-value">{glass_blur_label}</text>
+                </row>
+            </SettingsRow>
+            <SettingsRow icon="water-drop" title={t('appearance.glass.liquid')}>
+                <row class="appearance-size-control">
+                    <slider class="glass-strength" min="0" max="100" step="1" value="{glass_liquid}" onchange={onGlassLiquid} onrelease={onGlassLiquidRelease} aria-label={t('appearance.glass.liquid')} />
+                    <text class="settings-value">{glass_liquid_label}</text>
+                </row>
+            </SettingsRow>
+        </SettingsGroup>
+
+        <PrefsPage page="appearance" />
+        <PrefsPage page="appearance_windows" />
     </column>
 </template>
 
 <script lang="luau">
 local GlassButton = require("@mesh/glass-controls")
 local PrefsPage = require("./prefs-page.mesh")
+local SettingsGroup = require("./kit/settings-group.mesh")
+local SettingsPageHead = require("./kit/settings-page-head.mesh")
+local SettingsRow = require("./kit/settings-row.mesh")
 local glass_backdrops = require("@mesh/glass-material/strength")
 hidden = false
 
@@ -544,8 +531,6 @@ local function sync_theme(theme_id)
     has_other_themes = more
 end
 
-
-
 local function sync_system_resources()
     local resources = theme and theme.system_resources or {}
     icon_theme_value = type(resources.active_icon_theme) == "string" and resources.active_icon_theme or ""
@@ -767,10 +752,26 @@ end
 </script>
 
 <style>
-    .appearance-columns { width: 100%; gap: 14px; flex-wrap: wrap; align-items: flex-start; }
-    .settings-group.appearance-card { width: auto; min-width: 0; max-width: 100%; flex-basis: 290px; flex-grow: 1; }
-    .appearance-icon-picker { min-width: 0; padding: 6px 10px; border-radius: var(--glass-radius-control); }
-    .appearance-size-control { flex-grow: 1; min-width: 200px; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); }
+    .theme-scope {
+        width: 100%;
+        height: auto;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--spacing-sm);
+        margin-top: 12px;
+        padding-inline: var(--glass-settings-group-inset);
+    }
+    .theme-scope-copy { flex-grow: 1; min-width: 0; height: auto; gap: 2px; }
+    /* A list a row opens in place, indented to the row's text column. */
+    .kit-row-drawer {
+        width: 100%;
+        height: auto;
+        flex-shrink: 0;
+        gap: var(--spacing-sm);
+        padding: 0 var(--glass-settings-group-inset) 12px calc(var(--glass-settings-group-inset) + 38px);
+    }
+    .kit-more { width: 100%; height: auto; justify-content: center; margin-top: 6px; }
+    .appearance-size-control { width: 300px; flex-shrink: 0; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); }
     .appearance-size { min-width: 120px; flex-grow: 1; }
     .accent-options { flex-shrink: 0; gap: 6px; align-items: center; }
     .accent-swatch { width: 20px; height: 20px; padding: 0; flex-shrink: 0; border-radius: var(--radius-full); }
@@ -888,7 +889,6 @@ end
         padding-bottom: var(--spacing-xs);
     }
 
-
     .theme-title-row {
         width: 100%;
         align-items: center;
@@ -912,68 +912,6 @@ end
 
     .theme-variant {
         height: auto;
-        color: var(--glass-settings-text-muted);
-        font-size: var(--typography-size-xs);
-    }
-
-
-    /* A grouped card of rows, as in the reference system settings. */
-    .settings-group {
-        width: 100%;
-        padding: var(--spacing-sm);
-        border-radius: var(--glass-radius-card);
-        border-width: var(--glass-border-width);
-        border-style: solid;
-        border-color: var(--glass-settings-rim);
-        background: var(--glass-settings-inset);
-        box-shadow: var(--glass-shadow-group);
-    }
-
-    /* Rows wrap whole controls onto a second line when a larger text size
-       leaves no room beside the label, instead of squeezing the controls. */
-    .settings-group-row {
-        width: 100%;
-        min-height: 48px;
-        flex-wrap: wrap;
-        row-gap: var(--spacing-xs);
-        align-items: center;
-        gap: var(--spacing-md);
-        padding-inline: var(--spacing-sm);
-    }
-
-    .settings-group-label {
-        height: auto;
-        flex-grow: 1;
-        color: var(--glass-settings-text);
-        font-size: var(--typography-size-sm);
-        font-weight: 600;
-    }
-
-    .settings-group-divider {
-        width: 100%;
-        height: 1px;
-        background: var(--glass-settings-rim);
-    }
-
-    .row-tile {
-        width: 28px;
-        height: 28px;
-        flex-shrink: 0;
-        align-items: center;
-        justify-content: center;
-        border-radius: var(--glass-radius-row-tile);
-        background: var(--color-primary);
-    }
-
-    .row-tile-cyan { background: var(--color-info); --row-icon-color: var(--color-on-info); }
-    .row-tile-blue { background: var(--color-primary); }
-    .row-tile-purple { background: var(--color-tertiary-container); --row-icon-color: var(--color-on-tertiary-container); }
-
-    .row-icon {
-        color: var(--row-icon-color, var(--color-on-primary));
-    }
-
-    .settings-group-value {
         color: var(--glass-settings-text-muted);
         font-size: var(--typography-size-xs);
     }
@@ -1072,17 +1010,6 @@ end
     .settings-card-meta.on-selected {
         color: var(--glass-settings-selected-text);
         opacity: 0.78;
-    }
-
-    .settings-segmented {
-        align-self: flex-start;
-        gap: var(--spacing-xs);
-        padding: var(--spacing-xs);
-        border-radius: var(--radius-full);
-        border-width: 1px;
-        border-style: solid;
-        border-color: var(--glass-settings-rim);
-        background: var(--glass-settings-inset);
     }
 
     .resource-list {

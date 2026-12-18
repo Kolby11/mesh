@@ -1,0 +1,194 @@
+<template>
+    <column class="kit-row-frame" hidden={hidden}>
+        <box class="kit-row-rule" hidden={first} aria-hidden="true" />
+        {#if nav or command}
+            <button class="kit-row kit-row-nav" disabled={disabled} aria-label={title} aria-description={summary()} aria-expanded={expanded} onclick={onActivate}>
+                <box class="kit-row-icon" aria-hidden="true">{#if icon ~= ""}<icon class="kit-row-glyph" name={icon} size="20" />{/if}</box>
+                <column class="kit-row-copy">
+                    <text class="kit-row-title" class:kit-row-title-command={command} class:kit-row-title-danger={danger}>{title}</text>
+                    <text class="kit-row-description" hidden={description == ""} aria-hidden="true">{description}</text>
+                </column>
+                <text class="kit-row-value" hidden={value == ""} aria-hidden="true">{value}</text>
+                <icon class="kit-row-chevron" name={chevron()} size="16" aria-hidden="true" hidden={command and expanded == nil} />
+            </button>
+        {:else}
+            <row class="kit-row" class:kit-row-stacked={stacked} class:kit-row-disabled={disabled}>
+                <box class="kit-row-icon" aria-hidden="true">{#if icon ~= ""}<icon class="kit-row-glyph" name={icon} size="20" />{/if}</box>
+                <column class="kit-row-copy">
+                    <text class="kit-row-title" class:kit-row-title-danger={danger}>{title}</text>
+                    <text class="kit-row-description" hidden={description == ""}>{description}</text>
+                    {#if stacked}
+                        <row class="kit-row-below"><slot /></row>
+                    {/if}
+                </column>
+                <text class="kit-row-value" hidden={value == ""}>{value}</text>
+                {#if not stacked}
+                    <row class="kit-row-end"><slot /></row>
+                {/if}
+            </row>
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+-- One setting: a leading icon column (kept empty when there is no icon, so
+-- every row's text starts on the same line), a title, an optional description
+-- and the control in the default slot, on the right edge or, when `stacked`,
+-- below the copy (choice chips, wide controls). A `nav` row opens a subpage:
+-- the whole row is the button and ends in a chevron; a `command` row is a
+-- whole-row button that acts in place (Disconnect, Forget) and has none.
+icon = ""
+title = ""
+description = ""
+value = ""
+first = false
+nav = false
+command = false
+stacked = false
+disabled = false
+danger = false
+hidden = false
+-- Set (true or false) on a command row that shows or hides more rows.
+expanded = nil
+onactivate = nil
+
+-- A row button's name is its title alone; the description and the value
+-- (Connected, 60 Hz) are its accessible description.
+function summary()
+    if description ~= "" and value ~= "" then return value .. ". " .. description end
+    return value ~= "" and value or description
+end
+
+function chevron()
+    if expanded == nil then return "go-next" end
+    return expanded and "go-up" or "go-down"
+end
+
+function onActivate()
+    if onactivate and not disabled then onactivate() end
+end
+</script>
+
+<style>
+    /* Rows share one grid: icon column, copy, value, control. Dividers sit
+    between rows only, so a plain group reads as a ruled list and a boxed one
+    (themed `--glass-settings-group-fill`) as a grouped table. */
+    .kit-row-frame {
+        width: 100%;
+        height: auto;
+        flex-shrink: 0;
+    }
+
+    .kit-row-rule {
+        width: 100%;
+        height: 1px;
+        flex-shrink: 0;
+        background: var(--glass-settings-divider);
+    }
+
+    .kit-row {
+        width: 100%;
+        min-height: 52px;
+        flex-direction: row;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 14px;
+        padding-block: 10px;
+        padding-inline: var(--glass-settings-group-inset);
+        border-width: 0;
+        border-radius: var(--glass-radius-control);
+        background: transparent;
+        color: var(--glass-settings-text);
+        text-align: left;
+    }
+
+    .kit-row-stacked {
+        align-items: flex-start;
+    }
+
+    .kit-row-nav:hover,
+    .kit-row-nav:focus-visible {
+        background: var(--glass-control-fill-hover);
+    }
+
+    .kit-row-nav:active {
+        background: var(--glass-control-fill-pressed);
+    }
+
+    .kit-row-nav:disabled,
+    .kit-row-disabled {
+        opacity: 0.5;
+    }
+
+    .kit-row-icon {
+        width: 24px;
+        height: 24px;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .kit-row-glyph {
+        color: var(--glass-settings-text-muted);
+    }
+
+    .kit-row-copy {
+        flex-grow: 1;
+        flex-shrink: 1;
+        min-width: 0;
+        height: auto;
+        gap: 2px;
+    }
+
+    .kit-row-title {
+        height: auto;
+        color: var(--glass-settings-text);
+        font-size: var(--typography-size-sm);
+        font-weight: 600;
+    }
+
+    .kit-row-title-command {
+        color: var(--color-primary);
+    }
+
+    .kit-row-title-danger {
+        color: var(--color-error);
+    }
+
+    .kit-row-description {
+        height: auto;
+        color: var(--glass-settings-text-muted);
+        font-size: var(--typography-size-xs);
+        line-height: 1.4;
+    }
+
+    .kit-row-value {
+        flex-shrink: 0;
+        max-width: 45%;
+        height: auto;
+        color: var(--glass-settings-text-muted);
+        font-size: var(--typography-size-sm);
+        text-align: right;
+    }
+
+    .kit-row-chevron {
+        flex-shrink: 0;
+        color: var(--glass-settings-text-muted);
+    }
+
+    .kit-row-end {
+        flex-shrink: 0;
+        height: auto;
+        align-items: center;
+        gap: var(--spacing-sm);
+    }
+
+    .kit-row-below {
+        width: 100%;
+        height: auto;
+        margin-top: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+    }
+</style>

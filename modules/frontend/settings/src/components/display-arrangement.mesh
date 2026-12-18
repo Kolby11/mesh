@@ -1,72 +1,80 @@
 <template>
-    <column class="pref-group monitor-card" hidden={not has_outputs}>
-        <text class="pref-section-title">{t('pref.arrange.title')}</text>
-        <text class="pref-section-copy">{t('pref.arrange.copy')}</text>
-        <box class="monitor-map" role="group" aria-label={t('pref.arrange.title')}>
-            {#for monitor in monitors key={monitor.id}}
-                <button class="monitor-output"
-                    class:monitor-output-active={monitor.selected}
-                    class:monitor-output-dragging={monitor.dragging}
-                    style:left={monitor.left} style:top={monitor.top} style:width={monitor.width} style:height={monitor.height}
-                    aria-label={monitor.label} aria-pressed={monitor.selected} title={monitor.label}
-                    onclick={onSelect(monitor.name)}
-                    onpointerdown={onDown(monitor.name)} onpointermove={onMove(monitor.name)} onpointerup={onUp(monitor.name)}
-                    onkeydown={onKey(monitor.name)}>
-                    <text class="monitor-name" class:on-selected={monitor.selected}>{monitor.name}</text>
-                    <text class="monitor-resolution" class:on-selected={monitor.selected}>{monitor.resolution}</text>
-                    <text class="monitor-primary" class:on-selected={monitor.selected} hidden={not monitor.primary}>{t('pref.arrange.primary_badge')}</text>
-                </button>
-            {/for}
-        </box>
-        <row class="monitor-moves" role="group" aria-label={t('pref.arrange.move')}>
-            <button class="pref-choice" disabled={not can_move.left} onclick={onNudge("left")}><text>{t('pref.arrange.move_left')}</text></button>
-            <button class="pref-choice" disabled={not can_move.right} onclick={onNudge("right")}><text>{t('pref.arrange.move_right')}</text></button>
-            <button class="pref-choice" disabled={not can_move.up} onclick={onNudge("up")}><text>{t('pref.arrange.move_up')}</text></button>
-            <button class="pref-choice" disabled={not can_move.down} onclick={onNudge("down")}><text>{t('pref.arrange.move_down')}</text></button>
-        </row>
-        <column class="monitor-orientation-box" hidden={not has_selection}>
-            <text class="pref-title">{orientation_title}</text>
-            <text class="pref-hint">{t('pref.orient.hint')}</text>
-            <row class="pref-choices" role="radiogroup" aria-label={orientation_title}>
-                {#for choice in orientation_choices key={choice.id}}
-                    <button class="pref-choice" class:pref-choice-active={choice.active} role="radio" aria-checked={choice.active}
-                        disabled={not can_rotate} onclick={onOrientation(choice.transform)}>
-                        <text>{choice.label}</text>
+    <column class="display-block" hidden={not has_outputs}>
+        <column class="display-stage" role="group" aria-label={t('pref.arrange.title')}>
+            <column class="display-stage-copy">
+                <text class="kit-group-title">{t('pref.arrange.title')}</text>
+                <text class="kit-group-description">{t('pref.arrange.copy_short')}</text>
+            </column>
+            <box class="monitor-map" role="group" aria-label={t('pref.arrange.title')}>
+                {#for monitor in monitors key={monitor.id}}
+                    <button class="monitor-output"
+                        class:monitor-output-active={monitor.selected}
+                        class:monitor-output-dragging={monitor.dragging}
+                        style:left={monitor.left} style:top={monitor.top} style:width={monitor.width} style:height={monitor.height}
+                        aria-label={monitor.label} aria-pressed={monitor.selected} title={monitor.label}
+                        onclick={onSelect(monitor.name)}
+                        onpointerdown={onDown(monitor.name)} onpointermove={onMove(monitor.name)} onpointerup={onUp(monitor.name)}
+                        onkeydown={onKey(monitor.name)}>
+                        <text class="monitor-name" class:on-selected={monitor.selected}>{monitor.name}</text>
+                        <text class="monitor-resolution" class:on-selected={monitor.selected}>{monitor.resolution}</text>
+                        <text class="monitor-primary" class:on-selected={monitor.selected} hidden={not monitor.primary}>{t('pref.arrange.primary_badge')}</text>
                     </button>
                 {/for}
-            </row>
-            <row class="monitor-confirm" role="alert" hidden={not confirm_open}>
-                <text class="pref-hint monitor-confirm-text">{confirm_text}</text>
-                <button class="pref-action" onclick={onKeepOrientation}><text>{t('pref.orient.keep')}</text></button>
-                <button class="pref-action" onclick={onRevertOrientation}><text>{t('pref.orient.revert')}</text></button>
-            </row>
-        </column>
-        <text class="pref-hint monitor-status">{arrange_status}</text>
-        <column class="monitor-primary-box">
-            <text class="pref-title">{t('pref.arrange.primary')}</text>
-            <text class="pref-hint">{t('pref.arrange.primary_hint')}</text>
-            <row class="pref-choices" role="radiogroup" aria-label={t('pref.arrange.primary')}>
-                {#for choice in primary_choices key={choice.name}}
-                    <button class="pref-choice" class:pref-choice-active={choice.active} role="radio" aria-checked={choice.active}
-                        onclick={onPrimary(choice.name)}>
-                        <text>{choice.name}</text>
-                    </button>
-                {/for}
-            </row>
-            <row class="monitor-actions">
-                <button class="pref-action" disabled={selected_is_primary or not has_selection} onclick={onMakePrimary}>
-                    <text>{make_primary_label}</text>
-                </button>
-                <button class="pref-action" disabled={not has_selection} onclick={onDetails}>
-                    <text>{details_label}</text>
-                </button>
+            </box>
+            <row class="display-stage-foot">
+                <text class="monitor-status" role="status">{arrange_status}</text>
+                <row class="monitor-moves" role="group" aria-label={t('pref.arrange.move')}>
+                    <button class="monitor-move" aria-label={t('pref.arrange.move_left')} title={t('pref.arrange.move_left')} disabled={not can_move.left} onclick={onNudge("left")}><icon name="go-previous" size="16" /></button>
+                    <button class="monitor-move" aria-label={t('pref.arrange.move_up')} title={t('pref.arrange.move_up')} disabled={not can_move.up} onclick={onNudge("up")}><icon name="go-up" size="16" /></button>
+                    <button class="monitor-move" aria-label={t('pref.arrange.move_down')} title={t('pref.arrange.move_down')} disabled={not can_move.down} onclick={onNudge("down")}><icon name="go-down" size="16" /></button>
+                    <button class="monitor-move" aria-label={t('pref.arrange.move_right')} title={t('pref.arrange.move_right')} disabled={not can_move.right} onclick={onNudge("right")}><icon name="go-next" size="16" /></button>
+                </row>
             </row>
         </column>
+
+        <SettingsGroup title={sel_name} description={sel_summary} hidden={not has_selection} show_actions={not selected_is_primary}>
+            <button slot="actions" class="kit-button kit-button-quiet" disabled={selected_is_primary or not has_selection} onclick={onMakePrimary}>
+                <text>{make_primary_label}</text>
+            </button>
+            <SettingsRow first={true} stacked={true} icon="video-display" title={orientation_title} description={t('pref.orient.hint')}>
+                <column class="monitor-orientation">
+                    <row class="pref-choices kit-choices" role="radiogroup" aria-label={orientation_title}>
+                        {#for choice in orientation_choices key={choice.id}}
+                            <button class="pref-choice" class:pref-choice-active={choice.active} role="radio" aria-checked={choice.active}
+                                disabled={not can_rotate} onclick={onOrientation(choice.transform)}>
+                                <text>{choice.label}</text>
+                            </button>
+                        {/for}
+                    </row>
+                    <row class="monitor-confirm" role="alert" hidden={not confirm_open}>
+                        <text class="monitor-confirm-text">{confirm_text}</text>
+                        <button class="kit-button" onclick={onKeepOrientation}><text>{t('pref.orient.keep')}</text></button>
+                        <button class="kit-button" onclick={onRevertOrientation}><text>{t('pref.orient.revert')}</text></button>
+                    </row>
+                </column>
+            </SettingsRow>
+            <SettingsRow nav={true} icon="view-dashboard" title={details_label} description={t('pref.arrange.mode_row')} value={sel_mode} onactivate={onDetails} />
+        </SettingsGroup>
+
+        <SettingsGroup>
+            <SettingsRow first={true} stacked={true} icon="object-select" title={t('pref.arrange.primary')} description={t('pref.arrange.primary_hint')}>
+                <row class="pref-choices kit-choices" role="radiogroup" aria-label={t('pref.arrange.primary')}>
+                    {#for choice in primary_choices key={choice.name}}
+                        <button class="pref-choice" class:pref-choice-active={choice.active} role="radio" aria-checked={choice.active}
+                            onclick={onPrimary(choice.name)}>
+                            <text>{choice.name}</text>
+                        </button>
+                    {/for}
+                </row>
+            </SettingsRow>
+        </SettingsGroup>
     </column>
 </template>
 
 <script lang="luau">
 local arrange = require("@mesh/settings/arrange")
+local SettingsGroup = require("./kit/settings-group.mesh")
+local SettingsRow = require("./kit/settings-row.mesh")
 
 local raw_t = import("mesh.i18n", "t")
 local function t(key, ...)
@@ -96,6 +104,9 @@ primary_choices = {}
 can_move = { left = false, right = false, up = false, down = false }
 make_primary_label = ""
 details_label = ""
+sel_name = ""
+sel_summary = ""
+sel_mode = ""
 orientation_title = ""
 orientation_choices = {}
 can_rotate = false
@@ -114,7 +125,7 @@ local ORIENTATIONS = {
 local ORIENTATION_KEYS = {}
 for _, entry in ipairs(ORIENTATIONS) do ORIENTATION_KEYS[entry.transform] = entry.key end
 
-local MAP_WIDTH, MAP_HEIGHT = 560, 220
+local MAP_WIDTH, MAP_HEIGHT = 640, 240
 local PAD = 0.25
 -- Screen pixels a drag must travel before it moves the monitor; less is a click.
 local DRAG_SLOP = 4
@@ -222,6 +233,19 @@ local function rebuild()
     can_rotate = display ~= nil and type(display.set_transform) == "function"
     make_primary_label = t("pref.arrange.make_primary", { name = sel })
     details_label = t("pref.arrange.details", { name = sel })
+    sel_name = sel
+    sel_mode = ""
+    sel_summary = ""
+    for _, output in ipairs(display.outputs) do
+        if output.name == sel then
+            sel_mode = string.format("%d Hz · %.2f×", math.floor((tonumber(output.refresh) or 0) + 0.5), tonumber(output.scale) or 1)
+            local parts = {}
+            if output.description ~= nil and output.description ~= "" and output.description ~= sel then parts[#parts + 1] = output.description end
+            if current then parts[#parts + 1] = string.format("%d×%d", current.transform % 2 == 1 and current.height or current.width, current.transform % 2 == 1 and current.width or current.height) end
+            if selected_is_primary then parts[#parts + 1] = t("pref.arrange.primary_badge") end
+            sel_summary = table.concat(parts, " · ")
+        end
+    end
 end
 
 -- The orientation change awaiting confirmation: the layout to return to, the
@@ -459,15 +483,28 @@ end
 </script>
 
 <style>
-    .monitor-card { background: var(--glass-settings-sidebar); padding-bottom: 12px; }
+    .display-block { width: 100%; height: auto; flex-shrink: 0; gap: 0; }
+    /* The arrangement is the page's one object: a stage the monitors sit on. */
+    .display-stage {
+        width: 100%;
+        height: auto;
+        flex-shrink: 0;
+        gap: 12px;
+        padding: 16px;
+        border-radius: var(--glass-radius-card);
+        border-width: var(--glass-border-width);
+        border-style: solid;
+        border-color: var(--glass-settings-rim);
+        background: var(--glass-settings-inset);
+    }
+    .display-stage-copy { width: 100%; height: auto; gap: 2px; }
     .monitor-map {
         position: relative;
-        width: 560px;
-        height: 220px;
-        margin: 6px 0 10px;
+        width: 640px;
+        max-width: 100%;
+        height: 240px;
+        flex-shrink: 0;
         align-self: center;
-        border-radius: var(--glass-radius-card);
-        background: var(--glass-settings-inset);
     }
     .monitor-output {
         position: absolute;
@@ -491,13 +528,23 @@ end
     .monitor-name { font-weight: 700; }
     .monitor-resolution { font-size: var(--typography-size-xs); color: var(--glass-settings-text-muted); }
     .monitor-primary { font-size: var(--typography-size-xs); font-weight: 700; color: var(--color-primary); }
-    .monitor-moves { width: 100%; gap: 6px; padding: 0 18px; height: auto; }
-    .monitor-status { padding: 6px 18px 0; min-height: 18px; }
-    .monitor-primary-box { width: 100%; height: auto; padding: 10px 18px 0; gap: 2px; }
-    .monitor-primary-box .pref-choices { padding: 0; }
-    .monitor-orientation-box { width: 100%; height: auto; padding: 10px 18px 0; gap: 2px; }
-    .monitor-orientation-box .pref-choices { padding: 0; flex-wrap: wrap; }
-    .monitor-confirm { width: 100%; gap: 8px; margin-top: 8px; height: auto; align-items: center; }
-    .monitor-confirm-text { flex-grow: 1; }
-    .monitor-actions { width: 100%; gap: 8px; margin-top: 10px; height: auto; }
+    .display-stage-foot { width: 100%; height: auto; align-items: center; gap: 12px; }
+    .monitor-status { flex-grow: 1; min-width: 0; height: auto; color: var(--glass-settings-text-muted); font-size: var(--typography-size-xs); }
+    .monitor-moves { flex-shrink: 0; height: auto; gap: 4px; }
+    .monitor-move {
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: var(--glass-radius-control);
+        border-width: 0;
+        background-color: var(--glass-settings-step-fill);
+        color: var(--glass-settings-text);
+    }
+    .monitor-move:hover { background-color: var(--glass-settings-step-hover); }
+    .monitor-move:disabled { opacity: 0.35; }
+    .monitor-orientation { width: 100%; height: auto; gap: 8px; }
+    .monitor-confirm { width: 100%; height: auto; gap: 8px; align-items: center; }
+    .monitor-confirm-text { flex-grow: 1; min-width: 0; height: auto; color: var(--glass-settings-text); font-size: var(--typography-size-sm); font-weight: 600; }
 </style>

@@ -142,7 +142,7 @@
             <column class="settings-workspace">
                 <scroll ref="settings_scroll" class="settings-scroll">
                     <column class="settings-page-stack">
-                        <column class="header-copy">
+                        <column class="header-copy" hidden={own_header(active_page)}>
                             <text class="page-title">{t('page.' .. active_page .. '.title')}</text>
                             <text class="page-subtitle">{t('page.' .. active_page .. '.subtitle')}</text>
                         </column>
@@ -248,6 +248,12 @@ effect(function()
 end)
 
 search_query = ""
+
+-- Pages that draw their own header (title or breadcrumb) with the shared kit.
+local OWN_HEADER = { wifi = true, bluetooth = true, display = true, appearance = true }
+function own_header(page)
+    return OWN_HEADER[page] == true
+end
 
 local NAV_ORDER = {
     "wifi", "bluetooth", "audio", "display", "keyboard", "pointer", "power",

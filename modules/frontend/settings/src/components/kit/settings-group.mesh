@@ -1,0 +1,100 @@
+<template>
+    <column class="kit-group" class:kit-group-first={first} role="group" aria-label={title} hidden={hidden}>
+        <row class="kit-group-head" hidden={title == "" and description == "" and not has_actions()}>
+            <column class="kit-group-copy">
+                <text class="kit-group-title" hidden={title == ""}>{title}</text>
+                <text class="kit-group-description" hidden={description == ""}>{description}</text>
+            </column>
+            <row class="kit-group-actions" hidden={not has_actions()}>
+                <slot name="actions" />
+            </row>
+        </row>
+        <column class="kit-group-list">
+            <slot />
+        </column>
+    </column>
+</template>
+
+<script lang="luau">
+-- A titled group of settings rows. The rows are the default slot; `actions`
+-- holds header controls that act on the whole group (Scan, Add).
+title = ""
+description = ""
+first = false
+hidden = false
+-- A caller that always fills `actions` (from a list that may be empty) says
+-- whether there are any; otherwise a filled slot shows the header actions.
+show_actions = nil
+
+function has_actions()
+    if show_actions ~= nil then return show_actions == true end
+    return slots.actions == true
+end
+</script>
+
+<style>
+    /* Groups are separated by whitespace and a typographic heading, not by a
+    box: a theme that wants boxed lists gives the list a fill and rim through
+    the `--glass-settings-group-*` tokens. */
+    .kit-group {
+        width: 100%;
+        height: auto;
+        flex-shrink: 0;
+        gap: 6px;
+        margin-top: var(--glass-settings-group-gap);
+    }
+
+    .kit-group-first {
+        margin-top: 0;
+    }
+
+    .kit-group-head {
+        width: 100%;
+        height: auto;
+        align-items: flex-end;
+        gap: var(--spacing-md);
+        padding-inline: var(--glass-settings-group-inset);
+    }
+
+    .kit-group-copy {
+        flex-grow: 1;
+        min-width: 0;
+        height: auto;
+        gap: 2px;
+    }
+
+    .kit-group-title {
+        height: auto;
+        color: var(--glass-settings-group-title-color);
+        font-size: var(--glass-settings-group-title-size);
+        font-weight: var(--glass-settings-group-title-weight);
+        letter-spacing: var(--glass-settings-group-title-spacing);
+        text-transform: var(--glass-settings-group-title-transform);
+    }
+
+    .kit-group-description {
+        height: auto;
+        color: var(--glass-settings-text-muted);
+        font-size: var(--typography-size-xs);
+        line-height: 1.45;
+    }
+
+    .kit-group-actions {
+        flex-shrink: 0;
+        height: auto;
+        align-items: center;
+        gap: var(--spacing-sm);
+    }
+
+    .kit-group-list {
+        width: 100%;
+        height: auto;
+        gap: 0;
+        border-radius: var(--glass-settings-group-radius);
+        border-width: var(--glass-border-width);
+        border-style: solid;
+        border-color: var(--glass-settings-group-rim);
+        background: var(--glass-settings-group-fill);
+        box-shadow: var(--glass-settings-group-shadow);
+    }
+</style>
