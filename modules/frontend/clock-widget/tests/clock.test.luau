@@ -1,0 +1,10 @@
+local test = require("mesh.test")
+
+test("the clock is a labelled read-only element, not a Tab stop", function(h)
+    local ui = h.mount()
+    h.expect(#ui:all({ tag = "button" })).equals(0)
+    local label = ui:find({ class = "clock-btn" })
+    h.expect(label.focusable).equals(false)
+    h.expect(label.attrs["aria-label"]).contains("20")
+    h.expect(ui:diagnostics()).count(0)
+end)

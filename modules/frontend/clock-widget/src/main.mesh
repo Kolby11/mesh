@@ -1,7 +1,6 @@
 <template>
-  <button
+  <row
     class="clock-btn"
-    onclick={onClockClick}
     title={clockLabel()}
     aria-label={clockLabel()}
   >
@@ -9,7 +8,7 @@
       <text class="clock-time">{clockTime()}</text>
       <text class="clock-date">{clockDate()}</text>
     </column>
-  </button>
+  </row>
 </template>
 
 <script lang="luau">
@@ -34,10 +33,6 @@ local function clockLabel()
     })
 end
 
-function onClockClick()
-    -- No calendar surface exists yet; wire this to a real surface toggle
-    -- (shell.toggle-surface with its surface_id) once one ships.
-end
 </script>
 
 <style>
@@ -50,28 +45,7 @@ end
     border-radius: var(--radius-md);
     background: transparent;
     color: var(--color-on-surface-variant);
-    border-width: 2px;
-    border-style: solid;
-    border-color: transparent;
-    transform: scale(1);
     text-wrap: none;
-    transition-property: color, border-color, transform;
-    transition-duration: var(--animation-duration-medium);
-    transition-timing-function: var(--animation-curves-bezier-standard);
-}
-
-.clock-btn:hover {
-    color: var(--color-on-surface);
-    transform: scale(1.05);
-}
-
-.clock-btn:focus-visible {
-    color: var(--color-on-surface);
-}
-
-.clock-btn:active {
-    color: var(--color-primary);
-    transform: scale(0.96);
 }
 
 .clock-content {
