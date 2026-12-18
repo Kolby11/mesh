@@ -93,6 +93,10 @@ profile_rows = {}
 save_draft = ""
 rename_draft = ""
 status = ""
+-- Bumped by the owning page on every rebuild. Without a changed prop that
+-- rebuild could restore this component's previous render and drop a prompt
+-- or status written just before it (2026-12-18 log).
+revision = 0
 confirm_open = false
 
 confirm_text = ""
@@ -300,7 +304,7 @@ function onApply(name)
         -- A frame later: the settings write rebuilds the owning page, and a
         -- rebuild in the same turn can drop this component's pending state
         -- writes (2026-12-18 log).
-        if profile.primary ~= "" then task.delay(16, write_primary, profile.primary) end
+        if profile.primary ~= "" then write_primary(profile.primary) end
     end)
 end
 

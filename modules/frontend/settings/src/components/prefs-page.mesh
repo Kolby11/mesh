@@ -44,7 +44,7 @@
                 {:else if section.kind == "arrangement"}
                     <DisplayArrangement onopen={onNav} />
                 {:else if section.kind == "display_profiles"}
-                    <DisplayProfiles />
+                    <DisplayProfiles revision={view_revision} />
                 {:else if section.kind == "master"}
                     <AudioPage />
                 {:else if section.kind == "profile_grid"}
@@ -229,6 +229,7 @@ local DEFAULTS = {
 -- leading gap; every other page is a full page.
 local EMBEDDED = { appearance = true, appearance_windows = true }
 kit_embedded = false
+view_revision = 0
 -- Groups whose folded rows are shown; `open_revision` makes the view rebuild.
 open_sections = {}
 open_revision = 0
@@ -1985,6 +1986,7 @@ local function build_view(page)
         list[#list + 1] = section
     end
     kit_view = list
+    view_revision += 1
 end
 
 -- Sources that change often (scans, per-second counters, PipeWire streams),
