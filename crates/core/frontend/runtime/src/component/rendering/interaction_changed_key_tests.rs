@@ -253,3 +253,27 @@ fn keyed_selection_annotation_only_marks_selectable_text_target() {
     ));
     assert!(!non_selectable.text_selection.is_some());
 }
+
+#[test]
+fn selection_text_origin_is_the_content_box() {
+    let selection = benchmark_selection("root/0".to_string());
+    let mut node = WidgetNode::new("text");
+    node.set_mesh_key("root/0");
+    node.attributes.insert(Prop::Selectable, "true".into());
+    node.layout.x = 10.0;
+    node.layout.y = 20.0;
+    node.computed_style.padding = mesh_core_elements::Edges {
+        top: 2.0,
+        right: 2.0,
+        bottom: 2.0,
+        left: 4.0,
+    };
+    node.computed_style.border_width = mesh_core_elements::Edges::all(1.5);
+    assert!(annotate_selected_text_node(
+        &mut node, &selection, "#112233", "#ffffff"
+    ));
+    assert_eq!(
+        node.text_selection.as_deref().unwrap().text_origin,
+        (15.5, 23.5)
+    );
+}

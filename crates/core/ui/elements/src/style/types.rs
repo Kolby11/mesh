@@ -1492,6 +1492,15 @@ impl Edges {
     pub fn vertical(&self) -> f32 {
         self.top + self.bottom
     }
+
+    pub fn plus(&self, other: Edges) -> Edges {
+        Edges {
+            top: self.top + other.top,
+            right: self.right + other.right,
+            bottom: self.bottom + other.bottom,
+            left: self.left + other.left,
+        }
+    }
 }
 
 /// The color of each border side.

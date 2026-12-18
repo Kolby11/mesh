@@ -1,4 +1,4 @@
-use super::text::display_text_style;
+use super::text::{display_text_style, line_box_top};
 use crate::display_list::{DisplayIconPaint, DisplayInputPaint, DisplayPaintNode};
 
 use super::*;
@@ -82,16 +82,15 @@ impl FrontendRenderEngine {
                     && valid_boundary(preedit.cursor_end)
             });
 
-        let tx = (x + (style.padding.left * scale) as i32).max(0) as u32;
-        let inner_height =
-            ((node.paint_height() - style.padding.vertical()) * scale).max(0.0) as i32;
+        let inset = style.padding.plus(style.border_width);
+        let tx = (x + (inset.left * scale) as i32).max(0) as u32;
         let (text_width, text_height) = self
             .text_renderer
             .measure_text_style(text, text_style, None);
-        let glyph_height = text_height.max((style.font_size * scale).max(8.0)) as i32;
-        let ty =
-            (y + (style.padding.top * scale) as i32 + ((inner_height - glyph_height) / 2).max(0))
-                .max(0) as u32;
+        let line_height = text_height.max((style.font_size * scale).max(8.0));
+        let glyph_height = line_height as i32;
+        let ty = (y + line_box_top(node.paint_height(), inset, line_height, scale).round() as i32)
+            .max(0) as u32;
 
         let selected = input.selection.and_then(|(start, end)| {
             let start = input_display_offset(&input.value, input.mask_text, start)?;

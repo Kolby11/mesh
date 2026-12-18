@@ -432,8 +432,12 @@ pub(super) fn annotate_selected_text_node(
             anchor: (selection.anchor.x, selection.anchor.y),
             focus: (selection.focus.x, selection.focus.y),
             text_origin: (
-                node.layout.x + node.computed_style.padding.left,
-                node.layout.y + node.computed_style.padding.top,
+                node.layout.x
+                    + node.computed_style.padding.left
+                    + node.computed_style.border_width.left,
+                node.layout.y
+                    + node.computed_style.padding.top
+                    + node.computed_style.border_width.top,
             ),
         }));
         return true;

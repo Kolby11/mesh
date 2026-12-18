@@ -130,8 +130,12 @@ pub fn shape_text_with_selection_evidence(
     let selection = node.text_selection.as_deref();
     let (origin_x, origin_y) = selection.map_or(
         (
-            node.layout.x + node.computed_style.padding.left,
-            node.layout.y + node.computed_style.padding.top,
+            node.layout.x
+                + node.computed_style.padding.left
+                + node.computed_style.border_width.left,
+            node.layout.y
+                + node.computed_style.padding.top
+                + node.computed_style.border_width.top,
         ),
         |selection| selection.text_origin,
     );

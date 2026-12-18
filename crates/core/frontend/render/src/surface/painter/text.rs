@@ -1180,8 +1180,9 @@ impl FrontendRenderEngine {
             return;
         }
 
-        let tx = (x + (style.padding.left * scale) as i32).max(0) as u32;
-        let inner_width = ((node.paint_width() - style.padding.horizontal()) * scale).max(0.0);
+        let inset = style.padding.plus(style.border_width);
+        let tx = (x + (inset.left * scale) as i32).max(0) as u32;
+        let inner_width = ((node.paint_width() - inset.horizontal()) * scale).max(0.0);
         let text_style = display_text_style(style, scale);
         let effective_align =
             if style.text_direction == TextDirection::Rtl && style.text_align == TextAlign::Left {
@@ -1212,7 +1213,7 @@ impl FrontendRenderEngine {
             return;
         }
 
-        let inner_height = ((node.paint_height() - style.padding.vertical()) * scale).max(0.0);
+        let inner_height = ((node.paint_height() - inset.vertical()) * scale).max(0.0);
         let display_text: std::borrow::Cow<'_, str> =
             match painted_line_limit(style, text_style, inner_height) {
                 Some(1) if inner_width > 0.0 => {
@@ -1248,7 +1249,7 @@ impl FrontendRenderEngine {
             text_style,
             render_max_width,
             node.paint_height(),
-            style.padding,
+            inset,
             scale,
             y,
         );
@@ -1910,7 +1911,7 @@ fn centered_text_origin_y_with_text_style(
 /// box, so text taller than the content box moves up into the top padding
 /// until its descenders fit inside the box, instead of overflowing it as CSS
 /// would.
-fn line_box_top(layout_height: f32, padding: Edges, text_height: f32, scale: f32) -> f32 {
+pub(super) fn line_box_top(layout_height: f32, padding: Edges, text_height: f32, scale: f32) -> f32 {
     let inner_height = ((layout_height - padding.vertical()) * scale).max(0.0);
     let content_top = padding.top * scale;
     let room = inner_height - text_height;

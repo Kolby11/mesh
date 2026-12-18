@@ -463,7 +463,8 @@ impl FrontendSurfaceComponent {
             return None;
         }
 
-        let inner_width = (node.layout.width - style.padding.horizontal()).max(0.0);
+        let inset = style.padding.plus(style.border_width);
+        let inner_width = (node.layout.width - inset.horizontal()).max(0.0);
         if inner_width <= 0.0 {
             return None;
         }
@@ -474,8 +475,8 @@ impl FrontendSurfaceComponent {
             } else {
                 style.text_align
             };
-        let text_x = node.layout.x + style.padding.left;
-        let text_y = node.layout.y + style.padding.top;
+        let text_x = node.layout.x + inset.left;
+        let text_y = node.layout.y + inset.top;
         let geometry = SharedTextMeasurer.selection_geometry(
             text,
             &style.font_family,

@@ -858,3 +858,81 @@ fn padded_text_shorter_than_its_line_keeps_its_descenders() {
         assert!(top >= 10 && bottom < 30, "padding {padding}: ink {top}..={bottom} stays in the box");
     }
 }
+
+/// First column and row holding ink for `tag` painted at (0, 10), 120x`height`.
+fn ink_origin(tag: &str, height: f32, padding: Edges, border: Edges) -> (u32, u32) {
+    let mut root = node(
+        "box",
+        LayoutRect {
+            x: 0.0,
+            y: 0.0,
+            width: 120.0,
+            height: 80.0,
+        },
+        Color::TRANSPARENT,
+    );
+    let mut child = if tag == "input" {
+        let mut input = node(
+            "input",
+            LayoutRect {
+                x: 0.0,
+                y: 10.0,
+                width: 120.0,
+                height,
+            },
+            Color::TRANSPARENT,
+        );
+        input.attributes.insert(Prop::Value, "HHHH".into());
+        input
+    } else {
+        text_node("HHHH", 0.0, 10.0, 120.0, height, Color::WHITE)
+    };
+    child.computed_style.color = Color::WHITE;
+    child.computed_style.padding = padding;
+    child.computed_style.border_width = border;
+    root.children = vec![child].into();
+    let mut buffer = PixelBuffer::new(120, 80);
+    FrontendRenderEngine::new().render_tree(&root, &mut buffer, 1.0);
+    let mut first_x = u32::MAX;
+    let mut first_y = u32::MAX;
+    for y in 0..80 {
+        for x in 0..120 {
+            if pixel(&buffer, x, y).a > 40 {
+                first_x = first_x.min(x);
+                first_y = first_y.min(y);
+            }
+        }
+    }
+    (first_x, first_y)
+}
+
+#[test]
+fn bordered_text_starts_at_the_content_box() {
+    let plain = ink_origin("text", 40.0, Edges::all(3.0), Edges::zero());
+    let bordered = ink_origin("text", 46.0, Edges::all(3.0), Edges::all(3.0));
+    assert_eq!(bordered.0, plain.0 + 3, "border shifts the glyphs right");
+    let tall_plain = ink_origin("text", 40.0, Edges::all(3.0), Edges::zero());
+    let tall_bordered = ink_origin("text", 40.0, Edges::all(3.0), Edges::all(3.0));
+    assert_eq!(tall_bordered.0, tall_plain.0 + 3);
+    assert!(
+        tall_bordered.1 >= tall_plain.1,
+        "border never moves the line up"
+    );
+}
+
+#[test]
+fn bordered_input_text_starts_at_the_content_box() {
+    let plain = ink_origin("input", 40.0, Edges::all(3.0), Edges::zero());
+    let bordered = ink_origin("input", 40.0, Edges::all(3.0), Edges::all(3.0));
+    assert_eq!(bordered.0, plain.0 + 3);
+}
+
+#[test]
+fn input_text_is_placed_like_text_with_the_same_box() {
+    for (height, padding) in [(40.0, 0.0), (20.0, 4.0), (20.0, 8.0)] {
+        let edges = Edges::all(padding);
+        let text = ink_origin("text", height, edges, Edges::zero());
+        let input = ink_origin("input", height, edges, Edges::zero());
+        assert_eq!(input, text, "height {height} padding {padding}");
+    }
+}
