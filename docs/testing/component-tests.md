@@ -67,8 +67,8 @@ A test file may `require` only `"mesh.test"`. Each test gets a fresh shell.
 
 | Call | Does |
 | --- | --- |
-| `h.mount(options?)` | Mounts the module and returns `ui`. Options: `services` (initial stand-in state per interface), `props` (the module's global props), `settings` (private profile settings, e.g. `{ shell = { i18n = { locale = "sk" } } }`), `theme` (theme module id), `icons` (icon pack chain; defaults to the module's `mesh.uses.resources.icons`), `output` (`{ width, height }` of the output the surface is on, 1920×1080 by default; `@container` queries see it until the surface is measured, after which they see the surface's own size, as in a running shell), `entrypoint`. |
-| `h.service(interface, state)` | Merges `state` into the stand-in's state and publishes it. Fields you never set read their contract defaults; `available` is `true` once the stand-in has published. To remove a field, set it to `h.none` (a Luau table cannot hold `nil`). |
+| `h.mount(options?)` | Mounts the module and returns `ui`. Options: `services` (initial stand-in state per interface), `props` (the module's global props), `settings` (private profile settings, e.g. `{ shell = { i18n = { locale = "sk" } } }`), `theme` (theme module id), `icons` (icon pack chain; defaults to the module's `mesh.uses.resources.icons`), `output` (`{ width, height }` of the output the surface is on, 1920×1080 by default; `@container` queries see it until the surface is measured, after which they see the surface's own size, as in a running shell), `width` (logical width the compositor answers the surface's configure with; a surface that spans its width, like a bar, lays out at it so `@container (max-width)` rules apply, a fit-content surface ignores it), `scale` (the compositor's preferred scale, 0.5 to 4; screenshots are that many times the logical size), `entrypoint`. |
+| `h.service(interface, state)` | Merges `state` into the stand-in's state and publishes it. A completed call to a method whose contract declares a `stateBinding` also updates the bound field (from the argument, or toggled), as the shell's optimistic path does for a real provider. Fields you never set read their contract defaults; `available` is `true` once the stand-in has published. To remove a field, set it to `h.none` (a Luau table cannot hold `nil`). |
 | `h.emit(interface, event, payload)` | Delivers an interface event. |
 | `h.reply(interface, method, result)` | Answers later calls of that method with `result` instead of `{ ok = true }`. |
 | `h.advance(ms)` | Moves held time forward, rendering each 16 ms frame. |
@@ -83,6 +83,7 @@ A test file may `require` only `"mesh.test"`. Each test gets a fresh shell.
 | `ui:query(query)` | The one matching element or `nil`; fails when several match. |
 | `ui:all(query)` | Every matching element. |
 | `ui:calls(interface?)` | Service calls in order, to stand-ins and to the shell's own services alike: `{ interface, method, args, status }`. `status` is `completed`, `queued` (a shell-provided call still in flight), or the rejection the shell applied (`capability_denied`, `invalid_service_command_payload`, …): stand-ins never bypass the capability and contract checks. |
+| `ui:surface_requests(action?)` | The `show_surface` / `hide_surface` requests the shell applied, in order: `{ action = "show" \| "hide", surface }`, with `surface` as the request named it. Pass `"show"` or `"hide"` to filter. |
 | `ui:diagnostics()` | Active diagnostics of the module: `{ code, severity, message }`. |
 | `ui:press(key, mods?)` | Presses and releases `key` on the surface's focused element, through the shell's real keyboard path. `key` is a DOM key name (`Enter`, `Tab`, `Escape`, `ArrowDown`, `a`); `mods` is `{ ctrl, shift, alt }`. |
 | `ui:type(text)` | Delivers `text` as committed text input to the focused element, as an input method does; `oninput` fires. |
@@ -163,7 +164,7 @@ frame with the reference image at `path`:
 - `mesh-shell test --update-images` rewrites every reference it reaches.
 
 Paths are relative to the module directory and must stay inside it, e.g.
-`tests/images/muted.png`. Frames are rendered on the CPU at scale 1, so they
+`tests/images/muted.png`. Frames are rendered on the CPU (at the mount's `scale`, 1 by default), so they
 are stable on one machine; text depends on the installed fonts, so prefer
 images of icons, shapes and colors, and assert text with `ui:text()`.
 

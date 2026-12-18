@@ -1776,6 +1776,9 @@ impl Shell {
                 Ok(requests)
             }
             CoreRequest::ShowSurface { surface_id } => {
+                if let Some(stand_ins) = self.service_stand_ins.as_mut() {
+                    stand_ins.record_surface_request("show", surface_id.as_ref());
+                }
                 let targets = self.resolve_surface_targets(surface_id);
                 let peers = self.exclusive_group_peers(&targets);
                 let mut requests = self.set_surfaces_visibility(peers, false)?;
@@ -1783,6 +1786,9 @@ impl Shell {
                 Ok(requests)
             }
             CoreRequest::HideSurface { surface_id } => {
+                if let Some(stand_ins) = self.service_stand_ins.as_mut() {
+                    stand_ins.record_surface_request("hide", surface_id.as_ref());
+                }
                 let targets = self.resolve_surface_targets(surface_id);
                 for surface_id in &targets {
                     self.pending_popover_hides.remove(surface_id);

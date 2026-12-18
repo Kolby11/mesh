@@ -1,0 +1,10 @@
+local test = require("mesh.test")
+
+test("the close button hides the editor surface", function(h)
+    local ui = h.mount()
+    h.expect(ui:surface_requests("hide")).count(0)
+    ui:find({ class = "close" }):click()
+    local hides = ui:surface_requests("hide")
+    h.expect(hides).count(1)
+    h.expect(hides[1].surface).equals("@mesh/composition-editor")
+end)

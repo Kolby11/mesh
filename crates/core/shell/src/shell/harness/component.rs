@@ -53,6 +53,14 @@ pub struct MountOptions {
     /// queries without a sized container ancestor resolve against;
     /// [`DEFAULT_OUTPUT`] when absent.
     pub output: Option<OutputSize>,
+    /// The compositor's preferred scale for the surface (0.5 to 4); 1 when
+    /// absent. Screenshots are `scale` times the logical size.
+    pub scale: Option<f32>,
+    /// Logical width the compositor answers the surface's configure with. A
+    /// surface that spans its output's width (left and right anchors) lays
+    /// out at it, so `@container (max-width)` rules apply; a fit-content
+    /// surface ignores it.
+    pub width: Option<u32>,
 }
 
 /// What a pointer does where [`ComponentHarness::pointer`] moves it.
@@ -90,6 +98,8 @@ pub struct ComponentHarness {
     pub(super) surface_id: String,
     module_id: String,
     states: BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
+    /// Recorded calls already considered for optimistic `stateBinding`s.
+    bound_calls: usize,
     _env: EnvOverride,
     _dir: tempfile::TempDir,
 }
@@ -187,6 +197,7 @@ impl ComponentHarness {
             surface_id,
             module_id: module_id.to_string(),
             states: BTreeMap::new(),
+            bound_calls: 0,
             _env: env,
             _dir: dir,
         };
@@ -195,6 +206,12 @@ impl ComponentHarness {
             .shell
             .presentation_engine
             .testing_set_output_logical_size(TEST_OUTPUT_ID, (output.width, output.height));
+        if let Some(width) = options.width {
+            harness
+                .shell
+                .presentation_engine
+                .testing_answer_configures_with(&harness.surface_id, (width, output.height));
+        }
         for (interface, state) in &options.services {
             harness.set_service_state(interface, state.clone())?;
         }
@@ -208,6 +225,16 @@ impl ComponentHarness {
             .presentation_engine
             .testing_set_surface_output(&harness.surface_id, TEST_OUTPUT_ID, true);
         harness.settle()?;
+        if let Some(scale) = options.scale {
+            if !harness
+                .shell
+                .presentation_engine
+                .testing_set_surface_scale(&harness.surface_id, scale)
+            {
+                return Err(HarnessError::Setup(format!("cannot set scale {scale}")));
+            }
+            harness.settle()?;
+        }
         Ok(harness)
     }
 
@@ -264,6 +291,55 @@ impl ComponentHarness {
         self.settle()
     }
 
+    /// Apply the `stateBinding` of every completed call not yet considered,
+    /// as the shell's optimistic state path does for a real provider: the
+    /// bound field takes the call's argument (or toggles) and is delivered
+    /// as the stand-in's next snapshot.
+    fn apply_optimistic_bindings(&mut self) -> Result<(), HarnessError> {
+        let calls = self.calls();
+        let fresh = calls[self.bound_calls.min(calls.len())..].to_vec();
+        self.bound_calls = calls.len();
+        for call in fresh {
+            if call.status != "completed" {
+                continue;
+            }
+            let Some(binding) = self
+                .shell
+                .interfaces
+                .resolve(&call.interface, None)
+                .contract
+                .and_then(|contract| {
+                    contract
+                        .methods
+                        .iter()
+                        .find(|method| method.name == call.method)
+                        .and_then(|method| method.state_binding.clone())
+                })
+            else {
+                continue;
+            };
+            let value = match &binding.from_arg {
+                Some(arg) => call.payload.get(arg).cloned(),
+                None if binding.toggle => {
+                    let current = self
+                        .states
+                        .get(&call.interface)
+                        .and_then(|state| state.get(&binding.field))
+                        .and_then(serde_json::Value::as_bool)
+                        .unwrap_or(false);
+                    Some(serde_json::Value::Bool(!current))
+                }
+                None => None,
+            };
+            if let Some(value) = value {
+                let mut state = serde_json::Map::new();
+                state.insert(binding.field, value);
+                self.set_service_state(&call.interface, state)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Deliver an interface event, as a provider's `emit` would.
     pub fn emit(
         &mut self,
@@ -290,6 +366,11 @@ impl ComponentHarness {
     /// Every service call the component made, in order.
     pub fn calls(&mut self) -> Vec<RecordedServiceCall> {
         self.stand_ins().calls().to_vec()
+    }
+
+    /// Every show or hide surface request the shell applied, in order.
+    pub fn surface_requests(&mut self) -> Vec<super::stand_ins::RecordedSurfaceRequest> {
+        self.stand_ins().surface_requests().to_vec()
     }
 
     fn stand_ins(&mut self) -> &mut ServiceStandIns {
@@ -330,6 +411,7 @@ impl ComponentHarness {
     /// Render until a frame paints nothing, so a test reads the state its
     /// last action produced.
     pub(super) fn settle(&mut self) -> Result<(), HarnessError> {
+        self.apply_optimistic_bindings()?;
         for _ in 0..MAX_SETTLE_RENDERS {
             self.shell.render_components()?;
             let mut paint = self.take_paint_requests();
@@ -602,6 +684,7 @@ fn write_private_config(
     }
     let profile = serde_json::json!({
         "schemaVersion": 3,
+        "backgroundServices": used_interface_modules(&modules, &manifest),
         "resources": resources,
         "providers": if providers.is_object() { providers } else { serde_json::json!({}) },
         "roots": {
@@ -619,6 +702,45 @@ fn write_private_config(
     write("settings.json", "{}".to_string())?;
     write("profiles/test.json", profile.to_string())?;
     write("active-profile", "test\n".to_string())
+}
+
+/// The installed modules that declare an interface `manifest` uses, required
+/// or optional, so every contract it names resolves and its capabilities
+/// are known even where no installed composition selects a provider.
+fn used_interface_modules(modules: &Path, manifest: &serde_json::Value) -> Vec<String> {
+    let uses = &manifest["mesh"]["uses"];
+    let wanted: std::collections::BTreeSet<&str> = ["interfaces", "optionalInterfaces"]
+        .iter()
+        .filter_map(|key| uses[*key].as_object())
+        .flat_map(|map| map.keys().map(String::as_str))
+        .collect();
+    let mut found = Vec::new();
+    let Ok(kinds) = std::fs::read_dir(modules) else {
+        return found;
+    };
+    for kind in kinds.flatten() {
+        let Ok(entries) = std::fs::read_dir(kind.path()) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(source) = std::fs::read_to_string(entry.path().join("module.json")) else {
+                continue;
+            };
+            let Ok(module) = serde_json::from_str::<serde_json::Value>(&source) else {
+                continue;
+            };
+            if module["mesh"]["kind"] == "interface"
+                && module["mesh"]["interface"]["name"]
+                    .as_str()
+                    .is_some_and(|name| wanted.contains(name))
+                && let Some(name) = module["name"].as_str()
+            {
+                found.push(name.to_string());
+            }
+        }
+    }
+    found.sort();
+    found
 }
 
 /// `to` relative to the directory `from`; both absolute and canonical.

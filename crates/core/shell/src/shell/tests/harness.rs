@@ -127,3 +127,25 @@ fn a_copy_of_an_installed_module_is_not_tested_against_the_original() {
     assert!(message.contains("would not be the ones tested"), "{message}");
     assert!(message.contains("MESH_MODULE_GRAPH_PATH"), "{message}");
 }
+
+#[test]
+fn a_mount_scale_multiplies_the_painted_frame() {
+    let _lock = settings_env_lock();
+    let root = repository();
+    let shot = |scale: Option<f32>| {
+        ComponentHarness::mount(
+            &root.join("config/module.json"),
+            &root.join("modules/frontend/volume-widget"),
+            "@mesh/volume-widget",
+            &MountOptions {
+                scale,
+                ..MountOptions::default()
+            },
+        )
+        .unwrap()
+        .screenshot()
+        .unwrap()
+    };
+    let (one, two) = (shot(None), shot(Some(2.0)));
+    assert_eq!((two.width, two.height), (one.width * 2, one.height * 2));
+}

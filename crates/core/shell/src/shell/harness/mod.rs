@@ -8,7 +8,7 @@
 
 mod stand_ins;
 
-pub use stand_ins::{RecordedServiceCall, ServiceStandIns};
+pub use stand_ins::{RecordedServiceCall, RecordedSurfaceRequest, ServiceStandIns};
 
 #[cfg(any(test, feature = "harness"))]
 mod component;

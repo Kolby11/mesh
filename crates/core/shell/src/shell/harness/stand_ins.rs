@@ -14,18 +14,41 @@ pub struct RecordedServiceCall {
     pub status: String,
 }
 
+/// A `show_surface` or `hide_surface` request the shell applied while a
+/// component was under test.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct RecordedSurfaceRequest {
+    /// `show` or `hide`.
+    pub action: &'static str,
+    /// The surface id exactly as the request named it.
+    pub surface: String,
+}
+
 /// Answers service calls for every interface the shell does not provide
 /// itself, so a component can be exercised without its backend providers.
 #[derive(Debug, Default)]
 pub struct ServiceStandIns {
     calls: Vec<RecordedServiceCall>,
     replies: HashMap<(String, String), serde_json::Value>,
+    surface_requests: Vec<RecordedSurfaceRequest>,
 }
 
 impl ServiceStandIns {
     /// Every call answered so far, in order.
     pub fn calls(&self) -> &[RecordedServiceCall] {
         &self.calls
+    }
+
+    /// Every show or hide request applied so far, in order.
+    pub fn surface_requests(&self) -> &[RecordedSurfaceRequest] {
+        &self.surface_requests
+    }
+
+    pub(in crate::shell) fn record_surface_request(&mut self, action: &'static str, surface: &str) {
+        self.surface_requests.push(RecordedSurfaceRequest {
+            action,
+            surface: surface.to_string(),
+        });
     }
 
     /// Answer later calls of `interface.method` with `result` instead of

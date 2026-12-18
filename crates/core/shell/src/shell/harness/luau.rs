@@ -314,6 +314,23 @@ fn surface_table(lua: &Lua) -> mlua::Result<Table> {
         })?,
     )?;
     surface.set(
+        "surface_requests",
+        lua.create_function(|lua, (_, action): (Value, Option<String>)| {
+            let requests = with_harness(|harness| Ok(harness.surface_requests()))?;
+            let list = lua.create_table()?;
+            for request in requests
+                .into_iter()
+                .filter(|request| action.as_deref().is_none_or(|wanted| request.action == wanted))
+            {
+                let entry = lua.create_table()?;
+                entry.set("action", request.action)?;
+                entry.set("surface", request.surface)?;
+                list.push(entry)?;
+            }
+            Ok(list)
+        })?,
+    )?;
+    surface.set(
         "screenshot",
         lua.create_function(|_, (_, path): (Value, String)| {
             let path = module_path(&path)?;
