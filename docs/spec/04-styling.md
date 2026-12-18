@@ -661,13 +661,32 @@ Component `<style>` blocks support a deliberate selector subset: tag, `.class`,
 `:disabled`, `:checked`, the window states below, …), and compounds of those
 (`button.primary:hover`).
 A native control's parts are addressed as `host::part` (§6.2).
-Descendant/child/sibling combinators (`.parent .child`, `a > b`, `a + b`,
-`a ~ b`) and relational pseudo-classes (`:has()`) are **not** supported in
-component `<style>` blocks, theme stylesheets or `@module` blocks. They are
-rejected at compile time with a diagnostic that names the selector — scope
-styles with classes on the target elements instead. Retained restyling relies
-on this: a state change restyles only the nodes whose own state changed, plus
-inherited values.
+
+**Shipped:** component `<style>` blocks also accept the descendant (`.card .label`)
+and child (`.list > .item`) combinators, chained (`.a .b > .c`), with a part
+allowed on the subject (`.card:hover slider::thumb`). Every compound is scoped to
+the declaring module like any other component rule: each side matches only nodes
+that module authored. A descendant combinator walks over other modules' nodes
+between them, so it reaches slot content and nodes inside the module's local
+components. The synthetic wrapper of an embedded component instance is invisible
+to both combinators: `.list > .item` matches a local component whose root is
+`.item`. A combinator adds no specificity; the rule sits in source order.
+
+Sibling combinators (`a + b`, `a ~ b`) and relational pseudo-classes (`:has()`)
+are **not** supported anywhere, and theme stylesheets, `@module` blocks and user
+part rules reject every combinator. They are rejected at compile time with a
+diagnostic that names the selector.
+
+Combinator matches travel down the tree as an inherited value. The rule index
+numbers each distinct left-hand side (at most 128 per surface rule set; a rule
+past that never matches and logs a warning), and every node records which of
+them its parent and its ancestors match. An ancestor whose match flips (a
+`:hover`, a class toggle) changes what its children inherit, so the ordinary
+inherited invalidation restyles exactly the dependent descendants on the
+targeted and retained paths, and memo reuse compares it with the other
+inherited values. A class or state named in any compound of a combinator rule
+always re-resolves the node that changed. Rule sets without combinators carry
+nothing extra.
 
 ### Context rules (`@context`)
 
@@ -767,10 +786,9 @@ alongside `:windowed` for the role itself:
 | `:activated` | The compositor considers the window focused. |
 | `:tiled` | Any edge abuts a neighbour or a screen edge. |
 
-These are **ambient**: they describe the surface, and because this selector
-subset has no descendant combinators, every node in the tree carries them. So
-`.sidebar:fullscreen` works directly — a nested element does not need its root
-to pass the state down. A layer surface that was never promoted, and every
+These are **ambient**: they describe the surface, so every node in the tree
+carries them. `.sidebar:fullscreen` works directly — a nested element does not
+need a `.window:fullscreen .sidebar` combinator. A layer surface that was never promoted, and every
 popup, matches none of them.
 
 `:windowed` differs in kind from the other four: it is MESH's own decision, not
@@ -1179,7 +1197,8 @@ A hovered element stays `:hover` while the pointer is inside its untransformed
 layout box and no other element is hit there, so a hover transform that moves
 it out from under a resting pointer (a lift or a shrink) cannot toggle hover
 every frame. Entering hover still uses the transformed box. Browsers have no
-such rule; MESH has no descendant combinators for the usual wrapper workaround.
+such rule; there a stationary wrapper's `:hover` drives the moving child
+(`.wrap:hover .card`), which MESH also accepts.
 
 ## 11. Liquid glass (`backdrop-filter: refract()`)
 

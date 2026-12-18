@@ -37,13 +37,21 @@ pub(super) fn classify_theme_style_value(value: &str) -> StyleValue {
 
 /// Whether `selector` matches the node `attrs` describe. A `host::part`
 /// selector matches only that part of a matching host, and every other
-/// selector matches only ordinary nodes.
+/// selector matches only ordinary nodes. A combinator selector needs its
+/// rule index's ancestry table and never matches here.
 pub fn selector_matches_attrs(selector: &Selector, attrs: &StyleNodeAttrs) -> bool {
-    match selector {
+    !matches!(selector, Selector::Complex(..)) && subject_matches_attrs(selector, attrs)
+}
+
+/// [`selector_matches_attrs`] for the subject compound alone: a combinator
+/// selector's ancestor side is checked against the node's ancestry by the
+/// rule index.
+pub(super) fn subject_matches_attrs(selector: &Selector, attrs: &StyleNodeAttrs) -> bool {
+    match selector.subject() {
         Selector::PseudoElement(host, part) => {
             attrs.pseudo_element == Some(part.as_str()) && host_selector_matches(host, attrs)
         }
-        _ => attrs.pseudo_element.is_none() && host_selector_matches(selector, attrs),
+        subject => attrs.pseudo_element.is_none() && host_selector_matches(subject, attrs),
     }
 }
 
@@ -51,13 +59,14 @@ pub fn selector_matches_attrs(selector: &Selector, attrs: &StyleNodeAttrs) -> bo
 /// selector, whether its host half does. Host-side dependency checks use
 /// this: a part rule's outcome changes exactly when its host half's does.
 pub(super) fn selector_matches_host(selector: &Selector, attrs: &StyleNodeAttrs) -> bool {
-    match selector {
+    match selector.subject() {
         Selector::PseudoElement(host, _) => host_selector_matches(host, attrs),
-        _ => host_selector_matches(selector, attrs),
+        subject => host_selector_matches(subject, attrs),
     }
 }
 
-fn host_selector_matches(selector: &Selector, attrs: &StyleNodeAttrs) -> bool {
+/// Whether one compound matches the node itself.
+pub(super) fn host_selector_matches(selector: &Selector, attrs: &StyleNodeAttrs) -> bool {
     match selector {
         Selector::Universal => true,
         Selector::Tag(t) => t == attrs.tag,
@@ -74,17 +83,20 @@ fn host_selector_matches(selector: &Selector, attrs: &StyleNodeAttrs) -> bool {
             Some(scope) => scope == module,
             None => attrs.module_id == Some(module.as_str()),
         },
-        // A part cannot host another part.
-        Selector::PseudoElement(..) => false,
+        // A part cannot host another part, and a compound holds no
+        // combinator.
+        Selector::PseudoElement(..) | Selector::Complex(..) => false,
     }
 }
 
+/// Whether `rule`'s subject, container query and context condition match.
+/// A combinator rule also needs [`StyleRuleIndex::ancestry_satisfies`].
 pub(super) fn rule_matches_attrs(
     rule: &StyleRule,
     attrs: &StyleNodeAttrs,
     context: StyleContext,
 ) -> bool {
-    selector_matches_attrs(&rule.selector, attrs)
+    subject_matches_attrs(&rule.selector, attrs)
         && rule
             .container_query
             .is_none_or(|query| query.matches(context.container_width, context.container_height))
@@ -172,6 +184,7 @@ pub(super) fn inherit_retained_text_style(
 
 pub(super) fn selector_index_key(selector: &Selector) -> Option<SelectorIndexKey<'_>> {
     match selector {
+        Selector::Complex(_, _, subject) => selector_index_key(subject),
         Selector::PseudoElement(_, part) => Some(SelectorIndexKey::PseudoElement(part)),
         Selector::Tag(tag) => Some(SelectorIndexKey::Tag(tag)),
         Selector::Class(class) => Some(SelectorIndexKey::Class(class)),
@@ -189,7 +202,9 @@ pub(super) fn selector_index_key(selector: &Selector) -> Option<SelectorIndexKey
                     }
                     Selector::Universal | Selector::Module(_) => {}
                     Selector::Tag(_) | Selector::State(_, _) => {}
-                    Selector::Compound(_) | Selector::PseudoElement(..) => return None,
+                    Selector::Compound(_) | Selector::PseudoElement(..) | Selector::Complex(..) => {
+                        return None;
+                    }
                 }
             }
             best

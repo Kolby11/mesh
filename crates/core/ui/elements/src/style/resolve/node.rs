@@ -88,6 +88,7 @@ impl<'a> StyleResolver<'a> {
         let mut attrs = StyleNodeAttrs::new(tag, classes, id, state);
         attrs.module_id = module_id;
         attrs.context = parent_style.map_or_else(crate::style::ambient_context, |style| style.context);
+        attrs.ancestry = parent_style.map_or_else(Default::default, |style| style.child_ancestry);
         self.resolve_node_style_with_attrs_indexed_inner(
             rules,
             index,
@@ -140,6 +141,7 @@ impl<'a> StyleResolver<'a> {
         attrs.inline_style = inline_style;
         attrs.parts = parts;
         attrs.context = parent_style.map_or_else(crate::style::ambient_context, |style| style.context);
+        attrs.ancestry = parent_style.map_or_else(Default::default, |style| style.child_ancestry);
         self.resolve_node_style_with_attrs_indexed_inner(
             rules,
             index,
@@ -217,7 +219,10 @@ impl<'a> StyleResolver<'a> {
         debug_assert!(index.is_for(rules));
         let variables = node.computed_style.custom_properties.clone();
         let node_context = node.computed_style.context;
-        let attrs = StyleNodeAttrs::from_node(node).with_context(node_context);
+        let ancestry = node.computed_style.ancestry;
+        let attrs = StyleNodeAttrs::from_node(node)
+            .with_context(node_context)
+            .with_ancestry(ancestry);
         let mut diagnostics = Vec::new();
         let style = self.resolve_node_style_with_attrs_indexed_inner(
             rules,
@@ -414,6 +419,7 @@ impl<'a> StyleResolver<'a> {
             defaults.style.clone()
         };
         let mut explicit_properties = StylePropertyMask::default();
+        let ancestry = index.effective_ancestry(attrs.ancestry);
 
         MATCHED_RULE_SCRATCH.with(|matched| {
             let mut matched = matched.borrow_mut();
@@ -423,7 +429,9 @@ impl<'a> StyleResolver<'a> {
                     return;
                 };
                 let started = attribution.is_some().then(std::time::Instant::now);
-                if rule_matches_attrs(rule, attrs, context) {
+                if rule_matches_attrs(rule, attrs, context)
+                    && index.ancestry_satisfies(rule_idx, &ancestry)
+                {
                     matched.push(rule_idx);
                     if let (Some(attribution), Some(started)) =
                         (attribution.as_deref_mut(), started)
@@ -538,6 +546,8 @@ impl<'a> StyleResolver<'a> {
         }
         style.custom_properties = variables_scope.finish();
         style.context = attrs.context;
+        style.ancestry = ancestry;
+        style.child_ancestry = index.child_ancestry(attrs, ancestry);
         // A node above its context's content budget leaves layout, paint,
         // hit testing and the semantic tree, as a `hidden` node does.
         if let Some(tier) = attrs.priority

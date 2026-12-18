@@ -2499,7 +2499,7 @@ fn lower_theme_rules(
                 &mut theme.tokens,
                 &mut theme.defaults,
                 &mut theme.rules,
-            ),
+            )?,
             css::Rule::Keyframes(keyframes) => {
                 let stops = keyframes
                     .stops
@@ -2565,7 +2565,18 @@ fn lower_scoped_style_rule(
     tokens: &mut HashMap<String, TokenValue>,
     defaults: &mut ThemeDefaults,
     rules: &mut Vec<ThemeStyleRule>,
-) {
+) -> Result<(), String> {
+    if let Some(selector) = rule
+        .selectors
+        .iter()
+        .find(|selector| matches!(selector, css::Selector::Complex(..)))
+    {
+        return Err(format!(
+            "theme selector `{selector}` uses a combinator at {:?}; themes style element \
+             types, declared tokens and public parts, so target the element directly",
+            rule.span
+        ));
+    }
     for selector in &rule.selectors {
         if is_root_selector(selector) {
             for declaration in &rule.declarations {
@@ -2600,6 +2611,7 @@ fn lower_scoped_style_rule(
                 .extend(declarations);
         }
     }
+    Ok(())
 }
 
 fn lower_theme_module_rules(rules: &[css::Rule], module: &mut ThemeModule) -> Result<(), String> {
@@ -2610,7 +2622,7 @@ fn lower_theme_module_rules(rules: &[css::Rule], module: &mut ThemeModule) -> Re
                 &mut module.tokens,
                 &mut module.defaults,
                 &mut module.rules,
-            ),
+            )?,
             css::Rule::Keyframes(_) => {
                 return Err("keyframes are not supported inside @module".into());
             }
@@ -3142,6 +3154,17 @@ mod tests {
             &theme.style_rules()[1].selector,
             css::Selector::Class(class) if class == "warning"
         ));
+    }
+
+    #[test]
+    fn theme_css_rejects_combinators_at_top_level_and_in_module_blocks() {
+        for source in [
+            ".bar .item { color: #fff; }",
+            "@module \"@mesh/clock\" { .a > .b { color: #fff; } }",
+        ] {
+            let error = parse_theme_css("bad", "Bad", source).unwrap_err();
+            assert!(error.contains("uses a combinator"), "{source}: {error}");
+        }
     }
 
     #[test]

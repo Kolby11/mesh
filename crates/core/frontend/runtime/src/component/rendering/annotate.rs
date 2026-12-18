@@ -255,6 +255,10 @@ pub(super) fn selector_contains_state(selector: &mesh_core_component::style::Sel
         Selector::State(_, _) => true,
         Selector::Compound(parts) => parts.iter().any(selector_contains_state),
         Selector::PseudoElement(host, _) => selector_contains_state(host),
+        // `.card:hover .label` restyles the label when the card's hover flips.
+        Selector::Complex(ancestor, _, subject) => {
+            selector_contains_state(ancestor) || selector_contains_state(subject)
+        }
         Selector::Tag(_)
         | Selector::Class(_)
         | Selector::Id(_)
@@ -282,6 +286,10 @@ pub(super) fn collect_selector_state_dependencies(
         }
         // `slider:active::thumb` restyles the host's parts on press.
         Selector::PseudoElement(host, _) => collect_selector_state_dependencies(host, dependencies),
+        Selector::Complex(ancestor, _, subject) => {
+            collect_selector_state_dependencies(ancestor, dependencies);
+            collect_selector_state_dependencies(subject, dependencies);
+        }
         Selector::Tag(_)
         | Selector::Class(_)
         | Selector::Id(_)

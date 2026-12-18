@@ -1484,6 +1484,16 @@ matching rules in source order without CSS specificity. A popup promoted from
 this tree keeps the same rules. See the
 [stylesheet boundary](../spec/04-styling.md#61-selector-support--cascade-order).
 
+Descendant and child combinators restyle elements from an ancestor's state
+or class, scoped the same way: both sides match only the module's own nodes.
+
+```css
+.card:hover .card-title { color: var(--color-primary); }
+.menu.open > .menu-item { opacity: 1; }
+```
+
+Sibling combinators and `:has()` are rejected.
+
 Theme-driven component defaults resolve before local stylesheet rules. The
 effective order is documented in [`../spec/04-styling.md`](../spec/04-styling.md).
 

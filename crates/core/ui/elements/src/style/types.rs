@@ -1005,6 +1005,21 @@ impl std::fmt::Debug for CustomProperties {
     }
 }
 
+/// Which combinator left-hand sides (prefixes) a node's ancestors match,
+/// numbered by one style rule index. Descendant and child combinators match
+/// through these bits instead of walking ancestors, so they propagate like
+/// any other inherited value.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct SelectorAncestry {
+    /// Revision of the rule index whose prefix table numbers the bits; zero
+    /// when no rule set with combinators produced them.
+    pub revision: u64,
+    /// Prefixes the parent matches, for `>`.
+    pub parent: u128,
+    /// Prefixes any ancestor matches, for descendant combinators.
+    pub ancestors: u128,
+}
+
 /// Fully resolved style for a widget node.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ComputedStyle {
@@ -1021,6 +1036,11 @@ pub struct ComputedStyle {
     /// The node's inherited context set (`orientation`, `edge`, `form`, …).
     /// `@context` rules match against it and descendants inherit it.
     pub context: mesh_core_theme::ContextSetId,
+    /// Combinator ancestry this node resolved with, and the ancestry it
+    /// passes to its children. Both stay default under rule sets without
+    /// combinators.
+    pub ancestry: SelectorAncestry,
+    pub child_ancestry: SelectorAncestry,
     /// Authored inherited properties that won the node's cascade.
     pub explicit_properties: StylePropertyMask,
     /// Inherited properties copied from the parent during this resolution.
@@ -1250,6 +1270,8 @@ impl ComputedStyle {
         let mut probe = other.clone();
         probe.custom_properties = self.custom_properties.clone();
         probe.context = self.context;
+        probe.ancestry = self.ancestry;
+        probe.child_ancestry = self.child_ancestry;
         probe.explicit_properties = self.explicit_properties;
         probe.inherited_properties = self.inherited_properties;
         probe.background_color = self.background_color;
@@ -1302,6 +1324,8 @@ impl Default for ComputedStyle {
             text_scale: 1.0,
             custom_properties: CustomProperties::default(),
             context: mesh_core_theme::ContextSetId::DEFAULT,
+            ancestry: SelectorAncestry::default(),
+            child_ancestry: SelectorAncestry::default(),
             explicit_properties: StylePropertyMask::default(),
             inherited_properties: StylePropertyMask::default(),
             width: Dimension::Auto,

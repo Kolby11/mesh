@@ -80,13 +80,13 @@ impl ContainerQuery {
     }
 }
 
-pub use mesh_core_theme::css::{ModuleScope, Selector};
+pub use mesh_core_theme::css::{Combinator, ModuleScope, Selector};
 
 /// A pre-compiled selector shape used at runtime by `StyleResolver`.
 ///
 /// Lowered from `Selector` during the compile/lower stage. Only selectors that
 /// MESH can afford to match at runtime are representable here; unsupported
-/// selectors (descendant combinators, `:has()`, etc.) are rejected with a
+/// selectors (complex selectors, `:has()`, etc.) are rejected with a
 /// diagnostic before reaching this type.
 #[derive(Debug, Clone)]
 pub enum LoweredSelector {

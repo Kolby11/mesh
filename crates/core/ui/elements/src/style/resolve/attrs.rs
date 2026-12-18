@@ -26,6 +26,9 @@ pub struct StyleNodeAttrs<'a> {
     pub(super) context: mesh_core_theme::ContextSetId,
     /// The node's `priority` attribute: the content tier it belongs to.
     pub(super) priority: Option<&'a str>,
+    /// What the node's ancestors match of the rule set's combinator
+    /// ancestor sides.
+    pub(super) ancestry: crate::style::SelectorAncestry,
 }
 
 /// A control host's matching inputs, owned so its part children can be
@@ -38,14 +41,17 @@ pub(super) struct ControlHostAttrs {
     module_scope: Option<ModuleScope>,
     state: NodeState,
     context: mesh_core_theme::ContextSetId,
+    ancestry: crate::style::SelectorAncestry,
 }
 
 impl ControlHostAttrs {
     pub(super) fn of(host: &mut crate::tree::WidgetNode) -> Self {
         let context = host.computed_style.context;
+        let ancestry = host.computed_style.ancestry;
         let attrs = StyleNodeAttrs::from_node(host);
         Self {
             context,
+            ancestry,
             tag: attrs.tag.to_string(),
             classes: attrs.classes.iter().map(str::to_owned).collect(),
             id: attrs.id.map(str::to_owned),
@@ -65,6 +71,7 @@ impl ControlHostAttrs {
             pseudo_element: Some(part),
             part_initial: Some(initial),
             context: self.context,
+            ancestry: self.ancestry,
             ..StyleNodeAttrs::new(&self.tag, &self.classes, self.id.as_deref(), self.state)
         }
     }
@@ -149,6 +156,7 @@ impl<'a> StyleNodeAttrs<'a> {
             part_initial: None,
             context: mesh_core_theme::ContextSetId::DEFAULT,
             priority: None,
+            ancestry: crate::style::SelectorAncestry::default(),
         }
     }
 
@@ -174,6 +182,7 @@ impl<'a> StyleNodeAttrs<'a> {
             part_initial: None,
             context: mesh_core_theme::ContextSetId::DEFAULT,
             priority: authored.attributes.get(Prop::Priority).map(String::as_str),
+            ancestry: crate::style::SelectorAncestry::default(),
         }
     }
 
@@ -181,6 +190,13 @@ impl<'a> StyleNodeAttrs<'a> {
     /// defaults.
     pub fn with_context(mut self, context: mesh_core_theme::ContextSetId) -> Self {
         self.context = context;
+        self
+    }
+
+    /// Match combinator rules against `ancestry`, what the node's ancestors
+    /// passed down.
+    pub fn with_ancestry(mut self, ancestry: crate::style::SelectorAncestry) -> Self {
+        self.ancestry = ancestry;
         self
     }
 

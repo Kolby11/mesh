@@ -520,7 +520,7 @@ mod shared_projection_tests {
             }
         }
         for css in [
-            "button > label { opacity: 1; }",
+            "button + label { opacity: 1; }",
             "@keyframes bad { from { unsupported: 1; } }",
             "button {",
             "/* unfinished",

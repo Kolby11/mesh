@@ -1433,6 +1433,15 @@ pub(super) fn selector_to_diagnostic_string(selector: &Selector) -> String {
             .map(selector_to_diagnostic_string)
             .collect::<Vec<_>>()
             .join(""),
+        Selector::Complex(ancestor, combinator, subject) => format!(
+            "{}{}{}",
+            selector_to_diagnostic_string(ancestor),
+            match combinator {
+                mesh_core_component::style::Combinator::Descendant => " ",
+                mesh_core_component::style::Combinator::Child => " > ",
+            },
+            selector_to_diagnostic_string(subject)
+        ),
     }
 }
 

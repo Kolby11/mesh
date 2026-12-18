@@ -149,7 +149,10 @@ impl<'a> StyleResolver<'a> {
         }
         let node_context = node_context(node, parent_style);
         if !reuse_node && !preserve_synthetic_surface_style(node, parent_style, node_context) {
-            let attrs = StyleNodeAttrs::from_node(node).with_context(node_context);
+            let ancestry = node_ancestry(node, parent_style);
+            let attrs = StyleNodeAttrs::from_node(node)
+                .with_context(node_context)
+                .with_ancestry(ancestry);
             node.computed_style = self.resolve_node_style_with_attrs_indexed_inner(
                 rules,
                 index,
@@ -196,7 +199,10 @@ impl<'a> StyleResolver<'a> {
         }
         let node_context = node_context(node, parent_style);
         if !reuse_node && !preserve_synthetic_surface_style(node, parent_style, node_context) {
-            let attrs = StyleNodeAttrs::from_node(node).with_context(node_context);
+            let ancestry = node_ancestry(node, parent_style);
+            let attrs = StyleNodeAttrs::from_node(node)
+                .with_context(node_context)
+                .with_ancestry(ancestry);
             node.computed_style = self.resolve_node_style_with_attrs_indexed_inner(
                 rules,
                 index,
@@ -271,9 +277,11 @@ impl<'a> StyleResolver<'a> {
     }
 
     /// Restyles `targets` reached through `snapshot`'s child paths, without
-    /// walking clean branches. Selectors have no combinators, so only targets
-    /// and the descendants whose inherited values changed are re-resolved;
-    /// each re-resolved ID is added to `restyled`.
+    /// walking clean branches. Only targets and the descendants whose
+    /// inherited values changed are re-resolved; combinator matches travel
+    /// as an inherited value, so an ancestor whose match flips reaches the
+    /// descendants that depend on it. Each re-resolved ID is added to
+    /// `restyled`.
     ///
     /// Returns `false` without mutating the tree when a target's path no
     /// longer leads to it. Targets absent from the snapshot are not in the
@@ -368,7 +376,10 @@ impl<'a> StyleResolver<'a> {
             let previous_style = (!*layout_changed).then(|| node.computed_style.clone());
             let node_context = node_context(node, parent_style);
             if !preserve_synthetic_surface_style(node, parent_style, node_context) {
-                let attrs = StyleNodeAttrs::from_node(node).with_context(node_context);
+                let ancestry = node_ancestry(node, parent_style);
+                let attrs = StyleNodeAttrs::from_node(node)
+                    .with_context(node_context)
+                    .with_ancestry(ancestry);
                 node.computed_style = self.resolve_node_style_with_attrs_indexed_inner(
                     rules,
                     index,
@@ -509,7 +520,10 @@ impl<'a> StyleResolver<'a> {
                 // For target nodes: apply new pseudo-class rules.
                 // For descendants of targets: inherit updated values from the
                 // restyled ancestor.
-                let attrs = StyleNodeAttrs::from_node(node).with_context(node_context);
+                let ancestry = node_ancestry(node, parent_style);
+                let attrs = StyleNodeAttrs::from_node(node)
+                    .with_context(node_context)
+                    .with_ancestry(ancestry);
                 node.computed_style = self.resolve_node_style_with_attrs_indexed_inner(
                     rules,
                     index,
@@ -598,7 +612,10 @@ impl<'a> StyleResolver<'a> {
             let previous_inherited = ParentInheritedStyle::from(&node.computed_style);
             let node_context = node_context(node, parent_style);
             if !preserve_synthetic_surface_style(node, parent_style, node_context) {
-                let attrs = StyleNodeAttrs::from_node(node).with_context(node_context);
+                let ancestry = node_ancestry(node, parent_style);
+                let attrs = StyleNodeAttrs::from_node(node)
+                    .with_context(node_context)
+                    .with_ancestry(ancestry);
                 node.computed_style = self.resolve_node_style_with_attrs_indexed_inner(
                     rules,
                     index,
@@ -869,6 +886,15 @@ fn node_context(
     }
 }
 
+/// The combinator ancestry `node` resolves with: what its parent passes
+/// down, or without a parent, what an earlier pass gave it.
+fn node_ancestry(
+    node: &crate::tree::WidgetNode,
+    parent_style: Option<&ParentInheritedStyle>,
+) -> SelectorAncestry {
+    parent_style.map_or(node.computed_style.ancestry, |parent| parent.ancestry)
+}
+
 /// Embedded component instances use a synthetic `surface` node to retain
 /// instance identity and slot provenance. Its compiler-assigned layout style
 /// is structural, not author CSS, so a normal restyle must not replace it.
@@ -884,6 +910,11 @@ fn preserve_synthetic_surface_style(
         return false;
     }
     node.computed_style.context = node_context;
+    // The wrapper is transparent to combinators: `.list > .item` reaches an
+    // embedded instance whose root is `.item`.
+    let ancestry = node_ancestry(node, parent_style);
+    node.computed_style.ancestry = ancestry;
+    node.computed_style.child_ancestry = ancestry;
 
     if let Some(parent_style) = parent_style {
         let mut variables = VariableScope::new(parent_style.custom_properties.clone());

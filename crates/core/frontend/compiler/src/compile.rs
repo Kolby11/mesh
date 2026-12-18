@@ -510,6 +510,10 @@ fn validate_component_pseudo_states(
                 visit(host, path, span)?;
                 validate_pseudo_element(selector, host, part, path, span)
             }
+            mesh_core_component::style::Selector::Complex(ancestor, _, subject) => {
+                visit(ancestor, path, span)?;
+                visit(subject, path, span)
+            }
             mesh_core_component::style::Selector::Universal
             | mesh_core_component::style::Selector::Tag(_)
             | mesh_core_component::style::Selector::Class(_)

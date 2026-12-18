@@ -1,4 +1,5 @@
 mod animation;
+mod combinators;
 mod common;
 mod context;
 mod diagnostics;

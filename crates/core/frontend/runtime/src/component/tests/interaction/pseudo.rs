@@ -2147,3 +2147,107 @@ fn slider_pointer_drag_snaps_value_parts_and_reduced_motion_skips_glide() {
         }
     }
 }
+
+#[test]
+fn an_ancestor_hover_restyles_combinator_descendants_without_a_rebuild() {
+    let mut component = test_frontend_component(
+        r#"
+<template>
+  <row class="card"><text class="label">Hovered card</text></row>
+  <text class="label outside">Outside</text>
+</template>
+<style>
+.label { color: #000000; transition: none; }
+.card:hover .label { color: #ff0000; }
+</style>
+"#,
+    );
+    let theme = default_theme();
+    let extent = SurfaceExtent::unpadded(240, 80);
+    let mut buffer = PixelBuffer::new(240, 80);
+    component.set_profiling_enabled(true);
+    component
+        .paint_raster(&theme, extent, &mut buffer, 1.0)
+        .unwrap();
+    assert!(component.module_styles_have_hover_rules());
+    assert!(
+        !component
+            .cached_layout_state_dependencies
+            .contains(mesh_core_elements::PseudoState::Hovered),
+        "a colour-only combinator hover rule stays paint-only"
+    );
+    let label_color = |component: &FrontendSurfaceComponent| {
+        let tree = component.last_tree.as_ref().unwrap();
+        let card = first_node_by_class(tree, "card").unwrap();
+        let inside = first_node_by_class(card, "label").unwrap().computed_style.color;
+        let outside = first_node_by_class(tree, "outside").unwrap().computed_style.color;
+        (inside, outside)
+    };
+    let black = mesh_core_elements::Color::from_hex("#000000").unwrap();
+    let red = mesh_core_elements::Color::from_hex("#ff0000").unwrap();
+    assert_eq!(label_color(&component).0, black);
+    let _ = component.take_invalidation_snapshot();
+    component.take_profiling_records();
+
+    let card = first_node_by_class(component.last_tree.as_ref().unwrap(), "card").unwrap();
+    component.hovered_key = Some(card.mesh_key().unwrap().to_string());
+    component.hovered_path = vec![card.id];
+    component.invalidate_hover_change(false);
+    component
+        .paint_raster(&theme, extent, &mut buffer, 1.0)
+        .unwrap();
+    let (inside, outside) = label_color(&component);
+    assert_eq!(inside, red);
+    assert_eq!(outside, black);
+    let snapshot = component.take_invalidation_snapshot().unwrap();
+    assert!(!snapshot.full_rebuild);
+    assert!(snapshot.retained_path);
+    assert!(
+        !component
+            .take_profiling_records()
+            .iter()
+            .any(|record| record.stage == mesh_core_debug::ProfilingStage::TreeBuild),
+        "an ancestor hover must not rebuild the widget tree"
+    );
+
+    component.hovered_key = None;
+    component.hovered_path.clear();
+    component.invalidate_hover_change(false);
+    component
+        .paint_raster(&theme, extent, &mut buffer, 1.0)
+        .unwrap();
+    assert_eq!(label_color(&component).0, black);
+}
+
+#[test]
+fn combinator_hover_rules_that_resize_descendants_request_layout() {
+    let mut component = test_frontend_component(
+        r#"
+<template><row class="card"><box class="bar" /></row></template>
+<style>
+.bar { width: 10px; height: 4px; transition: none; }
+.card:hover > .bar { width: 40px; }
+</style>
+"#,
+    );
+    let theme = default_theme();
+    let extent = SurfaceExtent::unpadded(240, 80);
+    let mut buffer = PixelBuffer::new(240, 80);
+    component
+        .paint_raster(&theme, extent, &mut buffer, 1.0)
+        .unwrap();
+    assert!(
+        component
+            .cached_layout_state_dependencies
+            .contains(mesh_core_elements::PseudoState::Hovered)
+    );
+    let card = first_node_by_class(component.last_tree.as_ref().unwrap(), "card").unwrap();
+    component.hovered_key = Some(card.mesh_key().unwrap().to_string());
+    component.hovered_path = vec![card.id];
+    component.invalidate_hover_change(false);
+    component
+        .paint_raster(&theme, extent, &mut buffer, 1.0)
+        .unwrap();
+    let bar = first_node_by_class(component.last_tree.as_ref().unwrap(), "bar").unwrap();
+    assert_eq!(bar.layout.width, 40.0);
+}

@@ -5,7 +5,7 @@ use super::literal::*;
 use super::matching::*;
 use super::state::*;
 use crate::style::*;
-use mesh_core_component::style::{Declaration, Selector, StyleRule, StyleValue};
+use mesh_core_component::style::{Combinator, Declaration, Selector, StyleRule, StyleValue};
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
@@ -42,6 +42,153 @@ pub struct StyleRuleIndex {
     pub(super) selector_diagnostics: Vec<OnceLock<Box<str>>>,
     /// Distinct container queries of the rule set, in first-use order.
     container_queries: Vec<mesh_core_component::style::ContainerQuery>,
+    /// Ancestry matching for combinator rules; `None` when the rule set has
+    /// none, which keeps every combinator cost off ordinary stylesheets.
+    combinators: Option<Box<CombinatorTable>>,
+}
+
+/// The most combinator left-hand sides one rule set can number; a rule
+/// whose ancestor side would need another never matches.
+const MAX_COMBINATOR_PREFIXES: usize = 128;
+
+/// Every distinct left-hand side of the rule set's combinator selectors,
+/// numbered for [`SelectorAncestry`] bits.
+#[derive(Debug, Clone, Default)]
+struct CombinatorTable {
+    prefixes: Vec<CombinatorPrefix>,
+    /// Per rule: how its subject links to an ancestor prefix.
+    rule_links: Vec<RuleLink>,
+    /// Prefixes some `>` links to: a node passes its own matches of these to
+    /// its children.
+    child_mask: u128,
+    /// Prefixes some descendant combinator links to: they accumulate down
+    /// the tree.
+    descendant_mask: u128,
+    /// Class atoms of every compound of a combinator selector. A change to
+    /// one may flip a prefix match the node's descendants depend on.
+    class_dependencies: std::collections::HashSet<String>,
+    state_dependencies: u32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct CombinatorPrefix {
+    compound: Selector,
+    link: Option<AncestorLink>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AncestorLink {
+    combinator: Combinator,
+    prefix: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RuleLink {
+    None,
+    Linked(AncestorLink),
+    /// The rule set ran out of prefix bits for this rule's ancestor side.
+    Unmatchable,
+}
+
+impl AncestorLink {
+    fn satisfied(self, ancestry: &SelectorAncestry) -> bool {
+        let bit = 1u128 << self.prefix;
+        match self.combinator {
+            Combinator::Child => ancestry.parent & bit != 0,
+            Combinator::Descendant => ancestry.ancestors & bit != 0,
+        }
+    }
+}
+
+impl CombinatorTable {
+    fn build(rules: &[StyleRule]) -> Option<Box<Self>> {
+        if !rules
+            .iter()
+            .any(|rule| matches!(rule.selector, Selector::Complex(..)))
+        {
+            return None;
+        }
+        let mut table = Self::default();
+        for rule in rules {
+            let link = match &rule.selector {
+                Selector::Complex(ancestor, combinator, _) => {
+                    for compound in rule.selector.compounds() {
+                        table.collect_dependencies(compound);
+                    }
+                    match table.intern(ancestor) {
+                        Some(prefix) => RuleLink::Linked(table.link(*combinator, prefix)),
+                        None => {
+                            tracing::warn!(
+                                selector = %rule.selector,
+                                "style rule set has more than {MAX_COMBINATOR_PREFIXES} \
+                                 combinator ancestors; this rule never matches"
+                            );
+                            RuleLink::Unmatchable
+                        }
+                    }
+                }
+                _ => RuleLink::None,
+            };
+            table.rule_links.push(link);
+        }
+        Some(Box::new(table))
+    }
+
+    fn link(&mut self, combinator: Combinator, prefix: u8) -> AncestorLink {
+        match combinator {
+            Combinator::Child => self.child_mask |= 1u128 << prefix,
+            Combinator::Descendant => self.descendant_mask |= 1u128 << prefix,
+        }
+        AncestorLink { combinator, prefix }
+    }
+
+    /// The bit for `selector` as an ancestor side, numbering it and its own
+    /// ancestor sides on first use.
+    fn intern(&mut self, selector: &Selector) -> Option<u8> {
+        let prefix = match selector {
+            Selector::Complex(ancestor, combinator, compound) => {
+                let ancestor = self.intern(ancestor)?;
+                CombinatorPrefix {
+                    compound: (**compound).clone(),
+                    link: Some(self.link(*combinator, ancestor)),
+                }
+            }
+            compound => CombinatorPrefix {
+                compound: compound.clone(),
+                link: None,
+            },
+        };
+        if let Some(existing) = self.prefixes.iter().position(|known| *known == prefix) {
+            return Some(existing as u8);
+        }
+        if self.prefixes.len() == MAX_COMBINATOR_PREFIXES {
+            return None;
+        }
+        self.prefixes.push(prefix);
+        Some((self.prefixes.len() - 1) as u8)
+    }
+
+    fn collect_dependencies(&mut self, selector: &Selector) {
+        match selector {
+            Selector::Class(class) => {
+                self.class_dependencies.insert(class.clone());
+            }
+            Selector::State(_, name) => {
+                self.state_dependencies |= state_name_bit(name).unwrap_or(0);
+            }
+            Selector::Compound(parts) => {
+                for part in parts {
+                    self.collect_dependencies(part);
+                }
+            }
+            Selector::PseudoElement(host, _) => self.collect_dependencies(host),
+            Selector::Complex(ancestor, _, subject) => {
+                self.collect_dependencies(ancestor);
+                self.collect_dependencies(subject);
+            }
+            Selector::Tag(_) | Selector::Id(_) | Selector::Universal | Selector::Module(_) => {}
+        }
+    }
 }
 
 /// What a container size means to a rule set: which of its container queries
@@ -129,6 +276,7 @@ impl StyleRuleIndex {
             declarations: vec![OnceLock::new(); rules.len()],
             selector_diagnostics: vec![OnceLock::new(); rules.len()],
             container_queries: Vec::new(),
+            combinators: CombinatorTable::build(rules),
         };
         for query in rules.iter().filter_map(|rule| rule.container_query) {
             if !index.container_queries.contains(&query) {
@@ -155,6 +303,10 @@ impl StyleRuleIndex {
                 }
             }
             Selector::PseudoElement(host, _) => self.index_class_dependencies(idx, host),
+            Selector::Complex(ancestor, _, subject) => {
+                self.index_class_dependencies(idx, ancestor);
+                self.index_class_dependencies(idx, subject);
+            }
             _ => {}
         }
     }
@@ -180,6 +332,25 @@ impl StyleRuleIndex {
         }
         if !self.is_for(rules) {
             return false;
+        }
+        // A combinator atom may flip a prefix match that only the node's
+        // descendants see; re-resolving the node recomputes what it passes
+        // them.
+        if let Some(table) = &self.combinators {
+            if (old.state_mask ^ new.state_mask) & table.state_dependencies != 0 {
+                return false;
+            }
+            if old
+                .classes
+                .iter()
+                .chain(new.classes.iter())
+                .any(|class| {
+                    old.has_class(class) != new.has_class(class)
+                        && table.class_dependencies.contains(class)
+                })
+            {
+                return false;
+            }
         }
         // A host's part rules restyle its parts, so their host half counts
         // as one of the host's own dependencies.
@@ -219,6 +390,61 @@ impl StyleRuleIndex {
                 .filter(|(_, query)| query.matches(width, height))
                 .fold(0, |mask, (bit, _)| mask | 1u128 << bit),
         )
+    }
+
+    /// The ancestry a node resolves with under this index: `incoming` when
+    /// this index numbered it, no matches when another did, and the default
+    /// when the rule set has no combinators.
+    pub(super) fn effective_ancestry(&self, incoming: SelectorAncestry) -> SelectorAncestry {
+        match &self.combinators {
+            None => SelectorAncestry::default(),
+            Some(_) if incoming.revision == self.revision => incoming,
+            Some(_) => SelectorAncestry {
+                revision: self.revision,
+                ..SelectorAncestry::default()
+            },
+        }
+    }
+
+    /// Whether rule `idx`'s ancestor side holds for a node resolving with
+    /// `ancestry` (from [`Self::effective_ancestry`]). Rules without a
+    /// combinator always hold.
+    pub(super) fn ancestry_satisfies(&self, idx: usize, ancestry: &SelectorAncestry) -> bool {
+        let Some(table) = &self.combinators else {
+            return true;
+        };
+        match table.rule_links.get(idx) {
+            Some(RuleLink::Linked(link)) => link.satisfied(ancestry),
+            Some(RuleLink::Unmatchable) => false,
+            Some(RuleLink::None) | None => true,
+        }
+    }
+
+    /// The ancestry a node resolving with `ancestry` passes to its children:
+    /// the prefixes it matches itself, joined to those its ancestors match.
+    pub(super) fn child_ancestry(
+        &self,
+        attrs: &StyleNodeAttrs<'_>,
+        ancestry: SelectorAncestry,
+    ) -> SelectorAncestry {
+        let Some(table) = &self.combinators else {
+            return SelectorAncestry::default();
+        };
+        let mut own = 0u128;
+        if attrs.pseudo_element.is_none() {
+            for (bit, prefix) in table.prefixes.iter().enumerate() {
+                if prefix.link.is_none_or(|link| link.satisfied(&ancestry))
+                    && host_selector_matches(&prefix.compound, attrs)
+                {
+                    own |= 1u128 << bit;
+                }
+            }
+        }
+        SelectorAncestry {
+            revision: self.revision,
+            parent: own & table.child_mask,
+            ancestors: (ancestry.ancestors | own) & table.descendant_mask,
+        }
     }
 
     /// Identifies this compiled rule set across clones. Rebuilding the index assigns a new revision.
@@ -416,6 +642,9 @@ fn selector_state_dependencies(selector: &Selector) -> u32 {
             .iter()
             .fold(0, |mask, part| mask | selector_state_dependencies(part)),
         Selector::PseudoElement(host, _) => selector_state_dependencies(host),
+        Selector::Complex(ancestor, _, subject) => {
+            selector_state_dependencies(ancestor) | selector_state_dependencies(subject)
+        }
         _ => 0,
     }
 }

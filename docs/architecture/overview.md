@@ -83,8 +83,9 @@ Geometry-preserving animation-only frames sample registered nodes through the
 immutable frame snapshot's child paths. Their coalesced change classes select
 retained updates without a clean-tree geometry scan. Interaction frames over
 reused geometry project only the nodes whose annotation inputs changed and
-restyle their state-changed nodes through the same paths; with no selector
-combinators, only inherited values reach other nodes. The exact restyled set
+restyle their state-changed nodes through the same paths; only inherited values
+reach other nodes, and descendant and child combinator matches travel as one of
+them. The exact restyled set
 drives semantics and retained updates. Fixed-shape keyed native lists validate ordered keys and refresh only changed
 items' captured binding locals and handlers. A keyed list whose items hold
 keyed loops of their own leaves unchanged items in place and patches a changed

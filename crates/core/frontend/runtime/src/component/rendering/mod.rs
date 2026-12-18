@@ -2322,6 +2322,13 @@ fn scoped_to_module(
             Selector::PseudoElement(host, part) => {
                 Selector::PseudoElement(Box::new(scope(host, module_id)), part.clone())
             }
+            // Every compound is the module's own: an ancestor side never
+            // matches another module's node.
+            Selector::Complex(ancestor, combinator, subject) => Selector::Complex(
+                Box::new(scope(ancestor, module_id)),
+                *combinator,
+                Box::new(scope(subject, module_id)),
+            ),
             Selector::Compound(parts) => {
                 Selector::Compound(std::iter::once(owner).chain(parts.iter().cloned()).collect())
             }

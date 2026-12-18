@@ -17,10 +17,9 @@ bitflags::bitflags! {
     /// The CSS-visible bits equal the `bit` of their row in
     /// [`PSEUDO_STATE_TABLE`](crate::PSEUDO_STATE_TABLE), so a node's selector
     /// state mask is `state & NodeState::CSS`. The surface bits are the
-    /// compositor's `xdg_toplevel` states projected onto every node: this
-    /// engine has no descendant combinators, so a sidebar cannot write
-    /// `.window:fullscreen .sidebar` but can write `.sidebar:fullscreen`. They
-    /// are always clear on layer surfaces and popups.
+    /// compositor's `xdg_toplevel` states projected onto every node, so
+    /// `.sidebar:fullscreen` needs no ancestor in the selector. They are
+    /// always clear on layer surfaces and popups.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct NodeState: u32 {
         const HOVERED = 1 << 0;

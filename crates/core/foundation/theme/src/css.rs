@@ -41,6 +41,19 @@ pub enum Selector {
     /// compound part, to keep each module's component styles on that
     /// module's own nodes; it is never parsed and prints as nothing.
     Module(ModuleScope),
+    /// `ancestor subject` or `ancestor > subject`. The ancestor side may
+    /// itself be complex (`.a .b > .c`); the subject is one compound,
+    /// optionally a `host::part`. Only component styles accept it.
+    Complex(Box<Selector>, Combinator, Box<Selector>),
+}
+
+/// How a complex selector's subject relates to its ancestor side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Combinator {
+    /// Whitespace: any ancestor.
+    Descendant,
+    /// `>`: the parent.
+    Child,
 }
 
 /// An interned module identity. Every scope for one module id shares one
@@ -111,11 +124,33 @@ impl Selector {
     /// rename in any release, unlike element types and their states.
     pub fn targets_internals(&self) -> bool {
         match self {
-            Self::Class(_) | Self::Id(_) => true,
+            Self::Class(_) | Self::Id(_) | Self::Complex(..) => true,
             Self::Compound(parts) => parts.iter().any(Self::targets_internals),
             Self::PseudoElement(host, _) => host.targets_internals(),
             Self::Tag(_) | Self::State(..) | Self::Universal | Self::Module(_) => false,
         }
+    }
+
+    /// The compound a node must match itself: the subject of a complex
+    /// selector, or the selector.
+    pub fn subject(&self) -> &Selector {
+        match self {
+            Self::Complex(_, _, subject) => subject,
+            other => other,
+        }
+    }
+
+    /// Every compound of the selector, ancestors first, subject last.
+    pub fn compounds(&self) -> Vec<&Selector> {
+        let mut compounds = Vec::new();
+        let mut current = self;
+        while let Self::Complex(ancestor, _, subject) = current {
+            compounds.push(&**subject);
+            current = ancestor;
+        }
+        compounds.push(current);
+        compounds.reverse();
+        compounds
     }
 }
 
@@ -131,20 +166,70 @@ impl std::fmt::Display for Selector {
             Self::Universal => write!(f, "*"),
             Self::PseudoElement(host, name) => write!(f, "{host}::{name}"),
             Self::Module(_) => Ok(()),
+            Self::Complex(ancestor, Combinator::Descendant, subject) => {
+                write!(f, "{ancestor} {subject}")
+            }
+            Self::Complex(ancestor, Combinator::Child, subject) => {
+                write!(f, "{ancestor} > {subject}")
+            }
         }
     }
 }
 
-/// Parse one selector and reject combinators, functions, attributes, and
-/// other CSS syntax for which the retained element tree has no matcher.
+/// Parse one selector: compounds joined by descendant (whitespace) or child
+/// (`>`) combinators, with an optional `::part` on the subject. Sibling
+/// combinators, functions, attributes and other CSS syntax for which the
+/// retained element tree has no matcher are rejected.
 pub fn parse_selector(source: &str) -> Result<Selector, String> {
-    let mut input = ParserInput::new(source.trim());
+    let source = source.trim();
+    let mut input = ParserInput::new(source);
     let mut parser = Parser::new(&mut input);
+    let mut ancestor: Option<(Selector, Combinator)> = None;
     let mut parts = Vec::new();
+    // A combinator read since the last compound; the next simple selector
+    // starts a new compound.
+    let mut combinator: Option<Combinator> = None;
 
     // `next()` skips whitespace, which would read `.a .b` as the compound
-    // `.a.b`; the descendant combinator must be seen to be rejected.
+    // `.a.b`; the descendant combinator must be seen.
     while let Ok(token) = parser.next_including_whitespace() {
+        let token = token.clone();
+        match token {
+            Token::WhiteSpace(_) => {
+                if !parts.is_empty() {
+                    combinator.get_or_insert(Combinator::Descendant);
+                }
+                continue;
+            }
+            Token::Delim('>') => {
+                if parts.is_empty() || combinator == Some(Combinator::Child) {
+                    return Err(format!(
+                        "selector `{source}` has a `>` without a compound on each side"
+                    ));
+                }
+                combinator = Some(Combinator::Child);
+                continue;
+            }
+            Token::Delim('+' | '~') => {
+                return Err(format!(
+                    "selector `{source}` uses a sibling combinator; MESH matches descendant \
+                     (`.a .b`) and child (`.a > .b`) combinators only"
+                ));
+            }
+            _ => {}
+        }
+        if let Some(next) = combinator.take() {
+            let compound = finish_compound(std::mem::take(&mut parts))?;
+            ancestor = Some((
+                match ancestor.take() {
+                    None => compound,
+                    Some((left, link)) => {
+                        Selector::Complex(Box::new(left), link, Box::new(compound))
+                    }
+                },
+                next,
+            ));
+        }
         match token {
             Token::Delim('*') => parts.push(Selector::Universal),
             Token::Delim('.') => {
@@ -169,7 +254,10 @@ pub fn parse_selector(source: &str) -> Result<Selector, String> {
                         1 => parts.remove(0),
                         _ => Selector::Compound(parts),
                     };
-                    return Ok(Selector::PseudoElement(Box::new(host), name));
+                    return Ok(join_complex(
+                        ancestor,
+                        Selector::PseudoElement(Box::new(host), name),
+                    ));
                 }
                 parser.reset(&before_second_colon);
                 let state = parser
@@ -187,13 +275,6 @@ pub fn parse_selector(source: &str) -> Result<Selector, String> {
                 }
             }
             Token::Ident(tag) => parts.push(Selector::Tag(tag.to_string())),
-            Token::WhiteSpace(_) | Token::Delim('>' | '+' | '~') => {
-                return Err(format!(
-                    "selector `{}` uses a combinator; MESH styles match one element at a \
-                     time, so put a class on the target element instead",
-                    source.trim()
-                ));
-            }
             other => {
                 return Err(format!(
                     "unsupported selector token {}",
@@ -203,13 +284,24 @@ pub fn parse_selector(source: &str) -> Result<Selector, String> {
         }
     }
 
-    if parts.is_empty() {
-        return Err("empty selector".into());
+    if combinator.is_some() {
+        return Err(format!("selector `{source}` ends with a combinator"));
     }
-    if parts.len() == 1 {
-        Ok(parts.remove(0))
-    } else {
-        Ok(Selector::Compound(parts))
+    Ok(join_complex(ancestor, finish_compound(parts)?))
+}
+
+fn finish_compound(mut parts: Vec<Selector>) -> Result<Selector, String> {
+    match parts.len() {
+        0 => Err("empty selector".into()),
+        1 => Ok(parts.remove(0)),
+        _ => Ok(Selector::Compound(parts)),
+    }
+}
+
+fn join_complex(ancestor: Option<(Selector, Combinator)>, subject: Selector) -> Selector {
+    match ancestor {
+        None => subject,
+        Some((left, link)) => Selector::Complex(Box::new(left), link, Box::new(subject)),
     }
 }
 
@@ -587,6 +679,9 @@ fn selector_bytes(selector: &Selector) -> usize {
         Selector::Universal => 0,
         Selector::PseudoElement(host, name) => {
             std::mem::size_of::<Selector>() + selector_bytes(host) + name.capacity()
+        }
+        Selector::Complex(ancestor, _, subject) => {
+            2 * std::mem::size_of::<Selector>() + selector_bytes(ancestor) + selector_bytes(subject)
         }
     }
 }
@@ -1618,18 +1713,67 @@ mod reuse_tests {
     }
 
     #[test]
-    fn combinator_selectors_name_the_selector_and_the_fix() {
-        for source in [".a .b { color: red; }", ".a>.b { color: red; }", "a + b { color: red; }"] {
+    fn sibling_combinators_name_the_selector_and_the_fix() {
+        for source in ["a + b { color: red; }", ".a ~ .b { color: red; }"] {
             let error = parse_stylesheet(source, 0).unwrap_err();
             assert!(
-                error.message.contains("uses a combinator")
-                    && error.message.contains("put a class on the target element"),
+                error.message.contains("sibling combinator")
+                    && error.message.contains("descendant"),
                 "{source}: {}",
                 error.message
             );
             assert_eq!(error.span.start, 0, "{source}");
         }
         assert!(parse_selector("button.primary:hover").is_ok());
+    }
+
+    #[test]
+    fn descendant_and_child_combinators_parse_left_to_right() {
+        let class = |name: &str| Selector::Class(name.into());
+        assert_eq!(
+            parse_selector(".a .b").unwrap(),
+            Selector::Complex(Box::new(class("a")), Combinator::Descendant, Box::new(class("b")))
+        );
+        for source in [".a>.b", ".a > .b", ".a >.b", ".a  >  .b"] {
+            assert_eq!(
+                parse_selector(source).unwrap(),
+                Selector::Complex(Box::new(class("a")), Combinator::Child, Box::new(class("b"))),
+                "{source}"
+            );
+        }
+        let chain = parse_selector(".a .b > button.c:hover").unwrap();
+        let Selector::Complex(ancestor, Combinator::Child, subject) = &chain else {
+            panic!("{chain:?}");
+        };
+        assert_eq!(
+            **ancestor,
+            Selector::Complex(Box::new(class("a")), Combinator::Descendant, Box::new(class("b")))
+        );
+        assert_eq!(
+            **subject,
+            Selector::Compound(vec![
+                Selector::Tag("button".into()),
+                class("c"),
+                Selector::State("*".into(), "hover".into())
+            ])
+        );
+        assert_eq!(chain.compounds().len(), 3);
+        assert_eq!(chain.to_string(), ".a .b > button.c:hover");
+        assert_eq!(
+            parse_selector(".a :hover").unwrap().subject(),
+            &Selector::State("*".into(), "hover".into())
+        );
+        let part = parse_selector(".card:hover slider::thumb").unwrap();
+        assert!(matches!(part.subject(), Selector::PseudoElement(..)));
+        for bad in ["> .a", ".a >", ".a > > .b", ".a ::thumb"] {
+            assert!(parse_selector(bad).is_err(), "{bad}");
+        }
+        let sheet = parse_stylesheet(".a .b, .c > .d { color: red; }", 0).unwrap();
+        let Rule::Style(rule) = &sheet.rules[0] else {
+            panic!();
+        };
+        assert_eq!(rule.selectors.len(), 2);
+        assert!(matches!(rule.selectors[1], Selector::Complex(_, Combinator::Child, _)));
     }
 
     #[test]

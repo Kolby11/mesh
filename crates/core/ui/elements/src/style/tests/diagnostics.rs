@@ -288,7 +288,7 @@ fn style_diagnostics_shipped_navigation_fixture_expected_properties_are_exact() 
 }
 
 #[test]
-fn style_diagnostics_descendant_selector_out_of_scope_documented() {
+fn style_diagnostics_sibling_selectors_out_of_scope_documented() {
     let rules = parse_fixture_style(include_str!(
         "../../../../../../../modules/frontend/volume-widget/src/main.mesh"
     ));
@@ -301,14 +301,23 @@ fn style_diagnostics_descendant_selector_out_of_scope_documented() {
         }),
         "a descendant selector must not lower to a compound of both classes"
     );
-    for selector in [".nav-button:hover .nav-button-glyph", ".a > .b", "row text"] {
+    for selector in [".a + .b", "row ~ text"] {
         assert!(
             mesh_core_theme::css::parse_selector(selector).is_err(),
-            "{selector} has a combinator and must be rejected"
+            "{selector} has a sibling combinator and must be rejected"
+        );
+    }
+    for selector in [".nav-button:hover .nav-button-glyph", ".a > .b", "row text"] {
+        assert!(
+            matches!(
+                mesh_core_theme::css::parse_selector(selector),
+                Ok(Selector::Complex(..))
+            ),
+            "{selector}"
         );
     }
     assert!(mesh_core_theme::css::parse_selector(" .a.b:hover ").is_ok());
-    assert!(docs.contains("Descendant"));
+    assert!(docs.contains("Sibling"));
     assert!(docs.contains("out-of-scope"));
 }
 

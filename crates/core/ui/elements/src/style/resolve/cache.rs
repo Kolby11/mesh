@@ -158,6 +158,7 @@ pub(super) const MAX_THEME_DEFAULT_DECLARATION_CACHE_ENTRIES: usize = 512;
 pub(super) struct ParentInheritedStyle {
     pub(super) custom_properties: CustomProperties,
     pub(super) context: mesh_core_theme::ContextSetId,
+    pub(super) ancestry: SelectorAncestry,
     pub(super) color: Color,
     pub(super) font_family: Arc<str>,
     pub(super) font_size: f32,
@@ -177,6 +178,7 @@ impl From<&ComputedStyle> for ParentInheritedStyle {
         Self {
             custom_properties: s.custom_properties.clone(),
             context: s.context,
+            ancestry: s.child_ancestry,
             color: s.color,
             font_family: s.font_family.clone(),
             font_size: s.font_size,
