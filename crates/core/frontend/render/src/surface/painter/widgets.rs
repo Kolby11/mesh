@@ -372,13 +372,28 @@ fn scrollbar_commands(
 
     let clip = intersect_clip(clip, bounds);
     let inset = (4.0 * scale * node.style.ui_scale).round().max(2.0) as i32;
-    let thickness = (6.0 * scale * node.style.ui_scale).round().max(4.0) as i32;
+    let custom_thickness = match node.style.paint_parts.get("track").map(|part| part.width) {
+        Some(mesh_core_elements::Dimension::Px(width)) if width >= 1.0 => Some(width),
+        _ => None,
+    };
+    let thickness = (custom_thickness.unwrap_or(6.0) * scale * node.style.ui_scale)
+        .round()
+        .max(if custom_thickness.is_some() { 1.0 } else { 4.0 }) as i32;
     let radius = (thickness as f32 / 2.0).max(2.0);
     let (default_track, default_thumb) = scrollbar_colors(node.style.color);
     let track_style = node.style.paint_parts.get("track");
     let thumb_style = node.style.paint_parts.get("thumb");
     let track_color = track_style.map_or(default_track, |part| part.background_color);
     let thumb_color = thumb_style.map_or(default_thumb, |part| part.background_color);
+
+    // A thumb narrower than the track is centred across it.
+    let thumb_cross = match thumb_style.map(|part| part.width) {
+        Some(mesh_core_elements::Dimension::Px(width)) if width >= 1.0 => {
+            ((width * scale * node.style.ui_scale).round() as i32).clamp(1, thickness)
+        }
+        _ => thickness,
+    };
+    let thumb_offset = (thickness - thumb_cross) / 2;
 
     let mut commands = Vec::with_capacity(4);
 
@@ -430,9 +445,9 @@ fn scrollbar_commands(
             &mut commands,
             thumb_style,
             ClipRect {
-                x: track.x,
+                x: track.x + thumb_offset,
                 y: thumb_y,
-                width: thickness,
+                width: thumb_cross,
                 height: thumb_height.max(thickness),
             },
             radius,
@@ -486,9 +501,9 @@ fn scrollbar_commands(
             thumb_style,
             ClipRect {
                 x: thumb_x,
-                y: track.y,
+                y: track.y + thumb_offset,
                 width: thumb_width.max(thickness),
-                height: thickness,
+                height: thumb_cross,
             },
             radius,
             thumb_color,

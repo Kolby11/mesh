@@ -1,4 +1,8 @@
 :root {
+  --scrollbar-thickness: 8px;
+  --scrollbar-radius: 4px;
+  --scrollbar-track-color: transparent;
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-outline) 55%, transparent);
   --icon-size-sm: 16px;
   --icon-size-md: 20px;
   --icon-size-lg: 24px;

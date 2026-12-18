@@ -1,4 +1,8 @@
 :root {
+  --scrollbar-thickness: 8px;
+  --scrollbar-radius: 4px;
+  --scrollbar-track-color: color-mix(in srgb, var(--color-on-surface) 6%, transparent);
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-primary) 55%, transparent);
   --effect-backdrop-blur-surface-background: #0e0d145c;
   --effect-backdrop-blur-popup-background: #1b192547;
   --base16-base00: #0e0d14;
@@ -94,4 +98,3 @@ button {
 input {
   background: #0e0d14;
 }
-

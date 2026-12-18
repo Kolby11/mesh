@@ -209,6 +209,20 @@ namespaces from this version.
 | `--typography-label-transform` | keyword | `none` | Case treatment for labels |
 | `--typography-numeric-features` | keyword | `tnum` | Font features for figures |
 
+**Scrollbar roles (1.3).** Four roles the platform stylesheet applies to
+`scroll::track` and `scroll::thumb` (§6.2); the defaults equal the built-in look
+with `--color-on-surface` as the bar colour. There is no hover token or
+shipped hover rule: any `:hover` rule in a theme makes every component depend on
+hover state, so no shipped theme has one; a theme that accepts that cost may
+write `scroll:hover::thumb`.
+
+| Token | Kind | Default | Meaning |
+| ----- | ---- | ------- | ------- |
+| `--scrollbar-thickness` | length | `6px` | Bar thickness (`width` of the track) |
+| `--scrollbar-radius` | length | `3px` | Corner radius of track and thumb |
+| `--scrollbar-track-color` | color | `on-surface` at 20% | Track fill |
+| `--scrollbar-thumb-color` | color | `on-surface` at 64% | Thumb fill |
+
 **Context vocabulary (1.3).** The contract's `context` map names the keys of
 the inherited context set every node carries (§6.1, context rules), with each
 key's values, default and fallback chain:
@@ -971,8 +985,13 @@ painter reads their style.
 | `scroll` (any overflow-scrolling element) | `::track` (the bar; `background`, `border-radius`, border), `::thumb` (the handle; same properties) |
 | `input` | `::placeholder` (`color`, `opacity`, `font-style`), `::selection` (`background-color` for the highlight, `color` for the selected text), `::caret` (`color`, `width`) |
 
-Scrollbar bar thickness and inset are core geometry and not styleable yet.
-Without rules the parts reproduce the previous look: the track and thumb are the
+`width` on `scroll::track` sets the bar thickness (default 6px; the scroll hit
+test follows it) and `width` on `scroll::thumb` a thumb narrower than the track,
+centred across it. The inset from the host edge (4px) is core geometry and not
+styleable yet. The platform stylesheet writes both parts from the scrollbar
+tokens below (§2.1), so a theme restyles scrollbars by setting tokens, and adds
+`scroll::track` / `scroll::thumb` rules (borders, gradients) for anything more.
+With no rule at all the parts reproduce the original look: the track and thumb are the
 host's `color` at 20% and 64% alpha with a 3px radius, the placeholder is the
 host colour at 60% brightness, the selection at 30% brightness, and the caret is
 the host `color`, 2px wide. There is no `caret-color`; use `color` on `::caret`.

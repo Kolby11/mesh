@@ -1,4 +1,8 @@
 :root {
+  --scrollbar-thickness: 8px;
+  --scrollbar-radius: 0px;
+  --scrollbar-track-color: transparent;
+  --scrollbar-thumb-color: var(--color-on-surface);
   --animation-duration-extra-long: 0;
   --animation-duration-fast: 0;
   --animation-duration-long: 0;
@@ -202,4 +206,12 @@ tooltip {
   --window-border-inactive: #00aaaa;
   --window-shadow: 8px 8px 0 #000000;
   --window-blur: 0px;
+}
+
+scroll::track {
+  border: 1px solid var(--color-on-surface);
+}
+
+scroll::thumb {
+  border: 1px solid transparent;
 }

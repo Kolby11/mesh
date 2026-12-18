@@ -1,5 +1,9 @@
 /* Nocturne: a low-brightness night palette of ink blue and moonlight, with soft glows, slow easing and an italic book face. */
 :root {
+  --scrollbar-thickness: 6px;
+  --scrollbar-radius: 3px;
+  --scrollbar-track-color: transparent;
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-on-surface) 20%, transparent);
   --color-selection-background: #c9bb92;
   --color-selection-foreground: #14120b;
   --animation-curves-bezier-emphasized: cubic-bezier(0.2, 0.0, 0, 1.0);

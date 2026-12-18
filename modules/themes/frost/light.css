@@ -1,4 +1,8 @@
 :root {
+  --scrollbar-thickness: 10px;
+  --scrollbar-radius: 5px;
+  --scrollbar-track-color: color-mix(in srgb, var(--color-on-surface) 8%, transparent);
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-primary) 45%, transparent);
   --color-selection-background: #1f6fc0;
   --color-selection-foreground: #ffffff;
   --effect-backdrop-blur-surface-radius: 0px;
@@ -171,4 +175,12 @@ meter::fill { background-color: #2c9a8a; }
   --window-border-inactive: #9fb4c880;
   --window-shadow: 3px 5px 12px #0c223859;
   --window-blur: 8px;
+}
+
+scroll::track {
+  border: 1px solid transparent;
+}
+
+scroll::thumb {
+  border: 1px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
 }

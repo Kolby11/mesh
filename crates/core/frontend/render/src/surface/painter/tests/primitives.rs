@@ -800,6 +800,26 @@ fn scrollbar_part_palette_repaints_retained_pixels_without_geometry_changes() {
 }
 
 #[test]
+fn scrollbar_track_width_sets_thickness_and_a_narrow_thumb_is_centred() {
+    use mesh_core_elements::style::{ComputedStyle, Corners, Dimension, Overflow};
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+    let mut root = node("scroll", LayoutRect { x: 0.0, y: 0.0, width: 100.0, height: 80.0 }, Color::TRANSPARENT);
+    root.computed_style.overflow_y = Overflow::Scroll;
+    root.scroll_metrics = Some(mesh_core_elements::WidgetScrollMetrics { max_y: 320.0, content_height: 400.0, content_width: 100.0, ..Default::default() });
+    let track = ComputedStyle { background_color: Color::from_hex("#0000ff").unwrap(), border_radius: Corners::all(0.0), width: Dimension::Px(10.0), ..Default::default() };
+    let thumb = ComputedStyle { background_color: Color::from_hex("#ff0000").unwrap(), border_radius: Corners::all(0.0), width: Dimension::Px(4.0), ..Default::default() };
+    root.computed_style.paint_parts = Arc::new(BTreeMap::from([("track".into(), track), ("thumb".into(), thumb)]));
+    let engine = FrontendRenderEngine::new();
+    let mut pixels = PixelBuffer::new(100, 80);
+    engine.render_tree(&root, &mut pixels, 1.0);
+    assert_eq!(pixel(&pixels, 86, 60), Color::from_hex("#0000ff").unwrap(), "track starts at the 10px bar's edge");
+    assert_eq!(pixel(&pixels, 88, 8), Color::from_hex("#0000ff").unwrap());
+    assert_eq!(pixel(&pixels, 91, 8), Color::from_hex("#ff0000").unwrap());
+    assert_eq!(pixel(&pixels, 95, 60), Color::from_hex("#0000ff").unwrap());
+}
+
+#[test]
 fn input_selection_and_caret_parts_control_paint_and_retained_invalidation() {
     use mesh_core_elements::style::{ComputedStyle, Dimension};
     use std::collections::BTreeMap;

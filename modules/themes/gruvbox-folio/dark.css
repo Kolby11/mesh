@@ -1,4 +1,8 @@
 :root {
+  --scrollbar-thickness: 10px;
+  --scrollbar-radius: 0px;
+  --scrollbar-track-color: color-mix(in srgb, var(--color-on-surface) 8%, transparent);
+  --scrollbar-thumb-color: var(--color-primary);
   --color-selection-background: #fe8019;
   --color-selection-foreground: #282828;
   --animation-curves-bezier-emphasized: cubic-bezier(0.2, 0.0, 0, 1.0);
@@ -195,4 +199,12 @@ input {
   --window-border-active: var(--color-primary);
   --window-border-inactive: var(--color-outline);
   --window-blur: 0px;
+}
+
+scroll::track {
+  border: 1px solid var(--color-outline);
+}
+
+scroll::thumb {
+  border: 1px solid var(--color-on-surface);
 }

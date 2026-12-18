@@ -1,4 +1,8 @@
 :root {
+  --scrollbar-thickness: 6px;
+  --scrollbar-radius: 0px;
+  --scrollbar-track-color: transparent;
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-on-surface) 55%, transparent);
   --color-selection-background: #5b2a1b;
   --color-selection-foreground: #ffeae1;
   --animation-curves-bezier-emphasized: cubic-bezier(0.2, 0.0, 0, 1.0);

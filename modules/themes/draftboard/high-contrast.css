@@ -1,4 +1,8 @@
 :root {
+  --scrollbar-thickness: 10px;
+  --scrollbar-radius: 3px;
+  --scrollbar-track-color: color-mix(in srgb, var(--color-on-surface) 8%, transparent);
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-on-surface) 60%, transparent);
   --effect-backdrop-blur-surface-background: #f6f1de;
   --effect-backdrop-blur-popup-background: #fbf8ee;
   --base16-base00: #030a11;
@@ -160,4 +164,12 @@ tooltip {
   --window-border-inactive: var(--color-outline);
   --window-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
   --window-blur: 0px;
+}
+
+scroll::track {
+  border: 1px solid var(--color-outline);
+}
+
+scroll::thumb {
+  border: 1px solid var(--color-on-surface);
 }

@@ -1,4 +1,8 @@
 :root {
+  --scrollbar-thickness: 8px;
+  --scrollbar-radius: 0px;
+  --scrollbar-track-color: color-mix(in srgb, var(--color-on-surface) 6%, transparent);
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-on-surface) 55%, transparent);
   --color-selection-background: var(--color-primary);
   --color-selection-foreground: var(--color-on-primary);
   --animation-duration-extra-long: 0;
@@ -190,4 +194,12 @@ tooltip {
   --window-border-inactive: var(--color-outline);
   --window-shadow: none;
   --window-blur: 0px;
+}
+
+scroll::track {
+  border: 1px solid color-mix(in srgb, var(--color-outline) 60%, transparent);
+}
+
+scroll::thumb {
+  border: 1px solid transparent;
 }

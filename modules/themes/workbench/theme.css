@@ -1,5 +1,9 @@
 /* Workbench: hardboard browns, plywood, masking tape and marker ink, with safety red and tape-measure yellow accents. */
 :root {
+  --scrollbar-thickness: 10px;
+  --scrollbar-radius: 3px;
+  --scrollbar-track-color: color-mix(in srgb, var(--color-on-surface) 10%, transparent);
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-on-surface) 65%, transparent);
   --color-selection-background: #c1442d;
   --color-selection-foreground: #fff4e0;
   --effect-backdrop-blur-surface-radius: 8px;
@@ -311,4 +315,12 @@ switch::thumb {
   --window-gap-outer: 16px;
   --window-border-active: var(--color-primary);
   --window-border-inactive: var(--color-outline);
+}
+
+scroll::track {
+  border: 1px solid var(--color-outline);
+}
+
+scroll::thumb {
+  border: 1px solid var(--color-on-surface);
 }

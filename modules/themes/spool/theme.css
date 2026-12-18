@@ -1,5 +1,9 @@
 /* Spool: a picture house at showtime — film-base black, projector amber, velvet red and silver screen, in a bold geometric display face. */
 :root {
+  --scrollbar-thickness: 8px;
+  --scrollbar-radius: 3px;
+  --scrollbar-track-color: color-mix(in srgb, var(--color-on-surface) 8%, transparent);
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-primary) 70%, transparent);
   --color-selection-background: #ffb23e;
   --color-selection-foreground: #2a1d0c;
   --animation-curves-bezier-emphasized: cubic-bezier(0.2, 0.0, 0, 1.0);
@@ -321,4 +325,12 @@ switch::thumb {
   --window-border-active: var(--color-primary);
   --window-border-inactive: var(--color-outline-variant);
   --window-blur: 0px;
+}
+
+scroll::track {
+  border: 1px solid color-mix(in srgb, var(--color-outline) 60%, transparent);
+}
+
+scroll::thumb {
+  border: 1px solid transparent;
 }

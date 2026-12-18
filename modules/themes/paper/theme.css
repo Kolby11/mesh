@@ -1,4 +1,8 @@
 :root {
+  --scrollbar-thickness: 8px;
+  --scrollbar-radius: 0px;
+  --scrollbar-track-color: transparent;
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-on-surface) 85%, transparent);
   --color-selection-background: #161616;
   --color-selection-foreground: #f2efe8;
   --animation-duration-medium: 200;
@@ -190,4 +194,12 @@ input {
   --window-border-inactive: var(--color-outline-variant);
   --window-shadow: none;
   --window-blur: 0px;
+}
+
+scroll::track {
+  border: 1px solid var(--color-outline-variant);
+}
+
+scroll::thumb {
+  border: 1px solid transparent;
 }

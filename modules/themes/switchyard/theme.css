@@ -1,4 +1,8 @@
 :root {
+  --scrollbar-thickness: 8px;
+  --scrollbar-radius: 2px;
+  --scrollbar-track-color: color-mix(in srgb, var(--color-on-surface) 8%, transparent);
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-primary) 80%, transparent);
   --effect-backdrop-blur-surface-background: rgba(17, 26, 41, 0.97);
   --effect-backdrop-blur-popup-background: rgba(17, 26, 41, 0.97);
   --base16-base00: #0c1320;

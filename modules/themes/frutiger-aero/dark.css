@@ -1,4 +1,8 @@
 :root {
+  --scrollbar-thickness: 10px;
+  --scrollbar-radius: 5px;
+  --scrollbar-track-color: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-primary) 55%, transparent);
   --effect-backdrop-blur-surface-background: #041a2e5c;
   --effect-backdrop-blur-popup-background: #0d2e4c47;
   --base16-base00: #041a2e;
@@ -98,3 +102,10 @@ input {
   background: #041a2e;
 }
 
+scroll::track {
+  border: 1px solid color-mix(in srgb, var(--color-primary) 25%, transparent);
+}
+
+scroll::thumb {
+  border: 1px solid color-mix(in srgb, var(--color-primary) 60%, transparent);
+}
