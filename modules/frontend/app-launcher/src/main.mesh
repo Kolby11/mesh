@@ -9,7 +9,7 @@
 </props>
 
 <template>
-    <popover class="launcher-shell" open={open} anchor-ref="glassLauncher" anchor={props.side} gravity={props.side} offset-x={props.side == "left" and -props.gap or props.side == "right" and props.gap or 0} offset-y={props.side == "top" and -props.gap or props.side == "bottom" and props.gap or 0} open-on="click" grab="click" aria-label={t("launcher.title")}>
+    <popover class="launcher-shell" open={open} anchor-ref="glassLauncher" anchor={props.side} gravity={props.side} offset-x={props.side == "left" and -props.gap or props.side == "right" and props.gap or 0} offset-y={props.side == "top" and -props.gap or props.side == "bottom" and props.gap or 0} open-on="click" grab="click" onopenchange={onOpenChange} aria-label={t("launcher.title")}>
         <column class="launcher" class:launcher-grid={grid} style:background-image={props.surface}>
             <row class="heading">
                 <text class="title">{t("launcher.title")}</text>
@@ -105,6 +105,13 @@ filtered = computed(function()
     end
     return list
 end)
+-- A host that must react to the launcher opening (the Glass dock clears the
+-- overlays it would sit on) passes `onopenchange`; the trigger keeps no
+-- `onclick` of its own so Enter and Space still open the popover.
+onopenchange = nil
+function onOpenChange(event)
+    if onopenchange then onopenchange(event) end
+end
 function onSearch(value) query = tostring(value or "") end
 function onList() grid = false end
 function onGrid() grid = true end

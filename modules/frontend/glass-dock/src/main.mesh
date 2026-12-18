@@ -31,9 +31,9 @@
             {/for}
             <box class="dock-divider" class:compact-divider={props.desktop_layout ~= "shelf"} class:rail-divider={props.desktop_layout == "rail"} />
             <column class="slot launcher-slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
-                <button class="tile glyph-tile launcher-tile" class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} ref="glassLauncher" onclick={onLauncher} aria-label={t("launcher.title")} title={t("launcher.title")}>
+                <button class="tile glyph-tile launcher-tile" class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} ref="glassLauncher" aria-label={t("launcher.title")} title={t("launcher.title")}>
                     <icon class="launcher-glyph" class:rail-glyph={props.desktop_layout == "rail"} class:compact-glyph={props.desktop_layout ~= "shelf"} name="system-search" size="30" />
-                    <Launcher side={props.desktop_layout == "rail" and "left" or "top"} />
+                    <Launcher side={props.desktop_layout == "rail" and "left" or "top"} onopenchange={onLauncherOpenChange} />
                 </button>
                 <box class="dot" class:rail-dot={props.desktop_layout == "rail"} />
             </column>
@@ -86,7 +86,8 @@ end
 local OVERLAYS = { "@mesh/settings", "@mesh/glass-dashboard", "@mesh/wallpaper-parallax", "@mesh/radial-launcher" }
 -- Opening a popup moves the pointer onto another surface without a leave
 -- event on the dock, so the magnified tile is released here.
-function onLauncher()
+function onLauncherOpenChange(event)
+    if not event.open then return end
     hovered_index = 0
     for _, other in OVERLAYS do
         pcall(mesh.shell.hide_surface, other)
