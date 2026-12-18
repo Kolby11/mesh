@@ -13590,3 +13590,11 @@ Not tried: listing small theme directories into name sets (hicolor would drop
 to hash lookups), because a listing goes stale within a resource revision and a
 newly installed app icon would then be cached as missing; a theme index
 rebuilt on host icon changes would allow it.
+
+Final binary without the trace, two more runs: 20/20 icons in the first shown
+frame both times. Tests: `mesh-core-icon` 43 passed (new
+`lookups_match_the_icon_crate`, `misses_are_cached_for_every_size`);
+shell-adapter 10 passed; shell lib (`--skip live_`) 528 passed;
+frontend-runtime (`test-support`) 903 passed / 17 failed, every failure either
+in the lane baseline list or failing identically on the base commit (10 Glass
+launcher/popup tests); `mesh-shell test` 110 passed.
