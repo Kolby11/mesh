@@ -186,6 +186,18 @@ node {
     --glass-control-fill-selected: linear-gradient(#7a4a00, #7a4a00);
     --glass-control-fill-primary: linear-gradient(#7a4a00, #7a4a00);
     --glass-control-fill-danger: linear-gradient(#7a2a0c, #7a2a0c);
+    --glass-settings-group-fill: transparent;
+    --glass-settings-group-rim: #5c3b05;
+    --glass-settings-group-radius: 0;
+    --glass-settings-group-shadow: none;
+    --glass-settings-group-title-size: 11px;
+    --glass-settings-group-title-spacing: 2px;
+    --glass-settings-group-title-transform: uppercase;
+    --glass-settings-group-title-color: #ffb000;
+    --glass-settings-hero-tile: #ffb000;
+    --glass-settings-hero-tile-text: #0c0703;
+    --glass-settings-hero-tile-off: #2a1808;
+    --glass-settings-hero-tile-off-text: #b37b00;
   }
 }
 

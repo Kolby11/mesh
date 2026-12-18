@@ -140,6 +140,13 @@ input {
     --glass-radius-card: 17px;
     --glass-radius-control: 12px;
     --glass-radius-bar: 9999px;
+    --glass-settings-group-fill: #1e1f25;
+    --glass-settings-group-rim: transparent;
+    --glass-settings-group-radius: 24px;
+    --glass-settings-group-shadow: none;
+    --glass-settings-group-title-color: #b8c4ff;
+    --glass-settings-hero-tile: #354479;
+    --glass-settings-hero-tile-text: #dce1ff;
   }
 }
 

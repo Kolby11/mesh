@@ -135,6 +135,14 @@ input {
     --glass-settings-surface: linear-gradient(#fff6fa, #fff6fa);
     --glass-settings-inset: #fadcea;
     --glass-control-text-primary: #34173f;
+    --glass-settings-group-fill: #ffeaf3;
+    --glass-settings-group-rim: #34173f;
+    --glass-settings-group-radius: 22px;
+    --glass-settings-group-shadow: 3px 3px 0 #34173f;
+    --glass-settings-group-title-weight: 800;
+    --glass-settings-group-title-color: #801044;
+    --glass-settings-hero-tile: #ff8dbd;
+    --glass-settings-hero-tile-text: #34173f;
   }
 }
 

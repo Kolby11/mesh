@@ -273,6 +273,16 @@ switch::thumb {
     --glass-rim-hover: #4a2f15;
     --glass-hover: #eadcbc;
     --glass-settings-selected: var(--glass-control-fill-selected);
+    --glass-settings-group-fill: #fbf6ea;
+    --glass-settings-group-rim: #b8955c;
+    --glass-settings-group-radius: 6px;
+    --glass-settings-group-shadow: none;
+    --glass-settings-group-title-size: 11px;
+    --glass-settings-group-title-spacing: 1px;
+    --glass-settings-group-title-transform: uppercase;
+    --glass-settings-group-title-color: #6b4a22;
+    --glass-settings-hero-tile: #c9472f;
+    --glass-settings-hero-tile-text: #fff4e0;
   }
 }
 
