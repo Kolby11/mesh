@@ -1,13 +1,13 @@
 {
   "name": "@mesh/display-interface",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Standard display output and comfort contract, independent of its providers.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.display",
-      "version": "1.1",
+      "version": "1.2",
       "domain": "display",
       "relationship": "base",
       "contract": {
@@ -44,7 +44,8 @@
           "set_hdr": "(name: string, enabled: boolean) -> Result",
           "set_mode": "(name: string, mode: string) -> Result",
           "set_position": "(name: string, x: int, y: int) -> Result",
-          "set_layout": "(positions: OutputPosition[]) -> Result"
+          "set_layout": "(positions: OutputPosition[]) -> Result",
+          "set_transform": "(name: string, transform: int) -> Result"
         },
         "events": {},
         "types": {
@@ -57,6 +58,7 @@
             "logical_height": "int",
             "refresh": "float",
             "scale": "float",
+            "transform": "int",
             "x": "int",
             "y": "int",
             "focused": "boolean",
@@ -66,8 +68,9 @@
           },
           "OutputPosition": {
             "name": "string",
-            "x": "int",
-            "y": "int"
+            "x": "int?",
+            "y": "int?",
+            "transform": "int?"
           }
         },
         "capabilities": {
@@ -97,6 +100,9 @@
               "service.display.control"
             ],
             "set_layout": [
+              "service.display.control"
+            ],
+            "set_transform": [
               "service.display.control"
             ]
           },

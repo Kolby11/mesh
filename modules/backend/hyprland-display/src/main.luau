@@ -146,6 +146,7 @@ local function read_outputs()
             logical_height = logical_height,
             refresh = tonumber(m.refreshRate) or 0,
             scale = scale,
+            transform = transform,
             x = math.floor(tonumber(m.x) or 0),
             y = math.floor(tonumber(m.y) or 0),
             focused = m.focused == true,
@@ -195,11 +196,20 @@ local function find_output(name)
     return nil
 end
 
-local function monitor_code(output, scale, hdr, mode, x, y)
+-- Every rule restates the output's transform: a rule that omitted it would
+-- reset a rotated output to normal.
+local function monitor_code(output, scale, hdr, mode, x, y, transform)
     return string.format(
-        'hl.monitor({ output = "%s", mode = "%s", position = "%dx%d", scale = %s, cm = "%s" })',
+        'hl.monitor({ output = "%s", mode = "%s", position = "%dx%d", scale = %s, transform = %d, cm = "%s" })',
         output.name, mode or string.format("%dx%d@%d", output.width, output.height, math.floor(output.refresh + 0.5)),
-        x or output.x, y or output.y, tostring(scale), hdr and "hdr" or "auto")
+        x or output.x, y or output.y, tostring(scale), transform or output.transform or 0, hdr and "hdr" or "auto")
+end
+
+-- Odd transforms are quarter turns: the logical box swaps axes.
+local function logical_size(output, transform)
+    local rotated = transform % 2 == 1
+    return math.floor((rotated and output.height or output.width) / output.scale + 0.5),
+        math.floor((rotated and output.width or output.height) / output.scale + 0.5)
 end
 
 local function boxes_overlap(a, b)
@@ -289,9 +299,11 @@ function start(self)
         local mode = saved["mode:" .. output.name]
         local px, py = tostring(saved["pos:" .. output.name] or ""):match("^(%-?%d+)x(%-?%d+)$")
         px, py = tonumber(px), tonumber(py)
+        local transform = tonumber(saved["transform:" .. output.name])
+        local turned = transform ~= nil and transform ~= output.transform
         local moved = px ~= nil and (px ~= output.x or py ~= output.y)
-        if (scale ~= nil and tonumber(scale) ~= output.scale) or (hdr ~= nil and hdr ~= output.hdr) or mode ~= nil or moved then
-            restore[#restore + 1] = monitor_code(output, tonumber(scale) or output.scale, hdr == true, mode, px, py)
+        if (scale ~= nil and tonumber(scale) ~= output.scale) or (hdr ~= nil and hdr ~= output.hdr) or mode ~= nil or moved or turned then
+            restore[#restore + 1] = monitor_code(output, tonumber(scale) or output.scale, hdr == true, mode, px, py, transform)
         end
     end
     -- One eval, so the compositor sees the whole saved arrangement at once.
@@ -374,43 +386,109 @@ function on_command_set_mode(self)
     return { ok = ok }
 end
 
--- Applies positions (logical px) for the named outputs; unnamed outputs keep
--- theirs. The merged arrangement must not overlap, and all rules go to the
--- compositor in one eval so it never sees an intermediate arrangement.
-local function apply_positions(self, positions)
-    if type(positions) ~= "table" or #positions == 0 then
+local function valid_transform(value)
+    local n = tonumber(value)
+    if n == nil or n ~= math.floor(n) or n < 0 or n > 7 then return nil end
+    return n
+end
+
+-- Moves every output that overlaps an already placed one away from it along the
+-- axis of least penetration, repeating so a pushed output can push the next.
+-- `placed` names the outputs that stay put. Returns false if no arrangement
+-- without overlap is found.
+local function push_apart(boxes, placed)
+    for _ = 1, #boxes + 1 do
+        local moved = false
+        for _, a in ipairs(boxes) do
+            if placed[a.name] then
+                for _, b in ipairs(boxes) do
+                    if b ~= a and boxes_overlap(a, b) and not placed[b.name] then
+                        local options = {
+                            { cost = a.x + a.w - b.x, dx = a.x + a.w - b.x, dy = 0 },
+                            { cost = b.x + b.w - a.x, dx = a.x - b.x - b.w, dy = 0 },
+                            { cost = a.y + a.h - b.y, dx = 0, dy = a.y + a.h - b.y },
+                            { cost = b.y + b.h - a.y, dx = 0, dy = a.y - b.y - b.h },
+                        }
+                        local best = options[1]
+                        for _, option in ipairs(options) do
+                            if option.cost < best.cost then best = option end
+                        end
+                        b.x, b.y = b.x + best.dx, b.y + best.dy
+                        b.pushed = true
+                        moved = true
+                    end
+                end
+            end
+        end
+        -- An output nudged this pass anchors the next one.
+        for _, b in ipairs(boxes) do if b.pushed then placed[b.name] = true end end
+        if not moved then break end
+    end
+    for i = 1, #boxes do
+        for j = i + 1, #boxes do
+            if boxes_overlap(boxes[i], boxes[j]) then return false end
+        end
+    end
+    return true
+end
+
+-- Applies positions (logical px) and transforms for the named outputs; unnamed
+-- outputs and omitted fields keep their values. The merged arrangement must not
+-- overlap unless `push` is set, which instead moves the outputs a turned output
+-- now overlaps (see push_apart). All rules go to the compositor in one eval so
+-- it never sees an intermediate arrangement.
+local function apply_layout(self, entries, push)
+    if type(entries) ~= "table" or #entries == 0 then
         return { ok = false, error = "no positions" }
     end
     local target = {}
     for _, output in ipairs(state.outputs) do
-        target[output.name] = { x = output.x, y = output.y }
+        target[output.name] = { x = output.x, y = output.y, transform = output.transform or 0 }
     end
-    for _, entry in ipairs(positions) do
-        local x, y = tonumber(type(entry) == "table" and entry.x), tonumber(type(entry) == "table" and entry.y)
+    local anchors = {}
+    for _, entry in ipairs(entries) do
         local output = type(entry) == "table" and find_output(entry.name) or nil
-        if not output or not safe_name(output.name) or not x or not y then
+        if not output or not safe_name(output.name) then
             return { ok = false, error = "invalid output or position" }
         end
-        target[output.name] = { x = math.floor(x + 0.5), y = math.floor(y + 0.5) }
+        local has_x, has_y = entry.x ~= nil, entry.y ~= nil
+        local x, y = tonumber(entry.x), tonumber(entry.y)
+        if has_x ~= has_y or (has_x and (not x or not y)) then
+            return { ok = false, error = "invalid output or position" }
+        end
+        if has_x then target[output.name].x, target[output.name].y = math.floor(x + 0.5), math.floor(y + 0.5) end
+        if entry.transform ~= nil then
+            local transform = valid_transform(entry.transform)
+            if not transform then return { ok = false, error = "invalid transform" } end
+            target[output.name].transform = transform
+        end
+        anchors[output.name] = true
     end
     local boxes = {}
     for _, output in ipairs(state.outputs) do
         local at = target[output.name]
-        boxes[#boxes + 1] = { x = at.x, y = at.y, w = output.logical_width, h = output.logical_height }
+        local w, h = logical_size(output, at.transform)
+        boxes[#boxes + 1] = { name = output.name, x = at.x, y = at.y, w = w, h = h }
     end
-    for i = 1, #boxes do
-        for j = i + 1, #boxes do
-            if boxes_overlap(boxes[i], boxes[j]) then
-                return { ok = false, error = "outputs would overlap" }
+    if push then
+        if not push_apart(boxes, anchors) then return { ok = false, error = "outputs would overlap" } end
+        for _, box in ipairs(boxes) do
+            target[box.name].x, target[box.name].y = box.x, box.y
+        end
+    else
+        for i = 1, #boxes do
+            for j = i + 1, #boxes do
+                if boxes_overlap(boxes[i], boxes[j]) then
+                    return { ok = false, error = "outputs would overlap" }
+                end
             end
         end
     end
     local codes, changed = {}, {}
-    for _, entry in ipairs(positions) do
-        local output = find_output(entry.name)
+    for _, output in ipairs(state.outputs) do
         local at = target[output.name]
-        if at.x ~= output.x or at.y ~= output.y then
-            codes[#codes + 1] = monitor_code(output, output.scale, output.hdr, nil, at.x, at.y)
+        if at.x ~= output.x or at.y ~= output.y or at.transform ~= (output.transform or 0) then
+            codes[#codes + 1] = monitor_code(output, output.scale, output.hdr, nil, at.x, at.y, at.transform)
             changed[#changed + 1] = output.name
         end
     end
@@ -419,6 +497,7 @@ local function apply_positions(self, positions)
     if ok then
         for _, name in ipairs(changed) do
             self.storage["pos:" .. name] = string.format("%dx%d", target[name].x, target[name].y)
+            self.storage["transform:" .. name] = target[name].transform
         end
     end
     refresh(true)
@@ -426,10 +505,18 @@ local function apply_positions(self, positions)
 end
 
 function on_command_set_layout(self)
-    return apply_positions(self, mesh.service.payload().positions)
+    return apply_layout(self, mesh.service.payload().positions, false)
 end
 
 function on_command_set_position(self)
     local payload = mesh.service.payload()
-    return apply_positions(self, { { name = payload.name, x = payload.x, y = payload.y } })
+    return apply_layout(self, { { name = payload.name, x = payload.x, y = payload.y } }, false)
+end
+
+-- The output keeps its top-left corner; outputs its new logical box overlaps
+-- are pushed aside, so one command never fails for geometry alone.
+function on_command_set_transform(self)
+    local payload = mesh.service.payload()
+    if valid_transform(payload.transform) == nil then return { ok = false, error = "invalid transform" } end
+    return apply_layout(self, { { name = payload.name, transform = payload.transform } }, true)
 end

@@ -24,6 +24,23 @@
             <button class="pref-choice" disabled={not can_move.up} onclick={onNudge("up")}><text>{t('pref.arrange.move_up')}</text></button>
             <button class="pref-choice" disabled={not can_move.down} onclick={onNudge("down")}><text>{t('pref.arrange.move_down')}</text></button>
         </row>
+        <column class="monitor-orientation-box" hidden={not has_selection}>
+            <text class="pref-title">{orientation_title}</text>
+            <text class="pref-hint">{t('pref.orient.hint')}</text>
+            <row class="pref-choices" role="radiogroup" aria-label={orientation_title}>
+                {#for choice in orientation_choices key={choice.id}}
+                    <button class="pref-choice" class:pref-choice-active={choice.active} role="radio" aria-checked={choice.active}
+                        disabled={not can_rotate} onclick={onOrientation(choice.transform)}>
+                        <text>{choice.label}</text>
+                    </button>
+                {/for}
+            </row>
+            <row class="monitor-confirm" role="alert" hidden={not confirm_open}>
+                <text class="pref-hint monitor-confirm-text">{confirm_text}</text>
+                <button class="pref-action" onclick={onKeepOrientation}><text>{t('pref.orient.keep')}</text></button>
+                <button class="pref-action" onclick={onRevertOrientation}><text>{t('pref.orient.revert')}</text></button>
+            </row>
+        </column>
         <text class="pref-hint monitor-status">{arrange_status}</text>
         <column class="monitor-primary-box">
             <text class="pref-title">{t('pref.arrange.primary')}</text>
@@ -63,7 +80,8 @@ local function optional(name)
     return nil
 end
 
-local display = optional("mesh.display@>=1.1")
+local display = optional("mesh.display@>=1.2")
+
 local settings = optional("mesh.settings")
 
 -- Declared by the host page: opens an output's detail page.
@@ -78,6 +96,23 @@ primary_choices = {}
 can_move = { left = false, right = false, up = false, down = false }
 make_primary_label = ""
 details_label = ""
+orientation_title = ""
+orientation_choices = {}
+can_rotate = false
+confirm_open = false
+confirm_text = ""
+
+-- Seconds an orientation change stays revertible before it reverts itself: a
+-- mis-rotated screen is hard to use, so the change must be confirmed.
+local REVERT_SECONDS = 15
+local ORIENTATIONS = {
+    { transform = 0, key = "pref.orient.landscape" },
+    { transform = 1, key = "pref.orient.portrait" },
+    { transform = 2, key = "pref.orient.landscape_flipped" },
+    { transform = 3, key = "pref.orient.portrait_flipped" },
+}
+local ORIENTATION_KEYS = {}
+for _, entry in ipairs(ORIENTATIONS) do ORIENTATION_KEYS[entry.transform] = entry.key end
 
 local MAP_WIDTH, MAP_HEIGHT = 560, 220
 local PAD = 0.25
@@ -105,7 +140,7 @@ local function boxes()
         local at = pending and pending[output.name]
         list[#list + 1] = {
             name = output.name, x = at and at.x or output.x, y = at and at.y or output.y, w = math.max(1, w), h = math.max(1, h),
-            width = output.width, height = output.height,
+            width = output.width, height = output.height, transform = math.floor(tonumber(output.transform) or 0),
         }
     end
     return list
@@ -152,10 +187,12 @@ local function rebuild()
     for _, box in ipairs(list) do
         local x, y = box.x, box.y
         if drag and drag.name == box.name and drag.moved then x, y = drag.x, drag.y end
+        local turned = box.transform % 2 == 1
+        local shown_w, shown_h = (turned and box.height or box.width) or 0, (turned and box.width or box.height) or 0
         rows[#rows + 1] = {
             id = "out:" .. box.name, name = box.name,
-            label = string.format("%s, %d×%d", box.name, box.width or 0, box.height or 0),
-            resolution = string.format("%d×%d", box.width or 0, box.height or 0),
+            label = string.format("%s, %d×%d", box.name, shown_w, shown_h),
+            resolution = string.format("%d×%d", shown_w, shown_h),
             selected = box.name == sel, primary = box.name == primary,
             dragging = drag ~= nil and drag.moved == true and drag.name == box.name,
             left = px((x - geom.x) * geom.fit + geom.ox),
@@ -175,8 +212,69 @@ local function rebuild()
         moves[direction] = #list > 1 and arrange.step(list, sel, direction) ~= nil
     end
     can_move = moves
+    local current = find(list, sel)
+    local choices = {}
+    for _, entry in ipairs(ORIENTATIONS) do
+        choices[#choices + 1] = { id = "o:" .. entry.transform, transform = entry.transform, label = t(entry.key), active = current ~= nil and current.transform == entry.transform }
+    end
+    orientation_choices = choices
+    orientation_title = t("pref.orient.title", { name = sel })
+    can_rotate = display ~= nil and type(display.set_transform) == "function"
     make_primary_label = t("pref.arrange.make_primary", { name = sel })
     details_label = t("pref.arrange.details", { name = sel })
+end
+
+-- The orientation change awaiting confirmation: the layout to return to, the
+-- output it concerns and the seconds left. `token` retires stale countdowns.
+local confirm = nil
+local confirm_token = 0
+
+local function describe_confirm()
+    if not confirm then
+        confirm_open, confirm_text = false, ""
+        return
+    end
+    confirm_open = true
+    local label = ORIENTATION_KEYS[confirm.transform] and t(ORIENTATION_KEYS[confirm.transform]) or tostring(confirm.transform)
+    confirm_text = t("pref.orient.confirm", { name = confirm.name, orientation = label, seconds = confirm.left })
+end
+
+local function snapshot()
+    local entries = {}
+    for _, output in ipairs(display.outputs) do
+        entries[#entries + 1] = { name = output.name, x = output.x, y = output.y, transform = math.floor(tonumber(output.transform) or 0) }
+    end
+    return entries
+end
+
+local function revert_orientation(automatic)
+    local pending_confirm = confirm
+    confirm = nil
+    confirm_token += 1
+    describe_confirm()
+    if not pending_confirm or not usable() then return end
+    local call = display.set_layout(pending_confirm.previous)
+    arrange_status = t(automatic and "pref.orient.reverted_auto" or "pref.orient.reverted", { name = pending_confirm.name })
+    task.spawn(function()
+        local ok, completion = pcall(function() return call:await() end)
+        local result = ok and type(completion) == "table" and completion.result or nil
+        if not ok or (type(result) == "table" and result.ok == false) then
+            arrange_status = t("pref.arrange.failed")
+        end
+    end)
+end
+
+local function tick(token)
+    task.delay(1000, function()
+        if not confirm or token ~= confirm_token then return end
+        confirm.left -= 1
+        if confirm.left <= 0 then
+            revert_orientation(true)
+        else
+            describe_confirm()
+            tick(token)
+        end
+    end)
 end
 
 local function fail(message)
@@ -319,6 +417,42 @@ function onMakePrimary()
     if sel ~= "" then onPrimary(sel) end
 end
 
+function onOrientation(transform)
+    if not usable() or type(display.set_transform) ~= "function" or sel == "" then return end
+    local name = sel
+    local current
+    for _, output in ipairs(display.outputs) do
+        if output.name == name then current = output end
+    end
+    if not current or (tonumber(current.transform) or 0) == transform then return end
+    -- A second change before confirming still reverts to the original layout.
+    local previous = confirm and confirm.previous or snapshot()
+    local call = display.set_transform(name, transform)
+    arrange_status = ""
+    task.spawn(function()
+        local ok, completion = pcall(function() return call:await() end)
+        local result = ok and type(completion) == "table" and completion.result or nil
+        if not ok or (type(result) == "table" and result.ok == false) then
+            arrange_status = t("pref.orient.failed")
+            return
+        end
+        confirm_token += 1
+        confirm = { name = name, transform = transform, previous = previous, left = REVERT_SECONDS }
+        describe_confirm()
+        tick(confirm_token)
+    end)
+end
+
+function onKeepOrientation()
+    confirm = nil
+    confirm_token += 1
+    describe_confirm()
+end
+
+function onRevertOrientation()
+    revert_orientation(false)
+end
+
 function onDetails()
     if sel ~= "" and onopen then onopen("out:" .. sel) end
 end
@@ -361,5 +495,9 @@ end
     .monitor-status { padding: 6px 18px 0; min-height: 18px; }
     .monitor-primary-box { width: 100%; height: auto; padding: 10px 18px 0; gap: 2px; }
     .monitor-primary-box .pref-choices { padding: 0; }
+    .monitor-orientation-box { width: 100%; height: auto; padding: 10px 18px 0; gap: 2px; }
+    .monitor-orientation-box .pref-choices { padding: 0; flex-wrap: wrap; }
+    .monitor-confirm { width: 100%; gap: 8px; margin-top: 8px; height: auto; align-items: center; }
+    .monitor-confirm-text { flex-grow: 1; }
     .monitor-actions { width: 100%; gap: 8px; margin-top: 10px; height: auto; }
 </style>

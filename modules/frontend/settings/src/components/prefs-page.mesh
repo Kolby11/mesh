@@ -168,7 +168,7 @@ local power = optional("mesh.power@>=1.0")
 local brightness = optional("mesh.brightness@>=1.0")
 local apps = optional("mesh.apps@>=1.0")
 local session = optional("mesh.session@>=1.0")
-local display = optional("mesh.display@>=1.0")
+local display = optional("mesh.display@>=1.2")
 local input = optional("mesh.input@>=1.0")
 local profile = optional("mesh.power-profile@>=1.0")
 local clock = optional("mesh.time@>=1.0")
@@ -1466,6 +1466,10 @@ DETAIL.audio = function(id)
     return sections
 end
 
+local ORIENTATION_NAMES = {
+    [0] = "pref.orient.landscape", "pref.orient.portrait", "pref.orient.landscape_flipped", "pref.orient.portrait_flipped",
+}
+
 DETAIL.display = function(id)
     local sections = {}
     local name = id:match("^out:(.+)$")
@@ -1485,6 +1489,7 @@ DETAIL.display = function(id)
         kv("out_description", output.description),
         kv("out_mode", string.format("%d×%d @ %.2f Hz", output.width, output.height, output.refresh)),
         kv("out_position", output.x .. ", " .. output.y),
+        kv("out_orientation", ORIENTATION_NAMES[output.transform or 0] and t(ORIENTATION_NAMES[output.transform or 0]) or tostring(output.transform)),
         kv("out_vrr", output.vrr and t("common.enabled") or t("common.disabled")),
         stepper("output_scale", 0.25, 0.5, 3, {
             label_key = "pref.output_scale", fmt = function(value) return string.format("%.2f×", tonumber(value) or 1) end,

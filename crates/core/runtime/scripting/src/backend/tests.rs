@@ -1733,6 +1733,134 @@ end
     let _ = std::fs::remove_dir_all(root);
 }
 
+const DISPLAY_TRANSFORM_STUB: &str = r#"
+evals = {}
+session = "instance"
+monitors = {
+    { name = "DP-1", description = "Left", width = 3840, height = 2160, refreshRate = 60.0, scale = 1.0, x = 6580, y = -373, transform = 0 },
+    { name = "DP-2", description = "Right", width = 3840, height = 2160, refreshRate = 60.0, scale = 1.0, x = 10420, y = -373, transform = 0 },
+    { name = "eDP-2", description = "Panel", width = 2880, height = 1800, refreshRate = 120.0, scale = 1.0, x = 7108, y = 1865, transform = 0 },
+}
+mesh.socket_stream = function() return nil end
+mesh.exec = function(program, args)
+    if program == "sh" then return { success = true, stdout = session } end
+    if args[1] == "monitors" then
+        local rows = {}
+        for _, m in monitors do
+            rows[#rows + 1] = string.format(
+                '{"name":"%s","description":"%s","width":%d,"height":%d,"refreshRate":%f,"scale":%f,"x":%d,"y":%d,"transform":%d}',
+                m.name, m.description, m.width, m.height, m.refreshRate, m.scale, m.x, m.y, m.transform)
+        end
+        return { success = true, stdout = "[" .. table.concat(rows, ",") .. "]" }
+    end
+    if args[1] == "eval" then
+        table.insert(evals, args[2])
+        for line in string.gmatch(args[2], "[^\n]+") do
+            local name, x, y, t = string.match(line, 'output = "([^"]+)".-position = "(%-?%d+)x(%-?%d+)".-transform = (%d)')
+            for _, m in monitors do
+                if m.name == name then m.x, m.y, m.transform = tonumber(x), tonumber(y), tonumber(t) end
+            end
+        end
+        return { success = true, stdout = "ok" }
+    end
+    return { success = false }
+end
+"#;
+
+#[test]
+fn bundled_hyprland_display_rotates_in_one_eval_without_overlap_and_persists() {
+    let root = temp_storage_root("hyprland display transform");
+    let script = bundled_backend_script("../../../../modules/backend/hyprland-display/src/main.luau");
+    let mut ctx = BackendScriptContext::new_with_storage_root("@mesh/hyprland-display", &root);
+    ctx.load_script(&script).unwrap();
+    ctx.ensure_lua().unwrap().load(DISPLAY_TRANSFORM_STUB).exec().unwrap();
+    let initial = ctx.call_init().unwrap();
+    assert_eq!(initial.unwrap()["outputs"][0]["transform"], 0);
+    let lua = ctx.ensure_lua().unwrap().clone();
+    let evals = || lua.globals().get::<Table>("evals").unwrap();
+    let run = |ctx: &mut BackendScriptContext, name: &str, payload: serde_json::Value| {
+        match ctx.run_command_with_result(name, &payload).unwrap() {
+            BackendCommandRun::Finished(outcome) => outcome.result,
+            BackendCommandRun::Suspended { task, .. } => panic!("{name} suspended as task {task}"),
+        }
+    };
+
+    // The right-hand panel turns portrait: its top-left stays, nothing else moves.
+    let right = run(&mut ctx, "set_transform", serde_json::json!({ "name": "DP-2", "transform": 1 }));
+    assert_eq!(right["ok"], true, "{right}");
+    assert_eq!(evals().raw_len(), 1);
+    let code = evals().get::<String>(1).unwrap();
+    assert_eq!(code.lines().count(), 1, "{code}");
+    assert!(
+        code.contains(r#"output = "DP-2""#) && code.contains("transform = 1") && code.contains(r#"position = "10420x-373""#),
+        "{code}"
+    );
+    assert!(code.contains(r#"mode = "3840x2160@60""#) && code.contains("scale = 1"), "{code}");
+
+    // Another rule for the turned output restates its transform.
+    let scaled = run(&mut ctx, "set_scale", serde_json::json!({ "name": "DP-2", "scale": 2.0 }));
+    assert_eq!(scaled["ok"], true, "{scaled}");
+    assert!(evals().get::<String>(2).unwrap().contains("transform = 1"));
+
+    // Turning the left panel makes its box 2160x3840, which covers the laptop
+    // panel: the laptop moves down in the same eval, DP-2 stays.
+    let left = run(&mut ctx, "set_transform", serde_json::json!({ "name": "DP-1", "transform": 3 }));
+    assert_eq!(left["ok"], true, "{left}");
+    assert_eq!(evals().raw_len(), 3);
+    let code = evals().get::<String>(3).unwrap();
+    let lines: Vec<&str> = code.lines().collect();
+    assert_eq!(lines.len(), 2, "{code}");
+    assert!(lines[0].contains(r#"output = "DP-1""#) && lines[0].contains("transform = 3"), "{code}");
+    assert!(lines[1].contains(r#"output = "eDP-2""#) && lines[1].contains(r#"position = "7108x3467""#) && lines[1].contains("transform = 0"), "{code}");
+    // A batched layout can rotate and reposition together; overlaps are refused.
+    let back = run(
+        &mut ctx,
+        "set_layout",
+        serde_json::json!({ "positions": [{ "name": "DP-1", "transform": 0 }] }),
+    );
+    assert_eq!(back["ok"], true, "{back}");
+    assert_eq!(evals().raw_len(), 4);
+    let batched = run(
+        &mut ctx,
+        "set_layout",
+        serde_json::json!({ "positions": [
+            { "name": "DP-1", "x": 0, "y": 0, "transform": 1 },
+            { "name": "eDP-2", "x": 2160, "y": 0 },
+        ] }),
+    );
+    assert_eq!(batched["ok"], true, "{batched}");
+    assert_eq!(evals().raw_len(), 5, "rotate and move are one eval");
+    let overlap = run(
+        &mut ctx,
+        "set_layout",
+        serde_json::json!({ "positions": [{ "name": "eDP-2", "x": 0, "y": 0, "transform": 0 }] }),
+    );
+    assert_eq!(overlap["ok"], false);
+    for bad in [
+        serde_json::json!({ "name": "DP-9", "transform": 1 }),
+        serde_json::json!({ "name": "DP-1", "transform": 8 }),
+        serde_json::json!({ "name": "DP-1", "transform": -1 }),
+        serde_json::json!({ "name": "DP-1", "transform": 1.5 }),
+    ] {
+        assert_eq!(run(&mut ctx, "set_transform", bad)["ok"], false);
+    }
+    assert_eq!(evals().raw_len(), 5, "refused changes reach no compositor");
+    drop(ctx);
+
+    // A new Hyprland session restores the saved orientation with the saved layout.
+    let mut next = BackendScriptContext::new_with_storage_root("@mesh/hyprland-display", &root);
+    next.load_script(&script).unwrap();
+    next.ensure_lua().unwrap().load(DISPLAY_TRANSFORM_STUB).exec().unwrap();
+    next.ensure_lua().unwrap().load(r#"session = "second""#).exec().unwrap();
+    next.call_init().unwrap();
+    let lua = next.ensure_lua().unwrap().clone();
+    let restored = lua.globals().get::<Table>("evals").unwrap().get::<String>(1).unwrap();
+    assert!(restored.contains(r#"output = "DP-1""#) && restored.contains(r#"position = "0x0""#) && restored.contains("transform = 1"), "{restored}");
+    assert!(restored.contains(r#"output = "DP-2""#) && restored.contains("transform = 1"), "{restored}");
+    drop(next);
+    let _ = std::fs::remove_dir_all(root);
+}
+
 #[test]
 fn bundled_recorder_announces_only_successful_owned_recordings() {
     let mut ctx = BackendScriptContext::new("@mesh/wf-recorder");

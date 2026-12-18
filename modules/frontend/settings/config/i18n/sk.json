@@ -844,5 +844,19 @@
   "pref.arrange.placed.above": "{name} je teraz nad {other}.",
   "pref.arrange.placed.here": "{name} zostáva na svojom mieste.",
   "pref.arrange.primary_set": "{name} je teraz hlavný displej.",
-  "pref.arrange.primary_failed": "Hlavný displej sa nepodarilo uložiť."
+  "pref.arrange.primary_failed": "Hlavný displej sa nepodarilo uložiť.",
+  "pref.orient.title": "Orientácia displeja {name}",
+  "pref.orient.hint": "Otočte obraz pre monitor na výšku alebo hore nohami. Monitory, ktoré by sa prekrývali, sa posunú nabok.",
+  "pref.orient.landscape": "Na šírku",
+  "pref.orient.portrait": "Na výšku (90°)",
+  "pref.orient.landscape_flipped": "Na šírku (obrátene, 180°)",
+  "pref.orient.portrait_flipped": "Na výšku (obrátene, 270°)",
+  "pref.orient.confirm": "Ponechať {name} v orientácii {orientation}? Vrátenie o {seconds} s.",
+  "pref.orient.keep": "Ponechať",
+  "pref.orient.revert": "Vrátiť",
+  "pref.orient.reverted": "{name} je späť v predchádzajúcej orientácii.",
+  "pref.orient.reverted_auto": "Nepotvrdené včas: {name} je späť v predchádzajúcej orientácii.",
+  "pref.orient.failed": "Kompozitor túto orientáciu neprijal.",
+  "pref.orient.current": "Orientácia",
+  "pref.kv.out_orientation": "Orientácia"
 }

@@ -844,5 +844,19 @@
   "pref.arrange.placed.above": "{name} is now above {other}.",
   "pref.arrange.placed.here": "{name} stays where it is.",
   "pref.arrange.primary_set": "{name} is now the primary display.",
-  "pref.arrange.primary_failed": "The primary display could not be saved."
+  "pref.arrange.primary_failed": "The primary display could not be saved.",
+  "pref.orient.title": "Orientation of {name}",
+  "pref.orient.hint": "Rotate the screen for a portrait or upside-down monitor. Monitors it would overlap move aside.",
+  "pref.orient.landscape": "Landscape",
+  "pref.orient.portrait": "Portrait (90°)",
+  "pref.orient.landscape_flipped": "Landscape (flipped, 180°)",
+  "pref.orient.portrait_flipped": "Portrait (flipped, 270°)",
+  "pref.orient.confirm": "Keep {name} in {orientation}? Reverting in {seconds} s.",
+  "pref.orient.keep": "Keep",
+  "pref.orient.revert": "Revert",
+  "pref.orient.reverted": "{name} is back in its previous orientation.",
+  "pref.orient.reverted_auto": "Not confirmed in time: {name} is back in its previous orientation.",
+  "pref.orient.failed": "The compositor did not accept that orientation.",
+  "pref.orient.current": "Orientation",
+  "pref.kv.out_orientation": "Orientation"
 }
