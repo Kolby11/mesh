@@ -248,6 +248,16 @@ switch::thumb {
     --glass-radius-row-tile: 2px;
     --glass-radius-preview-panel: 0;
     --glass-radius-indicator: 0;
+    --glass-radius-dock: 4px;
+    --glass-radius-dock-compact: 4px;
+    --glass-radius-rail: 4px;
+    --glass-radius-rail-switcher: 2px;
+    --glass-radius-app-tile: 2px;
+    --glass-radius-thumb: 2px;
+    --glass-radius-thumb-sm: 2px;
+    --glass-radius-size-bar: 3px;
+    --glass-radius-size-chip: 2px;
+    --glass-radius-size-handle: 2px;
     --glass-radius-control: 3px;
     --glass-radius-card: 4px;
     --glass-radius-window: 6px;

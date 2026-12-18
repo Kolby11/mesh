@@ -418,6 +418,11 @@ panel read `--glass-radius-nav-tile`, `--glass-radius-row-tile`,
 `--glass-radius-indicator` and `--glass-radius-preview-panel` (defaults 7px, 8px,
 2px, 3px); Tapedeck squares them and its slider, progress, meter and switch
 parts.
+The dock, rail, seek thumbs and widget size controls read `--glass-radius-dock`,
+`-dock-compact`, `-rail`, `-rail-switcher`, `-app-tile`, `-thumb`, `-thumb-sm`,
+`-size-bar`, `-size-chip` and `-size-handle` (defaults 30px, 24px, 37px, 18px,
+16px, 9px, 8px, 16px, 13px, 14px). Tapedeck sets them square, and Paper and
+Gruvbox Folio set them to 0.
 
 The islands layout of the Glass bar keeps a compact now-playing control.
 Activating its artwork or title expands a music panel with track metadata,

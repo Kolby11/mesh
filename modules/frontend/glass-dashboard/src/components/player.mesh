@@ -193,7 +193,7 @@ function onNext() media.next() end
         padding: 0;
         color: var(--glass-text-control);
     }
-    .seek::thumb { width: 18px; height: 18px; border-radius: 9px; }
+    .seek::thumb { width: 18px; height: 18px; border-radius: var(--glass-radius-thumb); }
     .seek::track { background-color: var(--glass-fill-subtle); }
 
     .controls {

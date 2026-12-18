@@ -131,7 +131,7 @@ end
     theme's default pill thumb hides a fill of a few percent. */
     .level-slider::track { height: 6px; border-radius: 3px; background-color: color-mix(in srgb, var(--glass-text) 24%, transparent); }
     .level-slider::fill { height: 6px; border-radius: 3px; background-color: var(--glass-indicator); }
-    .level-slider::thumb { width: 18px; height: 18px; border-radius: 9px; background-color: var(--glass-indicator); border: 2px solid color-mix(in srgb, var(--glass-text) 40%, transparent); }
+    .level-slider::thumb { width: 18px; height: 18px; border-radius: var(--glass-radius-thumb); background-color: var(--glass-indicator); border: 2px solid color-mix(in srgb, var(--glass-text) 40%, transparent); }
     .footer { width: 100%; align-items: center; gap: 8px; }
     .spacer { flex-grow: 1; }
     .settings-link { padding: 5px 8px; border-radius: var(--controls-link-radius); background: transparent; color: var(--glass-text-heading); font-weight: 600; }

@@ -137,7 +137,7 @@ end
     .track-artist { height: 19px; font-size: 14px; color: var(--glass-text); }
     .track-album { height: 16px; font-size: 12px; color: var(--glass-text-muted); }
     .seek { flex-grow: 1; min-width: 0; height: 28px; padding: 0; }
-    .seek::thumb { width: 16px; height: 16px; border-radius: 8px; }
+    .seek::thumb { width: 16px; height: 16px; border-radius: var(--glass-radius-thumb-sm); }
     .seek::track { background-color: var(--glass-fill-subtle); }
     .transport { justify-content: center; gap: 16px; }
 

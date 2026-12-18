@@ -101,7 +101,6 @@ Scope and source evidence: [capability assessment](../.planning/todos/pending/20
 - [ ] Design scoped shared-element transitions with ready destinations, geometry/clip mapping, cancellation, focus and reduced motion; start within one surface before proving cross-surface support.
 - [ ] Finish layout animation for content-measured layer surfaces (stage 3: size the surface to the start/end envelope once, keep the exclusive zone final). In-surface boxes and promoted popups animate already; a layer surface still resizes in one step and clips content that shrinks with it. [Design](../.planning/todos/pending/2026-12-09-layout-animation.md).
 - [ ] Layout animation stage 4, rest: moved nodes already replay their scene recordings, but every moved node is still a dirty display entry (full `collect_display_entries` past the sparse threshold) and a full-surface repaint (`surface_pixels_invalid`). Express painted rects relative to the parent so a moved subtree is one dirty root, then restore partial damage; first confirm the frame-time win of the recording change on a quiet machine (2026-12-14 performance log).
-- [ ] Glass modules reused by tapedeck still hard-code rounded values in `glass-dock`, `glass-bar` rail (30px/37px/16px radii) and the `glass-widgets`/`glass-dashboard` seek thumbs and size chips; move them to `--glass-radius-*` tokens.
 
 ## Change-proportional frame pipeline — next implementation priority
 

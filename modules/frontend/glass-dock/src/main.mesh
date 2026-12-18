@@ -119,7 +119,7 @@ end
         padding: 14px 20px 8px;
         gap: 20px;
         align-items: flex-start;
-        border-radius: 30px;
+        border-radius: var(--glass-radius-dock);
         border: var(--glass-border-width) solid var(--glass-rim);
         background-image: var(--glass-surface-dock);
         box-shadow: var(--glass-shadow-dock);
@@ -154,7 +154,7 @@ end
         width: 60px;
         height: 60px;
         margin: 2px;
-        border-radius: 16px;
+        border-radius: var(--glass-radius-app-tile);
         border-color: var(--glass-rim-control);
         background-image: var(--glass-surface-control);
     }
@@ -235,7 +235,7 @@ end
         .tile { width: 50px; height: 50px; }
         .glyph-tile { width: 46px; height: 46px; }
         .app-icon { width: 42px; height: 42px; }
-        .dock { gap: 12px; padding: 10px 14px 6px; border-radius: 24px; }
+        .dock { gap: 12px; padding: 10px 14px 6px; border-radius: var(--glass-radius-dock-compact); }
         .dock-divider { height: 36px; margin: 7px -2px; }
     }
 
@@ -292,7 +292,7 @@ end
         padding: 14px 0;
         gap: 8px;
         border: 0;
-        border-radius: 37px;
+        border-radius: var(--glass-radius-rail);
         background: var(--color-inverse-surface);
         box-shadow: none;
         backdrop-filter: none;

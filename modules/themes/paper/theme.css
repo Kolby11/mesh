@@ -161,6 +161,16 @@ input {
     --glass-rim-control: #c9c5bb;
     --glass-hover: #e6e2d8;
     --glass-radius-round: 0px;
+    --glass-radius-dock: 0px;
+    --glass-radius-dock-compact: 0px;
+    --glass-radius-rail: 0px;
+    --glass-radius-rail-switcher: 0px;
+    --glass-radius-app-tile: 0px;
+    --glass-radius-thumb: 0px;
+    --glass-radius-thumb-sm: 0px;
+    --glass-radius-size-bar: 0px;
+    --glass-radius-size-chip: 0px;
+    --glass-radius-size-handle: 0px;
   }
 }
 
