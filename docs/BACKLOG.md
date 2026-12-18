@@ -18,7 +18,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 
 ---
 
-- [ ] **Multi-monitor placement:** layer surfaces are created without an output, so only the focused monitor gets a wallpaper and shell. Place roots per output (`shell.outputs.mode` every/primary/split, `shell.outputs.primary`, per-root `surface.output`), wallpaper on every output, re-resolve on hotplug. [Design](../.planning/todos/pending/2026-12-18-multi-monitor-placement.md).
+- [ ] **Multi-monitor remainder:** placement per output shipped (2026-12 log); still open: the lock UI on every output (only the primary gets one), on-demand overlays opening on the pointer's output instead of the primary, and per-output safe-area insets.
 - [ ] Decide whether `mesh-shell start` should set `AMD_DEBUG=useaco` on radeonsi (before threads, beside the EGL vendor choice): it saved about 31–40 MB RSS in headless Glass by keeping LLVM's shader compiler out of the process (2026-12-14 performance log), but it is a Mesa debug flag and needs live checks on the owner's GPU.
 - [ ] `shell.fonts.ui_family` replaces every typography token, so a theme cannot keep a separate display face; decide whether the user's family should apply to body text only.
 - [ ] A pointer leaving a surface for another one can leave the first surface's tooltip and hover state behind; press-dismiss and hide-time leave are fixed (2026-12-14 log), the cross-surface case is unreproduced.
