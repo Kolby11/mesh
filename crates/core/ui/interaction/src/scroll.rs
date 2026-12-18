@@ -457,8 +457,7 @@ fn scrollbar_hit_for_node_with_transform(
     let thickness = node
         .computed_style
         .scrollbar_thickness()
-        .unwrap_or(SCROLLBAR_THICKNESS)
-        * node.computed_style.ui_scale;
+        .unwrap_or(SCROLLBAR_THICKNESS * node.computed_style.ui_scale);
     let inset = SCROLLBAR_INSET * node.computed_style.ui_scale;
     let local_slop = SCROLLBAR_HIT_SLOP * node.computed_style.ui_scale;
 

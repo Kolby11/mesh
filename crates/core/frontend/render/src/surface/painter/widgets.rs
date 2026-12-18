@@ -353,6 +353,27 @@ impl FrontendRenderEngine {
     }
 }
 
+/// A scrollbar part's authored `width` in logical pixels. Part styles are
+/// resolved with their host, so the value already includes `ui_scale`.
+fn scrollbar_part_width(node: &DisplayPaintNode, part: &str) -> Option<f32> {
+    match node.style.paint_parts.get(part).map(|part| part.width) {
+        Some(mesh_core_elements::Dimension::Px(width)) if width >= 1.0 => Some(width),
+        _ => None,
+    }
+}
+
+/// Logical thickness of a scroll owner's bars: the `::track` part's width,
+/// or the built-in 6px at the owner's `ui_scale`.
+pub(crate) fn scrollbar_thickness(node: &DisplayPaintNode) -> f32 {
+    scrollbar_part_width(node, "track").unwrap_or(6.0 * node.style.ui_scale)
+}
+
+/// Logical distance from the owner's border-box edge to the far side of its
+/// bars: the 4px inset plus the bar thickness.
+pub(crate) fn scrollbar_edge_extent(node: &DisplayPaintNode) -> f32 {
+    4.0 * node.style.ui_scale + scrollbar_thickness(node)
+}
+
 fn scrollbar_commands(
     node: &DisplayPaintNode,
     scale: f32,
@@ -372,11 +393,8 @@ fn scrollbar_commands(
 
     let clip = intersect_clip(clip, bounds);
     let inset = (4.0 * scale * node.style.ui_scale).round().max(2.0) as i32;
-    let custom_thickness = match node.style.paint_parts.get("track").map(|part| part.width) {
-        Some(mesh_core_elements::Dimension::Px(width)) if width >= 1.0 => Some(width),
-        _ => None,
-    };
-    let thickness = (custom_thickness.unwrap_or(6.0) * scale * node.style.ui_scale)
+    let custom_thickness = scrollbar_part_width(node, "track");
+    let thickness = (scrollbar_thickness(node) * scale)
         .round()
         .max(if custom_thickness.is_some() { 1.0 } else { 4.0 }) as i32;
     let radius = (thickness as f32 / 2.0).max(2.0);
@@ -387,12 +405,9 @@ fn scrollbar_commands(
     let thumb_color = thumb_style.map_or(default_thumb, |part| part.background_color);
 
     // A thumb narrower than the track is centred across it.
-    let thumb_cross = match thumb_style.map(|part| part.width) {
-        Some(mesh_core_elements::Dimension::Px(width)) if width >= 1.0 => {
-            ((width * scale * node.style.ui_scale).round() as i32).clamp(1, thickness)
-        }
-        _ => thickness,
-    };
+    let thumb_cross = scrollbar_part_width(node, "thumb").map_or(thickness, |width| {
+        ((width * scale).round() as i32).clamp(1, thickness)
+    });
     let thumb_offset = (thickness - thumb_cross) / 2;
 
     let mut commands = Vec::with_capacity(4);

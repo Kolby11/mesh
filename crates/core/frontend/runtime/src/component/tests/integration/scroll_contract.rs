@@ -887,6 +887,8 @@ fn scrollbar_thumb_leaves_no_ghost_while_scrolling() {
         // also scales these lengths by 1.5.
         ("ui", "width: 100px; height: 90px; overflow-x: hidden;"),
         ("nested", ""),
+        // A themed bar wider than the built-in strip, with a narrower thumb.
+        ("thick", ""),
         // Transformed rows keep the owner from retaining its content as a
         // scroll scope, so scrolling damages only the rows that moved.
         ("unretained", ""),
@@ -909,7 +911,13 @@ fn scrollbar_thumb_leaves_no_ghost_while_scrolling() {
 .content {{ width: 160px; flex-shrink: 0; }}
 .row {{ width: 160px; height: 24px; flex-shrink: 0; }}
 .odd {{ background-color: #405060; {odd} }}
+{parts}
 </style>"##,
+                parts = if name == "thick" {
+                    ".viewport::track { width: 16px; } .viewport::thumb { width: 10px; }"
+                } else {
+                    ""
+                },
                 odd = if name == "unretained" { "transform: scale(0.98);" } else { "" },
                 open = if name == "nested" { r#"<scroll class="outer">"# } else { "" },
                 close = if name == "nested" { r#"<box class="tail" /></scroll>"# } else { "" },
@@ -1057,7 +1065,7 @@ fn scrollbar_thumb_leaves_no_ghost_while_scrolling() {
             let hit = {
                 let tree = component.last_tree.as_ref().unwrap();
                 (0..viewport.height as i32)
-                    .flat_map(|dy| (1..20).map(move |dx| (dx, dy)))
+                    .flat_map(|dy| (1..30).map(move |dx| (dx, dy)))
                     .find_map(|(dx, dy)| {
                         let (x, y) = (viewport.x + viewport.width - dx as f32, viewport.y + dy as f32);
                         mesh_core_interaction::find_scrollbar_at(tree, x, y)
@@ -1122,7 +1130,7 @@ fn scrollbar_thumb_leaves_no_ghost_while_scrolling() {
             // Complete scenes never move retained pixels in place.
             if scene {
                 assert_eq!(component.scroll_shifted_frames, 0, "{case}");
-            } else if matches!(name, "plain" | "shadow" | "border" | "ui") {
+            } else if matches!(name, "plain" | "shadow" | "border" | "ui" | "thick") {
                 assert!(component.scroll_shifted_frames > 0, "{case}: no scroll shift");
             }
         }

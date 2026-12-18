@@ -647,10 +647,11 @@ struct MotionAxes {
 }
 
 /// Logical depth of the strip holding a scrollbar along its owner's edge:
-/// the painter's 4px inset plus 6px track at the owner's `ui_scale`, with a
-/// pixel either side for device rounding.
-fn scrollbar_strip(ui_scale: f32) -> u32 {
-    ((10.0 * ui_scale.max(0.0)).ceil() as u32 + 2).max(12)
+/// the painter's inset plus the (themed) bar thickness, with a pixel either
+/// side for device rounding. The floor covers the painter's minimum device
+/// sizes at scales down to 0.5.
+fn scrollbar_strip(node: &DisplayPaintNode) -> u32 {
+    (crate::surface::scrollbar_edge_extent(node).ceil().max(0.0) as u32 + 2).max(12)
 }
 
 /// The edge strips a scroll owner's scrollbars paint into, instead of the
@@ -678,7 +679,7 @@ fn scrollbar_tracks(
     let top = layout.y.floor().max(0.0) as u32;
     let right = (layout.x + layout.width).ceil().max(0.0) as u32;
     let bottom = (layout.y + layout.height).ceil().max(0.0) as u32;
-    let strip = scrollbar_strip(node.style.ui_scale);
+    let strip = scrollbar_strip(node);
     let mut tracks = SmallVec::new();
     let mut push = |x0: u32, y0: u32, x1: u32, y1: u32| {
         if x1 > x0 && y1 > y0 {
