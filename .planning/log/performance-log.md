@@ -1,5 +1,41 @@
 # MESH Performance Log
 
+## 2026-12-18 — Appearance crossfade cost (theme/mode switch)
+
+`worktree-agent-a7f162796f0d83501` · area: appearance switches, presentation
+
+New behavior, measured so later work has a baseline. A settings commit that
+changes the theme, mode, tokens, font family, icon pack or wallpaper keeps each
+visible surface's last frame and mixes it into the following frames; each mixed
+frame repaints the whole surface from the retained display list (no tree
+rebuild) and presents full damage.
+
+Release (`mesh-cargo build --release`), headless sway 1920x1080 scale 1,
+`glass` profile on the GPU path (`shell:render_path` = gpu), mode toggled
+light/dark by rewriting the shared `settings.json` (settings reload path), 1.5 s
+settle between switches, process CPU (utime+stime) over the 1.2 s after the
+write, RSS sampled every 5 ms. Ten switches each:
+
+| | CPU per switch | RSS during the switch |
+| --- | --- | --- |
+| fade off (`shell.motion.reduced`) | 720–900 ms | +0.4–2.3 MB, kept |
+| fade on (180 ms default) | 860–1000 ms | +13–22 MB peak, back to the pre-switch level by the next switch (heap reclaim is scheduled when a fade ends) |
+
+So the fade costs about +150 ms of process CPU per Glass switch, spread over
+the shell and GPU-worker threads (several surfaces, wallpaper included, fully
+repainted at frame rate for 180 ms). On the GPU path the retained frame is an
+`Arc` of the last scene, so the snapshot itself allocates nothing; the RSS peak
+is the repaint frames' recordings. On the CPU path each surface also copies
+its pixels (`w·h·4`; 8.3 MB for a 1920x1080 surface) until the fade ends.
+Glass's liquid-glass theme has one mode, so these switches change no pixels:
+the numbers are the mechanism's cost, not the theme's.
+
+Visual check: `material` profile with `--animation-duration-appearance: 3000`
+(user token), grim every ~65 ms: frames move monotonically from the light
+frame to the dark one and end identical to the settled frame; live content
+(CPU %) updates under the fade. Cheaper option for later: paint the new frame
+once and mix two retained frames instead of repainting every frame (backlog).
+
 ## 2026-11-08 — Graph loads stop re-hashing and re-parsing unchanged modules
 
 `working tree after 090ecbc3` · area: installed-graph load, `.mesh` parsing

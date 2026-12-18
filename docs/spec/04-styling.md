@@ -316,6 +316,17 @@ else.
   outgoing profile's surfaces keep the theme and icon pack chains they were
   mounted with until they retire, so their exit frames keep their own
   module tokens. **Shipped.**
+- An appearance switch crossfades instead of snapping. **Shipped** for theme,
+  mode, token patches, font family, icon pack and wallpaper selection, and
+  for a settings-file reload that changes any of them. Each visible surface
+  keeps the frame it showed before the switch and mixes it into the new
+  frames as `w · old + (1 − w) · new`, with `w` falling from 1 to 0 over the new
+  theme's `--animation-duration-appearance` (contract 1.3, default `180`) on
+  `--animation-curves-bezier-standard`. The new tree takes input at once; the
+  old frame is pixels only. Reduced motion, a duration of `0`, a surface whose
+  size changes with the switch, open popovers and tooltips, and theme source
+  hot reload keep the instant swap. A profile switch does not crossfade its
+  surfaces; it hands off between the outgoing and incoming shells instead.
 - The base shell defaults pack is the template and recovery point: creating a
   theme = copy base, edit `theme.css`, select in settings.
 

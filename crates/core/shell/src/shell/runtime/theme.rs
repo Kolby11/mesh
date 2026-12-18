@@ -577,6 +577,25 @@ impl Shell {
         theme_effect: bool,
         locale_effect: bool,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let icons_changed =
+            self.settings.icons.default_pack != commit.store.shell().icons.default_pack;
+        if (theme_effect || icons_changed) && !commit.store.shell().motion.reduced {
+            self.capture_appearance_fades();
+        }
+        self.apply_control_plane_batch(commit, theme, locale, theme_effect, locale_effect)
+    }
+
+    /// [`Self::commit_control_plane_batch`] without the appearance fade. A
+    /// profile switch has its own handoff between the outgoing and incoming
+    /// surfaces.
+    pub(in crate::shell) fn apply_control_plane_batch(
+        &mut self,
+        commit: ControlPlaneSettingsCommit,
+        theme: Option<(ThemeEngine, ThemeWatchState)>,
+        locale: Option<LocaleEngine>,
+        theme_effect: bool,
+        locale_effect: bool,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         let batch_started = std::time::Instant::now();
         #[cfg(test)]
         let mut profile_started = std::time::Instant::now();

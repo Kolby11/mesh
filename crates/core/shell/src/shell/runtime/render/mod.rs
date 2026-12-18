@@ -1,3 +1,4 @@
+mod appearance_fade;
 mod backdrop;
 mod child;
 mod popup;
@@ -7,6 +8,7 @@ mod performance_tests;
 #[cfg(test)]
 mod tests;
 
+pub(in crate::shell) use appearance_fade::AppearanceFade;
 pub(in crate::shell) use backdrop::BackdropScans;
 use popup::*;
 
@@ -1587,6 +1589,11 @@ impl Shell {
                 width: width.max(1),
                 height: height.max(1),
             }];
+        }
+        if visible {
+            self.draw_appearance_fade(index, target, width, height, &mut present_damage);
+        } else if is_parent {
+            self.components[index].parent.appearance_fade = None;
         }
         if visible
             && is_parent

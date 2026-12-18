@@ -1,3 +1,4 @@
+mod appearance_fade;
 mod backend_lifecycle;
 mod benchmarks;
 mod child_surface;

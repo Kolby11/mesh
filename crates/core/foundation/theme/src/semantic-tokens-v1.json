@@ -129,6 +129,13 @@
       "source": "theme"
     },
     {
+      "css": "--animation-duration-appearance",
+      "kind": "duration",
+      "source": "theme",
+      "since": "1.3",
+      "default": "180"
+    },
+    {
       "css": "--animation-duration-extra-long",
       "kind": "duration",
       "source": "theme"

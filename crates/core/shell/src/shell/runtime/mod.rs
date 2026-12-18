@@ -17,7 +17,7 @@ mod wayland;
 
 pub(in crate::shell) use debug::DebugSnapshotCache;
 pub(in crate::shell) use service_state::SeededServiceState;
-pub(in crate::shell) use render::BackdropScans;
+pub(in crate::shell) use render::{AppearanceFade, BackdropScans};
 pub(in crate::shell) use request::{
     EffectScheduler, ScheduledEffect, UserActivation, UserActivationSource,
 };

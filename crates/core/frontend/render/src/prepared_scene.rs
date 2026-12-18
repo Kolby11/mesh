@@ -65,7 +65,7 @@ pub(crate) fn with_images<R>(images: &SceneImages, draw: impl FnOnce() -> R) -> 
 /// A complete scene. Skia's immutable picture owns every referenced raster
 /// image, shader and glyph page, including assets removed from live caches.
 pub struct PreparedScene {
-    picture: Picture,
+    pub(crate) picture: Picture,
     pub(crate) images: Vec<skia_safe::Image>,
     revision: u64,
     size: (u32, u32),
@@ -207,6 +207,28 @@ impl SceneCanvas {
         rects.extend(missing);
         plan.damage.logical = rects.into();
         plan.damage.logical_bounds = bounds;
+    }
+
+    /// The complete scene most recently handed to presentation, while no newer
+    /// recording has begun.
+    pub(crate) fn completed_scene(&self) -> Option<Arc<PreparedScene>> {
+        self.prepared.clone()
+    }
+
+    /// Whether a recording has begun and not yet been frozen by `snapshot`.
+    pub(crate) fn recording_open(&self) -> bool {
+        self.plan.is_some() && self.prepared.is_none()
+    }
+
+    /// Pin `images` with this recording, so the worker uploads them with the
+    /// scene's own images.
+    pub(crate) fn retain_images(&self, images: &[skia_safe::Image]) {
+        let mut retained = self.images.borrow_mut();
+        for image in images {
+            retained
+                .entry(image.unique_id())
+                .or_insert_with(|| image.clone());
+        }
     }
 
     /// Return preparation work since the most recent `begin`, excluding GPU replay.

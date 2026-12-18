@@ -1,0 +1,231 @@
+use super::common::*;
+use super::*;
+use mesh_core_elements::style::Color;
+use std::time::Duration;
+
+const SURFACE: &str = "@test/appearance";
+
+/// Fills its surface with the theme's `color.surface` and repaints only when
+/// asked, like a component with a retained tree.
+struct SurfaceColorComponent {
+    dirty: bool,
+}
+
+impl types::ShellComponent for SurfaceColorComponent {
+    fn id(&self) -> &str {
+        SURFACE
+    }
+
+    fn surface_id(&self) -> &str {
+        SURFACE
+    }
+
+    fn initial_visibility(&self) -> Option<bool> {
+        Some(true)
+    }
+
+    fn mount(
+        &mut self,
+        _ctx: types::ComponentContext,
+    ) -> Result<Vec<types::CoreRequest>, types::ComponentError> {
+        Ok(Vec::new())
+    }
+
+    fn handle_core_event(
+        &mut self,
+        _event: &types::CoreEvent,
+    ) -> Result<Vec<types::CoreRequest>, types::ComponentError> {
+        Ok(Vec::new())
+    }
+
+    fn handle_service_event(
+        &mut self,
+        _event: &ServiceEvent,
+    ) -> Result<Vec<types::CoreRequest>, types::ComponentError> {
+        Ok(Vec::new())
+    }
+
+    fn tick(&mut self) -> Result<Vec<types::CoreRequest>, types::ComponentError> {
+        Ok(Vec::new())
+    }
+
+    fn wants_render(&self) -> bool {
+        self.dirty
+    }
+
+    fn wants_immediate_rerender(&self) -> bool {
+        false
+    }
+
+    fn request_paint(&mut self) {
+        self.dirty = true;
+    }
+
+    fn render(
+        &mut self,
+        surface: &mut dyn mesh_core_wayland::ShellSurface,
+    ) -> Result<(), types::ComponentError> {
+        surface.set_size(16, 8);
+        Ok(())
+    }
+
+    fn paint(
+        &mut self,
+        theme: &mesh_core_theme::Theme,
+        _extent: crate::shell::types::SurfaceExtent,
+        buffer: &mut mesh_core_render::SurfaceCanvas,
+        _scale: f32,
+    ) -> Result<(), types::ComponentError> {
+        let color = theme
+            .resolve_token_value("color.surface")
+            .ok()
+            .flatten()
+            .and_then(|value| Color::from_hex(&value.to_string()))
+            .unwrap_or(Color::TRANSPARENT);
+        buffer
+            .as_raster_mut()
+            .expect("test canvases are CPU buffers")
+            .clear(color);
+        self.dirty = false;
+        Ok(())
+    }
+
+    fn theme_changed(&mut self) -> Result<(), types::ComponentError> {
+        self.dirty = true;
+        Ok(())
+    }
+}
+
+fn mode_theme_shell(dir: &Path) -> Shell {
+    fs::write(dir.join("dark.css"), ":root { --color-surface: #101010; }").unwrap();
+    fs::write(
+        dir.join("light.css"),
+        ":root { --color-surface: #f0f0f0; --animation-duration-appearance: 200; }",
+    )
+    .unwrap();
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(false);
+    shell.installed_module_graph = Some(graph_with_theme_modes(
+        dir,
+        "mode-theme",
+        [
+            ("dark", "dark.css", "dark", "normal"),
+            ("light", "light.css", "light", "normal"),
+        ],
+        "dark",
+    ));
+    shell
+        .apply_set_theme("@mesh/test-theme:mode-theme", None)
+        .unwrap();
+    shell.register_component(Box::new(SurfaceColorComponent { dirty: true }));
+    shell.render_components().unwrap();
+    assert_eq!(pixel(&shell), 0x10, "the dark frame is on screen");
+    shell
+}
+
+fn runtime(shell: &mut Shell) -> &mut types::ComponentRuntime {
+    shell
+        .components
+        .iter_mut()
+        .find(|runtime| runtime.surface_id == SURFACE)
+        .unwrap()
+}
+
+fn pixel(shell: &Shell) -> u8 {
+    let runtime = shell
+        .components
+        .iter()
+        .find(|runtime| runtime.surface_id == SURFACE)
+        .unwrap();
+    let buffer = runtime
+        .parent
+        .paint_buffer
+        .as_ref()
+        .and_then(mesh_core_render::SurfaceCanvas::as_raster)
+        .unwrap();
+    let color = buffer.get_pixel(3, 3);
+    assert_eq!(color.a, 255);
+    assert!(color.r == color.g && color.g == color.b, "{color:?}");
+    color.r
+}
+
+#[test]
+fn mode_switch_crossfades_from_the_old_frame_and_ends_on_the_new_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = mode_theme_shell(dir.path());
+
+    shell.apply_set_theme_mode("light").unwrap();
+    assert_eq!(shell.theme.active_snapshot().mode, "light");
+    assert!(runtime(&mut shell).component.wants_render());
+    let canvas = runtime(&mut shell).parent.paint_buffer.as_ref().unwrap();
+    let canvas_bytes = (canvas.width() * canvas.height() * 4) as usize;
+    assert_eq!(
+        shell.appearance_fade_bytes(),
+        canvas_bytes,
+        "one pixel copy per visible CPU surface"
+    );
+
+    shell.render_components().unwrap();
+    assert_eq!(pixel(&shell), 0x10, "the first faded frame still shows the old one");
+
+    runtime(&mut shell)
+        .parent
+        .appearance_fade
+        .as_mut()
+        .unwrap()
+        .rewind(Duration::from_millis(100));
+    shell.render_components().unwrap();
+    let mid = pixel(&shell);
+    assert!(mid > 0x10 + 8 && mid < 0xf0 - 8, "mid-fade pixel {mid:#x}");
+
+    runtime(&mut shell)
+        .parent
+        .appearance_fade
+        .as_mut()
+        .unwrap()
+        .rewind(Duration::from_millis(100));
+    shell.render_components().unwrap();
+    assert_eq!(pixel(&shell), 0xf0, "the fade ends exactly on the new frame");
+    assert!(runtime(&mut shell).parent.appearance_fade.is_none());
+    assert_eq!(shell.appearance_fade_bytes(), 0, "the old frame is released");
+    assert!(
+        !runtime(&mut shell).component.wants_render(),
+        "an ended fade stops repainting"
+    );
+}
+
+#[test]
+fn reduced_motion_swaps_appearance_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    fs::write(
+        dir.path().join("settings.json"),
+        r#"{ "shell": { "motion": { "reduced": true } } }"#,
+    )
+    .unwrap();
+    let mut shell = mode_theme_shell(dir.path());
+
+    shell.apply_set_theme_mode("light").unwrap();
+    assert_eq!(shell.appearance_fade_bytes(), 0);
+    shell.render_components().unwrap();
+    assert_eq!(pixel(&shell), 0xf0);
+}
+
+#[test]
+fn zero_duration_token_disables_the_fade() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = mode_theme_shell(dir.path());
+    fs::write(
+        dir.path().join("light.css"),
+        ":root { --color-surface: #f0f0f0; --animation-duration-appearance: 0; }",
+    )
+    .unwrap();
+
+    shell.apply_set_theme_mode("light").unwrap();
+    shell.render_components().unwrap();
+    assert_eq!(pixel(&shell), 0xf0);
+    assert_eq!(shell.appearance_fade_bytes(), 0);
+}

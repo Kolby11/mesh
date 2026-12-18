@@ -251,6 +251,15 @@ A surface that presents through dmabuf drops its SHM buffers, and the shared
 SHM pool returns to its minimal size once no surface holds one. Surfaces
 repaint when the debug overlays start or stop needing CPU canvases, so none
 keeps the other path's canvas.
+A settings commit that changes the theme, mode, tokens, font family, icon pack
+or wallpaper first keeps each visible surface's current frame: a copy of the
+CPU pixels, or the last complete GPU scene, which already pins its resources.
+At present time the shell mixes that frame into the newly painted one with a
+weight falling over `--animation-duration-appearance`, presents full damage
+and asks for a repaint from the retained display list, since the mix replaced
+retained pixels. The frame after the fade is presented unmixed, the old frame
+is dropped and heap reclaim is scheduled. Reduced motion, a size change and
+profile switches skip it.
 A hiding surface stays mapped while its `mesh-surface-exiting` styles animate
 and unmaps once it has painted them with no transition or keyframe animation
 still running; its root's opacity transition duration bounds the wait.

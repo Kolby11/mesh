@@ -2,6 +2,7 @@ pub(crate) mod backdrop;
 mod blur_cache;
 mod buffer;
 mod canvas;
+mod crossfade;
 mod debug_overlay;
 mod glyph;
 mod glyph_pages;
@@ -47,6 +48,7 @@ pub fn release_unused_fonts() -> usize {
 }
 pub use buffer::{PixelBuffer, PixelCanvasSession};
 pub use canvas::{RasterCanvas, RasterReplay, SurfaceCanvas};
+pub use crossfade::CrossfadeSnapshot;
 pub use debug_overlay::{DebugOverlay, DebugOverlayRestore, DebugPerfHudSnapshot};
 pub use glyph::GlyphAxes;
 pub use painter::{

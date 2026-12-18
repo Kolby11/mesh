@@ -79,6 +79,9 @@ pub(super) struct SurfaceTarget {
     pub(super) last_paint_resource_revision: Option<u64>,
     pub(super) last_wallpaper_frame: Option<mesh_core_render::BackdropFrame>,
     pub(super) backdrop_scans: super::runtime::BackdropScans,
+    /// The frame shown before an appearance change, fading out over the
+    /// frames painted after it.
+    pub(super) appearance_fade: Option<super::runtime::AppearanceFade>,
 }
 
 impl SurfaceTarget {
@@ -100,6 +103,7 @@ impl SurfaceTarget {
             last_paint_resource_revision: None,
             last_wallpaper_frame: None,
             backdrop_scans: Default::default(),
+            appearance_fade: None,
         }
     }
 }

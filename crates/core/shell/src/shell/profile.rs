@@ -3060,7 +3060,7 @@ impl Shell {
             ),
             profile_authoring: None,
         };
-        match self.commit_control_plane_batch(
+        match self.apply_control_plane_batch(
             control_plane,
             prepared_theme,
             Some(plan.locale.clone()),
