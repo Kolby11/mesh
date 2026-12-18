@@ -1167,6 +1167,9 @@ pub struct FrontendSurfaceComponent {
     /// animation moved. Semantics, hit testing, style and attributes follow
     /// the final layout, so only paint consumes them.
     painted_geometry_nodes: HashSet<NodeId>,
+    /// Nodes whose layout animation ended since the last frame was finalized,
+    /// whose popup envelopes end with them.
+    ended_layout_tracks: Vec<NodeId>,
     frame_dirty: mesh_core_elements::FrameDirty,
     /// Last selection projection, including layout origin and theme colors.
     selection_annotation: Option<(TextSelectionState, [u32; 4], String, String)>,
@@ -1751,6 +1754,7 @@ impl FrontendSurfaceComponent {
             retained_update_dirty_roots: None,
             retained_update_dirty_nodes: HashSet::new(),
             painted_geometry_nodes: HashSet::new(),
+            ended_layout_tracks: Vec::new(),
             frame_dirty: mesh_core_elements::FrameDirty::default(),
             selection_annotation: None,
             #[cfg(test)]

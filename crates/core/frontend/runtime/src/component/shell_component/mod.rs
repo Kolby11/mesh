@@ -3397,6 +3397,7 @@ impl FrontendSurfaceComponent {
             geometry_painted_this_frame
                 .iter()
                 .copied()
+                .chain(std::mem::take(&mut self.ended_layout_tracks))
                 .filter(|id| self.layout_animator.envelope(*id).is_none()),
         );
         let structural = self.retained_tree.last_dirty();
