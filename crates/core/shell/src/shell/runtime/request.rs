@@ -2031,6 +2031,7 @@ impl Shell {
                             gravity: PopupGravity::Bottom,
                             constraint: PopupConstraint::default(),
                             offset: (0, 0),
+                            constraint_margin: 0,
                         },
                         grab: false,
                         grab_identity: None,

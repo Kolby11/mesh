@@ -735,6 +735,9 @@ impl<'a> StyleResolver<'a> {
                 &mut layout_changed,
             );
         }
+        if tag == Some("slider") {
+            crate::control_parts::follow_track_radius(host);
+        }
     }
 
     fn restyle_control_part(

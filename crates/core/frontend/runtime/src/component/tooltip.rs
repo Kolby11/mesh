@@ -532,12 +532,16 @@ impl TooltipPopup {
         use mesh_core_elements::{
             PopoverAnchor, PopoverConstraintAdjustment, PopoverGravity, PopoverPlacement,
         };
+        use mesh_core_frontend_shell_adapter::TOOLTIP_CONSTRAINT_MARGIN;
         let (left, top, right, bottom) = self.element;
+        // The window geometry carries the constraint margin on the gravity
+        // side too, so the anchor stops that much short of the box's gap.
+        let gap = self.gap - TOOLTIP_CONSTRAINT_MARGIN as f32;
         let vertical = !matches!(self.side, PlacedSide::Left | PlacedSide::Right);
         let (left, top, right, bottom) = if vertical {
-            (left, top - self.gap, right, bottom + self.gap)
+            (left, top - gap, right, bottom + gap)
         } else {
-            (left - self.gap, top, right + self.gap, bottom)
+            (left - gap, top, right + gap, bottom)
         };
         let (anchor, gravity) = match self.side {
             PlacedSide::Top => (PopoverAnchor::Top, PopoverGravity::Top),
@@ -860,8 +864,10 @@ mod tests {
         );
         assert_eq!(request.node_key, TOOLTIP_CHILD_KEY);
         // The gap widens the anchor on the flip axis, since xdg_positioner
-        // keeps the offset when it flips.
-        assert_eq!(request.anchor_rect, (100, 22, 64, 80));
+        // keeps the offset when it flips. The window geometry already holds
+        // the constraint margin, so the anchor is that much narrower.
+        let margin = mesh_core_frontend_shell_adapter::TOOLTIP_CONSTRAINT_MARGIN as i32;
+        assert_eq!(request.anchor_rect, (100, 30 - 8 + margin, 64, 64 + 2 * (8 - margin)));
         assert_eq!(request.placement.offset_y, 0);
         assert_eq!(request.content_size, (120, 26));
         let adjust = request.placement.constraint_adjustment;
@@ -876,7 +882,7 @@ mod tests {
         );
 
         let side = dock_popup(PlacedSide::Right).request();
-        assert_eq!(side.anchor_rect, (92, 30, 80, 64));
+        assert_eq!(side.anchor_rect, (100 - 8 + margin, 30, 64 + 2 * (8 - margin), 64));
         assert!(side.placement.constraint_adjustment.flip_x);
     }
 

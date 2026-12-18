@@ -182,6 +182,25 @@ pub(crate) fn apply_host_layout(host: &mut ComputedStyle, geometry: ControlGeome
     host.align_items = AlignItems::Center;
 }
 
+/// Give a slider host the radius of its track when it has none of its own,
+/// so the focus outline, which follows the host's box, hugs a rounded track
+/// instead of drawing a hard rectangle around it.
+pub(crate) fn follow_track_radius(host: &mut crate::tree::WidgetNode) {
+    fn track_radius(node: &crate::tree::WidgetNode) -> Option<Corners> {
+        if node.control_part() == Some(ControlPart::SliderTrack) {
+            return Some(node.computed_style.border_radius);
+        }
+        node.children.iter().find_map(track_radius)
+    }
+    let own = host.computed_style.border_radius;
+    if own != Corners::all(0.0) {
+        return;
+    }
+    if let Some(radius) = host.children.iter().find_map(track_radius) {
+        host.computed_style.border_radius = radius;
+    }
+}
+
 /// The style a part starts from before `host::part` rules apply. Together
 /// these reproduce the platform's unstyled controls, tinted with the host's
 /// `color`. Values are written for a horizontal control.
@@ -515,6 +534,22 @@ mod tests {
         let anchor = part_or_none(&node, ControlPart::SliderAnchor).unwrap();
         assert_eq!(anchor.layout.x + anchor.layout.width / 2.0, 50.0);
         assert_eq!(thumb.layout.x, 50.0 - 18.0);
+    }
+
+    #[test]
+    fn slider_host_takes_the_track_radius_for_its_focus_outline() {
+        let theme = mesh_core_theme::default_theme();
+        let resolver = StyleResolver::new(&theme);
+        let restyled = |extra: Option<StyleRule>| {
+            let mut rules = vec![rule("slider.glassy::track", &[("border-radius", "26px")])];
+            rules.extend(extra);
+            let mut node = slider("25");
+            resolver.restyle_subtree_cached(&mut node, &rules, StyleContext::default(), &mut None);
+            node
+        };
+        assert_eq!(restyled(None).computed_style.border_radius, Corners::all(26.0));
+        let own = restyled(Some(rule("slider", &[("border-radius", "4px")])));
+        assert_eq!(own.computed_style.border_radius, Corners::all(4.0));
     }
 
     #[test]

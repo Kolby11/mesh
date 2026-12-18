@@ -404,6 +404,11 @@ impl Shell {
                         gravity: map_popover_gravity(placement.gravity),
                         constraint: map_popover_constraint(placement.constraint_adjustment),
                         offset: (placement.offset_x, placement.offset_y),
+                        constraint_margin: if request.kind == ChildSurfaceKind::Tooltip {
+                            mesh_core_frontend_shell_adapter::TOOLTIP_CONSTRAINT_MARGIN
+                        } else {
+                            0
+                        },
                     },
                     grab,
                     grab_identity,

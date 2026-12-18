@@ -216,6 +216,12 @@ pub enum ChildSurfaceDiagnostic {
     },
 }
 
+/// Logical pixels a promoted tooltip keeps between its box and the output
+/// edge when the compositor slides it, so the border and shadow stay visible.
+/// The compositor constrains window geometry, which would otherwise be the
+/// bare box.
+pub const TOOLTIP_CONSTRAINT_MARGIN: u32 = 8;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ChildSurfaceKind {
     /// Authored `<popover>` state: placement, focus transfer, and dismissal

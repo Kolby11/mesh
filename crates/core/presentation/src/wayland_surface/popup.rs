@@ -92,6 +92,11 @@ pub struct PopupPlacement {
     pub constraint: PopupConstraint,
     /// Extra content-geometry offset, in logical pixels; excludes paint padding.
     pub offset: (i32, i32),
+    /// Logical pixels of the padding reserve that stay inside the window
+    /// geometry, so constraint adjustment keeps the content this far from the
+    /// output edge. Capped by the padding on each side. The positioner's
+    /// anchor rectangle must account for it: offsets are not flipped.
+    pub constraint_margin: u32,
 }
 
 impl Default for PopupPlacement {
@@ -103,6 +108,7 @@ impl Default for PopupPlacement {
             gravity: PopupGravity::default(),
             constraint: PopupConstraint::default(),
             offset: (0, 0),
+            constraint_margin: 0,
         }
     }
 }
@@ -139,10 +145,19 @@ pub struct PopupConfig {
 }
 
 impl PopupConfig {
-    /// Content geometry in buffer-local logical coordinates. Shadow/filter
-    /// reserves paint outside this rectangle and do not constrain placement.
+    /// Window geometry in buffer-local logical coordinates: the content plus
+    /// `constraint_margin` of the reserve. The rest of the shadow/filter
+    /// reserve paints outside it and does not constrain placement.
     pub fn window_geometry(&self) -> mesh_core_render::DamageRect {
-        self.padding
+        let margin = self.placement.constraint_margin;
+        let kept = |side: u32| margin.min(side);
+        let padding = super::SurfacePadding {
+            left: self.padding.left - kept(self.padding.left),
+            top: self.padding.top - kept(self.padding.top),
+            right: self.padding.right - kept(self.padding.right),
+            bottom: self.padding.bottom - kept(self.padding.bottom),
+        };
+        padding
             .content_rect(self.placement.size.0, self.placement.size.1)
             .unwrap_or(mesh_core_render::DamageRect {
                 x: 0,
@@ -259,6 +274,31 @@ mod tests {
             let geometry = config.window_geometry();
             assert_eq!((geometry.x, geometry.y), (188, 170));
         }
+    }
+
+    #[test]
+    fn constraint_margin_keeps_part_of_the_reserve_in_the_window_geometry() {
+        let config = PopupConfig {
+            parent_surface_id: "bar".into(),
+            placement: PopupPlacement {
+                size: (150, 70),
+                constraint_margin: 8,
+                ..Default::default()
+            },
+            padding: super::super::SurfacePadding {
+                left: 22,
+                top: 22,
+                right: 22,
+                bottom: 3,
+            },
+            input_passthrough: true,
+            grab: false,
+            grab_identity: None,
+        };
+        let geometry = config.window_geometry();
+        assert_eq!((geometry.x, geometry.y), (14, 14));
+        assert_eq!((geometry.width, geometry.height), (150 - 28, 70 - 14 - 0));
+        assert_eq!(config.positioner_placement().size, (122, 56));
     }
 
     /// An opening animation grows only the transparent envelope; the positioner
