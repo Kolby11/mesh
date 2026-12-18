@@ -5739,6 +5739,11 @@ fn bundled_demand_sources_close_and_reopen_without_accepting_stale_events() {
             end
             mesh.socket_request = mesh.exec
             mesh.dbus_call = mesh.exec
+            mesh.read_file = function()
+                reads += 1
+                return { success = false }
+            end
+            mesh.watch_path = function() return nil end
         "#,
         )
         .exec()
@@ -6254,7 +6259,14 @@ fn hyprland_keybinds_group_described_binds_by_section_comment() {
         .load(
             r#"
 mesh.exec = function(program, args)
-    return { success = true, stderr = "", stdout = [==[
+    return { success = true, stderr = "", stdout = "/home/test" }
+end
+mesh.watch_path = function() return nil end
+mesh.read_file = function(path)
+    if path ~= "/home/test/.config/hypr/hyprland/keybinds.lua" then
+        return { success = false }
+    end
+    return { success = true, contents = [==[
 --##! Shell
 hl.bind("SUPER + SUPER_L", hl.dsp.global("quickshell:searchToggleRelease"), { description = "Shell: Toggle search" })
 hl.bind("SUPER + V", hl.dsp.global("quickshell:overviewClipboardToggle"))
