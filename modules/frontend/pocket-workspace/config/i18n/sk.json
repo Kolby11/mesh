@@ -1,7 +1,7 @@
 {
   "var.view": "Plocha",
   "home.more": "Ďalšie",
-  "home.more_label": "{count} ďalších aplikácií v zásuvke Aplikácie",
+  "home.more_label": "Zobraziť všetkých {count} aplikácií",
   "home.hint": "Úchytom pri pravom okraji ovládanie zobrazíte alebo schováte",
   "shade.label": "Vreckový panel",
   "shade.open": "Otvoriť panel",

@@ -34,10 +34,11 @@
                             <text class="pocket-app-name" aria-hidden="true">{app.name}</text>
                         </column>
                     {/for}
-                    <column class="pocket-app-slot pocket-app-more" hidden={more_count == 0} title={more_label} aria-label={more_label}>
-                        <box class="pocket-app pocket-app-more-chip">
-                            <text class="pocket-app-more-count">{more_text}</text>
-                        </box>
+                    <column class="pocket-app-slot pocket-app-more" hidden={more_count == 0}>
+                        <Launcher anchor="pocketMore" anchor_point="top" gravity_point="top" offset_x={0} offset_y={-14} />
+                        <button class="pocket-app pocket-app-more-chip" ref="pocketMore" aria-haspopup="true" title={more_label} aria-label={more_label}>
+                            <text class="pocket-app-more-count" aria-hidden="true">{more_text}</text>
+                        </button>
                         <text class="pocket-app-name" aria-hidden="true">{t("home.more")}</text>
                     </column>
                 </row>
@@ -54,6 +55,7 @@ local clock_model = require("@mesh/clock/model")
 local network = require("@mesh/network/model")
 local media = require("@mesh/media/model")
 local apps = require("mesh.apps")
+local Launcher = require("./launcher.mesh")
 
 local DOCK_LIMIT = 6
 more_count = 0
@@ -80,7 +82,7 @@ effect(function()
     dock_empty = #list == 0
     more_count = total - #list
     more_text = "+" .. tostring(more_count)
-    more_label = t("home.more_label", { count = tostring(more_count) })
+    more_label = t("home.more_label", { count = tostring(total) })
 end)
 
 function launch(id)
@@ -208,7 +210,7 @@ end)
     .pocket-app-slot { width: 80px; gap: 8px; align-items: center; }
     .pocket-app-name { max-width: 80px; height: auto; font-size: 13px; text-align: center; line-clamp: 2; color: var(--pocket-dim); }
     .pocket-app-more-chip { background: transparent; border: 2px dashed var(--pocket-card-edge); }
-    .pocket-app-more-chip:hover { transform: translateY(0px) scale(1); background: transparent; }
+    .pocket-app-more-chip:hover { background: var(--pocket-card-raised); }
     .pocket-app-more-count { height: 22px; font-size: 18px; font-weight: 600; color: var(--pocket-dim); }
     .pocket-app-dot { position: absolute; left: 28px; top: 66px; width: 6px; height: 6px; border-radius: 3px; background: var(--pocket-lime); }
 </style>

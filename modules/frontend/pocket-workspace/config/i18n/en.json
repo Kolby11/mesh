@@ -1,7 +1,7 @@
 {
   "var.view": "Surface",
   "home.more": "More",
-  "home.more_label": "{count} more apps in the Apps drawer",
+  "home.more_label": "Show all {count} apps",
   "home.hint": "Use the handle at the right edge to show or tuck away the controls",
   "shade.label": "Pocket shade",
   "shade.open": "Open the shade",

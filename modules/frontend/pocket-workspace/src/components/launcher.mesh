@@ -3,10 +3,10 @@
         class="pocket-launch-shell"
         open={open}
         anchor-ref={anchor}
-        anchor="top-left"
-        gravity="bottom-left"
-        offset-x={-312}
-        offset-y={-124}
+        anchor={anchor_point}
+        gravity={gravity_point}
+        offset-x={offset_x}
+        offset-y={offset_y}
         open-on="click"
         grab="click"
         onopenchange={onOpenChange}
@@ -53,6 +53,10 @@ local apps = require("mesh.apps")
 
 open = false
 anchor = ""
+anchor_point = "top-left"
+gravity_point = "bottom-left"
+offset_x = -312
+offset_y = -124
 query = ""
 filtered = {}
 count_label = ""
