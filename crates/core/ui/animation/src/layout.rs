@@ -116,6 +116,11 @@ impl LayoutAnimator {
         self.tracks.contains_key(&id)
     }
 
+    /// The nodes animating now, each with an [`Self::envelope`].
+    pub fn animating_ids(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.tracks.keys().copied()
+    }
+
     /// The union of `id`'s start and end rects while it animates: every rect
     /// it paints on the way lies inside.
     pub fn envelope(&self, id: NodeId) -> Option<LayoutRect> {

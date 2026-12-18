@@ -216,8 +216,9 @@ end
             .resolved_scroll_metrics()
             .max_y
     };
-    // 24 initial items plus overscan, then one trailing spacer.
-    assert_eq!(list_children(&component), 26 + 1);
+    // The first paint measures the row pitch and shrinks the window to the
+    // five visible rows plus two overscan (027303fc), then one trailing spacer.
+    assert_eq!(list_children(&component), 7 + 1);
     let max = content_max(&component);
     assert!(max > 3_000.0, "spacers keep the full scroll extent: {max}");
     assert!(!rendered_text(&component).contains(&"100".to_string()));

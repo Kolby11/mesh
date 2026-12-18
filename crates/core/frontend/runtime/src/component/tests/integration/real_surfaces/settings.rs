@@ -1138,11 +1138,11 @@ fn settings_surfaces_follow_the_active_theme_material_policy() {
             else {
                 panic!("liquid-glass settings should have a dark glass panel");
             };
-            // Close to opaque so windows beneath do not ghost through text,
-            // while the backdrop blur still reads through as glass.
+            // Opaque: an overlay surface cannot frost what lies beneath it,
+            // so a translucent fill showed desktop widgets sharp (ce59ad3f).
             for stop in [gradient.from, gradient.to] {
                 assert!(stop.r < 48);
-                assert!((225..=245).contains(&stop.a), "alpha {}", stop.a);
+                assert_eq!(stop.a, 255, "alpha {}", stop.a);
             }
             let glass = shell.computed_style.backdrop_filter;
             assert!(glass.blur_radius > 0.0, "the panel asks the compositor for blur");

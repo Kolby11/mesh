@@ -3114,8 +3114,15 @@ impl FrontendSurfaceComponent {
                 // the None → Some re-measure after a self-inflicted resize
                 // (content measured smaller, surface reconfigured to match)
                 // would invalidate one extra frame per settle and oscillating
-                // tests/surfaces would never converge.
-                if measured_size != (content_width, content_height) {
+                // tests/surfaces would never converge. A spanned axis is the
+                // compositor's, so its measurement cannot disagree.
+                let (spans_width, spans_height) = self.compositor_sized_axes(
+                    measured_geometry.spans_width,
+                    measured_geometry.spans_height,
+                );
+                if (!spans_width && measured_size.0 != content_width)
+                    || (!spans_height && measured_size.1 != content_height)
+                {
                     self.invalidate_surface_config();
                 }
             }

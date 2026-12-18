@@ -250,7 +250,8 @@ fn navigation_language_button_opens_language_popover_on_real_surface() {
         1,
         "keyboard activation should derive one promoted language popup: {child_requests:?}"
     );
-    assert_eq!(child_requests[0].content_size, (132, 60));
+    // The bubble stage plus the caption naming the language in use.
+    assert_eq!(child_requests[0].content_size, (132, 86));
     assert!(
         rect_matches_bounds(child_requests[0].anchor_rect, language_bounds),
         "language popup should anchor to the language trigger bounds {:?}, got {:?}",

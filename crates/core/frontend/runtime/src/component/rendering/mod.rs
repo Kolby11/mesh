@@ -353,17 +353,25 @@ impl FrontendSurfaceComponent {
         // the content's fit width, and laying out against it would keep the
         // bar fit-sized in a full-width buffer.
         let (width, height) = self.measured_size.unwrap_or((0, 0));
-        let spans_width = self.surface_spans_width
+        let (spans_width, spans_height) =
+            self.compositor_sized_axes(self.surface_spans_width, self.surface_spans_height);
+        (
+            if spans_width { 0 } else { width },
+            if spans_height { 0 } else { height },
+        )
+    }
+
+    /// Which axes a root spanning `spans_width`/`spans_height` takes from the
+    /// compositor rather than from its measured content.
+    pub(super) fn compositor_sized_axes(&self, spans_width: bool, spans_height: bool) -> (bool, bool) {
+        let spans_width = spans_width
             && !self.popup_promoted
             && self.surface_layout.role == mesh_core_wayland::SurfaceRole::Layer
             && matches!(
                 self.surface_layout.edge,
                 mesh_core_wayland::Edge::Top | mesh_core_wayland::Edge::Bottom
             );
-        (
-            if spans_width { 0 } else { width },
-            if self.surface_spans_height { 0 } else { height },
-        )
+        (spans_width, spans_height)
     }
 
     /// The width a layer root spanning its top/bottom edge will be configured

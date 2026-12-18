@@ -75,8 +75,30 @@ impl FrontendSurfaceComponent {
 
     /// Start, retarget or snap layout animations for this frame's layout
     /// changes, then write every changed painted rect onto `tree`. Returns the
-    /// nodes whose painted geometry changed this frame.
+    /// nodes whose painted geometry changed or whose animation ended this
+    /// frame.
     pub(super) fn advance_layout_animation(
+        &mut self,
+        tree: &mut WidgetNode,
+        theme: &Theme,
+        style_geometry_sampled: bool,
+        now: Instant,
+    ) -> Vec<NodeId> {
+        let animating_before: Vec<NodeId> = self.layout_animator.animating_ids().collect();
+        let mut painted = self.advance_layout_tracks(tree, theme, style_geometry_sampled, now);
+        // A track can end without changing its node's painted rect: its last
+        // samples snap onto the final layout, or a snap removes it. Its
+        // envelope still ends, so report it; a promoted popup sized to that
+        // envelope shrinks back only when its node is reported.
+        for id in animating_before {
+            if !self.layout_animator.contains(id) && !painted.contains(&id) {
+                painted.push(id);
+            }
+        }
+        painted
+    }
+
+    fn advance_layout_tracks(
         &mut self,
         tree: &mut WidgetNode,
         theme: &Theme,

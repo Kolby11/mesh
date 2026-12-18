@@ -135,8 +135,13 @@ fn bubble_option_labels(
     let tree = component
         .child_surface_debug_tree(node_key, content_offset)
         .expect("language child tree");
+    // Only the bubbles' own labels: the caption under the ring is not an option.
+    let mut options = Vec::new();
+    collect_class_token_nodes(&tree, "bubble-option", &mut options);
     let mut labels = Vec::new();
-    collect_text_content(&tree, &mut labels);
+    for option in options {
+        collect_text_content(option, &mut labels);
+    }
     labels
 }
 

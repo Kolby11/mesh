@@ -126,7 +126,8 @@ fn shipped_navigation_theme_and_language_pointer_hover_promotes_popovers() {
         ),
         (
             "languageButton",
-            (132, 60),
+            // The bubble stage plus the caption naming the language in use.
+            (132, 86),
             "bubble-option-core-language",
             Some("\u{1f1ec}\u{1f1e7}"),
         ),
