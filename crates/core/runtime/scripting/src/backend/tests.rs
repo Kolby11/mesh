@@ -1830,11 +1830,14 @@ mesh.launch_app = function(id)
     return { ok = true }
 end
 "#).exec().unwrap();
-    let initial = ctx.call_init().unwrap().unwrap();
-    assert_eq!(initial["apps"][0]["pinned"], true);
+    assert!(
+        ctx.call_init().unwrap().is_none(),
+        "start indexes installed entries before it publishes, so it is still pending"
+    );
     let indexed = ctx.run_due_tasks(std::time::Instant::now());
     assert!(indexed.errors.is_empty(), "{:?}", indexed.errors);
     let indexed = indexed.state.unwrap();
+    assert_eq!(indexed["apps"][0]["pinned"], true);
     let editor = &indexed["installed"][0];
     let viewer = &indexed["installed"][1];
     assert_eq!(editor["id"], "editor");
