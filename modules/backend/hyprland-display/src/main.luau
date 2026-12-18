@@ -148,15 +148,27 @@ local function read_outputs()
     return outputs, vrr
 end
 
-local function read_kelvin()
+-- Nothing announces a temperature set by another client, so a hyprsunset this
+-- provider does not own is re-read at most this often unless something forces it.
+local EXTERNAL_RECHECK_S = 300
+local external_kelvin = nil
+local external_read_at = nil
+
+local function read_kelvin(force)
+    if sunset and sunset_kelvin then return sunset_kelvin end
+    local now = os.time()
+    if not force and external_read_at and now - external_read_at < EXTERNAL_RECHECK_S then
+        return external_kelvin
+    end
     local result = mesh.exec("hyprctl", { "hyprsunset", "temperature" })
-    if not result.success then return sunset and sunset_kelvin end
-    return tonumber((result.stdout or ""):match("%d+"))
+    external_read_at = now
+    external_kelvin = result.success and tonumber((result.stdout or ""):match("%d+")) or nil
+    return external_kelvin
 end
 
-local function refresh()
+local function refresh(force)
     local outputs, vrr = read_outputs()
-    local kelvin = read_kelvin()
+    local kelvin = read_kelvin(force)
     state = {
         available = outputs ~= nil and #outputs > 0,
         outputs = outputs or {},
@@ -191,8 +203,9 @@ local function apply_night(enabled, kelvin)
     else
         result = mesh.exec("hyprctl", { "hyprsunset", "identity" })
     end
+    external_read_at = nil
     if result.success then
-        if sunset then sunset_kelvin = kelvin end
+        if sunset then sunset_kelvin = enabled and kelvin or IDENTITY_KELVIN end
         return true
     end
     if not enabled then
@@ -244,10 +257,10 @@ function start(self)
     if mesh.service.has_consumers() then subscribe() end
     local saved = self.storage
     if saved.restored_session == session then
-        if mesh.service.has_consumers() then refresh() end
+        if mesh.service.has_consumers() then refresh(true) end
         return
     end
-    refresh()
+    refresh(true)
     saved.restored_session = session
     if saved.adaptive_sync ~= nil and saved.adaptive_sync ~= state.adaptive_sync then
         apply_vrr(saved.adaptive_sync == true)
@@ -263,7 +276,7 @@ function start(self)
             eval_ok(monitor_code(output, tonumber(scale) or output.scale, hdr == true, mode))
         end
     end
-    if mesh.service.has_consumers() then refresh() end
+    if mesh.service.has_consumers() then refresh(true) end
 end
 
 function on_poll(self)
@@ -273,7 +286,7 @@ function on_poll(self)
         subscribe()
     end
     if not mesh.service.has_consumers() then return end
-    refresh()
+    refresh(dirty)
     if dirty then
         dirty = false
         mesh.service.set_poll_interval(settled_poll_ms())
@@ -289,7 +302,7 @@ function on_command_set_scale(self)
     end
     local ok = eval_ok(monitor_code(output, scale, output.hdr))
     if ok then self.storage["scale:" .. output.name] = scale end
-    refresh()
+    refresh(true)
     return { ok = ok }
 end
 
@@ -302,7 +315,7 @@ function on_command_set_hdr(self)
     local enabled = payload.enabled == true
     local ok = eval_ok(monitor_code(output, output.scale, enabled))
     if ok then self.storage["hdr:" .. output.name] = enabled end
-    refresh()
+    refresh(true)
     return { ok = ok }
 end
 
@@ -310,7 +323,7 @@ function on_command_set_adaptive_sync(self)
     local enabled = mesh.service.payload().enabled == true
     local ok = apply_vrr(enabled)
     if ok then self.storage.adaptive_sync = enabled end
-    refresh()
+    refresh(true)
     return { ok = ok }
 end
 
@@ -323,7 +336,7 @@ function on_command_set_night_light(self)
         self.storage.night_light = enabled
         self.storage.night_light_kelvin = kelvin
     end
-    refresh()
+    refresh(true)
     return { ok = ok }
 end
 
@@ -337,6 +350,6 @@ function on_command_set_mode(self)
     local mode = string.format("%sx%s@%d", width, height, math.floor(tonumber(hz) + 0.5))
     local ok = eval_ok(monitor_code(output, output.scale, output.hdr, mode))
     if ok then self.storage["mode:" .. output.name] = mode end
-    refresh()
+    refresh(true)
     return { ok = ok }
 end

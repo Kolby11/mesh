@@ -13422,3 +13422,30 @@ after 0.25–0.29 ms, no `tree_build`, 242 node visits (equal to the same
 module with the inner loop deleted). Verification: frontend-runtime failure
 set equals the baseline (after the theme-selector centring fix, a3ac2ae1);
 mesh-core-frontend 126 / 0; mesh-core-elements 426 / 0; 105 module tests.
+
+## 2026-12-18 — `hyprland-keybinds` and `hyprland-display` idle helper spawns
+
+area: backend providers (Luau only). Follow-up to the 2026-12-16 entry above.
+`hyprland-keybinds` re-read its three config files every 60 s through
+`sh -c` plus three `cat` (4 execs/min). It now resolves `$HOME` once in
+`start` (one `sh`), reads the files with `mesh.read_file` and watches each with
+`mesh.watch_path`; a rescan runs on every inotify wakeup. A watch that ends
+(atomic-replace save: the old inode is gone) or that could not be placed (file
+missing) is re-armed by the rescan and the 60 s poll, which no longer spawns.
+`hyprland-display` takes the night-light temperature from the hyprsunset it
+started itself (`sunset_kelvin`) with no `hyprctl` read; for a hyprsunset it
+does not own it re-reads at most every 300 s at idle, and at once on start, a
+monitor/config event, or any command. Not measurable in the headless sway
+session (no Hyprland signature, so the provider never polls); in Hyprland this
+removes the 60 s `hyprctl hyprsunset temperature` (1/min -> 0.2/min when the
+user runs hyprsunset, 0 when MESH started it). Trade-off: an external
+temperature change shows up within 5 minutes instead of 1 unless a monitor
+event or command forces a read.
+
+Measurement: same release binary, `tools/headless-shell` headless sway, Glass
+profile, `strace -f --seccomp-bpf -e trace=execve` from process start for
+about 225 s (startup included), successful execs touching the keybinds files:
+before 5 scans = 20 execs (`sh` + 3 `cat`, 1 scan/min after startup); after 1
+exec (the `$HOME` lookup at start), 0 in steady state. All 107 module tests
+pass. Not changed: `wf-recorder`'s 30 s `pgrep` (no process-observation host
+API; backlog keeps it).

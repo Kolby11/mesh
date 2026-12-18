@@ -836,7 +836,13 @@
         "theme.read"
       ],
       "@mesh/hyprland-keybinds": [
-        "exec.argv:sh:[\"-c\",\"for f in \\\"$HOME/.config/hypr/hyprland/keybinds.lua\\\" \\\"$HOME/.config/hypr/custom/keybinds.lua\\\" \\\"$HOME/.config/hypr/mesh/generated.lua\\\"; do [ -f \\\"$f\\\" ] && { cat \\\"$f\\\"; echo; }; done; true\"]"
+        "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$HOME\\\"\"]",
+        "fs.read:~/.config/hypr/hyprland/keybinds.lua",
+        "fs.read:~/.config/hypr/custom/keybinds.lua",
+        "fs.read:~/.config/hypr/mesh/generated.lua",
+        "fs.watch:~/.config/hypr/hyprland/keybinds.lua",
+        "fs.watch:~/.config/hypr/custom/keybinds.lua",
+        "fs.watch:~/.config/hypr/mesh/generated.lua"
       ],
       "@mesh/keybind-help": [
         "locale.read",

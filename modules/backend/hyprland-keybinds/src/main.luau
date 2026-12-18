@@ -5,8 +5,14 @@
 -- `replace_bind(...)` call (it may span lines) becomes a row when its options carry a `description`.
 -- Undescribed binds are left out, as they are in a cheatsheet.
 
-local READ = "for f in \"$HOME/.config/hypr/hyprland/keybinds.lua\" \"$HOME/.config/hypr/custom/keybinds.lua\" \"$HOME/.config/hypr/mesh/generated.lua\"; do [ -f \"$f\" ] && { cat \"$f\"; echo; }; done; true"
+local HOME_SCRIPT = "printf '%s' \"$HOME\""
+local FILES = { "/.config/hypr/hyprland/keybinds.lua", "/.config/hypr/custom/keybinds.lua", "/.config/hypr/mesh/generated.lua" }
+-- Edits arrive as inotify wakeups. The poll only re-arms watches that could
+-- not be placed (a file that did not exist yet) or whose inode was replaced.
 local SAFETY_POLL_MS = 60000
+
+local paths = nil
+local watches = {}
 
 state = { available = false, sections = {} }
 
@@ -85,14 +91,68 @@ local function parse(source)
     return sections
 end
 
+local function resolve_paths()
+    if paths then return paths end
+    local result = mesh.exec("sh", { "-c", HOME_SCRIPT })
+    local home = result.success and (result.stdout or ""):gsub("%s+$", "") or ""
+    if home:sub(1, 1) ~= "/" then
+        return nil
+    end
+    paths = {}
+    for _, suffix in FILES do
+        paths[#paths + 1] = home .. suffix
+    end
+    return paths
+end
+
+-- An atomic-replace save leaves a watch on the old inode, which ends its
+-- stream; a missing file cannot be watched at all. Both are retried here.
+local function arm_watches()
+    for _, path in resolve_paths() or {} do
+        if watches[path] == nil then
+            local started = mesh.watch_path(path)
+            if started then
+                watches[path] = started
+            end
+        end
+    end
+end
+
 local function scan()
-    local result = mesh.exec("sh", { "-c", READ })
-    if not result.success then
+    local files = resolve_paths()
+    if not files then
         state = { available = false, sections = {} }
         return
     end
-    local sections = parse(result.stdout or "")
+    arm_watches()
+    local parts = {}
+    for _, path in files do
+        local reply = mesh.read_file(path)
+        if reply.success then
+            parts[#parts + 1] = reply.contents .. "\n"
+        end
+    end
+    local sections = parse(table.concat(parts))
     state = { available = #sections > 0, sections = sections }
+end
+
+function on_stream_batch(self, program, _lines, id)
+    for _, handle in watches do
+        if handle.id == id then
+            scan()
+            return
+        end
+    end
+end
+
+function on_stream_closed(self, program, _success, id)
+    for path, handle in watches do
+        if handle.id == id then
+            watches[path] = nil
+            scan()
+            return
+        end
+    end
 end
 
 function start(self)
