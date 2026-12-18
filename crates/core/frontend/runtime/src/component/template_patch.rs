@@ -95,11 +95,12 @@ impl TemplateBindingIndex {
                     });
                     let list = &mut index.lists[list_index];
                     if list.items[item.index].is_empty() {
+                        // Nodes of nested loops bind inner locals over the
+                        // item's, which may shadow its name.
                         list.values[item.index] = bindings
                             .locals
                             .as_ref()
-                            .and_then(|locals| locals.get(&item.list.item_name))
-                            .cloned()
+                            .map(|locals| locals.outermost().1.clone())
                             .unwrap_or_default();
                     }
                     list.items[item.index].push(path.clone());
@@ -378,10 +379,17 @@ impl FrontendSurfaceComponent {
                 if list.values[index] == value {
                     continue;
                 }
-                // The item's inner loops may now repeat a different number
-                // of times; only a rebuild can produce that shape.
                 if list.list.nested {
-                    return false;
+                    let Some(locals) = self.rebind_nested_item(tree, list, index, &bound, &value)
+                    else {
+                        return false;
+                    };
+                    for (path, bindings) in locals {
+                        refreshed_bindings.insert(path.clone(), bindings);
+                        targets.push(path);
+                    }
+                    changes.push((index, value));
+                    continue;
                 }
                 // Only top-level loops enter the keyed patch path.
                 let locals = Arc::new(mesh_core_elements::TemplateLocals::bind(
@@ -646,6 +654,57 @@ impl FrontendSurfaceComponent {
 }
 
 impl FrontendSurfaceComponent {
+    /// Bindings of a changed item of a nested keyed list, each node's locals
+    /// rebound from `value`. `None` when an inner loop's keys changed, so
+    /// the item's shape needs a rebuild.
+    fn rebind_nested_item(
+        &self,
+        tree: &WidgetNode,
+        list: &IndexedTemplateList,
+        index: usize,
+        state: &dyn mesh_core_elements::VariableStore,
+        value: &serde_json::Value,
+    ) -> Option<Vec<(NodePath, Arc<mesh_core_elements::TemplateBindings>)>> {
+        let paths = &list.items[index];
+        let origin = node_at_path(tree, paths.first()?)?
+            .template_bindings()?
+            .locals
+            .as_deref()
+            .and_then(|locals| {
+                std::iter::successors(Some(locals), |layer| layer.outer().map(Arc::as_ref))
+                    .last()?
+                    .origin()
+            })?;
+        let locals = mesh_core_frontend::rebind_nested_keyed_item(
+            &list.list,
+            state,
+            &list.instance,
+            Some(self as &dyn mesh_core_frontend::FrontendCompositionResolver),
+            origin,
+            &list.values[index],
+            value,
+        )?;
+        let mut rebound = Vec::with_capacity(paths.len());
+        let mut iteration = Vec::new();
+        for path in paths {
+            let bindings = node_at_path(tree, path)?.template_bindings()?;
+            iteration.clear();
+            iteration.extend(
+                std::iter::successors(bindings.locals.as_deref(), |layer| {
+                    layer.outer().map(Arc::as_ref)
+                })
+                .map(mesh_core_elements::TemplateLocals::origin),
+            );
+            // Innermost first; the item's own layer is the last.
+            iteration.pop()?;
+            let key: Vec<_> = iteration.iter().rev().copied().collect::<Option<_>>()?;
+            let mut next = (**bindings).clone();
+            next.locals = Some(Arc::clone(locals.get(&key)?));
+            rebound.push((path.clone(), Arc::new(next)));
+        }
+        Some(rebound)
+    }
+
     /// Write `recipe`'s new prop values into the live runtime of the local
     /// child `instance` and re-evaluate, without building its subtree, the
     /// child bindings that read what changed. `previous` is the recipe the

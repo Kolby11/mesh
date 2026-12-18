@@ -126,3 +126,20 @@ test("an unrelated service change leaves the toasts in place", function(h)
     end, { runs = 4 })
     h.expect(m.stages_ms.tree_build).equals(nil)
 end)
+
+test("an edited toast with the same actions is patched in place", function(h)
+    local actions = { { key = "reply", label = "Reply" }, { key = "later", label = "Later" } }
+    local ui = mount(h, { note(7, { actions = actions }) })
+    local edited = false
+    local m = ui:measure("summary edit", function()
+        edited = not edited
+        local summary = edited and "Edited" or "Message 7"
+        h.service("mesh.notifications", { notifications = { note(7, { summary = summary, actions = actions }) } })
+    end, { runs = 4 })
+    h.expect(m.stages_ms.tree_build).equals(nil)
+    h.expect(ui:find({ class = "toast-summary" }).text).equals(edited and "Edited" or "Message 7")
+    local buttons = ui:all({ class = "toast-action" })
+    h.expect(#buttons).equals(2)
+    buttons[2]:click()
+    h.expect(ui:calls("mesh.notifications")[1].args).equals({ id = 7, action = "later" })
+end)

@@ -2972,6 +2972,178 @@ end
     );
 }
 
+/// A changed item of a nested keyed list whose inner loops keep their keys
+/// is patched in place, inner rows rebound to the new item, and paints what
+/// a rebuild paints. An inner key change still rebuilds.
+#[test]
+fn nested_keyed_list_patches_changed_items_whose_inner_keys_hold() {
+    let source = r##"
+<script lang="luau">
+picked = ""
+cards = {}
+for i = 1, 3 do
+    cards[i] = {
+        id = i,
+        title = "C" .. i,
+        color = "#ff0000",
+        actions = { { key = "a", label = "Open", color = "#ff0000" }, { key = "b", label = "Close", color = "#0000ff" } },
+    }
+end
+function pick(label) picked = label end
+function mutate() cards[2].actions[1].label = "Go"; cards[2].actions[1].color = "#00ff00" end
+function replace()
+    local next = table.clone(cards)
+    next[2] = {
+        id = 2,
+        title = "Two",
+        color = "#0000ff",
+        actions = { { key = "a", label = "Run", color = "#ffff00" }, { key = "b", label = "Stop", color = "#ff00ff" } },
+    }
+    cards = next
+end
+function grow() table.insert(cards[1].actions, { key = "c", label = "More", color = "#00ffff" }) end
+function swap() cards[1].actions = { cards[1].actions[2], cards[1].actions[1], cards[1].actions[3] } end
+function clear() cards[3].actions = {} end
+function refill() cards[3].actions = { { key = "z", label = "Back", color = "#00ff00" } } end
+</script>
+<template><column style="width: 320px; height: 120px">
+{#for card in cards key={card.id}}<row style="height: 40px"><text style:color={card.color}>{card.title}</text>{#for action in card.actions key={action.key}}<button style="width: 60px; height: 30px" style:background={action.color} onclick={pick(action.label)}><text>{card.title}{action.label}</text></button>{/for}</row>{/for}
+</column></template>
+"##;
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
+    let theme = default_theme();
+    let extent = SurfaceExtent::unpadded(320, 120);
+    let mut patched = test_frontend_component(source);
+    let mut rebuilt = test_frontend_component(source);
+    rebuilt.force_full_template_build = true;
+    let mut actual = PixelBuffer::new(320, 120);
+    let mut expected = PixelBuffer::new(320, 120);
+    patched
+        .paint_raster(&theme, extent, &mut actual, 1.0)
+        .unwrap();
+    rebuilt
+        .paint_raster(&theme, extent, &mut expected, 1.0)
+        .unwrap();
+    patched.set_profiling_enabled(true);
+    let _ = patched.take_invalidation_snapshot();
+    let card = |component: &FrontendSurfaceComponent, index: usize| {
+        first_node_by_tag(component.last_tree.as_ref().unwrap(), "column")
+            .unwrap()
+            .children[index]
+            .clone()
+    };
+    for handler in ["mutate", "replace", "grow", "swap", "clear", "refill"] {
+        let _ = patched.take_profiling_records();
+        patched.call_namespaced_handler(handler, &[]).unwrap();
+        rebuilt.call_namespaced_handler(handler, &[]).unwrap();
+        patched
+            .paint_raster(&theme, extent, &mut actual, 1.0)
+            .unwrap();
+        rebuilt.invalidate_script_state();
+        rebuilt
+            .paint_raster(&theme, extent, &mut expected, 1.0)
+            .unwrap();
+        assert_eq!(actual.data(), expected.data(), "{handler}");
+        assert_eq!(rendered_text(&patched), rendered_text(&rebuilt), "{handler}");
+        let snapshot = patched.take_invalidation_snapshot().unwrap();
+        let built = patched
+            .take_profiling_records()
+            .iter()
+            .any(|record| record.stage == mesh_core_debug::ProfilingStage::TreeBuild);
+        if matches!(handler, "mutate" | "replace") {
+            assert!(snapshot.patched_node_count >= 1, "{handler}: {snapshot:?}");
+            assert_eq!(snapshot.component.script_narrow, 0, "{handler}: {snapshot:?}");
+            assert!(!snapshot.full_rebuild && !built, "{handler}: {snapshot:?}");
+            // Every node of one inner iteration shares its locals, bound
+            // over the item's.
+            let row = card(&patched, 1);
+            let row_locals = row.template_bindings().unwrap().locals.clone().unwrap();
+            let button = &row.children[1];
+            let button_locals = button.template_bindings().unwrap().locals.clone().unwrap();
+            let label_locals = button.children[0]
+                .template_bindings()
+                .unwrap()
+                .locals
+                .clone()
+                .unwrap();
+            assert!(std::sync::Arc::ptr_eq(&button_locals, &label_locals), "{handler}");
+            assert!(
+                std::sync::Arc::ptr_eq(button_locals.outer().unwrap(), &row_locals),
+                "{handler}"
+            );
+        } else {
+            assert_eq!(snapshot.component.script_narrow, 1, "{handler}: {snapshot:?}");
+        }
+        let tree = patched.last_tree.clone().unwrap();
+        assert!(
+            !patched.retained_tree.update(&tree).any(),
+            "{handler}: missed retained changes"
+        );
+        if handler == "replace" {
+            // The patched inner button's handler captures the new item.
+            let layout = card(&patched, 1).children[1].layout;
+            let (x, y) = (
+                layout.x + layout.width / 2.0,
+                layout.y + layout.height / 2.0,
+            );
+            for pressed in [true, false] {
+                patched
+                    .handle_input(
+                        &theme,
+                        320,
+                        120,
+                        ComponentInput::PointerButton {
+                            x,
+                            y,
+                            button: mesh_core_wayland::PRIMARY_POINTER_BUTTON,
+                            pressed,
+                        },
+                    )
+                    .unwrap();
+            }
+            assert_eq!(
+                runtime_value(&patched, "picked"),
+                Some(serde_json::json!("Run"))
+            );
+            patched
+                .paint_raster(&theme, extent, &mut actual, 1.0)
+                .unwrap();
+            let _ = patched.take_invalidation_snapshot();
+        }
+    }
+}
+
+/// An inner loop over a script member is structural: a write to that member
+/// rebuilds even when a binding elsewhere also reads it.
+#[test]
+fn nested_keyed_loop_over_a_member_rebuilds_when_it_changes() {
+    let source = r##"
+<script lang="luau">
+tags = { "x", "y" }
+cards = { { id = 1 }, { id = 2 } }
+function more() tags = { "x", "y", "z" } end
+</script>
+<template><column style="width: 320px; height: 120px">
+<text>{#tags}</text>
+{#for card in cards key={card.id}}<row>{#for tag in tags key={tag}}<text>{card.id}{tag}</text>{/for}</row>{/for}
+</column></template>
+"##;
+    let theme = default_theme();
+    let extent = SurfaceExtent::unpadded(320, 120);
+    let mut component = test_frontend_component(source);
+    let mut pixels = PixelBuffer::new(320, 120);
+    component
+        .paint_raster(&theme, extent, &mut pixels, 1.0)
+        .unwrap();
+    component.call_namespaced_handler("more", &[]).unwrap();
+    component
+        .paint_raster(&theme, extent, &mut pixels, 1.0)
+        .unwrap();
+    let texts = rendered_text(&component);
+    assert!(texts.iter().any(|text| text == "1z"), "{texts:?}");
+    assert!(texts.iter().any(|text| text == "2z"), "{texts:?}");
+}
+
 /// A pointer-enter handler runs while input dispatch holds the retained tree.
 /// Its write to a keyed list still patches the items once the tree is back,
 /// and the patched items' handlers capture the refreshed item.

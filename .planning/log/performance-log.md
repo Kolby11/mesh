@@ -13498,3 +13498,46 @@ passed, none failed.
 
 Remaining: ~13 MB RssAnon after the close, not attributed; the hidden
 inspector keeps its retained tree and script state by design.
+
+## 2026-12-18 — Changed items of nested keyed lists patch in place
+
+**Change.** Follows the 2026-12-17 entry, which left unchanged items of a
+keyed list with nested keyed loops in place but rebuilt the surface when an
+item changed. Now the compiler records each nested list's inner keyed loops
+(`KeyedTemplateList::inner_loops`) when their iterables and keys read only
+loop variables, so the inner key sequences depend on the item alone. Nodes of
+inner iterations carry the enclosing item's `KeyedTemplateItem`, and every
+locals layer records its loop iteration (`TemplateLocals::origin`). A changed
+item is expanded against the old and new value
+(`rebind_nested_keyed_item`). If every inner loop keeps its key sequence,
+each node's locals are rebound from the new item (one shared `Arc` per inner
+iteration) and only its bindings are re-evaluated, through the same
+dirty-set and restyle path as flat keyed lists. Any inner key change, or an
+inner loop over a call or script member, still takes the narrow rebuild.
+Tests: `nested_keyed_list_patches_changed_items_whose_inner_keys_hold` (an
+in-place deep write and a replaced item patch with pixels equal to a forced
+rebuild under a held `ManualClock`; an inner append, reorder, emptying and
+refill rebuild; a patched inner button's handler captures the new item),
+`nested_keyed_loop_over_a_member_rebuilds_when_it_changes`, and
+glass-notifications "an edited toast with the same actions is patched in
+place".
+
+**Measurement.** Release `mesh-shell test` (`target/lanes/release`), with
+glass-notifications showing one toast with two actions, and its summary
+toggled through `mesh.notifications`. `ui:measure` ran 4 runs per
+invocation, with 3 interleaved invocations each. Before is the same binary
+with the inner key written `tostring(action.key)`, which takes the rebuild
+path. The machine was shared with other build lanes, so the times are noisy
+and the counts are what matter.
+
+| | render (medians across invocations) | `tree_build` | node visits |
+| --- | --- | --- | --- |
+| before (item rebuild) | 0.97–1.36 ms | 0.35–0.53 ms | 851 |
+| after (in-place patch) | 0.42–0.63 ms | absent | 395 |
+
+Verification: the frontend-runtime failure set equals the baseline (17 known
+failures; `showcase_workspaces_mount_their_localized_controls` now passes).
+mesh-core-elements 428 / 0. The only mesh-core-frontend failure is
+`shipped_settings_surface_compiles_with_local_pages` (watched-path count 7
+vs 6), which is in the settings module and outside this change. 108 / 108
+module tests pass.

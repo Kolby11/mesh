@@ -33,7 +33,8 @@ pub use render::{
     PreparedComponentStyleRules, TemplateBindingPatch, build_embedded_widget_tree_from_component,
     build_embedded_widget_tree_from_component_with_prepared_styles,
     build_embedded_widget_tree_from_component_with_prepared_styles_and_owner,
-    build_widget_tree_from_component, keyed_template_list_member, patch_template_bindings,
+    NestedItemLocals, build_widget_tree_from_component, keyed_template_list_member,
+    patch_template_bindings, rebind_nested_keyed_item,
     props_settings_schema, refresh_keyed_template_items, refresh_keyed_template_list,
     resolve_css_props,
 };
@@ -47,6 +48,7 @@ struct LayeredStore<'a> {
     locals: OnceCell<Arc<TemplateLocals>>,
     loop_identity: Option<String>,
     keyed_item: Option<mesh_core_elements::KeyedTemplateItem>,
+    origin: Option<mesh_core_elements::LoopOrigin>,
 }
 
 impl VariableStore for LayeredStore<'_> {
@@ -80,11 +82,13 @@ impl VariableStore for LayeredStore<'_> {
 
     fn template_locals(&self) -> Option<&Arc<TemplateLocals>> {
         Some(self.locals.get_or_init(|| {
-            Arc::new(TemplateLocals::bind(
-                self.base.template_locals().cloned(),
-                self.item_name,
-                self.item_value.clone(),
-            ))
+            let outer = self.base.template_locals().cloned();
+            Arc::new(match self.origin {
+                Some(origin) => {
+                    TemplateLocals::bind_at(outer, self.item_name, self.item_value.clone(), origin)
+                }
+                None => TemplateLocals::bind(outer, self.item_name, self.item_value.clone()),
+            })
         }))
     }
     fn loop_identity(&self) -> Option<&str> {
@@ -340,6 +344,73 @@ fn keyed_loop_has_nested_loops(repetition: &mesh_core_component::template::ForNo
         })
     }
     any_loop(&repetition.children)
+}
+
+/// The keyed loops inside a nested keyed loop's items, outermost first, when
+/// every one's iterable and key read only loop variables. Their key sequences
+/// are then a function of the outer item alone.
+fn nested_keyed_loops(
+    repetition: &mesh_core_component::template::ForNode,
+) -> Option<Arc<[mesh_core_elements::InnerKeyedLoop]>> {
+    use mesh_core_component::template::{ForNode, TemplateNode};
+    fn reads_only(source: &str, names: &[&str]) -> bool {
+        mesh_core_expression::compile_expression(source).is_ok_and(|expression| {
+            expression
+                .referenced_identifiers()
+                .iter()
+                .all(|name| names.contains(&name.as_str()))
+        })
+    }
+    fn visit<'a>(
+        nodes: &'a [TemplateNode],
+        parent: Option<usize>,
+        names: &mut Vec<&'a str>,
+        out: &mut Vec<mesh_core_elements::InnerKeyedLoop>,
+    ) -> Option<()> {
+        for node in nodes {
+            match node {
+                TemplateNode::Element(element) => visit(&element.children, parent, names, out)?,
+                TemplateNode::For(ForNode {
+                    item_name,
+                    iterable,
+                    key: Some(key),
+                    window: None,
+                    children,
+                    span,
+                    ..
+                }) => {
+                    if !reads_only(iterable, names) {
+                        return None;
+                    }
+                    names.push(item_name.as_str());
+                    if !reads_only(key, names) {
+                        return None;
+                    }
+                    let index = out.len();
+                    out.push(mesh_core_elements::InnerKeyedLoop {
+                        loop_start: span.start,
+                        parent,
+                        item_name: item_name.clone(),
+                        iterable: iterable.trim().to_owned(),
+                        key: key.clone(),
+                    });
+                    visit(children, Some(index), names, out)?;
+                    names.pop();
+                }
+                TemplateNode::For(_) => return None,
+                _ => {}
+            }
+        }
+        Some(())
+    }
+    let mut out = Vec::new();
+    visit(
+        &repetition.children,
+        None,
+        &mut vec![repetition.item_name.as_str()],
+        &mut out,
+    )?;
+    Some(out.into())
 }
 
 /// Count child-prop source occurrences so an element binding cannot mask an

@@ -93,7 +93,7 @@ pub use style::{
 };
 pub use tree::EventHandlerCall;
 pub use tree::{
-    InputPreedit, KeyedTemplateItem, KeyedTemplateList, NodeId, NodeState, OpenBinding,
+    InnerKeyedLoop, InputPreedit, KeyedTemplateItem, KeyedTemplateList, NodeId, NodeState, OpenBinding,
     PaintOrderChildren, TemplateBindings, TemplateHandlerBinding, TextSelection, WidgetNode,
     WidgetScrollMetrics, WidgetTreeValidationError, WindowSurfaceState, children_in_paint_order,
     for_each_node_at_paths_mut, paint_order_child_indices, validate_widget_tree,
@@ -142,11 +142,29 @@ impl VirtualRange {
 /// iteration shares its enclosing iterations' bindings rather than copying
 /// them, so nested loops do not repeat an outer item in every inner one.
 #[doc(hidden)]
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct TemplateLocals {
     name: String,
     value: serde_json::Value,
     outer: Option<std::sync::Arc<TemplateLocals>>,
+    origin: Option<LoopOrigin>,
+}
+
+/// Which iteration of which `{#for}` block bound a [`TemplateLocals`] layer.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct LoopOrigin {
+    /// Source offset of the `{#for}` block, unique within its file.
+    pub loop_start: usize,
+    pub ordinal: usize,
+}
+
+/// Bindings compare by name and value; where they came from is not part of
+/// what an expression can observe.
+impl PartialEq for TemplateLocals {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name && self.value == other.value && self.outer == other.outer
+    }
 }
 
 impl TemplateLocals {
@@ -161,12 +179,37 @@ impl TemplateLocals {
             name: name.into(),
             value,
             outer,
+            origin: None,
+        }
+    }
+
+    /// [`Self::bind`] for the iteration `origin` of a `{#for}` block.
+    pub fn bind_at(
+        outer: Option<std::sync::Arc<TemplateLocals>>,
+        name: impl Into<String>,
+        value: serde_json::Value,
+        origin: LoopOrigin,
+    ) -> Self {
+        Self {
+            origin: Some(origin),
+            ..Self::bind(outer, name, value)
         }
     }
 
     /// This iteration's own binding: its name and value.
     pub fn binding(&self) -> (&str, &serde_json::Value) {
         (&self.name, &self.value)
+    }
+
+    /// The loop iteration that bound this layer, when recorded.
+    pub fn origin(&self) -> Option<LoopOrigin> {
+        self.origin
+    }
+
+    /// The outermost layer's binding: its name and value.
+    pub fn outermost(&self) -> (&str, &serde_json::Value) {
+        let layer = self.layers().last().unwrap_or(self);
+        (&layer.name, &layer.value)
     }
 
     /// The enclosing iteration's bindings.

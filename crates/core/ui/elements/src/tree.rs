@@ -477,12 +477,29 @@ pub struct KeyedTemplateList {
     pub item_name: String,
     pub key: String,
     pub valid_keys: bool,
-    /// Its items contain keyed loops, so a changed item may change shape and
-    /// is rebuilt; only unchanged items are left in place.
+    /// Its items contain keyed loops, so a changed item may change shape.
     pub nested: bool,
+    /// The keyed loops inside an item, outermost first, when each one's
+    /// iterable and key read only loop variables. A changed item whose inner
+    /// loops keep their keys is then patched in place; without them it is
+    /// rebuilt.
+    pub inner_loops: Option<Arc<[InnerKeyedLoop]>>,
     /// Static item-field dependency of a plain key reference, excluding the item name.
     pub key_path: Option<Arc<[String]>>,
     pub keys: Arc<[serde_json::Value]>,
+}
+
+/// A keyed `{#for}` nested in the items of a [`KeyedTemplateList`].
+#[derive(Debug, Clone)]
+#[doc(hidden)]
+pub struct InnerKeyedLoop {
+    /// Source offset of the block, as in [`crate::LoopOrigin::loop_start`].
+    pub loop_start: usize,
+    /// Index of the enclosing inner loop; `None` when the item encloses it.
+    pub parent: Option<usize>,
+    pub item_name: String,
+    pub iterable: String,
+    pub key: String,
 }
 
 #[derive(Debug, Clone)]

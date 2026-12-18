@@ -4,7 +4,7 @@ use crate::style::{
 };
 use crate::tags::lower_source_tag;
 use crate::{FrontendCompositionResolver, LayeredStore};
-use mesh_core_elements::{KeyedTemplateItem, KeyedTemplateList, Prop, VirtualRange};
+use mesh_core_elements::{KeyedTemplateItem, KeyedTemplateList, Prop, TemplateLocals, VirtualRange};
 use std::sync::Arc;
 
 use mesh_core_component::template::{Attribute, AttributeValue, ElementNode, ForNode, TemplateNode};
@@ -804,6 +804,7 @@ fn append_for_children(
                 locals: Default::default(),
                 loop_identity: None,
                 keyed_item: None,
+                origin: None,
             };
             let value = evaluate_template_expression(
                 for_node.key.as_deref().unwrap(),
@@ -824,6 +825,7 @@ fn append_for_children(
             keys: keys.into(),
             valid_keys,
             nested: crate::keyed_loop_has_nested_loops(for_node),
+            inner_loops: crate::nested_keyed_loops(for_node),
             key_path: mesh_core_expression::compile_expression(for_node.key.as_deref().unwrap())
                 .ok()
                 .and_then(|expression| {
@@ -841,9 +843,18 @@ fn append_for_children(
             item_value: item_val,
             locals: Default::default(),
             loop_identity: store.loop_identity().map(str::to_owned),
-            keyed_item: keyed_list.as_ref().map(|list| KeyedTemplateItem {
-                list: Arc::clone(list),
-                index: item_ordinal,
+            // A nested loop's nodes belong to the enclosing keyed item, so a
+            // patch of that item reaches them too.
+            keyed_item: match &keyed_list {
+                Some(list) => Some(KeyedTemplateItem {
+                    list: Arc::clone(list),
+                    index: item_ordinal,
+                }),
+                None => store.keyed_template_item(),
+            },
+            origin: Some(mesh_core_elements::LoopOrigin {
+                loop_start: for_node.span.start,
+                ordinal: item_ordinal,
             }),
         };
         item_store.loop_identity = for_node
@@ -1611,9 +1622,132 @@ fn keyed_item_keeps_key(
         locals: Default::default(),
         loop_identity: None,
         keyed_item: None,
+        origin: None,
     };
     let key = evaluate_template_expression(&list.key, Some(&item_store), instance_key, composition);
     &key == previous_key
+}
+
+/// The iteration locals of a changed item of a nested keyed list, keyed by
+/// the iteration path below the item (empty for the item itself).
+pub type NestedItemLocals =
+    std::collections::HashMap<Vec<mesh_core_elements::LoopOrigin>, Arc<TemplateLocals>>;
+
+/// Bind a changed item of a nested keyed list and every iteration of its
+/// inner loops from `item`. Returns `None` when an inner loop of `item`
+/// repeats a different key sequence than in `previous`, or the list's inner
+/// loops are not a function of the item alone: only a rebuild can produce
+/// that shape.
+pub fn rebind_nested_keyed_item(
+    list: &KeyedTemplateList,
+    state: &dyn VariableStore,
+    instance_key: &str,
+    composition: Option<&dyn FrontendCompositionResolver>,
+    origin: mesh_core_elements::LoopOrigin,
+    previous: &serde_json::Value,
+    item: &serde_json::Value,
+) -> Option<NestedItemLocals> {
+    struct Expansion<'a> {
+        loops: &'a [mesh_core_elements::InnerKeyedLoop],
+        state: &'a dyn VariableStore,
+        instance_key: &'a str,
+        composition: Option<&'a dyn FrontendCompositionResolver>,
+        path: Vec<mesh_core_elements::LoopOrigin>,
+        /// Each inner loop instance's length and keys, in build order.
+        shape: Vec<serde_json::Value>,
+    }
+    impl Expansion<'_> {
+        fn expand(
+            &mut self,
+            parent: Option<usize>,
+            locals: &Arc<TemplateLocals>,
+            out: &mut Option<NestedItemLocals>,
+        ) {
+            for (index, inner) in self.loops.iter().enumerate() {
+                if inner.parent != parent {
+                    continue;
+                }
+                let store = BoundTemplateStore {
+                    base: self.state,
+                    locals: Some(locals),
+                };
+                let items = match self.composition {
+                    Some(composition) => evaluate_template_iterable(
+                        &inner.iterable,
+                        &store,
+                        self.instance_key,
+                        composition,
+                    )
+                    .and_then(|items| match &*items {
+                        serde_json::Value::Array(items) => Some(items.clone()),
+                        _ => None,
+                    }),
+                    None => match store.get(&inner.iterable) {
+                        Some(serde_json::Value::Array(items)) => Some(items),
+                        _ => None,
+                    },
+                }
+                .unwrap_or_default();
+                self.shape.push(items.len().into());
+                for (ordinal, value) in items.into_iter().enumerate() {
+                    let origin = mesh_core_elements::LoopOrigin {
+                        loop_start: inner.loop_start,
+                        ordinal,
+                    };
+                    let layer = Arc::new(TemplateLocals::bind_at(
+                        Some(Arc::clone(locals)),
+                        inner.item_name.clone(),
+                        value,
+                        origin,
+                    ));
+                    let key = evaluate_template_expression(
+                        &inner.key,
+                        Some(&BoundTemplateStore {
+                            base: self.state,
+                            locals: Some(&layer),
+                        }),
+                        self.instance_key,
+                        self.composition,
+                    );
+                    self.shape.push(key);
+                    self.path.push(origin);
+                    self.expand(Some(index), &layer, out);
+                    if let Some(out) = out {
+                        out.insert(self.path.clone(), layer);
+                    }
+                    self.path.pop();
+                }
+            }
+        }
+    }
+    let loops = list.inner_loops.as_deref()?;
+    let mut expansion = Expansion {
+        loops,
+        state,
+        instance_key,
+        composition,
+        path: Vec::new(),
+        shape: Vec::new(),
+    };
+    let bind = |value: &serde_json::Value| {
+        Arc::new(TemplateLocals::bind_at(
+            None,
+            list.item_name.clone(),
+            value.clone(),
+            origin,
+        ))
+    };
+    expansion.expand(None, &bind(previous), &mut None);
+    let previous_shape = std::mem::take(&mut expansion.shape);
+    let outer = bind(item);
+    let mut out = Some(NestedItemLocals::new());
+    expansion.expand(None, &outer, &mut out);
+    if expansion.shape != previous_shape {
+        return None;
+    }
+    let mut out = out.expect("collected above");
+    out.insert(Vec::new(), outer);
+    Some(out)
 }
 
 /// What [`patch_template_bindings`] changed on a node.
