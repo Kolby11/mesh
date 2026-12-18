@@ -63,6 +63,19 @@ pub struct MountOptions {
     pub width: Option<u32>,
 }
 
+/// A child surface of the mounted component.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PopupInfo {
+    /// The id elements inside it carry as `surface`.
+    pub surface: String,
+    /// Runtime key of the node it realizes.
+    pub node_key: String,
+    /// `popover`, `tooltip`, `window`, ...
+    pub kind: String,
+    /// Playing its exit transition.
+    pub closing: bool,
+}
+
 /// What a pointer does where [`ComponentHarness::pointer`] moves it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PointerAction {
@@ -444,22 +457,82 @@ impl ComponentHarness {
             .expect("the mounted root stays registered")
     }
 
-    /// Every displayed text of the mounted surface, in document order.
-    pub fn text(&self) -> Vec<String> {
+    /// The child surfaces the component currently has, in creation order.
+    pub fn popups(&self) -> Vec<PopupInfo> {
         self.component()
-            .component
-            .last_widget_tree()
-            .map(query::visible_text)
+            .children
+            .iter()
+            .map(|child| PopupInfo {
+                surface: child.target.surface_id.to_string(),
+                node_key: child.node_key.clone(),
+                kind: format!("{:?}", child.kind).to_lowercase(),
+                closing: child.closing_until.is_some(),
+            })
+            .collect()
+    }
+
+    /// Each child surface's subtree in the surface's own coordinates, the
+    /// space its pointer input and screenshot use.
+    fn popup_trees(&self) -> Vec<(String, String, mesh_core_elements::WidgetNode)> {
+        let runtime = self.component();
+        runtime
+            .children
+            .iter()
+            .filter_map(|child| {
+                let padding = (
+                    child.content_padding.0 as f32,
+                    child.content_padding.1 as f32,
+                );
+                let mut tree = runtime
+                    .component
+                    .child_surface_debug_tree(&child.node_key, padding)?;
+                // The parent's copy is projected as hidden (names empty,
+                // everything invisible); the child surface exists because it
+                // is shown, so project the subtree again as its own root.
+                mesh_core_elements::normalize_accessibility_with_validated_structure(&mut tree);
+                Some((child.target.surface_id.to_string(), child.node_key.clone(), tree))
+            })
+            .collect()
+    }
+
+    /// The mounted tree with each child surface's subtree standing in for
+    /// the parent's copy of it (which is projected hidden), so document
+    /// order is the authored one. Returns the tree and each child's
+    /// `(surface id, node key)`; a child's elements keep its own coordinates.
+    fn composed_tree(&self) -> Option<(mesh_core_elements::WidgetNode, Vec<(String, String)>)> {
+        let mut tree = self.component().component.last_widget_tree()?.clone();
+        let mut children = Vec::new();
+        for (surface, key, popup) in self.popup_trees() {
+            if replace_subtree(&mut tree, &key, popup) {
+                children.push((surface, key));
+            }
+        }
+        Some((tree, children))
+    }
+
+    /// Every displayed text of the mounted surface and its open child
+    /// surfaces (popovers, tooltips), in document order.
+    pub fn text(&self) -> Vec<String> {
+        self.composed_tree()
+            .map(|(tree, _)| query::visible_text(&tree))
             .unwrap_or_default()
     }
 
-    /// The elements `query` matches, in document order.
+    /// The elements `query` matches, in document order. Elements inside a
+    /// child surface carry its id in `surface` and a `rect` in that
+    /// surface's coordinates.
     pub fn query_all(&self, query: &ElementQuery) -> Vec<ElementSnapshot> {
-        self.component()
-            .component
-            .last_widget_tree()
-            .map(|tree| query::query_all(tree, query))
-            .unwrap_or_default()
+        let Some((tree, children)) = self.composed_tree() else {
+            return Vec::new();
+        };
+        let mut found = query::query_all(&tree, query);
+        for element in &mut found {
+            element.surface = children
+                .iter()
+                .find(|(_, key)| within_subtree(&element.key, key))
+                .map(|(surface, _)| surface.clone());
+        }
+        found
     }
 
     /// Apply an element action (`click`, `focus`, `blur`, `set_value`,
@@ -491,8 +564,22 @@ impl ComponentHarness {
     /// Deliver a pointer event at surface coordinates (logical pixels, the
     /// space element `rect`s use), as the compositor would, then settle.
     pub fn pointer(&mut self, x: f32, y: f32, action: PointerAction) -> Result<(), HarnessError> {
+        self.pointer_on(None, x, y, action)
+    }
+
+    /// [`Self::pointer`] on the child surface `surface` (an element's
+    /// `surface`), whose coordinates are its own; the mounted surface when
+    /// `None`.
+    pub fn pointer_on(
+        &mut self,
+        surface: Option<&str>,
+        x: f32,
+        y: f32,
+        action: PointerAction,
+    ) -> Result<(), HarnessError> {
         use mesh_core_presentation::WindowEvent;
-        let surface_id: std::sync::Arc<str> = std::sync::Arc::from(self.surface_id.as_str());
+        let surface = self.resolve_surface(surface)?;
+        let surface_id: std::sync::Arc<str> = std::sync::Arc::from(surface.as_str());
         let events = &mut self.shell.pending_wayland_events;
         events.push_back(WindowEvent::PointerMove {
             surface_id: surface_id.clone(),
@@ -502,6 +589,12 @@ impl ComponentHarness {
         match action {
             PointerAction::Move => {}
             PointerAction::Click => {
+                // A pointer arrives before it presses: the press acts on the
+                // hover path the move produced once a frame has run.
+                self.shell.dispatch_wayland()?;
+                self.shell.process_effects();
+                self.advance(FRAME)?;
+                let events = &mut self.shell.pending_wayland_events;
                 for pressed in [true, false] {
                     events.push_back(WindowEvent::PointerButton {
                         surface_id: surface_id.clone(),
@@ -522,14 +615,60 @@ impl ComponentHarness {
         }
         self.shell.dispatch_wayland()?;
         self.shell.process_effects();
-        self.settle()
+        self.settle()?;
+        if action == PointerAction::Click {
+            self.advance(FRAME)?;
+        }
+        self.await_child_surfaces()
     }
 
-    /// The pointer leaves the surface, then settle.
-    pub fn pointer_leave(&mut self) -> Result<(), HarnessError> {
+    /// A popover a press or hover asked for gets its surface a frame after
+    /// the script state that opens it renders; a click runs that frame, and
+    /// more run (a few at most) until the requested surfaces exist, so a test
+    /// reads the opened popover straight after the pointer action.
+    fn await_child_surfaces(&mut self) -> Result<(), HarnessError> {
+        for _ in 0..3 {
+            let runtime = self.component();
+            let requested = runtime.component.child_surface_requests();
+            let pending = requested.iter().any(|request| {
+                !runtime
+                    .children
+                    .iter()
+                    .any(|child| child.node_key == request.node_key && child.kind == request.kind)
+            });
+            if !pending {
+                break;
+            }
+            self.advance(FRAME)?;
+        }
+        Ok(())
+    }
+
+    /// `surface` if the component owns it, else the mounted surface.
+    pub(super) fn resolve_surface(&self, surface: Option<&str>) -> Result<String, HarnessError> {
+        let Some(surface) = surface else {
+            return Ok(self.surface_id.clone());
+        };
+        if surface == self.surface_id
+            || self
+                .component()
+                .children
+                .iter()
+                .any(|child| &*child.target.surface_id == surface)
+        {
+            Ok(surface.to_string())
+        } else {
+            Err(HarnessError::NoElement(format!("surface {surface}")))
+        }
+    }
+
+    /// The pointer leaves the surface (a child surface when named), then
+    /// settle.
+    pub fn pointer_leave(&mut self, surface: Option<&str>) -> Result<(), HarnessError> {
+        let surface = self.resolve_surface(surface)?;
         self.shell.pending_wayland_events.push_back(
             mesh_core_presentation::WindowEvent::PointerLeave {
-                surface_id: std::sync::Arc::from(self.surface_id.as_str()),
+                surface_id: std::sync::Arc::from(surface.as_str()),
             },
         );
         self.shell.dispatch_wayland()?;
@@ -537,8 +676,9 @@ impl ComponentHarness {
         self.settle()
     }
 
-    /// The centre of the element `key`, where pointer actions on it land.
-    pub fn element_centre(&self, key: &str) -> Result<(f32, f32), HarnessError> {
+    /// The centre of the element `key` in its own surface's coordinates,
+    /// and that surface when it is a child surface.
+    pub fn element_centre(&self, key: &str) -> Result<(Option<String>, f32, f32), HarnessError> {
         let element = self
             .query_all(&ElementQuery {
                 key: Some(key.to_string()),
@@ -548,6 +688,7 @@ impl ComponentHarness {
             .pop()
             .ok_or_else(|| HarnessError::NoElement(format!("key {key}")))?;
         Ok((
+            element.surface,
             element.rect.x + element.rect.width / 2.0,
             element.rect.y + element.rect.height / 2.0,
         ))
@@ -605,6 +746,51 @@ impl ComponentHarness {
             .flat_map(|module| module.instances)
             .flat_map(|instance| instance.active_issues)
             .collect()
+    }
+}
+
+/// `key` is `ancestor` or a descendant of it in the runtime key path.
+fn within_subtree(key: &str, ancestor: &str) -> bool {
+    key == ancestor
+        || key
+            .strip_prefix(ancestor)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// Put `replacement` where the node keyed `key` is in `tree`.
+fn replace_subtree(
+    tree: &mut mesh_core_elements::WidgetNode,
+    key: &str,
+    replacement: mesh_core_elements::WidgetNode,
+) -> bool {
+    let mut replacement = Some(replacement);
+    replace_in(tree, key, &mut replacement);
+    replacement.is_none()
+}
+
+fn replace_in(
+    node: &mut mesh_core_elements::WidgetNode,
+    key: &str,
+    replacement: &mut Option<mesh_core_elements::WidgetNode>,
+) {
+    if replacement.is_none() {
+        return;
+    }
+    if node.mesh_key() == Some(key) {
+        if let Some(replacement) = replacement.take() {
+            *node = replacement;
+        }
+        return;
+    }
+    for child in node.children.iter_mut() {
+        replace_in(child, key, replacement);
+    }
+    // A popover's wrapper in the parent is projected hidden while its
+    // content paints in the child surface; with the content in place, the
+    // path to it is not hidden.
+    if replacement.is_none() {
+        node.accessibility.hidden = false;
+        node.accessibility.visible = true;
     }
 }
 

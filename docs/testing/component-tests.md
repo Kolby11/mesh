@@ -87,7 +87,8 @@ A test file may `require` only `"mesh.test"`. Each test gets a fresh shell.
 | `ui:diagnostics()` | Active diagnostics of the module: `{ code, severity, message }`. |
 | `ui:press(key, mods?)` | Presses and releases `key` on the surface's focused element, through the shell's real keyboard path. `key` is a DOM key name (`Enter`, `Tab`, `Escape`, `ArrowDown`, `a`); `mods` is `{ ctrl, shift, alt }`. |
 | `ui:type(text)` | Delivers `text` as committed text input to the focused element, as an input method does; `oninput` fires. |
-| `ui:hover(x, y)`, `ui:tap(x, y)`, `ui:wheel(x, y, dy, dx?)`, `ui:leave()` | Real pointer input at surface coordinates (the space of `rect`): a move, a primary-button press and release, a wheel turn (positive `dy` scrolls down) or the pointer leaving the surface. They go through hit testing, hover state, `open-on="hover"` and click-opened popovers, unlike `el:click()`, which activates the element directly. |
+| `ui:hover(x, y, surface?)`, `ui:tap(x, y, surface?)`, `ui:wheel(x, y, dy, dx?, surface?)`, `ui:leave(surface?)` | Real pointer input at surface coordinates (the space of `rect`): a move, a primary-button press and release, a wheel turn (positive `dy` scrolls down) or the pointer leaving the surface. They go through hit testing, hover state, `open-on="hover"` and click-opened popovers, unlike `el:click()`, which activates the element directly. `surface` names a child surface (see `ui:popups()`) and the coordinates are then its own. |
+| `ui:popups()` | The component's child surfaces, `{ surface, node_key, kind, closing }`: promoted popovers, tooltips and windows. A popover is a child surface only while open (click or hover its trigger first). |
 
 A query is a table of fields that must all match, or a string as shorthand
 for `{ name = "…" }`:
@@ -100,6 +101,33 @@ for `{ name = "…" }`:
 | `text` | A `<text>` element whose content contains the string. |
 | `class`, `tag`, `key` | A class, the tag, or the element's runtime key. |
 | `hidden = true` | Also elements that are hidden or not displayed. |
+
+### Popovers
+
+A `<popover>` the shell promotes (every one, in the headless shell) is an
+`xdg_popup` child surface; so are tooltips and nodes that overflow the surface
+(the carousel's edge cards). Open a popover as a user does: `trigger:tap()` for
+`open-on="click"`, `trigger:hover()` for `open-on="hover"`; a tap runs the
+frames the popup needs, so it can be read straight after. A press acts on the
+geometry the surface has at that moment, so let entrance animations finish
+first (`h.advance(1000)` after mounting a bar whose pill animates in).
+
+Queries and `ui:text()` see the tree with each child surface's content in
+place of the parent's hidden copy of it, in authored order. An element inside
+a child surface has `surface` set to the child's id and a `rect` in that
+surface's coordinates (shadow padding included), so `el:tap()`, `el:hover()`
+and `el:wheel()` deliver pointer input to the child surface at the translated
+point, as the compositor would. `el:click()` and the key actions find the
+element by key as always. `ui:screenshot(path, surface)` and
+`ui:expect_image(path, { surface = … })` capture the child's own buffer; the
+parent's screenshot does not contain it, because the compositor composites
+popups.
+
+```luau
+ui:find({ class = "island-trigger" }):tap()
+ui:find({ role = "button", name = "Next track" }):tap()
+h.expect(ui:calls("mesh.media")[1].method).equals("next")
+```
 
 ### Elements
 

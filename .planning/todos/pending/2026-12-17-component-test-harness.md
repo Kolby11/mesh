@@ -69,7 +69,7 @@ test cannot reach component internals: it sees what a user or a provider sees.
    frames, render and per-stage time, node visits per pass, as
    `{ min, median, max }` over the runs; printed by `mesh-shell test`.
 3. Pixels **landed 2026-12-17**: `ui:screenshot(path)`, `ui:expect_image`
-   with tolerance, `--update-images`. Scale per mount, host width, `ui:surface_requests` and optimistic `stateBinding` stand-ins landed 2026-12-18. (Keyboard landed 2026-12-17: `ui:press`,
+   with tolerance, `--update-images`. Scale per mount, host width, `ui:surface_requests` and optimistic `stateBinding` stand-ins landed 2026-12-18. Promoted popovers landed 2026-12-18: queries and `ui:text()` include open child surfaces, element and `ui:tap(x, y, surface)` pointer input routes to them in their own coordinates, `ui:popups()`, per-surface screenshots. (Keyboard landed 2026-12-17: `ui:press`,
    `ui:type`; locale and theme already work through `settings`/`theme`.)
 
 ## Risks

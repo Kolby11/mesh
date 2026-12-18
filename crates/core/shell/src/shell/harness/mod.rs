@@ -24,6 +24,7 @@ mod query;
 #[cfg(any(test, feature = "harness"))]
 pub use component::{
     ComponentHarness, DEFAULT_OUTPUT, HarnessError, MountOptions, OutputSize, PointerAction,
+    PopupInfo,
 };
 #[cfg(any(test, feature = "harness"))]
 pub use luau::{TestOutcome, TestReport, UPDATE_IMAGES_ENV, run_module_tests};

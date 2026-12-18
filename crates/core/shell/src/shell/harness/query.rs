@@ -50,6 +50,10 @@ pub struct ElementSnapshot {
     #[serde(rename = "ref")]
     pub reference: Option<String>,
     pub rect: Rect,
+    /// The child surface the element is in, when it is not in the mounted
+    /// one; `rect` is then in that surface's coordinates.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub surface: Option<String>,
     pub visible: bool,
     pub focusable: bool,
     pub focused: bool,
@@ -146,6 +150,7 @@ fn snapshot(node: &WidgetNode, name: String, shown: bool) -> ElementSnapshot {
             width: node.layout.width,
             height: node.layout.height,
         },
+        surface: None,
         visible: shown && accessibility.visible,
         focusable: accessibility.focusable,
         focused: accessibility.focused,

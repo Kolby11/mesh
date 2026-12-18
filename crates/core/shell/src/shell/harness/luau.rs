@@ -331,10 +331,17 @@ fn surface_table(lua: &Lua) -> mlua::Result<Table> {
         })?,
     )?;
     surface.set(
+        "popups",
+        lua.create_function(|lua, _: Value| {
+            let popups = with_harness(|harness| Ok(harness.popups()))?;
+            lua.to_value(&popups)
+        })?,
+    )?;
+    surface.set(
         "screenshot",
-        lua.create_function(|_, (_, path): (Value, String)| {
+        lua.create_function(|_, (_, path, surface): (Value, String, Option<String>)| {
             let path = module_path(&path)?;
-            let image = with_harness(ComponentHarness::screenshot)?;
+            let image = with_harness(|harness| harness.screenshot(surface.as_deref()))?;
             image.write_png(&path).map_err(runtime)
         })?,
     )?;
@@ -352,7 +359,11 @@ fn surface_table(lua: &Lua) -> mlua::Result<Table> {
                 Some(options) => options.get::<Option<f64>>("max_diff_ratio")?.unwrap_or(0.0),
                 None => 0.0,
             };
-            let actual = with_harness(ComponentHarness::screenshot)?;
+            let surface = match &options {
+                Some(options) => options.get::<Option<String>>("surface")?,
+                None => None,
+            };
+            let actual = with_harness(|harness| harness.screenshot(surface.as_deref()))?;
             if !reference.exists() || std::env::var_os(UPDATE_IMAGES_ENV).is_some() {
                 return actual.write_png(&reference).map_err(runtime);
             }
@@ -397,28 +408,32 @@ fn surface_table(lua: &Lua) -> mlua::Result<Table> {
     )?;
     surface.set(
         "hover",
-        lua.create_function(|_, (_, x, y): (Value, f32, f32)| {
-            with_harness(|harness| harness.pointer(x, y, PointerAction::Move))
+        lua.create_function(|_, (_, x, y, on): (Value, f32, f32, Option<String>)| {
+            with_harness(|harness| harness.pointer_on(on.as_deref(), x, y, PointerAction::Move))
         })?,
     )?;
     surface.set(
         "tap",
-        lua.create_function(|_, (_, x, y): (Value, f32, f32)| {
-            with_harness(|harness| harness.pointer(x, y, PointerAction::Click))
+        lua.create_function(|_, (_, x, y, on): (Value, f32, f32, Option<String>)| {
+            with_harness(|harness| harness.pointer_on(on.as_deref(), x, y, PointerAction::Click))
         })?,
     )?;
     surface.set(
         "wheel",
         lua.create_function(
-            |_, (_, x, y, dy, dx): (Value, f32, f32, f32, Option<f32>)| {
+            |_, (_, x, y, dy, dx, on): (Value, f32, f32, f32, Option<f32>, Option<String>)| {
                 let dx = dx.unwrap_or(0.0);
-                with_harness(|harness| harness.pointer(x, y, PointerAction::Scroll { dx, dy }))
+                with_harness(|harness| {
+                    harness.pointer_on(on.as_deref(), x, y, PointerAction::Scroll { dx, dy })
+                })
             },
         )?,
     )?;
     surface.set(
         "leave",
-        lua.create_function(|_, _: Value| with_harness(|harness| harness.pointer_leave()))?,
+        lua.create_function(|_, (_, on): (Value, Option<String>)| {
+            with_harness(|harness| harness.pointer_leave(on.as_deref()))
+        })?,
     )?;
     surface.set(
         "measure",
@@ -559,8 +574,8 @@ fn element_table(lua: &Lua, element: ElementSnapshot) -> mlua::Result<Table> {
             name,
             lua.create_function(move |_, _: Value| {
                 with_harness(|harness| {
-                    let (x, y) = harness.element_centre(&key)?;
-                    harness.pointer(x, y, action)
+                    let (surface, x, y) = harness.element_centre(&key)?;
+                    harness.pointer_on(surface.as_deref(), x, y, action)
                 })
             })?,
         )?;
@@ -571,8 +586,8 @@ fn element_table(lua: &Lua, element: ElementSnapshot) -> mlua::Result<Table> {
         lua.create_function(move |_, (_, dy, dx): (Value, f32, Option<f32>)| {
             let dx = dx.unwrap_or(0.0);
             with_harness(|harness| {
-                let (x, y) = harness.element_centre(&wheel_key)?;
-                harness.pointer(x, y, PointerAction::Scroll { dx, dy })
+                let (surface, x, y) = harness.element_centre(&wheel_key)?;
+                harness.pointer_on(surface.as_deref(), x, y, PointerAction::Scroll { dx, dy })
             })
         })?,
     )?;

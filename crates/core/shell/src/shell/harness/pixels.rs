@@ -95,17 +95,25 @@ impl Image {
 }
 
 impl ComponentHarness {
-    /// The surface's last painted frame.
-    pub fn screenshot(&mut self) -> Result<Image, HarnessError> {
+    /// The last painted frame of the mounted surface, or of the child
+    /// surface `surface` (a popover's, say) when named. A child's image is
+    /// its own buffer, padding included; the parent's does not contain it.
+    pub fn screenshot(&mut self, surface: Option<&str>) -> Result<Image, HarnessError> {
         self.settle()?;
+        let surface = self.resolve_surface(surface)?;
         let runtime = self
             .shell
             .components
             .iter()
             .find(|runtime| runtime.surface_id == self.surface_id)
             .ok_or_else(|| HarnessError::Setup("the mounted surface is gone".into()))?;
-        let buffer = runtime
-            .parent
+        let target = runtime
+            .children
+            .iter()
+            .map(|child| &child.target)
+            .find(|target| &*target.surface_id == surface)
+            .unwrap_or(&runtime.parent);
+        let buffer = target
             .paint_buffer
             .as_ref()
             .and_then(|canvas| canvas.as_raster())

@@ -143,7 +143,7 @@ fn a_mount_scale_multiplies_the_painted_frame() {
             },
         )
         .unwrap()
-        .screenshot()
+        .screenshot(None)
         .unwrap()
     };
     let (one, two) = (shot(None), shot(Some(2.0)));
