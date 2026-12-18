@@ -75,6 +75,7 @@ end
     (themed `--glass-settings-group-fill`) as a grouped table. */
     .kit-row-frame {
         width: 100%;
+        flex-direction: column;
         height: auto;
         flex-shrink: 0;
     }

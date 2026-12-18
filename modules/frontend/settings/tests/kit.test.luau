@@ -142,15 +142,26 @@ test("a missing provider shows the page's empty state instead of blank groups", 
     h.expect(group(ui, "My devices")).equals(nil)
 end)
 
-test("controls are named by their row: steppers say which setting they change", function(h)
+test("continuous values are named sliders that write when the keyboard moves them", function(h)
     local ui = mount(h, { ["mesh.brightness"] = { available = true, level = 70 }, ["mesh.display"] = { available = true, night_light = false } }, "Display")
-    h.expect(ui:find({ role = "button", name = "Increase Brightness" })).exists()
+    local level = ui:find({ role = "slider", name = "Brightness" })
+    h.expect(level.disabled).equals(false)
+    h.expect(level.attrs["aria-valuetext"]).equals("70%")
     h.expect(ui:find({ role = "switch", name = "Night light" }).checked).equals(false)
     -- The temperature only applies while night light is on.
-    h.expect(ui:find({ role = "button", name = "Increase Colour temperature" }).disabled).equals(true)
+    h.expect(ui:find({ role = "slider", name = "Colour temperature" }).disabled).equals(true)
     h.service("mesh.display", { night_light = true })
     h.advance(100)
-    h.expect(ui:find({ role = "button", name = "Increase Colour temperature" }).disabled).equals(false)
+    h.expect(ui:find({ role = "slider", name = "Colour temperature" }).disabled).equals(false)
+    level:press("ArrowLeft")
+    h.advance(100)
+    local writes = {}
+    for _, call in ui:calls("mesh.brightness") do
+        if call.method == "set" then writes[#writes + 1] = call end
+    end
+    h.expect(#writes > 0).equals(true)
+
+    h.expect(writes[#writes].args.level).below(70)
 end)
 
 test("less-used rows fold behind a More options row", function(h)

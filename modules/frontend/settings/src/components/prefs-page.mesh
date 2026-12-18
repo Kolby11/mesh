@@ -6,7 +6,6 @@
 
 <template>
     <column class="settings-page" hidden={hidden}>
-        {#if kit}
         <column class="kit-page" class:kit-page-embedded={kit_embedded}>
             {#if not kit_embedded}
                 <SettingsPageHead parent={detail ~= "" and page_title or ""} title={detail ~= "" and detail_title or page_title}
@@ -46,6 +45,31 @@
                     <DisplayArrangement onopen={onNav} />
                 {:else if section.kind == "display_profiles"}
                     <DisplayProfiles />
+                {:else if section.kind == "master"}
+                    <AudioPage />
+                {:else if section.kind == "profile_grid"}
+                    <SettingsGroup title={section.title_text} description={section.copy_text} first={section.first}>
+                        <row class="profile-grid">
+                            {#for row in section.rows key={row.id}}
+                                <button class="profile-choice" class:profile-choice-active={row.disabled} disabled={row.disabled} aria-label={row.title} onclick={onAction(row.id)}>
+                                    <box class="profile-preview" aria-hidden="true" style:background={row.preview.surface}>
+                                        <column class="profile-preview-window" style:background={row.preview.surface_container_low}>
+                                            <row class="profile-preview-head">
+                                                <box class="profile-preview-dot" style:background={row.preview.primary} />
+                                                <box class="profile-preview-heading" style:background={row.preview.on_surface} />
+                                            </row>
+                                            <box class="profile-preview-line" style:background={row.preview.outline_variant} />
+                                            <box class="profile-preview-panel" style:background={row.preview.surface_container_high} />
+                                        </column>
+                                        <box class="profile-preview-accent" style:background={row.preview.primary} />
+                                    </box>
+                                    <text class="profile-choice-title">{row.title}</text>
+                                    <text class="profile-choice-meta" hidden={row.theme_text == ""}>{row.theme_text}</text>
+                                    <text class="profile-choice-meta profile-choice-state" hidden={not row.disabled}>{t('common.active')}</text>
+                                </button>
+                            {/for}
+                        </row>
+                    </SettingsGroup>
                 {:else if section.kind == "objects"}
                     <SettingsGroup title={section.title_text} description={section.copy_text} first={section.first}>
                         <row class="kit-object-grid">
@@ -86,6 +110,14 @@
                                             <box class="pref-switch-thumb" class:pref-switch-thumb-on={row.on} />
                                         </button>
                                     {/if}
+                                    {#if row.kind == "slider"}
+                                        <row class="kit-slider">
+                                            <slider class="kit-slider-track" min="{row.min}" max="{row.max}" step="{row.step}" value="{row.number}"
+                                                disabled={row.disabled} aria-label={row.title} aria-valuetext={row.value_text}
+                                                onchange={onSlide(row.id)} onrelease={onSlideCommit(row.id)} />
+                                            <text class="kit-slider-value" aria-hidden="true">{sliding.id == row.id and sliding.text or row.value_text}</text>
+                                        </row>
+                                    {/if}
                                     {#if row.kind == "stepper"}
                                         <row class="pref-stepper">
                                             <button class="pref-step" aria-label={t('pref.decrease') .. " " .. row.title} disabled={row.disabled} onclick={onStep(row.id, -1)}><text aria-hidden="true">−</text></button>
@@ -123,144 +155,6 @@
                 <text class="kit-empty-copy">{empty_copy}</text>
             </column>
         </column>
-        {:else}
-        <row class="pref-detail-head" hidden={detail == ""}>
-            <button class="pref-back" aria-label={t('pref.back')} onclick={onBack}>
-                <icon name="go-previous" size="16" />
-                <text class="pref-back-label">{t('pref.back')}</text>
-            </button>
-            <text class="pref-detail-title">{detail_title}</text>
-        </row>
-        <column class="settings-empty-state" hidden={empty_title == ""}>
-            <text class="settings-card-title">{empty_title}</text>
-            <text class="settings-card-meta">{empty_copy}</text>
-        </column>
-        <row class="pref-notice" role="alert" hidden={write_notice == ""}>
-            <text class="pref-notice-text">{write_notice}</text>
-            <button class="pref-notice-dismiss" aria-label={t('pref.dismiss')} title={t('pref.dismiss')} onclick={onDismissNotice}>
-                <icon name="window-close" size="14" />
-            </button>
-        </row>
-        <row class="pref-group battery-summary" hidden={battery_level == ""}>
-            <text class="battery-summary-value">{battery_level}</text>
-            <column class="pref-copy">
-                <text class="pref-title">{battery_status}</text>
-                <text class="pref-hint" hidden={battery_remaining == ""}>{battery_remaining}</text>
-            </column>
-        </row>
-        {#for band in view key={band.id}}
-            <row class="pref-band">
-                {#for lane in band.lanes key={lane.id}}
-                    <column class="pref-lane">
-                        {#for section in lane.sections key={section.id}}
-                            <column class="pref-section">
-                                {#if section.id == "master"}<AudioPage />{/if}
-                                {#if section.id == "arrangement"}<DisplayArrangement onopen={onNav} />{/if}
-                                {#if section.id == "display_profiles"}<DisplayProfiles />{/if}
-                                {#if section.id == "profiles" and has_profiles}
-                                    <row class="profile-grid">
-                                        {#for row in section.rows key={row.id}}
-                                            <button class="profile-choice" class:profile-choice-active={row.disabled} disabled={row.disabled} onclick={onAction(row.id)}>
-                                                <box class="profile-preview" aria-hidden="true" style:background={row.preview.surface}>
-                                                    <column class="profile-preview-window" style:background={row.preview.surface_container_low}>
-                                                        <row class="profile-preview-head">
-                                                            <box class="profile-preview-dot" style:background={row.preview.primary} />
-                                                            <box class="profile-preview-heading" style:background={row.preview.on_surface} />
-                                                        </row>
-                                                        <box class="profile-preview-line" style:background={row.preview.outline_variant} />
-                                                        <box class="profile-preview-panel" style:background={row.preview.surface_container_high} />
-                                                    </column>
-                                                    <box class="profile-preview-accent" style:background={row.preview.primary} />
-                                                </box>
-                                                <text class="pref-title">{row.label_text}</text>
-                                                <text class="pref-hint" hidden={row.theme_text == ""}>{row.theme_text}</text>
-                                                <text class="pref-hint profile-choice-state" hidden={not row.disabled}>{t('common.active')}</text>
-                                            </button>
-                                        {/for}
-                                    </row>
-                                {/if}
-                                {#if section.id ~= "master" and section.id ~= "arrangement" and section.id ~= "display_profiles" and not (section.id == "profiles" and has_profiles)}
-                                    <column class="pref-group">
-                                        <text class="pref-section-title" hidden={section.title_text == "" and section.title == ""}>{section.title_text ~= "" and section.title_text or t(section.title)}</text>
-                                        <text class="pref-section-copy" hidden={section.copy_text == ""}>{section.copy_text}</text>
-                                        {#for row in section.rows key={row.id}}
-                                            <box class="pref-divider" hidden={row.first} />
-                                            {#if row.kind == "nav"}
-                                                <button class="pref-row pref-row-nav" class:pref-row-first={row.first} aria-label={row.label_text ~= "" and row.label_text or t(row.label)} onclick={onNav(row.id)}>
-                                                    <text class="pref-title">{row.label_text ~= "" and row.label_text or t(row.label)}</text>
-                                                    <row class="pref-nav-end">
-                                                        <text class="pref-nav-value">{row.value_text}</text>
-                                                        <icon class="pref-nav-chevron" name="go-next" size="16" />
-                                                    </row>
-                                                </button>
-                                            {/if}
-                                            {#if row.kind == "action" and row.label_text == ""}
-                                                <button class="pref-row pref-row-nav" class:pref-row-first={row.first} disabled={row.disabled} aria-label={t(row.label)} onclick={onAction(row.id)}>
-                                                    <column class="pref-copy">
-                                                        <text class="pref-title" class:pref-title-danger={row.danger} class:pref-title-disabled={row.disabled}>{t(row.label)}</text>
-                                                        <text class="pref-hint" hidden={row.copy_text == ""}>{row.copy_text}</text>
-                                                    </column>
-                                                </button>
-                                            {/if}
-                                            {#if row.kind ~= "nav" and not (row.kind == "action" and row.label_text == "")}
-                                                <row class="pref-row" class:pref-row-first={row.first}>
-                                                    <column class="pref-copy">
-                                                        <text class="pref-title">{row.label_text ~= "" and row.label_text or t(row.label)}</text>
-                                                        <text class="pref-hint" hidden={row.copy_text == ""}>{row.copy_text}</text>
-                                                        {#if row.kind == "choice"}
-                                                            <row class="pref-choices">
-                                                                {#for opt in row.options key={opt.id}}
-                                                                    <button class="pref-choice" class:pref-choice-active={opt.active} aria-pressed={opt.active} disabled={row.disabled} onclick={onChoice(row.id, opt.id)}>
-                                                                        <text>{t(opt.label)}</text>
-                                                                    </button>
-                                                                {/for}
-                                                            </row>
-                                                        {/if}
-                                                    </column>
-                                                    {#if row.kind == "switch"}
-                                                        <button class="pref-switch" class:pref-switch-on={row.on} role="switch" aria-checked={row.on} aria-label={row.label_text ~= "" and row.label_text or t(row.label)} disabled={row.disabled} onclick={onToggle(row.id)}>
-                                                            <box class="pref-switch-thumb" class:pref-switch-thumb-on={row.on} />
-                                                        </button>
-                                                    {/if}
-                                                    {#if row.kind == "stepper"}
-                                                        <row class="pref-stepper">
-                                                            <button class="pref-step" aria-label={t('pref.decrease')} disabled={row.disabled} onclick={onStep(row.id, -1)}><text>−</text></button>
-                                                            <text class="pref-value">{row.value_text}</text>
-                                                            <button class="pref-step" aria-label={t('pref.increase')} disabled={row.disabled} onclick={onStep(row.id, 1)}><text>+</text></button>
-                                                        </row>
-                                                    {/if}
-                                                    {#if row.kind == "text"}
-                                                        <input class="pref-input" value={row.query} oninput={onFieldInput} placeholder={row.placeholder} aria-label={t(row.label)} />
-                                                    {/if}
-                                                    {#if row.kind == "secret"}
-                                                        <password class="pref-input" value={row.query} oninput={onSecretInput} placeholder={row.placeholder} aria-label={t(row.label)} />
-                                                    {/if}
-                                                    {#if row.kind == "meter"}
-                                                        <column class="pref-meter-box">
-                                                            <progress class="pref-meter" value={row.fraction} min="0" max="1" />
-                                                            <text class="pref-hint pref-meter-text">{row.value_text}</text>
-                                                        </column>
-                                                    {/if}
-                                                    {#if row.kind == "info"}
-                                                        <text class="pref-info">{row.value_text}</text>
-                                                    {/if}
-                                                    {#if row.kind == "action"}
-                                                        <button class="pref-action" class:pref-action-danger={row.danger} disabled={row.disabled} onclick={onAction(row.id)}>
-                                                            <text>{t(row.action_label)}</text>
-                                                        </button>
-                                                    {/if}
-                                                </row>
-                                            {/if}
-                                        {/for}
-                                    </column>
-                                {/if}
-                            </column>
-                        {/for}
-                    </column>
-                {/for}
-            </row>
-        {/for}
-        {/if}
     </column>
 </template>
 
@@ -331,19 +225,15 @@ local DEFAULTS = {
     reduce_transparency = false,
 }
 
-view = {}
--- Pages drawn with the shared group/row anatomy (kit/), one column in source
--- order. `embedded` pages sit inside another page and draw no header. The
--- rest keep the card layout until they are moved over.
-local KIT_PAGES = {
-    wifi = "page", bluetooth = "page", display = "page",
-    appearance = "embedded", appearance_windows = "embedded",
-}
-kit = false
+-- Pages that sit inside another page draw no page head and start without a
+-- leading gap; every other page is a full page.
+local EMBEDDED = { appearance = true, appearance_windows = true }
 kit_embedded = false
 -- Groups whose folded rows are shown; `open_revision` makes the view rebuild.
 open_sections = {}
 open_revision = 0
+-- The slider being dragged and its formatted value, shown before the write.
+sliding = { id = "", text = "" }
 kit_view = {}
 page_title = ""
 page_subtitle = ""
@@ -528,6 +418,14 @@ local function stepper(id, step, lo, hi, extra)
     return row
 end
 
+-- A continuous value (a level, a duration, a temperature) is a slider; a
+-- stepper stays for small counts.
+local function slider(id, step, lo, hi, extra)
+    local row = stepper(id, step, lo, hi, extra)
+    row.slider = true
+    return row
+end
+
 local function info(id, get)
     return { id = id, kind = "info", label = "pref." .. id, copy = "", get = get }
 end
@@ -638,7 +536,7 @@ PAGES.notifications = {
     -- Provider settings can only be written while the provider is part of the
     -- running shell; elsewhere the write is rejected.
     { id = "banners", title = "pref.section.banners", copy = "", rows = {
-        stepper("banner_duration_s", 1, 2, 30, {
+        slider("banner_duration_s", 1, 2, 30, {
             fmt = suffix(" s"),
             get = function() return number(provider_setting(NOTIFICATIONS_MODULE, "timeout_seconds", 6), 6) end,
             set = function(value) write_provider_setting(NOTIFICATIONS_MODULE, "timeout_seconds", value) end,
@@ -663,7 +561,7 @@ local PROFILE_TO_UI = { ["power-saver"] = "saver", balanced = "balanced", perfor
 local UI_TO_PROFILE = { saver = "power-saver", balanced = "balanced", performance = "performance" }
 
 local function idle_row(kind, id, step, hi)
-    return stepper(id, step, 0, hi, {
+    return slider(id, step, 0, hi, {
         fmt = minutes_or_never,
         get = function() return usable(idle) and number(idle[kind .. "_after_min"], 0) or 0 end,
         set = function(value) if usable(idle) then idle.set_timeout(kind, value) end end,
@@ -689,7 +587,7 @@ PAGES.power = {
             disabled = needs(profile),
         }),
         sw("show_battery_percent"),
-        stepper("low_battery_percent", 5, 5, 50, { fmt = suffix("%") }),
+        slider("low_battery_percent", 5, 5, 50, { fmt = suffix("%") }),
     } },
     { id = "idle", title = "pref.section.idle", copy = "pref.section.idle.copy", rows = {
         sw("caffeine", {
@@ -751,7 +649,7 @@ end
 
 PAGES.display = {
     { id = "screen", title = "pref.section.screen", copy = "", rows = {
-        stepper("brightness", 10, 5, 100, {
+        slider("brightness", 10, 5, 100, {
             icon = "display-brightness-medium",
             fmt = suffix("%"),
             get = function() return usable(brightness) and brightness.level or 0 end,
@@ -769,7 +667,7 @@ PAGES.display = {
             end,
             disabled = needs(brightness),
         }),
-        stepper("shell_scale", 25, 75, 200, {
+        slider("shell_scale", 25, 75, 200, {
             icon = "view-grid",
             fmt = suffix("%"),
             get = function() return number(theme_shell().shell_scale, 100) end,
@@ -784,7 +682,7 @@ PAGES.display = {
             set = function(value) if usable(display) then display.set_night_light(value, display.night_light_kelvin) end end,
             disabled = needs(display),
         }),
-        stepper("night_light_kelvin", 250, 2500, 6000, {
+        slider("night_light_kelvin", 250, 2500, 6000, {
             fmt = suffix(" K"),
             get = function() return usable(display) and display.night_light_kelvin or 4500 end,
             set = function(value) if usable(display) then display.set_night_light(display.night_light, value) end end,
@@ -804,7 +702,7 @@ PAGES.display = {
 
 PAGES.pointer = {
     { id = "pointer", title = "pref.section.pointer", copy = "", rows = {
-        stepper("pointer_speed", 1, -10, 10, {
+        slider("pointer_speed", 1, -10, 10, {
             get = function() return usable(input) and input.pointer_speed or 0 end,
             set = function(value) if usable(input) then input.set_pointer_speed(value) end end,
             disabled = needs(input),
@@ -973,7 +871,7 @@ local reduce_transparency_row = sw("reduce_transparency", {
 
 PAGES.accessibility = {
     { id = "assist", title = "pref.section.assist", copy = "pref.section.assist.copy", rows = {
-        stepper("base_size", 1, 10, 32, {
+        slider("base_size", 1, 10, 32, {
             fmt = suffix(" px"),
             get = function() return number(theme_shell().base_size, 14) end,
             set = function(value) if theme then theme.set_font_size(value) end end,
@@ -1098,7 +996,7 @@ local function advanced(row)
 end
 
 local function window_stepper(id, key, hi)
-    return stepper(id, 1, 0, hi, {
+    return slider(id, 1, 0, hi, {
         fmt = suffix(" px"),
         get = function() return number(window_look()[key], 0) end,
         set = function(value)
@@ -1641,6 +1539,17 @@ DETAIL.device = function(id)
     return sections
 end
 
+LISTS.power = function()
+    if not usable(power) then return {} end
+    local remaining = duration_text(power.charging and power.time_to_full_minutes or power.time_remaining_minutes)
+    local status = percent(power.level) .. " · " .. t(power.charging and "pref.charging" or "pref.on_battery")
+    if remaining ~= t("pref.never") then status = status .. " · " .. remaining end
+    return { {
+        id = "battery_hero", kind = "hero", title = "pref.section.battery", icon = power.charging and "battery-full-charging" or "battery-good",
+        status = status, on = true, rows = {},
+    } }
+end
+
 -- ===== Sound ================================================================
 
 local function audio_nodes(kind)
@@ -1660,6 +1569,8 @@ local function node_summary(n)
     return text
 end
 
+local AUDIO_ICONS = { sinks = "audio-volume-high", sources = "audio-input-microphone", streams = "media-playback-start" }
+
 LISTS.audio = function()
     local sections = {}
     if not usable(audio_devices) then
@@ -1668,7 +1579,12 @@ LISTS.audio = function()
     end
     local function list(kind, prefix, title, empty_id)
         local rows = {}
-        for _, n in ipairs(audio_nodes(kind)) do rows[#rows + 1] = nav(prefix .. ":" .. n.id, n.name, node_summary(n)) end
+        local icon = AUDIO_ICONS[kind]
+        for _, n in ipairs(audio_nodes(kind)) do
+            local row = nav(prefix .. ":" .. n.id, n.name, node_summary(n))
+            row.icon = icon
+            rows[#rows + 1] = row
+        end
         if #rows == 0 then rows[1] = info(empty_id, function() return "" end) end
         sections[#sections + 1] = { id = kind, title = title, copy = "", rows = rows }
     end
@@ -1688,7 +1604,7 @@ DETAIL.audio = function(id)
     local numeric = tonumber(node_id)
     local rows = {
         kv("node_id", node_id),
-        stepper("node_volume", 5, 0, 150, {
+        slider("node_volume", 5, 0, 150, {
             fmt = suffix("%"),
             get = function() local live = find_node(kind, node_id); return live and live.volume or 0 end,
             set = function(value) audio_devices.set_volume(numeric, value) end,
@@ -1839,7 +1755,9 @@ local function dynamic_sections(page)
         for i = 1, math.min(#installed, 12) do
             local app = installed[i]
             local id = tostring(app.id or app.name or i)
-            list[#list + 1] = nav("app:" .. id, tostring(app.name or id), app.running and t("pref.running") or "")
+            local row = nav("app:" .. id, tostring(app.name or id), app.running and t("pref.running") or "")
+            row.icon = "application-x-executable"
+            list[#list + 1] = row
         end
         if #list == 0 then list[1] = info("apps_empty", function() return "" end) end
         return { { id = "installed", title = "pref.section.installed", copy = "pref.section.installed.copy", rows = list } }
@@ -1899,7 +1817,7 @@ local function dynamic_sections(page)
             disabled = function() return output_mode().has_profile ~= true end,
         })
         return {
-            { id = "profiles", title = "pref.section.profiles", copy = "pref.section.profiles.copy", rows = list },
+            { id = "profiles", kind = #profiles > 0 and "profile_grid" or nil, title = "pref.section.profiles", copy = "pref.section.profiles.copy", rows = list },
             { id = "placement", title = "pref.section.placement", copy = "pref.section.placement.copy", rows = placement },
         }
     end
@@ -1924,6 +1842,27 @@ local function format_value(def, value)
     return tostring(tonumber(value) or 0)
 end
 
+-- Leading icons for rows that do not set one; rows without either keep an
+-- empty icon column so their text still lines up.
+local ROW_ICONS = {
+    dnd = "notifications-disabled", banner_duration_s = "timer", max_banners = "preferences-desktop-notification", history = "notifications",
+    power_mode = "power-profile", show_battery_percent = "battery-good", low_battery_percent = "battery-low", caffeine = "keep-awake",
+    idle_managed = "settings", dim_after_min = "display-brightness-low", blank_after_min = "display-brightness-off", suspend_after_min = "system-suspend",
+    session_suspend = "system-suspend", session_reboot = "system-reboot", session_poweroff = "system-shutdown",
+    power_health = "battery-good", power_draw = "utilities-system-monitor",
+    pointer_speed = "input-mouse", left_handed = "input-mouse", cursor_size = "object-select",
+    natural_scroll = "go-down", tap_to_click = "object-select", disable_while_typing = "input-keyboard",
+    locale = "language", auto_time = "clock", timezone = "preferences-desktop-locale", clock_24h = "clock", first_day = "x-office-calendar",
+    units = "weather-clear", zone_search = "system-search",
+    base_size = "document-edit", large_cursor = "object-select", high_contrast = "preferences-desktop-accessibility",
+    reduce_motion = "preferences-desktop-accessibility", reduce_transparency = "blur",
+    lock_on_suspend = "lock", lock_timeout_min = "lock",
+    user_name = "avatar-default", session_service = "system-users",
+    dock_side = "view-dual", dock_side_shell = "view-dual", output_mode = "video-display", output_mode_shell = "video-display",
+    node_volume = "audio-volume-high", node_muted = "audio-volume-muted", node_default = "object-select",
+    memory = "memory", swap = "memory", storage = "drive-harddisk",
+}
+
 local EMPTY_ICONS = { wifi = "network-wireless-offline", bluetooth = "bluetooth", notifications = "notifications-disabled" }
 
 local MISSING = {
@@ -1937,60 +1876,6 @@ local MISSING = {
         if not usable(notifications) then return "pref.notifications_unavailable", "pref.notifications_unavailable.copy" end
     end,
 }
-
-battery_level = ""
-battery_status = ""
-battery_remaining = ""
-
-local function sync_battery(page)
-    battery_level = ""
-    if page ~= "power" or not usable(power) then return end
-    battery_level = percent(power.level)
-    battery_status = t(power.charging and "pref.charging" or "pref.on_battery")
-    local remaining = power.charging and power.time_to_full_minutes or power.time_remaining_minutes
-    battery_remaining = duration_text(remaining)
-end
-
-has_profiles = false
-
-local PAGE_LAYOUT = {
-    wifi = { { { "radio" } }, { { "available" }, { "vpn", "sharing", "saved" } } },
-    display = { { { "arrangement" } }, { { "display_profiles" } }, { { "outputs" } }, { { "screen" }, { "comfort" } }, { { "refresh_policy" } } },
-    pointer = { { { "pointer" }, { "scroll" } } },
-    power = { { { "battery" } }, { { "profile" } }, { { "idle" }, { "session" } } },
-    audio = { { { "master", "sinks" }, { "sources", "none" } }, { { "streams" } } },
-    language = { { { "language" }, { "time", "zone" } }, { { "formats" } } },
-    accessibility = { { { "vision" }, { "assist" } } },
-    notifications = { { { "delivery" } }, { { "banners" }, { "centre" } }, { { "notify_apps" } } },
-    privacy = { { { "capabilities" } }, { { "lock" } } },
-    device = { { { "identity", "software", "hardware" }, { "memory", "storage", "battery", "runtime", "network", "displays" } } },
-}
-
-local function arrange_sections(page, sections)
-    local bands, remaining = {}, {}
-    for _, section in ipairs(sections) do remaining[section.id] = section end
-    for index, band in ipairs(PAGE_LAYOUT[page] or {}) do
-        local lanes = {}
-        for lane_index, ids in ipairs(band) do
-            local cards = {}
-            for _, id in ipairs(ids) do
-                local card = remaining[id]
-                if card then
-                    cards[#cards + 1] = card
-                    remaining[id] = nil
-                end
-            end
-            if #cards > 0 then lanes[#lanes + 1] = { id = lane_index, sections = cards } end
-        end
-        if #lanes > 0 then bands[#bands + 1] = { id = "band:" .. index, lanes = lanes } end
-    end
-    for _, section in ipairs(sections) do
-        if remaining[section.id] then
-            bands[#bands + 1] = { id = section.id, lanes = { { id = 1, sections = { section } } } }
-        end
-    end
-    return bands
-end
 
 local function build_view(page)
     row_index = {}
@@ -2015,7 +1900,7 @@ local function build_view(page)
         for _, section in ipairs(dynamic_sections(page)) do source[#source + 1] = section end
     end
     local profile_themes
-    local is_kit = KIT_PAGES[page] ~= nil
+    local embedded = EMBEDDED[page] == true
     local function row_model(def)
         row_index[def.id] = def
         local value = (def.kind == "switch" or def.kind == "stepper" or def.kind == "choice") and current_value(def) or nil
@@ -2024,7 +1909,7 @@ local function build_view(page)
             on = def.kind == "switch" and value == true or false, query = def.query or "", placeholder = def.placeholder or "",
             value_text = "", label_text = def.label_text or "", action_label = def.action_label or "",
             danger = def.danger == true, options = {}, fraction = math.clamp(tonumber(def.fraction) or 0, 0, 1),
-            icon = def.icon or "", active = def.active == true, meter = tonumber(def.meter) or -1,
+            icon = def.icon or ROW_ICONS[def.id] or "", active = def.active == true, meter = tonumber(def.meter) or -1,
         }
         row.title = row.label_text ~= "" and row.label_text or t(row.label)
         if def.description then row.copy_text = def.description end
@@ -2034,6 +1919,11 @@ local function build_view(page)
         end
         if def.kind == "stepper" then
             row.value_text = format_value(def, value)
+            if def.slider then
+                row.kind = "slider"
+                row.number = tonumber(value) or def.min or 0
+                row.min, row.max, row.step = def.min or 0, def.max or 100, def.step or 1
+            end
         elseif def.kind == "info" then
             row.value_text = def.get and tostring(def.get()) or ""
         elseif def.kind == "nav" then
@@ -2046,9 +1936,9 @@ local function build_view(page)
             end
         end
         -- A label-less action is the whole row (Disconnect, Forget).
-        if is_kit and def.kind == "action" and row.label_text == "" then row.kind = "command" end
+        if def.kind == "action" and row.label_text == "" then row.kind = "command" end
         -- A sentence does not fit the value column; it reads as the row's description.
-        if is_kit and def.kind == "info" and #row.value_text > 40 then
+        if def.kind == "info" and #row.value_text > 40 then
             row.copy_text, row.value_text = row.value_text, ""
         end
         row.advanced = def.advanced == true
@@ -2074,38 +1964,27 @@ local function build_view(page)
             }
         end
     end
-    sync_battery(page)
-    has_profiles = page == "shell" and packages ~= nil and #(packages.profiles or {}) > 0
     if page == "display" and detail == "" and usable(display) and #display.outputs > 0 then
         -- The arrangement lists every monitor and opens each one's settings,
-        -- so the kit page drops the separate monitor list.
-        if is_kit then
-            for index = #sections, 1, -1 do
-                if sections[index].id == "outputs" then table.remove(sections, index) end
-            end
+        -- so the page drops the separate monitor list.
+        for index = #sections, 1, -1 do
+            if sections[index].id == "outputs" then table.remove(sections, index) end
         end
-        table.insert(sections, 1, { id = "arrangement" })
-        if type(display.profiles) == "table" then table.insert(sections, 2, { id = "display_profiles" }) end
+        table.insert(sections, 1, { id = "arrangement", kind = "arrangement" })
+        if type(display.profiles) == "table" then table.insert(sections, 2, { id = "display_profiles", kind = "display_profiles" }) end
     end
-    if page == "audio" and detail == "" then sections[#sections + 1] = { id = "master" } end
-    kit = is_kit
-    kit_embedded = KIT_PAGES[page] == "embedded"
-    page_title = KIT_PAGES[page] == "page" and t("page." .. page .. ".title") or ""
-    page_subtitle = KIT_PAGES[page] == "page" and tc("page." .. page .. ".subtitle") or ""
-    if is_kit then
-        view = {}
-        local list = {}
-        for _, section in ipairs(sections) do
-            if section.id == "arrangement" or section.id == "display_profiles" then section.kind = section.id end
-            if section.title_text == "" and section.title ~= nil and section.title ~= "" then section.title_text = t(section.title) end
-            section.first = #list == 0 and KIT_PAGES[page] ~= "embedded"
-            list[#list + 1] = section
-        end
-        kit_view = list
-    else
-        kit_view = {}
-        view = arrange_sections(detail == "" and page or "", sections)
+    if page == "audio" and detail == "" then table.insert(sections, 1, { id = "master", kind = "master" }) end
+    kit_embedded = embedded
+    page_title = embedded and "" or t("page." .. page .. ".title")
+    page_subtitle = embedded and "" or tc("page." .. page .. ".subtitle")
+    local list = {}
+    for _, section in ipairs(sections) do
+        section.title_text = section.title_text or ""
+        if section.title_text == "" and section.title ~= nil and section.title ~= "" then section.title_text = t(section.title) end
+        section.first = #list == 0 and not embedded
+        list[#list + 1] = section
     end
+    kit_view = list
 end
 
 -- Sources that change often (scans, per-second counters, PipeWire streams),
@@ -2182,6 +2061,24 @@ function onStep(id, direction)
     local next_value = math.clamp(current + direction * (def.step or 1), def.min or 0, def.max or 100)
     if next_value == math.floor(next_value) then next_value = math.floor(next_value) end
     write(def, next_value)
+end
+
+local function slider_value(def, value)
+    if type(value) == "table" then value = value.value end
+    return math.clamp(math.floor((tonumber(value) or def.min or 0) + 0.5), def.min or 0, def.max or 100)
+end
+
+function onSlide(id, value)
+    local def = row_index[id]
+    if not def or row_disabled(def) then return end
+    sliding = { id = id, text = format_value(def, slider_value(def, value)) }
+end
+
+function onSlideCommit(id, value)
+    local def = row_index[id]
+    sliding = { id = "", text = "" }
+    if not def or row_disabled(def) then return end
+    write(def, slider_value(def, value))
 end
 
 function onAction(id)
@@ -2311,17 +2208,20 @@ end
         flex-wrap: wrap;
     }
 
-
-    .pref-group.battery-summary { padding: 14px 18px; gap: 22px; align-items: center; }
-    .battery-summary-value {
-        height: auto;
-        flex-shrink: 0;
-        font-family: var(--typography-family-brand);
-        font-size: 42px;
-        font-weight: 800;
-        color: var(--glass-settings-text);
+    .kit-slider { width: 300px; max-width: 100%; height: auto; gap: 12px; align-items: center; flex-shrink: 1; }
+    .kit-slider-track { flex-grow: 1; min-width: 120px; }
+    .kit-slider-value {
+        min-width: 64px;
+        text-align: right;
+        color: var(--glass-settings-text-muted);
+        font-size: var(--typography-size-sm);
+        font-feature-settings: "tnum";
     }
-    .profile-grid { width: 100%; gap: 14px; flex-wrap: wrap; }
+
+    .profile-choice-title { height: auto; color: var(--glass-settings-text); font-size: var(--typography-size-sm); font-weight: 600; }
+    .profile-choice-meta { height: auto; color: var(--glass-settings-text-muted); font-size: var(--typography-size-xs); }
+
+    .profile-grid { width: 100%; gap: 14px; flex-wrap: wrap; padding: 6px var(--glass-settings-group-inset) 12px; }
     .profile-choice {
         min-width: 124px;
         flex-basis: 20%;
@@ -2382,50 +2282,6 @@ end
         height: 14px;
         border-radius: var(--radius-full);
     }
-    .pref-band { width: 100%; gap: 14px; flex-wrap: wrap; align-items: flex-start; }
-    .pref-lane { flex-basis: 270px; flex-grow: 1; min-width: 0; max-width: 100%; gap: 14px; }
-    .pref-section { width: 100%; gap: 8px; height: auto; flex-shrink: 0; }
-    .pref-section-title {
-        height: auto;
-        flex-shrink: 0;
-        padding: 12px 18px 3px;
-        color: var(--glass-settings-text-muted);
-        font-size: var(--typography-size-xs);
-        font-weight: 700;
-        letter-spacing: 1px;
-        text-transform: uppercase;
-    }
-    .pref-section-copy { height: auto; flex-shrink: 0; padding: 0 18px 6px; color: var(--glass-settings-text-muted); font-size: var(--typography-size-xs); line-height: 1.45; }
-    .pref-group {
-        width: 100%;
-        height: auto;
-        flex-shrink: 0;
-        gap: 0;
-        border-radius: var(--glass-radius-card);
-        border-width: var(--glass-border-width);
-        border-style: solid;
-        border-color: var(--glass-settings-rim);
-        background: var(--glass-settings-inset);
-        box-shadow: var(--glass-shadow-group);
-    }
-    .pref-row {
-        width: 100%;
-        min-height: 44px;
-        padding: var(--glass-settings-row-padding) 18px;
-        gap: 12px;
-        align-items: center;
-        justify-content: space-between;
-        border-radius: 0;
-        border-width: 0;
-        background: transparent;
-    }
-    .pref-divider { width: 100%; height: 1px; flex-shrink: 0; background-color: var(--glass-settings-divider); opacity: 0.6; }
-    .pref-row-nav:hover { background: var(--glass-control-fill-hover); }
-    .pref-row-nav:focus-visible { background: var(--glass-control-fill-hover); }
-    .pref-copy { flex-grow: 1; min-width: 0; gap: 2px; height: auto; }
-    .pref-title { color: var(--glass-settings-text); font-size: var(--typography-size-sm); font-weight: 600; }
-    .pref-title-danger { color: var(--color-error); }
-    .pref-title-disabled { opacity: 0.45; }
     .pref-notice {
         width: 100%;
         height: auto;
@@ -2451,29 +2307,6 @@ end
         color: var(--glass-settings-text-muted);
     }
     .pref-notice-dismiss:hover { background: var(--glass-control-fill-hover); }
-    /* Auto height: themes give text a fixed one-line height, which clipped a
-    hint that wraps beside a stepper. */
-    .pref-hint { height: auto; color: var(--glass-settings-text-muted); font-size: var(--typography-size-xs); line-height: 1.4; }
-    .pref-info { color: var(--glass-settings-text-muted); font-size: var(--typography-size-sm); text-align: right; max-width: 60%; }
-    .pref-nav-end { align-items: center; gap: 8px; flex-shrink: 0; }
-    .pref-nav-value { color: var(--glass-settings-text-muted); font-size: var(--typography-size-sm); }
-    .pref-nav-chevron { color: var(--glass-settings-text-muted); }
-
-    .pref-detail-head { width: 100%; height: auto; flex-shrink: 0; align-items: center; gap: 12px; padding-bottom: 4px; }
-    .pref-back {
-        height: 36px;
-        flex-shrink: 0;
-        padding: 0 12px 0 8px;
-        gap: 4px;
-        align-items: center;
-        border-radius: var(--glass-radius-round);
-        border-width: 0;
-        background: var(--color-surface-container-high);
-        color: var(--glass-settings-text);
-    }
-    .pref-back:hover { background: var(--color-surface-container-highest); }
-    .pref-back-label { font-size: var(--typography-size-sm); font-weight: 600; }
-    .pref-detail-title { color: var(--glass-settings-text); font-size: var(--typography-size-lg); font-weight: 700; }
 
     .pref-switch {
         width: 44px;
@@ -2542,21 +2375,6 @@ end
     .pref-choice-active,
     .pref-choice-active:hover { background-color: var(--color-primary); color: var(--color-on-primary); font-weight: 700; }
     .pref-choice:disabled { opacity: 0.4; }
-
-    .pref-action {
-        min-height: 34px;
-        padding: 6px 16px;
-        flex-shrink: 0;
-        border-radius: var(--glass-radius-round);
-        border-width: 0;
-        background-color: var(--color-surface-container-highest);
-        color: var(--glass-settings-text);
-        font-size: var(--typography-size-sm);
-        font-weight: 600;
-    }
-    .pref-action:hover { background-color: var(--color-surface-bright); }
-    .pref-action:disabled { opacity: 0.4; }
-    .pref-action-danger { color: var(--color-error); }
 
     /* After the base .pref-choice rules (no specificity): kit choice chips
     hug their labels, since a row of equal full-width slabs read as several
