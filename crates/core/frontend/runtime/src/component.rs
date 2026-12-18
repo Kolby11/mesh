@@ -799,6 +799,11 @@ pub struct FrontendSurfaceComponent {
     /// module must not duplicate the compiled template, scripts, or styles.
     pub(super) compiled: SharedCompiledFrontendModule,
     pub(super) module_dir: PathBuf,
+    /// `module.json`'s modification time and parsed identity (the value the
+    /// module graph compares) when this component was created. A source
+    /// reload that finds the identity changed leaves the recompile to the
+    /// graph reload, which mounts a replacement with the new manifest.
+    mounted_manifest: (Option<std::time::SystemTime>, Option<serde_json::Value>),
     /// The one settings store, shared with the shell and every sibling
     /// component. Swapped wholesale when the file changes.
     settings: Arc<SettingsStore>,
@@ -1578,9 +1583,11 @@ impl FrontendSurfaceComponent {
         let frontend_validation_graph = frontend_catalog_state.validation_graph;
         let declared_service_names = declared_service_names(&compiled, &frontend_catalog);
         let surface_id = compiled.surface_id().to_string();
+        let mounted_manifest = (manifest_mtime(&module_dir), manifest_identity(&module_dir));
         Self {
             surface_id,
             compiled,
+            mounted_manifest,
             module_dir,
             settings,
             settings_namespace,
@@ -2759,3 +2766,16 @@ mod tests;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
+
+fn manifest_mtime(module_dir: &std::path::Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(module_dir.join("module.json"))
+        .and_then(|metadata| metadata.modified())
+        .ok()
+}
+
+/// `module.json` parsed and serialized, as the module graph compares it.
+fn manifest_identity(module_dir: &std::path::Path) -> Option<serde_json::Value> {
+    mesh_core_module::package::ModuleManifest::from_path(&module_dir.join("module.json"))
+        .ok()
+        .and_then(|manifest| serde_json::to_value(manifest).ok())
+}

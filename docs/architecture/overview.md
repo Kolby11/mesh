@@ -265,6 +265,8 @@ Notifications retain their changed paths. Known settings writes bypass graph
 loading when the configured profile matches the committed document; profile
 notifications wait for pending durable writes before checking that identity.
 Unknown paths, directory changes and watcher overflow keep broad reconciliation.
+A component whose `module.json` changed with its source leaves the recompile
+to the graph reconcile, which mounts a replacement with the new manifest.
 A watcher-triggered graph reconcile reads and parses the on-disk graph on a
 worker; requests that arrive during the read coalesce into one rerun, and a read
 that raced a commit is discarded. Graph changes observed during activation are coalesced and reconciled from the

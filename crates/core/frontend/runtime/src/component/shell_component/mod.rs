@@ -1481,6 +1481,16 @@ impl ShellComponent for FrontendSurfaceComponent {
     }
 
     fn reload_source(&mut self) -> Result<bool, ComponentError> {
+        // Source written together with its manifest would be checked against
+        // the manifest this component was mounted with; the graph reload
+        // mounts a replacement with the new one.
+        let manifest_mtime = super::manifest_mtime(&self.module_dir);
+        if manifest_mtime != self.mounted_manifest.0 {
+            if super::manifest_identity(&self.module_dir) != self.mounted_manifest.1 {
+                return Ok(false);
+            }
+            self.mounted_manifest.0 = manifest_mtime;
+        }
         let manifest = self.compiled.manifest.clone();
         let component_id = self.id().to_string();
         let previous_compiled = self.compiled.clone();
