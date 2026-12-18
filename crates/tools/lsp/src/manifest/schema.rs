@@ -1805,6 +1805,16 @@ fn surface_layout_node() -> Node {
                     "boolean",
                 ),
             ),
+            field(
+                "output",
+                false,
+                scalar(
+                    "Outputs the layer surface is shown on: `follow` (the profile's \
+                     `shell.outputs.mode`, default), `every`, `primary`, or a \
+                     connector name such as `DP-1` (in a profile's placement).",
+                    "string",
+                ),
+            ),
         ],
     )
 }

@@ -302,9 +302,16 @@ impl Shell {
                 continue;
             }
             rendered_ready_component = true;
-            if let Some(size) = self
-                .presentation_engine
-                .initial_style_container_size(&surface_id)
+            // A surface placed on an output knows that output's size before
+            // the compositor reports where it landed.
+            if let Some(size) = self.components[index]
+                .output
+                .as_deref()
+                .and_then(|output| self.output_placement.output_size(output))
+                .or_else(|| {
+                    self.presentation_engine
+                        .initial_style_container_size(&surface_id)
+                })
             {
                 self.components[index]
                     .component
@@ -538,6 +545,7 @@ impl Shell {
                     blur: surface.blur,
                     center: surface.center,
                     policy_revision: 0,
+                    output: self.components[index].output.clone(),
                 };
                 let previous_config = self.components[index].parent.last_surface_config.as_ref();
                 let config_changed = previous_config.map_or(true, |last| {

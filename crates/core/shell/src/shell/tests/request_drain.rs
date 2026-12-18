@@ -126,13 +126,13 @@ fn output_preference_writes_and_clears_the_shared_primary_output() {
             .and_then(|outputs| outputs.get("primary"))
             .cloned()
     };
-    shell.apply_output_preference("primary", Some("DP-2")).unwrap();
+    shell.apply_output_preference("primary", Some("DP-2"), None).unwrap();
     assert_eq!(primary(dir.path()), Some(serde_json::json!("DP-2")));
-    shell.apply_output_preference("primary", Some("eDP-2")).unwrap();
+    shell.apply_output_preference("primary", Some("eDP-2"), None).unwrap();
     assert_eq!(primary(dir.path()), Some(serde_json::json!("eDP-2")));
-    shell.apply_output_preference("primary", None).unwrap();
+    shell.apply_output_preference("primary", None, None).unwrap();
     assert_eq!(primary(dir.path()), None);
-    assert!(shell.apply_output_preference("scale", Some("2")).is_err());
+    assert!(shell.apply_output_preference("scale", Some("2"), None).is_err());
 }
 
 #[test]

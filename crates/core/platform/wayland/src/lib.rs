@@ -4,7 +4,7 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Edge {
     Top,
     Bottom,
@@ -12,7 +12,7 @@ pub enum Edge {
     Right,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Layer {
     Background,
     Bottom,
@@ -35,7 +35,7 @@ pub enum KeyboardMode {
 /// `Lock` is an `ext_session_lock_surface_v1`: it exists only while the core
 /// session lock is held, covers one whole output, and is told its size like a
 /// window. Only the session-lock authority maps it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum SurfaceRole {
     #[default]
     Layer,

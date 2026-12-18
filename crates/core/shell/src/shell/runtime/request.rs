@@ -1548,6 +1548,9 @@ impl Shell {
             .map(|index| self.components[index].parent.surface_size_policy)
             .unwrap_or(LayerSurfaceSizePolicy::Fixed);
 
+        let assigned_output = self
+            .component_index_for_surface(surface_id)
+            .and_then(|index| self.components[index].output.clone());
         let (surface, visible) = match self.surfaces.get(surface_id) {
             Some(surface) => {
                 let visible = self
@@ -1602,6 +1605,7 @@ impl Shell {
                 blur: surface.blur,
                 center: surface.center,
                 policy_revision: 0,
+                output: assigned_output.clone(),
             }
         } else {
             SurfaceConfig {
@@ -1627,6 +1631,7 @@ impl Shell {
                 blur: surface.blur,
                 center: surface.center,
                 policy_revision: 0,
+                output: assigned_output.clone(),
             }
         };
         let cfg = super::render::revisioned_surface_config(
@@ -2167,8 +2172,8 @@ impl Shell {
             CoreRequest::SetLayoutPreference { key, value, scope } => {
                 self.apply_layout_preference(&key, value.as_deref(), &scope)
             }
-            CoreRequest::SetOutputPreference { key, value } => {
-                self.apply_output_preference(&key, value.as_deref())
+            CoreRequest::SetOutputPreference { key, value, scope } => {
+                self.apply_output_preference(&key, value.as_deref(), scope.as_deref())
             }
             CoreRequest::ApplyNodeSlot {
                 profile_id,
@@ -3211,6 +3216,7 @@ impl Shell {
         let mut roots = self.components.iter().filter(|runtime| {
             runtime.component.id() == surface_id.as_str()
                 && runtime.parent.popup_parent_surface.is_none()
+                && runtime.output_root.is_none()
         });
         match (roots.next(), roots.next()) {
             (Some(root), None) => root.surface_id.to_string(),
@@ -3230,9 +3236,9 @@ impl Shell {
                 .and_then(|layout| layout.exclusive_group.clone())
         };
         let roots = || {
-            self.components
-                .iter()
-                .filter(|runtime| runtime.parent.popup_parent_surface.is_none())
+            self.components.iter().filter(|runtime| {
+                runtime.parent.popup_parent_surface.is_none() && runtime.output_root.is_none()
+            })
         };
         let groups = roots()
             .filter(|runtime| targets.iter().any(|target| *target == runtime.surface_id))
@@ -3272,7 +3278,9 @@ impl Shell {
         let aliased: Vec<SurfaceId> = self
             .components
             .iter()
-            .filter(|runtime| runtime.parent.popup_parent_surface.is_none())
+            .filter(|runtime| {
+                runtime.parent.popup_parent_surface.is_none() && runtime.output_root.is_none()
+            })
             .filter(|runtime| {
                 catalog
                     .module(runtime.component.id())
@@ -3296,7 +3304,12 @@ impl Shell {
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         let mut requests = VecDeque::new();
         for surface_id in targets {
+            // A root's instances on other outputs show and hide with it.
+            let output_instances = self.output_instances_of(&surface_id);
             requests.extend(self.set_surface_visibility(surface_id, visible)?);
+            for instance in output_instances {
+                requests.extend(self.set_surface_visibility(instance, visible)?);
+            }
         }
         Ok(requests)
     }
@@ -3990,6 +4003,7 @@ fn core_service_request(
         ("mesh.settings", "set_output_preference") => Some(CoreRequest::SetOutputPreference {
             key: text("key")?,
             value: optional_text("value"),
+            scope: optional_text("scope"),
         }),
         ("mesh.packages", "set_module_enabled") => Some(CoreRequest::SetModuleEnabled {
             module_id: text("module_id")?,
@@ -4191,7 +4205,9 @@ fn durable_write_key(request: &CoreRequest) -> Option<String> {
         } => format!("provider_setting:{module_id}:{field}"),
         CoreRequest::SetModuleEnabled { module_id, .. } => format!("enabled:{module_id}"),
         CoreRequest::SetLayoutPreference { key, scope, .. } => format!("layout:{scope}:{key}"),
-        CoreRequest::SetOutputPreference { key, .. } => format!("outputs:{key}"),
+        CoreRequest::SetOutputPreference { key, scope, .. } => {
+            format!("outputs:{}:{key}", scope.as_deref().unwrap_or("global"))
+        }
         CoreRequest::SetModuleProp {
             module_id,
             instance_id,

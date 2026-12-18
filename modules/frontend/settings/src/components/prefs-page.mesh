@@ -287,6 +287,8 @@ local HAS_COPY = {
     ["caffeine"] = true,
     ["dock_side"] = true,
     ["dock_side_shell"] = true,
+    ["output_mode"] = true,
+    ["output_mode_shell"] = true,
     ["adaptive_sync"] = true,
     ["apps_empty"] = true,
     ["auto_time"] = true,
@@ -1643,6 +1645,22 @@ local function dynamic_sections(page)
                 return t("pref.dock_side_source." .. tostring(state.source or "layout"), { side = t("pref.dock_side." .. tostring(state.value or "layout")) })
             end),
         }
+        local function output_mode() return settings and type(settings.outputs) == "table" and settings.outputs.mode or {} end
+        local function write_output_mode(value, scope)
+            if settings and type(settings.set_output_preference) == "function" then
+                write_notice = ""
+                report(settings.set_output_preference("mode", value, scope))
+            end
+        end
+        placement[#placement + 1] = choice("output_mode", { "split", "primary", "every" }, {
+            get = function() return layer_value(output_mode().global, "split") end,
+            set = function(value) write_output_mode(value, "global") end,
+        })
+        placement[#placement + 1] = choice("output_mode_shell", { "default", "split", "primary", "every" }, {
+            get = function() return layer_value(output_mode().profile, "default") end,
+            set = function(value) write_output_mode(value ~= "default" and value or nil, "profile") end,
+            disabled = function() return output_mode().has_profile ~= true end,
+        })
         return {
             { id = "profiles", title = "pref.section.profiles", copy = "pref.section.profiles.copy", rows = list },
             { id = "placement", title = "pref.section.placement", copy = "pref.section.placement.copy", rows = placement },

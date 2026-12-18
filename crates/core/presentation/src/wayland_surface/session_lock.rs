@@ -143,10 +143,11 @@ impl State {
         }
     }
 
-    /// The output a shell-managed lock surface takes: the first output, whose
-    /// fallback surface is destroyed first because the protocol allows one
-    /// lock surface per output.
-    fn claim_lock_output(&mut self) -> Option<wl_output::WlOutput> {
+    /// The output a shell-managed lock surface takes: the named output when
+    /// it is connected and free, else the first free output. Its fallback
+    /// surface is destroyed first because the protocol allows one lock
+    /// surface per output.
+    fn claim_lock_output(&mut self, preferred: Option<&str>) -> Option<wl_output::WlOutput> {
         let occupied: Vec<wl_output::WlOutput> = self
             .surfaces
             .values()
@@ -155,10 +156,20 @@ impl State {
                 _ => None,
             })
             .collect();
-        let output = self
-            .output_state
-            .outputs()
-            .find(|output| !occupied.contains(output))?;
+        let free = || {
+            self.output_state
+                .outputs()
+                .filter(|output| !occupied.contains(output))
+        };
+        let output = preferred
+            .and_then(|name| {
+                free().find(|output| {
+                    self.output_state
+                        .info(output)
+                        .is_some_and(|info| info.name.as_deref() == Some(name))
+                })
+            })
+            .or_else(|| free().next())?;
         self.session_lock
             .fallbacks
             .retain(|fallback| fallback.output != output);
@@ -252,13 +263,14 @@ impl WaylandSurfaceBackend {
 
     pub(super) fn create_lock_role(
         &mut self,
+        preferred_output: Option<&str>,
         qh: &QueueHandle<State>,
     ) -> Result<WaylandRole, PresentationError> {
         let lock =
             self.state.session_lock.lock.clone().ok_or_else(|| {
                 PresentationError::SurfaceCreate("no session lock is held".into())
             })?;
-        let output = self.state.claim_lock_output().ok_or_else(|| {
+        let output = self.state.claim_lock_output(preferred_output).ok_or_else(|| {
             PresentationError::SurfaceCreate("no output is free for a lock surface".into())
         })?;
         let surface = Surface::new(&self.state.compositor_state, qh)

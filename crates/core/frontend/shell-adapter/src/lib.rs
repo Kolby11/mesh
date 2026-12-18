@@ -737,11 +737,12 @@ pub enum CoreRequest {
         value: Option<String>,
         scope: String,
     },
-    /// Set or clear one `shell.outputs` preference in the shared settings,
-    /// such as the `primary` connector name; `value = None` removes it.
+    /// Set or clear one `shell.outputs` preference (`primary` or `mode`), in
+    /// the scopes of [`Self::SetLayoutPreference`]; no scope means `"global"`.
     SetOutputPreference {
         key: String,
         value: Option<String>,
+        scope: Option<String>,
     },
     /// Atomically replace one author-declared customizable slot list.
     ApplyNodeSlot {
@@ -1827,6 +1828,18 @@ impl SharedServicePayload {
     }
 }
 
+/// What output placement reads from a root surface: its protocol role,
+/// layer, anchor, whether it starts visible, and its raw `surface.output`
+/// (`follow`, `every`, `primary` or a connector name).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SurfaceOutputHint<'a> {
+    pub role: mesh_core_wayland::SurfaceRole,
+    pub layer: mesh_core_wayland::Layer,
+    pub edge: mesh_core_wayland::Edge,
+    pub visible_on_start: bool,
+    pub output: &'a str,
+}
+
 pub trait ShellComponent: Send {
     fn set_paint_context(&mut self, _context: mesh_core_render::PaintContext) {}
     fn id(&self) -> &str;
@@ -1997,6 +2010,11 @@ pub trait ShellComponent: Send {
     /// Whether [`CoreRequest::SetSurfaceRole`] applies to this surface.
     fn surface_promotable(&self) -> bool {
         false
+    }
+    /// The placement facts that decide which outputs the surface is shown
+    /// on (spec 01 §3.3). `None` for a component the shell does not place.
+    fn surface_output_hint(&self) -> Option<SurfaceOutputHint<'_>> {
+        None
     }
     /// Queue script preparation without mounting or painting the hidden
     /// surface. Returns whether work was scheduled.

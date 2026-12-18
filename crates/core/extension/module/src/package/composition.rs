@@ -498,6 +498,7 @@ fn merge_surface(
         visible_on_start,
         center,
         blur,
+        output,
         title,
         app_id,
         resizable,

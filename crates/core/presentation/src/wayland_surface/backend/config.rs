@@ -355,6 +355,9 @@ pub struct SurfaceConfig {
     /// Accepted semantic policy generation. The shell assigns this only after
     /// a configure succeeds, so retries do not publish speculative revisions.
     pub policy_revision: u64,
+    /// The connector name of the output a layer surface is created on; `None`
+    /// lets the compositor choose. Changing it recreates the layer surface.
+    pub output: Option<String>,
 }
 
 impl Default for SurfaceConfig {
@@ -385,6 +388,7 @@ impl Default for SurfaceConfig {
             blur: false,
             center: false,
             policy_revision: 0,
+            output: None,
         }
     }
 }
@@ -487,6 +491,9 @@ impl SurfaceConfig {
                 extent.padding().right,
                 extent.padding().bottom,
             ],
+            output: (self.role == SurfaceRole::Layer)
+                .then(|| self.output.clone())
+                .flatten(),
         }
     }
 

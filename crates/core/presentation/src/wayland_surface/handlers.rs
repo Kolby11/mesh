@@ -141,6 +141,16 @@ impl State {
         if let Ok(sizes) = self.output_sizes.get_mut() {
             sizes.clear();
         }
+        self.outputs_revision = self.outputs_revision.wrapping_add(1);
+    }
+
+    /// The connected output with this connector name.
+    pub(super) fn output_named(&self, name: &str) -> Option<wl_output::WlOutput> {
+        self.output_state.outputs().find(|output| {
+            self.output_state
+                .info(output)
+                .is_some_and(|info| info.name.as_deref() == Some(name))
+        })
     }
 }
 
