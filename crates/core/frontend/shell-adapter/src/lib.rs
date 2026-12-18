@@ -1997,6 +1997,12 @@ pub trait ShellComponent: Send {
     fn prepare_hidden_scripts(&self) -> bool {
         false
     }
+    /// Resolve, off the shell thread, the icons the hidden surface will ask
+    /// for when it first paints, so they are cached by then. Returns whether
+    /// work was scheduled.
+    fn prepare_hidden_icons(&self) -> bool {
+        false
+    }
     /// Revision of the normalized surface policy accepted by this component.
     /// The shell uses it to seed presentation configs without publishing a
     /// speculative generation before the compositor accepts the change.

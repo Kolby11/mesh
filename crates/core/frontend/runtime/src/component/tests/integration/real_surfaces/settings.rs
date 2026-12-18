@@ -1583,6 +1583,21 @@ fn settings_idle_compilation_leaves_the_tree_and_runtimes_unmounted() {
     assert_eq!(settings.runtimes.lock().unwrap().len(), count);
 }
 
+/// The navigation icons a hidden Settings resolves at idle are the keys its
+/// first paint asks for: literal names at their authored size.
+#[test]
+fn settings_idle_icon_requests_cover_the_navigation() {
+    let settings = real_frontend_module_component("@mesh/settings", audio_network_catalog());
+    let requests = settings.literal_icon_requests();
+    for name in ["wifi", "bluetooth", "audio-volume-high", "system-users", "window-close"] {
+        assert!(
+            requests.contains(&(name.to_string(), 16)),
+            "{name} missing from {requests:?}"
+        );
+    }
+    assert!(requests.iter().all(|(name, _)| !name.contains('{')));
+}
+
 #[test]
 #[ignore = "release-only Settings first paint with a loaded catalog"]
 fn settings_first_paint_profile() {

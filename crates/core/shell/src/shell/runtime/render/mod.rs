@@ -1827,7 +1827,8 @@ impl Shell {
     }
 
     /// Prepare at most one hidden surface per idle turn. Window-capable
-    /// layers defer their full application trees until shown.
+    /// layers defer their full application trees until shown; their scripts
+    /// are compiled and their literal icons resolved off the shell thread.
     pub(in crate::shell) fn prewarm_hidden_surface(&mut self) -> Result<bool, ShellRunError> {
         let mut candidates = 0..self.components.len();
         let index = loop {
@@ -1853,7 +1854,9 @@ impl Shell {
             if !runtime.component.surface_promotable() {
                 break index;
             }
-            if runtime.component.prepare_hidden_scripts() {
+            let scripts = runtime.component.prepare_hidden_scripts();
+            let icons = runtime.component.prepare_hidden_icons();
+            if scripts || icons {
                 return Ok(true);
             }
         };

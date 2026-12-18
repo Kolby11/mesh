@@ -202,7 +202,10 @@ extents, and refresh from the finalized dirty set. Identity/element validation
 runs on structural changes; semantic reindexing reuses validated structure.
 Cold semantic/XDG icon lookups use a private snapshot of shared binding maps
 on the resource worker; filesystem search does not hold the committed registry
-lock. Painting uses nonblocking prepared lookups, respecting unresolved
+lock. A host-theme lookup probes only the theme directories that existed when
+the theme index was parsed, each physical directory once through its
+canonical path, and a name no size finds is cached for every size.
+Painting uses nonblocking prepared lookups, respecting unresolved
 higher-priority candidates and showing no false missing marker while pending.
 Asynchronous icon, glyph and image jobs track their requesting component instances,
 including promoted child targets, and repaint only those consumers on completion.
@@ -227,7 +230,10 @@ at once and paints a single frame after the compositor answers; top-level
 surfaces open straight into their resting styles, while promoted popups play
 their entering frame. Once startup is idle, each never-shown hidden layer
 surface is painted once into an unpresented canvas so its first show takes the
-same path and its resources are already prepared.
+same path and its resources are already prepared. Window-capable layers are
+not painted ahead; their scripts are compiled and their literal `<icon>` names
+resolved at the authored size off the shell thread, so the first shown frame
+finds those icons cached.
 On glibc, the shell caps malloc at two arenas, so memory freed by one thread
 serves the next allocation on another; startup, hidden-surface prewarm and
 surface visibility changes schedule a worker to return free heap pages to the OS. Memory reclamation

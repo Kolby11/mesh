@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 mod bindings;
 mod fallback;
+mod host_theme;
 mod registry;
 mod xdg;
 

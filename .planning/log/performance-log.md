@@ -13541,3 +13541,52 @@ mesh-core-elements 428 / 0. The only mesh-core-frontend failure is
 `shipped_settings_surface_compiles_with_local_pages` (watched-path count 7
 vs 6), which is in the settings module and outside this change. 108 / 108
 module tests pass.
+
+## 2026-12-18 — Settings' first-open icons: cheap host-theme misses and idle icon prewarm
+
+**What dominated.** Per-name lookup cost, not the resource worker's pacing.
+A temporary trace (job submit/start/end, XDG find time per name) on headless
+Desk, first Settings open: all 21 resolution jobs were submitted within 5 ms of
+the show and the worker ran them back to back, each 55–60 ms. Every job made
+two host-theme misses (`<name>-symbolic`, then `<name>`) of 27–34 ms each. The
+configured host theme (`Breeze_Light`) is not installed, so `icon` fell back to
+hicolor, whose `index.theme` lists 649 directories; with four base directories
+that is 2,596 pairs × 3 extensions, stat'ed twice per miss (exact-size pass,
+then the distance pass), through NixOS profile symlinks. Only 1,300 of the
+pairs exist and they are 693 distinct directories holding 576 files. The theme
+index parse was already off this path (`index=0.00ms`). The icons end up as
+Material Symbols glyphs; the host misses were pure overhead.
+
+**Fix.** (1) `HostIcons` (`mesh-core-icon/src/host_theme.rs`) reimplements
+`icon::Icons::find_icon` at scale 1 over a per-theme chain plan built once per
+resource revision: only directories that exist, deduplicated by (dev, inode),
+each probed once per lookup through its canonical path. A test compares every
+name × size × theme against the crate on a fixture with missing, symlinked and
+shared directories. (2) The XDG cache stores a miss for every size, so the
+mount-time declared-icon check (24 px) also answers the 16 px nav lookups.
+(3) A hidden window-capable surface, which the idle prewarm does not paint,
+now resolves its templates' literal `<icon name size>` pairs on rayon
+(`prepare_hidden_icons`), filling the registry cache its first paint reads.
+
+**Measured.** Release `mesh-shell` (shared lane target, LTO per workspace
+profile), `tools/headless-shell` Desk 1920×1080 scale 1, `restart desk`,
+wait-idle + 3 s, `shell:show_surface:settings`, `grim` every ~100 ms, nav and
+header icon rows compared with a frame 1 s after the last shot (20 icons).
+
+| | before (4 runs) | after (3 runs) |
+| --- | --- | --- |
+| icons in first shown frame | 1/20 (all four) | 20/20 (all three) |
+| all 20 icons present | 1.15–1.42 s after show | first frame, 0.13–0.16 s after the IPC |
+| icon lookups after show | 21 jobs | 0 |
+| host-theme miss, median (p90) | 27.5–28.5 ms (34) | 3.5–3.9 ms (5.3–6.7) |
+| first lookup (index + plan) | 72–103 ms | 62–72 ms |
+| startup bar icon jobs, first submit → last end | 508–594 ms (8 jobs) | 133–140 ms |
+
+Without the prewarm (Settings opened before idle) the same 21 jobs would cost
+about 21 × 2 × 3.5 ms ≈ 150 ms of worker time instead of ~1.2 s; not measured
+separately.
+
+Not tried: listing small theme directories into name sets (hicolor would drop
+to hash lookups), because a listing goes stale within a resource revision and a
+newly installed app icon would then be cached as missing; a theme index
+rebuilt on host icon changes would allow it.

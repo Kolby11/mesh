@@ -249,6 +249,9 @@ fn css_edge_to_i32(value: f32) -> i32 {
     value.round().clamp(i32::MIN as f32, i32::MAX as f32) as i32
 }
 
+/// Bounds the icons one hidden surface resolves ahead of its first show.
+const MAX_PREPARED_ICON_REQUESTS: usize = 256;
+
 impl FrontendSurfaceComponent {
     pub(super) fn large_luau_import(&self) -> Option<String> {
         // Limit speculative compilation to one substantial import per surface.
@@ -264,6 +267,59 @@ impl FrontendSurfaceComponent {
             })
             .max()
             .map(|(_, key)| key.clone())
+    }
+
+    /// Literal `<icon name="..." size="...">` requests in this module's own
+    /// templates, the keys its painter will resolve when the surface first
+    /// paints. Dynamic names and sizes taken from layout are left out.
+    pub(super) fn literal_icon_requests(&self) -> Vec<(String, u32)> {
+        fn collect(nodes: &[TemplateNode], requests: &mut Vec<(String, u32)>) {
+            for node in nodes {
+                match node {
+                    TemplateNode::Element(element) => {
+                        if element.tag_kind == mesh_core_component::template::SourceTag::Icon {
+                            let literal = |name: &str| {
+                                element.attributes.iter().find_map(|attribute| {
+                                    match (&attribute.value, attribute.name == name) {
+                                        (AttributeValue::Static(value), true) => Some(value.as_str()),
+                                        _ => None,
+                                    }
+                                })
+                            };
+                            if let (Some(name), Some(size)) = (
+                                literal("name"),
+                                literal("size").and_then(|size| size.trim().parse::<u32>().ok()),
+                            ) && !name.is_empty()
+                                && !requests.iter().any(|(known, known_size)| {
+                                    known == name && *known_size == size
+                                })
+                            {
+                                requests.push((name.to_string(), size));
+                            }
+                        }
+                        collect(&element.children, requests);
+                    }
+                    TemplateNode::If(node) => {
+                        collect(&node.then_children, requests);
+                        collect(&node.else_children, requests);
+                    }
+                    TemplateNode::For(node) => collect(&node.children, requests),
+                    TemplateNode::Slot(node) => collect(&node.children, requests),
+                    TemplateNode::Component(node) => collect(&node.children, requests),
+                    TemplateNode::Text(_) | TemplateNode::Expr(_) => {}
+                }
+            }
+        }
+        let mut requests = Vec::new();
+        for component in std::iter::once(&self.compiled.component)
+            .chain(self.compiled.local_components.values())
+        {
+            if let Some(template) = &component.template {
+                collect(&template.root, &mut requests);
+            }
+        }
+        requests.truncate(MAX_PREPARED_ICON_REQUESTS);
+        requests
     }
 
     pub(super) fn prepare_luau_import(compiled: &CompiledFrontendModule, key: &str) {
@@ -1193,6 +1249,20 @@ impl ShellComponent for FrontendSurfaceComponent {
         };
         let compiled = self.compiled.clone();
         rayon::spawn(move || Self::prepare_luau_import(&compiled, &key));
+        true
+    }
+
+    fn prepare_hidden_icons(&self) -> bool {
+        let requests = self.literal_icon_requests();
+        if requests.is_empty() {
+            return false;
+        }
+        let lookup = mesh_core_icon::ModuleIconLookup::new(self.id());
+        rayon::spawn(move || {
+            for (name, size) in requests {
+                lookup.resolve_on_worker(&name, size);
+            }
+        });
         true
     }
 

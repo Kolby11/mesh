@@ -8,6 +8,8 @@ use std::mem::size_of;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::host_theme::HostIcons;
+
 pub const MAX_GLYPH_MAP_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_GLYPH_MAP_ENTRIES: usize = 100_000;
 pub const MAX_FONT_BYTES: usize = 64 * 1024 * 1024;
@@ -19,6 +21,9 @@ static XDG_ICON_LOOKUP_CACHE: OnceLock<Mutex<XdgIconLookupCache>> = OnceLock::ne
 static XDG_THEME_INDEX: OnceLock<Mutex<Option<XdgThemeIndex>>> = OnceLock::new();
 const XDG_ICON_LOOKUP_CACHE_CAPACITY: usize = 2048;
 const XDG_ICON_LOOKUP_CACHE_MAX_BYTES: usize = 512 * 1024;
+/// Stands in for the size in the cache key of a name no size finds: a miss
+/// searched every directory of the chain, so it holds for every size.
+const ANY_SIZE: u32 = 0;
 
 type FontFreshness = ResourceFingerprint;
 
@@ -31,13 +36,24 @@ struct XdgIconLookupKey {
     size: u32,
 }
 
+impl XdgIconLookupKey {
+    fn any_size(&self) -> Self {
+        Self {
+            size: ANY_SIZE,
+            ..self.clone()
+        }
+    }
+}
+
 struct XdgThemeIndex {
     revision: u64,
     icon_dirs: Vec<PathBuf>,
-    icons: Arc<icon::Icons>,
+    icons: Arc<HostIcons>,
 }
 
-fn theme_index(icon_dirs: &[PathBuf], revision: u64) -> Arc<icon::Icons> {
+/// The host themes as of `revision`. Theme directories created later are
+/// seen after the next resource revision.
+fn theme_index(icon_dirs: &[PathBuf], revision: u64) -> Arc<HostIcons> {
     let index = XDG_THEME_INDEX.get_or_init(|| Mutex::new(None));
     let mut guard = index.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(current) = guard.as_ref()
@@ -46,11 +62,7 @@ fn theme_index(icon_dirs: &[PathBuf], revision: u64) -> Arc<icon::Icons> {
     {
         return Arc::clone(&current.icons);
     }
-    let icons = Arc::new(
-        icon::IconSearch::new_from(icon_dirs.to_vec())
-            .search()
-            .icons(),
-    );
+    let icons = Arc::new(HostIcons::new(icon_dirs));
     *guard = Some(XdgThemeIndex {
         revision,
         icon_dirs: icon_dirs.to_vec(),
@@ -325,7 +337,8 @@ pub(crate) fn prepared_icon_in_theme(
         asset_name: name.into(),
         size: size.max(1),
     };
-    XDG_ICON_LOOKUP_CACHE.get()?.try_lock().ok()?.get(&key)
+    let mut cache = XDG_ICON_LOOKUP_CACHE.get()?.try_lock().ok()?;
+    cache.get(&key).or_else(|| cache.get(&key.any_size()))
 }
 
 pub fn find_icon_in_theme_with_catalog(
@@ -343,16 +356,19 @@ pub fn find_icon_in_theme_with_catalog(
     };
     let cache = XDG_ICON_LOOKUP_CACHE.get_or_init(|| Mutex::new(XdgIconLookupCache::default()));
     if let Ok(mut guard) = cache.lock()
-        && let Some(cached) = guard.get(&key)
+        && let Some(cached) = guard.get(&key).or_else(|| guard.get(&key.any_size()))
     {
         return cached;
     }
 
-    let path = theme_index(&catalog.icon_dirs, key.revision)
-        .find_icon(asset_name, key.size, 1, &key.theme)
-        .map(|icon| icon.path().to_path_buf());
+    let path = theme_index(&catalog.icon_dirs, key.revision).find_icon(
+        asset_name,
+        key.size,
+        &key.theme,
+    );
 
     if let Ok(mut guard) = cache.lock() {
+        let key = if path.is_some() { key } else { key.any_size() };
         guard.insert(key, path.clone());
     }
     path
@@ -523,6 +539,41 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error, "resource preparation cancelled");
+    }
+
+    /// A miss searched every directory, so it answers prepared lookups at
+    /// other sizes; a hit stays size-specific.
+    #[test]
+    fn misses_are_cached_for_every_size() {
+        let temp = tempfile::tempdir().unwrap();
+        let theme = temp.path().join("hicolor");
+        std::fs::create_dir_all(theme.join("16x16/apps")).unwrap();
+        std::fs::write(
+            theme.join("index.theme"),
+            "[Icon Theme]\nName=hicolor\nComment=test\nDirectories=16x16/apps\n\n[16x16/apps]\nSize=16\nType=Fixed\n",
+        )
+        .unwrap();
+        std::fs::write(theme.join("16x16/apps/present.png"), "png").unwrap();
+        let catalog = SystemResourceCatalog::from_icon_dirs(vec![temp.path().into()]);
+
+        // Other tests advance the shared resource revision, which empties
+        // the cache; retry until one attempt runs within a single revision.
+        for _ in 0..100 {
+            let revision = resource_revision();
+            assert_eq!(find_icon_in_theme_with_catalog(&catalog, "hicolor", "absent", 24), None);
+            let absent = prepared_icon_in_theme(&catalog, "hicolor", "absent", 16);
+            assert!(find_icon_in_theme_with_catalog(&catalog, "hicolor", "present", 24).is_some());
+            let present = prepared_icon_in_theme(&catalog, "hicolor", "present", 24);
+            let other_size = prepared_icon_in_theme(&catalog, "hicolor", "present", 16);
+            if resource_revision() != revision {
+                continue;
+            }
+            assert_eq!(absent, Some(None));
+            assert!(present.is_some_and(|path| path.is_some()));
+            assert_eq!(other_size, None);
+            return;
+        }
+        panic!("the resource revision never held still");
     }
 
     #[test]
