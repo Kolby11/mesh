@@ -31,6 +31,7 @@ pub enum AccessibilityRole {
     Tab,
     TabPanel,
     Separator,
+    TabList,
     #[serde(untagged)]
     Custom(String),
 }
@@ -67,9 +68,28 @@ impl AccessibilityRole {
             "status" => Self::Status,
             "progress-bar" | "progressbar" | "progress_bar" => Self::ProgressBar,
             "tab" => Self::Tab,
+            "tab-list" | "tablist" | "tab_list" => Self::TabList,
             "tab-panel" | "tabpanel" | "tab_panel" => Self::TabPanel,
             "separator" => Self::Separator,
             custom => Self::Custom(custom.to_string()),
+        }
+    }
+}
+
+/// Axis along which a composite widget's items are laid out and navigated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AccessibilityOrientation {
+    Horizontal,
+    Vertical,
+}
+
+impl AccessibilityOrientation {
+    fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "horizontal" => Some(Self::Horizontal),
+            "vertical" => Some(Self::Vertical),
+            _ => None,
         }
     }
 }
@@ -95,6 +115,8 @@ pub struct AccessibilityInfo {
     pub set_size: Option<u32>,
     /// One-based position of this node in its set.
     pub position_in_set: Option<u32>,
+    /// Authored `aria-orientation`; a tab list without one is horizontal.
+    pub orientation: Option<AccessibilityOrientation>,
 }
 
 impl Default for AccessibilityInfo {
@@ -111,6 +133,7 @@ impl Default for AccessibilityInfo {
             keyboard_shortcut: None,
             set_size: None,
             position_in_set: None,
+            orientation: None,
         }
     }
 }
@@ -208,6 +231,7 @@ impl AccessibilityTree {
         let mut reference_text = std::collections::HashMap::new();
         collect_reference_text(&root, &mut reference_text);
         apply_reference_text(&mut root, &index, &reference_text);
+        number_tab_sets(&mut root);
         let mut nodes = Vec::new();
         flatten_snapshot_node(&root, None, &index, &mut nodes);
         let mut expanded = HashMap::<NodeId, bool>::new();
@@ -519,6 +543,7 @@ struct NormalizationAttributes<'a> {
     aria_description: Option<&'a String>,
     aria_keyshortcuts: Option<&'a String>,
     aria_label: Option<&'a String>,
+    aria_orientation: Option<&'a String>,
     aria_posinset: Option<&'a String>,
     aria_role: Option<&'a String>,
     aria_setsize: Option<&'a String>,
@@ -564,6 +589,7 @@ impl<'a> NormalizationAttributes<'a> {
                 "aria-description" => slots.aria_description = Some(text),
                 "aria-keyshortcuts" => slots.aria_keyshortcuts = Some(text),
                 "aria-label" => slots.aria_label = Some(text),
+                "aria-orientation" => slots.aria_orientation = Some(text),
                 "aria-posinset" => slots.aria_posinset = Some(text),
                 "aria-role" => slots.aria_role = Some(text),
                 "aria-setsize" => slots.aria_setsize = Some(text),
@@ -701,6 +727,11 @@ fn normalized_info(
     };
     info.set_size = set_number(attributes.aria_setsize).filter(|_| !hidden);
     info.position_in_set = set_number(attributes.aria_posinset).filter(|_| !hidden);
+    info.orientation = attributes
+        .aria_orientation
+        .and_then(|value| AccessibilityOrientation::from_name(value))
+        .or((info.role == AccessibilityRole::TabList).then_some(AccessibilityOrientation::Horizontal))
+        .filter(|_| !hidden);
     info.keyboard_shortcut = attributes
         .aria_keyshortcuts
         .or(attributes.key)
@@ -919,6 +950,40 @@ fn collect_reference_index(
     }
 }
 
+/// Numbers the visible tabs of each tab list that did not author
+/// `aria-posinset`/`aria-setsize`, so a tab group exposes "3 of 9" without
+/// every author counting. Tabs may sit in wrapper boxes; a nested tab list
+/// owns its own tabs.
+fn number_tab_sets(node: &mut SnapshotNode) {
+    if node.info.role == AccessibilityRole::TabList {
+        let mut tabs = Vec::new();
+        collect_set_tabs(node, &mut tabs);
+        let size = tabs.len() as u32;
+        let mut position = 0;
+        for tab in tabs {
+            position += 1;
+            tab.info.set_size.get_or_insert(size);
+            tab.info.position_in_set.get_or_insert(position);
+        }
+    }
+    for child in &mut node.children {
+        number_tab_sets(child);
+    }
+}
+
+fn collect_set_tabs<'a>(node: &'a mut SnapshotNode, out: &mut Vec<&'a mut SnapshotNode>) {
+    for child in &mut node.children {
+        if child.info.role == AccessibilityRole::TabList {
+            continue;
+        }
+        if child.info.role == AccessibilityRole::Tab {
+            out.push(child);
+        } else {
+            collect_set_tabs(child, out);
+        }
+    }
+}
+
 fn flatten_snapshot_node(
     node: &SnapshotNode,
     parent: Option<NodeId>,
@@ -1021,6 +1086,70 @@ mod tests {
                 .iter()
                 .all(|node| node.info.label.as_deref() != Some("Do not announce"))
         );
+    }
+
+    fn tab_list_fixture(orientation: Option<&str>) -> WidgetNode {
+        let mut tabs = WidgetNode::new("tabs");
+        if let Some(value) = orientation {
+            attr(&mut tabs, "aria-orientation", value);
+        }
+        let mut group = WidgetNode::new("column");
+        for index in 0..3 {
+            let mut tab = WidgetNode::new("tab");
+            attr(&mut tab, "content", &format!("Tab {index}"));
+            if index == 1 {
+                attr(&mut tab, "hidden", "true");
+            }
+            group.children.push(tab);
+        }
+        tabs.children.push(group);
+        let mut last = WidgetNode::new("tab");
+        attr(&mut last, "aria-posinset", "9");
+        tabs.children.push(last);
+        let mut root = WidgetNode::new("box");
+        root.children.push(tabs);
+        normalize_accessibility(&mut root);
+        root
+    }
+
+    #[test]
+    fn tabs_publish_tab_list_role_orientation_and_automatic_set_positions() {
+        let root = tab_list_fixture(Some("vertical"));
+        let tree = AccessibilityTree::publish(&root);
+        let list = tree
+            .nodes
+            .iter()
+            .find(|node| node.info.role == AccessibilityRole::TabList)
+            .expect("tab list");
+        assert_eq!(list.info.orientation, Some(AccessibilityOrientation::Vertical));
+        let tabs: Vec<_> = tree
+            .nodes
+            .iter()
+            .filter(|node| node.info.role == AccessibilityRole::Tab)
+            .map(|node| (node.info.position_in_set, node.info.set_size))
+            .collect();
+        // The hidden tab is neither numbered nor counted; an authored
+        // position is kept.
+        assert_eq!(
+            tabs,
+            vec![(Some(1), Some(3)), (Some(2), Some(3)), (Some(9), Some(3))]
+        );
+    }
+
+    #[test]
+    fn tab_list_defaults_to_horizontal_and_ignores_invalid_orientation() {
+        for authored in [None, Some("diagonal")] {
+            let tree = AccessibilityTree::publish(&tab_list_fixture(authored));
+            let list = tree
+                .nodes
+                .iter()
+                .find(|node| node.info.role == AccessibilityRole::TabList)
+                .expect("tab list");
+            assert_eq!(
+                list.info.orientation,
+                Some(AccessibilityOrientation::Horizontal)
+            );
+        }
     }
 
     #[test]

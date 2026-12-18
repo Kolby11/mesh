@@ -376,6 +376,7 @@ pub(super) fn attributes_fingerprint(node: &WidgetNode) -> u64 {
     node.accessibility.keyboard_shortcut.hash(&mut hasher);
     node.accessibility.set_size.hash(&mut hasher);
     node.accessibility.position_in_set.hash(&mut hasher);
+    node.accessibility.orientation.hash(&mut hasher);
     node.accessibility.state.disabled.hash(&mut hasher);
     node.accessibility.state.checked.hash(&mut hasher);
     node.accessibility.state.expanded.hash(&mut hasher);
@@ -420,6 +421,7 @@ pub(super) fn hash_accessibility_role(role: &AccessibilityRole, hasher: &mut imp
         AccessibilityRole::Tab => 17_u8.hash(hasher),
         AccessibilityRole::TabPanel => 18_u8.hash(hasher),
         AccessibilityRole::Separator => 19_u8.hash(hasher),
+        AccessibilityRole::TabList => 21_u8.hash(hasher),
         AccessibilityRole::Custom(value) => {
             20_u8.hash(hasher);
             value.hash(hasher);

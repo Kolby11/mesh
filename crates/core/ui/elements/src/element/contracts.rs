@@ -574,7 +574,7 @@ macro_rules! element_schema {
             (Popover, "popover", "box", "PopoverElement", Container, AccessibilityRole::Dialog, true, true, EMPTY_FIELDS, OPEN_EVENTS, SHELL_STYLE_HOOKS, None, NO_DEFAULT_ATTRIBUTES),
             (Dialog, "dialog", "box", "DialogElement", Container, AccessibilityRole::Dialog, true, true, EMPTY_FIELDS, OPEN_EVENTS, SHELL_STYLE_HOOKS, None, NO_DEFAULT_ATTRIBUTES),
             (Sheet, "sheet", "box", "SheetElement", Container, AccessibilityRole::Dialog, true, true, EMPTY_FIELDS, OPEN_EVENTS, SHELL_STYLE_HOOKS, None, NO_DEFAULT_ATTRIBUTES),
-            (Tabs, "tabs", "box", "TabsElement", Container, AccessibilityRole::Toolbar, true, true, EMPTY_FIELDS, OPEN_EVENTS, SHELL_STYLE_HOOKS, None, NO_DEFAULT_ATTRIBUTES),
+            (Tabs, "tabs", "box", "TabsElement", Container, AccessibilityRole::TabList, true, true, EMPTY_FIELDS, OPEN_EVENTS, SHELL_STYLE_HOOKS, None, NO_DEFAULT_ATTRIBUTES),
             (Tab, "tab", "box", "TabElement", Container, AccessibilityRole::Tab, true, true, EMPTY_FIELDS, ACTIVATE_EVENTS, CONTROL_STYLE_HOOKS, None, NO_DEFAULT_ATTRIBUTES),
             (Accordion, "accordion", "box", "AccordionElement", Container, AccessibilityRole::Region, true, true, EMPTY_FIELDS, OPEN_EVENTS, SHELL_STYLE_HOOKS, None, NO_DEFAULT_ATTRIBUTES),
             (Details, "details", "box", "DetailsElement", Container, AccessibilityRole::Region, true, true, EMPTY_FIELDS, OPEN_EVENTS, SHELL_STYLE_HOOKS, None, NO_DEFAULT_ATTRIBUTES),

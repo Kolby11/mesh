@@ -24,6 +24,7 @@ Each `WidgetNode` contributes a semantic node with:
 | **state** | checked / selected / expanded / disabled / focused / pressed |
 | **focus metadata** | focusable, tab position, keyboard shortcut metadata from resolved keybinds |
 | **set size / position** | `aria-setsize` / `aria-posinset` (positive integers); a windowed `{#for}` list sets both on every built item so the unbuilt items still count |
+| **tab sets** | `tabs` is role `tab-list` (AccessKit `TabList`) and `tab` is role `tab`. A tab list publishes `aria-orientation` (`horizontal` or `vertical`; horizontal when absent or invalid), exposed as the AccessKit orientation, so a vertical list such as the Settings sidebar announces up/down arrows. Each visible tab, at any depth under its list and outside nested tab lists, gets `position_in_set` and `set_size` automatically; an authored `aria-posinset` / `aria-setsize` wins and hidden tabs are not counted |
 | **relationships** | parent/child order, tooltip ownership, popover trigger ↔ surface |
 
 Core elements come with correct default semantics — a `button` is focusable

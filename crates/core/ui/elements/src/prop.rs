@@ -109,6 +109,7 @@ props! {
     AriaKeyshortcuts = "aria-keyshortcuts": Text, A11Y;
     AriaLabel = "aria-label": Text, A11Y;
     AriaLabelledby = "aria-labelledby": Text, A11Y;
+    AriaOrientation = "aria-orientation": Token, A11Y;
     AriaOwns = "aria-owns": Text, A11Y;
     AriaPosinset = "aria-posinset": Number, A11Y;
     AriaPressed = "aria-pressed": Token, STYLE | A11Y;

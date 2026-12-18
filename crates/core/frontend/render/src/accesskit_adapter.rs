@@ -7,10 +7,10 @@
 #![cfg(feature = "renderer-accesskit")]
 
 use accesskit::{
-    Action, Node, NodeId as AccessKitNodeId, Rect, Role, Toggled, Tree, TreeId, TreeUpdate,
+    Action, Node, NodeId as AccessKitNodeId, Orientation, Rect, Role, Toggled, Tree, TreeId, TreeUpdate,
 };
 use mesh_core_elements::{
-    AccessibilityRole, AccessibilityTree, AccessibilityTreeNode, NodeId, WidgetNode,
+    AccessibilityOrientation, AccessibilityRole, AccessibilityTree, AccessibilityTreeNode, NodeId, WidgetNode,
 };
 
 pub fn build_accesskit_runtime_update(root: &WidgetNode) -> TreeUpdate {
@@ -53,6 +53,12 @@ fn accesskit_node(node: &AccessibilityTreeNode) -> (AccessKitNodeId, Node) {
     }
     if let Some(position) = node.info.position_in_set {
         accesskit_node.set_position_in_set(position as usize);
+    }
+    if let Some(orientation) = node.info.orientation {
+        accesskit_node.set_orientation(match orientation {
+            AccessibilityOrientation::Horizontal => Orientation::Horizontal,
+            AccessibilityOrientation::Vertical => Orientation::Vertical,
+        });
     }
     if node.info.focusable {
         accesskit_node.add_action(Action::Focus);
@@ -171,6 +177,7 @@ fn role_for(role: &AccessibilityRole) -> Role {
         AccessibilityRole::Status => Role::Status,
         AccessibilityRole::ProgressBar => Role::ProgressIndicator,
         AccessibilityRole::Tab => Role::Tab,
+        AccessibilityRole::TabList => Role::TabList,
         AccessibilityRole::TabPanel => Role::TabPanel,
         AccessibilityRole::Separator => Role::Splitter,
         AccessibilityRole::Custom(_) => Role::GenericContainer,
@@ -232,6 +239,33 @@ mod tests {
         assert_eq!(button_node.label(), Some("Open audio controls"));
         assert!(button_node.supports_action(Action::Focus));
         assert!(button_node.supports_action(Action::Click));
+    }
+
+    #[test]
+    fn accesskit_update_publishes_tab_list_orientation_and_positions() {
+        let mut root = node("box", 30);
+        let mut tabs = node("tabs", 31);
+        tabs.attributes
+            .insert(Prop::AriaOrientation, "vertical".into());
+        for id in 32..34 {
+            tabs.children.push(node("tab", id));
+        }
+        root.children.push(tabs);
+
+        let update = build_accesskit_runtime_update(&root);
+        let find = |id| {
+            update
+                .nodes
+                .iter()
+                .find(|(node_id, _)| *node_id == AccessKitNodeId(id))
+                .map(|(_, node)| node)
+                .expect("node")
+        };
+        assert_eq!(find(31).role(), Role::TabList);
+        assert_eq!(find(31).orientation(), Some(Orientation::Vertical));
+        assert_eq!(find(33).role(), Role::Tab);
+        assert_eq!(find(33).position_in_set(), Some(2));
+        assert_eq!(find(33).size_of_set(), Some(2));
     }
 
     #[test]

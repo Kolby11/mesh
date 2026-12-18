@@ -318,6 +318,11 @@ Tabs are an activatable group:
 </tabs>
 ```
 
+`tabs` has the `tab-list` role and `tab` the `tab` role. Set
+`aria-orientation="vertical"` on a vertical list (default horizontal); each
+visible tab is numbered "n of m" automatically
+([09 §1](../spec/09-accessibility.md)).
+
 The group is a single Tab stop. Arrow keys, `Home` and `End` move between its
 tabs and activate the one they land on; a pointer press activates too, so
 `onactivate` is the only handler a tab needs. Style the shown tab with

@@ -1430,6 +1430,7 @@ fn semantic_fields(
     if !accessibility_state_equal(&before.info.state, &after.info.state)
         || before.info.set_size != after.info.set_size
         || before.info.position_in_set != after.info.position_in_set
+        || before.info.orientation != after.info.orientation
     {
         fields.push(SemanticField::State);
     }

@@ -660,6 +660,7 @@ fn accessibility_role_slot(
         AccessibilityRole::Tab => 17,
         AccessibilityRole::TabPanel => 18,
         AccessibilityRole::Separator => 19,
+        AccessibilityRole::TabList => 20,
         AccessibilityRole::Custom(value) => {
             let previous = match previous {
                 Some(AccessibilityRoleSlot::Custom(value)) => Some(value),
