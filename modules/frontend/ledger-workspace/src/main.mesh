@@ -189,7 +189,8 @@
                 <box class="ledger-c-date" />
                 <row class="ledger-c-part ledger-stamp-cell">
                     <button class="ledger-stamp" ref="glassLauncher" title={t("foot.launch")} aria-label={t("foot.launch")} aria-haspopup="true">
-                        <text class="ledger-stamp-text">{t("foot.new_entry")}</text>
+                        <icon class="ledger-stamp-glyph" name="applications-all" size="18" aria-hidden="true" />
+                        <text class="ledger-stamp-text">{t("foot.apps")}</text>
                         <Launcher side="right" />
                     </button>
                 </row>
@@ -870,6 +871,8 @@ end
     .ledger-stamp:hover { transform: rotate(0deg) scale(1.04); background: var(--color-secondary-container); }
     .ledger-stamp:active { transform: rotate(0deg) scale(0.96); }
 
+
+    .ledger-stamp-glyph { width: 18px; height: 18px; color: var(--ledger-stamp); }
 
     .ledger-stamp-text {
         height: 20px;

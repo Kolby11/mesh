@@ -128,7 +128,7 @@
                             <icon class="tb-gear-glyph" name="settings" size="18" />
                         </button>
                         <ProfileSwitcher
-                            side="top"
+                            side="top-end"
                             menu_accent="var(--sheet-ink)"
                             menu_on_accent="var(--sheet-paper)"
                             trigger_color="var(--sheet-ink)"

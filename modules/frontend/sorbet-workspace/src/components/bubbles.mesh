@@ -242,7 +242,7 @@ end
     .sorbet-b-clock { right: 14px; top: 12px; width: 168px; height: 168px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-strawberry) 34%, var(--sorbet-strawberry-deep) 130%); }
     .sorbet-b-music { right: 196px; top: 20px; width: 122px; height: 122px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-lilac) 36%, var(--sorbet-lilac-deep) 140%); animation-delay: 60ms; }
     .sorbet-b-spaces { right: 168px; top: 150px; width: 106px; height: 106px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-lemon) 36%, var(--sorbet-lemon-deep) 160%); animation-delay: 120ms; }
-    .sorbet-b-volume { right: 28px; top: 194px; width: 98px; height: 98px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-mint) 36%, var(--sorbet-mint-deep) 160%); animation-delay: 180ms; }
+    .sorbet-b-volume { right: 28px; top: 186px; width: 98px; height: 98px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-mint) 36%, var(--sorbet-mint-deep) 160%); animation-delay: 180ms; }
     .sorbet-b-status { right: 302px; top: 142px; width: 86px; height: 86px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-peach) 36%, var(--sorbet-peach-deep) 170%); animation-delay: 240ms; }
     .sorbet-b-apps { right: 292px; top: 244px; width: 78px; height: 78px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-sky) 36%, var(--sorbet-sky-deep) 170%); animation-delay: 300ms; }
     .sorbet-b-notes { right: 152px; top: 268px; width: 76px; height: 76px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-peach) 30%, var(--sorbet-strawberry-deep) 150%); animation-delay: 360ms; }
@@ -263,7 +263,7 @@ end
     .sorbet-b-clock:hover { width: 330px; }
     .sorbet-b-music:hover { width: 270px; height: 268px; border-radius: 64px; align-items: center; }
     .sorbet-b-spaces:hover { width: 290px; height: 166px; border-radius: 56px; align-items: center; }
-    .sorbet-b-volume:hover { width: 330px; }
+    .sorbet-b-volume:hover { width: 224px; }
     .sorbet-b-status:hover { width: 176px; height: 176px; align-items: center; justify-content: center; }
     .sorbet-clock-time { height: 50px; font-size: 46px; font-weight: 900; letter-spacing: -1px; color: var(--sorbet-plum); font-features: "tnum"; }
     .sorbet-clock-day { height: 22px; font-size: 17px; font-weight: 700; color: var(--sorbet-shine); }
@@ -271,8 +271,8 @@ end
     .sorbet-detail { gap: 2px; min-width: 0; flex-shrink: 0; height: 162px; justify-content: center; }
     .sorbet-detail-card { width: 264px; height: fit; gap: 2px; align-items: center; }
     .sorbet-detail-small { width: 150px; }
-    .sorbet-volume-note { font-size: 17px; font-weight: 800; color: var(--sorbet-plum); }
-    .sorbet-detail-row { width: 210px; height: 92px; flex-direction: row; align-items: center; gap: 8px; }
+    .sorbet-volume-note { font-size: 13px; font-weight: 800; color: var(--sorbet-plum); }
+    .sorbet-detail-row { width: 112px; height: 92px; flex-direction: row; align-items: center; gap: 8px; }
     @keyframes sorbet-fade {
         0% { opacity: 0; transform: translateX(10px); }
         100% { opacity: 1; transform: translateX(0px); }

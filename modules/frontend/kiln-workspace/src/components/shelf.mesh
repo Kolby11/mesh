@@ -2,7 +2,7 @@
     <box class="kiln-shelf" aria-label={t("shelf.label")} role="toolbar">
         <row class="kiln-pots">
             <box class="kiln-slot" style:transform={lift(1)}>
-                <button class="kiln-pot" ref="glassLauncher" aria-haspopup="true" title={t("shelf.apps")} aria-label={t("shelf.apps")}>
+                <button class="kiln-pot" tabindex="1" ref="glassLauncher" aria-haspopup="true" title={t("shelf.apps")} aria-label={t("shelf.apps")}>
                     <box class="kiln-pot-rim kiln-rim-cobalt" />
                     <box class="kiln-pot-body kiln-body-cobalt"><icon class="kiln-pot-glyph" name="applications-all" size="26" /></box>
                     <box class="kiln-pot-foot" />
@@ -13,7 +13,7 @@
 
             {#for cup in cups key={cup.id}}
                 <box class="kiln-slot kiln-cup-slot" style:transform={cup.lift}>
-                    <button class="kiln-cup" class:kiln-cup-fired={cup.active} onclick={onWorkspace(cup.id)} aria-pressed={cup.active} title={cup.label} aria-label={cup.label}>
+                    <button class="kiln-cup" tabindex={cup.tab} class:kiln-cup-fired={cup.active} onclick={onWorkspace(cup.id)} aria-pressed={cup.active} title={cup.label} aria-label={cup.label}>
                         <box class="kiln-cup-body" class:kiln-cup-body-used={cup.occupied} class:kiln-cup-body-fired={cup.active}><text class="kiln-cup-number" class:kiln-cup-number-fired={cup.active}>{cup.number}</text></box>
                         <box class="kiln-cup-foot" />
                     </button>
@@ -21,7 +21,7 @@
             {/for}
 
             <box class="kiln-slot kiln-jar-slot" style:transform={lift(7)}>
-                <button class="kiln-jar" ref="kilnJar" aria-haspopup="true" title={date_label} aria-label={t("shelf.clock", { time = clock })}>
+                <button class="kiln-jar" tabindex="20" ref="kilnJar" aria-haspopup="true" title={date_label} aria-label={t("shelf.clock", { time = clock })}>
                     <box class="kiln-jar-rim" />
                     <column class="kiln-jar-body">
                         <text class="kiln-jar-time">{clock}</text>
@@ -32,7 +32,7 @@
             </box>
 
             <box class="kiln-slot" style:transform={lift(8)}>
-                <button class="kiln-pot" ref="kilnMedia" aria-haspopup="true" onclick={playPause} title={media_title} aria-label={media_title}>
+                <button class="kiln-pot" tabindex="21" ref="kilnMedia" aria-haspopup="true" onclick={playPause} title={media_title} aria-label={media_title}>
                     <box class="kiln-pot-rim kiln-rim-ochre" />
                     <box class="kiln-pot-body kiln-body-ochre"><icon class="kiln-pot-glyph" name={playing and "media-playback-pause" or "audio-x-generic"} size="26" /></box>
                     <box class="kiln-pot-foot" />
@@ -41,7 +41,7 @@
             </box>
 
             <box class="kiln-slot" style:transform={lift(9)}>
-                <button class="kiln-pot" ref="kilnVolume" aria-haspopup="true" onclick={toggleMute} onscroll={onVolumeScroll} title={volume_label} aria-label={volume_label}>
+                <button class="kiln-pot" tabindex="22" ref="kilnVolume" aria-haspopup="true" onclick={toggleMute} onscroll={onVolumeScroll} title={volume_label} aria-label={volume_label}>
                     <box class="kiln-pot-rim kiln-rim-celadon" />
                     <box class="kiln-pot-body kiln-body-celadon" class:kiln-body-muted={muted}><icon class="kiln-pot-glyph" name={volume_icon} size="26" /></box>
                     <box class="kiln-pot-foot" />
@@ -71,7 +71,7 @@
             </box>
 
             <box class="kiln-slot" style:transform={lift(12)}>
-                <button class="kiln-pot" ref="kilnNotes" aria-haspopup="true" title={notes_label} aria-label={notes_label}>
+                <button class="kiln-pot" tabindex="23" ref="kilnNotes" aria-haspopup="true" title={notes_label} aria-label={notes_label}>
                     <box class="kiln-pot-rim kiln-rim-copper" />
                     <box class="kiln-pot-body kiln-body-copper"><icon class="kiln-pot-glyph" name={dnd and "notifications-disabled" or "notifications"} size="24" /></box>
                     <box class="kiln-pot-foot" />
@@ -84,7 +84,7 @@
                 <column class="kiln-pot kiln-pot-still">
                     <box class="kiln-pot-rim kiln-rim-tenmoku" />
                     <box class="kiln-pot-body kiln-body-tenmoku kiln-switch">
-                        <ProfileSwitcher side="bottom" trigger_color="var(--kiln-glaze-ochre)" trigger_hover="transparent" />
+                        <ProfileSwitcher side="bottom" tab_index="24" trigger_color="var(--kiln-glaze-ochre)" trigger_hover="transparent" />
                     </box>
                     <box class="kiln-pot-foot" />
                 </column>
@@ -92,7 +92,7 @@
             </box>
 
             <box class="kiln-slot" style:transform={lift(14)}>
-                <button class="kiln-pot" onclick={onSettings} title={t("shelf.settings")} aria-label={t("shelf.settings")}>
+                <button class="kiln-pot" tabindex="25" onclick={onSettings} title={t("shelf.settings")} aria-label={t("shelf.settings")}>
                     <box class="kiln-pot-rim kiln-rim-celadon" />
                     <box class="kiln-pot-body kiln-body-celadon"><icon class="kiln-pot-glyph" name="settings" size="24" /></box>
                     <box class="kiln-pot-foot" />
@@ -101,7 +101,7 @@
             </box>
 
             <box class="kiln-slot" style:transform={lift(15)}>
-                <button class="kiln-pot" ref="kilnPower" aria-haspopup="true" title={t("shelf.power")} aria-label={t("shelf.power")}>
+                <button class="kiln-pot" tabindex="26" ref="kilnPower" aria-haspopup="true" title={t("shelf.power")} aria-label={t("shelf.power")}>
                     <box class="kiln-pot-rim kiln-rim-ash" />
                     <box class="kiln-pot-body kiln-body-ash"><icon class="kiln-pot-glyph" name="system-shutdown" size="24" /></box>
                     <box class="kiln-pot-foot" />
@@ -190,6 +190,7 @@ effect(function()
             occupied = occupied[id] == true,
             label = t("shelf.workspace", { id = tostring(id) }),
             lift = drops[id + 1],
+            tab = 1 + id,
         }
     end
     cups = list

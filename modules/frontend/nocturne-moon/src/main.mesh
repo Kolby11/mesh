@@ -17,7 +17,7 @@
         <text class="moon-rim-text" text-path={RIM_PATH} view-box="0 0 460 420" hidden={rim_text == ""} aria-label={rim_text}>{rim_text}</text>
 
         {#for phase in phases key={phase.id}}
-            <button class="moon-phase" style:left={phase.x} style:top={phase.y} onclick={onWorkspace(phase.id)} title={phase.label} aria-label={phase.label} aria-pressed={phase.active}>
+            <button class="moon-phase" style:left={phase.x} style:top={phase.y} onclick={onWorkspace(phase.id)} tabindex={phase.id} title={phase.label} aria-label={phase.label} aria-pressed={phase.active}>
                 <box class="moon-phase-orb" class:moon-phase-full={phase.active} class:moon-phase-half={phase.occupied and not phase.active} />
             </button>
         {/for}
@@ -33,10 +33,10 @@
                     <text class="moon-stat-text">{battery_text}</text>
                 </row>
                 <button class="moon-stat moon-stat-key" onclick={onSettings} title={network_label .. ". " .. t("moon.network_settings")} aria-label={network_label .. ". " .. t("moon.network_settings")}>
-                    <icon class="moon-stat-glyph" name={network_glyph} size="18" />
+                    <icon class="moon-stat-glyph" name={network_glyph} size="22" />
                 </button>
                 <button class="moon-stat moon-stat-key" ref="volumeButton" aria-haspopup="true" title={volume_label} aria-label={volume_label}>
-                    <icon class="moon-stat-glyph" name={volume_glyph} size="18" />
+                    <icon class="moon-stat-glyph" name={volume_glyph} size="22" />
                     <text class="moon-stat-text">{volume_text}</text>
                     <AudioPopover side="left" blur_background="var(--moon-panel-solid)" />
                 </button>
@@ -49,11 +49,11 @@
             </row>
             <row class="moon-actions">
                 <button class="moon-action" ref="glassLauncher" aria-haspopup="true" title={t("moon.apps")} aria-label={t("moon.apps")}>
-                    <icon class="moon-action-glyph" name="applications-all" size="18" />
+                    <icon class="moon-action-glyph" name="applications-all" size="22" />
                     <Launcher side="left" />
                 </button>
                 <button class="moon-action" onclick={onSettings} title={t("moon.settings")} aria-label={t("moon.settings")}>
-                    <icon class="moon-action-glyph" name="settings" size="18" />
+                    <icon class="moon-action-glyph" name="settings" size="22" />
                 </button>
                 <box class="moon-action moon-switcher">
                     <ProfileSwitcher side="bottom" trigger_color="var(--moon-ink)" trigger_hover="transparent" />
@@ -85,11 +85,11 @@ local power = require("@mesh/power/model")
 local network = require("@mesh/network/model")
 local notifications = optional("mesh.notifications")
 
--- The moon is a disk of radius 170 centred at (290, 140) in the 460x420
+-- The moon is a disk of radius 170 centred at (260, 176) in the 460x420
 -- surface; the lit crescent is that disk minus the same disk shifted by
 -- (36, -32), so its horns meet at the two circle intersections.
-local CX, CY, R = 290, 140, 170
-CRESCENT = "M 419.8 249.8 A 170 170 0 1 1 196.2 -1.8 A 170 170 0 0 0 419.8 249.8 Z"
+local CX, CY, R = 260, 176, 170
+CRESCENT = "M 389.8 285.8 A 170 170 0 1 1 166.2 34.2 A 170 170 0 0 0 389.8 285.8 Z"
 
 local function arc_point(radius, degrees)
     local a = math.rad(degrees)
@@ -251,8 +251,8 @@ end
 
     .moon-disk {
         position: absolute;
-        left: 120px;
-        top: -30px;
+        left: 90px;
+        top: 6px;
         width: 340px;
         height: 340px;
         border-radius: 9999px;
@@ -330,8 +330,8 @@ end
 
     .moon-face {
         position: absolute;
-        left: 168px;
-        top: 52px;
+        left: 138px;
+        top: 88px;
         width: 250px;
         gap: 2px;
         align-items: center;
@@ -374,7 +374,7 @@ end
     /* Status sits above the action row, so its tooltips open upward and
     never cover the actions. */
     .moon-stat { gap: 4px; align-items: center; tooltip-anchor: top; }
-    .moon-stat-glyph { width: 18px; height: 18px; color: var(--moon-ink); }
+    .moon-stat-glyph { width: 22px; height: 22px; color: var(--moon-ink); }
     .moon-stat-slot { width: 28px; height: 28px; }
 
     .moon-stat-key {
@@ -422,6 +422,6 @@ end
 
     .moon-action:hover { background: var(--moon-well); color: var(--moon-light); }
     .moon-action:expanded { background: var(--moon-well); color: var(--moon-light); }
-    .moon-action-glyph { width: 18px; height: 18px; color: inherit; }
+    .moon-action-glyph { width: 22px; height: 22px; color: inherit; }
     .moon-switcher:hover { background: var(--moon-well); }
 </style>

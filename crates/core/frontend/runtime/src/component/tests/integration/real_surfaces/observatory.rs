@@ -397,7 +397,7 @@ fn showcase_workspaces_mount_their_localized_controls() {
             "ledger",
             "ledger-workspace",
             None,
-            &["LEDGER", "PARTICULARS", "Discharging", "Processor load", "of 16 GB", "Balance carried down", "NEW ENTRY"],
+            &["LEDGER", "PARTICULARS", "Discharging", "Processor load", "of 16 GB", "Balance carried down", "APPS"],
         ),
         (
             "pocket",

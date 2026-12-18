@@ -1,9 +1,10 @@
 <props>
 {
-    side = { type = "enum", options = { "bottom", "top", "right" }, default = "bottom" },
+    side = { type = "enum", options = { "bottom", "top", "right", "bottom-end", "top-end" }, default = "bottom" },
     trigger_color = { type = "color", default = "var(--color-on-surface)", label = "Trigger foreground" },
     trigger_hover = { type = "color", default = "var(--color-surface-container-high)", label = "Trigger hover background" },
     label = { type = "string", default = "", label = "Text shown beside the trigger icon" },
+    tab_index = { type = "number", default = 0, min = 0, max = 1000, step = 1, label = "Tab order position (0 = visual order)" },
     menu_surface = { type = "color", default = "var(--effect-backdrop-blur-popup-background)", label = "Menu background" },
     menu_outline = { type = "color", default = "var(--color-outline-variant)", label = "Menu border" },
     menu_radius = { type = "size", default = "var(--radius-lg)", label = "Menu corner radius" },
@@ -23,6 +24,7 @@
             class="trigger"
             style:color={props.trigger_color}
             aria-haspopup="true"
+            tabindex={props.tab_index}
             title={title_label}
             aria-label={accessible_label}
         >

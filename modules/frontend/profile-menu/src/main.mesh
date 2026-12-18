@@ -1,6 +1,6 @@
 <props>
 {
-    side = { type = "enum", options = { "bottom", "top", "right" }, default = "bottom" },
+    side = { type = "enum", options = { "bottom", "top", "right", "bottom-end", "top-end" }, default = "bottom" },
     surface = { type = "color", default = "var(--effect-backdrop-blur-popup-background)", label = "Menu background" },
     outline = { type = "color", default = "var(--color-outline-variant)", label = "Menu border" },
     radius = { type = "size", default = "var(--radius-lg)", label = "Menu corner radius" },
@@ -19,10 +19,10 @@
         class="menu-shell"
         aria-label={t("switch")}
         anchor-ref="profileButton"
-        anchor={props.side == "right" and "top-right" or props.side}
-        gravity={props.side == "right" and "bottom-right" or props.side}
+        anchor={anchor_for(props.side)}
+        gravity={gravity_for(props.side)}
         offset-x={props.side == "right" and 8 or 0}
-        offset-y={props.side == "bottom" and 8 or props.side == "top" and -8 or 0}
+        offset-y={props.side:find("^bottom") and 8 or props.side:find("^top") and -8 or 0}
         open-on="click"
     >
         <column
@@ -64,6 +64,14 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local packages = require("mesh.packages")
+
+-- The "-end" sides grow toward the start edge from the trigger's end edge, so
+-- a trigger beside the screen's end edge keeps its menu inside the output
+-- instead of leaving the compositor to slide it flush against that edge.
+local ANCHORS = { bottom = "bottom", top = "top", right = "top-right", ["bottom-end"] = "bottom-right", ["top-end"] = "top-right" }
+local GRAVITIES = { bottom = "bottom", top = "top", right = "bottom-right", ["bottom-end"] = "bottom-left", ["top-end"] = "top-left" }
+function anchor_for(side) return ANCHORS[side] or "bottom" end
+function gravity_for(side) return GRAVITIES[side] or "bottom" end
 
 -- Written by the core disclosure controller (`open-on="click"`).
 open = false

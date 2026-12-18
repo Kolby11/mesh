@@ -56,7 +56,7 @@
   "ref.processor": "CPU",
   "ref.memory": "Mem",
   "ref.media": "Rec",
-  "foot.new_entry": "NEW ENTRY",
+  "foot.apps": "APPS",
   "foot.launch": "Open an application",
   "foot.settings": "Settings",
   "tabs.label": "Workspaces",

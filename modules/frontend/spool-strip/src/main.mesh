@@ -81,7 +81,7 @@
                 <icon class="strip-key-glyph" name="settings" size="15" />
             </button>
             <box class="strip-key strip-switcher">
-                <ProfileSwitcher side="bottom" trigger_color="var(--film-title)" trigger_hover="transparent" />
+                <ProfileSwitcher side="bottom-end" trigger_color="var(--film-title)" trigger_hover="transparent" />
             </box>
             <button class="strip-key" ref="spoolPower" aria-haspopup="true" title={t("strip.power")} aria-label={t("strip.power")}>
                 <icon class="strip-key-glyph" name="system-shutdown" size="15" />

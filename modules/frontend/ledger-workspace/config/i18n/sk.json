@@ -56,7 +56,7 @@
   "ref.processor": "CPU",
   "ref.memory": "Pam",
   "ref.media": "Hud",
-  "foot.new_entry": "NOVÝ ZÁPIS",
+  "foot.apps": "APLIKÁCIE",
   "foot.launch": "Otvoriť aplikáciu",
   "foot.settings": "Nastavenia",
   "tabs.label": "Pracovné plochy",
