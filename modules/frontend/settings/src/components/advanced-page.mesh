@@ -1,143 +1,177 @@
 <template>
-    <column class="settings-page" hidden={hidden}>
-        <column class="settings-section">
-            <row class="settings-section-head">
-                <column class="settings-card-copy">
-                    <text class="settings-section-title">{t('advanced.installed_modules')}</text>
-                    <text class="settings-section-copy">{modules_match_count .. t(modules_of) .. modules_total_count .. t(modules_summary) .. modules_notice_separator .. t(module_notice)}</text>
+    <column class="settings-page kit-page" hidden={hidden}>
+        <SettingsPageHead title={t('page.advanced.title')} subtitle={t('page.advanced.subtitle')} />
+
+        <column class="kit-group kit-group-first" role="group" aria-label={t('advanced.installed_modules')}>
+            <row class="kit-group-head">
+                <column class="kit-group-copy">
+                    <text class="kit-group-title">{t('advanced.installed_modules')}</text>
+                    <text class="kit-group-description">{modules_match_count .. t(modules_of) .. modules_total_count .. t(modules_summary) .. modules_notice_separator .. t(module_notice)}</text>
                 </column>
-                <input
-                    class="module-filter"
-                    value={module_filter}
-                    placeholder={t('advanced.filter_modules')}
-                    label={t('advanced.filter_installed_modules')}
-                    onchange={onModuleFilterChange}
-                />
+                <row class="kit-group-actions">
+                    <input class="module-filter" value={module_filter} placeholder={t('advanced.filter_modules')}
+                        label={t('advanced.filter_installed_modules')} onchange={onModuleFilterChange} />
+                </row>
             </row>
             {#if #module_rows > 0}
-            <list class="settings-list" label={t('advanced.installed_modules')}>
+            <list class="kit-group-list" label={t('advanced.installed_modules')}>
                 {#for row in module_rows}
-                    <list-item class="settings-card">
-                        <column class="settings-card-copy">
-                            <row class="module-title-row">
-                                <text class="settings-card-title">{row.module_id}</text>
-                                <text class="settings-status-pill">{row.kind}</text>
+                    <list-item class="kit-row-frame">
+                        <box class="kit-row-rule" hidden={row.first} aria-hidden="true" />
+                        <row class="kit-row">
+                            <box class="kit-row-icon" aria-hidden="true"><icon class="kit-row-glyph" name={row.icon} size="20" /></box>
+                            <column class="kit-row-copy">
+                                <row class="module-title-row">
+                                    <text class="kit-row-title">{row.module_id}</text>
+                                    <text class="module-kind">{row.kind}</text>
+                                </row>
+                                <text class="kit-row-description">{t(row.status) .. row.status_details}</text>
+                                <text class="kit-row-description">{t('advanced.uses') .. ' ' .. row.interface_count .. ' ' .. t('advanced.interface_count') .. ' · ' .. t('advanced.settings') .. ' ' .. row.settings_list}</text>
+                                {#if row.details_visible}
+                                    <column class="module-details">
+                                        <text class="module-detail">{t('advanced.required_interfaces') .. ': ' .. row.required_interfaces}</text>
+                                        <text class="module-detail">{t('advanced.optional_interfaces') .. ': ' .. row.optional_interfaces}</text>
+                                        <text class="module-detail">{t('advanced.provides') .. ': ' .. row.provides}</text>
+                                        <text class="module-detail">{t('advanced.module_dependencies') .. ': ' .. row.modules}</text>
+                                        <text class="module-detail">{t('advanced.capabilities') .. ': ' .. row.capabilities}</text>
+                                        <text class="module-detail">{t('advanced.resources') .. ': ' .. row.resources}</text>
+                                        <text class="module-detail">{t('advanced.native_binaries') .. ': ' .. row.native_binaries}</text>
+                                        <text class="module-detail">{t('advanced.i18n_catalogs') .. ': ' .. row.i18n_catalogs}</text>
+                                        <text class="module-detail">{t('advanced.keybinds') .. ': ' .. row.keybinds}</text>
+                                        <text class="module-detail">{t('advanced.health') .. ': ' .. row.health}</text>
+                                    </column>
+                                {/if}
+                            </column>
+                            <row class="kit-row-end module-actions">
+                                <button class="kit-button kit-button-quiet" aria-expanded={row.details_visible} aria-label={t(row.details_action) .. " " .. row.module_id} onclick={onModuleDetails(row.module_id)}>
+                                    <text aria-hidden="true">{t(row.details_action)}</text>
+                                </button>
+                                <button class="kit-button" class:kit-button-danger={row.enabled} hidden={row.action_hidden}
+                                    aria-label={t(row.action) .. " " .. row.module_id} onclick={onModuleToggle(row.module_id, row.enabled)}>
+                                    <text aria-hidden="true">{t(row.action)}</text>
+                                </button>
                             </row>
-                            <text class="settings-card-meta">{t(row.status) .. row.status_details}</text>
-                            <text class="settings-card-meta">{t('advanced.uses') .. ' ' .. row.interface_count .. ' ' .. t('advanced.interface_count') .. ' · ' .. t('advanced.settings') .. ' ' .. row.settings_list}</text>
-                            {#if row.details_visible}
-                                <text class="settings-card-meta module-detail">{t('advanced.required_interfaces') .. ': ' .. row.required_interfaces}</text>
-                                <text class="settings-card-meta module-detail">{t('advanced.optional_interfaces') .. ': ' .. row.optional_interfaces}</text>
-                                <text class="settings-card-meta module-detail">{t('advanced.provides') .. ': ' .. row.provides}</text>
-                                <text class="settings-card-meta module-detail">{t('advanced.module_dependencies') .. ': ' .. row.modules}</text>
-                                <text class="settings-card-meta module-detail">{t('advanced.capabilities') .. ': ' .. row.capabilities}</text>
-                                <text class="settings-card-meta module-detail">{t('advanced.resources') .. ': ' .. row.resources}</text>
-                                <text class="settings-card-meta module-detail">{t('advanced.native_binaries') .. ': ' .. row.native_binaries}</text>
-                                <text class="settings-card-meta module-detail">{t('advanced.i18n_catalogs') .. ': ' .. row.i18n_catalogs}</text>
-                                <text class="settings-card-meta module-detail">{t('advanced.keybinds') .. ': ' .. row.keybinds}</text>
-                                <text class="settings-card-meta module-detail">{t('advanced.health') .. ': ' .. row.health}</text>
-                            {/if}
-                        </column>
-                        <column class="module-actions">
-                            <GlassButton label={t(row.details_action)} onclick={onModuleDetails(row.module_id)} />
-                            <GlassButton label={t(row.action)} variant={row.enabled and "danger" or "primary"} onclick={onModuleToggle(row.module_id, row.enabled)} hidden={row.action_hidden} />
-                        </column>
+                        </row>
                     </list-item>
                 {/for}
             </list>
             {:else}
-            <empty-state class="settings-empty-state">
-                <text class="settings-card-title">{t('advanced.no_matching_modules')}</text>
-                <text class="settings-section-copy">{t('advanced.clear_filter')}</text>
-            </empty-state>
-            {/if}
-        </column>
-
-        <column class="settings-section">
-            <text class="settings-section-title">{t('advanced.active_providers')}</text>
-            <text class="settings-section-copy">{providers_count .. t(providers_summary) .. providers_notice_separator .. t(provider_notice)}</text>
-            {#if #provider_rows > 0}
-            <list class="settings-list" label={t('advanced.active_backend_providers')}>
-                {#for row in provider_rows}
-                    <list-item class="settings-card">
-                        <column class="settings-card-copy">
-                            <text class="settings-card-title">{row.interface}</text>
-                            <text class="settings-card-meta">{row.provider}</text>
-                        </column>
-                        <GlassButton label={t('advanced.next_provider')} onclick={onProviderNext(row.interface, row.provider)} hidden={row.action_hidden} />
-                    </list-item>
-                {/for}
-            </list>
-            {:else}
-            <empty-state class="settings-empty-state">
-                <text class="settings-card-title">{t('advanced.no_active_bindings')}</text>
-                <text class="settings-section-copy">{t('advanced.bindings_waiting')}</text>
-            </empty-state>
-            {/if}
-        </column>
-
-        <column class="settings-section">
-            <text class="settings-section-title">{t('advanced.layout')}</text>
-            <text class="settings-section-copy">{t('advanced.layout.copy')}</text>
-            <GlassButton label={t('advanced.layout.open')} onclick={openCompositionEditor} />
-        </column>
-
-        <column class="settings-section">
-            <column class="settings-card-copy">
-                <text class="settings-section-title">{t('advanced.module_preferences')}</text>
-                <text class="settings-section-copy">{t('advanced.module_preferences.copy')}</text>
+            <column class="kit-empty">
+                <text class="kit-empty-title">{t('advanced.no_matching_modules')}</text>
+                <text class="kit-empty-copy">{t('advanced.clear_filter')}</text>
             </column>
-            {#if #prop_rows > 0}
-            <list class="settings-list" label={t('advanced.module_preferences')}>
-                {#for row in prop_rows}
-                    <list-item class="settings-card settings-prop-card">
-                        <column class="settings-card-copy settings-prop-copy">
-                            <text class="settings-card-title">{row.label}</text>
-                            <text class="settings-card-meta">{row.module_id .. ' · ' .. row.name .. row.description}</text>
-                        </column>
-                        <GlassButton label={row.scope_label} onclick={onPropScopeNext(row.module_id, row.scope_instance_id, row.instances)} hidden={row.scope_hidden} />
-                        {#if row.control == "bool"}
-                        <GlassButton label={row.value and t('common.enabled') or t('common.disabled')} onclick={onPropToggle(row.module_id, row.name, row.value, row.scope_instance_id)} />
-                        {:else if row.control == "enum"}
-                        <GlassButton label={row.display_value} onclick={onPropEnumNext(row.module_id, row.name, row.value, row.options, row.scope_instance_id)} />
-                        {:else if row.control == "number"}
-                        <slider
-                            class="settings-slider settings-prop-slider"
-                            min={row.minimum}
-                            max={row.maximum}
-                            step={row.step}
-                            value={row.value}
-                            label={row.label}
-                            onchange={onPropNumber(row.module_id, row.name, row.scope_instance_id)}
-                        />
-                        {:else}
-                        <input
-                            class="module-filter settings-prop-control"
-                            value={row.display_value}
-                            label={row.label}
-                            onchange={onPropText(row.module_id, row.name, row.type, row.scope_instance_id)}
-                        />
-                        {/if}
-                        {#if row.control == "number"}
-                        <text class="settings-value">{row.display_value}</text>
-                        {/if}
-                        <GlassButton label={t('common.reset')} onclick={onPropReset(row.module_id, row.name, row.inherited_value, row.scope_instance_id)} hidden={row.reset_hidden} />
+            {/if}
+        </column>
+
+        <column class="kit-group" role="group" aria-label={t('advanced.active_providers')}>
+            <row class="kit-group-head">
+                <column class="kit-group-copy">
+                    <text class="kit-group-title">{t('advanced.active_providers')}</text>
+                    <text class="kit-group-description">{providers_count .. t(providers_summary) .. providers_notice_separator .. t(provider_notice)}</text>
+                </column>
+            </row>
+            {#if #provider_rows > 0}
+            <list class="kit-group-list" label={t('advanced.active_backend_providers')}>
+                {#for row in provider_rows}
+                    <list-item class="kit-row-frame">
+                        <box class="kit-row-rule" hidden={row.first} aria-hidden="true" />
+                        <row class="kit-row">
+                            <box class="kit-row-icon" aria-hidden="true"><icon class="kit-row-glyph" name="preferences-system" size="20" /></box>
+                            <column class="kit-row-copy">
+                                <text class="kit-row-title">{row.interface}</text>
+                                <text class="kit-row-description">{row.provider}</text>
+                            </column>
+                            <row class="kit-row-end">
+                                <button class="kit-button" hidden={row.action_hidden} aria-label={t('advanced.next_provider') .. " " .. row.interface}
+                                    onclick={onProviderNext(row.interface, row.provider)}>
+                                    <text aria-hidden="true">{t('advanced.next_provider')}</text>
+                                </button>
+                            </row>
+                        </row>
                     </list-item>
                 {/for}
             </list>
             {:else}
-            <empty-state class="settings-empty-state">
-            <text class="settings-card-title">{t('advanced.no_module_preferences')}</text>
-            <text class="settings-section-copy">{t('advanced.no_module_preferences.copy')}</text>
-        </empty-state>
+            <column class="kit-empty">
+                <text class="kit-empty-title">{t('advanced.no_active_bindings')}</text>
+                <text class="kit-empty-copy">{t('advanced.bindings_waiting')}</text>
+            </column>
             {/if}
+        </column>
+
+        <column class="kit-group" role="group" aria-label={t('advanced.layout')}>
+            <column class="kit-group-list">
+                <SettingsRow first={true} nav={true} icon="view-dashboard" title={t('advanced.layout')} description={t('advanced.layout.copy')} onactivate={openCompositionEditor} />
+            </column>
+        </column>
+
+        <column class="kit-group" role="group" aria-label={t('advanced.module_preferences')}>
+            <row class="kit-group-head">
+                <column class="kit-group-copy">
+                    <text class="kit-group-title">{t('advanced.module_preferences')}</text>
+                    <text class="kit-group-description">{t('advanced.module_preferences.copy')}</text>
+                </column>
+            </row>
+            {#if #prop_rows > 0}
+            <list class="kit-group-list" label={t('advanced.module_preferences')}>
+                {#for row in prop_rows}
+                    <list-item class="kit-row-frame">
+                        <box class="kit-row-rule" hidden={row.first} aria-hidden="true" />
+                        <row class="kit-row">
+                            <box class="kit-row-icon" aria-hidden="true" />
+                            <column class="kit-row-copy">
+                                <text class="kit-row-title">{row.label}</text>
+                                <text class="kit-row-description">{row.module_id .. ' · ' .. row.name .. row.description}</text>
+                            </column>
+                            <row class="kit-row-end">
+                                <button class="kit-button kit-button-quiet" hidden={row.scope_hidden} onclick={onPropScopeNext(row.module_id, row.scope_instance_id, row.instances)}>
+                                    <text>{row.scope_label}</text>
+                                </button>
+                                {#if row.control == "bool"}
+                                <button class="pref-switch" class:pref-switch-on={row.value} role="switch" aria-checked={row.value} aria-label={row.label}
+                                    onclick={onPropToggle(row.module_id, row.name, row.value, row.scope_instance_id)}>
+                                    <box class="pref-switch-thumb" class:pref-switch-thumb-on={row.value} />
+                                </button>
+                                {:else if row.control == "enum"}
+                                <button class="kit-button" aria-label={row.label} onclick={onPropEnumNext(row.module_id, row.name, row.value, row.options, row.scope_instance_id)}>
+                                    <text>{row.display_value}</text>
+                                </button>
+                                {:else if row.control == "number"}
+                                <slider class="kit-slider-track" min="{row.minimum}" max="{row.maximum}" step="{row.step}" value="{row.value}"
+                                    aria-label={row.label} onchange={onPropNumber(row.module_id, row.name, row.scope_instance_id)} />
+                                <text class="kit-slider-value">{row.display_value}</text>
+                                {:else}
+                                <input class="module-filter settings-prop-control" value={row.display_value} label={row.label}
+                                    onchange={onPropText(row.module_id, row.name, row.type, row.scope_instance_id)} />
+                                {/if}
+                                <button class="kit-button kit-button-quiet" hidden={row.reset_hidden} aria-label={t('common.reset') .. " " .. row.label}
+                                    onclick={onPropReset(row.module_id, row.name, row.inherited_value, row.scope_instance_id)}>
+                                    <text aria-hidden="true">{t('common.reset')}</text>
+                                </button>
+                            </row>
+                        </row>
+                    </list-item>
+                {/for}
+            </list>
+            {:else}
+            <column class="kit-empty">
+                <text class="kit-empty-title">{t('advanced.no_module_preferences')}</text>
+                <text class="kit-empty-copy">{t('advanced.no_module_preferences.copy')}</text>
+            </column>
+            {/if}
+        </column>
         <slot extension-point="mesh.settings.page" />
-    </column>
     </column>
 </template>
 
 <script lang="luau">
-local GlassButton = require("@mesh/glass-controls")
+local SettingsPageHead = require("./kit/settings-page-head.mesh")
+local SettingsRow = require("./kit/settings-row.mesh")
+
+local MODULE_ICONS = {
+    frontend = "view-dashboard", backend = "utilities-system-monitor", theme = "palette", composition = "view-grid",
+    library = "applications-all", ["icon-pack"] = "emblem-photos", ["font-pack"] = "document-edit", ["language-pack"] = "language",
+}
 hidden = false
 
 local packages = require("mesh.packages")
@@ -388,6 +422,7 @@ effect(function()
             interface = interface,
             provider = pending_providers[interface] and pending_providers[interface].value or active_providers[interface] or pair.provider,
             action_hidden = #candidates < 2,
+            first = #provider_rows == 0,
         }
     end
     providers_count = #providers == 0 and "" or (tostring(#providers) .. " ")
@@ -434,6 +469,8 @@ effect(function()
         local details_visible = selected_module_id == module_id
         module_rows[#module_rows + 1] = {
             module_id = module_id,
+            first = #module_rows == 0,
+            icon = MODULE_ICONS[tostring(entry.kind or "")] or "preferences-system",
             kind = entry.kind and tostring(entry.kind) or t("advanced.module"),
             status = status,
             status_details = status_details,
@@ -536,6 +573,7 @@ effect(function()
         if a.module_id == b.module_id then return a.name < b.name end
         return a.module_id < b.module_id
     end)
+    for index, row in ipairs(prop_rows) do row.first = index == 1 end
     modules_match_count = #graph == 0 and "" or (tostring(#matched) .. " ")
     modules_of = #graph == 0 and "" or "advanced.of"
     modules_total_count = #graph == 0 and "" or (" " .. tostring(#graph) .. " ")
@@ -689,14 +727,24 @@ end
 <style>
     .module-filter {
         width: 190px;
+        height: 32px;
         flex-shrink: 0;
     }
 
     .module-title-row {
         width: 100%;
+        height: auto;
         align-items: center;
-        justify-content: space-between;
         gap: var(--spacing-sm);
+    }
+
+    .module-kind {
+        height: auto;
+        padding: 1px 8px;
+        border-radius: var(--radius-full);
+        background: var(--glass-control-fill-hover);
+        color: var(--glass-settings-text-muted);
+        font-size: var(--typography-size-xs);
     }
 
     .module-actions {
@@ -704,31 +752,17 @@ end
         gap: var(--spacing-xs);
     }
 
+    .module-details { width: 100%; height: auto; gap: 2px; margin-top: 6px; }
+
     .module-detail {
         width: 100%;
-    }
-
-    .settings-prop-card {
-        gap: var(--spacing-sm);
-    }
-
-    .settings-prop-copy {
-        min-width: 0;
-        flex-grow: 1;
+        height: auto;
+        color: var(--glass-settings-text-muted);
+        font-size: var(--typography-size-xs);
     }
 
     .settings-prop-control {
         width: 180px;
-        flex-shrink: 0;
-    }
-
-    .settings-prop-scope {
-        max-width: 190px;
-        flex-shrink: 0;
-    }
-
-    .settings-prop-slider {
-        width: 150px;
         flex-shrink: 0;
     }
 </style>

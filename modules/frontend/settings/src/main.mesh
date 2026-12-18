@@ -142,10 +142,6 @@
             <column class="settings-workspace">
                 <scroll ref="settings_scroll" class="settings-scroll">
                     <column class="settings-page-stack">
-                        <column class="header-copy" hidden={own_header(active_page)}>
-                            <text class="page-title">{t('page.' .. active_page .. '.title')}</text>
-                            <text class="page-subtitle">{t('page.' .. active_page .. '.subtitle')}</text>
-                        </column>
                         <column class="settings-page-slot" hidden={active_page ~= "wifi"}>
                             {#if active_page == "wifi"}<PrefsPage page="wifi" />{/if}
                         </column>
@@ -249,11 +245,6 @@ end)
 
 search_query = ""
 
--- Pages that draw their own header (title or breadcrumb) with the shared kit.
-local OWN_HEADER = { wifi = true, bluetooth = true, display = true, appearance = true }
-function own_header(page)
-    return OWN_HEADER[page] == true
-end
 
 local NAV_ORDER = {
     "wifi", "bluetooth", "audio", "display", "keyboard", "pointer", "power",
@@ -460,12 +451,8 @@ end
 
     .brand-copy,
     .nav-copy,
-    .header-copy,
     .settings-page,
-    .settings-section,
     .settings-card-copy,
-    .page-subtitle,
-    .settings-muted,
     .settings-card-meta {
         height: auto;
         flex-shrink: 0;
@@ -481,7 +468,6 @@ end
         justify-content: center;
         border-radius: var(--glass-radius-nav-tile);
     }
-
 
     .nav-icon {
         flex-shrink: 0;
@@ -651,23 +637,6 @@ end
         flex-grow: 1;
     }
 
-    .header-copy {
-        gap: 4px;
-    }
-
-    .page-subtitle {
-        font-size: 13px;
-    }
-
-    .page-title {
-        height: auto;
-        flex-shrink: 0;
-        color: var(--glass-settings-text);
-        font-size: var(--glass-settings-heading-size);
-        font-weight: var(--glass-settings-heading-weight);
-        font-family: var(--typography-family-brand);
-    }
-
     .header-button {
         width: 32px;
         height: var(--glass-settings-toolbar-control-size, 32px);
@@ -747,48 +716,20 @@ end
         gap: 14px;
     }
 
-    .settings-section {
-        width: 100%;
-        gap: var(--spacing-sm);
-    }
-
-    .settings-section-head,
-    .settings-control-row,
-    .settings-card,
-    .settings-card-head,
-    .settings-info-row {
+    .settings-card {
         width: 100%;
         align-items: center;
         justify-content: space-between;
         gap: var(--spacing-md);
     }
 
-    .settings-section-title,
-    .settings-control-title,
     .settings-card-title {
         color: var(--glass-settings-text);
         font-size: var(--typography-size-sm);
         font-weight: 700;
     }
 
-    .settings-section-title {
-        color: var(--glass-settings-text-muted);
-        font-size: var(--typography-size-xs);
-        letter-spacing: 1px;
-        text-transform: uppercase;
-    }
-
-    .settings-section-copy {
-        height: auto;
-        flex-shrink: 0;
-        color: var(--glass-settings-text-muted);
-        font-size: var(--typography-size-xs);
-        line-height: 1.45;
-    }
-
-    .settings-card,
-    .settings-control-row,
-    .settings-empty-state {
+    .settings-card {
         width: 100%;
         padding: var(--spacing-md);
         border-radius: var(--glass-radius-card);
@@ -811,41 +752,9 @@ end
         flex-grow: 1;
     }
 
-    /* Icon, title and copy stack: laid out as a centred row, long copy ran
-       past both edges of the card. */
-    .settings-empty-state {
-        flex-direction: column;
-        gap: var(--spacing-sm);
-        align-items: center;
-        justify-content: center;
-        min-height: 116px;
-        text-align: center;
-    }
-
-    .settings-status-pill {
-        flex-shrink: 0;
-        padding-inline: var(--spacing-sm);
-        padding-block: var(--spacing-xs);
-        border-radius: var(--radius-full);
-        background: var(--glass-hover);
-        color: var(--glass-settings-text-muted);
-        font-size: var(--typography-size-xs);
-        font-weight: 700;
-    }
-
-    .settings-status-pill-active {
-        background: var(--color-tertiary-container);
-        color: var(--color-on-tertiary-container);
-    }
-
     .settings-list {
         width: 100%;
         gap: var(--spacing-sm);
-    }
-
-    .settings-slider {
-        min-width: 240px;
-        flex-grow: 1;
     }
 
     .settings-value {
@@ -857,15 +766,4 @@ end
         text-align: right;
     }
 
-    .settings-info-label {
-        color: var(--glass-settings-text-muted);
-        font-size: var(--typography-size-xs);
-    }
-
-    .settings-info-value {
-        color: var(--glass-settings-text);
-        font-size: var(--typography-size-xs);
-        font-weight: 650;
-        text-align: right;
-    }
 </style>

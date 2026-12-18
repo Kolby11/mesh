@@ -923,5 +923,6 @@
   "pref.profiles.name_taken": "Profil s názvom {name} už existuje.",
   "pref.profiles.confirm": "Ponechať profil {name}? Návrat o {seconds} s.",
   "pref.profiles.reverted": "Predchádzajúca konfigurácia displejov je späť.",
-  "pref.profiles.reverted_auto": "Nepotvrdené včas: predchádzajúca konfigurácia displejov je späť."
+  "pref.profiles.reverted_auto": "Nepotvrdené včas: predchádzajúca konfigurácia displejov je späť.",
+  "keyboard.hints": "Klávesové nápovedy"
 }

@@ -1,94 +1,63 @@
 <template>
-    <column class="settings-page" hidden={hidden}>
-        <row class="keyboard-columns">
-            <column class="settings-section keyboard-card keyboard-split-card">
-                <text class="settings-section-title">{t('keyboard.hint_mode')}</text>
-                <text class="settings-section-copy">{t('keyboard.hint_mode.copy')}</text>
-                <row class="settings-choice-row">
-                    {#for row in hint_modes key={row.id}}
-                        <button class="language-option" class:language-option-active={row.id == hint_mode} onclick={onHintMode(row.id)}>
-                            <column class="settings-card-copy">
-                                <text class="settings-card-title" class:on-selected={row.id == hint_mode}>{t(row.label)}</text>
-                                <text class="settings-card-meta" class:on-selected={row.id == hint_mode}>{t(row.detail)}</text>
-                            </column>
-                            <text class="language-check on-selected" hidden={row.id ~= hint_mode}>{t('common.selected')}</text>
-                        </button>
-                    {/for}
-                </row>
-            </column>
+    <column class="settings-page kit-page" hidden={hidden}>
+        <SettingsPageHead title={t('page.keyboard.title')} subtitle={t('page.keyboard.subtitle')} />
 
-            <column class="settings-section keyboard-card keyboard-split-card">
-                <text class="settings-section-title">{t('keyboard.hint_corner')}</text>
-                <text class="settings-section-copy">{t('keyboard.hint_corner.copy')}</text>
-                <row class="settings-choice-row">
-                    {#for row in hint_corners key={row.id}}
-                        <button class="language-option" class:language-option-active={row.id == hint_corner} onclick={onHintCorner(row.id)}>
-                            <text class="settings-card-title" class:on-selected={row.id == hint_corner}>{t(row.label)}</text>
-                            <text class="language-check on-selected" hidden={row.id ~= hint_corner}>{t('common.selected')}</text>
-                        </button>
-                    {/for}
-                </row>
-            </column>
-        </row>
-        <column class="settings-section keyboard-card">
-            <text class="settings-section-title">{t('keyboard.priority')}</text>
-            <text class="settings-section-copy">{t('keyboard.priority.copy')}</text>
-            <input class="settings-input" value={priority_draft} oninput={onPriorityInput} onkeydown={onPriorityKey} placeholder="asdfqwert" aria-label={t('keyboard.priority')} />
-            <text class="settings-card-meta">{t('keyboard.priority.hint')}</text>
-            <GlassButton label={t('keyboard.reassign')} onclick={onReassign} />
-        </column>
-
-        <column class="settings-section keyboard-card" hidden={not compositor_available}>
-            <row class="settings-section-head">
-                <column class="settings-card-copy">
-                    <text class="settings-section-title">{t('compositor.title')}</text>
-                    <text class="settings-section-copy">{t('compositor.copy')}</text>
+        <SettingsGroup first={true} title={t('keyboard.hints')}>
+            <SettingsRow first={true} stacked={true} icon="input-keyboard" title={t('keyboard.hint_mode')} description={t('keyboard.hint_mode.copy')}>
+                <column class="keyboard-choice">
+                    <SettingsChoices label={t('keyboard.hint_mode')} choices={hint_mode_choices} onpick={onHintMode} />
+                    <text class="keyboard-choice-detail">{hint_mode_detail}</text>
                 </column>
-                <switch checked={compositor_enabled} onchange={onCompositorEnabled} aria-label={t('compositor.enable')} />
-            </row>
-            <text class="settings-card-meta">{compositor_status}</text>
-            <text class="settings-card-meta compositor-error" hidden={compositor_error == ""}>{compositor_error}</text>
-            <column class="settings-card-copy" hidden={not compositor_enabled}>
-                <row class="settings-section-head">
-                    <column class="settings-card-copy">
-                        <text class="settings-control-title">{t('compositor.theme_scope')}</text>
-                        <text class="settings-card-meta">{compositor_scope_detail}</text>
-                    </column>
-                    <switch checked={compositor_theme_scope} onchange={onCompositorThemeScope} aria-label={t('compositor.theme_scope')} />
-                </row>
-                <box hidden={compositor_theme_overrides == 0}><GlassButton label={t('compositor.theme_clear')} onclick={onCompositorThemeClear} /></box>
-                {#for part in compositor_parts key={part.id}}
-                    <row class="settings-section-head">
-                        <column class="settings-card-copy">
-                            <text class="settings-control-title">{t(part.label)}</text>
-                            <text class="settings-card-meta">{t(part.detail)}</text>
-                        </column>
-                        <switch checked={part.on} onchange={onCompositorPart(part.id)} aria-label={t(part.label)} />
+            </SettingsRow>
+            <SettingsRow stacked={true} icon="view-grid" title={t('keyboard.hint_corner')} description={t('keyboard.hint_corner.copy')}>
+                <SettingsChoices label={t('keyboard.hint_corner')} choices={hint_corner_choices} onpick={onHintCorner} />
+            </SettingsRow>
+            <SettingsRow stacked={true} icon="document-edit" title={t('keyboard.priority')} description={t('keyboard.priority.copy')}>
+                <column class="keyboard-choice">
+                    <row class="keyboard-priority">
+                        <input class="settings-input" value={priority_draft} oninput={onPriorityInput} onkeydown={onPriorityKey} placeholder="asdfqwert" aria-label={t('keyboard.priority')} />
+                        <button class="kit-button" onclick={onReassign}><text>{t('keyboard.reassign')}</text></button>
                     </row>
-                {/for}
-                <text class="settings-control-title">{t('compositor.binds')}</text>
-                <text class="settings-card-meta">{t('compositor.binds.copy')}</text>
-                {#for bind in compositor_binds key={bind.action}}
-                    <row class="compositor-bind-row">
-                        <column class="settings-card-copy compositor-bind-copy">
-                            <text class="settings-card-title">{bind.label}</text>
-                            <text class="settings-card-meta">{bind.command}</text>
-                        </column>
-                        <input class="settings-input compositor-bind-input" value={bind.keys} oninput={onBindInput(bind.action)} onkeydown={onBindKey(bind.action)} placeholder="SUPER + D" aria-label={bind.label} />
-                    </row>
-                {/for}
-                <row class="settings-choice-row">
-                    <GlassButton label={t('compositor.apply')} onclick={onCompositorApply} />
-                    <box hidden={compositor_include_installed}><GlassButton label={t('compositor.install_include')} onclick={onCompositorInstall} /></box>
-                </row>
-            </column>
-        </column>
+                    <text class="keyboard-choice-detail">{t('keyboard.priority.hint')}</text>
+                </column>
+            </SettingsRow>
+        </SettingsGroup>
 
+        <SettingsGroup title={t('compositor.title')} description={t('compositor.copy')} hidden={not compositor_available}>
+            <SettingsRow first={true} icon="settings" title={t('compositor.enable')} description={compositor_status}>
+                <switch checked={compositor_enabled} onchange={onCompositorEnabled} aria-label={t('compositor.enable')} />
+            </SettingsRow>
+            <SettingsRow icon="dialog-warning" title={compositor_error} danger={true} hidden={compositor_error == ""} />
+            <SettingsRow icon="palette" title={t('compositor.theme_scope')} description={compositor_scope_detail} hidden={not compositor_enabled}>
+                <switch checked={compositor_theme_scope} onchange={onCompositorThemeScope} aria-label={t('compositor.theme_scope')} />
+            </SettingsRow>
+            <SettingsRow command={true} title={t('compositor.theme_clear')} hidden={not compositor_enabled or compositor_theme_overrides == 0} onactivate={onCompositorThemeClear} />
+            {#for part in compositor_parts key={part.id}}
+                <SettingsRow title={t(part.label)} description={t(part.detail)} hidden={not compositor_enabled}>
+                    <switch checked={part.on} onchange={onCompositorPart(part.id)} aria-label={t(part.label)} />
+                </SettingsRow>
+            {/for}
+        </SettingsGroup>
+
+        <SettingsGroup title={t('compositor.binds')} description={t('compositor.binds.copy')} hidden={not compositor_available or not compositor_enabled}>
+            {#for bind in compositor_binds key={bind.action}}
+                <SettingsRow first={bind.first} title={bind.label} description={bind.command}>
+                    <input class="settings-input compositor-bind-input" value={bind.keys} oninput={onBindInput(bind.action)} onkeydown={onBindKey(bind.action)} placeholder="SUPER + D" aria-label={bind.label} />
+                </SettingsRow>
+            {/for}
+            <row class="keyboard-apply">
+                <button class="kit-button" onclick={onCompositorApply}><text>{t('compositor.apply')}</text></button>
+                <button class="kit-button" hidden={compositor_include_installed} onclick={onCompositorInstall}><text>{t('compositor.install_include')}</text></button>
+            </row>
+        </SettingsGroup>
     </column>
 </template>
 
 <script lang="luau">
-local GlassButton = require("@mesh/glass-controls")
+local SettingsChoices = require("./kit/settings-choices.mesh")
+local SettingsGroup = require("./kit/settings-group.mesh")
+local SettingsPageHead = require("./kit/settings-page-head.mesh")
+local SettingsRow = require("./kit/settings-row.mesh")
 hidden = false
 
 local raw_t = import("mesh.i18n", "t")
@@ -115,6 +84,17 @@ hint_corners = {
 priority_draft = "asdfqwertzxcvbnm"
 hint_mode = "both"
 hint_corner = "top-right"
+hint_mode_choices = {}
+hint_corner_choices = {}
+hint_mode_detail = ""
+
+local function choices(rows, current)
+    local list = {}
+    for _, row in ipairs(rows) do
+        list[#list + 1] = { id = row.id, label = t(row.label), value = row.id, active = row.id == current }
+    end
+    return list
+end
 
 effect(function()
     local shell = settings.namespaces and settings.namespaces.shell
@@ -122,6 +102,12 @@ effect(function()
     priority_draft = keyboard.key_priority or "asdfqwertzxcvbnm"
     hint_mode = keyboard.hint_mode or "both"
     hint_corner = keyboard.hint_corner or "top-right"
+    hint_mode_choices = choices(hint_modes, hint_mode)
+    hint_corner_choices = choices(hint_corners, hint_corner)
+    hint_mode_detail = ""
+    for _, row in ipairs(hint_modes) do
+        if row.id == hint_mode then hint_mode_detail = t(row.detail) end
+    end
 end)
 
 function onPriorityInput(value) priority_draft = tostring(value or "") end
@@ -187,7 +173,7 @@ effect(function()
     local binds = {}
     for _, bind in compositor.binds do
         if bind.action ~= "extra" then
-            table.insert(binds, { action = bind.action, label = bind.label, keys = bind.keys or "", command = "mesh-shell " .. (bind.command or "") })
+            table.insert(binds, { action = bind.action, label = bind.label, keys = bind.keys or "", command = "mesh-shell " .. (bind.command or ""), first = #binds == 0 })
         end
     end
     compositor_binds = binds
@@ -244,22 +230,18 @@ function onHintCorner(id) keybinds.set_option("hint_corner", id) end
 </script>
 
 <style>
-    .keyboard-columns { width: 100%; gap: 14px; flex-wrap: wrap; align-items: flex-start; }
-    .settings-section.keyboard-card {
-        padding: 14px 18px;
-        background: var(--glass-settings-inset);
-        border: 1px solid var(--glass-settings-rim);
-        border-radius: var(--glass-radius-card);
-        box-shadow: var(--glass-shadow-group);
-    }
-    .keyboard-split-card { width: auto; min-width: 0; max-width: 100%; flex-basis: 270px; flex-grow: 1; }
+    .keyboard-choice { width: 100%; height: auto; gap: 6px; }
+    .keyboard-choice-detail { height: auto; color: var(--glass-settings-text-muted); font-size: var(--typography-size-xs); }
+    .keyboard-priority { width: 100%; height: auto; gap: 8px; align-items: center; }
+    .keyboard-apply { width: 100%; height: auto; gap: 8px; padding: 10px var(--glass-settings-group-inset) 6px; }
 
     .settings-input {
-        width: 100%;
-        height: 40px;
-        padding: 0 14px;
+        flex-grow: 1;
+        min-width: 0;
+        height: 34px;
+        padding: 0 12px;
         align-items: center;
-        border-radius: var(--radius-md);
+        border-radius: var(--glass-radius-control);
         border-width: 1px;
         border-style: solid;
         border-color: var(--glass-settings-rim);
@@ -271,10 +253,5 @@ function onHintCorner(id) keybinds.set_option("hint_corner", id) end
         border-color: var(--glass-control-rim-hover);
     }
 
-    .settings-choice-row { width: 100%; gap: 8px; flex-wrap: wrap; }
-
-    .compositor-bind-row { width: 100%; gap: 12px; align-items: center; }
-    .compositor-bind-copy { flex-grow: 1; min-width: 0; }
-    .settings-input.compositor-bind-input { width: 220px; flex-shrink: 0; }
-    .compositor-error { color: var(--color-error); }
+    .settings-input.compositor-bind-input { width: 220px; flex-grow: 0; flex-shrink: 0; }
 </style>

@@ -923,5 +923,6 @@
   "pref.profiles.name_taken": "A profile named {name} already exists.",
   "pref.profiles.confirm": "Keep the profile {name}? Reverting in {seconds} s.",
   "pref.profiles.reverted": "The previous display configuration is back.",
-  "pref.profiles.reverted_auto": "Not confirmed in time: the previous display configuration is back."
+  "pref.profiles.reverted_auto": "Not confirmed in time: the previous display configuration is back.",
+  "keyboard.hints": "Key hints"
 }

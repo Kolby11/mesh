@@ -5,51 +5,62 @@
 </props>
 
 <template>
-    <column class="settings-page" hidden={hidden}>
-        <column class="settings-section">
-            <column class="settings-card-copy">
-                <text class="settings-section-title">{t('diagnostics.active')}</text>
-                <text class="settings-section-copy">{counts}</text>
-            </column>
+    <column class="settings-page kit-page" hidden={hidden}>
+        <SettingsPageHead title={t('page.diagnostics.title')} subtitle={t('page.diagnostics.subtitle')} />
+        <column class="kit-group kit-group-first" role="group" aria-label={t('diagnostics.active')}>
+            <row class="kit-group-head">
+                <column class="kit-group-copy">
+                    <text class="kit-group-title">{t('diagnostics.active')}</text>
+                    <text class="kit-group-description">{counts}</text>
+                </column>
+            </row>
             {#if #rows > 0}
-            <list class="settings-list" label={t('diagnostics.active')}>
+            <list class="kit-group-list" label={t('diagnostics.active')}>
                 {#for row in rows key={row.id}}
-                    <list-item class="settings-card diagnostics-card" class:diagnostics-card-error={row.is_error}>
-                        <icon class="diagnostics-icon" class:diagnostics-icon-error={row.is_error} name={row.icon} size="18" />
-                        <column class="settings-card-copy diagnostics-copy">
-                            <row class="diagnostics-title-row">
-                                <text class="settings-card-title diagnostics-title">{row.title}</text>
-                                <text class="settings-status-pill" class:diagnostics-pill-error={row.is_error}>{row.severity}</text>
+                    <list-item class="kit-row-frame">
+                        <box class="kit-row-rule" hidden={row.first} aria-hidden="true" />
+                        <row class="kit-row diagnostics-row">
+                            <box class="kit-row-icon" aria-hidden="true">
+                                <icon class="diagnostics-icon" class:diagnostics-icon-error={row.is_error} name={row.icon} size="20" />
+                            </box>
+                            <column class="kit-row-copy">
+                                <row class="diagnostics-title-row">
+                                    <text class="kit-row-title diagnostics-title">{row.title}</text>
+                                    <text class="diagnostics-pill" class:diagnostics-pill-error={row.is_error}>{row.severity}</text>
+                                </row>
+                                <text class="diagnostics-summary">{row.summary}</text>
+                                <text class="kit-row-description">{row.meta}</text>
+                                {#if row.expanded}
+                                    <text class="diagnostics-detail-label">{t('diagnostics.detail')}</text>
+                                    <text class="diagnostics-detail">{row.detail}</text>
+                                    <text class="diagnostics-detail-label" hidden={row.source == ""}>{t('diagnostics.source')}</text>
+                                    <text class="diagnostics-detail" hidden={row.source == ""}>{row.source}</text>
+                                {/if}
+                            </column>
+                            <row class="kit-row-end diagnostics-actions">
+                                <button class="kit-button kit-button-quiet" aria-expanded={row.expanded} onclick={onToggle(row.id)}>
+                                    <text>{row.expanded and t('diagnostics.hide_details') or t('diagnostics.show_details')}</text>
+                                </button>
+                                <button class="kit-button" onclick={onDismiss(row.id)}><text>{t('diagnostics.dismiss')}</text></button>
                             </row>
-                            <text class="diagnostics-summary">{row.summary}</text>
-                            <text class="settings-card-meta">{row.meta}</text>
-                            {#if row.expanded}
-                                <text class="settings-card-meta diagnostics-detail-label">{t('diagnostics.detail')}</text>
-                                <text class="diagnostics-detail">{row.detail}</text>
-                                <text class="settings-card-meta diagnostics-detail-label" hidden={row.source == ""}>{t('diagnostics.source')}</text>
-                                <text class="diagnostics-detail" hidden={row.source == ""}>{row.source}</text>
-                            {/if}
-                        </column>
-                        <column class="diagnostics-actions">
-                            <GlassButton label={row.expanded and t('diagnostics.hide_details') or t('diagnostics.show_details')} onclick={onToggle(row.id)} />
-                            <GlassButton label={t('diagnostics.dismiss')} onclick={onDismiss(row.id)} />
-                        </column>
+                        </row>
                     </list-item>
                 {/for}
             </list>
-            <text class="settings-section-copy" hidden={more == ""}>{more}</text>
+            <text class="kit-group-description diagnostics-more" hidden={more == ""}>{more}</text>
             {:else}
-            <empty-state class="settings-empty-state">
-                <text class="settings-card-title">{empty_title}</text>
-                <text class="settings-section-copy">{empty_copy}</text>
-            </empty-state>
+            <column class="kit-empty">
+                <icon class="kit-empty-glyph" name="object-select" size="32" aria-hidden="true" />
+                <text class="kit-empty-title">{empty_title}</text>
+                <text class="kit-empty-copy">{empty_copy}</text>
+            </column>
             {/if}
         </column>
     </column>
 </template>
 
 <script lang="luau">
-local GlassButton = require("@mesh/glass-controls")
+local SettingsPageHead = require("./kit/settings-page-head.mesh")
 hidden = false
 
 local raw_t = import("mesh.i18n", "t")
@@ -107,6 +118,7 @@ local function rebuild()
         local is_error = issue.severity == "error"
         list[#list + 1] = {
             id = issue.id,
+            first = #list == 0,
             is_error = is_error,
             icon = is_error and "dialog-error" or "dialog-warning",
             severity = t(is_error and "diagnostics.severity.error" or "diagnostics.severity.warning"),
@@ -150,36 +162,14 @@ end
 </script>
 
 <style>
-    .diagnostics-card {
-        align-items: flex-start;
-        gap: var(--spacing-md);
-    }
+    .diagnostics-row { align-items: flex-start; }
 
-    .diagnostics-card-error {
-        border-color: var(--color-error);
-    }
-
-    .diagnostics-icon {
-        width: 18px;
-        height: 18px;
-        margin-top: 2px;
-        flex-shrink: 0;
-        color: var(--color-warning);
-    }
-
-    .diagnostics-icon-error {
-        color: var(--color-error);
-    }
-
-    .diagnostics-copy {
-        min-width: 0;
-        flex-grow: 1;
-        flex-shrink: 1;
-        gap: 2px;
-    }
+    .diagnostics-icon { color: var(--color-warning); }
+    .diagnostics-icon-error { color: var(--color-error); }
 
     .diagnostics-title-row {
         width: 100%;
+        height: auto;
         align-items: center;
         gap: var(--spacing-sm);
     }
@@ -188,6 +178,16 @@ end
         min-width: 0;
         flex-shrink: 1;
         text-overflow: ellipsis;
+    }
+
+    .diagnostics-pill {
+        height: auto;
+        flex-shrink: 0;
+        padding: 1px 8px;
+        border-radius: var(--radius-full);
+        background: var(--glass-control-fill-hover);
+        color: var(--glass-settings-text-muted);
+        font-size: var(--typography-size-xs);
     }
 
     .diagnostics-pill-error {
@@ -203,7 +203,10 @@ end
     }
 
     .diagnostics-detail-label {
+        height: auto;
         margin-top: var(--spacing-sm);
+        color: var(--glass-settings-text-muted);
+        font-size: var(--typography-size-xs);
         font-weight: 700;
     }
 
@@ -217,8 +220,6 @@ end
         font-size: var(--typography-size-xs);
     }
 
-    .diagnostics-actions {
-        flex-shrink: 0;
-        gap: var(--spacing-xs);
-    }
+    .diagnostics-actions { flex-shrink: 0; gap: var(--spacing-xs); }
+    .diagnostics-more { padding: 8px var(--glass-settings-group-inset) 0; }
 </style>
