@@ -1069,6 +1069,9 @@ impl FrontendSurfaceComponent {
             .unwrap_or_default();
         script_ctx.set_initial_callback_props(callbacks);
         let template_expressions = mesh_core_frontend::collect_template_expressions(component);
+        script_ctx.set_template_loop_variables(mesh_core_frontend::collect_template_loop_variables(
+            component,
+        ));
         if component.script.is_some() || !template_expressions.is_empty() {
             let interface_imports = component
                 .imports

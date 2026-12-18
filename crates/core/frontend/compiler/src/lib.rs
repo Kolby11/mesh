@@ -218,6 +218,35 @@ pub struct TemplateExpressionResult<T = serde_json::Value> {
     pub service_reads: Vec<(String, String)>,
 }
 
+/// The distinct `{#for}` item names declared anywhere in the component template.
+pub fn collect_template_loop_variables(component: &ComponentFile) -> Vec<String> {
+    use mesh_core_component::template::TemplateNode;
+    fn visit(nodes: &[TemplateNode], names: &mut Vec<String>) {
+        for node in nodes {
+            match node {
+                TemplateNode::Element(element) => visit(&element.children, names),
+                TemplateNode::Component(component) => visit(&component.children, names),
+                TemplateNode::If(branch) => {
+                    visit(&branch.then_children, names);
+                    visit(&branch.else_children, names);
+                }
+                TemplateNode::For(repeat) => {
+                    if !names.contains(&repeat.item_name) {
+                        names.push(repeat.item_name.clone());
+                    }
+                    visit(&repeat.children, names);
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut names = Vec::new();
+    if let Some(template) = &component.template {
+        visit(&template.root, &mut names);
+    }
+    names
+}
+
 pub fn collect_template_expressions(
     component: &ComponentFile,
 ) -> Vec<mesh_core_expression::SharedCompiledExpression> {

@@ -754,3 +754,29 @@ fn template_expression_errors_name_their_file_position() {
     assert!(error.contains("@mesh/test/src/main.mesh:5:12: "), "{error}");
     assert!(error.contains("@mesh/test/src/main.mesh:12: inside"), "{error}");
 }
+
+#[test]
+fn loop_variable_shadows_a_script_local_of_the_same_name() {
+    use std::sync::Arc;
+    let mut ctx = ScriptContext::new("@test/loop-shadow", CapabilitySet::default()).unwrap();
+    ctx.set_template_loop_variables(vec!["meter".into()]);
+    ctx.compile_and_execute_component(
+        r#"
+        local function meter(value) return "fn:" .. tostring(value) end
+        function outside() return meter(1) end
+        "#,
+        &[],
+        &["meter.level".into(), "meter".into(), "outside()".into()],
+    )
+    .unwrap();
+    let locals = Arc::new(mesh_core_elements::TemplateLocals::bind(
+        None,
+        "meter",
+        serde_json::json!({"level": 7}),
+    ));
+    let eval = |source: &str, locals: Option<&Arc<mesh_core_elements::TemplateLocals>>| {
+        ctx.evaluate_compiled_template_expression_in(&compile_expression(source).unwrap(), locals)
+    };
+    assert_eq!(eval("meter.level", Some(&locals)).unwrap().0, serde_json::json!(7));
+    assert_eq!(eval("outside()", None).unwrap().0, serde_json::json!("fn:1"));
+}

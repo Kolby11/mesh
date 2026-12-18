@@ -418,7 +418,9 @@ lowercase with `-`.
 `{#if}` renders its children while a condition is truthy, with optional
 `{:else if}` and `{:else}` branches. `{#for}` repeats its children for each
 item of a list; give it a `key` whenever items can be reordered, inserted or
-removed, so each row keeps its identity and state.
+removed, so each row keeps its identity and state. The loop variable
+shadows a script local or global of the same name inside the loop body, as in
+Lua.
 
 ```xml
 {#if devices and #devices > 0}

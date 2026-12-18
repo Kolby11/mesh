@@ -48,6 +48,7 @@ pub(super) fn component_source_with_compiled_template_expressions(
     source: &str,
     first_line: usize,
     expressions: &[mesh_core_expression::SharedCompiledExpression],
+    loop_variables: &[String],
 ) -> String {
     let padding = first_line.saturating_sub(1);
     let mut combined = String::with_capacity(padding + source.len() + expressions.len() * 64);
@@ -59,7 +60,16 @@ pub(super) fn component_source_with_compiled_template_expressions(
         let key = serde_json::to_string(source).expect("template expression string");
         combined.push_str("__mesh_template_expressions[");
         combined.push_str(&key);
-        combined.push_str("] = function() return (");
+        combined.push_str("] = function() ");
+        // A script local is a lexical upvalue and would win over the
+        // environment's per-call locals, so a loop variable of the same name
+        // is re-declared from them. The outer name is the fallback.
+        for name in expression.referenced_identifiers() {
+            if loop_variables.contains(name) {
+                combined.push_str(&format!("local {name} = __mesh_pick(\"{name}\", {name}) "));
+            }
+        }
+        combined.push_str("return (");
         combined.push_str(source);
         combined.push_str(") end\n");
     }
@@ -82,7 +92,12 @@ end
 return function(member_reads)
   local current = no_locals
   local recording = true
-  local env = setmetatable({ [style_declaration_name] = style_declaration }, { __index = function(_, name)
+  local function pick(name, fallback)
+    local value = current[name]
+    if value ~= nil then return value end
+    return fallback
+  end
+  local env = setmetatable({ [style_declaration_name] = style_declaration, __mesh_pick = pick }, { __index = function(_, name)
     local value = current[name]
     if value ~= nil then return value end
     if recording and member_reads[name] == nil then

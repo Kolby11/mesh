@@ -273,6 +273,7 @@ impl FrontendSurfaceComponent {
                 &script.source,
                 script.line,
                 &mesh_core_frontend::collect_template_expressions(component),
+                &mesh_core_frontend::collect_template_loop_variables(component),
             );
         }
     }

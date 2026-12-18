@@ -171,6 +171,7 @@ pub struct ScriptContext {
     /// The last chunk line that belongs to the authored script; later lines
     /// hold the appended template-expression closures.
     pub(super) script_end_line: usize,
+    pub(super) template_loop_variables: Vec<String>,
     pub(super) effects: Arc<Mutex<super::effects::EffectQueue>>,
     pub(super) effect_revision: Arc<std::sync::atomic::AtomicU64>,
     pub(super) effect_member_reads: Arc<Mutex<Option<HashSet<String>>>>,
@@ -417,6 +418,7 @@ impl ScriptContext {
             tasks: Arc::default(),
             origin: None,
             script_end_line: 0,
+            template_loop_variables: Vec::new(),
             effects: Arc::default(),
             effect_revision: Arc::default(),
             effect_member_reads: Arc::default(),
@@ -897,6 +899,13 @@ impl ScriptContext {
         self.load_script_with_interface_imports(source, imports)
     }
 
+    /// Names bound by the template's `{#for}` blocks. A template expression
+    /// naming one resolves to the loop value even when the script declares a
+    /// local of that name. Set before the component executes.
+    pub fn set_template_loop_variables(&mut self, names: Vec<String>) {
+        self.template_loop_variables = names;
+    }
+
     pub fn compile_and_execute_component(
         &mut self,
         source: &str,
@@ -919,11 +928,13 @@ impl ScriptContext {
         source: &str,
         first_line: usize,
         template_expressions: &[mesh_core_expression::SharedCompiledExpression],
+        loop_variables: &[String],
     ) {
         let combined = component_source_with_compiled_template_expressions(
             source,
             first_line,
             template_expressions,
+            loop_variables,
         );
         let _ = crate::policy::cached_bytecode(&combined);
     }
@@ -940,6 +951,7 @@ impl ScriptContext {
             source,
             first_line,
             template_expressions,
+            &self.template_loop_variables,
         );
         self.load_script_with_interface_imports(&source, imports)?;
         let _budget = self.realm_policy.begin_callback();
