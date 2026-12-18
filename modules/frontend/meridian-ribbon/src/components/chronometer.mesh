@@ -16,4 +16,9 @@ task.every(60000, update, { align = "minute" })
 .elbow { width: 128px; height: 48px; padding: 2px 12px; align-items: flex-end; justify-content: center; border-top-left-radius: 25px; background: var(--color-primary); color: var(--color-on-primary); }
 .hour { font-size: 20px; font-weight: 700; }
 .date { font-size: 13px; font-weight: 600; }
+@container (max-width: 480px) {
+    .elbow { width: 96px; padding: 2px 8px; }
+    .hour { font-size: 16px; }
+    .date { font-size: 11px; }
+}
 </style>

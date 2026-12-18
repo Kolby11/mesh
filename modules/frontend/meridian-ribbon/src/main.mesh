@@ -3,7 +3,7 @@
         <Chronometer />
         <button class="apps" ref="glassLauncher" aria-haspopup="true" title={t("apps_hint")} aria-label={t("apps_hint")}>
             <icon class="apps-glyph" name="applications-all" size="18" />
-            <text>{t("apps")}</text>
+            <text class="apps-label">{t("apps")}</text>
             <Launcher side="bottom" gap={6} surface="linear-gradient(var(--color-surface-container), var(--color-surface-container))" />
         </button>
         <scroll-area class="task-scroll" orientation="horizontal" aria-label={t("tasks")}>
@@ -44,4 +44,9 @@ function settings() mesh.shell.show_surface("@mesh/settings") end
 .apps-glyph { width: 18px; height: 18px; color: inherit; }
 .quick { flex-shrink: 0; height: 40px; gap: 4px; align-items: center; }
 .profile { flex-shrink: 0; width: 40px; height: 40px; }
+@container (max-width: 480px) {
+    .apps { padding: 0 11px; }
+    .apps-label { display: none; }
+    .settings { padding: 0 10px; }
+}
 </style>

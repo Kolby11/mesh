@@ -3613,6 +3613,8 @@ fn exiting_glass_surface_stops_exporting_compositor_blur() {
 #[test]
 fn glass_exit_settles_before_the_root_opacity_duration() {
     let theme = theme();
+    let clock = mesh_core_scripting::clock::ManualClock::hold();
+    let frame = std::time::Duration::from_millis(8);
     for module in ["glass-dashboard", "glass-wallpapers"] {
         let mut component = host(module);
         let extent = SurfaceExtent::unpadded(1920, 1080);
@@ -3631,7 +3633,7 @@ fn glass_exit_settles_before_the_root_opacity_duration() {
             !component.exit_settled(),
             "{module}: nothing has animated before the exit frame paints"
         );
-        let started = std::time::Instant::now();
+        let mut settled = std::time::Duration::ZERO;
         component
             .paint_raster(&theme, extent, &mut pixels, 1.0)
             .unwrap();
@@ -3639,13 +3641,13 @@ fn glass_exit_settles_before_the_root_opacity_duration() {
             !component.exit_settled(),
             "{module}: the exit transitions are running"
         );
-        while !component.exit_settled() && started.elapsed() < declared * 2 {
-            std::thread::sleep(std::time::Duration::from_millis(8));
+        while !component.exit_settled() && settled < declared * 2 {
+            clock.advance(frame);
+            settled += frame;
             component
                 .paint_raster(&theme, extent, &mut pixels, 1.0)
                 .unwrap();
         }
-        let settled = started.elapsed();
         assert!(
             component.exit_settled() && settled < declared,
             "{module}: exit settled after {settled:?}; the root declares {declared:?}"
