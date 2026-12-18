@@ -37,14 +37,14 @@
     {:else}
         <row class="desktop-bar" class:floating={props.desktop_layout == "floating"} class:paper={props.desktop_layout == "paper"} class:taskbar={props.desktop_layout == "tapedeck"} class:rail={props.desktop_layout == "rail"}>
             <row class="start" class:rail-group={props.desktop_layout == "rail"}>
-                <button class="bar-button app-menu" class:rail-button={props.desktop_layout == "rail"} class:rail-menu={props.desktop_layout == "rail"} class:task-chrome={props.desktop_layout == "tapedeck"} ref="glassLauncher" onclick={onLauncher} title={t("desktop.apps")} aria-label={t("desktop.apps")} aria-haspopup="true">
+                <button class="bar-button app-menu" class:rail-button={props.desktop_layout == "rail"} class:rail-menu={props.desktop_layout == "rail"} class:task-chrome={props.desktop_layout == "tapedeck"} ref="glassLauncher" title={t("desktop.apps")} aria-label={t("desktop.apps")} aria-haspopup="true">
                     {#if props.desktop_layout == "paper"}
                         <text class="brand">Mesh</text>
                     {:else}
                         <icon name="applications-all" size="18" />
                         <text hidden={props.desktop_layout ~= "tapedeck"}>{t("desktop.apps")}</text>
                     {/if}
-                    <Launcher side={props.desktop_layout == "rail" and "right" or "bottom"} />
+                    <Launcher side={props.desktop_layout == "rail" and "right" or "bottom"} onopenchange={onLauncherOpenChange} />
                 </button>
                 {#if props.desktop_layout == "paper"}
                     <button class="bar-button menu-action" onclick={onSettings}><text>{t("controls.settings")}</text></button>
@@ -179,7 +179,8 @@ end
 -- The launcher is a popover, not an overlay surface, so it clears the
 -- overlays it would otherwise sit on itself.
 local OVERLAYS = { "@mesh/settings", "@mesh/glass-dashboard", "@mesh/wallpaper-parallax", "@mesh/radial-launcher" }
-function onLauncher()
+function onLauncherOpenChange(event)
+    if not event.open then return end
     for _, other in OVERLAYS do
         pcall(mesh.shell.hide_surface, other)
     end

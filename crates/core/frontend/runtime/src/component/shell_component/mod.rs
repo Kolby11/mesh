@@ -2788,6 +2788,7 @@ impl FrontendSurfaceComponent {
             );
         }
         let mut painted_geometry = std::mem::take(&mut self.painted_geometry_nodes);
+        let geometry_painted_this_frame = painted_geometry.clone();
         let retained_dirty = if let (Some(roots), Some(snapshot)) = (
             retained_update_dirty_roots.as_ref(),
             self.last_frame_snapshot.as_ref(),
@@ -3313,6 +3314,14 @@ impl FrontendSurfaceComponent {
                 .contains(mesh_core_elements::ChangeClass::STRUCTURE)
                 .then_some(id)
         }));
+        // A finished layout animation ends its popup's envelope; the request
+        // must be rebuilt then to shrink the popup's padding back.
+        child_dirty.extend(
+            geometry_painted_this_frame
+                .iter()
+                .copied()
+                .filter(|id| self.layout_animator.envelope(*id).is_none()),
+        );
         let structural = self.retained_tree.last_dirty();
         self.child_surface_cache.borrow_mut().update(
             &tree,

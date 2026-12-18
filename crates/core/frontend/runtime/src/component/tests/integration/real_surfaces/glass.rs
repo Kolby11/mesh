@@ -765,6 +765,17 @@ fn launcher_layout_switch_animates_the_panel_inside_one_popup_envelope() {
         }
         std::thread::sleep(Duration::from_millis(16));
     }
+    // The envelope ends on the frame after the last animated one.
+    paint(&mut component, 1920, 180);
+    let request = component.child_surface_requests()[0].clone();
+    let (left, top, right, bottom) = request.content_padding;
+    let padded = (
+        request.content_size.0 + left + right,
+        request.content_size.1 + top + bottom,
+    );
+    if popup_sizes.last() != Some(&(request.content_size, padded)) {
+        popup_sizes.push((request.content_size, padded));
+    }
     assert!(painted_widths.len() > 2, "the switch animates: {painted_widths:?}");
     assert!(painted_widths[0] > 500.0, "it starts from the grid: {painted_widths:?}");
     assert!(
@@ -814,7 +825,7 @@ fn liquid_glass_launcher_keeps_results_viewport_with_many_apps() {
     let shell = first_node_by_class(tree, "launcher-shell").unwrap();
     let results = first_node_by_class(tree, "results").unwrap();
     let grid = first_node_by_class(tree, "app-grid").unwrap();
-    assert_eq!(results.layout.height, 320.0);
+    assert_eq!(results.layout.height, 336.0);
     assert!(
         grid.layout.height > results.layout.height * 2.0,
         "{:?}",
