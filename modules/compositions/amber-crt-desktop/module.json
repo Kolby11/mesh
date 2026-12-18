@@ -9,6 +9,7 @@
       "modules": {
         "@mesh/amber-crt": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
+        "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/amber-tube": ">=0.1.0",
         "@mesh/amber-status": ">=0.1.0",
         "@mesh/amber-console": ">=0.1.0",
@@ -51,6 +52,9 @@
           "module": "@mesh/settings",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/monitor-identify#default": {
+          "module": "@mesh/monitor-identify"
         },
         "@mesh/lock-screen#default": {
           "module": "@mesh/lock-screen",

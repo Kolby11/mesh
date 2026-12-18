@@ -2016,6 +2016,9 @@ pub trait ShellComponent: Send {
     fn surface_output_hint(&self) -> Option<SurfaceOutputHint<'_>> {
         None
     }
+    /// Tell the component which output the shell placed its surface on, so
+    /// scripts can read `surface.output`.
+    fn set_surface_output(&mut self, _output: Option<&str>) {}
     /// Queue script preparation without mounting or painting the hidden
     /// surface. Returns whether work was scheduled.
     fn prepare_hidden_scripts(&self) -> bool {

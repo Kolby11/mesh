@@ -543,6 +543,7 @@ struct TestingBackend {
     output_sizes: HashMap<u32, (u32, u32)>,
     outputs: Vec<mesh_core_surface_policy::outputs::OutputGeometry>,
     outputs_revision: u64,
+    input_output: Option<String>,
     text_input_state: Option<(String, TextInputState)>,
     text_input_surface: Option<String>,
     text_input_pending: TestingPendingTextInput,
@@ -1974,6 +1975,25 @@ impl PresentationEngine {
             Backend::WaylandSurface(bridge) => bridge.outputs_revision(),
             Backend::Testing(backend) => backend.outputs_revision,
             Backend::DevWindow(_) => 0,
+        }
+    }
+
+    /// The connector of the output the user last pointed at or typed on: the
+    /// output of the surface the pointer or keyboard focus last entered.
+    /// `None` until input has reached a surface placed on a named output.
+    pub fn input_output(&self) -> Option<String> {
+        match &self.backend {
+            Backend::WaylandSurface(bridge) => bridge.input_output(),
+            Backend::Testing(backend) => backend.input_output.clone(),
+            Backend::DevWindow(_) => None,
+        }
+    }
+
+    /// Set the output the testing backend reports as the user's.
+    #[doc(hidden)]
+    pub fn testing_set_input_output(&mut self, output: Option<&str>) {
+        if let Backend::Testing(backend) = &mut self.backend {
+            backend.input_output = output.map(str::to_string);
         }
     }
 

@@ -63,6 +63,7 @@ impl WaylandSurfaceBackend {
             output_state,
             output_sizes: Default::default(),
             outputs_revision: 0,
+            input_output: None,
             compositor_state,
             shm,
             layer_shell,
@@ -893,6 +894,10 @@ impl WaylandSurfaceBackend {
 
     pub fn outputs_revision(&self) -> u64 {
         self.state.outputs_revision
+    }
+
+    pub fn input_output(&self) -> Option<String> {
+        self.state.input_output.clone()
     }
 
     pub(crate) fn with_layer_placement_identity<T>(

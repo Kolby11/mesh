@@ -228,6 +228,8 @@ pub(super) struct State {
     /// Advanced by every output event, so the shell re-resolves placement
     /// only when outputs appear, disappear or change.
     pub(super) outputs_revision: u64,
+    /// Connector of the output the pointer or keyboard focus last entered.
+    pub(super) input_output: Option<String>,
     pub(super) compositor_state: CompositorState,
     pub(super) shm: Shm,
     pub(super) layer_shell: LayerShell,

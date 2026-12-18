@@ -12,6 +12,7 @@
                     onclick={onSelect(monitor.name)}
                     onpointerdown={onDown(monitor.name)} onpointermove={onMove(monitor.name)} onpointerup={onUp(monitor.name)}
                     onkeydown={onKey(monitor.name)}>
+                    <text class="monitor-number" class:on-selected={monitor.selected} aria-hidden="true">{monitor.number}</text>
                     <text class="monitor-name" class:on-selected={monitor.selected}>{monitor.name}</text>
                     <text class="monitor-resolution" class:on-selected={monitor.selected}>{monitor.resolution}</text>
                     <text class="monitor-primary" class:on-selected={monitor.selected} hidden={not monitor.primary}>{t('pref.arrange.primary_badge')}</text>
@@ -59,6 +60,9 @@
                 </button>
                 <button class="pref-action" disabled={not has_selection} onclick={onDetails}>
                     <text>{details_label}</text>
+                </button>
+                <button class="pref-action" disabled={not has_outputs} onclick={onIdentify}>
+                    <text>{t('pref.identify')}</text>
                 </button>
             </row>
         </column>
@@ -133,13 +137,13 @@ end
 local function boxes()
     local list = {}
     if not usable() then return list end
-    for _, output in ipairs(display.outputs) do
+    for index, output in ipairs(display.outputs) do
         local scale = math.max(0.5, tonumber(output.scale) or 1)
         local w = tonumber(output.logical_width) or (tonumber(output.width) or 0) / scale
         local h = tonumber(output.logical_height) or (tonumber(output.height) or 0) / scale
         local at = pending and pending[output.name]
         list[#list + 1] = {
-            name = output.name, x = at and at.x or output.x, y = at and at.y or output.y, w = math.max(1, w), h = math.max(1, h),
+            name = output.name, number = index, x = at and at.x or output.x, y = at and at.y or output.y, w = math.max(1, w), h = math.max(1, h),
             width = output.width, height = output.height, transform = math.floor(tonumber(output.transform) or 0),
         }
     end
@@ -191,7 +195,8 @@ local function rebuild()
         local shown_w, shown_h = (turned and box.height or box.width) or 0, (turned and box.width or box.height) or 0
         rows[#rows + 1] = {
             id = "out:" .. box.name, name = box.name,
-            label = string.format("%s, %d×%d", box.name, shown_w, shown_h),
+            number = tostring(box.number),
+            label = string.format("%s, %d×%d, #%d", box.name, shown_w, shown_h, box.number),
             resolution = string.format("%d×%d", shown_w, shown_h),
             selected = box.name == sel, primary = box.name == primary,
             dragging = drag ~= nil and drag.moved == true and drag.name == box.name,
@@ -328,12 +333,43 @@ effect(function()
     rebuild()
 end)
 
+-- The identify overlay is a root surface of @mesh/monitor-identify placed on
+-- every output; it shows a number, connector and model per monitor, matching
+-- the numbers on the tiles above.
+local IDENTIFY_SURFACE = "@mesh/monitor-identify"
+local IDENTIFY_MS = 3000
+local identify_token = 0
+local identifying = false
+
+local function stop_identify()
+    identify_token += 1
+    if not identifying then return end
+    identifying = false
+    pcall(mesh.shell.hide_surface, IDENTIFY_SURFACE)
+end
+
+function onIdentify()
+    identify_token += 1
+    local token = identify_token
+    if not pcall(mesh.shell.show_surface, IDENTIFY_SURFACE) then
+        arrange_status = t("pref.identify.unavailable")
+        return
+    end
+    identifying = true
+    arrange_status = t("pref.identify.shown")
+    task.delay(IDENTIFY_MS, function()
+        if token == identify_token then stop_identify() end
+    end)
+end
+
 function onSelect(name)
+    stop_identify()
     sel = name
     rebuild()
 end
 
 function onDown(name, event)
+    stop_identify()
     sel = name
     local list = boxes()
     local box = find(list, name)
@@ -487,7 +523,8 @@ end
     }
     .monitor-output-active { border-color: var(--color-primary); background-image: var(--glass-settings-selected); }
     .monitor-output-dragging { opacity: 0.85; cursor: grabbing; }
-    .monitor-name.on-selected, .monitor-resolution.on-selected, .monitor-primary.on-selected { color: var(--glass-settings-selected-text); }
+    .monitor-number.on-selected, .monitor-name.on-selected, .monitor-resolution.on-selected, .monitor-primary.on-selected { color: var(--glass-settings-selected-text); }
+    .monitor-number { position: absolute; left: 8px; top: 2px; font-size: var(--typography-size-xl); font-weight: 800; color: var(--color-primary); }
     .monitor-name { font-weight: 700; }
     .monitor-resolution { font-size: var(--typography-size-xs); color: var(--glass-settings-text-muted); }
     .monitor-primary { font-size: var(--typography-size-xs); font-weight: 700; color: var(--color-primary); }
