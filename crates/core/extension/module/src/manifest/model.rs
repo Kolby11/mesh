@@ -873,6 +873,12 @@ pub struct SurfaceLayoutSection {
     /// to the top corner. Ignored for other anchors and for windows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub center: Option<bool>,
+    /// Which outputs a layer surface is shown on: `"follow"` (the profile's
+    /// `shell.outputs.mode`, the default), `"every"`, `"primary"` or a
+    /// connector name such as `"DP-1"`. A connector belongs in a profile's
+    /// placement, not in a module manifest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
     /// Window title (`role: "window"` only). Localizable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<LocalizedText>,

@@ -225,6 +225,9 @@ pub(super) struct State {
     pub(super) output_sizes: std::sync::Mutex<
         std::collections::HashMap<wayland_client::backend::ObjectId, Option<(u32, u32)>>,
     >,
+    /// Advanced by every output event, so the shell re-resolves placement
+    /// only when outputs appear, disappear or change.
+    pub(super) outputs_revision: u64,
     pub(super) compositor_state: CompositorState,
     pub(super) shm: Shm,
     pub(super) layer_shell: LayerShell,

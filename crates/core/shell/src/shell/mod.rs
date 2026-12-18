@@ -95,6 +95,7 @@ mod file_watch;
 pub mod harness;
 mod ipc;
 mod module_config;
+mod output_placement;
 mod package;
 mod profile;
 mod resource_explanation;
@@ -834,6 +835,8 @@ pub struct Shell {
     /// preparation was in flight; started once that settles.
     queued_profile_switch: Option<profile::QueuedProfileSwitch>,
     profile_handoff: Option<profile::ProfileHandoff>,
+    /// Which outputs each root surface is placed on.
+    output_placement: output_placement::OutputPlacementState,
     startup_timeline: Option<timeline::PhaseTimeline>,
     /// The graph loaded while resolving the startup profile, kept for the
     /// first discovery.

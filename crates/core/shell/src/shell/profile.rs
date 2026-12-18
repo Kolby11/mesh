@@ -481,6 +481,11 @@ pub(super) struct ProfileHandoff {
 }
 
 impl ProfileHandoff {
+    /// The outgoing surfaces still leaving.
+    pub(super) fn retiring(&self) -> &[String] {
+        &self.retiring
+    }
+
     /// Whether the outgoing surfaces still wait for the incoming ones to paint.
     pub(super) fn awaiting_incoming_paint(&self) -> bool {
         self.retire_by.is_none()
@@ -2121,19 +2126,62 @@ impl Shell {
                 })
             })
             .transpose()?;
+        self.write_shell_preference("layout", key, value.map(str::to_string), scope)
+    }
+
+    /// Write one `shell.outputs` preference (`primary`, a connector name, or
+    /// `mode`), with the scopes of [`Self::apply_layout_preference`].
+    pub(in crate::shell) fn apply_output_preference(
+        &mut self,
+        key: &str,
+        value: Option<&str>,
+        scope: &str,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let rejected = |message: String| ShellRunError::Package(message);
+        let value = match (key, value.map(str::trim)) {
+            (_, None) => None,
+            ("mode", Some(value)) => Some(
+                mesh_core_config::canonical_output_mode(value)
+                    .ok_or_else(|| {
+                        rejected(format!(
+                            "shell.outputs.mode must be one of: {}",
+                            mesh_core_config::OUTPUT_MODES.join(", ")
+                        ))
+                    })?
+                    .to_string(),
+            ),
+            ("primary", Some("")) => None,
+            ("primary", Some(value)) => Some(value.to_string()),
+            _ => {
+                return Err(rejected(format!(
+                    "unknown output preference '{key}'; known preferences: primary, mode"
+                )));
+            }
+        };
+        self.write_shell_preference("outputs", key, value, scope)
+    }
+
+    fn write_shell_preference(
+        &mut self,
+        section: &str,
+        key: &str,
+        value: Option<String>,
+        scope: &str,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let rejected = |message: String| ShellRunError::Package(message);
         let to_profile = match scope {
             "global" => false,
             "profile" => true,
             other => {
                 return Err(rejected(format!(
-                    "layout preference scope must be \"global\" or \"profile\", not \"{other}\""
+                    "{section} preference scope must be \"global\" or \"profile\", not \"{other}\""
                 )));
             }
         };
         if to_profile && self.active_profile_id.is_none() {
-            return Err(rejected(
-                "no shell profile is active; set the layout preference with scope \"global\"".into(),
-            ));
+            return Err(rejected(format!(
+                "no shell profile is active; set the {section} preference with scope \"global\""
+            )));
         }
         let write = |shell: &mut serde_json::Value| {
             if !shell.is_object() {
@@ -2142,28 +2190,28 @@ impl Shell {
             let Some(fields) = shell.as_object_mut() else {
                 return;
             };
-            match value {
+            match &value {
                 Some(value) => {
-                    let layout = fields
-                        .entry("layout")
+                    let entries = fields
+                        .entry(section)
                         .or_insert_with(|| serde_json::json!({}));
-                    if !layout.is_object() {
-                        *layout = serde_json::json!({});
+                    if !entries.is_object() {
+                        *entries = serde_json::json!({});
                     }
-                    if let Some(layout) = layout.as_object_mut() {
-                        layout.insert(key.to_owned(), value.into());
+                    if let Some(entries) = entries.as_object_mut() {
+                        entries.insert(key.to_owned(), value.clone().into());
                     }
                 }
                 None => {
                     let emptied = fields
-                        .get_mut("layout")
+                        .get_mut(section)
                         .and_then(serde_json::Value::as_object_mut)
-                        .is_some_and(|layout| {
-                            layout.remove(key);
-                            layout.is_empty()
+                        .is_some_and(|entries| {
+                            entries.remove(key);
+                            entries.is_empty()
                         });
                     if emptied {
-                        fields.remove("layout");
+                        fields.remove(section);
                     }
                 }
             }
@@ -2938,12 +2986,26 @@ impl Shell {
         let mut retired_effects = self.finish_profile_handoff();
         let mut handed_off = Vec::new();
         for index in (0..self.components.len()).rev() {
-            let surface_id = &self.components[index].surface_id;
+            // An instance on another output belongs to its root: it stays
+            // with a retained root, goes with a re-mounted one (output
+            // placement mounts the replacement's), and leaves with a dropped
+            // one.
+            let surface_id = self.components[index]
+                .output_root
+                .clone()
+                .unwrap_or_else(|| self.components[index].surface_id.to_string());
+            let surface_id = &surface_id;
+            if self.components[index].output_root.is_some()
+                && plan.desired_surfaces.contains(surface_id)
+                && !prepared_surfaces.contains(surface_id)
+            {
+                continue;
+            }
             if prepared_surfaces.contains(surface_id) {
                 // The new instance takes this surface id, so it cannot overlap.
                 retired_effects.extend(self.retire_component(index, "profile replacement"));
             } else if !plan.desired_surfaces.contains(surface_id) {
-                handed_off.push(surface_id.clone());
+                handed_off.push(self.components[index].surface_id.clone());
                 self.components[index].pinned_theme = Some(outgoing_theme.clone());
             }
         }

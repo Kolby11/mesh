@@ -9,6 +9,7 @@ mod discovery;
 mod graph;
 mod harness;
 mod material;
+mod output_placement;
 mod input;
 mod popover;
 mod profiling;

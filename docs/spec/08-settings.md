@@ -234,6 +234,56 @@ a `null` value removes that layer's entry. The `mesh.settings` state publishes
 `mesh.composition` root carries its `role`, placed `anchor` and
 `designed_anchor`.
 
+### 1.3 Outputs
+
+**Status: shipped.**
+
+`shell.outputs` decides which outputs the shell's surfaces are shown on. It is
+core-owned and resolves like any shell setting: a profile's
+`settings.shell.outputs` over the shared document over the default, so each
+shell can spread differently while the primary output is usually set once in
+the shared document.
+
+| Key | Values | Default | Rule |
+| --- | --- | --- | --- |
+| `primary` | a connector name (`DP-1`, `eDP-2`) | unset | The primary output. Unset or disconnected: the output containing the desktop origin (0,0), else the first output in compositor order |
+| `mode` | `split`, `primary`, `every` | `split` | How the profile's roots are spread ([01 §3.3](01-module-system.md#33-surface-placement-meshsurface)) |
+
+- **`split`**: a layer root that is visible on start goes to the output owning
+  its anchor edge of the combined desktop: a top bar to the topmost output, a
+  right panel to the rightmost, a bottom dock to the bottommost. When several
+  outputs share that edge, the primary wins if it is one of them, else the tied
+  output whose centre is nearest the primary's, then compositor order. A layer
+  root hidden on start (a launcher, Settings, an overlay) goes to the primary.
+- **`primary`**: every root on the primary output.
+- **`every`**: every root on every output, each output's copy a separate
+  component instance with its own state.
+
+In every mode a root on the `background` layer (a wallpaper) is shown on every
+output. Windows are placed by the compositor; the lock screen covers the
+primary output and core fallbacks cover the others. A root may override its
+mode with `surface.output` in its profile placement (`roots.<id>.surface` or
+`settings.<id>.surface`): `follow` (the default), `every`, `primary`, or a
+connector name. A connector that is not connected follows the mode and raises
+the instance diagnostic `surface_output_missing`.
+
+Placement is re-resolved when outputs are connected, disconnected or moved and
+when either key or a root's placement changes. A layer surface cannot change
+output, so a root whose output changes has its compositor surface recreated
+while its component, state and retained tree stay; per-output instances are
+mounted and retired. Popups and tooltips open on their parent's output. Edge
+placement reads the anchor after `shell.layout` (§1.2) has mirrored it.
+
+`mesh.settings.set_output_preference(key, value, scope)` writes `primary` or
+`mode` to the shared document (`scope: "global"`) or the active profile
+(`scope: "profile"`); a `null` value removes that layer's entry. The
+`mesh.settings` state publishes `outputs` as `{ mode, primary, connected }`:
+`mode` and `primary` carry `{ value, source, global, profile, has_profile }`
+like layout preferences (`source` is `default`, `global` or `profile`, and
+`primary.value` is the resolved primary connector), and `connected` lists the
+outputs in compositor order as `{ name, x, y, width, height, primary }` in
+logical pixels, republished when outputs change.
+
 ## 2. Where defaults come from
 
 | Value | Default source | User override location |
@@ -245,6 +295,7 @@ a `null` value removes that layer's entry. The `mesh.settings` state publishes
 | Per-module icon chain/overrides | `mesh.uses.resources.icons` + `mesh.icons` | `<module>.icons.*` |
 | Host/runtime knobs | host prop declarations | `shell.*` |
 | Layout preferences | the composition's roots (§1.2) | `shell.layout.*`, shared then per profile |
+| Output placement | `split`, primary from the desktop origin (§1.3) | `shell.outputs.*`, shared then per profile; `<module>.surface.output` |
 | Keybinds | `mesh.contributes.keybinds` triggers | `shell.keyboard.surface_shortcuts` |
 
 ### 2.1 Blur quality (`shell.render.blur`)

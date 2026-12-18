@@ -190,7 +190,7 @@ of the other fields apply:
 
 | `role` | Protocol | Placement fields |
 | ------ | -------- | ---------------- |
-| `layer` (default) | `zwlr_layer_shell_v1` — shell chrome: panels, launchers, overlays | `anchor`, `center`, `layer`, `keyboard_mode` |
+| `layer` (default) | `zwlr_layer_shell_v1` — shell chrome: panels, launchers, overlays | `anchor`, `center`, `layer`, `keyboard_mode`, `output` |
 | `window` | `xdg_toplevel` — an ordinary application window that tiles, floats, moves between workspaces, and closes | `title`, `appId`, `resizable`, `decorations` |
 | `lock` | `ext_session_lock_surface_v1` — the lock screen, covering one whole output while the session is locked | none |
 
@@ -243,6 +243,40 @@ Surface enum values are checked with the same canonical parsers used by runtime
 resolution before role policy is applied; an unknown value produces an
 `invalid_surface_enum` graph diagnostic naming the path, value, and canonical
 allowed values rather than silently selecting a default.
+
+#### Outputs
+
+**Status: shipped.**
+
+`output` (layer role) says which outputs a root is shown on: `follow` (the
+default) uses the profile's `shell.outputs.mode`, `every` shows it on every
+output, `primary` on the primary output, and a connector name (`"DP-1"`) pins
+it to that output. A connector is a machine-specific choice and belongs in a
+profile's placement (`roots.<id>.surface.output`), not a module manifest. The
+modes, the primary output and the tie rule for outputs sharing an edge are in
+[08 §1.3](08-settings.md#13-outputs).
+
+The class of a root decides where `split` puts it, from its static placement
+only, so a CSS size change never moves a surface between outputs:
+
+| Root | `split` places it on |
+| ---- | -------------------- |
+| `layer: "background"` (a wallpaper) | every output, in every mode |
+| a layer surface visible on start | the output owning its anchor edge of the combined desktop |
+| a layer surface hidden on start | the primary output |
+| `role: "window"` | wherever the compositor puts it |
+| `role: "lock"` | the primary output (core fallbacks cover the rest) |
+
+A root's own instance takes its first output and keeps its instance id, VM and
+storage. Each further output gets a separate component instance with its own
+state, addressed as `<instance id>@<connector>` (`@mesh/glass-wallpaper#default@DP-2`).
+Such an instance reads the root's settings and props, is not a profile root,
+and shows, hides and toggles with its root; module ids and aliases resolve to
+the root alone. When outputs are connected, disconnected or rearranged, or the
+placement inputs change, placement is resolved again: a surface whose output
+changed has its compositor surface recreated on the new output (only the
+Wayland object is swapped, as for a role change), and per-output instances are
+mounted or retired.
 
 For a surface whose manifest declares `promotable`, the user can move it
 between roles through the sparse settings store (`"surface": { "role":
@@ -1363,7 +1397,7 @@ The authority keeps these invariants:
 
 - It locks through `ext-session-lock-v1` and covers every output, including
   outputs plugged in while locked. The root component whose manifest declares
-  `role: "lock"` is mapped as the lock surface on the first output; every other
+  `role: "lock"` is mapped as the lock surface on the primary output ([08 §1.3](08-settings.md#13-outputs)); every other
   output shows a core fallback surface. Typing on a fallback surface reaches the
   lock UI.
 - It refuses to lock when it could not unlock: without the protocol, without

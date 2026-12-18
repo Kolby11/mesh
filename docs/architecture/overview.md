@@ -434,6 +434,18 @@ store, so startup, a profile switch and a live settings change all place
 surfaces through the one path, and the surface root publishes its placed edge
 as inherited context.
 
+Output placement runs on that placed anchor. The presentation backend reports
+each output's connector name and logical geometry with a revision; once per
+loop turn the shell compares that revision, `shell.outputs` and each root's
+placement facts, and only on a change resolves every root through the pure
+resolver in `mesh-core-surface-policy` (`split`, `primary` or `every`, with
+background roots on every output). A root's own instance takes the first
+output, which the next configure carries; a changed output recreates only the
+layer surface. Each further output gets a separate component instance,
+`<root>@<connector>`, reading the root's settings and showing and hiding with
+it. A surface placed on an output takes that output's size as its initial
+container size before the compositor reports where it landed.
+
 The root `config/module.json` remains the installed-module inventory and
 legacy fallback for the absence of `config/active-profile`. Profiles are the
 active composition boundary once `active-profile` exists. Core-provided

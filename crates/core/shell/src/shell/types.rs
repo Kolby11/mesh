@@ -190,6 +190,12 @@ pub(super) struct ComponentRuntime {
     /// exit frames resolve its own module tokens rather than the incoming
     /// profile's. See [`super::profile::ProfileHandoff`].
     pub(super) pinned_theme: Option<std::sync::Arc<mesh_core_theme::Theme>>,
+    /// The connector the parent surface is placed on; `None` leaves the
+    /// choice to the compositor. Assigned by output placement.
+    pub(super) output: Option<String>,
+    /// For an extra per-output instance, the root instance it repeats. It
+    /// reads that root's settings and is not itself a profile root.
+    pub(super) output_root: Option<String>,
 }
 
 #[derive(Debug)]
@@ -502,6 +508,8 @@ impl ComponentRuntime {
             prewarmed: false,
             painted: false,
             pinned_theme: None,
+            output: None,
+            output_root: None,
         }
     }
 

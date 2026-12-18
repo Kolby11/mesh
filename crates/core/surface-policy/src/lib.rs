@@ -6,6 +6,8 @@
 //! crate intentionally contains no manifest, settings, or Wayland types so
 //! those boundary crates can depend on it without forming a cycle.
 
+pub mod outputs;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SurfaceRoleKind {
     Layer,
@@ -211,6 +213,10 @@ pub struct SurfacePolicySnapshot {
     pub keyboard_mode: SurfacePolicyKeyboardMode,
     pub margins: [i32; 4],
     pub padding: [u32; 4],
+    /// The connector a layer surface is bound to; `None` lets the
+    /// compositor choose. A layer surface cannot change output, so a change
+    /// recreates it.
+    pub output: Option<String>,
 }
 
 impl Default for SurfacePolicySnapshot {
@@ -238,6 +244,7 @@ impl Default for SurfacePolicySnapshot {
             keyboard_mode: SurfacePolicyKeyboardMode::None,
             margins: [0; 4],
             padding: [0; 4],
+            output: None,
         }
     }
 }
@@ -711,7 +718,10 @@ impl SurfacePolicySnapshot {
         let change = if self.role != next.role {
             SurfacePolicyChange::RoleTransition
         } else if self.role == SurfaceRoleKind::Layer {
-            if self.namespace != next.namespace || self.blur != next.blur {
+            if self.namespace != next.namespace
+                || self.blur != next.blur
+                || self.output != next.output
+            {
                 SurfacePolicyChange::LayerRecreate
             } else if self.layer_geometry_changed(next) {
                 SurfacePolicyChange::LayerConfigure
@@ -972,6 +982,14 @@ mod tests {
         creation.blur = true;
         assert_eq!(
             previous.diff(&creation).change,
+            SurfacePolicyChange::LayerRecreate
+        );
+
+        let mut moved = previous.clone();
+        moved.revision = 5;
+        moved.output = Some("DP-2".into());
+        assert_eq!(
+            previous.diff(&moved).change,
             SurfacePolicyChange::LayerRecreate
         );
     }

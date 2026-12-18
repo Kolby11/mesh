@@ -250,6 +250,7 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
                 ("durable_revision", "string"),
                 ("namespaces", "object"),
                 ("layout", "object"),
+                ("outputs", "object"),
             ],
             &[
                 (
@@ -279,6 +280,10 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
                 ),
                 (
                     "set_layout_preference",
+                    &[("key", "string"), ("value", "string?"), ("scope", "string")],
+                ),
+                (
+                    "set_output_preference",
                     &[("key", "string"), ("value", "string?"), ("scope", "string")],
                 ),
             ],
