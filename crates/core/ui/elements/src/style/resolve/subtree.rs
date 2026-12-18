@@ -690,6 +690,15 @@ impl<'a> StyleResolver<'a> {
                 initial.font_size = host.computed_style.font_size / (host.computed_style.ui_scale * host.computed_style.text_scale);
                 initial.font_weight = host.computed_style.font_weight;
                 initial.line_height = host.computed_style.line_height;
+                initial.font_style = host.computed_style.font_style;
+                // Scales the channels, not the alpha, as the painter's
+                // built-in input look always has.
+                let dim = |color: crate::style::Color, factor: f32| crate::style::Color {
+                    r: (f32::from(color.r) * factor).round() as u8,
+                    g: (f32::from(color.g) * factor).round() as u8,
+                    b: (f32::from(color.b) * factor).round() as u8,
+                    a: color.a,
+                };
                 match *name {
                     "track" | "thumb" => {
                         initial.background_color = initial.color;
@@ -698,13 +707,10 @@ impl<'a> StyleResolver<'a> {
                         .round() as u8;
                         initial.border_radius = crate::style::Corners::all(3.0);
                     }
-                    "placeholder" => {
-                        initial.color.a = (f32::from(initial.color.a) * 0.6).round() as u8
-                    }
+                    "placeholder" => initial.color = dim(initial.color, 0.6),
                     "caret" => initial.width = crate::style::Dimension::Px(2.0),
                     "selection" => {
-                        initial.background_color = initial.color;
-                        initial.background_color.a = 80;
+                        initial.background_color = dim(initial.color, 0.3);
                     }
                     _ => {}
                 }

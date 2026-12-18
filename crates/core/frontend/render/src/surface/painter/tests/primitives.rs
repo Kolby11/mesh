@@ -936,3 +936,37 @@ fn input_text_is_placed_like_text_with_the_same_box() {
         assert_eq!(input, text, "height {height} padding {padding}");
     }
 }
+
+#[test]
+fn input_placeholder_part_sets_color_opacity_and_font_style() {
+    use mesh_core_elements::style::{ComputedStyle, FontStyle};
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+    let ink = |part: Option<ComputedStyle>| {
+        let mut root = node("input", LayoutRect { x: 0.0, y: 0.0, width: 120.0, height: 32.0 }, Color::TRANSPARENT);
+        root.attributes.insert(Prop::Placeholder, "mesh".into());
+        root.computed_style.color = Color::WHITE;
+        if let Some(part) = part {
+            root.computed_style.paint_parts = Arc::new(BTreeMap::from([("placeholder".into(), part)]));
+        }
+        let mut pixels = PixelBuffer::new(120, 32);
+        FrontendRenderEngine::new().render_tree(&root, &mut pixels, 1.0);
+        let mut max_alpha = 0;
+        let mut sum = 0u64;
+        for y in 0..32 {
+            for x in 0..120 {
+                let p = pixel(&pixels, x, y);
+                max_alpha = max_alpha.max(p.a);
+                sum += u64::from(p.a);
+            }
+        }
+        (max_alpha, sum)
+    };
+    let red = Color::from_hex("#ff0000").unwrap();
+    let (opaque_max, _) = ink(Some(ComputedStyle { color: red, ..Default::default() }));
+    let (half_max, _) = ink(Some(ComputedStyle { color: red, opacity: 0.5, ..Default::default() }));
+    assert!(opaque_max > 200 && half_max < opaque_max - 60, "opacity {half_max} vs {opaque_max}");
+    let (_, upright) = ink(Some(ComputedStyle { color: red, ..Default::default() }));
+    let (_, italic) = ink(Some(ComputedStyle { color: red, font_style: FontStyle::Italic, ..Default::default() }));
+    assert_ne!(upright, italic, "italic placeholder paints different glyphs");
+}

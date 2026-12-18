@@ -878,8 +878,8 @@ interactive/default choice.
 
 ## 6.2 Control parts (`host::part`)
 
-**Status: shipped for `slider`, `progress`, `meter`, `checkbox`, `radio` and
-`switch`; target for scrollbars and inputs.** A native control
+**Status: shipped for `slider`, `progress`, `meter`, `checkbox`, `radio`,
+`switch`, scrollbars and inputs.** A native control
 keeps its behaviour in core — value range, pointer and keyboard input, focus
 and accessibility — while everything it draws is CSS on named parts. Themes and
 components restyle a control with ordinary rules, transitions, keyframes and
@@ -941,8 +941,20 @@ automatically, and the fill grows from the bottom.
 Not to be confused with `::part(name)` in user stylesheets (§4.4), which
 targets parts a module exposes on its own markup.
 
-**Target:** `scrollbar::track`/`::thumb` and `input::placeholder`/
-`::selection`/`::caret`.
+Scroll containers and inputs have **style-only parts**: they resolve with the
+host (so `scroll:hover::thumb` works) but are not nodes and take no layout; the
+painter reads their style.
+
+| Host | Parts |
+| --- | --- |
+| `scroll` (any overflow-scrolling element) | `::track` (the bar; `background`, `border-radius`, border), `::thumb` (the handle; same properties) |
+| `input` | `::placeholder` (`color`, `opacity`, `font-style`), `::selection` (`background-color` for the highlight, `color` for the selected text), `::caret` (`color`, `width`) |
+
+Scrollbar bar thickness and inset are core geometry and not styleable yet.
+Without rules the parts reproduce the previous look: the track and thumb are the
+host's `color` at 20% and 64% alpha with a 3px radius, the placeholder is the
+host colour at 60% brightness, the selection at 30% brightness, and the caret is
+the host `color`, 2px wide. There is no `caret-color`; use `color` on `::caret`.
 A pressed thumb's `refract()` samples the backdrop image (§11), so it does not
 yet magnify the track drawn in the same surface.
 

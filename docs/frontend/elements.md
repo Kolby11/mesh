@@ -187,6 +187,8 @@ text comparison semantics. A slider's `onchange` runs as its value changes;
 can commit changes without writing on every pointer movement. The fill and
 thumb glide to a value a press, key or binding sets and follow a drag exactly
 ([control parts](../spec/04-styling.md#62-control-parts-hostpart)).
+`scroll` containers take `::track`/`::thumb` and `input` takes
+`::placeholder`/`::selection`/`::caret` as style-only parts the painter reads.
 
 ## Choice Controls And Menus
 

@@ -412,3 +412,32 @@ fn paint_time_parts_resolve_host_states_without_adding_layout_children() {
     assert_eq!(input.computed_style.paint_parts["placeholder"].color, crate::style::Color::from_hex("#112233").unwrap());
     assert_eq!(input.computed_style.paint_parts["selection"].background_color, crate::style::Color::from_hex("#778899").unwrap());
 }
+
+#[test]
+fn input_part_defaults_keep_the_built_in_look_and_placeholder_takes_font_style_and_opacity() {
+    let theme = mesh_core_theme::default_theme();
+    let resolver = StyleResolver::new(&theme);
+    let mut cache = None;
+    let mut plain = WidgetNode::new("input");
+    resolver.restyle_subtree_cached(&mut plain, &[], StyleContext::default(), &mut cache);
+    let host = plain.computed_style.color;
+    let scaled = |factor: f32| (f32::from(host.r) * factor).round() as u8;
+    let parts = &plain.computed_style.paint_parts;
+    assert_eq!(parts["placeholder"].color.r, scaled(0.6));
+    assert_eq!(parts["placeholder"].color.a, host.a);
+    assert_eq!(parts["selection"].background_color.r, scaled(0.3));
+    assert_eq!(parts["selection"].background_color.a, host.a);
+    assert_eq!(parts["caret"].color, host);
+    assert_eq!(parts["caret"].width, crate::Dimension::Px(2.0));
+
+    let component = mesh_core_component::parse_component(
+        "<template><box /></template><style>input::placeholder { font-style: italic; opacity: 0.5; }</style>",
+    )
+    .unwrap();
+    let rules = component.style.unwrap().rules;
+    let mut styled = WidgetNode::new("input");
+    resolver.restyle_subtree_cached(&mut styled, &rules, StyleContext::default(), &mut cache);
+    let placeholder = &styled.computed_style.paint_parts["placeholder"];
+    assert_eq!(placeholder.font_style, crate::style::FontStyle::Italic);
+    assert!((placeholder.opacity - 0.5).abs() < f32::EPSILON);
+}

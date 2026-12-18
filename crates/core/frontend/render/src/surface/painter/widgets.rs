@@ -44,7 +44,7 @@ impl FrontendRenderEngine {
         clip: ClipRect,
     ) {
         let style = &node.style;
-        let text_style = display_text_style(style, scale);
+        let mut text_style = display_text_style(style, scale);
         let display_value: Cow<'_, str> = if input.mask_text && !input.value.is_empty() {
             Cow::Owned("*".repeat(input.value.chars().count()))
         } else {
@@ -55,11 +55,20 @@ impl FrontendRenderEngine {
         } else {
             display_value.as_ref()
         };
+        let placeholder = style.paint_parts.get("placeholder");
+        if display_value.is_empty()
+            && let Some(part) = placeholder
+        {
+            text_style.font_style = part.font_style;
+        }
         let text_color = if display_value.is_empty() {
-            style
-                .paint_parts
-                .get("placeholder")
-                .map_or_else(|| dim_color(style.color, 0.6), |part| part.color)
+            placeholder.map_or_else(
+                || dim_color(style.color, 0.6),
+                |part| Color {
+                    a: (f32::from(part.color.a) * part.opacity.clamp(0.0, 1.0)).round() as u8,
+                    ..part.color
+                },
+            )
         } else {
             style.color
         };

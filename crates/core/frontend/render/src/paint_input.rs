@@ -82,6 +82,8 @@ fn hash_material(style: &ComputedStyle) -> u64 {
         hash_color(part.color, &mut hasher);
         if let mesh_core_elements::Dimension::Px(width) = part.width { width.to_bits().hash(&mut hasher); }
         part.font_size.to_bits().hash(&mut hasher);
+        part.font_style.hash(&mut hasher);
+        part.opacity.to_bits().hash(&mut hasher);
         part.font_family.hash(&mut hasher);
     }
     hash_color(style.background_color, &mut hasher);
