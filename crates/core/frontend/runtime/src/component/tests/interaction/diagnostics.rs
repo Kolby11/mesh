@@ -656,8 +656,26 @@ fn icon_reliability_core_surfaces_proof() {
         width: 18.0,
         height: 18.0,
     };
+    // Painting reads the shared default registry without blocking. While a
+    // parallel test holds it (painting, or replacing it as the Zenith
+    // fixture does), the lookup goes to the resource worker and this frame
+    // paints nothing; the shell repaints when the job completes, so do that.
+    let paint_settled = |node: &WidgetNode, buffer: &mut mesh_core_render::PixelBuffer| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            mesh_core_render::paint_frontend_tree(node, buffer, 1.0, None);
+            if buffer.data().chunks_exact(4).any(|px| px[3] > 0)
+                || std::time::Instant::now() >= deadline
+            {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            mesh_core_render::poll_icon_resolution_jobs();
+            mesh_core_render::poll_icon_raster_jobs();
+        }
+    };
     let mut svg_buffer = mesh_core_render::PixelBuffer::new(24, 24);
-    mesh_core_render::paint_frontend_tree(&svg_node, &mut svg_buffer, 1.0, None);
+    paint_settled(&svg_node, &mut svg_buffer);
     assert!(svg_buffer.data().chunks_exact(4).any(|px| px[3] > 0));
 
     let td = tempfile::tempdir().unwrap();
@@ -700,7 +718,7 @@ fn icon_reliability_core_surfaces_proof() {
         height: 18.0,
     };
     let mut missing_buffer = mesh_core_render::PixelBuffer::new(24, 24);
-    mesh_core_render::paint_frontend_tree(&missing_node, &mut missing_buffer, 1.0, None);
+    paint_settled(&missing_node, &mut missing_buffer);
     assert!(missing_buffer.data().chunks_exact(4).any(|px| px[3] > 0));
 
     let component = test_frontend_component(
