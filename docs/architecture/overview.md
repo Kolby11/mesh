@@ -148,7 +148,9 @@ are replaced beneath compositing/filter layers and clip/scale/scroll ancestors;
 layer clips, damage coverage and filter regions are repaired from retained child
 bounds. Scroll content keeps viewport-anchored entry damage. Overflow-metric
 changes and retained scroll offsets patch the existing owner, scrollbar and
-scroll-scope commands while preserving content snapshots. Scope topology changes, moved viewports and boxes that change a
+scroll-scope commands while preserving content snapshots. An owner without a
+retained scope damages its own box whenever its scroll metrics change, so the
+old scrollbar thumb is repainted. Scope topology changes, moved viewports and boxes that change a
 descendant's clip or transform keep the conservative rebuild. Persistent child
 coverage indexes repair shrinking ancestor unions along changed branches without
 scanning siblings. Replay spans use persistent branches in command order,

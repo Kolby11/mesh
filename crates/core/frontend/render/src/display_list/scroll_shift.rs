@@ -309,7 +309,7 @@ pub(super) fn plan_scroll_shift(
             return None;
         }
         if command.kind == DisplayPaintCommandKind::Scrollbars {
-            anchored.extend(scrollbar_tracks(command, bounds, viewport));
+            anchored.extend(scrollbar_tracks(command, bounds, viewport)?);
         } else {
             anchored.extend(clip_rect(bounds, viewport));
         }
@@ -646,49 +646,58 @@ struct MotionAxes {
     y: bool,
 }
 
-/// Logical depth of the strip holding a scrollbar along its viewport edge:
-/// the painter's 4px inset plus 6px track, with a pixel either side for
-/// device rounding.
-const SCROLLBAR_STRIP: u32 = 12;
+/// Logical depth of the strip holding a scrollbar along its owner's edge:
+/// the painter's 4px inset plus 6px track at the owner's `ui_scale`, with a
+/// pixel either side for device rounding.
+fn scrollbar_strip(ui_scale: f32) -> u32 {
+    ((10.0 * ui_scale.max(0.0)).ceil() as u32 + 2).max(12)
+}
 
 /// The edge strips a scroll owner's scrollbars paint into, instead of the
-/// owner's whole box.
+/// owner's whole box. The painter places the bars inside the border box, so
+/// the strips are measured from it, not from the command's visual bounds,
+/// which a shadow, outline or filter extends past the box. `None` when the
+/// bars do not paint axis-aligned in the box.
 fn scrollbar_tracks(
     command: &DisplayPaintCommand,
     bounds: DamageRect,
     viewport: DamageRect,
-) -> SmallVec<[DamageRect; 2]> {
+) -> Option<SmallVec<[DamageRect; 2]>> {
     let node = &command.node;
+    if node.requires_affine_paint() {
+        return None;
+    }
     let vertical = node.style.overflow_y.always_shows_scrollbar()
         || (node.style.overflow_y.shows_scrollbar_when_overflowing()
             && node.scrollbars.max_y > f32::EPSILON);
     let horizontal = node.style.overflow_x.always_shows_scrollbar()
         || (node.style.overflow_x.shows_scrollbar_when_overflowing()
             && node.scrollbars.max_x > f32::EPSILON);
+    let layout = node.layout;
+    let left = layout.x.floor().max(0.0) as u32;
+    let top = layout.y.floor().max(0.0) as u32;
+    let right = (layout.x + layout.width).ceil().max(0.0) as u32;
+    let bottom = (layout.y + layout.height).ceil().max(0.0) as u32;
+    let strip = scrollbar_strip(node.style.ui_scale);
     let mut tracks = SmallVec::new();
+    let mut push = |x0: u32, y0: u32, x1: u32, y1: u32| {
+        if x1 > x0 && y1 > y0 {
+            let rect = DamageRect {
+                x: x0,
+                y: y0,
+                width: x1 - x0,
+                height: y1 - y0,
+            };
+            tracks.extend(clip_rect(rect, bounds).and_then(|rect| clip_rect(rect, viewport)));
+        }
+    };
     if vertical {
-        let width = SCROLLBAR_STRIP.min(bounds.width);
-        tracks.extend(clip_rect(
-            DamageRect {
-                x: bounds.right() - width,
-                width,
-                ..bounds
-            },
-            viewport,
-        ));
+        push(right.saturating_sub(strip).max(left), top, right, bottom);
     }
     if horizontal {
-        let height = SCROLLBAR_STRIP.min(bounds.height);
-        tracks.extend(clip_rect(
-            DamageRect {
-                y: bounds.bottom() - height,
-                height,
-                ..bounds
-            },
-            viewport,
-        ));
+        push(left, bottom.saturating_sub(strip).max(top), right, bottom);
     }
-    tracks
+    Some(tracks)
 }
 
 fn max_radius(corners: mesh_core_elements::style::Corners) -> f32 {
