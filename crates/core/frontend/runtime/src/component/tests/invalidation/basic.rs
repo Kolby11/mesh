@@ -396,6 +396,9 @@ function reorder() items = {{id = "b", label = "second"}, {id = "a", label = "fi
 {#for item in items key={item.id}}<text>{shown(item)}</text>{/for}
 </column></template>
 "#;
+    // Reordering moves the rows, which animates them; both surfaces must
+    // paint at the same frame time for their pixels to match.
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let theme = default_theme();
     let extent = SurfaceExtent::unpadded(640, 160);
     let mut patched = test_frontend_component(source);
@@ -2809,6 +2812,9 @@ function empty() items = {} end
 {#for item in items key={item.id}}<box style="width: 20px; background: #ff0000" style:height={item.height} />{/for}
 </row></template>
 "#;
+    // Height and order changes animate the boxes; both surfaces must paint
+    // at the same frame time for their pixels to match.
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let theme = default_theme();
     let extent = SurfaceExtent::unpadded(320, 100);
     let mut patched = test_frontend_component(source);
