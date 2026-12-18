@@ -1,0 +1,34 @@
+{
+  "name": "@mesh/monitor-identify",
+  "version": "0.1.0",
+  "description": "A click-through overlay shown on every monitor that labels it with its number, connector and model, so settings can identify screens.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "surface": {
+      "anchor": "top",
+      "layer": "overlay",
+      "keyboard_mode": "none",
+      "output": "every",
+      "visible_on_start": false
+    },
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.display": ">=1.2",
+        "mesh.settings": ">=1.0"
+      },
+      "modules": {
+        "@mesh/display-interface": ">=1.2.0"
+      },
+      "capabilities": ["locale.read", "service.display.read", "service.settings.read"]
+    },
+    "i18n": { "defaultLocale": "en" },
+    "contributes": {
+      "i18n": [
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+      ]
+    }
+  }
+}

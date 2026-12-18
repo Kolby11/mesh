@@ -1255,6 +1255,24 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.surface_layout.promotable
     }
 
+    fn set_surface_output(&mut self, output: Option<&str>) {
+        if self.placed_output.as_deref() == output {
+            return;
+        }
+        self.placed_output = output.map(str::to_string);
+        let descriptor = self.surface_descriptor();
+        let mut reseeded = false;
+        for runtime in self.runtimes.lock().unwrap().values_mut() {
+            reseeded |= runtime
+                .script_ctx
+                .seed_readonly_context_global("surface", descriptor.clone())
+                .is_ok();
+        }
+        if reseeded {
+            self.invalidate_script_state();
+        }
+    }
+
     fn prepare_hidden_scripts(&self) -> bool {
         let Some(key) = self.large_luau_import() else {
             return false;

@@ -263,9 +263,22 @@ only, so a CSS size change never moves a surface between outputs:
 | ---- | -------------------- |
 | `layer: "background"` (a wallpaper) | every output, in every mode |
 | a layer surface visible on start | the output owning its anchor edge of the combined desktop |
-| a layer surface hidden on start | the primary output |
+| a layer surface hidden on start | one instance on the active output (§ below), the primary when none is known |
 | `role: "window"` | wherever the compositor puts it |
 | `role: "lock"` | the primary output (core fallbacks cover the rest) |
+
+The active output is the output of the surface the pointer or keyboard focus
+last entered. An on-demand root follows it while hidden and keeps its output
+while shown, in every mode; `output: "every"`, `"primary"` or a connector name
+override that. A root meant to appear on every monitor at once, such as a
+transient identification overlay, declares `output: "every"` and is shown and
+hidden like any root: its instances mirror the root's visibility.
+
+A script reads the connector its instance is placed on as `surface.output`, and
+its instance id as `surface.id`: a read-only global the host republishes when
+placement moves the surface (`surface.output` is absent until one is resolved).
+`@mesh/monitor-identify` is the shipped example: Settings › Display › Identify
+shows it for three seconds and each instance labels its own output.
 
 A root's own instance takes its first output and keeps its instance id, VM and
 storage. Each further output gets a separate component instance with its own

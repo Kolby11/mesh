@@ -18,7 +18,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 
 ---
 
-- [ ] **Multi-monitor remainder:** placement per output shipped (2026-12 log); still open: the lock UI on every output (only the primary gets one), on-demand overlays opening on the pointer's output instead of the primary, and per-output safe-area insets.
+- [ ] **Multi-monitor remainder:** placement per output shipped (2026-12 log); still open: the lock UI on every output (only the primary gets one), and per-output safe-area insets.
 - [ ] Settings → Display arrangement: pointer drag is not covered by a harness test (the Luau test harness has `tap`/`hover` only; add a `ui:drag`), and the arrangement is unverified on live Hyprland. `shell.outputs` needs its `SHELL_SETTINGS_FIELDS` section and `ShellSettings` field alongside the reader of `shell.outputs.primary`.
 - [ ] Settings redesign phase 2: move the remaining pages onto the grouped-list kit (`settings/src/components/kit/`) and delete the legacy card layout, use sliders for continuous values, and expose the kit to contributed pages. Phase 1 did Wi-Fi, Bluetooth, Display and Appearance. [Design](../.planning/todos/pending/2026-12-18-settings-redesign.md).
 - [ ] Settings → Display orientation is unverified on live Hyprland (`hl.monitor` `transform` rule, restore after a session change, revert prompt); flipped transforms 4-7 are in the contract but not offered in the UI. See the 2026-12-18 log entry.

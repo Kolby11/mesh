@@ -61,6 +61,9 @@ pub struct MountOptions {
     /// out at it, so `@container (max-width)` rules apply; a fit-content
     /// surface ignores it.
     pub width: Option<u32>,
+    /// The connector the surface is placed on, which scripts read as
+    /// `surface.output`; unset when absent, as before placement resolves.
+    pub connector: Option<String>,
 }
 
 /// A child surface of the mounted component.
@@ -214,6 +217,15 @@ impl ComponentHarness {
             _env: env,
             _dir: dir,
         };
+        if let Some(connector) = &options.connector
+            && let Some(runtime) = harness
+                .shell
+                .components
+                .iter_mut()
+                .find(|runtime| runtime.surface_id == harness.surface_id)
+        {
+            runtime.component.set_surface_output(Some(connector));
+        }
         let output = options.output.unwrap_or(DEFAULT_OUTPUT);
         harness
             .shell

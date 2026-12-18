@@ -1007,6 +1007,12 @@ impl FrontendSurfaceComponent {
                 source,
             })?;
         script_ctx
+            .seed_readonly_context_global("surface", self.surface_descriptor())
+            .map_err(|source| ComponentError::Script {
+                component_id: component_id.clone(),
+                source,
+            })?;
+        script_ctx
             .seed_readonly_context_global("slots", self.filled_slots_value(instance_key))
             .map_err(|source| ComponentError::Script {
                 component_id: component_id.clone(),
@@ -2464,6 +2470,16 @@ impl FrontendSurfaceComponent {
             crate::locale::resolve_manifest_text(&self.locale, module_id, field_path, text);
         self.record_localized_miss(&resolution, None);
         resolution
+    }
+
+    /// The read-only `surface` global: this surface's instance id and the
+    /// connector it is placed on (absent until placement resolves one).
+    pub(super) fn surface_descriptor(&self) -> serde_json::Value {
+        let mut descriptor = serde_json::json!({ "id": self.surface_id });
+        if let Some(output) = &self.placed_output {
+            descriptor["output"] = serde_json::json!(output);
+        }
+        descriptor
     }
 
     fn module_descriptor_from_manifest(
