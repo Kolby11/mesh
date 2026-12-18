@@ -286,7 +286,7 @@ fn every_mode_mounts_an_instance_per_output_that_shows_with_its_root() {
     fixture(
         dir.path(),
         serde_json::json!({"shell": {"outputs": {"mode": "every"}}}),
-        serde_json::json!({}),
+        serde_json::json!({"@test/launcher#default": {"surface": {"output": "every"}}}),
     );
     let mut shell = mounted_shell(owner_outputs());
     assert_eq!(shell.components.len(), 12);
@@ -317,6 +317,142 @@ fn every_mode_mounts_an_instance_per_output_that_shows_with_its_root() {
     assert_eq!(
         shell.resolve_root_surface_id("@test/launcher".into()),
         "@test/launcher#default"
+    );
+}
+
+fn output_of(shell: &Shell, surface: &str) -> Option<String> {
+    shell
+        .components
+        .iter()
+        .find(|runtime| runtime.surface_id == surface)
+        .and_then(|runtime| runtime.output.clone())
+}
+
+fn launcher_instances(shell: &Shell) -> Vec<String> {
+    shell
+        .components
+        .iter()
+        .filter(|runtime| runtime.surface_id.starts_with("@test/launcher"))
+        .map(|runtime| runtime.surface_id.to_string())
+        .collect()
+}
+
+#[test]
+fn an_on_demand_root_has_one_instance_on_the_active_output_in_every_mode() {
+    for mode in ["split", "primary", "every"] {
+        let dir = tempfile::tempdir().unwrap();
+        let _settings = isolated_settings_file(dir.path());
+        fixture(
+            dir.path(),
+            serde_json::json!({"shell": {"outputs": {"mode": mode}}}),
+            serde_json::json!({}),
+        );
+        let mut shell = mounted_shell(owner_outputs());
+        assert_eq!(launcher_instances(&shell), ["@test/launcher#default"], "{mode}");
+        assert_eq!(
+            output_of(&shell, "@test/launcher#default").as_deref(),
+            Some("DP-1"),
+            "{mode}: no active output falls back to the primary"
+        );
+
+        shell.presentation_engine.testing_set_input_output(Some("DP-2"));
+        reconcile(&mut shell);
+        assert_eq!(
+            output_of(&shell, "@test/launcher#default").as_deref(),
+            Some("DP-2"),
+            "{mode}"
+        );
+        assert_eq!(launcher_instances(&shell), ["@test/launcher#default"], "{mode}");
+        // Persistent chrome does not follow the user.
+        if mode == "split" {
+            assert_eq!(output_of(&shell, "@test/dock#default").as_deref(), Some("eDP-2"));
+        }
+    }
+}
+
+#[test]
+fn an_open_on_demand_root_stays_put_and_the_next_opening_follows_the_user() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    fixture(dir.path(), serde_json::json!({}), serde_json::json!({}));
+    let mut shell = mounted_shell(owner_outputs());
+    let launcher = "@test/launcher#default";
+    shell.presentation_engine.testing_set_input_output(Some("eDP-2"));
+    reconcile(&mut shell);
+    let mut requests = shell
+        .apply_request(CoreRequest::ShowSurface { surface_id: "@test/launcher".into() })
+        .unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    assert_eq!(output_of(&shell, launcher).as_deref(), Some("eDP-2"));
+
+    shell.presentation_engine.testing_set_input_output(Some("DP-2"));
+    reconcile(&mut shell);
+    assert_eq!(
+        output_of(&shell, launcher).as_deref(),
+        Some("eDP-2"),
+        "a shown surface must not jump when the pointer leaves"
+    );
+
+    let mut requests = shell
+        .apply_request(CoreRequest::HideSurface { surface_id: "@test/launcher".into() })
+        .unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    // Let the exit transition, if any, finish.
+    if let Some(state) = shell.core.surfaces.get_mut(launcher) {
+        state.closing_until = state.closing_until.map(|_| {
+            std::time::Instant::now() - std::time::Duration::from_millis(1)
+        });
+    }
+    let mut completed = shell.complete_due_surface_transitions().unwrap();
+    shell.drain_requests(&mut completed).unwrap();
+    reconcile(&mut shell);
+    assert_eq!(output_of(&shell, launcher).as_deref(), Some("DP-2"));
+}
+
+#[test]
+fn an_unplugged_active_output_falls_back_to_the_primary() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    fixture(dir.path(), serde_json::json!({}), serde_json::json!({}));
+    let mut shell = mounted_shell(owner_outputs());
+    shell.presentation_engine.testing_set_input_output(Some("DP-2"));
+    reconcile(&mut shell);
+    assert_eq!(output_of(&shell, "@test/launcher#default").as_deref(), Some("DP-2"));
+    let remaining = owner_outputs().into_iter().filter(|o| o.name != "DP-2").collect();
+    shell.presentation_engine.testing_set_outputs(remaining);
+    reconcile(&mut shell);
+    assert_eq!(output_of(&shell, "@test/launcher#default").as_deref(), Some("DP-1"));
+}
+
+#[test]
+fn a_pinned_on_demand_root_ignores_the_active_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    fixture(
+        dir.path(),
+        serde_json::json!({}),
+        serde_json::json!({"@test/launcher#default": {"surface": {"output": "eDP-2"}}}),
+    );
+    let mut shell = mounted_shell(owner_outputs());
+    shell.presentation_engine.testing_set_input_output(Some("DP-2"));
+    reconcile(&mut shell);
+    assert_eq!(output_of(&shell, "@test/launcher#default").as_deref(), Some("eDP-2"));
+}
+
+#[test]
+fn an_every_override_on_demand_root_has_one_instance_per_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    fixture(
+        dir.path(),
+        serde_json::json!({}),
+        serde_json::json!({"@test/launcher#default": {"surface": {"output": "every"}}}),
+    );
+    let shell = mounted_shell(owner_outputs());
+    assert_eq!(launcher_instances(&shell).len(), 3);
+    assert_eq!(
+        output_of(&shell, "@test/launcher#default").as_deref(),
+        Some("DP-1")
     );
 }
 
@@ -446,12 +582,12 @@ fn the_output_preference_writes_the_profile_and_replaces_surfaces() {
     for _ in 0..8 {
         reconcile(&mut shell);
         shell.render_components().unwrap();
-        if shell.components.len() == 12 {
+        if shell.components.len() == 10 {
             break;
         }
     }
     assert_eq!(shell.settings.outputs.mode.as_str(), "every");
-    assert_eq!(shell.components.len(), 12, "{:?}", placements(&shell));
+    assert_eq!(shell.components.len(), 10, "{:?}", placements(&shell));
     let profile: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(dir.path().join("profiles/desk.json")).unwrap())
             .unwrap();

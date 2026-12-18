@@ -128,7 +128,8 @@ pub enum OutputPlacementClass {
     /// Persistent chrome anchored to an edge (a layer surface visible on
     /// start).
     Edge(SurfacePolicyEdge),
-    /// An on-demand layer surface (hidden on start): the primary output.
+    /// An on-demand layer surface (hidden on start): one instance on the
+    /// output the user is working on, the primary when none is known.
     Floating,
     /// Windows and lock surfaces: the compositor or the lock authority
     /// places them.
@@ -207,9 +208,15 @@ pub fn edge_output(
 /// Resolve the outputs one root is shown on. An empty output list (no
 /// compositor geometry yet, or a backend without outputs) leaves every
 /// surface to the compositor.
+///
+/// `active` is the connector the user is working on (where the pointer or
+/// keyboard focus last was). An on-demand (`Floating`) root that follows the
+/// mode opens on it in every mode, falling back to the primary when it is
+/// unknown or no longer connected; `every` and a pinned output still win.
 pub fn resolve_output_placement(
     outputs: &[OutputGeometry],
     configured_primary: Option<&str>,
+    active: Option<&str>,
     mode: OutputMode,
     class: OutputPlacementClass,
     output: &OutputOverride,
@@ -222,8 +229,12 @@ pub fn resolve_output_placement(
     }
     // Where the root sits in `split`; also the home placement when it is
     // shown everywhere, so changing the mode does not move its own instance.
+    let active_index = active
+        .map(str::trim)
+        .and_then(|name| outputs.iter().position(|output| output.name == name));
     let split_home = match class {
         OutputPlacementClass::Edge(edge) => edge_output(outputs, edge, primary).unwrap_or(primary),
+        OutputPlacementClass::Floating => active_index.unwrap_or(primary),
         _ => primary,
     };
     let everywhere = |home: usize| {
@@ -233,6 +244,7 @@ pub fn resolve_output_placement(
             .collect::<Vec<_>>()
     };
     let follow = || match (class, mode) {
+        (OutputPlacementClass::Floating, _) => vec![outputs[split_home].name.clone()],
         (OutputPlacementClass::Background, _) | (_, OutputMode::Every) => everywhere(split_home),
         (_, OutputMode::Primary) => vec![outputs[primary].name.clone()],
         (_, OutputMode::Split) => vec![outputs[split_home].name.clone()],
@@ -291,7 +303,8 @@ mod tests {
         mode: OutputMode,
         class: OutputPlacementClass,
     ) -> Vec<String> {
-        resolve_output_placement(outputs, primary, mode, class, &OutputOverride::Follow).outputs
+        resolve_output_placement(outputs, primary, None, mode, class, &OutputOverride::Follow)
+            .outputs
     }
 
     fn names(values: &[&str]) -> Vec<String> {
@@ -416,7 +429,15 @@ mod tests {
             names(&["eDP-2", "DP-1", "DP-2"])
         );
         assert_eq!(
-            place(&outputs, Some("DP-2"), OutputMode::Every, Floating),
+            resolve_output_placement(
+                &outputs,
+                Some("DP-2"),
+                None,
+                OutputMode::Primary,
+                Floating,
+                &OutputOverride::Every
+            )
+            .outputs,
             names(&["DP-2", "DP-1", "eDP-2"])
         );
     }
@@ -433,7 +454,14 @@ mod tests {
     fn no_outputs_places_nothing() {
         for class in [Background, Edge(Top), Floating] {
             assert_eq!(
-                resolve_output_placement(&[], None, OutputMode::Every, class, &OutputOverride::Every),
+                resolve_output_placement(
+                    &[],
+                    None,
+                    None,
+                    OutputMode::Every,
+                    class,
+                    &OutputOverride::Every
+                ),
                 OutputPlacement::default()
             );
         }
@@ -446,6 +474,7 @@ mod tests {
             resolve_output_placement(
                 &outputs,
                 Some("DP-1"),
+                None,
                 mode,
                 Edge(Top),
                 &OutputOverride::parse(output),
@@ -464,6 +493,7 @@ mod tests {
             resolve_output_placement(
                 &outputs,
                 None,
+                None,
                 OutputMode::Split,
                 Background,
                 &OutputOverride::Named("DP-2".into()),
@@ -479,6 +509,7 @@ mod tests {
         let placement = resolve_output_placement(
             &outputs,
             Some("DP-1"),
+            None,
             OutputMode::Split,
             Edge(Bottom),
             &OutputOverride::parse("HDMI-A-1"),
@@ -499,5 +530,69 @@ mod tests {
             assert_eq!(OutputOverride::parse(value).as_str(), value);
         }
         assert_eq!(OutputOverride::parse(""), OutputOverride::Follow);
+    }
+
+    fn place_active(
+        outputs: &[OutputGeometry],
+        active: Option<&str>,
+        mode: OutputMode,
+        class: OutputPlacementClass,
+        output: &OutputOverride,
+    ) -> Vec<String> {
+        resolve_output_placement(outputs, Some("DP-1"), active, mode, class, output).outputs
+    }
+
+    #[test]
+    fn an_on_demand_root_opens_once_on_the_active_output_in_every_mode() {
+        let outputs = owner_layout();
+        for mode in [OutputMode::Split, OutputMode::Primary, OutputMode::Every] {
+            assert_eq!(
+                place_active(&outputs, Some("DP-2"), mode, Floating, &OutputOverride::Follow),
+                names(&["DP-2"])
+            );
+        }
+    }
+
+    #[test]
+    fn an_on_demand_root_falls_back_to_the_primary() {
+        let outputs = owner_layout();
+        for mode in [OutputMode::Split, OutputMode::Primary, OutputMode::Every] {
+            for active in [None, Some("HDMI-A-1"), Some("")] {
+                assert_eq!(
+                    place_active(&outputs, active, mode, Floating, &OutputOverride::Follow),
+                    names(&["DP-1"])
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn overrides_beat_the_active_output() {
+        let outputs = owner_layout();
+        let on = |output: &str| {
+            place_active(
+                &outputs,
+                Some("eDP-2"),
+                OutputMode::Split,
+                Floating,
+                &OutputOverride::parse(output),
+            )
+        };
+        assert_eq!(on("DP-2"), names(&["DP-2"]));
+        assert_eq!(on("primary"), names(&["DP-1"]));
+        assert_eq!(on("every"), names(&["eDP-2", "DP-1", "DP-2"]));
+        // A missing connector follows the mode, so the active output.
+        assert_eq!(on("HDMI-A-1"), names(&["eDP-2"]));
+    }
+
+    #[test]
+    fn the_active_output_moves_only_on_demand_roots() {
+        let outputs = owner_layout();
+        for class in [Background, Edge(Top), Edge(Bottom)] {
+            assert_eq!(
+                place_active(&outputs, Some("DP-2"), OutputMode::Split, class, &OutputOverride::Follow),
+                place(&outputs, Some("DP-1"), OutputMode::Split, class)
+            );
+        }
     }
 }

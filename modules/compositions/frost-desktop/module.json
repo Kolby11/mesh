@@ -10,6 +10,7 @@
         "@mesh/frost": ">=0.1.0",
         "@mesh/frost-shell": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
+        "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/glass-notifications": ">=0.1.0",
         "@mesh/keybind-help": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0"
@@ -51,6 +52,9 @@
           "module": "@mesh/settings",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/monitor-identify#default": {
+          "module": "@mesh/monitor-identify"
         },
         "@mesh/keybind-help#default": {
           "module": "@mesh/keybind-help",

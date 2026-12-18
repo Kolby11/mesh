@@ -144,6 +144,20 @@ impl State {
         self.outputs_revision = self.outputs_revision.wrapping_add(1);
     }
 
+    /// Remember the output a surface receiving pointer or keyboard focus is
+    /// on, so on-demand surfaces can open where the user is working.
+    pub(super) fn note_input_output(&mut self, surface_id: &str) {
+        let name = self
+            .surfaces
+            .get(surface_id)
+            .and_then(|entry| entry.active_output())
+            .and_then(|output| self.output_state.info(output))
+            .and_then(|info| info.name);
+        if name.is_some() {
+            self.input_output = name;
+        }
+    }
+
     /// The connected output with this connector name.
     pub(super) fn output_named(&self, name: &str) -> Option<wl_output::WlOutput> {
         self.output_state.outputs().find(|output| {
@@ -515,6 +529,7 @@ impl PointerHandler for State {
             match event.kind {
                 PointerEventKind::Enter { .. } => {
                     tracing::debug!("[hover] layer_shell: pointer enter surface_id={surface_id}");
+                    self.note_input_output(&surface_id);
                     if let Some(input) = self.input_seats.get_mut(&seat_id) {
                         input.pointer_focus = Some(surface_id.clone());
                     }
@@ -892,6 +907,7 @@ impl KeyboardHandler for State {
         }
         if let Some(surface_id) = focused.clone() {
             tracing::debug!("[focus] layer_shell: keyboard enter surface_id={surface_id}");
+            self.note_input_output(&surface_id);
             self.queue_event(&seat_id, DevWindowEvent::KeyboardEnter { surface_id });
         }
         if let Some(surface_id) = focused

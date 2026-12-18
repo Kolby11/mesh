@@ -1,0 +1,105 @@
+<template>
+    <box class="identify" aria-hidden="true">
+        <box class="identify-frame">
+            <column class="identify-card">
+                <text class="identify-number">{number()}</text>
+                <text class="identify-connector">{connector()}</text>
+                <text class="identify-model">{model()}</text>
+            </column>
+        </box>
+    </box>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    if ok then return service end
+    return nil
+end
+
+local display = optional("mesh.display@>=1.2")
+local settings = optional("mesh.settings")
+
+-- The output this instance is placed on and its entry in the display list.
+-- The number is the entry's position in the provider's compositor order, the
+-- order Settings numbers its arrangement tiles in. Without a display provider
+-- the shell's own list of connected outputs numbers it, and the model is
+-- unknown.
+local function entry()
+    local connector = surface.output
+    if display ~= nil and type(display.outputs) == "table" then
+        for index, output in ipairs(display.outputs) do
+            if output.name == connector then return index, output, connector end
+        end
+    end
+    local outputs = settings and type(settings.outputs) == "table" and settings.outputs.connected or nil
+    if type(outputs) == "table" then
+        for index, output in ipairs(outputs) do
+            if output.name == connector then return index, nil, connector end
+        end
+    end
+    return nil, nil, connector
+end
+
+function number()
+    local index = entry()
+    return index and tostring(index) or "?"
+end
+
+function connector()
+    local _, _, name = entry()
+    return name or ""
+end
+
+function model()
+    local _, output = entry()
+    local description = output and output.description or ""
+    if description == "" then return t("unknown_model") end
+    return description
+end
+</script>
+
+<style>
+    .identify {
+        width: 100%;
+        height: 100%;
+        justify-content: center;
+        align-items: center;
+        background: transparent;
+        pointer-events: none;
+        exclusive-zone: none;
+    }
+
+    .identify-frame {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+        justify-content: center;
+        align-items: center;
+        border: 6px solid var(--color-primary);
+        border-radius: var(--radius-lg);
+        background: transparent;
+    }
+
+    .identify-card {
+        width: 640px;
+        height: 400px;
+        padding: 24px 48px;
+        gap: 4px;
+        justify-content: center;
+        align-items: center;
+        border: 2px solid var(--color-outline-variant);
+        border-radius: var(--radius-lg);
+        background: var(--color-surface);
+        color: var(--color-on-surface);
+        box-shadow: 0 12px 48px rgba(0, 0, 0, 0.45);
+    }
+
+    .identify-number { height: 230px; font-size: 200px; font-weight: 800; color: var(--color-primary); }
+    .identify-connector { height: 44px; font-size: 36px; font-weight: 700; }
+    .identify-model { height: 30px; max-width: 100%; font-size: 22px; color: var(--color-on-surface-variant); text-overflow: ellipsis; }
+</style>

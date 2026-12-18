@@ -10,6 +10,7 @@
         "@mesh/switchyard-workspace": ">=0.2.0",
         "@mesh/switchyard": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
+        "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/keybind-help": ">=0.1.0",
         "@mesh/glass-notifications": ">=0.1.0",
         "@mesh/debug-inspector": {
@@ -66,6 +67,9 @@
           "module": "@mesh/settings",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/monitor-identify#default": {
+          "module": "@mesh/monitor-identify"
         },
         "@mesh/keybind-help#default": {
           "module": "@mesh/keybind-help",

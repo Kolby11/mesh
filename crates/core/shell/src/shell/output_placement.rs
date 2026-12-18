@@ -75,12 +75,14 @@ impl Shell {
         outputs_revision.hash(&mut hasher);
         self.settings.outputs.primary.hash(&mut hasher);
         self.settings.outputs.mode.as_str().hash(&mut hasher);
+        self.presentation_engine.input_output().hash(&mut hasher);
         if let Some(handoff) = &self.profile_handoff {
             handoff.retiring().hash(&mut hasher);
         }
         for runtime in &self.components {
             runtime.surface_id.hash(&mut hasher);
             runtime.output_root.hash(&mut hasher);
+            self.surface_visible(&runtime.surface_id).hash(&mut hasher);
             runtime.component.surface_output_hint().hash(&mut hasher);
         }
         hasher.finish()
@@ -121,12 +123,20 @@ impl Shell {
         let mode = output_mode(self.settings.outputs.mode);
         let primary = primary_output(&outputs, configured_primary.as_deref())
             .map(|index| outputs[index].name.clone());
+        let input_output = self.presentation_engine.input_output();
         let retiring = self
             .profile_handoff
             .as_ref()
             .map(|handoff| handoff.retiring().iter().cloned().collect::<HashSet<_>>())
             .unwrap_or_default();
 
+        let visible = self
+            .core
+            .surfaces
+            .iter()
+            .filter(|(_, state)| state.visible)
+            .map(|(id, _)| id.to_string())
+            .collect::<HashSet<_>>();
         // Extra instance id -> (root id, output).
         let mut wanted = BTreeMap::<String, (String, String)>::new();
         let mut missing = BTreeMap::<String, String>::new();
@@ -138,6 +148,7 @@ impl Shell {
             let Some(hint) = runtime.component.surface_output_hint() else {
                 continue;
             };
+            let runtime_visible = visible.contains(runtime.surface_id.as_str());
             let placement = if hint.role == mesh_core_wayland::SurfaceRole::Lock {
                 // The lock UI covers the primary; core fallbacks cover the rest.
                 OutputPlacement {
@@ -145,11 +156,19 @@ impl Shell {
                     missing_output: None,
                 }
             } else {
+                let class = placement_class(&hint);
+                // An on-demand root follows the user while hidden; once shown
+                // (an exit transition still counts) it stays where it opened.
+                let active = match (class, runtime_visible) {
+                    (OutputPlacementClass::Floating, true) => runtime.output.as_deref(),
+                    _ => input_output.as_deref(),
+                };
                 resolve_output_placement(
                     &outputs,
                     configured_primary.as_deref(),
+                    active,
                     mode,
-                    placement_class(&hint),
+                    class,
                     &OutputOverride::parse(hint.output),
                 )
             };
@@ -164,6 +183,7 @@ impl Shell {
                     to = home.as_deref().unwrap_or("-"),
                     "surface output placement"
                 );
+                runtime.component.set_surface_output(home.as_deref());
                 runtime.output = home;
                 moved.push(runtime.surface_id.to_string());
             }
@@ -277,6 +297,7 @@ impl Shell {
         .with_instance_id(root)
         .with_output_instance_surface_id(surface_id)
         .with_locale_snapshot(self.locale.snapshot());
+        component.set_surface_output(Some(output));
         let diagnostics = self
             .diagnostics
             .register_instance(module_id.clone(), surface_id.to_string());

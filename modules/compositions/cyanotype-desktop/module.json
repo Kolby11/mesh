@@ -10,6 +10,7 @@
         "@mesh/cyanotype-sheet": ">=0.1.0",
         "@mesh/cyanotype": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
+        "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0"
       }
     },
@@ -64,6 +65,9 @@
           "module": "@mesh/settings",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/monitor-identify#default": {
+          "module": "@mesh/monitor-identify"
         },
         "@mesh/lock-screen#default": {
           "module": "@mesh/lock-screen",

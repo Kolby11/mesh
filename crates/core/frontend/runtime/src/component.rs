@@ -845,6 +845,9 @@ pub struct FrontendSurfaceComponent {
     /// means use the configured value from the manifest. Cleared when the
     /// surface hides.
     pub(super) keyboard_mode_override: Option<KeyboardMode>,
+    /// Connector of the output this surface is placed on, published to
+    /// scripts as `surface.output`.
+    pub(super) placed_output: Option<String>,
     /// True while this surface is promoted to an `xdg_popup`. Popups are placed
     /// by their `xdg_positioner` (see `configure_popup`), so `render_layout`
     /// must not poke anchor/margin/size onto the underlying surface — doing so
@@ -1606,6 +1609,7 @@ impl FrontendSurfaceComponent {
             surface_policy_generation,
             pending_surface_role_change: None,
             keyboard_mode_override: None,
+            placed_output: None,
             popup_promoted: false,
             frontend_catalog,
             frontend_validation_graph,

@@ -253,11 +253,18 @@ the shared document.
   its anchor edge of the combined desktop: a top bar to the topmost output, a
   right panel to the rightmost, a bottom dock to the bottommost. When several
   outputs share that edge, the primary wins if it is one of them, else the tied
-  output whose centre is nearest the primary's, then compositor order. A layer
-  root hidden on start (a launcher, Settings, an overlay) goes to the primary.
-- **`primary`**: every root on the primary output.
-- **`every`**: every root on every output, each output's copy a separate
-  component instance with its own state.
+  output whose centre is nearest the primary's, then compositor order.
+- **`primary`**: every persistent root on the primary output.
+- **`every`**: every persistent root on every output, each output's copy a
+  separate component instance with its own state.
+
+A layer root hidden on start (a launcher, Settings, an overlay) is on-demand and
+ignores the mode: it has one instance, on the **active output**, the output of
+the surface the pointer or keyboard focus last entered, and on the primary
+while none is known or the active output is disconnected. While hidden it
+follows the user from output to output; once shown it stays on the output it
+opened on until it is hidden. `surface.output: every` still gives such a root
+an instance on every output, the active one first.
 
 In every mode a root on the `background` layer (a wallpaper) is shown on every
 output. Windows are placed by the compositor; the lock screen covers the
@@ -267,8 +274,9 @@ mode with `surface.output` in its profile placement (`roots.<id>.surface` or
 connector name. A connector that is not connected follows the mode and raises
 the instance diagnostic `surface_output_missing`.
 
-Placement is re-resolved when outputs are connected, disconnected or moved and
-when either key or a root's placement changes. A layer surface cannot change
+Placement is re-resolved when outputs are connected, disconnected or moved,
+when either key or a root's placement changes, and when the active output or a
+surface's visibility changes. A layer surface cannot change
 output, so a root whose output changes has its compositor surface recreated
 while its component, state and retained tree stay; per-output instances are
 mounted and retired. Popups and tooltips open on their parent's output. Edge

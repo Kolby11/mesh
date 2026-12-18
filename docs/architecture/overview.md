@@ -281,6 +281,10 @@ messages through the final inbox. Ordered results and events apply backpressure
 and keep their position between state publications. Frontend delivery shares
 the admitted payload and its fingerprint across surfaces and Luau runtimes.
 
+Output placement tracks the output of the surface the pointer or keyboard focus
+last entered; hidden on-demand roots follow it and a shown one stays where it
+opened. Scripts read their placed output as `surface.output`.
+
 Hot reload uses a managed filesystem watcher that blocks on inotify and a
 control eventfd; watch replacement and shutdown wake that wait directly. With
 a healthy watcher, theme, settings and frontend metadata share a two-second
