@@ -237,7 +237,7 @@ switch::thumb {
     --glass-settings-toolbar-control-size: 26px;
     --glass-settings-toolbar-image: linear-gradient(#f8f1e0, #f8f1e0);
     --glass-control-rim: #b8955c;
-    --glass-settings-selected-text: #fff4e0;
+    --glass-settings-selected-text: var(--color-on-primary);
     --glass-settings-divider: #b8955c;
     --glass-settings-rim: #4a2f15;
     --glass-settings-toolbar: #f8f1e0;
@@ -252,19 +252,19 @@ switch::thumb {
     --glass-radius-card: 8px;
     --glass-radius-window: 12px;
     --glass-radius-round: 9999px;
-    --glass-control-text-selected: #fff4e0;
-    --glass-meter-cpu: linear-gradient(#c9472f, #c9472f);
+    --glass-control-text-selected: var(--color-on-primary);
+    --glass-meter-cpu: linear-gradient(var(--color-primary), var(--color-primary));
     --glass-meter-memory: linear-gradient(#2c5680, #2c5680);
     --glass-meter-disk: linear-gradient(#c18d05, #c18d05);
     --glass-meter-temperature: linear-gradient(#a8341f, #a8341f);
-    --glass-meter-bar: linear-gradient(#c9472f, #c9472f);
-    --glass-surface-focused: linear-gradient(#c9472f, #c9472f);
-    --glass-surface-battery: linear-gradient(#c9472f, #c9472f);
+    --glass-meter-bar: linear-gradient(var(--color-primary), var(--color-primary));
+    --glass-surface-focused: linear-gradient(var(--color-primary), var(--color-primary));
+    --glass-surface-battery: linear-gradient(var(--color-primary), var(--color-primary));
     --glass-fill-subtle: #eadcbc;
     --glass-fill-artwork: #eadcbc;
     --glass-settings-surface: linear-gradient(to bottom, #f8f1e0, #efe2c4);
-    --glass-settings-navigation-selected: linear-gradient(#c9472f, #c9472f);
-    --glass-control-fill-selected: linear-gradient(#c9472f, #c9472f);
+    --glass-settings-navigation-selected: linear-gradient(var(--color-primary), var(--color-primary));
+    --glass-control-fill-selected: linear-gradient(var(--color-primary), var(--color-primary));
     --glass-text-heading: #22201c;
     --glass-text-strong: #22201c;
     --glass-text-muted: #5b544a;
@@ -281,8 +281,8 @@ switch::thumb {
     --glass-settings-group-title-spacing: 1px;
     --glass-settings-group-title-transform: uppercase;
     --glass-settings-group-title-color: #6b4a22;
-    --glass-settings-hero-tile: #c9472f;
-    --glass-settings-hero-tile-text: #fff4e0;
+    --glass-settings-hero-tile: var(--color-primary);
+    --glass-settings-hero-tile-text: var(--color-on-primary);
   }
 }
 

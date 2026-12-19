@@ -2227,7 +2227,7 @@ end
     .profile-choice {
         min-width: 124px;
         flex-basis: 20%;
-        flex-grow: 1;
+        flex-grow: 0;
         flex-direction: column;
         min-height: 76px;
         gap: 6px;

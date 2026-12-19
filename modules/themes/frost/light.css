@@ -143,18 +143,18 @@ meter::fill { background-color: #2c9a8a; }
     --glass-settings-sidebar: #e8f1fa;
     --glass-settings-divider: #c5d0db;
     --glass-settings-rim: #6f8aa6;
-    --glass-settings-selected: linear-gradient(to bottom, #e3f1fd, #c4e0f8);
+    --glass-settings-selected: linear-gradient(to bottom, color-mix(in srgb, var(--color-primary) 12%, white), color-mix(in srgb, var(--color-primary) 25%, white));
     --glass-settings-selected-text: #123e68;
     --glass-settings-heading-weight: 700;
-    --glass-control-fill-selected: linear-gradient(#3a8ee0, #3a8ee0);
-    --glass-control-text-selected: #ffffff;
+    --glass-control-fill-selected: linear-gradient(color-mix(in srgb, var(--color-primary) 92%, white), color-mix(in srgb, var(--color-primary) 92%, white));
+    --glass-control-text-selected: var(--color-on-primary);
     --glass-control-fill-primary: linear-gradient(to bottom, #7fb8ee, #2b7fd0);
     --glass-control-rim: #6f8aa6;
     --glass-rim-control: #8fa9c4;
     --glass-rim-hover: #3a8ee0;
     --glass-hover: #e3effa;
     --glass-surface-focused: linear-gradient(#d2e6f8, #d2e6f8);
-    --glass-surface-active: linear-gradient(#3a8ee0, #3a8ee0);
+    --glass-surface-active: linear-gradient(color-mix(in srgb, var(--color-primary) 92%, white), color-mix(in srgb, var(--color-primary) 92%, white));
   }
 }
 

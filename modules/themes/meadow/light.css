@@ -143,18 +143,18 @@ meter::fill { background-color: #3aa838; }
     --glass-settings-sidebar: #d6e6fb;
     --glass-settings-divider: #c9c6b6;
     --glass-settings-rim: #2a62d8;
-    --glass-settings-selected: linear-gradient(#2f6fd8, #2f6fd8);
-    --glass-settings-selected-text: #ffffff;
+    --glass-settings-selected: linear-gradient(var(--color-primary), var(--color-primary));
+    --glass-settings-selected-text: var(--color-on-primary);
     --glass-settings-heading-weight: 700;
-    --glass-control-fill-selected: linear-gradient(#2f6fd8, #2f6fd8);
-    --glass-control-text-selected: #ffffff;
+    --glass-control-fill-selected: linear-gradient(var(--color-primary), var(--color-primary));
+    --glass-control-text-selected: var(--color-on-primary);
     --glass-control-fill-primary: linear-gradient(to bottom, #5a98f2, #2259cc);
     --glass-control-rim: #2f4f8f;
     --glass-rim-control: #7f9ccb;
     --glass-rim-hover: #e8a61c;
     --glass-hover: #dfe9fb;
     --glass-surface-focused: linear-gradient(#cfe0fb, #cfe0fb);
-    --glass-surface-active: linear-gradient(#2f6fd8, #2f6fd8);
+    --glass-surface-active: linear-gradient(var(--color-primary), var(--color-primary));
   }
 }
 

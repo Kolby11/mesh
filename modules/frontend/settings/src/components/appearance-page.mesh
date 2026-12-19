@@ -242,11 +242,18 @@ function onToggleFonts() fonts_open = not fonts_open end
 function onMode(mode) theme.set_mode(mode) end
 function onWallpaper(path) theme.set_backdrop_image(path) end
 
+-- Material-family themes fill selected controls from the primary container,
+-- not from primary, so the accent writes both pairs.
 function onAccent(name)
     for _, accent in ipairs(accents) do
         if accent.name == name then
             accent_value = accent.color
-            theme.set_tokens({ ["color-primary"] = accent.color, ["color-on-primary"] = accent.foreground })
+            theme.set_tokens({
+                ["color-primary"] = accent.color,
+                ["color-on-primary"] = accent.foreground,
+                ["color-primary-container"] = "color-mix(in srgb, " .. accent.color .. " 34%, var(--color-surface))",
+                ["color-on-primary-container"] = "var(--color-on-surface)",
+            })
             return
         end
     end
@@ -254,7 +261,12 @@ end
 
 function onAccentReset()
     accent_value = ""
-    theme.set_tokens({ ["color-primary"] = mesh.json.null, ["color-on-primary"] = mesh.json.null })
+    theme.set_tokens({
+        ["color-primary"] = mesh.json.null,
+        ["color-on-primary"] = mesh.json.null,
+        ["color-primary-container"] = mesh.json.null,
+        ["color-on-primary-container"] = mesh.json.null,
+    })
 end
 
 effect(function()
@@ -777,8 +789,8 @@ end
     .accent-swatch { width: 20px; height: 20px; padding: 0; flex-shrink: 0; border-radius: var(--radius-full); }
     .accent-swatch-active { border: 2px solid var(--glass-settings-text); }
     .wallpaper-grid { width: 100%; gap: 10px; flex-wrap: wrap; }
-    .wallpaper-choice { min-width: 80px; flex-basis: 14%; flex-grow: 1; flex-direction: column; gap: 4px; padding: 0; background: transparent; }
-    .wallpaper-frame { width: 100%; height: 74px; overflow: hidden; border-radius: var(--glass-radius-control); }
+    .wallpaper-choice { min-width: 80px; flex-basis: 14%; flex-grow: 0; flex-shrink: 1; flex-direction: column; gap: 4px; padding: 0; background: transparent; }
+    .wallpaper-frame { width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--glass-radius-control); }
     .wallpaper-choice-active { border: 2px solid var(--color-primary); }
     .wallpaper-image { width: 100%; height: 100%; object-fit: cover; }
     .wallpaper-name { width: 100%; height: auto; font-size: var(--typography-size-xs); color: var(--glass-settings-text-muted); text-align: center; text-overflow: ellipsis; text-wrap: none; }
@@ -794,11 +806,11 @@ end
         flex-direction: column;
         align-items: stretch;
         min-width: 112px;
+        /* A fixed basis without growth keeps every card one width, so a sixth
+        card (the active theme outside the five suggestions) wraps alone at
+        card size instead of stretching across the row. */
         flex-basis: 18%;
-        flex-grow: 1;
-        /* A sixth card (the active theme outside the five suggestions) wraps
-        alone; the cap keeps it card-sized instead of a full-width banner. */
-        max-width: 19.5%;
+        flex-grow: 0;
         gap: var(--spacing-sm);
         padding: var(--spacing-sm);
         border-radius: var(--glass-radius-card);

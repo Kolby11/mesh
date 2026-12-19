@@ -229,7 +229,7 @@ tooltip {
     --glass-shadow-group: 0 4px 14px #00041073;
     --glass-control-shadow: none;
     --glass-control-rim: #ffffff2e;
-    --glass-settings-selected-text: #ffffff;
+    --glass-settings-selected-text: var(--color-on-primary);
     --glass-settings-toolbar: #ffffff08;
     --glass-settings-row-padding: 13px;
     --glass-settings-heading-weight: 650;
@@ -281,7 +281,7 @@ tooltip {
     --glass-settings-inset: #ffffff12;
     --glass-settings-rim: #ffffff1f;
     --glass-settings-divider: #ffffff1a;
-    --glass-settings-selected: linear-gradient(to bottom, #2f8cffd9, #0a6fe0c7);
+    --glass-settings-selected: linear-gradient(to bottom, color-mix(in srgb, var(--color-primary) 85%, transparent), color-mix(in srgb, var(--color-primary) 78%, transparent));
     --glass-settings-switch-track: #ffffff33;
     --glass-settings-switch-thumb: #f4f7fc;
     --glass-settings-step-fill: #ffffff22;
