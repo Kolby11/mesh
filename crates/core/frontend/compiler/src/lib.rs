@@ -1310,7 +1310,7 @@ mod tests {
             Some(&module_dir.join("src/components/prefs-page.mesh")),
             "AudioPage",
         ));
-        assert_eq!(compiled.watched_paths.len(), 7);
+        assert_eq!(compiled.watched_paths.len(), 9);
     }
 
     #[test]

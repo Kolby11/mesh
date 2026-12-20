@@ -9,12 +9,12 @@ use std::time::Duration;
 
 /// A frame of held time, so transitions and keyframes are sampled the way a
 /// 60 Hz output samples them.
-const FRAME: Duration = Duration::from_millis(16);
+pub(super) const FRAME: Duration = Duration::from_millis(16);
 /// More frames than this in one `advance` are spread evenly instead.
 const MAX_FRAMES_PER_ADVANCE: u32 = 240;
 /// Renders a settle may take before giving up on a component that keeps
 /// asking for another frame (an endless animation).
-const MAX_SETTLE_RENDERS: usize = 8;
+pub(super) const MAX_SETTLE_RENDERS: usize = 8;
 
 #[derive(Debug, thiserror::Error)]
 pub enum HarnessError {
@@ -64,6 +64,20 @@ pub struct MountOptions {
     /// The connector the surface is placed on, which scripts read as
     /// `surface.output`; unset when absent, as before placement resolves.
     pub connector: Option<String>,
+    /// Safe-area insets (reserved logical pixels per edge) for the output the
+    /// surface is mounted on; scripts read `surface.safe_area` and
+    /// `surface.work_area`.
+    pub safe_area: Option<SafeAreaOptions>,
+}
+
+/// Optional per-edge safe-area insets for [`MountOptions`]; omitted edges default to 0.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SafeAreaOptions {
+    pub top: u32,
+    pub right: u32,
+    pub bottom: u32,
+    pub left: u32,
 }
 
 /// A child surface of the mounted component.
@@ -105,7 +119,7 @@ pub const DEFAULT_OUTPUT: OutputSize = OutputSize {
     width: 1920,
     height: 1080,
 };
-const TEST_OUTPUT_ID: u32 = 1;
+pub(super) const TEST_OUTPUT_ID: u32 = 1;
 
 /// One module mounted in a private headless shell; see the module docs.
 pub struct ComponentHarness {
@@ -227,6 +241,29 @@ impl ComponentHarness {
             runtime.component.set_surface_output(Some(connector));
         }
         let output = options.output.unwrap_or(DEFAULT_OUTPUT);
+        if let Some(safe_area) = options.safe_area
+            && let Some(runtime) = harness
+                .shell
+                .components
+                .iter_mut()
+                .find(|runtime| runtime.surface_id == harness.surface_id)
+        {
+            let insets = mesh_core_surface_policy::SafeAreaInsets {
+                top: safe_area.top,
+                right: safe_area.right,
+                bottom: safe_area.bottom,
+                left: safe_area.left,
+            };
+            let work_area = (
+                output
+                    .width
+                    .saturating_sub(insets.left.saturating_add(insets.right)),
+                output
+                    .height
+                    .saturating_sub(insets.top.saturating_add(insets.bottom)),
+            );
+            runtime.component.set_surface_safe_area(insets, Some(work_area));
+        }
         harness
             .shell
             .presentation_engine
@@ -634,6 +671,94 @@ impl ComponentHarness {
         self.await_child_surfaces()
     }
 
+    /// Press the primary button at `(x0, y0)`, drag across `steps` frames to
+    /// `(x1, y1)`, and release there.
+    pub fn drag(
+        &mut self,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        steps: u32,
+    ) -> Result<(), HarnessError> {
+        self.drag_on(None, x0, y0, x1, y1, steps)
+    }
+
+    /// [`Self::drag`] on the child surface `surface` (an element's
+    /// `surface`), whose coordinates are its own; the mounted surface when
+    /// `None`.
+    pub fn drag_on(
+        &mut self,
+        surface: Option<&str>,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        steps: u32,
+    ) -> Result<(), HarnessError> {
+        use mesh_core_presentation::WindowEvent;
+        let surface = self.resolve_surface(surface)?;
+        let surface_id: std::sync::Arc<str> = std::sync::Arc::from(surface.as_str());
+
+        self.shell
+            .pending_wayland_events
+            .push_back(WindowEvent::PointerMove {
+                surface_id: surface_id.clone(),
+                x: x0,
+                y: y0,
+            });
+        self.shell.dispatch_wayland()?;
+        self.shell.process_effects();
+        self.advance(FRAME)?;
+
+        self.shell
+            .pending_wayland_events
+            .push_back(WindowEvent::PointerButton {
+                surface_id: surface_id.clone(),
+                x: x0,
+                y: y0,
+                button: BTN_LEFT,
+                pressed: true,
+            });
+        self.shell.dispatch_wayland()?;
+        self.shell.process_effects();
+        self.settle()?;
+
+        // Advance one frame per interpolated move so input coalescing does not
+        // collapse intermediate drag positions.
+        let steps = steps.max(1);
+        for step in 1..=steps {
+            let t = step as f32 / steps as f32;
+            let x = x0 + (x1 - x0) * t;
+            let y = y0 + (y1 - y0) * t;
+            self.shell
+                .pending_wayland_events
+                .push_back(WindowEvent::PointerMove {
+                    surface_id: surface_id.clone(),
+                    x,
+                    y,
+                });
+            self.shell.dispatch_wayland()?;
+            self.shell.process_effects();
+            self.advance(FRAME)?;
+        }
+
+        self.shell
+            .pending_wayland_events
+            .push_back(WindowEvent::PointerButton {
+                surface_id,
+                x: x1,
+                y: y1,
+                button: BTN_LEFT,
+                pressed: false,
+            });
+        self.shell.dispatch_wayland()?;
+        self.shell.process_effects();
+        self.settle()?;
+        self.advance(FRAME)?;
+        self.await_child_surfaces()
+    }
+
     /// A popover a press or hover asked for gets its surface a frame after
     /// the script state that opens it renders; a click runs that frame, and
     /// more run (a few at most) until the requested surfaces exist, so a test
@@ -942,7 +1067,7 @@ fn used_interface_modules(modules: &Path, manifest: &serde_json::Value) -> Vec<S
 }
 
 /// `to` relative to the directory `from`; both absolute and canonical.
-fn relative_path(from: &Path, to: &Path) -> PathBuf {
+pub(super) fn relative_path(from: &Path, to: &Path) -> PathBuf {
     let from: Vec<Component> = from.components().collect();
     let to: Vec<Component> = to.components().collect();
     let shared = from
@@ -961,12 +1086,12 @@ fn relative_path(from: &Path, to: &Path) -> PathBuf {
 }
 
 /// Process environment the private shell reads, restored on drop.
-struct EnvOverride {
+pub(super) struct EnvOverride {
     saved: Vec<(&'static str, Option<OsString>)>,
 }
 
 impl EnvOverride {
-    fn set(values: &[(&'static str, OsString)]) -> Self {
+    pub(super) fn set(values: &[(&'static str, OsString)]) -> Self {
         let saved = values
             .iter()
             .map(|(name, value)| {

@@ -778,4 +778,138 @@ end
         text-align: right;
     }
 
+    /* Direct kit classes used by Settings' own semantic list pages and theme scope row. */
+    .kit-group {
+        width: 100%;
+        height: auto;
+        flex-shrink: 0;
+        gap: 6px;
+        margin-top: var(--glass-settings-group-gap);
+    }
+
+    .kit-group-first {
+        margin-top: 0;
+    }
+
+    .kit-group-head {
+        width: 100%;
+        height: auto;
+        align-items: flex-end;
+        gap: var(--spacing-md);
+        padding-inline: var(--glass-settings-group-inset);
+    }
+
+    .kit-group-copy {
+        flex-grow: 1;
+        min-width: 0;
+        height: auto;
+        gap: 2px;
+    }
+
+    .kit-group-title {
+        height: auto;
+        color: var(--glass-settings-group-title-color);
+        font-size: var(--glass-settings-group-title-size);
+        font-weight: var(--glass-settings-group-title-weight);
+        letter-spacing: var(--glass-settings-group-title-spacing);
+        text-transform: var(--glass-settings-group-title-transform);
+    }
+
+    .kit-group-description {
+        height: auto;
+        color: var(--glass-settings-text-muted);
+        font-size: var(--typography-size-xs);
+        line-height: 1.45;
+    }
+
+    .kit-group-actions {
+        flex-shrink: 0;
+        height: auto;
+        align-items: center;
+        gap: var(--spacing-sm);
+    }
+
+    .kit-group-list {
+        width: 100%;
+        height: auto;
+        gap: 0;
+        border-radius: var(--glass-settings-group-radius);
+        border-width: var(--glass-border-width);
+        border-style: solid;
+        border-color: var(--glass-settings-group-rim);
+        background: var(--glass-settings-group-fill);
+        box-shadow: var(--glass-settings-group-shadow);
+    }
+
+    .kit-row-frame {
+        width: 100%;
+        flex-direction: column;
+        height: auto;
+        flex-shrink: 0;
+    }
+
+    .kit-row-rule {
+        width: 100%;
+        height: 1px;
+        flex-shrink: 0;
+        background: var(--glass-settings-divider);
+    }
+
+    .kit-row {
+        width: 100%;
+        min-height: 52px;
+        flex-direction: row;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 14px;
+        padding-block: 10px;
+        padding-inline: var(--glass-settings-group-inset);
+        border-width: 0;
+        border-radius: var(--glass-radius-control);
+        background: transparent;
+        color: var(--glass-settings-text);
+        text-align: left;
+    }
+
+    .kit-row-icon {
+        width: 24px;
+        height: 24px;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .kit-row-glyph {
+        color: var(--glass-settings-text-muted);
+    }
+
+    .kit-row-copy {
+        flex-grow: 1;
+        flex-shrink: 1;
+        min-width: 0;
+        height: auto;
+        gap: 2px;
+    }
+
+    .kit-row-title {
+        height: auto;
+        color: var(--glass-settings-text);
+        font-size: var(--typography-size-sm);
+        font-weight: 600;
+    }
+
+    .kit-row-description {
+        height: auto;
+        color: var(--glass-settings-text-muted);
+        font-size: var(--typography-size-xs);
+        line-height: 1.4;
+    }
+
+    .kit-row-end {
+        flex-shrink: 0;
+        height: auto;
+        align-items: center;
+        gap: var(--spacing-sm);
+    }
+
 </style>

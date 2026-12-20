@@ -442,6 +442,25 @@ fn surface_table(lua: &Lua) -> mlua::Result<Table> {
         })?,
     )?;
     surface.set(
+        "drag",
+        lua.create_function(
+            |_,
+             (_, x0, y0, x1, y1, steps, on): (
+                Value,
+                f32,
+                f32,
+                f32,
+                f32,
+                Option<u32>,
+                Option<String>,
+            )| {
+                with_harness(|harness| {
+                    harness.drag_on(on.as_deref(), x0, y0, x1, y1, steps.unwrap_or(4))
+                })
+            },
+        )?,
+    )?;
+    surface.set(
         "wheel",
         lua.create_function(
             |_, (_, x, y, dy, dx, on): (Value, f32, f32, f32, Option<f32>, Option<String>)| {
@@ -611,6 +630,23 @@ fn element_table(lua: &Lua, element: ElementSnapshot) -> mlua::Result<Table> {
             with_harness(|harness| {
                 let (surface, x, y) = harness.element_centre(&wheel_key)?;
                 harness.pointer_on(surface.as_deref(), x, y, PointerAction::Scroll { dx, dy })
+            })
+        })?,
+    )?;
+    let drag_key = key.clone();
+    table.set(
+        "drag_by",
+        lua.create_function(move |_, (_, dx, dy, steps): (Value, f32, f32, Option<u32>)| {
+            with_harness(|harness| {
+                let (surface, x, y) = harness.element_centre(&drag_key)?;
+                harness.drag_on(
+                    surface.as_deref(),
+                    x,
+                    y,
+                    x + dx,
+                    y + dy,
+                    steps.unwrap_or(4),
+                )
             })
         })?,
     )?;

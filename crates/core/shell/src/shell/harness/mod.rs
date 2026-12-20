@@ -19,12 +19,14 @@ mod measure;
 #[cfg(any(test, feature = "harness"))]
 mod pixels;
 #[cfg(any(test, feature = "harness"))]
+mod profiles;
+#[cfg(any(test, feature = "harness"))]
 mod query;
 
 #[cfg(any(test, feature = "harness"))]
 pub use component::{
     ComponentHarness, DEFAULT_OUTPUT, HarnessError, MountOptions, OutputSize, PointerAction,
-    PopupInfo,
+    PopupInfo, SafeAreaOptions,
 };
 #[cfg(any(test, feature = "harness"))]
 pub use luau::{TestOutcome, TestReport, UPDATE_IMAGES_ENV, run_module_tests};
@@ -32,5 +34,10 @@ pub use luau::{TestOutcome, TestReport, UPDATE_IMAGES_ENV, run_module_tests};
 pub use measure::{Measurement, Sample, Spread};
 #[cfg(any(test, feature = "harness"))]
 pub use pixels::{Image, ImageDiff};
+#[cfg(any(test, feature = "harness"))]
+pub use profiles::{
+    ProfileCheckResult, ProfileDiagnostic, ProfileVariantResult, ProfilesDoctorReport,
+    check_profiles,
+};
 #[cfg(any(test, feature = "harness"))]
 pub use query::{ElementQuery, ElementSnapshot};

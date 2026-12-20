@@ -46,10 +46,13 @@ Usage: ./tools/headless-shell <command> [args]
   status                      session state and staleness of the sandbox and binary
   profile <id>                switch the running test shell to a profile
   wait-idle [seconds]         wait until the shell's CPU use settles
-  gallery [-o dir] <profile...|all>
-                              screenshot each profile and collect its warnings and
-                              errors; prints profile, switch, seconds, errors,
-                              warnings and RSS (also written to summary.tsv)
+  gallery [--check] [-o dir] <profile...|all>
+                              screenshot each profile and collect its warnings,
+                              errors and template failures; prints profile,
+                              switch, seconds, errors, template_failures,
+                              warnings and RSS (also written to summary.tsv);
+                              --check exits non-zero on any failure
+  check-profiles [-o dir]     alias for gallery --check all
   shot <file.png>             screenshot the whole headless output
   click <x> <y> [button]      move the pointer to logical x,y and click
   move <x> <y>                move the pointer to logical x,y
@@ -513,15 +516,16 @@ log_since() {
 }
 
 gallery() {
-  local out="" profiles=() started="" first=1
+  local out="" profiles=() started="" first=1 check=0 failed=0
   while (($#)); do
     case "$1" in
+      --check) check=1; shift ;;
       -o) out="$2"; shift 2 ;;
       all) profiles+=(__all__); shift ;;
       *) profiles+=("$1"); shift ;;
     esac
   done
-  ((${#profiles[@]})) || die "usage: $0 gallery [-o dir] <profile...|all>"
+  ((${#profiles[@]})) || die "usage: $0 gallery [--check] [-o dir] <profile...|all>"
   if ! mesh_pid >/dev/null; then
     prepare_sandbox
   elif [[ "$(cat "$SANDBOX/../source-fingerprint" 2>/dev/null)" != "$(source_fingerprint)" ]]; then
@@ -546,8 +550,8 @@ gallery() {
   fi
   session_env
   local summary="$out/summary.tsv"
-  printf 'profile\tswitch\tseconds\terrors\twarnings\trss_mib\tnote\n' >"$summary"
-  local profile status secs errors warnings rss offset began pid response note
+  printf 'profile\tswitch\tseconds\terrors\ttemplate_failures\twarnings\trss_mib\tnote\n' >"$summary"
+  local profile status secs errors template_failures warnings rss offset began pid response note
   for profile in "${profiles[@]}"; do
     offset="$(log_size)"
     began=$SECONDS
@@ -589,15 +593,21 @@ gallery() {
     secs=$((SECONDS - began))
     log_since "$offset" >"$out/$profile.log"
     errors="$(grep -c ' ERROR ' "$out/$profile.log" || true)"
+    template_failures="$(grep -c 'template expression failure contained' "$out/$profile.log" || true)"
     warnings="$(grep -c ' WARN ' "$out/$profile.log" || true)"
     grep -E ' (ERROR|WARN) ' "$out/$profile.log" >"$out/$profile.problems.log" || true
     if [[ -z "$note" && "$errors" != 0 ]]; then
       note="$(grep -m1 ' ERROR ' "$out/$profile.log" | sed 's/^[^ ]* *ERROR [^ ]* //')"
+    elif [[ -z "$note" && "$template_failures" != 0 ]]; then
+      note="$(grep -m1 'template expression failure contained' "$out/$profile.log" | sed 's/^[^ ]* *WARN [^ ]* //')"
     fi
     note="${note:0:160}"
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$profile" "$status" "$secs" "$errors" "$warnings" "$rss" "$note" >>"$summary"
-    printf '%-16s %-10s %4ss  errors %-3s warnings %-3s rss %4s MiB  %s\n' \
-      "$profile" "$status" "$secs" "$errors" "$warnings" "$rss" "${note:0:80}" >&2
+    if ((errors > 0 || template_failures > 0)) || [[ "$status" != ok && "$status" != started && "$status" != active ]]; then
+      failed=$((failed + 1))
+    fi
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$profile" "$status" "$secs" "$errors" "$template_failures" "$warnings" "$rss" "$note" >>"$summary"
+    printf '%-16s %-10s %4ss  errors %-3s template_failures %-3s warnings %-3s rss %4s MiB  %s\n' \
+      "$profile" "$status" "$secs" "$errors" "$template_failures" "$warnings" "$rss" "${note:0:80}" >&2
   done
   if [[ -n "$started" ]]; then
     session_down
@@ -606,6 +616,10 @@ gallery() {
   column -t -s $'\t' "$summary"
   echo
   echo "screenshots and logs: $out"
+  if ((check && failed > 0)); then
+    echo "headless-shell: $failed profile(s) failed check" >&2
+    return 1
+  fi
 }
 
 session_down() {
@@ -698,6 +712,9 @@ case "$cmd" in
     ;;
   gallery)
     gallery "$@"
+    ;;
+  check-profiles)
+    gallery --check all "$@"
     ;;
   shot)
     session_env

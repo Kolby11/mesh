@@ -13645,3 +13645,25 @@ test); 4 roots in `every` mode on 3 outputs = 12 components; 20,000 unchanged
 calls × 7 samples, on a machine running other lanes' builds. Median 750 ns/turn,
 range 717–876 ns. No baseline: the work is new and resolves nothing unless
 outputs, settings or a root's placement change.
+
+
+## 2026-12-20 — Selector dependency index O(1) lookup repair (`finalized_memo_and_selector_dependency_profile`)
+
+Root cause of the regression from `af5639dd`: `StyleRuleIndex::changed_dependencies_preserve_matches`
+(`crates/core/ui/elements/src/style/resolve/index.rs`) called `self.is_for(rules)` on every lookup,
+performing an O(R) `rules_snapshot == rules` deep comparison across all 256 rules on each of the
+100,000 iterations (~462 ms, 0.68–0.70× vs scan). Also switched owned/temporary immutable indexes
+(`StyleResolver::theme_dependencies_preserve_matches`, `restyle_subtree_for_ids`,
+`resolve_node_style_with_attrs*`) from `StyleRuleIndex::new` to `StyleRuleIndex::for_owned_rules`,
+and guarded the `state_to_rules` loop when `changed_state == 0`. `is_for` and `ensure_index` keep
+their full snapshot validation once per pass (`rule_index_rebuilds_after_in_place_declaration_and_selector_edits`
+still passes).
+
+Workload: release `mesh-core-elements` `finalized_memo_and_selector_dependency_profile`
+(`--ignored --nocapture --test-threads=1`, 256 rules × 100k unmatched class changes; 513 nodes × 200
+rebuilds), 3 runs:
+- `selector_dependency_update_speedup`: **59.01×–61.73×** (index **6.70–6.80 ms** vs scan
+  **400.99–413.84 ms**; before: 0.68–0.70× / ~462 ms; gate `>= 4.00×`).
+- `finalized_memo_speedup`: **2.20×–2.33×** (memo **41.18–42.46 ms** vs full **93.46–96.41 ms**;
+  gate `>= 1.50×`).
+- `mesh-core-elements --release --lib style::`: 220 passed, 0 failed.

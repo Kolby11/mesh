@@ -24,13 +24,15 @@ static GLOBAL: mesh_core_debug::allocation::CountingAllocator<std::alloc::System
 fn main() {
     limit_allocator_arenas();
     let args: Vec<String> = std::env::args().collect();
-    // Test runs report through their results; a mounted shell's info lines
-    // would bury them.
-    init_tracing(if args.get(1).map(String::as_str) == Some("test") {
-        "error"
-    } else {
-        "info"
-    });
+    // Test and doctor runs report through their structured output; a mounted
+    // shell's info lines would bury or corrupt them.
+    init_tracing(
+        if matches!(args.get(1).map(String::as_str), Some("test" | "doctor")) {
+            "error"
+        } else {
+            "info"
+        },
+    );
 
     let command = args.get(1).map(|s| s.as_str());
 
@@ -2246,22 +2248,43 @@ fn cmd_config_reset(namespace: &str) {
     println!("cleared overrides for {namespace}; declared defaults apply again");
 }
 
-const DOCTOR_USAGE: &str = "usage: mesh-shell doctor <--grain|--contracts> [--json]";
+const DOCTOR_USAGE: &str =
+    "usage: mesh-shell doctor <--grain|--contracts|--profiles> [--json]";
 
 fn cmd_doctor(args: &[String]) {
     let mut grain = false;
     let mut contracts = false;
+    let mut profiles = false;
     let mut json = false;
     for arg in args {
         match arg.as_str() {
             "--grain" => grain = true,
             "--contracts" => contracts = true,
+            "--profiles" => profiles = true,
             "--json" => json = true,
             other => exit_error(format!("unknown doctor option: {other}\n{DOCTOR_USAGE}")),
         }
     }
-    if grain == contracts {
+    let selected = usize::from(grain) + usize::from(contracts) + usize::from(profiles);
+    if selected != 1 {
         exit_error(DOCTOR_USAGE);
+    }
+    if profiles {
+        let graph_path = test_graph_path();
+        let report = mesh_core_shell::harness::check_profiles(&graph_path)
+            .unwrap_or_else(|error| exit_error(format!("doctor --profiles failed: {error}")));
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&report).expect("profiles doctor report serializes")
+            );
+        } else {
+            print!("{}", format_profiles_doctor_report(&report));
+        }
+        if report.failed > 0 {
+            std::process::exit(1);
+        }
+        return;
     }
     if contracts {
         let snapshot = load_authoring_snapshot();
@@ -2285,6 +2308,70 @@ fn cmd_doctor(args: &[String]) {
     } else {
         print!("{}", format_grain_report(&report));
     }
+}
+
+fn format_profiles_doctor_report(report: &mesh_core_shell::harness::ProfilesDoctorReport) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    for entry in &report.profiles {
+        let mark = if entry.passed { "ok  " } else { "FAIL" };
+        let summary = entry
+            .variants
+            .iter()
+            .map(|variant| {
+                format!(
+                    "{}: {}/{} roots",
+                    variant.hour_cycle, variant.visible_roots, variant.root_count
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let _ = writeln!(out, "{mark} {:<18} ({summary})", entry.profile);
+        for variant in &entry.variants {
+            if variant.passed {
+                continue;
+            }
+            if let Some(error) = &variant.error {
+                let _ = writeln!(out, "       [{}] error: {error}", variant.hour_cycle);
+            }
+            if let Some(reason) = &variant.recovery_reason {
+                let _ = writeln!(out, "       [{}] recovery: {reason}", variant.hour_cycle);
+            }
+            if variant.root_count == 0 && variant.recovery_reason.is_none() && variant.error.is_none() {
+                let _ = writeln!(out, "       [{}] no root components mounted", variant.hour_cycle);
+            }
+            for surface in &variant.error_placeholders {
+                let _ = writeln!(
+                    out,
+                    "       [{}] error placeholder: {surface}",
+                    variant.hour_cycle
+                );
+            }
+            for issue in &variant.template_errors {
+                let _ = writeln!(
+                    out,
+                    "       [{}] template error ({} / {}): {}",
+                    variant.hour_cycle, issue.module_id, issue.instance_id, issue.message
+                );
+            }
+            for issue in &variant.runtime_errors {
+                let _ = writeln!(
+                    out,
+                    "       [{}] runtime error ({} / {}): {}",
+                    variant.hour_cycle, issue.module_id, issue.instance_id, issue.message
+                );
+            }
+        }
+    }
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "{} passed, {} failed ({} profiles checked)",
+        report.passed,
+        report.failed,
+        report.profiles.len()
+    );
+    out
 }
 
 #[derive(Debug, PartialEq, serde::Serialize)]
@@ -2758,6 +2845,8 @@ fn cmd_help() {
     println!("            domain interfaces read without a shared model");
     println!("  doctor --contracts [--json]  Warn about required interface state fields");
     println!("            without a contract default");
+    println!("  doctor --profiles [--json]   Boot every shipped profile headless (h23 & h12)");
+    println!("            and fail on recovery, error placeholders, or template/runtime errors");
     println!("  resources Inspect the effective host/module resource snapshot");
     println!("            show                 print the complete snapshot (default)");
     println!("            icons|fonts          print one resource chain");

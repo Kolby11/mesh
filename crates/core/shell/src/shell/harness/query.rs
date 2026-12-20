@@ -119,11 +119,23 @@ fn apply_published_expansion(root: &WidgetNode, found: &mut [ElementSnapshot]) {
     }
 }
 
+fn promoted_surface_is_open(node: &WidgetNode) -> bool {
+    if node.is_promoted_window() {
+        return true;
+    }
+    if node.is_popover_open() {
+        return true;
+    }
+    node.children
+        .iter()
+        .any(|child| !child.is_promoted_popover() && promoted_surface_is_open(child))
+}
+
 fn collect(node: &WidgetNode, query: &ElementQuery, shown: bool, found: &mut Vec<ElementSnapshot>) {
-    if node.is_promoted_popover() || node.is_promoted_window() {
+    if (node.is_promoted_popover() || node.is_promoted_window()) && promoted_surface_is_open(node) {
         // The parent surface marks this subtree hidden because it is
-        // presented on a surface of its own; judge it as that surface does.
-        // Its `hidden` marker only excludes it from the parent's paint.
+        // presented on a surface of its own; judge it as that surface does
+        // while the child surface is open.
         let mut surface_root = node.clone();
         surface_root.attributes.remove(Prop::Hidden);
         mesh_core_elements::normalize_accessibility(&mut surface_root);

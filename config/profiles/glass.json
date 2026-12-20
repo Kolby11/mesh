@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "revision": 440,
+  "revision": 461,
   "from": {
     "module": "@mesh/glass"
   },
@@ -28,7 +28,7 @@
       },
       "i18n": {
         "fallback_locale": "en",
-        "locale": "sk",
+        "locale": "en",
         "policy": "manual"
       },
       "icons": {
@@ -57,8 +57,10 @@
           "@mesh/glass-material.glass.backdrop.lens": "refract(14px 12px circle) dispersion(2px) reflection(0.7)",
           "@mesh/glass-material.glass.backdrop.panel": "blur(1.6px) refract(22px 22px circle) dispersion(2.5px) reflection(0.7)",
           "@mesh/glass-material.glass.backdrop.pill": "blur(0.8px) refract(10px 10px circle) dispersion(2px) reflection(0.7)",
-          "color-on-primary": "#2a1a11",
-          "color-primary": "#f4a572",
+          "color-on-primary": "#ffffff",
+          "color-on-primary-container": "var(--color-on-surface)",
+          "color-primary": "#0a6fe0",
+          "color-primary-container": "color-mix(in srgb, #0a6fe0 34%, var(--color-surface))",
           "glass.strength.blur": 5,
           "glass.strength.liquid": 100,
           "glass.strength.style": "liquid"
