@@ -79,6 +79,7 @@ impl InstallPlan {
                     module: manifest.name.clone(),
                     version: Some(manifest.version.clone()),
                 });
+                pin_paired_theme(&mut profile, manifests);
             } else {
                 profile.add_root(manifest)?;
             }
@@ -98,6 +99,29 @@ impl InstallPlan {
         }
         Ok(())
     }
+}
+
+/// A `paired` composition keeps its own theme under the user's choice, so a
+/// profile that starts from one pins that theme unless it already pins one.
+fn pin_paired_theme(profile: &mut ShellProfile, manifests: &[ModuleManifest]) {
+    if super::profile_pins_theme(profile) {
+        return;
+    }
+    let Ok(resolved) = super::resolve_composition(profile, manifests) else {
+        return;
+    };
+    let resources = &resolved.spec.resources;
+    if resources.theme_binding != Some(super::ThemeBinding::Paired) {
+        return;
+    }
+    let Some(theme) = resources.theme.clone() else {
+        return;
+    };
+    let shell = profile
+        .settings
+        .entry(mesh_core_config::SHELL_NAMESPACE.to_string())
+        .or_insert_with(|| serde_json::json!({}));
+    mesh_core_config::merge_json(shell, &serde_json::json!({ "theme": { "active": theme } }));
 }
 
 impl InstallPlan {
@@ -319,6 +343,46 @@ impl UninstallPlan {
 mod tests {
     use super::*;
     use std::fs;
+
+    fn composition_manifest(name: &str, binding: &str) -> ModuleManifest {
+        ModuleManifest::from_json_str(&format!(
+            r#"{{"name":"{name}","version":"1.0.0","mesh":{{"apiVersion":"0.1","kind":"composition",
+               "compose":{{"resources":{{"theme":"@mesh/deck","themeBinding":"{binding}"}}}}}}}}"#
+        ))
+        .unwrap()
+    }
+
+    fn pinned_theme(composition: &ModuleManifest, profile: &mut ShellProfile) -> Option<String> {
+        profile.from = Some(CompositionRef {
+            module: composition.name.clone(),
+            version: None,
+        });
+        pin_paired_theme(profile, std::slice::from_ref(composition));
+        profile.settings["shell"]["theme"]["active"]
+            .as_str()
+            .map(str::to_string)
+    }
+
+    #[test]
+    fn a_profile_from_a_paired_composition_pins_its_theme() {
+        let paired = composition_manifest("@me/paired", "paired");
+        let mut profile = ShellProfile::new();
+        assert_eq!(pinned_theme(&paired, &mut profile).as_deref(), Some("@mesh/deck"));
+    }
+
+    #[test]
+    fn a_recommended_composition_or_existing_pin_is_left_alone() {
+        let plain = composition_manifest("@me/plain", "recommended");
+        let mut profile = ShellProfile::new();
+        profile.from = Some(CompositionRef { module: plain.name.clone(), version: None });
+        pin_paired_theme(&mut profile, std::slice::from_ref(&plain));
+        assert!(profile.settings.is_empty());
+
+        let paired = composition_manifest("@me/paired", "paired");
+        let mut pinned = ShellProfile::new();
+        pinned.settings.insert("shell".into(), serde_json::json!({"theme":{"active":"@me/mine"}}));
+        assert_eq!(pinned_theme(&paired, &mut pinned).as_deref(), Some("@me/mine"));
+    }
 
     struct Fixture(PathBuf);
     impl Fixture {

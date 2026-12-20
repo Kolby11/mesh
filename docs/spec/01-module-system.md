@@ -1142,10 +1142,10 @@ Rules:
   art-directed shell: its own bars and desktop take surfaces *and* the ink on
   them from module tokens, so they keep their design under any theme, while
   the user's theme styles Settings, menus, popups and other shared surfaces.
-  **Shipped:** the declaration, `extends` inheritance and the theme state's
-  `binding`, which Settings › Appearance uses to say which applies.
-  **Target:** profiles created from a `paired` composition start with its
-  theme pinned, replacing the hand-written pins in `config/profiles`.
+  **Shipped:** the declaration, `extends` inheritance, the theme state's
+  `binding`, which Settings › Appearance uses to say which applies, and the
+  pin: a profile first bound to a `paired` composition (install or
+  activation) starts with its theme in `settings.shell.theme.active`.
 - `slots.<point>.replace` gives the replaced module's position to the target
   module's own contribution at that point — its id, entry and props — and folds
   in the target's separate entry so it renders once. A target that contributes
