@@ -24,6 +24,7 @@
           "active": true
         },
         "@mesh/ledger-workspace#default": {
+          "role": "dock",
           "module": "@mesh/ledger-workspace",
           "entrypoint": "main",
           "active": true

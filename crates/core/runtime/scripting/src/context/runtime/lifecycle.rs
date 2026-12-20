@@ -55,9 +55,16 @@ impl ScriptContext {
         let index_env = child_env.clone();
         let index_scalars = child_scalars;
         let index_deny = denylist.clone();
-        let index_wrap =
-            live_binding_wrapper(lua, Arc::clone(&child_external_accessed)).map_err(lua_err)?;
+        let index_wrap = live_binding_wrapper(
+            lua,
+            Arc::clone(&child_external_accessed),
+            child.budget.clone(),
+            child.realm_policy.budget(),
+        )
+        .map_err(lua_err)?;
         let index_parent_accessed = Arc::clone(&parent_external_accessed);
+        let index_parent_budget = self.budget.clone();
+        let index_realm_budget = self.realm_policy.budget();
         let index_channel_wrappers = event_channel_wrappers;
         let index_computeds = child.computeds.clone();
         meta.set(
@@ -96,6 +103,8 @@ impl ScriptContext {
                         &index_channel_wrappers,
                         &key,
                         &index_parent_accessed,
+                        &index_parent_budget,
+                        &index_realm_budget,
                     )
                     .map(LuaValue::Table);
                 }
@@ -166,11 +175,12 @@ impl ScriptContext {
     /// `init()` still works — Luau ignores extra arguments.
     pub fn call_init(&mut self) -> Result<(), ScriptError> {
         self.ensure_initialized()?;
-        let _budget = self.realm_policy.begin_callback();
         if let Ok(init) = self.env().get::<Function>("init") {
             tracing::debug!("calling init() for {}", self.module_id);
+            let guard = self.begin_callback();
             let current_self = self.current_self_table()?;
             init.call::<()>(current_self).map_err(map_lua_error)?;
+            guard.finish().map_err(ScriptError::ResourceLimit)?;
             self.sync_state_from_lua();
             self.sync_side_channels();
         }
@@ -181,7 +191,7 @@ impl ScriptContext {
     pub fn call_handler(&mut self, name: &str, args: &[Value]) -> Result<(), ScriptError> {
         let result = (|| {
             self.ensure_initialized()?;
-            let _budget = self.realm_policy.begin_callback();
+            let guard = self.begin_callback();
             let handler = self
                 .env()
                 .get::<Function>(name)
@@ -210,6 +220,7 @@ impl ScriptContext {
                     }
                 }
             }
+            guard.finish().map_err(ScriptError::ResourceLimit)?;
             self.sync_state_from_lua();
             self.sync_side_channels();
             Ok(())
@@ -355,7 +366,7 @@ impl ScriptContext {
         self.sync_side_channels();
         let events = std::mem::take(&mut self.published_events);
         let bytes = events.iter().map(PublishedEvent::queued_output_bytes).sum();
-        crate::operation::release_side_effect(&self.realm_policy.budget(), events.len(), bytes);
+        crate::operation::release_side_effect(&self.budget, events.len(), bytes);
         events
     }
 
@@ -407,7 +418,7 @@ impl ScriptContext {
         self.sync_side_channels();
         let actions = std::mem::take(&mut self.element_actions);
         let bytes = actions.iter().map(ElementAction::queued_output_bytes).sum();
-        crate::operation::release_side_effect(&self.realm_policy.budget(), actions.len(), bytes);
+        crate::operation::release_side_effect(&self.budget, actions.len(), bytes);
         actions
     }
 

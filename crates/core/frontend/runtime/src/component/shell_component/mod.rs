@@ -45,6 +45,9 @@ impl FrontendSurfaceComponent {
         self.motion_policy = next;
         self.transitions.clear();
         self.layout_animator.snap_all();
+        self.surface_envelope_reserve = None;
+        self.surface_origin_shift = (0.0, 0.0);
+        self.layout_animation_origin_offset = (0.0, 0.0);
         self.keyframe_animations.clear();
         self.keyframe_rules.clear();
         self.keyframe_animation_slots.clear();
@@ -72,6 +75,9 @@ impl FrontendSurfaceComponent {
         self.intrinsic_layout_cache = IntrinsicLayoutCache::default();
         self.layout_state = PerSurfaceLayoutState::default();
         self.layout_animator.reset();
+        self.surface_envelope_reserve = None;
+        self.surface_origin_shift = (0.0, 0.0);
+        self.layout_animation_origin_offset = (0.0, 0.0);
         self.retained_tree = RetainedWidgetTree::default();
         self.retained_display_list = RetainedDisplayList::default();
         self.pending_service_template_nodes = None;
@@ -121,6 +127,180 @@ struct MeasuredSurfaceGeometry {
 /// Largest reserve one side of a top-level surface gets for painted effects.
 /// A larger overshoot is clipped rather than allocating an outsized buffer.
 const MAX_SURFACE_PAINT_OVERFLOW: u32 = 256;
+
+fn union_layout_rects(
+    a: mesh_core_elements::LayoutRect,
+    b: mesh_core_elements::LayoutRect,
+) -> mesh_core_elements::LayoutRect {
+    let left = a.x.min(b.x);
+    let top = a.y.min(b.y);
+    let right = (a.x + a.width).max(b.x + b.width);
+    let bottom = (a.y + a.height).max(b.y + b.height);
+    mesh_core_elements::LayoutRect {
+        x: left,
+        y: top,
+        width: (right - left).max(0.0),
+        height: (bottom - top).max(0.0),
+    }
+}
+
+fn collect_layer_layout_envelope(
+    node: &WidgetNode,
+    animator: &mesh_core_animation::layout::LayoutAnimator,
+    union: &mut Option<mesh_core_elements::LayoutRect>,
+) {
+    if node.is_promoted_popover() {
+        return;
+    }
+    if let Some(rect) = animator.envelope(node.id) {
+        *union = Some(match *union {
+            Some(existing) => union_layout_rects(existing, rect),
+            None => rect,
+        });
+    }
+    if node.computed_style.overflow_x.clips_contents()
+        && node.computed_style.overflow_y.clips_contents()
+    {
+        return;
+    }
+    for child in &node.children {
+        collect_layer_layout_envelope(child, animator, union);
+    }
+}
+
+fn rect_contains(outer: mesh_core_elements::LayoutRect, inner: mesh_core_elements::LayoutRect) -> bool {
+    const EPS: f32 = 0.5;
+    inner.x >= outer.x - EPS
+        && inner.y >= outer.y - EPS
+        && inner.x + inner.width <= outer.x + outer.width + EPS
+        && inner.y + inner.height <= outer.y + outer.height + EPS
+}
+
+impl FrontendSurfaceComponent {
+    /// Paint-only overshoot of the surface root, folding in a frozen
+    /// per-envelope reserve while a layer surface's layout animation is in
+    /// flight so the surface reconfigures at most once on start and once on
+    /// completion while keeping `exclusive_zone` final.
+    fn surface_root_paint_overflow_with_envelope(
+        &mut self,
+        tree: &WidgetNode,
+        desktop: bool,
+    ) -> PaintOverflow {
+        let root = if tree.tag == "surface" {
+            match tree.children.first() {
+                Some(root) => root,
+                None => {
+                    self.surface_envelope_reserve = None;
+                    return PaintOverflow::default();
+                }
+            }
+        } else {
+            tree
+        };
+        if self.surface_layout.role != mesh_core_wayland::SurfaceRole::Layer || self.popup_promoted
+        {
+            self.surface_envelope_reserve = None;
+            return surface_root_paint_overflow(tree, desktop);
+        }
+        let mut raw_envelope = None;
+        collect_layer_layout_envelope(root, &self.layout_animator, &mut raw_envelope);
+        let Some(raw_envelope) = raw_envelope else {
+            self.surface_envelope_reserve = None;
+            return surface_root_paint_overflow(tree, desktop);
+        };
+        if let Some((recorded, frozen)) = self.surface_envelope_reserve
+            && rect_contains(recorded, raw_envelope)
+        {
+            return frozen;
+        }
+        let recorded = match self.surface_envelope_reserve {
+            Some((previous, _)) => union_layout_rects(previous, raw_envelope),
+            None => raw_envelope,
+        };
+        let base = surface_root_paint_overflow(tree, desktop);
+        let (ox, oy) = self.layout_animation_origin_offset;
+        let envelope = mesh_core_elements::LayoutRect {
+            x: recorded.x + ox,
+            y: recorded.y + oy,
+            width: recorded.width,
+            height: recorded.height,
+        };
+        let (origin_x, origin_y) = (
+            self.surface_content_origin.0 as f32,
+            self.surface_content_origin.1 as f32,
+        );
+        let slack = |extent: f32| extent.max(0.0).ceil() as u32;
+        let extra_w = slack(envelope.width - root.layout.width);
+        let extra_h = slack(envelope.height - root.layout.height);
+        // Compute slack relative to the post-reconfigure content origin rather
+        // than the transient centered y inside the old buffer, and ensure the
+        // free side of the anchored edge always covers the full size delta.
+        let mut left = slack(origin_x - envelope.x);
+        let mut top = slack(origin_y - envelope.y);
+        let mut right = slack(envelope.x + envelope.width - origin_x - root.layout.width);
+        let mut bottom = slack(envelope.y + envelope.height - origin_y - root.layout.height);
+        match self.surface_layout.edge {
+            Edge::Top => bottom = bottom.max(extra_h),
+            Edge::Bottom => top = top.max(extra_h),
+            Edge::Left => right = right.max(extra_w),
+            Edge::Right => left = left.max(extra_w),
+        }
+        let overflow = PaintOverflow {
+            left: base.left.saturating_add(left),
+            top: base.top.saturating_add(top),
+            right: base.right.saturating_add(right),
+            bottom: base.bottom.saturating_add(bottom),
+        };
+        self.surface_envelope_reserve = Some((recorded, overflow));
+        overflow
+    }
+
+    fn observe_surface_size_preserving_layout_animation(
+        &mut self,
+        width: u32,
+        height: u32,
+    ) -> bool {
+        let target = (width.max(1), height.max(1));
+        let had_real_size = self
+            .last_surface_size
+            .is_some_and(|(w, h)| w > 1 || h > 1);
+        let self_measured_for_animation = self.surface_layout.role
+            == mesh_core_wayland::SurfaceRole::Layer
+            && !self.popup_promoted
+            && had_real_size
+            && self.last_measured_size == Some(target);
+        let was_resized = self.surface_resized;
+        let changed = self.observe_surface_size(width, height);
+        if changed && self_measured_for_animation {
+            self.surface_resized = was_resized;
+        }
+        changed
+    }
+
+    fn observe_surface_content_origin_preserving_layout_animation(&mut self, origin: (u32, u32)) {
+        let previous = self.surface_content_origin;
+        if previous == origin {
+            return;
+        }
+        let preserve = self.surface_layout.role == mesh_core_wayland::SurfaceRole::Layer
+            && !self.popup_promoted
+            && (self.layout_animator.is_animating() || self.surface_envelope_reserve.is_some());
+        let was_resized = self.surface_resized;
+        self.observe_surface_content_origin(origin);
+        if preserve {
+            self.surface_resized = was_resized;
+            let dx = origin.0 as f32 - previous.0 as f32;
+            let dy = origin.1 as f32 - previous.1 as f32;
+            self.surface_origin_shift.0 += dx;
+            self.surface_origin_shift.1 += dy;
+            self.layout_animation_origin_offset.0 += dx;
+            self.layout_animation_origin_offset.1 += dy;
+        } else {
+            self.surface_origin_shift = (0.0, 0.0);
+            self.layout_animation_origin_offset = (0.0, 0.0);
+        }
+    }
+}
 
 /// Paint-only overshoot of the surface root beyond its laid-out box: the
 /// root's own `box-shadow`/`filter` on every side and, for a desktop layer,
@@ -1175,7 +1355,7 @@ impl ShellComponent for FrontendSurfaceComponent {
     }
 
     fn surface_size_changed(&mut self, width: u32, height: u32) -> bool {
-        self.observe_surface_size(width, height)
+        self.observe_surface_size_preserving_layout_animation(width, height)
     }
 
     fn surface_window_states_changed(&mut self, states: WindowStates) -> bool {
@@ -1260,6 +1440,29 @@ impl ShellComponent for FrontendSurfaceComponent {
             return;
         }
         self.placed_output = output.map(str::to_string);
+        let descriptor = self.surface_descriptor();
+        let mut reseeded = false;
+        for runtime in self.runtimes.lock().unwrap().values_mut() {
+            reseeded |= runtime
+                .script_ctx
+                .seed_readonly_context_global("surface", descriptor.clone())
+                .is_ok();
+        }
+        if reseeded {
+            self.invalidate_script_state();
+        }
+    }
+
+    fn set_surface_safe_area(
+        &mut self,
+        insets: mesh_core_surface_policy::SafeAreaInsets,
+        work_area: Option<(u32, u32)>,
+    ) {
+        if self.safe_area == insets && self.work_area == work_area {
+            return;
+        }
+        self.safe_area = insets;
+        self.work_area = work_area;
         let descriptor = self.surface_descriptor();
         let mut reseeded = false;
         for runtime in self.runtimes.lock().unwrap().values_mut() {
@@ -2661,8 +2864,8 @@ impl FrontendSurfaceComponent {
         // change raises CONTAINER|LAYOUT|PAINT|METRICS, and this very paint is the
         // one that rebuilds at the new size — snapshotting first would leave
         // those flags pending and burn one extra full frame per resize.
-        self.observe_surface_size(content_width, content_height);
-        self.observe_surface_content_origin(extent.content_origin());
+        self.observe_surface_size_preserving_layout_animation(content_width, content_height);
+        self.observe_surface_content_origin_preserving_layout_animation(extent.content_origin());
         self.resolve_container_dirty(theme, content_width, content_height);
         // Settle effects BEFORE the dirty flags are snapshotted, so an effect
         // that does invalidate lands in this frame rather than costing an
@@ -3126,9 +3329,10 @@ impl FrontendSurfaceComponent {
             );
             let measured_size = measured_geometry.content_size;
             let overflow = if measured_geometry.fills_output || self.popup_promoted {
+                self.surface_envelope_reserve = None;
                 PaintOverflow::default()
             } else {
-                surface_root_paint_overflow(&tree, desktop)
+                self.surface_root_paint_overflow_with_envelope(&tree, desktop)
             };
             if self.paint_overflow != overflow {
                 self.paint_overflow = overflow;

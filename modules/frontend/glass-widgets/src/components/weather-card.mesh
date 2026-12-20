@@ -37,19 +37,8 @@
 
 <script lang="luau">
 
-local weather = require("mesh.weather")
+local weather = require("@mesh/weather/model")
 local t = import("mesh.i18n", "t")
-
-local GLYPHS = {
-    clear = "weather-clear",
-    ["partly-cloudy"] = "weather-few-clouds",
-    cloudy = "weather-overcast",
-    fog = "weather-fog",
-    drizzle = "weather-showers-scattered",
-    rain = "weather-showers",
-    snow = "weather-snow",
-    storm = "weather-storm",
-}
 
 
 -- The forecast shows as many hours as fit beside the reading; a tall card
@@ -76,7 +65,7 @@ function fit(card_width, card_height)
 end
 
 available = false
-glyph = GLYPHS.cloudy
+glyph = weather.icon("cloudy")
 location = t("weather.title")
 condition = t("weather.loading")
 temperature = "--"
@@ -89,7 +78,8 @@ local function hour(time)
 end
 
 effect(function()
-    available = weather.available
+    local wx = weather.current()
+    available = wx.available
     if not available then
         location = t("weather.title")
         condition = t("weather.waiting")
@@ -98,19 +88,19 @@ effect(function()
         forecast = {}
         return
     end
-    local state = weather.condition
-    glyph = (state == "clear" and weather.is_day == false) and "weather-clear-night" or GLYPHS[state] or GLYPHS.cloudy
-    location = weather.location ~= "" and weather.location or t("weather.here")
-    condition = GLYPHS[state] and t("weather." .. state) or state
-    temperature = tostring(math.floor(weather.temperature + 0.5))
-    feels = t("weather.feels", { temperature = tostring(math.floor(weather.feels_like + 0.5)) })
+    glyph = wx.icon
+    location = wx.location ~= "" and wx.location or t("weather.here")
+    local key = "weather." .. wx.condition
+    local translated = t(key)
+    condition = translated ~= key and translated or wx.condition
+    temperature = tostring(math.floor(wx.temperature + 0.5))
+    feels = t("weather.feels", { temperature = tostring(math.floor(wx.feels_like + 0.5)) })
     local points = {}
-    for index, point in weather.hourly do
-        if index > 8 then break end
+    for index, point in weather.hourly(8) do
         points[#points + 1] = {
             key = index,
-            temperature = tostring(math.floor((point.temperature or 0) + 0.5)) .. "°",
-            glyph = GLYPHS[point.condition] or GLYPHS.cloudy,
+            temperature = point.temperature_short,
+            glyph = point.icon,
             time = hour(point.time),
         }
     end

@@ -160,7 +160,7 @@ impl ScriptContext {
     fn install_events_api(&mut self, mesh_core_events: &Table) -> Result<(), ScriptError> {
         let published_events = Arc::clone(&self.shared_published_events);
         let pending_side_channels = Arc::clone(&self.pending_side_channels);
-        let resources = self.realm_policy.budget();
+        let resources = self.budget.clone();
         let module_id = self.module_id.clone();
         let capabilities = self.capabilities.clone();
         let interface_catalog = self.interface_catalog.clone();
@@ -462,7 +462,7 @@ impl ScriptContext {
     }
 
     fn install_log_api(&mut self, mesh_log: &Table) -> Result<(), ScriptError> {
-        let resources = self.realm_policy.budget();
+        let resources = self.budget.clone();
         let module_id = self.module_id.clone();
         let resources_for_info = resources.clone();
         mesh_log
@@ -472,7 +472,7 @@ impl ScriptContext {
                     .create_function(move |_lua, message: String| {
                         resources_for_info
                             .reserve_output(message.len())
-                            .map_err(|error| LuaError::external(error.to_string()))?;
+                            .map_err(LuaError::external)?;
                         tracing::info!("{}: {}", module_id, message);
                         Ok(())
                     })
@@ -488,7 +488,7 @@ impl ScriptContext {
                     .create_function(move |_lua, message: String| {
                         resources_for_warn
                             .reserve_output(message.len())
-                            .map_err(|error| LuaError::external(error.to_string()))?;
+                            .map_err(LuaError::external)?;
                         tracing::warn!("{}: {}", module_id, message);
                         Ok(())
                     })
@@ -504,7 +504,7 @@ impl ScriptContext {
                     .create_function(move |_lua, message: String| {
                         resources_for_error
                             .reserve_output(message.len())
-                            .map_err(|error| LuaError::external(error.to_string()))?;
+                            .map_err(LuaError::external)?;
                         tracing::error!("{}: {}", module_id, message);
                         Ok(())
                     })
@@ -626,7 +626,7 @@ impl ScriptContext {
         let has_locale_write = manifest.has_locale_write;
         let published_events = Arc::clone(&self.shared_published_events);
         let pending_side_channels = Arc::clone(&self.pending_side_channels);
-        let resources = self.realm_policy.budget();
+        let resources = self.budget.clone();
         let tracked_service_fields = Arc::clone(&self.tracked_service_fields);
         let subscribed_interface_events = Arc::clone(&self.subscribed_interface_events);
         let service_context_state = Arc::clone(&self.service_context_state);
@@ -875,7 +875,7 @@ impl ScriptContext {
             Arc::clone(&self.shared_element_metrics),
             Arc::clone(&self.shared_element_actions),
             Arc::clone(&self.pending_side_channels),
-            self.realm_policy.budget(),
+            self.budget.clone(),
         )
         .map_err(lua_err)?;
         globals.set("refs", refs_proxy).map_err(lua_err)?;
@@ -960,7 +960,7 @@ impl ScriptContext {
                 Arc::clone(&self.subscribed_interface_events),
                 Arc::clone(&self.shared_published_events),
                 Arc::clone(&self.pending_side_channels),
-                self.realm_policy.budget(),
+                self.budget.clone(),
             )
             .map_err(lua_err)?;
             globals.set(import.alias.as_str(), proxy).map_err(lua_err)?;

@@ -94,12 +94,12 @@ local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local AudioPopover = require("@mesh/audio-popover")
 local t = import("mesh.i18n", "t")
-local wm = require("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local clock_model = require("@mesh/clock/model")
 local audio = require("@mesh/audio/model")
-local notifications = require("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 
 local SLOTS = 5
 
@@ -168,26 +168,15 @@ wifi_all = wifi_arcs(3)
 waves_all = waves(3)
 
 effect(function()
-    local occupied = {}
-    local highest = SLOTS
-    local active = wm.available and wm.active_workspace or 1
-    if wm.available then
-        for _, workspace in wm.workspaces do
-            if workspace.id > 0 then
-                occupied[workspace.id] = (workspace.windows or 0) > 0
-                highest = math.max(highest, math.min(workspace.id, 9))
-            end
-        end
-    end
     local list = {}
-    for id = 1, highest do
+    for _, workspace in workspaces.list({ min_slots = SLOTS, max_slots = 9 }) do
         list[#list + 1] = {
-            id = id,
-            seed = 60 + id * 7,
-            number = tostring(id),
-            label = t("margin.page", { id = tostring(id) }),
-            active = active == id,
-            occupied = occupied[id] == true,
+            id = workspace.id,
+            seed = 60 + workspace.id * 7,
+            number = tostring(workspace.id),
+            label = t("margin.page", { id = tostring(workspace.id) }),
+            active = workspace.active,
+            occupied = workspace.occupied,
         }
     end
     pages = list
@@ -250,8 +239,9 @@ effect(function()
 end)
 
 effect(function()
-    local count = #notifications.notifications
-    dnd = notifications.dnd
+    local status = notifications.status()
+    local count = status.count
+    dnd = status.dnd
     notes_label = dnd and t("margin.shh") or tostring(count)
     notes_hint = dnd and t("margin.quiet_on_hint") or t("margin.notes_hint", { count = tostring(count) })
 end)
@@ -267,7 +257,7 @@ tick()
 task.every(60000, tick, { align = "minute" })
 
 function onPage(id)
-    if wm.available then wm.focus_workspace(id) end
+    workspaces.focus(id)
 end
 
 function onMute()
@@ -288,7 +278,7 @@ function openSettings()
 end
 
 function onQuiet()
-    notifications.set_dnd(not dnd)
+    notifications.toggle_dnd()
 end
 </script>
 

@@ -7,10 +7,11 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local system = require("mesh.system")
+local system_model = require("@mesh/system/model")
 effect(function()
-    usage = system.available and mesh.locale.format_percent(math.round(system.cpu)) or "—"
-    local samples = system.cpu_history
+    local cpu = system_model.cpu()
+    usage = cpu.available and cpu.text or "—"
+    local samples = cpu.history
     local points = {}
     for i = math.max(1, #samples - 27), #samples do
         table.insert(points, {id = #points + 1, height = tostring(math.max(2, math.clamp(samples[i], 0, 100) * 0.46)) .. "px"})

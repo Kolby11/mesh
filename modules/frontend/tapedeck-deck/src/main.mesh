@@ -211,18 +211,13 @@ local SessionMenu = require("./components/session-menu.mesh")
 local MemoList = require("./components/memo-list.mesh")
 local t = import("mesh.i18n", "t")
 
-local function optional(name)
-    local ok, service = pcall(require, name)
-    return ok and service or nil
-end
-
-local wm = optional("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
 local clock_model = require("@mesh/clock/model")
 local network = require("@mesh/network/model")
-local notifications = optional("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 
 -- Three spoke holes and a toothed hub in a 100x100 view box; even-odd turns
 -- every inner contour into a hole.
@@ -274,26 +269,15 @@ local function needle(fraction)
 end
 
 effect(function()
-    local count = math.clamp(math.floor(tonumber(props.workspace_keys) or 6), 1, 10)
-    local occupied = {}
-    local active = 1
-    if wm and wm.available then
-        active = wm.active_workspace
-        for _, workspace in wm.workspaces do
-            if workspace.id > 0 then
-                occupied[workspace.id] = (workspace.windows or 0) > 0
-                count = math.max(count, math.min(workspace.id, 10))
-            end
-        end
-    end
+    local min_count = math.clamp(math.floor(tonumber(props.workspace_keys) or 6), 1, 10)
     local list = {}
-    for id = 1, count do
+    for _, workspace in workspaces.list({ min_slots = min_count, max_slots = 10 }) do
         list[#list + 1] = {
-            id = id,
-            number = tostring(id),
-            label = t("deck.workspace", { id = tostring(id) }),
-            active = active == id,
-            occupied = occupied[id] == true,
+            id = workspace.id,
+            number = tostring(workspace.id),
+            label = t("deck.workspace", { id = tostring(workspace.id) }),
+            active = workspace.active,
+            occupied = workspace.occupied,
         }
     end
     workspace_keys = list
@@ -378,10 +362,7 @@ effect(function()
 end)
 
 effect(function()
-    local count = 0
-    if notifications and notifications.available then
-        count = #notifications.notifications
-    end
+    local count = notifications.status().count
     note_count = count
     note_count_label = string.format("%02d", math.min(count, 99))
     memo_label = count == 0 and t("notes.title") or t("notes.count", { count = tostring(count) })
@@ -413,7 +394,7 @@ function onCounter()
 end
 
 function onWorkspace(id)
-    if wm and wm.available then wm.focus_workspace(id) end
+    workspaces.focus(id)
 end
 
 function onPlayPause() media.toggle() end

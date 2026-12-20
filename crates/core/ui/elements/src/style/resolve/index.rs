@@ -315,6 +315,10 @@ impl StyleRuleIndex {
     /// Reverse dependencies include every compound atom, independently of the
     /// forward bucket chosen to find candidates. Both selector entry and exit
     /// are tested, including container conditions.
+    ///
+    /// Like [`Self::for_each_candidate_rule`], this checks only slice address
+    /// and length in O(1); callers caching an index across passes must validate
+    /// rule contents once per pass via [`Self::is_for`] or `ensure_index()`.
     pub fn changed_dependencies_preserve_matches(
         &self,
         rules: &[StyleRule],
@@ -325,14 +329,13 @@ impl StyleRuleIndex {
         if old.tag != new.tag || old.id != new.id || old.context != new.context {
             return false;
         }
-        // Checked before `is_for`, which compares every rule: with no changed
-        // input there is no dependency to consult, whatever the index holds.
         if old.state_mask == new.state_mask && old.classes.iter().eq(new.classes.iter()) {
             return true;
         }
-        if !self.is_for(rules) {
+        if self.rules_ptr != rules.as_ptr() as usize || self.rules_len != rules.len() {
             return false;
         }
+        debug_assert!(self.is_for(rules));
         // A combinator atom may flip a prefix match that only the node's
         // descendants see; re-resolving the node recomputes what it passes
         // them.
@@ -369,9 +372,11 @@ impl StyleRuleIndex {
             }
         }
         let changed_state = old.state_mask ^ new.state_mask;
-        for (&bit, rules) in &self.state_to_rules {
-            if changed_state & bit != 0 && rules.iter().any(|&idx| !unchanged(idx)) {
-                return false;
+        if changed_state != 0 {
+            for (&bit, rules) in &self.state_to_rules {
+                if changed_state & bit != 0 && rules.iter().any(|&idx| !unchanged(idx)) {
+                    return false;
+                }
             }
         }
         true

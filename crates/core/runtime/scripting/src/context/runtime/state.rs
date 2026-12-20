@@ -136,7 +136,7 @@ impl ScriptContext {
             Arc::clone(&self.shared_element_metrics),
             Arc::clone(&self.shared_element_actions),
             Arc::clone(&self.pending_side_channels),
-            self.realm_policy.budget(),
+            self.budget.clone(),
         );
     }
 
@@ -147,7 +147,7 @@ impl ScriptContext {
         payload: &Value,
     ) -> Result<(), ScriptError> {
         self.ensure_initialized()?;
-        let _budget = self.realm_policy.begin_callback();
+        let guard = self.begin_callback();
         let scope = self.env().clone();
         let channel = interface_event_channel(self.lua(), &scope, service, event_name, None, true)
             .map_err(lua_err)?;
@@ -159,6 +159,7 @@ impl ScriptContext {
             &format!("{service}.{event_name}"),
         )
         .map_err(map_lua_error)?;
+        guard.finish().map_err(ScriptError::ResourceLimit)?;
         self.sync_state_from_lua();
         self.sync_side_channels();
         Ok(())

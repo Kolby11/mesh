@@ -28,8 +28,8 @@
                                 <button hidden={not editing} onclick={onRemove(widget.id)} aria-label={t("remove")}><icon name="window-close" size="16" /></button>
                             </row>
                             <column class="clock-content" hidden={widget.kind ~= "clock"}><text class="clock-time">{clock_time}</text><text>{clock_date}</text></column>
-                            <column class="widget-content" hidden={widget.kind ~= "system"}><text class="metric">{system.available and tostring(math.floor(system.cpu)) .. "%" or "—"}</text><text>{t("cpu")}</text><progress value={system.cpu} max="100" aria-label={t("cpu")} /><text>{t("memory") .. ": " .. memory_label}</text></column>
-                            <column class="widget-content" hidden={widget.kind ~= "weather"}><icon name={weather_icon} size="48" /><text class="metric">{weather.available and tostring(math.floor(weather.temperature)) .. "°" .. weather.unit or "—"}</text><text>{weather.available and weather.location or t("unavailable")}</text></column>
+                            <column class="widget-content" hidden={widget.kind ~= "system"}><text class="metric">{cpu.available and tostring(cpu.percent) .. "%" or "—"}</text><text>{t("cpu")}</text><progress value={cpu.percent} max="100" aria-label={t("cpu")} /><text>{t("memory") .. ": " .. memory_label}</text></column>
+                            <column class="widget-content" hidden={widget.kind ~= "weather"}><icon name={weather.icon} size="48" /><text class="metric">{weather.available and weather.temperature_text or "—"}</text><text>{weather.available and weather.location or t("unavailable")}</text></column>
                             <column class="widget-content" hidden={widget.kind ~= "media"}><text class="media-title">{media.available and media.title ~= "" and media.title or t("unavailable")}</text><text>{media.artist}</text><row><button onclick={onPrevious} aria-label={t("previous")}><icon name="media-skip-backward" size="20" /></button><button onclick={onPlay} aria-label={t("play")}><icon name="media-playback-start" size="20" /></button><button onclick={onNext} aria-label={t("next")}><icon name="media-skip-forward" size="20" /></button></row></column>
                             <row class="edit-actions" hidden={not editing}>
                                 <button onclick={onMove(widget.id, -1)} aria-label={t("earlier")}><icon name="go-previous" size="16" /></button>
@@ -69,8 +69,10 @@ local VolumeControl = require("@mesh/volume-widget")
 local BrightnessControl = require("@mesh/brightness-widget")
 local Notifications = require("@mesh/dnd-widget")
 local Launcher = require("@mesh/app-launcher")
-system = require("mesh.system")
-weather = require("mesh.weather")
+local system_model = require("@mesh/system/model")
+cpu = computed(system_model.cpu)
+local weather_model = require("@mesh/weather/model")
+weather = computed(weather_model.current)
 local player = require("@mesh/media/model")
 media = computed(player.now_playing)
 local apps = require("mesh.apps")
@@ -196,18 +198,16 @@ function onActivate(id) if apps.available then apps.activate(id) end end
 function onPlay() player.toggle() end
 function onPrevious() player.previous() end
 function onNext() player.next() end
-weather_icon = "weather-clear"
-effect(function()
-    local icons = {clear="weather-clear",["partly-cloudy"]="weather-few-clouds",cloudy="weather-overcast",fog="weather-fog",drizzle="weather-showers-scattered",rain="weather-showers",snow="weather-snow",storm="weather-storm"}
-    weather_icon = icons[weather.condition] or "weather-clear"
-end)
 clock_time = ""
 clock_date = ""
 clock_now = os.time()
 effect(function() clock_time = mesh.locale.format_time(clock_now) clock_date = mesh.locale.format_date(clock_now,"full") end)
 task.every(60000, function() clock_now = os.time() end, { align = "minute" })
 memory_label = "—"
-effect(function() memory_label = system.available and tostring(math.floor(system.memory_used/1073741824*10)/10) .. " / " .. tostring(math.floor(system.memory_total/1073741824*10)/10) .. " GiB" or t("unavailable") end)
+effect(function()
+    local mem = system_model.memory()
+    memory_label = mem.available and tostring(math.floor(mem.used/1073741824*10)/10) .. " / " .. tostring(math.floor(mem.total/1073741824*10)/10) .. " GiB" or t("unavailable")
+end)
 dock_apps = {}
 effect(function()
     local list = {}

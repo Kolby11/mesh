@@ -1,6 +1,7 @@
 use super::super::lookup::lua_value_to_string;
 use super::super::proxy::create_event_channel;
 use super::LocaleCell;
+use crate::policy::ResourceBudget;
 use mesh_core_locale::LocalizedTextResolution;
 use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue, Variadic};
 use serde_json::Value;
@@ -247,14 +248,13 @@ pub(super) fn is_denied_binding_key(key: &str, denylist: &HashSet<String>) -> bo
 /// call or write through a wrapper runs `mark`, which flags the child for a
 /// state resync. Runs in an empty environment; its globals arrive as arguments.
 const LIVE_BINDING_WRAPPER: &str = r#"
-local setmetatable, next, type, mark = ...
+local setmetatable, next, type, mark, invoke = ...
 local wrap
 wrap = function(value)
   local kind = type(value)
   if kind == "function" then
     return function(...)
-      mark()
-      return value(...)
+      return invoke(value, ...)
     end
   elseif kind ~= "table" then
     return value
@@ -282,11 +282,24 @@ return wrap
 "#;
 
 /// Build the deep wrapper for one live binding; see [`LIVE_BINDING_WRAPPER`].
-pub(super) fn live_binding_wrapper(lua: &Lua, accessed: Arc<AtomicBool>) -> mlua::Result<Function> {
+pub(super) fn live_binding_wrapper(
+    lua: &Lua,
+    accessed: Arc<AtomicBool>,
+    child_budget: ResourceBudget,
+    realm_budget: ResourceBudget,
+) -> mlua::Result<Function> {
     let globals = lua.globals();
+    let mark_accessed = Arc::clone(&accessed);
     let mark = lua.create_function(move |_, ()| {
-        accessed.store(true, Ordering::Release);
+        mark_accessed.store(true, Ordering::Release);
         Ok(())
+    })?;
+    let invoke = lua.create_function(move |lua, (target, args): (Function, Variadic<LuaValue>)| {
+        accessed.store(true, Ordering::Release);
+        let guard = child_budget.begin_context_callback(&realm_budget, lua);
+        let result = target.call::<MultiValue>(args)?;
+        guard.finish().map_err(mlua::Error::external)?;
+        Ok(result)
     })?;
     crate::policy::load_cached(lua, LIVE_BINDING_WRAPPER)
         .set_name("=mesh:live-binding")
@@ -296,6 +309,7 @@ pub(super) fn live_binding_wrapper(lua: &Lua, accessed: Arc<AtomicBool>) -> mlua
             globals.get::<Function>("next")?,
             globals.get::<Function>("type")?,
             mark,
+            invoke,
         ))
 }
 
@@ -346,6 +360,8 @@ pub(super) fn parent_subscription_channel(
     wrappers: &Table,
     event_name: &str,
     parent_accessed: &Arc<AtomicBool>,
+    parent_budget: &ResourceBudget,
+    realm_budget: &ResourceBudget,
 ) -> mlua::Result<Table> {
     if let LuaValue::Table(existing) = wrappers.raw_get::<LuaValue>(event_name)? {
         return Ok(existing);
@@ -358,11 +374,18 @@ pub(super) fn parent_subscription_channel(
 
     let target = channel.clone();
     let accessed = Arc::clone(parent_accessed);
+    let parent_budget = parent_budget.clone();
+    let realm_budget = realm_budget.clone();
     let subscribe = lua.create_function(move |lua, (_wrapper, callback): (Table, Function)| {
         let accessed = Arc::clone(&accessed);
-        let tracked = lua.create_function(move |_lua, args: Variadic<LuaValue>| {
+        let parent_budget = parent_budget.clone();
+        let realm_budget = realm_budget.clone();
+        let tracked = lua.create_function(move |lua, args: Variadic<LuaValue>| {
             accessed.store(true, Ordering::Release);
-            callback.call::<MultiValue>(args)
+            let guard = parent_budget.begin_context_callback(&realm_budget, lua);
+            let result = callback.call::<MultiValue>(args)?;
+            guard.finish().map_err(mlua::Error::external)?;
+            Ok(result)
         })?;
         target
             .get::<Function>("subscribe")?

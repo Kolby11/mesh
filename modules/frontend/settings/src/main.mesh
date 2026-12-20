@@ -229,10 +229,22 @@ layer_width = nil
 layer_height = nil
 
 effect(function()
+    local work = surface and surface.work_area or nil
+    if work and (tonumber(work.width) or 0) > 0 and (tonumber(work.height) or 0) > 0 then
+        local avail_w = math.floor(tonumber(work.width)) - 24
+        local avail_h = math.floor(tonumber(work.height)) - 24
+        layer_width = tostring(math.max(1, math.min(1280, avail_w))) .. "px"
+        layer_height = tostring(math.max(1, math.min(880, avail_h))) .. "px"
+        return
+    end
     local outputs = display and display.available and display.outputs or {}
+    local enabled = {}
+    for _, candidate in ipairs(outputs) do
+        if candidate.disabled ~= true then enabled[#enabled + 1] = candidate end
+    end
     -- A layer surface is assigned to an output by the compositor. Only use
     -- the provider's dimensions when the choice is unambiguous.
-    local output = #outputs == 1 and outputs[1] or nil
+    local output = #enabled == 1 and enabled[1] or nil
     if output and output.width > 0 and output.height > 0 and output.scale > 0 then
         layer_width = tostring(math.max(1, math.min(1280, math.floor(output.width / output.scale) - 24))) .. "px"
         -- Leave space for an edge panel in addition to the window margins.

@@ -4,6 +4,7 @@
 //! `shell.outputs` settings, and instantiates one surface per returned output.
 
 use crate::SurfacePolicyEdge;
+use serde::{Deserialize, Serialize};
 
 /// One output in logical (compositor) coordinates.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -50,6 +51,85 @@ impl OutputGeometry {
 
     fn contains_origin(&self) -> bool {
         self.left() <= 0 && 0 < self.right() && self.top() <= 0 && 0 < self.bottom()
+    }
+
+    /// The usable logical extent of this output after subtracting reserved
+    /// edge insets.
+    pub fn work_area(&self, insets: SafeAreaInsets) -> (u32, u32) {
+        (
+            self.width
+                .saturating_sub(insets.left.saturating_add(insets.right)),
+            self.height
+                .saturating_sub(insets.top.saturating_add(insets.bottom)),
+        )
+    }
+}
+
+/// Reserved logical pixels along each edge of an output (e.g. from docked bars
+/// and side rails with positive exclusive zones).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SafeAreaInsets {
+    pub top: u32,
+    pub right: u32,
+    pub bottom: u32,
+    pub left: u32,
+}
+
+/// One layer surface's exclusive-zone contribution on an output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ExclusiveSurface<'a> {
+    pub output: &'a str,
+    pub edge: SurfacePolicyEdge,
+    pub exclusive_zone: i32,
+    pub visible: bool,
+}
+
+fn clamp_inset_pair(first: u32, second: u32, axis_extent: u32) -> (u32, u32) {
+    let limit = axis_extent.saturating_sub(1);
+    let total = u64::from(first) + u64::from(second);
+    if total <= u64::from(limit) {
+        return (first, second);
+    }
+    if limit == 0 {
+        return (0, 0);
+    }
+    let scaled_first = ((u128::from(first) * u128::from(limit)) / u128::from(total)) as u32;
+    let scaled_second = ((u128::from(second) * u128::from(limit)) / u128::from(total)) as u32;
+    (scaled_first, scaled_second)
+}
+
+/// Compute per-output safe-area insets from the visible surfaces with positive
+/// exclusive zones bound to `output.name`, clamping opposing pairs so the
+/// resulting work area stays strictly positive on non-empty outputs.
+pub fn compute_safe_area_insets(
+    output: &OutputGeometry,
+    surfaces: &[ExclusiveSurface<'_>],
+) -> SafeAreaInsets {
+    let mut top = 0u32;
+    let mut right = 0u32;
+    let mut bottom = 0u32;
+    let mut left = 0u32;
+
+    for surface in surfaces {
+        if !surface.visible || surface.output != output.name || surface.exclusive_zone <= 0 {
+            continue;
+        }
+        let zone = surface.exclusive_zone as u32;
+        match surface.edge {
+            SurfacePolicyEdge::Top => top = top.saturating_add(zone),
+            SurfacePolicyEdge::Right => right = right.saturating_add(zone),
+            SurfacePolicyEdge::Bottom => bottom = bottom.saturating_add(zone),
+            SurfacePolicyEdge::Left => left = left.saturating_add(zone),
+        }
+    }
+
+    let (left, right) = clamp_inset_pair(left, right, output.width);
+    let (top, bottom) = clamp_inset_pair(top, bottom, output.height);
+    SafeAreaInsets {
+        top,
+        right,
+        bottom,
+        left,
     }
 }
 
@@ -131,8 +211,10 @@ pub enum OutputPlacementClass {
     /// An on-demand layer surface (hidden on start): one instance on the
     /// output the user is working on, the primary when none is known.
     Floating,
-    /// Windows and lock surfaces: the compositor or the lock authority
-    /// places them.
+    /// A session-lock UI surface: every connected output with the primary
+    /// first, ignoring mode and user overrides so no output is left uncovered.
+    Lock,
+    /// Windows: the compositor places them.
     Unplaced,
 }
 
@@ -227,6 +309,18 @@ pub fn resolve_output_placement(
     if class == OutputPlacementClass::Unplaced {
         return OutputPlacement::default();
     }
+    let everywhere = |home: usize| {
+        std::iter::once(home)
+            .chain((0..outputs.len()).filter(move |index| *index != home))
+            .map(|index| outputs[index].name.clone())
+            .collect::<Vec<_>>()
+    };
+    if class == OutputPlacementClass::Lock {
+        return OutputPlacement {
+            outputs: everywhere(primary),
+            missing_output: None,
+        };
+    }
     // Where the root sits in `split`; also the home placement when it is
     // shown everywhere, so changing the mode does not move its own instance.
     let active_index = active
@@ -236,12 +330,6 @@ pub fn resolve_output_placement(
         OutputPlacementClass::Edge(edge) => edge_output(outputs, edge, primary).unwrap_or(primary),
         OutputPlacementClass::Floating => active_index.unwrap_or(primary),
         _ => primary,
-    };
-    let everywhere = |home: usize| {
-        std::iter::once(home)
-            .chain((0..outputs.len()).filter(move |index| *index != home))
-            .map(|index| outputs[index].name.clone())
-            .collect::<Vec<_>>()
     };
     let follow = || match (class, mode) {
         (OutputPlacementClass::Floating, _) => vec![outputs[split_home].name.clone()],
@@ -278,7 +366,7 @@ pub fn resolve_output_placement(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use OutputPlacementClass::{Background, Edge, Floating, Unplaced};
+    use OutputPlacementClass::{Background, Edge, Floating, Lock, Unplaced};
     use SurfacePolicyEdge::{Bottom, Left, Right, Top};
 
     /// The owner's desk: two 4K monitors side by side sharing a top edge,
@@ -594,5 +682,177 @@ mod tests {
                 place(&outputs, Some("DP-1"), OutputMode::Split, class)
             );
         }
+    }
+
+    #[test]
+    fn lock_covers_every_connected_output_with_primary_first_regardless_of_mode_or_override() {
+        let outputs = owner_layout();
+        for mode in [OutputMode::Split, OutputMode::Primary, OutputMode::Every] {
+            for override_val in [
+                OutputOverride::Follow,
+                OutputOverride::Primary,
+                OutputOverride::Every,
+                OutputOverride::Named("DP-1".into()),
+                OutputOverride::Named("HDMI-A-1".into()),
+            ] {
+                let placement = resolve_output_placement(
+                    &outputs,
+                    Some("DP-2"),
+                    Some("eDP-2"),
+                    mode,
+                    Lock,
+                    &override_val,
+                );
+                assert_eq!(placement.outputs, names(&["DP-2", "DP-1", "eDP-2"]));
+                assert_eq!(placement.missing_output, None);
+            }
+        }
+        assert_eq!(
+            resolve_output_placement(
+                &[],
+                Some("DP-2"),
+                None,
+                OutputMode::Every,
+                Lock,
+                &OutputOverride::Every,
+            ),
+            OutputPlacement::default()
+        );
+    }
+
+    #[test]
+    fn safe_area_insets_sum_visible_positive_zones_per_output() {
+        let dp1 = OutputGeometry::new("DP-1", 0, 0, 1920, 1080);
+        let dp2 = OutputGeometry::new("DP-2", 1920, 0, 1024, 720);
+        let surfaces = [
+            ExclusiveSurface {
+                output: "DP-1",
+                edge: Top,
+                exclusive_zone: 40,
+                visible: true,
+            },
+            ExclusiveSurface {
+                output: "DP-1",
+                edge: Top,
+                exclusive_zone: 16,
+                visible: true,
+            },
+            ExclusiveSurface {
+                output: "DP-1",
+                edge: Bottom,
+                exclusive_zone: 64,
+                visible: true,
+            },
+            ExclusiveSurface {
+                output: "DP-1",
+                edge: Left,
+                exclusive_zone: 72,
+                visible: true,
+            },
+            ExclusiveSurface {
+                output: "DP-1",
+                edge: Right,
+                exclusive_zone: 24,
+                visible: true,
+            },
+            // Ignored: hidden, non-positive, or on a different output.
+            ExclusiveSurface {
+                output: "DP-1",
+                edge: Top,
+                exclusive_zone: 100,
+                visible: false,
+            },
+            ExclusiveSurface {
+                output: "DP-1",
+                edge: Bottom,
+                exclusive_zone: 0,
+                visible: true,
+            },
+            ExclusiveSurface {
+                output: "DP-1",
+                edge: Left,
+                exclusive_zone: -1,
+                visible: true,
+            },
+            ExclusiveSurface {
+                output: "DP-2",
+                edge: Left,
+                exclusive_zone: 80,
+                visible: true,
+            },
+        ];
+
+        let dp1_insets = compute_safe_area_insets(&dp1, &surfaces);
+        assert_eq!(
+            dp1_insets,
+            SafeAreaInsets {
+                top: 56,
+                right: 24,
+                bottom: 64,
+                left: 72,
+            }
+        );
+        assert_eq!(dp1.work_area(dp1_insets), (1920 - 96, 1080 - 120));
+
+        let dp2_insets = compute_safe_area_insets(&dp2, &surfaces);
+        assert_eq!(
+            dp2_insets,
+            SafeAreaInsets {
+                top: 0,
+                right: 0,
+                bottom: 0,
+                left: 80,
+            }
+        );
+        assert_eq!(dp2.work_area(dp2_insets), (944, 720));
+    }
+
+    #[test]
+    fn safe_area_insets_clamp_extreme_zones_below_output_dimensions() {
+        let narrow = OutputGeometry::new("DP-1", 0, 0, 100, 50);
+        let surfaces = [
+            ExclusiveSurface {
+                output: "DP-1",
+                edge: Left,
+                exclusive_zone: 80,
+                visible: true,
+            },
+            ExclusiveSurface {
+                output: "DP-1",
+                edge: Right,
+                exclusive_zone: 80,
+                visible: true,
+            },
+            ExclusiveSurface {
+                output: "DP-1",
+                edge: Top,
+                exclusive_zone: 500,
+                visible: true,
+            },
+        ];
+        let insets = compute_safe_area_insets(&narrow, &surfaces);
+        assert!(insets.left + insets.right < narrow.width);
+        assert!(insets.top + insets.bottom < narrow.height);
+        assert_eq!(insets.left, insets.right);
+        assert_eq!(insets.top, 49);
+        assert_eq!(insets.bottom, 0);
+        let work = narrow.work_area(insets);
+        assert!(work.0 >= 1 && work.1 >= 1);
+
+        let empty = OutputGeometry::new("DP-1", 0, 0, 0, 1);
+        let empty_insets = compute_safe_area_insets(&empty, &surfaces);
+        assert_eq!(empty_insets, SafeAreaInsets::default());
+        assert_eq!(empty.work_area(empty_insets), (0, 1));
+
+        // Arbitrary oversized insets passed directly to work_area never underflow.
+        assert_eq!(
+            narrow.work_area(SafeAreaInsets {
+                top: u32::MAX,
+                right: u32::MAX,
+                bottom: u32::MAX,
+                left: u32::MAX,
+            }),
+            (0, 0)
+        );
     }
 }

@@ -52,6 +52,7 @@ impl FrontendCompositionResolver for PreviewExpressionEvaluator {
         Some(TemplateExpressionResult {
             value,
             service_reads,
+            failed: false,
         })
     }
 }

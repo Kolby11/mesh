@@ -6,7 +6,7 @@ use super::super::{
     ScriptOrigin, ScriptState,
 };
 use super::*;
-use crate::policy::RuntimePolicy;
+use crate::policy::{ContextBudgetCounters, ExecutionGuard, ResourceBudget, RuntimePolicy};
 use crate::pool;
 use crate::storage::{ScopedStorage, StorageManager, StorageScope};
 use crate::util::default_runtime_storage_root;
@@ -72,6 +72,9 @@ pub struct ScriptContext {
     pub(super) shared_vm: Option<Lua>,
     /// Immutable policy and resource broker for the backing Luau realm.
     pub(super) realm_policy: RuntimePolicy,
+    /// Per-context counters and soft heap ceiling derived from `realm_policy`
+    /// so one component on the shared VM cannot starve sibling components.
+    pub(super) budget: ResourceBudget,
     pub(super) env_table: Option<Table>,
     pub(super) callback_scope: Arc<()>,
     pub(super) callbacks: Mutex<super::callbacks::CallbackCache>,
@@ -212,8 +215,40 @@ impl ScriptContext {
         }
         self.shared_vm = Some(vm.handle());
         self.realm_policy = vm.policy();
-        self.shell_effects = super::shell_api::ShellEffectQueue::new(self.realm_policy.budget());
+        self.budget = self.realm_policy.new_context_budget();
+        self.shell_effects = super::shell_api::ShellEffectQueue::new(self.budget.clone());
         self.shared_element_metrics = Arc::clone(&vm.element_metrics);
+    }
+
+    pub(super) fn begin_callback(&self) -> ExecutionGuard {
+        self.budget
+            .begin_context_callback(&self.realm_policy.budget(), self.lua())
+    }
+
+    /// Net heap bytes currently attributed to this component context on the
+    /// shared Luau VM.
+    pub fn attributed_heap_bytes(&self) -> u64 {
+        self.budget.attributed_heap_bytes()
+    }
+
+    /// Point-in-time snapshot of this context's resource budget counters.
+    pub fn budget_counters(&self) -> ContextBudgetCounters {
+        self.budget.snapshot()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn context_budget(&self) -> ResourceBudget {
+        self.budget.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_context_budget_for_test(&mut self, budget: ResourceBudget) {
+        assert!(
+            self.vm.is_none(),
+            "set_context_budget_for_test must be called before initialization"
+        );
+        self.budget = budget.clone();
+        self.shell_effects = super::shell_api::ShellEffectQueue::new(budget);
     }
 
     pub(super) fn env(&self) -> &Table {
@@ -345,6 +380,7 @@ impl ScriptContext {
     ) -> Result<Self, ScriptError> {
         let generation = NEXT_SCRIPT_CONTEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
         let realm_policy = pool::thread_policy();
+        let budget = realm_policy.new_context_budget();
         let storage =
             StorageManager::new_with_limit(storage_root.into(), realm_policy.storage_budget())
                 .open(StorageScope::frontend(
@@ -427,7 +463,8 @@ impl ScriptContext {
             computed_global_names: HashSet::new(),
             computed_errors: Vec::new(),
             live_binding_generations: std::cell::RefCell::default(),
-            shell_effects: super::shell_api::ShellEffectQueue::new(realm_policy.budget()),
+            shell_effects: super::shell_api::ShellEffectQueue::new(budget.clone()),
+            budget,
             realm_policy,
         })
     }
@@ -651,6 +688,7 @@ impl ScriptContext {
         self.template_dependencies_ready = false;
         *self.template_expression_cache.lock().unwrap() = TemplateExpressionCache::default();
         self.clear_subscribed_interface_events();
+        self.budget.reset_attributed_heap();
         self.vm = None;
     }
 
@@ -758,7 +796,7 @@ impl ScriptContext {
             .sum();
         self.published_events.clear();
         crate::operation::release_side_effect(
-            &self.realm_policy.budget(),
+            &self.budget,
             published_event_count,
             published_event_bytes,
         );
@@ -770,7 +808,7 @@ impl ScriptContext {
             .sum();
         self.element_actions.clear();
         crate::operation::release_side_effect(
-            &self.realm_policy.budget(),
+            &self.budget,
             element_action_count,
             element_action_bytes,
         );
@@ -785,7 +823,7 @@ impl ScriptContext {
             (count, bytes)
         };
         crate::operation::release_side_effect(
-            &self.realm_policy.budget(),
+            &self.budget,
             published_event_count,
             published_event_bytes,
         );
@@ -800,7 +838,7 @@ impl ScriptContext {
             (count, bytes)
         };
         crate::operation::release_side_effect(
-            &self.realm_policy.budget(),
+            &self.budget,
             element_action_count,
             element_action_bytes,
         );
@@ -856,7 +894,7 @@ impl ScriptContext {
             .clear();
         let callbacks = self.initial_callback_props.clone();
         self.set_callback_props(&callbacks)?;
-        let _budget = self.realm_policy.begin_callback();
+        let guard = self.begin_callback();
         let bytecode = crate::policy::cached_bytecode(source);
         let chunk = match &bytecode {
             Some(bytecode) => self
@@ -870,6 +908,7 @@ impl ScriptContext {
             .set_environment(self.env().clone())
             .exec()
             .map_err(map_lua_error)?;
+        guard.finish().map_err(ScriptError::ResourceLimit)?;
         self.set_callback_props(&callbacks)?;
         self.sync_state_from_lua();
         if self.env().raw_get::<mlua::Function>("render").is_ok()
@@ -954,9 +993,10 @@ impl ScriptContext {
             &self.template_loop_variables,
         );
         self.load_script_with_interface_imports(&source, imports)?;
-        let _budget = self.realm_policy.begin_callback();
+        let guard = self.begin_callback();
         install_template_expressions(self.lua(), self.env(), template_expressions)
             .map_err(map_lua_error)?;
+        guard.finish().map_err(ScriptError::ResourceLimit)?;
         self.template_expression_cache
             .lock()
             .unwrap()

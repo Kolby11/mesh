@@ -12,7 +12,7 @@
 </template>
 
 <script lang="luau">
-local wm = require("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 workspace_items = {}
 ws_active = nil
 active_visible = false
@@ -35,18 +35,9 @@ local function select_indicator(id)
 end
 
 effect(function()
-    local items = {}
-    if wm.available then
-        for _, workspace in wm.workspaces do
-            items[#items + 1] = {
-                id = workspace.id,
-                label = workspace.name ~= "" and workspace.name or tostring(workspace.id),
-                slot = #items + 1,
-            }
-        end
-    end
-    workspace_items = items
-    select_indicator(wm.active_workspace)
+    workspace_items = workspaces.list()
+    local state = workspaces.status()
+    select_indicator(state.available and state.active or nil)
 end)
 
 function onWorkspaceEnter(slot)
@@ -60,7 +51,7 @@ end
 
 function onSwitch(id)
     select_indicator(id)
-    wm.focus_workspace(id)
+    workspaces.focus(id)
 end
 </script>
 

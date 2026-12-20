@@ -14,20 +14,29 @@ surface** (`keyboard_mode` + runtime focus transfers, shell-owned).
 - `Tab` / `Shift+Tab` move through the final rendered visual order: rows top
   to bottom, each left to right. Two controls share a row only when each one's
   vertical centre lies within the other, so a full-height edge control is a
-  row of its own rather than pulling its neighbours into one band. Controls
-  scrolled outside a scroll container's viewport stay in the order, and
-  focusing one scrolls each scrollable ancestor just enough to show it with
-  its `scroll-margin` and focus ring ([04 §12](04-styling.md)), checked again
-  once the frame that styles the ring has painted (smoothly, unless reduced
-  motion is on). Content clipped by `overflow: hidden` is not reachable.
-  `tabindex` overrides: `0` = normal order, positive sorts earlier, `-1` =
+  row of its own rather than pulling its neighbours into one band. Independent
+  container regions (`<tabs>`, `<scroll>`, and containers with explicit
+  landmark roles `navigation`, `main`, `region`, or `complementary`) are
+  grouped hierarchically: each container is ordered as an atomic unit against
+  its siblings by its container bounding box in visual reading order, and its
+  internal tabbable descendants are traversed completely in reading order
+  before moving on to the next sibling. Controls scrolled outside a scroll
+  container's viewport stay in the order, and focusing one scrolls each
+  scrollable ancestor just enough to show it with its `scroll-margin` and
+  focus ring ([04 §12](04-styling.md)), checked again once the frame that
+  styles the ring has painted (smoothly, unless reduced motion is on). Content
+  clipped by `overflow: hidden` is not reachable. `tabindex` overrides apply
+  globally: `0` = normal order, positive sorts earlier by value, `-1` =
   pointer/script-focusable but skipped by Tab.
-- A `tabs` group is one Tab stop: the focused tab while focus is inside the
-  group, otherwise its `selected` tab, otherwise its first. Arrow keys on
-  either axis move to the previous/next enabled tab with wrapping (left and
-  right swap for RTL), `Home`/`End` move to the first/last, and the tab that
-  receives focus is activated, so its panel follows the keyboard. Tab then
-  moves on into the shown content; Shift+Tab returns to the selected tab.
+- A `tabs` group collapses to one Tab stop before sibling visual ordering and
+  anchors that stop to the `tabs` container's own bounding box, so selecting a
+  different tab never shifts where the group sits in Tab order: the focused
+  tab while focus is inside the group, otherwise its `selected` tab, otherwise
+  its first. Arrow keys on either axis move to the previous/next enabled tab
+  with wrapping (left and right swap for RTL), `Home`/`End` move to the
+  first/last, and the tab that receives focus is activated, so its panel
+  follows the keyboard. Tab then moves on into the shown content; Shift+Tab
+  returns to the selected tab.
 - Menus and menu items support roving `ArrowUp`/`ArrowDown` between
   siblings, Tab transfer, `Escape`, and return focus to the trigger — the
   same traversal works across promoted popover surfaces

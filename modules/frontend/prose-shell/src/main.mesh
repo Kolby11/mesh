@@ -89,15 +89,15 @@ local function optional(name)
     return ok and service or nil
 end
 
-local wm = optional("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local power_profile = optional("mesh.power-profile")
 local session = optional("mesh.session")
-local weather = optional("mesh.weather")
-local notifications = optional("mesh.notifications")
+local weather = require("@mesh/weather/model")
+local notifications = require("@mesh/notifications/model")
 local apps = optional("mesh.apps")
 local packages = optional("mesh.packages")
 
@@ -239,8 +239,8 @@ local function count_word(n)
 end
 
 local function degrees(value)
-    local n = math.floor((tonumber(value) or 0) + 0.5)
-    return (n < 0 and ("−" .. tostring(-n)) or tostring(n)) .. "°"
+    local text = weather.degrees(value)
+    return text ~= "" and string.gsub(text, "^%-", "−") or "0°"
 end
 
 local function percent(value)
@@ -292,14 +292,15 @@ local function sentence_time()
 end
 
 local function sentence_weather()
-    if not weather or weather.available ~= true then
+    local wx = weather.current()
+    if not wx.available then
         return {}
     end
-    local place = weather.location
+    local place = wx.location
     local template = place ~= "" and t("weather.sentence", { place = place }) or t("weather.sentence_bare")
     return expand("weather", template, {
         weather = {
-            text = t("weather.phrase", { temp = degrees(weather.temperature), sky = sky_word(weather.condition) }),
+            text = t("weather.phrase", { temp = degrees(wx.temperature), sky = sky_word(wx.condition) }),
             hint = t("hint.weather"),
             popup = true,
         },
@@ -308,8 +309,9 @@ end
 
 local function sentence_desk()
     local ws = nil
-    if wm and wm.available and wm.active_workspace > 0 then
-        local id = wm.active_workspace
+    local state = workspaces.status()
+    if state.available and state.active > 0 then
+        local id = state.active
         ws = {
             text = id <= 10 and t("ws.phrase", { n = t("ws.word." .. id) }) or t("ws.phrase_number", { n = tostring(id) }),
             hint = t("hint.ws"),
@@ -437,10 +439,11 @@ local function sentence_status()
 end
 
 local function sentence_notes()
-    if not notifications or notifications.available ~= true then
+    local status = notifications.status()
+    if not status.available then
         return {}
     end
-    local count = #notifications.notifications
+    local count = status.count
     local notes
     if count > 0 then
         notes = expand("notes", t("notes.sentence"), {
@@ -458,7 +461,7 @@ local function sentence_notes()
     end
     -- Do not disturb is its own sentence, so switching it rewrites one word
     -- of equal width instead of the sentence before it.
-    local hushed = notifications.dnd
+    local hushed = status.dnd
     return concat(notes, expand("dnd", t("notes.popups"), {
         dnd = {
             key = "hushed",
@@ -530,7 +533,7 @@ function onPhrase(key, event)
     if key == "track" then
         media.toggle()
     elseif key == "hushed" then
-        if notifications then notifications.set_dnd(notifications.dnd ~= true) end
+        notifications.toggle_dnd()
     elseif key == "settings" then
         pcall(mesh.shell.show_surface, "@mesh/settings")
     elseif string.sub(key, 1, 4) == "app:" then
@@ -542,9 +545,9 @@ local last_workspace_scroll = 0
 
 local function known_workspaces()
     local ids = {}
-    local active = wm and wm.active_workspace or 0
-    for _, workspace in (wm and wm.workspaces) or {} do
-        local id = tonumber(workspace.id) or 0
+    local active = workspaces.status().active
+    for _, workspace in workspaces.list() do
+        local id = workspace.id
         if id > 0 and not table.find(ids, id) then ids[#ids + 1] = id end
     end
     if active > 0 and not table.find(ids, active) then ids[#ids + 1] = active end
@@ -559,16 +562,17 @@ function onPhraseScroll(key, event)
     if key == "volume" then
         audio.step(dy, 4)
     elseif key == "ws" then
-        if not wm or wm.available ~= true then return end
+        local state = workspaces.status()
+        if not state.available then return end
         local now = os.clock()
         if now - last_workspace_scroll < 0.18 then return end
         last_workspace_scroll = now
         local ids = known_workspaces()
         if #ids == 0 then return end
-        local current = wm.active_workspace
+        local current = state.active
         local position = table.find(ids, current) or 1
         local target = ids[math.clamp(position + (dy > 0 and 1 or -1), 1, #ids)]
-        if target ~= current then wm.focus_workspace(target) end
+        if target ~= current then workspaces.focus(target) end
     end
 end
 
@@ -806,8 +810,9 @@ end
 sun_lines = computed(function()
     local now = clock
     local lines = {}
-    local rise = weather and weather.available and tonumber(weather.sunrise) or nil
-    local set = weather and weather.available and tonumber(weather.sunset) or nil
+    local wx = weather.current()
+    local rise = wx.available and wx.sunrise or nil
+    local set = wx.available and wx.sunset or nil
     if rise and set then
         local args = { rise = mesh.locale.format_time(rise), set = mesh.locale.format_time(set) }
         local key = now < rise and "sun.before" or now < set and "sun.day" or "sun.after"
@@ -864,30 +869,30 @@ cal_cells = computed(function() return calendar().cells end)
 cal_lines = computed(function() return calendar().lines end)
 
 local forecast = computed(function()
-    if not weather or weather.available ~= true then
+    local wx = weather.current()
+    if not wx.available then
         return { head = t("weather.heading"), lines = paragraphs({ sentence("wx", t("sun.unknown")) }) }
     end
-    local place = weather.location
+    local place = wx.location
     local lines = {}
-    lines[#lines + 1] = sentence("wx1", t("weather.feels", { feels = degrees(weather.feels_like) }))
-    if weather.low and weather.high then
-        lines[#lines + 1] = sentence("wx2", t("weather.range", { low = degrees(weather.low), high = degrees(weather.high) }))
+    lines[#lines + 1] = sentence("wx1", t("weather.feels", { feels = degrees(wx.feels_like) }))
+    if wx.low and wx.high then
+        lines[#lines + 1] = sentence("wx2", t("weather.range", { low = degrees(wx.low), high = degrees(wx.high) }))
     end
-    if weather.wind_speed and weather.humidity then
+    if wx.wind_speed and wx.humidity then
         lines[#lines + 1] = sentence("wx3", t("weather.air", {
-            wind = tostring(math.floor(weather.wind_speed + 0.5)),
-            humidity = tostring(math.floor(weather.humidity + 0.5)),
+            wind = tostring(math.floor(wx.wind_speed + 0.5)),
+            humidity = tostring(math.floor(wx.humidity + 0.5)),
         }))
     end
     local later = {}
-    for index, hour in weather.hourly do
-        if index > 3 then break end
+    for _, hour in weather.hourly(3) do
         later[#later + 1] = t("weather.later_item", { temp = degrees(hour.temperature), time = mesh.locale.format_time(hour.time) })
     end
     if #later > 0 then
         lines[#lines + 1] = sentence("wx4", t("weather.later", { later = table.concat(later, ", ") }))
     end
-    local tomorrow = weather.daily and weather.daily[2]
+    local tomorrow = weather.daily(2)[2]
     if tomorrow then
         lines[#lines + 1] = sentence("wx5", t("weather.tomorrow", {
             low = degrees(tomorrow.low), high = degrees(tomorrow.high), sky = sky_word(tomorrow.condition),
@@ -903,15 +908,16 @@ weather_head = computed(function() return forecast().head end)
 weather_lines = computed(function() return forecast().lines end)
 
 function onWeatherPick(key)
-    if key == "refresh" and weather then weather.refresh() end
+    if key == "refresh" then weather.refresh() end
 end
 
 ws_lines = computed(function()
-    if not wm or wm.available ~= true then
+    local state = workspaces.status()
+    if not state.available then
         return paragraphs({ sentence("ws", t("ws.none")) })
     end
     local ids = known_workspaces()
-    local active = wm.active_workspace
+    local active = state.active
     local names, phrases = {}, {}
     for _, id in ids do
         local name = "w" .. id
@@ -926,7 +932,7 @@ end)
 
 function onWorkspacePick(key)
     local id = tonumber(key)
-    if id and wm and wm.available then wm.focus_workspace(id) end
+    if id then workspaces.focus(id) end
     close_note(ws_note)
 end
 
@@ -1133,11 +1139,11 @@ end
 
 notes_lines = computed(function()
     local items = {}
-    local list = notifications and notifications.notifications or {}
+    local list = notifications.list()
     for index = #list, math.max(1, #list - 4), -1 do
         local note = list[index]
-        local text = t("notes.item", { app = note.app_name or "", summary = clip(note.summary or "", 80) })
-        if (note.body or "") ~= "" then text ..= " — " .. clip(note.body, 120) end
+        local text = t("notes.item", { app = note.app_name, summary = clip(note.summary, 80) })
+        if note.body ~= "" then text ..= " — " .. clip(note.body, 120) end
         if not string.find(text, "[%.!?…]$") then text ..= "." end
         local tokens_for = sentence("note" .. note.id, text .. " [dismiss]", {
             dismiss = { text = t("notes.dismiss"), key = "dismiss:" .. tostring(note.id) },
@@ -1148,7 +1154,7 @@ notes_lines = computed(function()
         end
         items[#items + 1] = { id = note.id, tokens = tokens_for }
     end
-    local dnd = notifications and notifications.dnd
+    local dnd = notifications.status().dnd
     local footer = sentence("nf", t("notes.footer"), {
         clear = { text = t("notes.clear"), key = "clear" },
         hush = { text = t(dnd and "notes.unhush" or "notes.hush"), key = "hush" },
@@ -1161,12 +1167,11 @@ notes_lines = computed(function()
 end)
 
 function onNotePick(key)
-    if not notifications then return end
     if key == "clear" then
         notifications.clear()
         close_note(notes_note)
     elseif key == "hush" then
-        notifications.set_dnd(notifications.dnd ~= true)
+        notifications.toggle_dnd()
     elseif string.sub(key, 1, 8) == "dismiss:" then
         local id = tonumber(string.sub(key, 9))
         if id then notifications.dismiss(id) end

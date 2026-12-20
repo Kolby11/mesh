@@ -63,11 +63,11 @@ local t = import("mesh.i18n", "t")
 local icons = require("@mesh/dynamic-island/icons")
 local audio = require("@mesh/audio/model")
 local media = require("@mesh/media/model")
-local ok_wm, wm = pcall(require, "mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 local network = require("@mesh/network/model")
 local bluetooth = require("@mesh/bluetooth/model")
 local power = require("@mesh/power/model")
-local ok_weather, weather = pcall(require, "mesh.weather")
+local weather = require("@mesh/weather/model")
 
 onopen = nil
 ontabs = nil
@@ -110,30 +110,19 @@ effect(function()
     tab_items = items
 end)
 
-if ok_wm then
-    effect(function()
-        local active = wm.available and wm.active_workspace or 1
-        local occupied = {}
-        local count = WORKSPACE_PILLS
-        if wm.available then
-            for _, workspace in wm.workspaces do
-                if workspace.windows > 0 then occupied[workspace.id] = true end
-                if workspace.id > count and workspace.id <= 20 then count = workspace.id end
-            end
+effect(function()
+    local list = {}
+    for _, workspace in workspaces.list({ min_slots = WORKSPACE_PILLS, max_slots = 20 }) do
+        local class = "st-pill"
+        if workspace.active then
+            class = "st-pill st-pill-active"
+        elseif workspace.occupied then
+            class = "st-pill st-pill-occupied"
         end
-        local list = {}
-        for id = 1, count do
-            local class = "st-pill"
-            if id == active then
-                class = "st-pill st-pill-active"
-            elseif occupied[id] then
-                class = "st-pill st-pill-occupied"
-            end
-            table.insert(list, { id = id, class = class })
-        end
-        pills = list
-    end)
-end
+        table.insert(list, { id = workspace.id, class = class })
+    end
+    pills = list
+end)
 
 effect(function()
     local now = media.now_playing()
@@ -142,16 +131,15 @@ effect(function()
     track = has_track and now.title or ""
 end)
 
-if ok_weather then
-    effect(function()
-        if not weather.available or weather.updated_at <= 0 then
-            weather_label = ""
-            return
-        end
-        weather_label = string.format("%d°", math.round(weather.temperature))
-        weather_icon = icons.weather(weather.condition, weather.is_day)
-    end)
-end
+effect(function()
+    local wx = weather.current()
+    if not wx.available or wx.updated_at <= 0 then
+        weather_label = ""
+        return
+    end
+    weather_label = wx.temperature_short
+    weather_icon = wx.icon
+end)
 
 effect(function()
     local link = network.status()

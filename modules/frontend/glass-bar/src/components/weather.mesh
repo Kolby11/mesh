@@ -6,39 +6,24 @@
 </template>
 
 <script lang="luau">
-local weather = require("mesh.weather")
+local weather = require("@mesh/weather/model")
 local t = import("mesh.i18n", "t")
 
-local GLYPHS = {
-    clear = "weather-clear",
-    ["partly-cloudy"] = "weather-few-clouds",
-    cloudy = "weather-overcast",
-    fog = "weather-fog",
-    drizzle = "weather-showers-scattered",
-    rain = "weather-showers",
-    snow = "weather-snow",
-    storm = "weather-storm",
-}
-
 available = false
-glyph = GLYPHS.cloudy
+glyph = weather.icon("cloudy")
 temperature = ""
 summary = ""
 
 effect(function()
-    available = weather.available
+    local wx = weather.current()
+    available = wx.available
     if not available then
         return
     end
-    local condition = weather.condition
-    if condition == "clear" and weather.is_day == false then
-        glyph = "weather-clear-night"
-    else
-        glyph = GLYPHS[condition] or GLYPHS.cloudy
-    end
+    glyph = wx.icon
     -- Whole degrees, as the desktop weather card and the dashboard show them.
-    temperature = string.format("%d°%s", math.floor(weather.temperature + 0.5), weather.unit)
-    summary = t("weather.summary", { place = weather.location, condition = t("weather.condition." .. condition) })
+    temperature = wx.temperature_text
+    summary = t("weather.summary", { place = wx.location, condition = t("weather.condition." .. wx.condition) })
 end)
 
 -- The dashboard holds the full forecast; its exclusive group hides the other

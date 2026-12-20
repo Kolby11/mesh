@@ -147,7 +147,7 @@ local MarginColumn = require("./components/margin.mesh")
 local clock_model = require("@mesh/clock/model")
 local t = import("mesh.i18n", "t")
 local media = require("@mesh/media/model")
-local notifications = require("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 
 rings = {}
 for i = 1, 40 do rings[i] = i end
@@ -344,23 +344,22 @@ if props.part == "page" then
     end)
 
     effect(function()
+        local status = notifications.status()
         local list = {}
-        local items = notifications.notifications
-        for index, item in items do
-            if index > 5 then break end
-            local summary = (item.summary or "") ~= "" and item.summary or (item.app_name or "")
+        for index, item in notifications.list({ limit = 5 }) do
+            local summary = item.summary ~= "" and item.summary or item.app_name
             list[#list + 1] = {
                 id = item.id,
                 seed = 50 + index * 3,
                 summary = lower(summary),
-                body = item.body or "",
-                app = "— " .. lower(item.app_name or ""),
+                body = item.body,
+                app = "— " .. lower(item.app_name),
             }
         end
         notes = list
-        notes_count = #items
-        notes_count_label = #items > 5 and t("notes.more", { count = tostring(#items - 5) }) or ""
-        dnd = notifications.dnd
+        notes_count = status.count
+        notes_count_label = status.count > 5 and t("notes.more", { count = tostring(status.count - 5) }) or ""
+        dnd = status.dnd
     end)
 
     tick()
@@ -401,7 +400,7 @@ function onClearAll()
 end
 
 function onQuiet()
-    notifications.set_dnd(not dnd)
+    notifications.toggle_dnd()
 end
 </script>
 

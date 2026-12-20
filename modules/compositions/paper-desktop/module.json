@@ -24,6 +24,7 @@
           "active": true
         },
         "@mesh/paper-margin#default": {
+          "role": "dock",
           "module": "@mesh/paper-margin",
           "entrypoint": "main",
           "active": true

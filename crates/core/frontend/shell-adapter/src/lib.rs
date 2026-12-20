@@ -13,6 +13,7 @@ pub use mesh_core_elements::{
 use mesh_core_locale::LocaleEngine;
 use mesh_core_render::{DamageRect, DisplayPaintCommand, SurfaceCanvas};
 use mesh_core_scripting::ScriptError;
+pub use mesh_core_surface_policy::SafeAreaInsets;
 use mesh_core_theme::Theme;
 use mesh_core_wayland::{KeyboardMode, ShellSurface, WindowStates};
 
@@ -2019,6 +2020,10 @@ pub trait ShellComponent: Send {
     /// Tell the component which output the shell placed its surface on, so
     /// scripts can read `surface.output`.
     fn set_surface_output(&mut self, _output: Option<&str>) {}
+    /// Tell the component the safe-area insets and usable work area for its
+    /// placed output, so scripts can read `surface.safe_area` and
+    /// `surface.work_area`.
+    fn set_surface_safe_area(&mut self, _insets: SafeAreaInsets, _work_area: Option<(u32, u32)>) {}
     /// Queue script preparation without mounting or painting the hidden
     /// surface. Returns whether work was scheduled.
     fn prepare_hidden_scripts(&self) -> bool {

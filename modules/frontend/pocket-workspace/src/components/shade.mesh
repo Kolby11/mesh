@@ -163,7 +163,7 @@ local audio = require("@mesh/audio/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local clock_model = require("@mesh/clock/model")
-local notifications = require("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 local session = require("mesh.session")
 local bluetooth = require("@mesh/bluetooth/model")
 local brightness = require("@mesh/brightness/model")
@@ -243,15 +243,16 @@ effect(function()
 end)
 
 effect(function()
-    notes_ready = notifications.available
-    dnd = notes_ready and notifications.dnd
+    local status = notifications.status()
+    notes_ready = status.available
+    dnd = status.dnd
     local list = {}
-    for _, note in (notes_ready and notifications.notifications or {}) do
+    for _, note in notifications.list() do
         list[#list + 1] = {
             id = note.id,
-            app = (note.app_name or "") ~= "" and note.app_name or t("notes.app"),
-            summary = note.summary or "",
-            body = note.body or "",
+            app = note.app_name ~= "" and note.app_name or t("notes.app"),
+            summary = note.summary,
+            body = note.body,
         }
     end
     notes = list
@@ -272,7 +273,7 @@ end
 function openSettings() pcall(mesh.shell.show_surface, "@mesh/settings") end
 function toggleWifi() network.set_wifi_enabled(not wifi_on) end
 function toggleBluetooth() bluetooth.set_enabled(not bt_on) end
-function toggleDnd() if notes_ready then notifications.set_dnd(not dnd) end end
+function toggleDnd() notifications.toggle_dnd() end
 function toggleMute() audio.toggle_mute() end
 function toggleNight() if display_ready then display.set_night_light(not night, display.night_light_kelvin) end end
 function setVolume(value) audio.set(value) end
@@ -280,8 +281,8 @@ function setLight(value) brightness.set(value) end
 function previous() if media_ready then media.previous() end end
 function playPause() if media_ready then media.toggle() end end
 function nextTrack() if media_ready then media.next() end end
-function clearNotes() if notes_ready then notifications.clear() end end
-function dismiss(id) if notes_ready then notifications.dismiss(id) end end
+function clearNotes() notifications.clear() end
+function dismiss(id) notifications.dismiss(id) end
 local POWER_REFS = { suspend = "powerSuspend", reboot = "powerReboot", poweroff = "powerPoweroff" }
 
 -- The pressed button leaves the tree when the row swaps, so focus is moved

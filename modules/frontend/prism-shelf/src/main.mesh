@@ -31,9 +31,9 @@ local Controls = require("./controls.mesh")
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local t = import("mesh.i18n", "t")
-local wm = require("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 local power = require("@mesh/power/model")
-local system = require("mesh.system")
+local system_model = require("@mesh/system/model")
 local network = require("@mesh/network/model")
 local audio = require("@mesh/audio/model")
 
@@ -47,14 +47,16 @@ task.every(60000, tick, { align = "minute" })
 
 effect(function()
     local list = {}
-    local active = wm.active_workspace
+    local state = workspaces.status()
+    local active = state.available and state.active or 1
     local first = math.max(1, active - 3)
     for id = first, first + 3 do
         list[#list + 1] = { id = id, active = active == id, label = t("space", { id = tostring(id) }) }
     end
     spaces = list
-    load = system.available and mesh.locale.format_percent(math.round(system.cpu)) or ""
-    ram = system.available and string.format("RAM  %.1f/%.0fG", system.memory_used / 1073741824, system.memory_total / 1073741824) or ""
+    local cpu_stat, mem = system_model.cpu(), system_model.memory()
+    load = cpu_stat.available and cpu_stat.text or ""
+    ram = mem.available and string.format("RAM  %.1f/%.0fG", mem.used / 1073741824, mem.total / 1073741824) or ""
     local cell = power.battery()
     battery = cell.available and mesh.locale.format_percent(cell.percent) or ""
     local link = network.status()
@@ -73,7 +75,7 @@ effect(function()
 end)
 
 function switchSpace(id)
-    if wm.available then wm.focus_workspace(id) end
+    workspaces.focus(id)
 end
 </script>
 

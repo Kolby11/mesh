@@ -1,7 +1,7 @@
 {
   "clock.aria": "Je {time}",
   "almanac": "Týždeň {week}  ·  deň {day}  ·  do konca roka {left} dní",
-  "hint": "Všetko ostatné čaká na ľavom okraji.",
+  "hint": "Všetko ostatné čaká na okraji.",
   "weather.line": "{temperature}, {condition}, {place}",
   "weather.clear": "jasno",
   "weather.partly-cloudy": "polojasno",

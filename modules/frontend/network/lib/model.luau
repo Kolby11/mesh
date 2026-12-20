@@ -66,7 +66,7 @@ function model.status()
         }
     end
     local wifi_enabled = network.wifi_enabled == true
-    local kind = network.kind
+    local kind = type(network.kind) == "string" and network.kind or "none"
     if kind == "none" or kind == "" then
         return {
             available = true,
@@ -82,8 +82,9 @@ function model.status()
             icon = "network-wireless-offline",
         }
     end
-    local limited = network.connectivity ~= "full" and network.connectivity ~= ""
-    local interface = network.interface_name
+    local connectivity = type(network.connectivity) == "string" and network.connectivity or ""
+    local limited = connectivity ~= "full" and connectivity ~= ""
+    local interface = type(network.interface_name) == "string" and network.interface_name or ""
     if kind == "ethernet" then
         return {
             available = true,
@@ -99,6 +100,7 @@ function model.status()
             icon = "network-wired",
         }
     end
+    local ssid = type(network.ssid) == "string" and network.ssid or ""
     local strength = model.strength(network.signal)
     return {
         available = true,
@@ -107,9 +109,9 @@ function model.status()
         state = "wifi",
         limited = limited,
         wifi_enabled = wifi_enabled,
-        ssid = network.ssid,
+        ssid = ssid,
         interface = interface,
-        name = network.ssid,
+        name = ssid,
         strength = strength,
         icon = model.icon(strength),
     }
@@ -125,14 +127,14 @@ end
 --   icon       semantic icon name for its strength
 function model.networks()
     local list = {}
-    if not ready() then
+    if not ready() or type(network.networks) ~= "table" then
         return list
     end
     for _, entry in network.networks do
         local strength = model.strength(entry.signal)
         table.insert(list, {
             id = entry.id,
-            ssid = entry.ssid,
+            ssid = type(entry.ssid) == "string" and entry.ssid or "",
             strength = strength,
             secured = entry.secured == true,
             connected = entry.connected == true,
@@ -153,6 +155,15 @@ function model.set_wifi_enabled(enabled)
     return true
 end
 
+-- Same as `set_wifi_enabled`, returning the underlying service call handle
+-- (or nil when unavailable) for callers that await completion status.
+function model.set_wifi_enabled_async(enabled)
+    if not ready() then
+        return nil
+    end
+    return network.set_wifi_enabled(enabled == true)
+end
+
 function model.toggle_wifi()
     if not ready() then
         return false
@@ -167,6 +178,15 @@ function model.scan()
     end
     network.scan()
     return true
+end
+
+-- Same as `scan`, returning the underlying service call handle (or nil when
+-- unavailable) for callers that await completion status.
+function model.scan_async()
+    if not ready() then
+        return nil
+    end
+    return network.scan()
 end
 
 function model.connect(id)

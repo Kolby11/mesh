@@ -1,9 +1,9 @@
 <template>
-    <column class="drawer">
-        <box class="fillet">
-            <box class="fillet-cut fillet-cut-top" />
+    <column class="drawer" class:rail-right={rail_right}>
+        <box class="fillet" class:rail-right={rail_right}>
+            <box class="fillet-cut fillet-cut-top" class:rail-right={rail_right} />
         </box>
-        <column class="panel" aria-label={t("session.title")}>
+        <column class="panel" class:rail-right={rail_right} aria-label={t("session.title")}>
             <button class="action action-primary" onclick={onSuspend} disabled={not available} title={t("session.suspend")} aria-label={t("session.suspend")}>
                 <icon class="glyph" name="system-suspend" size="30" />
             </button>
@@ -14,23 +14,35 @@
                 <icon class="glyph" name="system-shutdown" size="30" />
             </button>
             <button class="dismiss" onclick={onClose} keybind="close" onkeybind={onClose} title={t("session.close")} aria-label={t("session.close")}>
-                <icon class="dismiss-glyph" name="go-previous" size="20" />
+                <icon class="dismiss-glyph" name={rail_right and "go-next" or "go-previous"} size="20" />
             </button>
         </column>
-        <box class="fillet">
-            <box class="fillet-cut fillet-cut-bottom" />
+        <box class="fillet" class:rail-right={rail_right}>
+            <box class="fillet-cut fillet-cut-bottom" class:rail-right={rail_right} />
         </box>
     </column>
 </template>
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local session_ok, session = pcall(require, "mesh.session")
-if not session_ok then session = nil end
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local session = optional("mesh.session")
+local settings = optional("mesh.settings")
 
 local SURFACE = "@mesh/zenith-session"
 
 available = false
+
+rail_right = computed(function()
+    local layout = settings and type(settings.layout) == "table" and settings.layout or nil
+    local dock = layout and type(layout.dock_side) == "table" and layout.dock_side or nil
+    return dock ~= nil and dock.value == "right"
+end)
 
 effect(function()
     available = session ~= nil and session.available
@@ -112,6 +124,25 @@ end
     .fillet.mesh-surface-exiting {
         transform: translateX(-140px);
         transition-duration: var(--animation-duration-medium);
+    }
+
+    .drawer.rail-right {
+        align-items: flex-end;
+    }
+
+    .panel.rail-right {
+        border-radius: 25px 0 0 25px;
+    }
+
+    .fillet-cut.rail-right {
+        left: -25px;
+    }
+
+    .panel.rail-right.mesh-surface-entering,
+    .fillet.rail-right.mesh-surface-entering,
+    .panel.rail-right.mesh-surface-exiting,
+    .fillet.rail-right.mesh-surface-exiting {
+        transform: translateX(140px);
     }
 
     .action {

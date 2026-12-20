@@ -6,7 +6,7 @@
 //! dedicated helper and `mesh.events.publish` from acquiring different
 //! authorization rules.
 
-use crate::policy::ResourceBudget;
+use crate::policy::{ResourceBudget, ResourceLimit};
 use mesh_core_capability::{Capability, CapabilityCatalog, CapabilitySet};
 use mesh_core_service::{InterfaceContract, InterfaceMethod, ResolvedServiceCatalog};
 use serde_json::{Map, Value};
@@ -307,13 +307,14 @@ pub(crate) fn method_capabilities_granted(
 /// Reserve both the item and its retained serialized bytes as one operation.
 /// If the byte budget rejects the item, the queue reservation is rolled back so
 /// rejected work cannot permanently consume the realm's queue capacity.
-pub(crate) fn reserve_side_effect(resources: &ResourceBudget, bytes: usize) -> Result<(), String> {
-    resources
-        .reserve_queue()
-        .map_err(|error| error.to_string())?;
+pub(crate) fn reserve_side_effect(
+    resources: &ResourceBudget,
+    bytes: usize,
+) -> Result<(), ResourceLimit> {
+    resources.reserve_queue()?;
     if let Err(error) = resources.reserve_queued_output(bytes) {
         resources.release_queue(1);
-        return Err(error.to_string());
+        return Err(error);
     }
     Ok(())
 }

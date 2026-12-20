@@ -84,18 +84,12 @@ local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local t = import("mesh.i18n", "t")
 local clock_model = require("@mesh/clock/model")
-local wm = require("mesh.wm")
-
-local function optional(name)
-    local ok, service = pcall(require, name)
-    return ok and service or nil
-end
-
+local workspaces = require("@mesh/workspaces/model")
 local audio = require("@mesh/audio/model")
 local media = require("@mesh/media/model")
 local power = require("@mesh/power/model")
 local network = require("@mesh/network/model")
-local notifications = optional("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 
 local SETTINGS = "@mesh/settings"
 local NUMERALS = { "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x" }
@@ -123,25 +117,14 @@ letters_label = ""
 dnd = false
 
 effect(function()
-    local occupied = {}
-    local highest = 5
-    local active = wm.active_workspace
-    if wm.available then
-        for _, workspace in wm.workspaces do
-            if workspace.id > 0 and workspace.id <= #NUMERALS then
-                occupied[workspace.id] = (workspace.windows or 0) > 0
-                highest = math.max(highest, workspace.id)
-            end
-        end
-    end
     local list = {}
-    for id = 1, highest do
+    for _, workspace in workspaces.list({ min_slots = 5, max_slots = #NUMERALS }) do
         list[#list + 1] = {
-            id = id,
-            numeral = NUMERALS[id],
-            label = t("places.workspace", { id = tostring(id) }),
-            active = active == id,
-            occupied = occupied[id] == true,
+            id = workspace.id,
+            numeral = NUMERALS[workspace.id],
+            label = t("places.workspace", { id = tostring(workspace.id) }),
+            active = workspace.active,
+            occupied = workspace.occupied,
         }
     end
     places = list
@@ -190,9 +173,9 @@ effect(function()
 end)
 
 effect(function()
-    local present = notifications ~= nil and notifications.available
-    local count = present and #notifications.notifications or 0
-    dnd = present and notifications.dnd
+    local status = notifications.status()
+    local count = status.count
+    dnd = status.dnd
     letters_label = count == 1 and t("letters.one") or t("letters.count", { count = tostring(count) })
 end)
 
@@ -246,7 +229,7 @@ function onLeave()
 end
 
 function onWorkspace(id)
-    if wm.available then wm.focus_workspace(id) end
+    workspaces.focus(id)
 end
 
 function onVolume(value)
@@ -270,7 +253,7 @@ function onNext()
 end
 
 function onDnd()
-    if notifications and notifications.available then notifications.set_dnd(not dnd) end
+    notifications.toggle_dnd()
 end
 
 function onSettings()
@@ -464,4 +447,21 @@ end
 
     .pm-tick-occupied { width: 7px; background: var(--margin-ink-soft); }
     .pm-tick-active { width: 11px; height: 2px; background: var(--margin-ink); }
+
+    @keyframes pm-reveal-right {
+        0% { opacity: 0; transform: translate(12px, 0px); }
+        100% { opacity: 1; transform: translate(0px, 0px); }
+    }
+
+    @context (edge: right) {
+        .pm-inner {
+            padding: 170px 34px 28px 30px;
+            border-width: 0 0 0 1px;
+            animation: pm-reveal-right 180ms cubic-bezier(0.2, 0, 0, 1);
+        }
+
+        .pm-strip {
+            border-width: 0 0 0 1px;
+        }
+    }
 </style>

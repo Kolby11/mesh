@@ -1,0 +1,49 @@
+{
+  "name": "@mesh/settings-kit",
+  "version": "0.1.0",
+  "description": "Shared grouped-list components for Settings and mesh.settings.page contributors.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "modules": {
+        "@mesh/glass-material": ">=0.1.0"
+      }
+    },
+    "entry": "src/settings-group.mesh",
+    "iconRequirements": {
+      "required": [
+        "go-next",
+        "go-up",
+        "go-down"
+      ]
+    },
+    "provides": {
+      "components": {
+        "group": {
+          "entry": "src/settings-group.mesh"
+        },
+        "row": {
+          "entry": "src/settings-row.mesh"
+        },
+        "hero": {
+          "entry": "src/settings-hero.mesh"
+        },
+        "object": {
+          "entry": "src/settings-object.mesh"
+        },
+        "page-head": {
+          "entry": "src/settings-page-head.mesh"
+        },
+        "choices": {
+          "entry": "src/settings-choices.mesh"
+        }
+      }
+    }
+  }
+}

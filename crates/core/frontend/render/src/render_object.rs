@@ -358,7 +358,7 @@ struct RenderObjectPaintData {
 type TransformSlot = (u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32);
 type GeometrySlot = (u32, u32, u32, u32, u32, u32, u32, u32, u32, u32);
 type ClipSlot = (bool, u32, u32, u32, u32, [u32; 4]);
-type AccessibilitySlot = (AccessibilityRoleSlot, Option<Arc<str>>, bool, bool);
+type AccessibilitySlot = (AccessibilityRoleSlot, Option<Arc<str>>, bool, bool, Option<u8>);
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum AccessibilityRoleSlot {
@@ -632,6 +632,7 @@ fn accessibility_slot(
         ),
         node.accessibility.focusable,
         live_accessibility_focus(node),
+        node.accessibility.level,
     )
 }
 
@@ -661,6 +662,7 @@ fn accessibility_role_slot(
         AccessibilityRole::TabPanel => 18,
         AccessibilityRole::Separator => 19,
         AccessibilityRole::TabList => 20,
+        AccessibilityRole::Heading => 21,
         AccessibilityRole::Custom(value) => {
             let previous = match previous {
                 Some(AccessibilityRoleSlot::Custom(value)) => Some(value),

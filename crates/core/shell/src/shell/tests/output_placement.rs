@@ -605,6 +605,160 @@ fn the_output_preference_writes_the_profile_and_replaces_surfaces() {
     );
 }
 
+#[test]
+fn per_output_safe_areas_are_isolated_and_published_to_components_and_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    fixture(dir.path(), serde_json::json!({}), serde_json::json!({}));
+    // Give the bar on DP-1 and the dock on eDP-2 distinct exclusive heights,
+    // and let the wallpaper expose its output's `surface.safe_area` /
+    // `surface.work_area` through rendered text so we observe live reseeding.
+    // Omit unapproved `shell.surface` capability requests so these `@test/*`
+    // modules initialize their Luau runtimes cleanly.
+    for (name, surface) in [
+        ("bar", serde_json::json!({"anchor": "top", "layer": "top", "visible_on_start": true})),
+        ("dock", serde_json::json!({"anchor": "bottom", "layer": "top", "visible_on_start": true})),
+        ("wall", serde_json::json!({"anchor": "top", "layer": "background", "visible_on_start": true})),
+    ] {
+        fs::write(
+            dir.path().join(format!("modules/{name}/module.json")),
+            serde_json::json!({
+                "name": format!("@test/{name}"), "version": "1.0.0",
+                "mesh": {"apiVersion": "0.1", "kind": "ui", "entry": "main.mesh",
+                    "surface": surface}
+            })
+            .to_string(),
+        )
+        .unwrap();
+    }
+    fs::write(
+        dir.path().join("modules/bar/main.mesh"),
+        r#"<template><box class="bar"><text>Bar</text></box></template>
+<style>.bar { width: 100%; height: 48px; }</style>"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("modules/dock/main.mesh"),
+        r#"<template><box class="dock"><text>Dock</text></box></template>
+<style>.dock { width: 100%; height: 72px; }</style>"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("modules/wall/main.mesh"),
+        r#"<template><box class="wall"><text>{summary()}</text></box></template>
+<script lang="luau">
+function summary()
+  local sa = surface.safe_area
+  local wa = surface.work_area
+  local w = wa and wa.width or 0
+  local h = wa and wa.height or 0
+  return string.format("%s:%d,%d,%d,%d:%dx%d", surface.output or "", sa.top, sa.right, sa.bottom, sa.left, w, h)
+end
+</script>
+<style>.wall { width: 100%; height: 100%; exclusive-zone: ignore; }</style>"#,
+    )
+    .unwrap();
+
+    let mut shell = mounted_shell(owner_outputs());
+    render_until_configured(&mut shell);
+    reconcile(&mut shell);
+    render_until_configured(&mut shell);
+
+    // DP-1 has the 48px top bar; eDP-2 has the 72px bottom dock; DP-2 has none.
+    assert_eq!(
+        shell.output_placement.safe_area("DP-1"),
+        mesh_core_surface_policy::SafeAreaInsets {
+            top: 48,
+            right: 0,
+            bottom: 0,
+            left: 0,
+        }
+    );
+    assert_eq!(
+        shell.output_placement.safe_area("DP-2"),
+        mesh_core_surface_policy::SafeAreaInsets::default()
+    );
+    assert_eq!(
+        shell.output_placement.safe_area("eDP-2"),
+        mesh_core_surface_policy::SafeAreaInsets {
+            top: 0,
+            right: 0,
+            bottom: 72,
+            left: 0,
+        }
+    );
+
+    let connected = shell.latest_service_state["mesh.settings"].state["outputs"]["connected"]
+        .as_array()
+        .expect("mesh.settings publishes outputs.connected");
+    let find_output = |name: &str| {
+        connected
+            .iter()
+            .find(|entry| entry["name"] == name)
+            .unwrap_or_else(|| panic!("missing output {name} in {connected:?}"))
+    };
+    let dp1 = find_output("DP-1");
+    assert_eq!(dp1["safe_area"], serde_json::json!({"top": 48, "right": 0, "bottom": 0, "left": 0}));
+    assert_eq!(dp1["work_area"], serde_json::json!({"width": 3840, "height": 2160 - 48}));
+    let dp2 = find_output("DP-2");
+    assert_eq!(dp2["safe_area"], serde_json::json!({"top": 0, "right": 0, "bottom": 0, "left": 0}));
+    assert_eq!(dp2["work_area"], serde_json::json!({"width": 3840, "height": 2160}));
+    let edp2 = find_output("eDP-2");
+    assert_eq!(edp2["safe_area"], serde_json::json!({"top": 0, "right": 0, "bottom": 72, "left": 0}));
+    assert_eq!(edp2["work_area"], serde_json::json!({"width": 2880, "height": 1800 - 72}));
+
+    // Verify each wallpaper instance's script read its own output's safe_area & work_area.
+    fn collect_text(node: &mesh_core_elements::WidgetNode, out: &mut String) {
+        if let Some(text) = node.attributes.text(mesh_core_elements::Prop::Content) {
+            out.push_str(text);
+        }
+        for child in &node.children {
+            collect_text(child, out);
+        }
+    }
+    let wall_text = |shell: &Shell, surface_id: &str| -> String {
+        let runtime = shell
+            .components
+            .iter()
+            .find(|r| r.surface_id == surface_id)
+            .unwrap();
+        let tree = runtime.component.last_widget_tree().unwrap();
+        let mut out = String::new();
+        collect_text(tree, &mut out);
+        out
+    };
+    assert!(wall_text(&shell, "@test/wall#default").contains("DP-1:48,0,0,0:3840x2112"));
+    assert!(wall_text(&shell, "@test/wall#default@DP-2").contains("DP-2:0,0,0,0:3840x2160"));
+    assert!(wall_text(&shell, "@test/wall#default@eDP-2").contains("eDP-2:0,0,72,0:2880x1728"));
+
+    // Hiding the bar clears DP-1's safe area without touching eDP-2's.
+    let mut requests = shell
+        .apply_request(CoreRequest::HideSurface {
+            surface_id: "@test/bar".into(),
+        })
+        .unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    if let Some(state) = shell.core.surfaces.get_mut("@test/bar#default") {
+        state.closing_until = state
+            .closing_until
+            .map(|_| std::time::Instant::now() - std::time::Duration::from_millis(1));
+    }
+    let mut completed = shell.complete_due_surface_transitions().unwrap();
+    shell.drain_requests(&mut completed).unwrap();
+    reconcile(&mut shell);
+    render_until_configured(&mut shell);
+    assert_eq!(
+        shell.output_placement.safe_area("DP-1"),
+        mesh_core_surface_policy::SafeAreaInsets::default()
+    );
+    assert_eq!(
+        shell.output_placement.safe_area("eDP-2").bottom,
+        72,
+        "hiding a bar on DP-1 must not affect eDP-2's safe area"
+    );
+    assert!(wall_text(&shell, "@test/wall#default").contains("DP-1:0,0,0,0:3840x2160"));
+}
+
 // cargo test -p mesh-core-shell --release --lib -- output_placement_turn_cost --ignored --nocapture
 #[test]
 #[ignore = "release-only per-turn output placement benchmark"]

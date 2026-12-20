@@ -1782,14 +1782,19 @@ pub fn patch_template_bindings(
     let tracking_state = TrackingVariableStore::new(&bound_state);
     let state = &tracking_state as &dyn VariableStore;
     let mut patch = TemplateBindingPatch::default();
+    let mut any_failed = false;
     mesh_core_elements::frame_work::visit(mesh_core_elements::frame_work::Pass::BindingPatch);
     for (target, expression) in &bindings.attributes {
-        let value = expr_eval::evaluate_template_expression(
+        let (value, failed) = expr_eval::evaluate_template_expression_checked(
             expression,
             Some(state),
             &bindings.instance_key,
             composition,
         );
+        if failed {
+            any_failed = true;
+            continue;
+        }
         // Slider annotation canonicalizes numeric values to text. JSON's
         // equivalent floating-point spelling must not manufacture a layout write.
         let normalized_slider_value = node.tag == "slider"
@@ -1805,18 +1810,24 @@ pub fn patch_template_bindings(
         }
     }
     if let Some(parts) = bindings.inline_content.as_deref() {
-        let content: String = parts
-            .iter()
-            .map(|part| {
-                elements::resolve_inline_content(
-                    part,
-                    Some(state),
-                    &bindings.instance_key,
-                    composition,
-                )
-            })
-            .collect();
-        if node.attributes.text(Prop::Content) != Some(content.as_str()) {
+        let mut content = String::new();
+        let mut inline_failed = false;
+        for part in parts {
+            let (text, failed) = elements::resolve_inline_content_checked(
+                part,
+                Some(state),
+                &bindings.instance_key,
+                composition,
+            );
+            if failed {
+                inline_failed = true;
+            } else if !inline_failed {
+                content.push_str(&text);
+            }
+        }
+        if inline_failed {
+            any_failed = true;
+        } else if node.attributes.text(Prop::Content) != Some(content.as_str()) {
             patch.change |= node.attributes.set(Prop::Content, content);
         }
     }
@@ -1836,7 +1847,16 @@ pub fn patch_template_bindings(
         node.accessibility =
             elements::accessibility_for_element(&source_tag, &tag, &node.attributes);
     }
-    let reads = tracking_state.into_reads();
+    let mut reads = tracking_state.into_reads();
+    if any_failed {
+        // Keep prior service dependencies on a node whose expression errored so
+        // a later service update still re-evaluates it to recover.
+        for previous in &node.service_field_reads {
+            if !reads.contains(previous) {
+                reads.push(previous.clone());
+            }
+        }
+    }
     patch.dependencies_changed = reads
         .iter()
         .any(|read| !node.service_field_reads.contains(read))

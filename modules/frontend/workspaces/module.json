@@ -1,0 +1,22 @@
+{
+  "name": "@mesh/workspaces",
+  "version": "0.1.0",
+  "description": "Workspaces presentation model: the workspace strip, the focused window summary, and workspace switching, for any window-manager frontend.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "library",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.wm": ">=1.0"
+      }
+    },
+    "provides": {
+      "libraries": [
+        {
+          "namespace": "@mesh/workspaces",
+          "path": "lib"
+        }
+      ]
+    }
+  }
+}

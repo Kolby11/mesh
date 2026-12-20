@@ -17,7 +17,8 @@ Each `WidgetNode` contributes a semantic node with:
 
 | Field | Source |
 | ----- | ------ |
-| **role** | Element kind (`button`, `slider`, `checkbox`, `menu`, `menuitem`, …) or explicit override |
+| **role** | Element kind (`button`, `slider`, `checkbox`, `menu`, `menuitem`, …) or explicit override (including `heading`) |
+| **level** | `aria-level` (`1..=6`) for `heading` nodes, published as AccessKit `level` (invalid or out-of-range values are ignored) |
 | **name** | Visible text → `label` → `aria-label` (first available) |
 | **description** | `title` / `aria-description` |
 | **value** | Control value metadata (slider value/min/max, input text, progress) |
@@ -55,6 +56,10 @@ Rules:
   the items near its viewport, so each built item carries `aria-setsize` (the
   full item count) and `aria-posinset` (its one-based ordinal), and the
   list's spacer boxes are `aria-hidden`.
+- Headings use `role="heading"` (or `aria-role="heading"`) with `aria-level`
+  in `1..=6` (e.g. `<text role="heading" aria-level="2">Display</text>`),
+  mapping to AccessKit `Role::Heading` and `level`. Out-of-range or
+  non-integer levels are dropped.
 - State attributes (`aria-pressed`, `checked`, `selected`, `expanded`) bind
   reactively like any attribute.
 - A `<popover>` trigger (its `anchor-ref` target) exposes `expanded=true`

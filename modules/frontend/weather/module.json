@@ -1,0 +1,22 @@
+{
+  "name": "@mesh/weather",
+  "version": "0.1.0",
+  "description": "Weather presentation model: current conditions, temperature formatting, semantic weather icons, hourly and daily forecasts, and refresh, for any weather frontend.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "library",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.weather": ">=1.0"
+      }
+    },
+    "provides": {
+      "libraries": [
+        {
+          "namespace": "@mesh/weather",
+          "path": "lib"
+        }
+      ]
+    }
+  }
+}

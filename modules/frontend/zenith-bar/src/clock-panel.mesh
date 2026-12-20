@@ -57,8 +57,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local weather_ok, weather = pcall(require, "mesh.weather")
-if not weather_ok then weather = nil end
+local weather = require("@mesh/weather/model")
 
 local DASHBOARD = "@mesh/zenith-dashboard"
 
@@ -129,25 +128,13 @@ effect(function()
     weeks = list
 end)
 
-local CONDITIONS = {
-    ["clear"] = "weather-clear",
-    ["partly-cloudy"] = "weather-few-clouds",
-    ["cloudy"] = "weather-overcast",
-    ["fog"] = "weather-fog",
-    ["drizzle"] = "weather-showers-scattered",
-    ["rain"] = "weather-showers",
-    ["snow"] = "weather-snow",
-    ["storm"] = "weather-storm",
-}
-
 effect(function()
-    weather_ready = weather ~= nil and weather.available
+    local wx = weather.current()
+    weather_ready = wx.available
     if not weather_ready then return end
-    local condition = weather.condition
-    weather_glyph = condition == "clear" and weather.is_day == false and "weather-clear-night"
-        or CONDITIONS[condition] or "weather-few-clouds"
-    weather_temp = string.format("%d°%s", math.floor(weather.temperature + 0.5), weather.unit)
-    weather_place = weather.location
+    weather_glyph = wx.icon
+    weather_temp = wx.temperature_text
+    weather_place = wx.location
     weather_summary = weather_place ~= "" and t("clock.weather", { temp = weather_temp, place = weather_place }) or weather_temp
 end)
 

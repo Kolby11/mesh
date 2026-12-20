@@ -13,25 +13,20 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local ok, notifications = pcall(require, "mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 
 onopen = nil
 summary = ""
 body = ""
 unread = 0
 
-if ok then
-    effect(function()
-        local list = notifications.available and notifications.notifications or {}
-        unread = #list
-        local latest = list[1]
-        summary = latest and (latest.summary ~= "" and latest.summary or latest.app_name) or t("notifications.none")
-        body = latest and latest.body or t("notifications.caught_up")
-    end)
-else
-    summary = t("notifications.none")
-    body = t("notifications.caught_up")
-end
+effect(function()
+    local list = notifications.list()
+    unread = #list
+    local latest = list[1]
+    summary = latest and (latest.summary ~= "" and latest.summary or latest.app_name) or t("notifications.none")
+    body = latest and latest.body or t("notifications.caught_up")
+end)
 
 function openList()
     if onopen then onopen("notifications") end

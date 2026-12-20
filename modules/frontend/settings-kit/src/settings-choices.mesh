@@ -1,0 +1,66 @@
+<template>
+    <row class="pref-choices kit-choices" role="radiogroup" aria-label={label}>
+        {#for choice in choices key={choice.id}}
+            <button class="pref-choice" class:pref-choice-active={choice.active} role="radio" aria-checked={choice.active}
+                disabled={disabled or choice.disabled == true} onclick={onPick(choice.value)}>
+                <text>{choice.label}</text>
+            </button>
+        {/for}
+    </row>
+</template>
+
+<script lang="luau">
+-- A radio group of chips: `choices` is a list of { id, label, value, active,
+-- disabled? }; picking one calls `onpick(value)`.
+choices = {}
+label = ""
+disabled = false
+onpick = nil
+
+function onPick(value)
+    if onpick and not disabled then onpick(value) end
+end
+</script>
+
+<style>
+    .pref-choices {
+        width: 100%;
+        height: auto;
+        gap: 6px;
+        margin-top: 8px;
+    }
+
+    .kit-choices {
+        margin-top: 0;
+        flex-wrap: wrap;
+    }
+
+    .pref-choice {
+        min-height: 32px;
+        padding: 4px 14px;
+        flex-grow: 0;
+        flex-shrink: 1;
+        justify-content: center;
+        align-items: center;
+        border-radius: var(--radius-md);
+        border-width: 0;
+        background-color: var(--color-surface-container-highest);
+        color: var(--glass-settings-text);
+        font-size: var(--typography-size-sm);
+    }
+
+    .pref-choice:hover {
+        background-color: var(--color-surface-bright);
+    }
+
+    .pref-choice-active,
+    .pref-choice-active:hover {
+        background-color: var(--color-primary);
+        color: var(--color-on-primary);
+        font-weight: 700;
+    }
+
+    .pref-choice:disabled {
+        opacity: 0.4;
+    }
+</style>

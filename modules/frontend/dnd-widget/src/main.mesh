@@ -80,7 +80,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local notifications = require("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 
 ready = false
 open = false
@@ -93,18 +93,18 @@ label = ""
 panel_label = ""
 
 effect(function()
-    ready = notifications.available
-    dnd = ready and notifications.dnd
-    local list = ready and notifications.notifications or {}
-    count = type(list) == "table" and #list or 0
-    count_text = count > 99 and "99+" or tostring(count)
+    local status = notifications.status()
+    ready = status.available
+    dnd = status.dnd
+    count = status.count
+    count_text = status.count_text
     local shown = {}
-    for _, item in (type(list) == "table" and list or {}) do
+    for _, item in notifications.list() do
         shown[#shown + 1] = {
             id = item.id,
-            app = item.app_name or "",
-            summary = item.summary or "",
-            body = item.body or "",
+            app = item.app_name,
+            summary = item.summary,
+            body = item.body,
         }
     end
     items = shown
@@ -124,19 +124,19 @@ effect(function()
 end)
 
 function onToggle()
-    if ready then notifications.set_dnd(not dnd) end
+    notifications.toggle_dnd()
 end
 
 function onSetDnd(value)
-    if ready then notifications.set_dnd(value == true) end
+    notifications.set_dnd(value == true)
 end
 
 function onClear()
-    if ready and count > 0 then notifications.clear() end
+    if count > 0 then notifications.clear() end
 end
 
 function onDismiss(id)
-    if ready then notifications.dismiss(id) end
+    notifications.dismiss(id)
 end
 </script>
 

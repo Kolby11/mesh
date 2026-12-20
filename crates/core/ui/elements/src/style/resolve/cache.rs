@@ -102,28 +102,43 @@ impl Drop for AmbientContextGuard {
 }
 
 type ContextTokenOverrides = Arc<[(String, StyleValue)]>;
+type ContextTokenCacheKey = (
+    u64,
+    mesh_core_theme::ContextSetId,
+    Option<mesh_core_component::style::ModuleScope>,
+);
 
 thread_local! {
-    static CONTEXT_TOKEN_OVERRIDES: RefCell<LruCache<(u64, mesh_core_theme::ContextSetId), ContextTokenOverrides>> =
+    static CONTEXT_TOKEN_OVERRIDES: RefCell<LruCache<ContextTokenCacheKey, ContextTokenOverrides>> =
         RefCell::new(LruCache::new(MAX_CONTEXT_TOKEN_OVERRIDE_ENTRIES));
 }
 
 const MAX_CONTEXT_TOKEN_OVERRIDE_ENTRIES: usize = 128;
 
-/// The custom properties a node with the context set `set` defines so the
-/// theme's `@context` token layers apply to it: empty unless the theme has
-/// layers whose outcome under `set` differs from the surface-root fold.
+/// The custom properties a node with context set `set` and `module_scope`
+/// defines so global and `@module` `@context` token layers apply to it: empty
+/// unless the theme has layers whose outcome under `(set, module_scope)`
+/// differs from the surface-root fold.
 pub(super) fn context_token_overrides(
     theme: &mesh_core_theme::Theme,
     set: mesh_core_theme::ContextSetId,
+    module_scope: Option<&mesh_core_component::style::ModuleScope>,
+    module_id: Option<&str>,
 ) -> ContextTokenOverrides {
-    let key = (theme.revision(), set);
+    let scope = module_scope
+        .cloned()
+        .or_else(|| module_id.map(mesh_core_component::style::ModuleScope::intern));
+    let key = (theme.revision(), set, scope);
     CONTEXT_TOKEN_OVERRIDES.with(|cache| {
         if let Some(overrides) = cache.borrow_mut().get(&key) {
             return overrides.clone();
         }
+        let scope_name = key
+            .2
+            .as_ref()
+            .map(mesh_core_component::style::ModuleScope::as_str);
         let overrides: ContextTokenOverrides = theme
-            .context_token_overrides(set)
+            .context_token_overrides_for_module(set, scope_name)
             .into_iter()
             .map(|(name, value)| (name, StyleValue::Literal(value)))
             .collect();

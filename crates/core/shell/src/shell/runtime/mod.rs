@@ -726,7 +726,15 @@ impl Shell {
                 pending.extend(self.start_queued_profile_switch());
                 pending.extend(self.retry_pending_graph_reconciliation());
                 pending.extend(self.advance_profile_handoff());
-                pending.extend(self.reconcile_output_placement());
+                let placement_requests = self.reconcile_output_placement();
+                let placement_changed = !placement_requests.is_empty();
+                pending.extend(placement_requests);
+                if placement_changed || self.session_lock.phase().is_held() {
+                    // Re-sync lock visibility on the same turn so newly mounted
+                    // per-output lock UIs (from locking or hotplug while locked)
+                    // map immediately without waiting for the next loop turn.
+                    pending.extend(self.sync_session_lock()?);
+                }
                 self.enqueue_effects(std::mem::take(&mut pending));
                 self.process_effects();
                 if self.core.shutting_down {

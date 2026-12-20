@@ -106,17 +106,12 @@ local Volume = require("./volume.mesh")
 local Signals = require("./signals.mesh")
 local Power = require("./power.mesh")
 
-local function optional(name)
-    local ok, service = pcall(require, name)
-    return ok and service or nil
-end
-
-local wm = optional("mesh.wm")
-local system = optional("mesh.system")
+local workspaces_model = require("@mesh/workspaces/model")
+local system_model = require("@mesh/system/model")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
 local network = require("@mesh/network/model")
-local notifications = optional("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 
 local LAB = "@mesh/phosphor-workspace"
 local SETTINGS = "@mesh/settings"
@@ -146,26 +141,14 @@ task.every(60000, tick, { align = "minute" })
 
 workspaces = {}
 effect(function()
-    local occupied = {}
-    local highest = 5
-    local active = 1
-    if wm ~= nil and wm.available then
-        active = wm.active_workspace
-        for _, workspace in wm.workspaces do
-            if workspace.id > 0 then
-                occupied[workspace.id] = (workspace.windows or 0) > 0
-                highest = math.max(highest, math.min(workspace.id, 10))
-            end
-        end
-    end
     local list = {}
-    for id = 1, highest do
+    for _, workspace in workspaces_model.list({ min_slots = 5, max_slots = 10 }) do
         list[#list + 1] = {
-            id = id,
-            tag = string.format("CH%d", id),
-            label = t("rail.workspace", { id = tostring(id) }),
-            active = active == id,
-            occupied = occupied[id] == true,
+            id = workspace.id,
+            tag = string.format("CH%d", workspace.id),
+            label = t("rail.workspace", { id = tostring(workspace.id) }),
+            active = workspace.active,
+            occupied = workspace.occupied,
         }
     end
     workspaces = list
@@ -178,21 +161,19 @@ mem_text = ""
 cpu_hot = false
 sys_title = ""
 effect(function()
-    if system == nil or system.available ~= true then
+    local cpu, mem = system_model.cpu(), system_model.memory()
+    if not cpu.available then
         cpu_text = "--"
         mem_text = t("rail.no_data")
         sys_title = t("rail.sys_offline")
         return
     end
-    local cpu = system.cpu
-    local total = system.memory_total
-    local memory = total > 0 and system.memory_used / total * 100 or 0
-    cpu_end = arc_end(cpu)
-    mem_end = arc_end(memory)
-    cpu_hot = cpu >= 85
-    cpu_text = string.format("%d", math.floor(cpu + 0.5))
-    mem_text = string.format("M%d", math.floor(memory + 0.5))
-    sys_title = t("rail.sys_title", { cpu = cpu_text, memory = string.format("%d", math.floor(memory + 0.5)) })
+    cpu_end = arc_end(cpu.percent)
+    mem_end = arc_end(mem.percent)
+    cpu_hot = cpu.percent >= 85
+    cpu_text = tostring(cpu.percent)
+    mem_text = string.format("M%d", mem.percent)
+    sys_title = t("rail.sys_title", { cpu = cpu_text, memory = tostring(mem.percent) })
 end)
 
 volume_end = "-135"
@@ -259,10 +240,7 @@ has_messages = false
 message_count = "0"
 signal_label = ""
 effect(function()
-    local count = 0
-    if notifications ~= nil and notifications.available then
-        count = #notifications.notifications
-    end
+    local count = notifications.status().count
     has_messages = count > 0
     message_count = count > 9 and "9+" or tostring(count)
     signal_label = count > 0 and t("rail.signals_count", { count = tostring(count) }) or t("rail.signals")
@@ -271,7 +249,7 @@ end)
 lab_open = false
 
 function onWorkspace(id)
-    if wm ~= nil and wm.available then wm.focus_workspace(id) end
+    workspaces_model.focus(id)
 end
 
 function onLab()

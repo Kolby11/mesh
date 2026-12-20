@@ -67,12 +67,12 @@ local function optional(name)
 end
 
 local apps = optional("mesh.apps")
-local wm = optional("mesh.wm")
+local workspaces_model = require("@mesh/workspaces/model")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
 local network = require("@mesh/network/model")
-local system = optional("mesh.system")
-local notifications = optional("mesh.notifications")
+local system_model = require("@mesh/system/model")
+local notifications = require("@mesh/notifications/model")
 
 local function meter(percent)
     local filled = math.clamp(math.floor((percent or 0) / 10 + 0.5), 0, 10)
@@ -112,13 +112,14 @@ end)
 workspaces = computed(function()
     local counts = {}
     local highest = 4
+    local state = workspaces_model.status()
     local active = 1
-    if wm ~= nil and wm.available then
-        active = wm.active_workspace
-        for _, workspace in wm.workspaces do
+    if state.available then
+        active = state.active
+        for _, workspace in workspaces_model.list() do
             if workspace.id > 0 then
-                counts[workspace.id] = workspace.windows or 0
-                if counts[workspace.id] > 0 then highest = math.max(highest, math.min(workspace.id, 9)) end
+                counts[workspace.id] = workspace.windows
+                if workspace.occupied then highest = math.max(highest, math.min(workspace.id, 9)) end
             end
         end
         highest = math.max(highest, math.min(active, 9))
@@ -174,24 +175,25 @@ facts = computed(function()
     else
         rows[#rows + 1] = { id = "network", name = t("screen.network"), value = t("screen.offline") }
     end
-    if system ~= nil and system.available then
-        rows[#rows + 1] = { id = "cpu", name = t("screen.processor"), value = string.format("%s %3d%%", meter(system.cpu), math.floor(system.cpu + 0.5)) }
-        if system.memory_total > 0 then
+    local cpu, mem, disk = system_model.cpu(), system_model.memory(), system_model.disk()
+    if cpu.available then
+        rows[#rows + 1] = { id = "cpu", name = t("screen.processor"), value = string.format("%s %3d%%", meter(cpu.percent), cpu.percent) }
+        if mem.total > 0 then
             rows[#rows + 1] = {
                 id = "memory", name = t("screen.memory"),
-                value = meter(system.memory_used / system.memory_total * 100) .. "  "
-                    .. t("screen.of", { used = gigabytes(system.memory_used), total = gigabytes(system.memory_total) }),
+                value = meter(mem.percent) .. "  "
+                    .. t("screen.of", { used = gigabytes(mem.used), total = gigabytes(mem.total) }),
             }
         end
-        if system.disk_total > 0 then
+        if disk.total > 0 then
             rows[#rows + 1] = {
                 id = "disk", name = t("screen.disk"),
-                value = meter(system.disk_used / system.disk_total * 100) .. "  "
-                    .. t("screen.of", { used = gigabytes(system.disk_used), total = gigabytes(system.disk_total) }),
+                value = meter(disk.percent) .. "  "
+                    .. t("screen.of", { used = gigabytes(disk.used), total = gigabytes(disk.total) }),
             }
         end
     end
-    local count = notifications ~= nil and notifications.available and #notifications.notifications or 0
+    local count = notifications.status().count
     rows[#rows + 1] = { id = "messages", name = t("screen.messages"), value = count > 0 and tostring(count) or t("screen.none") }
     return rows
 end)
@@ -201,7 +203,7 @@ function onLaunch(id)
 end
 
 function onWorkspace(id)
-    if wm ~= nil and wm.available then wm.focus_workspace(id) end
+    workspaces_model.focus(id)
 end
 </script>
 

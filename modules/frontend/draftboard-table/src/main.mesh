@@ -120,7 +120,7 @@ local RulerTop = require("./components/ruler-top.mesh")
 local RulerLeft = require("./components/ruler-left.mesh")
 local t = import("mesh.i18n", "t")
 local media = require("@mesh/media/model")
-local notifications = require("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 
 local MAX_JOTS = 6
 
@@ -249,14 +249,13 @@ if props.part == "mat" then
 
     effect(function()
         local list = {}
-        for index, item in notifications.notifications do
-            if index > 4 then break end
-            local summary = (item.summary or "") ~= "" and item.summary or (item.app_name or "")
+        for _, item in notifications.list({ limit = 4 }) do
+            local summary = item.summary ~= "" and item.summary or item.app_name
             list[#list + 1] = {
                 id = item.id,
                 summary = summary,
-                body = item.body or "",
-                app = mesh.locale.upper(item.app_name or ""),
+                body = item.body,
+                app = mesh.locale.upper(item.app_name),
             }
         end
         memos = list

@@ -4,12 +4,20 @@ use mesh_core_elements::{
     root_transform,
 };
 
+mod behavior;
 mod focus;
 mod frame;
 mod hit_test;
 mod scope;
 mod scroll;
 mod transaction;
+
+pub use behavior::{
+    ELEMENT_BEHAVIOR_TABLE, ElementBehaviorAction, ElementBehaviorEntry, ElementBehaviorState,
+    ElementKeyBehavior, InputEdit, InputState, KeyInput, SliderState, apply_text_insert,
+    dispatch_element_key, element_behavior, handle_input_key, handle_slider_key,
+    handle_slider_key_with_bindings,
+};
 
 pub use scope::{
     active_modal_scope, initial_focus_target, menu_for_key, menu_items, menu_label, nested_menu,

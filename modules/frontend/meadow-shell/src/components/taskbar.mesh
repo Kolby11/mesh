@@ -229,11 +229,11 @@ local function optional(name)
 end
 
 local apps = optional("mesh.apps")
-local wm = optional("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
 local network = require("@mesh/network/model")
-local notifications = optional("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 local session = optional("mesh.session")
 local session_lock = optional("mesh.session-lock")
 local packages = optional("mesh.packages")
@@ -325,12 +325,13 @@ recent = computed(function()
 end)
 
 desks = computed(function()
+    local state = workspaces.status()
     local highest = 4
     local active = 1
-    if wm ~= nil and wm.available then
-        active = wm.active_workspace
-        for _, workspace in wm.workspaces do
-            if workspace.id > 0 and (workspace.windows or 0) > 0 then
+    if state.available then
+        active = state.active
+        for _, workspace in workspaces.list() do
+            if workspace.id > 0 and workspace.occupied then
                 highest = math.max(highest, math.min(workspace.id, 8))
             end
         end
@@ -373,8 +374,7 @@ shells = computed(function()
 end)
 
 notice_count = computed(function()
-    if notifications == nil or notifications.available ~= true then return 0 end
-    return #notifications.notifications
+    return notifications.status().count
 end)
 
 notice_label = computed(function()
@@ -495,7 +495,7 @@ function onPickShell(id)
 end
 
 function onDesk(id)
-    if wm ~= nil and wm.available then wm.focus_workspace(id) end
+    workspaces.focus(id)
 end
 
 function onMenuDesk(id)
@@ -531,7 +531,7 @@ function onVolumeScroll(event)
 end
 
 function onClearNotices()
-    if notifications ~= nil and notifications.available then notifications.clear() end
+    notifications.clear()
 end
 </script>
 

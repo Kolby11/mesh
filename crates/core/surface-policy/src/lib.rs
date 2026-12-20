@@ -7,6 +7,7 @@
 //! those boundary crates can depend on it without forming a cycle.
 
 pub mod outputs;
+pub use outputs::{ExclusiveSurface, SafeAreaInsets, compute_safe_area_insets};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SurfaceRoleKind {
@@ -213,8 +214,8 @@ pub struct SurfacePolicySnapshot {
     pub keyboard_mode: SurfacePolicyKeyboardMode,
     pub margins: [i32; 4],
     pub padding: [u32; 4],
-    /// The connector a layer surface is bound to; `None` lets the
-    /// compositor choose. A layer surface cannot change output, so a change
+    /// The connector a layer or lock surface is bound to; `None` lets the
+    /// compositor choose. Neither role can migrate outputs live, so a change
     /// recreates it.
     pub output: Option<String>,
 }
@@ -255,7 +256,7 @@ pub enum SurfacePolicyDecorations {
     Server,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SurfacePolicyEdge {
     Top,
     Bottom,
@@ -717,6 +718,18 @@ impl SurfacePolicySnapshot {
     pub fn diff(&self, next: &Self) -> SurfacePolicyDiff {
         let change = if self.role != next.role {
             SurfacePolicyChange::RoleTransition
+        } else if self.role == SurfaceRoleKind::Lock {
+            if self.output != next.output {
+                SurfacePolicyChange::LayerRecreate
+            } else if self.padding != next.padding {
+                SurfacePolicyChange::InputRegionOnly
+            } else if self.measurement_changed(next) {
+                SurfacePolicyChange::MeasureAgain
+            } else if self.visible != next.visible {
+                SurfacePolicyChange::VisibilityOnly
+            } else {
+                SurfacePolicyChange::Noop
+            }
         } else if self.role == SurfaceRoleKind::Layer {
             if self.namespace != next.namespace
                 || self.blur != next.blur
@@ -992,6 +1005,29 @@ mod tests {
             previous.diff(&moved).change,
             SurfacePolicyChange::LayerRecreate
         );
+    }
+
+    #[test]
+    fn lock_output_change_requires_recreation() {
+        let previous = SurfacePolicySnapshot {
+            revision: 1,
+            role: SurfaceRoleKind::Lock,
+            output: Some("DP-1".into()),
+            ..SurfacePolicySnapshot::default()
+        };
+
+        let mut moved = previous.clone();
+        moved.revision = 2;
+        moved.output = Some("DP-2".into());
+        let diff = previous.diff(&moved);
+        assert_eq!(diff.change, SurfacePolicyChange::LayerRecreate);
+        assert!(diff.requires_recreation());
+
+        let mut same_output = previous.clone();
+        same_output.revision = 2;
+        same_output.window_title = Some("ignored for lock".into());
+        same_output.margins = [10, 20, 30, 40];
+        assert_eq!(previous.diff(&same_output).change, SurfacePolicyChange::Noop);
     }
 
     #[test]

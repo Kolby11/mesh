@@ -1,6 +1,6 @@
 local test = require("mesh.test")
 
--- The shared page anatomy (src/components/kit): page head or breadcrumb, hero,
+-- The shared page anatomy (@mesh/settings-kit): page head or breadcrumb, hero,
 -- titled groups of rows, object tiles and folded rows, on the pages that use it.
 
 local NETWORK = {
@@ -182,3 +182,33 @@ for _, theme in { "@mesh/tapedeck", "@mesh/material", "@mesh/paper" } do
         h.expect(ui:diagnostics()).count(0)
     end)
 end
+
+test("page and group titles carry heading roles with levels", function(h)
+    local ui = mount(h, NETWORK, "Wi-Fi & Network")
+    local by_name = {}
+    for _, el in ui:all({ role = "heading" }) do
+        by_name[el.name] = el
+    end
+    h.expect(by_name["Wi-Fi & Network"]).exists()
+    h.expect(by_name["Wi-Fi & Network"].attrs["aria-level"]).equals("1")
+    h.expect(by_name["Available networks"]).exists()
+    h.expect(by_name["Available networks"].attrs["aria-level"]).equals("2")
+    h.expect(by_name["Saved networks"]).exists()
+    h.expect(by_name["Saved networks"].attrs["aria-level"]).equals("2")
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("choice rows render through SettingsChoices and write the selected option", function(h)
+    local ui = mount(h, {}, "Language & Time")
+    local sunday = ui:find({ role = "radio", name = "Sunday" })
+    h.expect(sunday.checked).equals(false)
+    sunday:click()
+    h.advance(100)
+    local wrote = nil
+    for _, call in ui:calls("mesh.settings") do
+        if call.method == "set_prop" and call.args.prop == "first_day" then wrote = call end
+    end
+    h.expect(wrote).exists()
+    h.expect(wrote.args.value).equals("sunday")
+    h.expect(ui:diagnostics()).count(0)
+end)

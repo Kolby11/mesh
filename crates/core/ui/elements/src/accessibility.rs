@@ -32,6 +32,7 @@ pub enum AccessibilityRole {
     TabPanel,
     Separator,
     TabList,
+    Heading,
     #[serde(untagged)]
     Custom(String),
 }
@@ -46,6 +47,35 @@ impl std::fmt::Display for AccessibilityRole {
 }
 
 impl AccessibilityRole {
+    /// Canonical kebab-case role name.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Button => "button",
+            Self::Slider => "slider",
+            Self::Label => "label",
+            Self::TextInput => "text-input",
+            Self::Checkbox => "checkbox",
+            Self::Switch => "switch",
+            Self::Region => "region",
+            Self::List => "list",
+            Self::ListItem => "list-item",
+            Self::Image => "image",
+            Self::Toolbar => "toolbar",
+            Self::Menu => "menu",
+            Self::MenuItem => "menu-item",
+            Self::Dialog => "dialog",
+            Self::Alert => "alert",
+            Self::Status => "status",
+            Self::ProgressBar => "progress-bar",
+            Self::Tab => "tab",
+            Self::TabPanel => "tab-panel",
+            Self::Separator => "separator",
+            Self::TabList => "tab-list",
+            Self::Heading => "heading",
+            Self::Custom(custom) => custom.as_str(),
+        }
+    }
+
     /// Parse an author-facing role name while keeping unknown roles available
     /// to automation and downstream accessibility adapters.
     pub fn from_name(role: &str) -> Self {
@@ -71,6 +101,7 @@ impl AccessibilityRole {
             "tab-list" | "tablist" | "tab_list" => Self::TabList,
             "tab-panel" | "tabpanel" | "tab_panel" => Self::TabPanel,
             "separator" => Self::Separator,
+            "heading" => Self::Heading,
             custom => Self::Custom(custom.to_string()),
         }
     }
@@ -117,6 +148,8 @@ pub struct AccessibilityInfo {
     pub position_in_set: Option<u32>,
     /// Authored `aria-orientation`; a tab list without one is horizontal.
     pub orientation: Option<AccessibilityOrientation>,
+    /// Heading or hierarchical level (`aria-level`, valid integer `1..=6`).
+    pub level: Option<u8>,
 }
 
 impl Default for AccessibilityInfo {
@@ -134,6 +167,7 @@ impl Default for AccessibilityInfo {
             set_size: None,
             position_in_set: None,
             orientation: None,
+            level: None,
         }
     }
 }
@@ -543,6 +577,7 @@ struct NormalizationAttributes<'a> {
     aria_description: Option<&'a String>,
     aria_keyshortcuts: Option<&'a String>,
     aria_label: Option<&'a String>,
+    aria_level: Option<&'a String>,
     aria_orientation: Option<&'a String>,
     aria_posinset: Option<&'a String>,
     aria_role: Option<&'a String>,
@@ -589,6 +624,7 @@ impl<'a> NormalizationAttributes<'a> {
                 "aria-description" => slots.aria_description = Some(text),
                 "aria-keyshortcuts" => slots.aria_keyshortcuts = Some(text),
                 "aria-label" => slots.aria_label = Some(text),
+                "aria-level" => slots.aria_level = Some(text),
                 "aria-orientation" => slots.aria_orientation = Some(text),
                 "aria-posinset" => slots.aria_posinset = Some(text),
                 "aria-role" => slots.aria_role = Some(text),
@@ -732,6 +768,16 @@ fn normalized_info(
         .and_then(|value| AccessibilityOrientation::from_name(value))
         .or((info.role == AccessibilityRole::TabList).then_some(AccessibilityOrientation::Horizontal))
         .filter(|_| !hidden);
+    info.level = if let Some(level) = attributes.aria_level {
+        level
+            .trim()
+            .parse::<u8>()
+            .ok()
+            .filter(|value| (1..=6).contains(value))
+    } else {
+        info.level.filter(|value| (1..=6).contains(value))
+    }
+    .filter(|_| !hidden);
     info.keyboard_shortcut = attributes
         .aria_keyshortcuts
         .or(attributes.key)
@@ -1181,6 +1227,74 @@ mod tests {
             .find(|node| node.info.set_size == Some(2000))
             .expect("published with its set");
         assert_eq!(published.info.position_in_set, Some(13));
+    }
+
+    #[test]
+    fn heading_role_and_aria_level_normalize_and_validate_bounds() {
+        assert_eq!(AccessibilityRole::from_name("heading"), AccessibilityRole::Heading);
+        assert_eq!(AccessibilityRole::from_name("HEADING"), AccessibilityRole::Heading);
+        assert_eq!(AccessibilityRole::Heading.as_str(), "heading");
+
+        let mut root = WidgetNode::new("box");
+        let mut h2 = WidgetNode::new("text");
+        attr(&mut h2, "role", "heading");
+        attr(&mut h2, "aria-level", "2");
+        attr(&mut h2, "content", "Appearance");
+
+        let mut h6 = WidgetNode::new("text");
+        attr(&mut h6, "aria-role", "heading");
+        attr(&mut h6, "aria-level", " 6 ");
+        attr(&mut h6, "content", "Footnote");
+
+        let mut out_of_range = WidgetNode::new("text");
+        attr(&mut out_of_range, "role", "heading");
+        attr(&mut out_of_range, "aria-level", "7");
+        attr(&mut out_of_range, "content", "Too deep");
+
+        let mut zero = WidgetNode::new("text");
+        attr(&mut zero, "role", "heading");
+        attr(&mut zero, "aria-level", "0");
+
+        let mut non_numeric = WidgetNode::new("text");
+        attr(&mut non_numeric, "role", "heading");
+        attr(&mut non_numeric, "aria-level", "high");
+
+        let mut hidden = WidgetNode::new("text");
+        attr(&mut hidden, "role", "heading");
+        attr(&mut hidden, "aria-level", "1");
+        attr(&mut hidden, "aria-hidden", "true");
+
+        root.children
+            .extend([h2, h6, out_of_range, zero, non_numeric, hidden]);
+        normalize_accessibility(&mut root);
+
+        assert_eq!(root.children[0].accessibility.role, AccessibilityRole::Heading);
+        assert_eq!(root.children[0].accessibility.level, Some(2));
+        assert_eq!(root.children[0].accessibility.label.as_deref(), Some("Appearance"));
+
+        assert_eq!(root.children[1].accessibility.role, AccessibilityRole::Heading);
+        assert_eq!(root.children[1].accessibility.level, Some(6));
+
+        assert_eq!(root.children[2].accessibility.role, AccessibilityRole::Heading);
+        assert_eq!(root.children[2].accessibility.level, None);
+
+        assert_eq!(root.children[3].accessibility.level, None);
+        assert_eq!(root.children[4].accessibility.level, None);
+        assert_eq!(root.children[5].accessibility.level, None);
+
+        // Removing `aria-level` clears the derived level on re-normalization.
+        root.children[0].attributes.remove(Prop::AriaLevel);
+        normalize_accessibility(&mut root);
+        assert_eq!(root.children[0].accessibility.level, None);
+
+        let snapshot = AccessibilityTree::publish(&root);
+        let heading = snapshot
+            .nodes
+            .iter()
+            .find(|node| node.info.label.as_deref() == Some("Footnote"))
+            .expect("published heading");
+        assert_eq!(heading.info.role, AccessibilityRole::Heading);
+        assert_eq!(heading.info.level, Some(6));
     }
 
     #[test]

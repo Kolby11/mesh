@@ -611,7 +611,7 @@ impl ScriptContext {
             let Some((id, body)) = self.tasks.lock().unwrap().pop_due(now) else {
                 break;
             };
-            let _budget = self.realm_policy.begin_callback();
+            let guard = self.begin_callback();
             let result = match body {
                 TaskBody::Call(key) => lua
                     .registry_value::<Function>(&key)
@@ -631,8 +631,16 @@ impl ScriptContext {
                     callback.and_then(|callback| callback.call::<()>(()))
                 }
             };
-            if let Err(error) = result {
-                errors.push(map_lua_error(error));
+            match result {
+                Ok(()) => {
+                    if let Err(limit) = guard.finish() {
+                        errors.push(ScriptError::ResourceLimit(limit));
+                    }
+                }
+                Err(error) => {
+                    drop(guard);
+                    errors.push(map_lua_error(error));
+                }
             }
         }
         self.sync_state_from_lua();

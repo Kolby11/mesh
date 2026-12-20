@@ -9,6 +9,9 @@
       "interfaces": {
         "mesh.wm": ">=1.0"
       },
+      "modules": {
+        "@mesh/workspaces": ">=0.1.0"
+      },
       "capabilities": [
         "service.wm.read"
       ]

@@ -67,15 +67,9 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local clock_model = require("@mesh/clock/model")
-
-local function optional(name)
-    local ok, service = pcall(require, name)
-    return ok and service or nil
-end
-
 local media = require("@mesh/media/model")
-local notifications = optional("mesh.notifications")
-local weather = optional("mesh.weather")
+local notifications = require("@mesh/notifications/model")
+local weather = require("@mesh/weather/model")
 
 local store
 
@@ -128,15 +122,15 @@ function init(self)
 end
 
 effect(function()
-    if weather == nil or weather.available ~= true then
+    local wx = weather.current()
+    if not wx.available then
         weather_label = ""
         return
     end
-    local place = weather.location
-    weather_label = t(place ~= "" and "weather.line" or "weather.line_here", {
-        temperature = string.format("%d°", math.floor(weather.temperature + 0.5)),
-        condition = t("weather." .. weather.condition),
-        place = weather.location,
+    weather_label = t(wx.location ~= "" and "weather.line" or "weather.line_here", {
+        temperature = wx.temperature_short,
+        condition = t("weather." .. wx.condition),
+        place = wx.location,
     })
 end)
 
@@ -153,16 +147,13 @@ end)
 
 effect(function()
     local list = {}
-    if notifications ~= nil and notifications.available then
-        for _, note in notifications.notifications do
-            if #list >= 4 then break end
-            local ok, stamp = pcall(mesh.locale.format_time, math.floor(note.time or 0))
-            list[#list + 1] = {
-                id = note.id,
-                time = ok and stamp or "",
-                summary = (note.summary or "") ~= "" and note.summary or (note.app_name or ""),
-            }
-        end
+    for _, note in notifications.list({ limit = 4 }) do
+        local ok, stamp = pcall(mesh.locale.format_time, math.floor(note.time))
+        list[#list + 1] = {
+            id = note.id,
+            time = ok and stamp or "",
+            summary = note.summary ~= "" and note.summary or note.app_name,
+        }
     end
     letters = list
 end)
@@ -241,7 +232,7 @@ function onClearDone()
 end
 
 function onDismiss(id)
-    if notifications and notifications.available then notifications.dismiss(id) end
+    notifications.dismiss(id)
 end
 </script>
 

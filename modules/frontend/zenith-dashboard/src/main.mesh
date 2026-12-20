@@ -154,9 +154,9 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local clock_model = require("@mesh/clock/model")
-local system = require("mesh.system")
+local system_model = require("@mesh/system/model")
 local media = require("@mesh/media/model")
-local weather = require("mesh.weather")
+local weather = require("@mesh/weather/model")
 local device_ok, device = pcall(require, "mesh.device")
 if not device_ok then device = nil end
 
@@ -193,13 +193,11 @@ function onTab(id)
     page = id
 end
 
-local function duration(seconds)
-    seconds = math.max(0, math.floor(seconds or 0))
-    local days, hours, minutes = seconds // 86400, (seconds % 86400) // 3600, (seconds % 3600) // 60
-    if days > 0 then
-        return t("dashboard.uptime_days", { days = tostring(days), hours = tostring(hours) })
+local function duration(up)
+    if up.days > 0 then
+        return t("dashboard.uptime_days", { days = tostring(up.days), hours = tostring(up.hours) })
     end
-    return t("dashboard.uptime", { hours = tostring(hours), minutes = string.format("%02d", minutes) })
+    return t("dashboard.uptime", { hours = tostring(up.hours), minutes = string.format("%02d", up.minutes) })
 end
 
 local function noon(year, month, day)
@@ -253,13 +251,9 @@ task.every(60000, tick, { align = "minute" })
 effect(function()
     local name = device and device.available and device.hostname or ""
     host_label = name ~= "" and name or t("dashboard.host")
-    uptime_label = system.available and duration(system.uptime) or ""
+    local up = system_model.uptime()
+    uptime_label = up.available and duration(up) or ""
 end)
-
-local function percent(used, total)
-    if not total or total <= 0 then return 0 end
-    return math.clamp((used or 0) / total * 100, 0, 100)
-end
 
 local function gib(bytes)
     return string.format("%.1f", (bytes or 0) / 1073741824)
@@ -279,43 +273,29 @@ local function make_gauge(id, glyph, label, fraction, detail)
 end
 
 effect(function()
-    local ready = system.available
-    local cpu = ready and system.cpu or 0
-    local memory = ready and percent(system.memory_used, system.memory_total) or 0
-    local disk = ready and percent(system.disk_used, system.disk_total) or 0
+    local cpu, mem, disk = system_model.cpu(), system_model.memory(), system_model.disk()
+    local ready = cpu.available
     gauges = {
-        make_gauge("cpu", "utilities-system-monitor", t("performance.cpu"), cpu / 100,
-            ready and system.temperature and t("performance.temperature", { value = string.format("%d", math.floor(system.temperature + 0.5)) }) or ""),
-        make_gauge("memory", "memory", t("performance.memory"), memory / 100,
-            ready and t("performance.of", { used = gib(system.memory_used), total = gib(system.memory_total) }) or ""),
-        make_gauge("disk", "drive-harddisk", t("performance.disk"), disk / 100,
-            ready and t("performance.of", { used = gib(system.disk_used), total = gib(system.disk_total) }) or ""),
+        make_gauge("cpu", cpu.icon, t("performance.cpu"), cpu.ratio,
+            ready and cpu.temperature and t("performance.temperature", { value = string.format("%d", math.floor(cpu.temperature + 0.5)) }) or ""),
+        make_gauge("memory", mem.icon, t("performance.memory"), mem.ratio,
+            ready and t("performance.of", { used = gib(mem.used), total = gib(mem.total) }) or ""),
+        make_gauge("disk", disk.icon, t("performance.disk"), disk.ratio,
+            ready and t("performance.of", { used = gib(disk.used), total = gib(disk.total) }) or ""),
     }
 end)
 
-local CONDITIONS = {
-    ["clear"] = "weather-clear",
-    ["partly-cloudy"] = "weather-few-clouds",
-    ["cloudy"] = "weather-overcast",
-    ["fog"] = "weather-fog",
-    ["drizzle"] = "weather-showers-scattered",
-    ["rain"] = "weather-showers",
-    ["snow"] = "weather-snow",
-    ["storm"] = "weather-storm",
-}
-
 effect(function()
-    if weather.available ~= true then
+    local wx = weather.current()
+    if not wx.available then
         weather_glyph = "weather-few-clouds"
         weather_temp = "--"
         weather_label = t("weather.unavailable")
         return
     end
-    local condition = weather.condition
-    weather_glyph = condition == "clear" and weather.is_day == false and "weather-clear-night"
-        or CONDITIONS[condition] or "weather-few-clouds"
-    weather_temp = string.format("%d°%s", math.floor(weather.temperature + 0.5), weather.unit)
-    weather_label = weather.location
+    weather_glyph = wx.icon
+    weather_temp = wx.temperature_text
+    weather_label = wx.location
 end)
 
 effect(function()

@@ -122,16 +122,16 @@ local Status = require("./components/status.mesh")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local t = import("mesh.i18n", "t")
 local theme = require("mesh.theme")
-local wm = require("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 local settings_ok, settings_service = pcall(require, "mesh.settings")
 if not settings_ok then settings_service = nil end
 
 -- Solid themes declare no compositor glass; the plugin draws behind these
--- surfaces only when the active theme wants it. Reading `wm.available`
+-- surfaces only when the active theme wants it. Reading `workspaces.status`
 -- reapplies it when the provider (re)starts.
 effect(function()
     local wanted = theme.compositor_glass
-    if wm.available and wanted ~= nil then wm.set_glass_enabled(wanted) end
+    if wanted ~= nil then workspaces.set_glass_enabled(wanted) end
 end)
 
 -- Surfaces above windows are drawn by the compositor's glass plugin, which
@@ -152,14 +152,14 @@ end
 local applied_glass = nil
 effect(function()
     local blur, liquid = saved_glass_strength()
-    if not wm.available then
+    if not workspaces.status().available then
         applied_glass = nil
         return
     end
     local key = tostring(blur) .. "/" .. tostring(liquid)
     if key == applied_glass then return end
     applied_glass = key
-    wm.set_glass_strength(blur, liquid)
+    workspaces.set_glass_strength(blur, liquid)
 end)
 
 -- Settings, the dashboard, the wallpaper picker and the radial launcher share
@@ -191,8 +191,7 @@ tasks = {}
 
 effect(function()
     if props.desktop_layout == "floating" then
-        local window = wm.active_window
-        window_title = window and window.title or ""
+        window_title = workspaces.window().title
     elseif props.desktop_layout == "tapedeck" or props.desktop_layout == "rail" then
         local running = {}
         for _, app in apps.apps do

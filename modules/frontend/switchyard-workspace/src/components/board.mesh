@@ -71,8 +71,8 @@ local media = require("@mesh/media/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local clock_model = require("@mesh/clock/model")
-local notifications = require("mesh.notifications")
-local system = require("mesh.system")
+local notifications = require("@mesh/notifications/model")
+local system_model = require("@mesh/system/model")
 
 local TITLE_CELLS = 18
 
@@ -139,20 +139,20 @@ effect(function()
         status = not present and t("status.mains") or (cell.charging and t("board.charging", { value = tostring(level) }) or mesh.locale.format_percent(level)),
         tone = (not present or cell.charging or level >= 50) and "go" or level >= 20 and "hold" or "stop",
     }
-    local ready = notifications.available
-    local count = ready and #notifications.notifications or 0
+    local notices = notifications.status()
+    local count = notices.count
     list[3] = {
         id = "msg", alt = true, time = "--:--", plat = "4",
         dest = mesh.locale.upper(t("board.messages")),
-        status = ready and notifications.dnd and t("board.quiet") or count > 0 and t("board.new", { count = tostring(count) }) or t("board.clear"),
+        status = notices.dnd and t("board.quiet") or count > 0 and t("board.new", { count = tostring(count) }) or t("board.clear"),
         tone = count > 0 and "hold" or "go",
     }
-    local cpu = system.available and math.floor(system.cpu + 0.5) or nil
+    local cpu = system_model.cpu()
     list[4] = {
         id = "sys", alt = false, time = "--:--", plat = "5",
         dest = mesh.locale.upper(t("board.load")),
-        status = cpu and mesh.locale.format_percent(cpu) or "--",
-        tone = not cpu and "stop" or cpu >= 85 and "stop" or cpu >= 50 and "hold" or "go",
+        status = cpu.available and cpu.text or "--",
+        tone = not cpu.available and "stop" or cpu.percent >= 85 and "stop" or cpu.percent >= 50 and "hold" or "go",
     }
     rows = list
 end)

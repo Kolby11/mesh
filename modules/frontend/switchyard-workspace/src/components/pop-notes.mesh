@@ -37,19 +37,20 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local notifications = require("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 notes_open = false
 
 effect(function()
-    notes_ready = notifications.available
-    dnd = notes_ready and notifications.dnd
+    local status = notifications.status()
+    notes_ready = status.available
+    dnd = status.dnd
     local list = {}
-    for _, note in (notes_ready and notifications.notifications or {}) do
+    for _, note in notifications.list() do
         list[#list + 1] = {
             id = note.id,
-            app = (note.app_name or "") ~= "" and note.app_name or t("notes.app"),
-            summary = note.summary or "",
-            body = note.body or "",
+            app = note.app_name ~= "" and note.app_name or t("notes.app"),
+            summary = note.summary,
+            body = note.body,
         }
     end
     notes = list
@@ -57,7 +58,7 @@ effect(function()
 end)
 
 function onNotesOpen() end
-function toggleDnd() if notes_ready then notifications.set_dnd(not dnd) end end
-function clearNotes() if notes_ready then notifications.clear() end end
-function dismiss(id) if notes_ready then notifications.dismiss(id) end end
+function toggleDnd() notifications.toggle_dnd() end
+function clearNotes() notifications.clear() end
+function dismiss(id) notifications.dismiss(id) end
 </script>

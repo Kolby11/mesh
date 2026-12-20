@@ -73,17 +73,12 @@ local BrightnessControl = require("@mesh/brightness-widget")
 local DndControl = require("@mesh/dnd-widget")
 local t = import("mesh.i18n", "t")
 
-local function optional(name)
-    local ok, service = pcall(require, name)
-    return ok and service or nil
-end
-
-local wm = optional("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
 local network = require("@mesh/network/model")
-local notifications = optional("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 
 -- The moon is a disk of radius 170 centred at (260, 176) in the 460x420
 -- surface; the lit crescent is that disk minus the same disk shifted by
@@ -124,32 +119,24 @@ note_count_text = ""
 notes_label = ""
 
 effect(function()
-    local count = math.clamp(math.floor(tonumber(props.phases) or 6), 1, 10)
-    local occupied = {}
-    local active = 1
-    if wm and wm.available then
-        active = wm.active_workspace
-        for _, workspace in wm.workspaces do
-            if workspace.id > 0 then
-                occupied[workspace.id] = (workspace.windows or 0) > 0
-                count = math.max(count, math.min(workspace.id, 10))
-            end
-        end
-    end
+    local min_count = math.clamp(math.floor(tonumber(props.phases) or 6), 1, 10)
+    local items = workspaces.list({ min_slots = min_count, max_slots = 10 })
+    local count = #items
     -- Phases sit on a ring just outside the crescent, spread across its
     -- lit lower-left quarter.
     local first, last = 98, 192
     local step = count > 1 and (last - first) / (count - 1) or 0
     local list = {}
-    for id = 1, count do
+    for _, workspace in items do
+        local id = workspace.id
         local x, y = arc_point(R + 26, last - (id - 1) * step)
         list[id] = {
             id = id,
             x = string.format("%dpx", math.floor(x - 13)),
             y = string.format("%dpx", math.floor(y - 13)),
             label = t("moon.workspace", { id = tostring(id) }),
-            active = active == id,
-            occupied = occupied[id] == true,
+            active = workspace.active,
+            occupied = workspace.occupied,
         }
     end
     phases = list
@@ -200,10 +187,7 @@ effect(function()
 end)
 
 effect(function()
-    local count = 0
-    if notifications and notifications.available then
-        count = #notifications.notifications
-    end
+    local count = notifications.status().count
     note_count = count
     note_count_text = tostring(count)
     notes_label = t("moon.notes", { count = tostring(count) })
@@ -220,7 +204,7 @@ tick()
 task.every(60000, tick, { align = "minute" })
 
 function onWorkspace(id)
-    if wm and wm.available then wm.focus_workspace(id) end
+    workspaces.focus(id)
 end
 
 function onSettings()

@@ -128,12 +128,12 @@ local VolumePop = require("./pop-volume.mesh")
 local NotesPop = require("./pop-notes.mesh")
 local PowerPop = require("./pop-power.mesh")
 local t = import("mesh.i18n", "t")
-local wm = require("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
-local notifications = require("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 
 -- Slot widths in shelf order; the plank's top edge is the quadratic
 -- y = 4 + 140 t (1 - t) in a 100-unit view box drawn 80 px tall, so a slot
@@ -174,23 +174,16 @@ tick()
 task.every(60000, tick, { align = "minute" })
 
 effect(function()
-    local active = wm.available and wm.active_workspace or 1
-    local occupied = {}
-    if wm.available then
-        for _, workspace in wm.workspaces do
-            occupied[workspace.id] = (workspace.windows or 0) > 0
-        end
-    end
     local list = {}
-    for id = 1, 5 do
-        list[id] = {
-            id = id,
-            number = tostring(id),
-            active = active == id,
-            occupied = occupied[id] == true,
-            label = t("shelf.workspace", { id = tostring(id) }),
-            lift = drops[id + 1],
-            tab = 1 + id,
+    for _, workspace in workspaces.list({ min_slots = 5, max_slots = 5 }) do
+        list[workspace.id] = {
+            id = workspace.id,
+            number = tostring(workspace.id),
+            active = workspace.active,
+            occupied = workspace.occupied,
+            label = t("shelf.workspace", { id = tostring(workspace.id) }),
+            lift = drops[workspace.id + 1],
+            tab = 1 + workspace.id,
         }
     end
     cups = list
@@ -234,14 +227,14 @@ effect(function()
 end)
 
 effect(function()
-    local ready = notifications.available
-    dnd = ready and notifications.dnd
-    note_count = ready and #notifications.notifications or 0
+    local status = notifications.status()
+    dnd = status.dnd
+    note_count = status.count
     notes_label = note_count > 0 and t("notes.count", { count = tostring(note_count) }) or t("notes.label")
 end)
 
 function onWorkspace(id)
-    if wm.available then wm.focus_workspace(id) end
+    workspaces.focus(id)
 end
 
 function playPause() if media_ready then media.toggle() end end

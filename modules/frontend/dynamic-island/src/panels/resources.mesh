@@ -49,7 +49,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local ok, system = pcall(require, "mesh.system")
+local system_model = require("@mesh/system/model")
 
 ready = false
 cpu_label = "0%"
@@ -66,72 +66,64 @@ local function gib(bytes)
     return string.format("%.1f", (bytes or 0) / GIB)
 end
 
-local function rate(bytes)
-    local value = tonumber(bytes) or 0
-    if value >= 1024 * 1024 then return string.format("%.1f MB/s", value / 1024 / 1024) end
-    return string.format("%.0f KB/s", value / 1024)
-end
-
-local function fraction(used, total)
-    if not total or total <= 0 then return 0 end
-    return math.clamp(math.floor(used / total * 1000), 0, 1000)
-end
-
 effect(function()
-    ready = ok and system.available
+    local snap = system_model.snapshot()
+    ready = snap.available
     if not ready then return end
-    cpu_label = string.format("%d%%", math.round(system.cpu))
-    cpu_note = system.cpu_frequency_mhz ~= nil and string.format("%.2f GHz", system.cpu_frequency_mhz / 1000) or ""
+    local cpu, mem, disk, gpu = snap.cpu, snap.memory, snap.disk, snap.gpu
+    cpu_label = string.format("%d%%", cpu.percent)
+    cpu_note = cpu.frequency_ghz ~= nil and string.format("%.2f GHz", cpu.frequency_ghz) or ""
     local bars = {}
-    for _, sample in system.cpu_history do
+    for _, sample in cpu.history do
         table.insert(bars, math.clamp(sample / 100, 0, 1))
     end
     cpu_bars = bars
+    local mem_frac = math.floor(mem.ratio * 1000)
+    local disk_frac = math.floor(disk.ratio * 1000)
     local list = {}
     table.insert(list, {
-        id = "memory", icon = "memory", label = t("resources.memory"),
-        value = string.format("%d%%", math.round(fraction(system.memory_used, system.memory_total) / 10)),
-        fraction = fraction(system.memory_used, system.memory_total),
-        detail = t("resources.of", { used = gib(system.memory_used), total = gib(system.memory_total) }),
-        hot = fraction(system.memory_used, system.memory_total) > 900,
+        id = "memory", icon = mem.icon, label = t("resources.memory"),
+        value = string.format("%d%%", mem.percent),
+        fraction = mem_frac,
+        detail = t("resources.of", { used = gib(mem.used), total = gib(mem.total) }),
+        hot = mem_frac > 900,
     })
     table.insert(list, {
-        id = "disk", icon = "drive-harddisk", label = t("resources.disk"),
-        value = string.format("%d%%", math.round(fraction(system.disk_used, system.disk_total) / 10)),
-        fraction = fraction(system.disk_used, system.disk_total),
-        detail = t("resources.of", { used = gib(system.disk_used), total = gib(system.disk_total) }),
-        hot = fraction(system.disk_used, system.disk_total) > 900,
+        id = "disk", icon = disk.icon, label = t("resources.disk"),
+        value = string.format("%d%%", disk.percent),
+        fraction = disk_frac,
+        detail = t("resources.of", { used = gib(disk.used), total = gib(disk.total) }),
+        hot = disk_frac > 900,
     })
-    if system.temperature ~= nil then
+    if cpu.temperature ~= nil then
         table.insert(list, {
             id = "temperature", icon = "sensors-temperature", label = t("resources.temperature"),
-            value = string.format("%d°C", math.round(system.temperature)),
-            fraction = math.clamp(math.floor(system.temperature / 100 * 1000), 0, 1000),
-            detail = t("resources.cpu"), hot = system.temperature >= 85,
+            value = string.format("%d°C", math.round(cpu.temperature)),
+            fraction = math.clamp(math.floor(cpu.temperature / 100 * 1000), 0, 1000),
+            detail = t("resources.cpu"), hot = cpu.temperature >= 85,
         })
     end
-    if system.gpu ~= nil then
+    if gpu.present then
         table.insert(list, {
-            id = "gpu", icon = "video-display", label = t("resources.gpu"),
-            value = string.format("%d%%", math.round(system.gpu)),
-            fraction = math.clamp(math.floor(system.gpu * 10), 0, 1000),
-            detail = system.gpu_temperature ~= nil and string.format("%d°C", math.round(system.gpu_temperature)) or "",
-            hot = system.gpu >= 95,
+            id = "gpu", icon = gpu.icon, label = t("resources.gpu"),
+            value = string.format("%d%%", gpu.percent),
+            fraction = math.floor(gpu.ratio * 1000),
+            detail = gpu.temperature ~= nil and string.format("%d°C", math.round(gpu.temperature)) or "",
+            hot = gpu.state == "high",
         })
-    elseif system.swap_total ~= nil and system.swap_total > 0 then
+    elseif mem.swap_available then
         table.insert(list, {
             id = "swap", icon = "memory", label = t("resources.swap"),
-            value = string.format("%d%%", math.round(fraction(system.swap_used, system.swap_total) / 10)),
-            fraction = fraction(system.swap_used, system.swap_total),
-            detail = t("resources.of", { used = gib(system.swap_used), total = gib(system.swap_total) }),
+            value = string.format("%d%%", mem.swap_percent),
+            fraction = math.floor(mem.swap_ratio * 1000),
+            detail = t("resources.of", { used = gib(mem.swap_used), total = gib(mem.swap_total) }),
             hot = false,
         })
     end
     meters = list
-    download = rate(system.net_rx)
-    upload = rate(system.net_tx)
-    local seconds = math.floor(system.uptime)
-    uptime = t("resources.uptime", { hours = seconds // 3600, minutes = (seconds % 3600) // 60 })
+    download = snap.network.rx_text
+    upload = snap.network.tx_text
+    uptime = t("resources.uptime", { hours = snap.uptime.total_hours, minutes = snap.uptime.minutes })
 end)
 </script>
 

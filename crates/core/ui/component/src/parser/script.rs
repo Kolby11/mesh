@@ -912,6 +912,16 @@ pub fn split_module_path(source: &str) -> Option<(&str, &str)> {
     Some((&source[..1 + scope.len() + 1 + name.len()], path))
 }
 
+fn is_scoped_module_id(source: &str) -> bool {
+    let Some(body) = source.strip_prefix('@') else {
+        return false;
+    };
+    let Some((scope, name)) = body.split_once('/') else {
+        return false;
+    };
+    !scope.is_empty() && !name.is_empty() && !name.contains('/') && !body.contains('@')
+}
+
 fn classify_import_target(source: &str) -> Option<ComponentImportTarget> {
     if source.starts_with("./")
         || source.starts_with("../")
@@ -920,7 +930,7 @@ fn classify_import_target(source: &str) -> Option<ComponentImportTarget> {
     {
         return Some(ComponentImportTarget::ComponentLocal(source.to_string()));
     }
-    if source.starts_with("@mesh/") && !source["@mesh/".len()..].contains('/') {
+    if is_scoped_module_id(source) {
         return Some(ComponentImportTarget::ComponentModule(source.to_string()));
     }
     if let Some((module, path)) = split_module_path(source) {
@@ -965,6 +975,50 @@ fn unfinished_member_recovery_keeps_each_occurrence_once() {
     assert_eq!(paths.len(), 2);
     assert!(paths.iter().all(|access| access.path == ["model", "value"]));
     assert_ne!(paths[0].spans, paths[1].spans);
+}
+
+#[test]
+fn scoped_module_requires_outside_mesh_scope_parse_as_component_modules() {
+    let source = r#"
+<template>
+  <AliceWidget />
+  <AliceView />
+</template>
+<script lang="luau">
+local AliceWidget = require("@alice/widget")
+local AliceView = require("@alice/widget/view")
+local Local = require("@src/local.mesh")
+</script>
+"#;
+    let file = super::parse_component(source).unwrap();
+    let targets: Vec<_> = file
+        .imports
+        .iter()
+        .map(|import| (import.alias.as_str(), import.target.clone()))
+        .collect();
+    assert_eq!(
+        targets,
+        vec![
+            (
+                "AliceWidget",
+                ComponentImportTarget::ComponentModule("@alice/widget".into()),
+            ),
+            (
+                "AliceView",
+                ComponentImportTarget::ModulePath {
+                    module: "@alice/widget".into(),
+                    path: "view".into(),
+                },
+            ),
+            (
+                "Local",
+                ComponentImportTarget::ComponentLocal("@src/local.mesh".into()),
+            ),
+        ]
+    );
+    assert_eq!(classify_import_target("@/widget"), None);
+    assert_eq!(classify_import_target("@alice/"), None);
+    assert_eq!(classify_import_target("@alice/widget@1.0"), None);
 }
 
 #[test]

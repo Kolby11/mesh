@@ -289,7 +289,9 @@ impl WaylandSurfaceBackend {
         if self.state.session_lock.status == SessionLockStatus::Unlocked {
             return;
         }
-        self.state.create_fallback_lock_surface(&output);
+        if self.state.output_state.outputs().any(|live| live == output) {
+            self.state.create_fallback_lock_surface(&output);
+        }
     }
 }
 

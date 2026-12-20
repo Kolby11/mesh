@@ -238,7 +238,7 @@ impl<'a> StyleResolver<'a> {
         context: StyleContext,
         target_ids: &std::collections::HashSet<crate::tree::NodeId>,
     ) {
-        let index = StyleRuleIndex::new(rules);
+        let index = StyleRuleIndex::for_owned_rules(rules);
         self.restyle_subtree_for_ids_with_index(node, rules, &index, context, target_ids);
     }
 

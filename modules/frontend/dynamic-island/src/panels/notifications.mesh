@@ -54,7 +54,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local ok, notifications = pcall(require, "mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 
 available = false
 dnd = false
@@ -68,45 +68,44 @@ local function when(time)
 end
 
 effect(function()
-    available = ok and notifications.available
-    dnd = available and notifications.dnd
+    local status = notifications.status()
+    available = status.available
+    dnd = status.dnd
     local list = {}
-    if available then
-        for _, entry in notifications.notifications do
-            local actions = {}
-            for _, action in entry.actions do
-                if action.key ~= "default" and action.label ~= "" then table.insert(actions, action) end
-            end
-            table.insert(list, {
-                id = entry.id,
-                app = entry.app_name ~= "" and entry.app_name or t("notifications.app"),
-                icon = entry.app_icon ~= "" and entry.app_icon or "notifications",
-                image = entry.image,
-                summary = entry.summary,
-                body = entry.body,
-                urgent = entry.urgency >= 2,
-                when = when(entry.time),
-                actions = actions,
-            })
+    for _, entry in notifications.list() do
+        local actions = {}
+        for _, action in entry.actions do
+            if action.label ~= "" then table.insert(actions, action) end
         end
+        table.insert(list, {
+            id = entry.id,
+            app = entry.app_name ~= "" and entry.app_name or t("notifications.app"),
+            icon = entry.icon_name,
+            image = entry.image,
+            summary = entry.summary,
+            body = entry.body,
+            urgent = entry.critical,
+            when = when(entry.time),
+            actions = actions,
+        })
     end
     items = list
 end)
 
 function onDnd(value)
-    if available then notifications.set_dnd(value == true) end
+    notifications.set_dnd(value == true)
 end
 
 function onClear()
-    if available then notifications.clear() end
+    notifications.clear()
 end
 
 function dismiss(id)
-    if available then notifications.dismiss(id) end
+    notifications.dismiss(id)
 end
 
 function invoke(id, key)
-    if available then notifications.invoke(id, key) end
+    notifications.invoke(id, key)
 end
 </script>
 

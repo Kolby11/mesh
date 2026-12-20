@@ -19,6 +19,7 @@ mod proxy;
 mod runtime;
 mod state;
 
+pub use crate::policy::ContextBudgetCounters;
 pub use element_ref::ElementAction;
 pub use errors::{
     PublishedEvent, ScriptDiagnostic, ScriptDiagnosticCategory, ScriptError, ScriptInterfaceImport,

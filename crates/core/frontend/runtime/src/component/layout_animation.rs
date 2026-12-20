@@ -105,7 +105,24 @@ impl FrontendSurfaceComponent {
         style_geometry_sampled: bool,
         now: Instant,
     ) -> Vec<NodeId> {
-        let changes = std::mem::take(&mut self.layout_state.layout_changes);
+        let mut changes = std::mem::take(&mut self.layout_state.layout_changes);
+        let origin_shift = std::mem::take(&mut self.surface_origin_shift);
+        if origin_shift != (0.0, 0.0) {
+            let (dx, dy) = origin_shift;
+            // Pure origin shifts from envelope padding moves every laid-out box
+            // uniformly; running tracks already follow via
+            // `layout_animation_origin_offset` and must not snap or retarget.
+            changes.retain(|change| {
+                (change.after.x - change.before.x - dx).abs() >= 0.01
+                    || (change.after.y - change.before.y - dy).abs() >= 0.01
+                    || (change.after.width - change.before.width).abs() >= 0.01
+                    || (change.after.height - change.before.height).abs() >= 0.01
+            });
+            for change in &mut changes {
+                change.before.x += dx;
+                change.before.y += dy;
+            }
+        }
         let changed: Vec<NodeId> = changes.iter().map(|change| change.id).collect();
         // A resized surface follows its new size, as a drag does the pointer.
         let surface_resized = std::mem::take(&mut self.surface_resized);
@@ -117,12 +134,21 @@ impl FrontendSurfaceComponent {
             } else if self.direct_manipulation_active() && !press_glides {
                 self.follow_direct_manipulation(tree, theme, changes, now);
             } else {
-                let (animated, snapped) = self.partition_layout_changes(changes);
+                let (animated, snapped) = self.partition_layout_changes(tree, changes);
                 self.layout_animator
                     .snap(snapped.iter().map(|change| change.id));
                 if !animated.is_empty() {
                     let timing = self.layout_timing(tree, theme, &animated);
-                    let animated = self.pin_promoted_popover_origins(tree, animated);
+                    let mut animated = self.pin_promoted_popover_origins(tree, animated);
+                    let (ox, oy) = self.layout_animation_origin_offset;
+                    if ox != 0.0 || oy != 0.0 {
+                        for change in &mut animated {
+                            change.before.x -= ox;
+                            change.before.y -= oy;
+                            change.after.x -= ox;
+                            change.after.y -= oy;
+                        }
+                    }
                     self.layout_animator.start(&animated, timing, now);
                 }
             }
@@ -144,11 +170,13 @@ impl FrontendSurfaceComponent {
             }
         }
         if self.layout_animator.is_idle() {
+            self.layout_animation_origin_offset = (0.0, 0.0);
             return painted;
         }
         let samples = self.layout_animator.sample(now);
         painted.reserve(samples.len());
         let scale = self.paint_scale.max(f32::EPSILON);
+        let (ox, oy) = self.layout_animation_origin_offset;
         for sample in samples {
             let Some(node) =
                 lifecycle_node_by_id_mut(tree, self.last_frame_snapshot.as_ref(), sample.id)
@@ -157,7 +185,11 @@ impl FrontendSurfaceComponent {
             };
             let rect = sample
                 .rect
-                .map(|rect| snap_to_device_pixels(rect, scale))
+                .map(|mut rect| {
+                    rect.x += ox;
+                    rect.y += oy;
+                    snap_to_device_pixels(rect, scale)
+                })
                 .filter(|rect| *rect != node.layout);
             if node.paint_geometry != rect {
                 node.paint_geometry = rect;
@@ -166,6 +198,8 @@ impl FrontendSurfaceComponent {
         }
         if self.layout_animator.is_animating() {
             self.invalidate_animation_style_path(ComponentDirtyFlags::VISUAL_REPAINT);
+        } else if self.layout_animator.is_idle() {
+            self.layout_animation_origin_offset = (0.0, 0.0);
         }
         painted
     }
@@ -211,15 +245,19 @@ impl FrontendSurfaceComponent {
         }
     }
 
-    /// Changes that animate, and those that land at once: windowed list
-    /// spacers and everything their window moves, and subtrees of child
-    /// surfaces that are entering or exiting.
+    /// Changes that animate, and those that land at once: synthetic surface
+    /// wrappers, windowed list spacers and everything their window moves, and
+    /// subtrees of child surfaces that are entering or exiting.
     fn partition_layout_changes(
         &self,
+        tree: &WidgetNode,
         changes: Vec<LayoutChange>,
     ) -> (Vec<LayoutChange>, Vec<LayoutChange>) {
+        let surface_wrapper_id = (tree.tag == "surface").then_some(tree.id);
         let Some(snapshot) = self.last_frame_snapshot.as_ref() else {
-            return (changes, Vec::new());
+            return changes
+                .into_iter()
+                .partition(|change| Some(change.id) != surface_wrapper_id);
         };
         let mut excluded: Vec<Vec<usize>> = Vec::new();
         for change in &changes {
@@ -240,15 +278,13 @@ impl FrontendSurfaceComponent {
                 excluded.push(path.to_vec());
             }
         }
-        if excluded.is_empty() {
-            return (changes, Vec::new());
-        }
         changes.into_iter().partition(|change| {
-            !snapshot.node_path(change.id).is_some_and(|path| {
-                excluded
-                    .iter()
-                    .any(|prefix| path.len() >= prefix.len() && path.starts_with(prefix))
-            })
+            Some(change.id) != surface_wrapper_id
+                && !snapshot.node_path(change.id).is_some_and(|path| {
+                    excluded
+                        .iter()
+                        .any(|prefix| path.len() >= prefix.len() && path.starts_with(prefix))
+                })
         })
     }
 

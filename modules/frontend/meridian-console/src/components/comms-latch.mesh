@@ -1,5 +1,5 @@
 <template>
-<button class="comms" class:quiet={muted} disabled={not notifications.available} onclick={toggle} aria-pressed={muted} aria-label={t("silence", {n = tostring(count)})} title={muted and t("quiet_hint") or t("alerts_hint")}>
+<button class="comms" class:quiet={muted} disabled={not available} onclick={toggle} aria-pressed={muted} aria-label={t("silence", {n = tostring(count)})} title={muted and t("quiet_hint") or t("alerts_hint")}>
     <column class="copy">
         <text class="name">{t("alerts")}</text>
         <text class="state">{muted and t("silenced") or t("on")}</text>
@@ -9,12 +9,17 @@
 </template>
 <script>
 local t = import("mesh.i18n", "t")
-local notifications = require("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
+available = false
+muted = false
+count = 0
 effect(function()
-    muted = notifications.dnd
-    count = #notifications.notifications
+    local status = notifications.status()
+    available = status.available
+    muted = status.dnd
+    count = status.count
 end)
-function toggle() notifications.set_dnd(not muted) end
+function toggle() notifications.toggle_dnd() end
 </script>
 <style>
 .comms { height: 48px; width: 128px; padding: 4px 10px; flex-direction: row; justify-content: space-between; align-items: center; border-radius: 0; background: var(--color-info); color: var(--color-on-info); }

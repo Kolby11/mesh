@@ -56,91 +56,76 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local notifications = require("mesh.notifications")
-local weather = require("mesh.weather")
-
-local GLYPHS = {
-    clear = "weather-clear",
-    ["partly-cloudy"] = "weather-few-clouds",
-    cloudy = "weather-overcast",
-    fog = "weather-fog",
-    drizzle = "weather-showers-scattered",
-    rain = "weather-showers",
-    snow = "weather-snow",
-    storm = "weather-storm",
-}
+local notifications = require("@mesh/notifications/model")
+local weather = require("@mesh/weather/model")
 
 available = false
 items = {}
 count = 0
 count_label = "0"
 dnd = false
-weather_glyph = GLYPHS.cloudy
+weather_glyph = weather.icon("cloudy")
 weather_temp = "--"
 weather_condition = ""
 weather_location = ""
 weather_feels = ""
 
 effect(function()
-    available = notifications.available
+    local status = notifications.status()
+    available = status.available
     local list = {}
-    for _, item in notifications.notifications do
-        local default_action = nil
-        for _, action in item.actions or {} do
-            if action.key == "default" then
-                default_action = "default"
-            end
-        end
+    for _, item in notifications.list() do
         -- Sender pixels (a blob) win over an image path, which wins over the app icon.
-        local path = item.image ~= "" and item.image or item.app_icon or ""
         list[#list + 1] = {
             id = item.id,
             app = item.app_name ~= "" and item.app_name or t("inbox.title"),
             summary = item.summary,
             body = item.body,
-            picture = item.image_data or (string.sub(path, 1, 1) == "/" and path or ""),
-            default_action = default_action,
+            picture = item.picture ~= "" and item.picture or item.icon_path,
+            default_action = item.default_action,
         }
     end
     items = list
-    count = #list
+    count = status.count
     count_label = tostring(count)
-    dnd = notifications.dnd
+    dnd = status.dnd
 end)
 
 effect(function()
-    if weather.available ~= true then
-        weather_glyph = GLYPHS.cloudy
+    local wx = weather.current()
+    if not wx.available then
+        weather_glyph = weather.icon("cloudy")
         weather_temp = "--"
         weather_condition = t("weather.waiting")
         weather_location = ""
         weather_feels = ""
         return
     end
-    local state = weather.condition
-    weather_glyph = (state == "clear" and weather.is_day == false) and "weather-clear-night" or GLYPHS[state] or GLYPHS.cloudy
-    weather_temp = tostring(math.floor(weather.temperature + 0.5)) .. "°"
-    weather_condition = GLYPHS[state] and t("weather." .. state) or state
-    weather_location = weather.location
-    weather_feels = t("weather.feels", { value = tostring(math.floor(weather.feels_like + 0.5)) })
+    weather_glyph = wx.icon
+    weather_temp = wx.temperature_short
+    local key = "weather." .. wx.condition
+    local translated = t(key)
+    weather_condition = translated ~= key and translated or wx.condition
+    weather_location = wx.location
+    weather_feels = t("weather.feels", { value = tostring(math.floor(wx.feels_like + 0.5)) })
 end)
 
 function onOpen(id, action)
-    if available and action then
+    if action then
         notifications.invoke(id, action)
     end
 end
 
 function onDismiss(id)
-    if available then notifications.dismiss(id) end
+    notifications.dismiss(id)
 end
 
 function onClear()
-    if available and count > 0 then notifications.clear() end
+    if count > 0 then notifications.clear() end
 end
 
 function onDnd()
-    if available then notifications.set_dnd(not dnd) end
+    notifications.toggle_dnd()
 end
 </script>
 

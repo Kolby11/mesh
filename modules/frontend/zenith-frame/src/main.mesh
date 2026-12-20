@@ -9,7 +9,7 @@
 
 <template>
     {#if props.edge == "canvas"}
-        <box class="canvas" aria-hidden="true">
+        <box class="canvas" class:rail-right={rail_right} aria-hidden="true">
             <box class="opening" />
         </box>
     {:else}
@@ -23,6 +23,19 @@
 
 <script lang="luau">
 local DASHBOARD = "@mesh/zenith-dashboard"
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    return ok and service or nil
+end
+
+local settings = optional("mesh.settings")
+
+rail_right = computed(function()
+    local layout = settings and type(settings.layout) == "table" and settings.layout or nil
+    local dock = layout and type(layout.dock_side) == "table" and layout.dock_side or nil
+    return dock ~= nil and dock.value == "right"
+end)
 
 function onPeek()
     pcall(mesh.shell.show_surface, DASHBOARD)
@@ -44,6 +57,10 @@ end
         overflow: hidden;
         exclusive-zone: ignore;
         background: transparent;
+    }
+
+    .canvas.rail-right {
+        padding: prop(thickness) prop(rail) prop(thickness) prop(thickness);
     }
 
     .opening {

@@ -30,8 +30,12 @@ local settings = optional("mesh.settings")
 local function entry()
     local connector = surface.output
     if display ~= nil and type(display.outputs) == "table" then
-        for index, output in ipairs(display.outputs) do
-            if output.name == connector then return index, output, connector end
+        local number = 0
+        for _, output in ipairs(display.outputs) do
+            if output.disabled ~= true then
+                number += 1
+                if output.name == connector then return number, output, connector end
+            end
         end
     end
     local outputs = settings and type(settings.outputs) == "table" and settings.outputs.connected or nil

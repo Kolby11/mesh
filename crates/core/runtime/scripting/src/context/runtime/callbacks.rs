@@ -5,7 +5,7 @@ use super::super::{
 use super::*;
 use mesh_core_elements::{CallbackHandle, HandlerTarget};
 use mesh_core_expression::CompiledExpression;
-use mlua::{Function, LuaSerdeExt, MultiValue, Table, Value as LuaValue};
+use mlua::{Function, LuaSerdeExt, MultiValue, Table, Value as LuaValue, Variadic};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -66,7 +66,20 @@ impl ScriptContext {
         source: &str,
         call_binding: bool,
     ) -> Result<Option<HandlerTarget>, ScriptError> {
-        let _budget = self.realm_policy.begin_callback();
+        let guard = self.begin_callback();
+        let result =
+            self.bind_unlocated_event_expression_inner(expression, locals, source, call_binding)?;
+        guard.finish().map_err(ScriptError::ResourceLimit)?;
+        Ok(result)
+    }
+
+    fn bind_unlocated_event_expression_inner(
+        &self,
+        expression: &CompiledExpression,
+        locals: &Map<String, Value>,
+        source: &str,
+        call_binding: bool,
+    ) -> Result<Option<HandlerTarget>, ScriptError> {
         let binding = (
             expression.source().to_owned(),
             serde_json::to_string(locals)
@@ -190,34 +203,23 @@ impl ScriptContext {
         let scope = Arc::downgrade(&self.callback_scope);
         let guard_scope = scope.clone();
         let accessed = self.live_binding_external_accessed.clone();
-        let guard = self
+        let owner_budget = self.budget.clone();
+        let realm_budget = self.realm_policy.budget();
+        let function = self
             .lua()
-            .create_function(move |_, ()| {
+            .create_function(move |lua, args: Variadic<LuaValue>| {
                 if guard_scope.upgrade().is_none() {
                     return Err(mlua::Error::runtime(
                         "callback owner was reloaded or unmounted",
                     ));
                 }
                 accessed.store(true, Ordering::Release);
-                Ok(())
+                let guard = owner_budget.begin_context_callback(&realm_budget, lua);
+                let result = bound.call::<MultiValue>(args)?;
+                guard.finish().map_err(mlua::Error::external)?;
+                Ok(result)
             })
             .map_err(map_lua_error)?;
-        let factory = match self
-            .env()
-            .raw_get::<Function>("__mesh_callback_guard_factory")
-        {
-            Ok(factory) => factory,
-            Err(_) => {
-                let factory: Function = crate::policy::load_cached(self.lua(), "return function(guard, callback) return function(...) guard(); return callback(...) end end")
-                    .set_environment(self.lua().create_table().map_err(map_lua_error)?)
-                    .eval().map_err(map_lua_error)?;
-                self.env()
-                    .raw_set("__mesh_callback_guard_factory", factory.clone())
-                    .map_err(map_lua_error)?;
-                factory
-            }
-        };
-        let function: Function = factory.call((guard, bound)).map_err(map_lua_error)?;
         let callback = Arc::new(BoundCallback {
             id: NEXT_CALLBACK_ID.fetch_add(1, Ordering::Relaxed),
             function,
@@ -303,7 +305,7 @@ impl ScriptContext {
         if watches.is_empty() {
             return;
         }
-        let _budget = self.realm_policy.begin_callback();
+        let guard = self.begin_callback();
         let mut changed = false;
         for (key, expression, locals, previous) in watches {
             let pointer = match self.evaluate_handler_value(&expression, &locals) {
@@ -320,6 +322,7 @@ impl ScriptContext {
                 changed = true;
             }
         }
+        let _ = guard.finish();
         if changed {
             self.state.invalidate_function_binding();
             self.changed_public_members.clear();
@@ -343,12 +346,13 @@ impl ScriptContext {
                 "callback belongs to a retired or different component environment".into(),
             ));
         }
-        let _budget = self.realm_policy.begin_callback();
+        let guard = self.begin_callback();
         let mut values = MultiValue::new();
         for value in args {
             values.push_back(self.lua().to_value(value).map_err(lua_err)?);
         }
         bound.function.call::<()>(values).map_err(map_lua_error)?;
+        guard.finish().map_err(ScriptError::ResourceLimit)?;
         self.sync_state_from_lua();
         self.sync_side_channels();
         self.live_binding_external_accessed

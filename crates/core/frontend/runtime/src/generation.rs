@@ -49,12 +49,16 @@ impl RuntimeGenerationIndex {
         );
     }
 
-    fn bump_path(&mut self, key: &Arc<str>) {
+    fn advance_generation(&mut self) -> u64 {
         self.next_subtree_generation = self.next_subtree_generation.wrapping_add(1);
         if self.next_subtree_generation == 0 {
             self.next_subtree_generation = 1;
         }
-        let stamp = self.next_subtree_generation;
+        self.next_subtree_generation
+    }
+
+    fn bump_path(&mut self, key: &Arc<str>) {
+        let stamp = self.advance_generation();
         let mut current = Some(Arc::clone(key));
         while let Some(current_key) = current {
             let Some(entry) = self.entries.get_mut(&current_key) else {
@@ -62,6 +66,26 @@ impl RuntimeGenerationIndex {
             };
             entry.subtree_generation = stamp;
             current = entry.parent.clone();
+        }
+    }
+
+    fn prune_empty_placeholders(&mut self, start_key: &str) {
+        let mut current = Some(Arc::<str>::from(start_key));
+        while let Some(key) = current {
+            let should_remove = self
+                .entries
+                .get(&key)
+                .is_some_and(|entry| !entry.runtime && entry.children.is_empty());
+            if !should_remove {
+                break;
+            }
+            let removed = self.entries.remove(&key);
+            current = removed.and_then(|entry| entry.parent);
+            if let Some(parent_key) = current.as_ref()
+                && let Some(parent_entry) = self.entries.get_mut(parent_key)
+            {
+                parent_entry.children.remove(&key);
+            }
         }
     }
 
@@ -107,11 +131,50 @@ impl RuntimeGenerationIndex {
         }
     }
 
+    pub fn own_generation(&self, key: &str) -> Option<u64> {
+        self.entries
+            .get(key)
+            .filter(|entry| entry.runtime)
+            .map(|entry| entry.generation)
+    }
+
     pub fn subtree_generation(&self, key: &str) -> Option<u64> {
         self.entries
             .get(key)
             .filter(|entry| entry.runtime)
             .map(|entry| entry.subtree_generation)
+    }
+
+    /// Remove a retired runtime from the index, bumping its ancestors so
+    /// enclosing memo entries notice the structural change and pruning any
+    /// placeholder nodes left with no live descendants.
+    pub fn remove(&mut self, key: &str) -> bool {
+        let (was_runtime, parent, should_prune) = {
+            let Some(entry) = self.entries.get_mut(key) else {
+                return false;
+            };
+            let was_runtime = entry.runtime;
+            if was_runtime {
+                entry.runtime = false;
+                self.runtime_count = self.runtime_count.saturating_sub(1);
+            }
+            (was_runtime, entry.parent.clone(), entry.children.is_empty())
+        };
+        if !was_runtime {
+            if should_prune {
+                self.prune_empty_placeholders(key);
+            }
+            return false;
+        }
+        if let Some(parent_key) = parent.as_ref() {
+            self.bump_path(parent_key);
+        } else {
+            self.advance_generation();
+        }
+        if should_prune {
+            self.prune_empty_placeholders(key);
+        }
+        true
     }
 
     /// Monotonic aggregate revision for all runtime generations represented in
@@ -128,7 +191,6 @@ impl RuntimeGenerationIndex {
     pub fn rebuild(&mut self, runtimes: &[(Arc<str>, u64)]) {
         self.entries.clear();
         self.runtime_count = 0;
-        self.next_subtree_generation = 0;
         for (key, generation) in runtimes {
             self.register(key, *generation);
         }
@@ -137,7 +199,6 @@ impl RuntimeGenerationIndex {
     pub fn clear(&mut self) {
         self.entries.clear();
         self.runtime_count = 0;
-        self.next_subtree_generation = 0;
     }
 }
 
@@ -187,5 +248,47 @@ mod tests {
         assert_eq!(index.runtime_count(), 0);
         index.register("other", 1);
         assert_eq!(index.runtime_count(), 1);
+    }
+
+    #[test]
+    fn subtree_generations_never_recycle_across_rebuild_clear_or_remove() {
+        let mut index = RuntimeGenerationIndex::default();
+        index.register("root", 1);
+        for i in 0..8 {
+            index.register(&format!("root/local:Item@0@key:\"{i}\""), 1);
+        }
+        let peak_before = index.revision();
+        assert!(peak_before >= 9);
+
+        index.rebuild(&[(Arc::from("root"), 1), (Arc::from("root/local:Child"), 1)]);
+        assert!(
+            index.revision() > peak_before,
+            "rebuild must keep subtree generations strictly monotonic"
+        );
+        let child_after_rebuild = index.subtree_generation("root/local:Child").unwrap();
+        assert!(child_after_rebuild > peak_before);
+
+        let before_clear = index.revision();
+        index.clear();
+        assert_eq!(index.revision(), before_clear);
+        index.register("root", 1);
+        assert!(index.subtree_generation("root").unwrap() > before_clear);
+    }
+
+    #[test]
+    fn remove_bumps_ancestors_and_prunes_empty_placeholders() {
+        let mut index = RuntimeGenerationIndex::default();
+        index.register("root", 1);
+        index.register("root/page/child", 1);
+        let root_before = index.subtree_generation("root").unwrap();
+        assert_eq!(index.runtime_count(), 2);
+
+        assert!(index.remove("root/page/child"));
+        assert_eq!(index.runtime_count(), 1);
+        assert_eq!(index.subtree_generation("root/page/child"), None);
+        assert!(index.subtree_generation("root").unwrap() > root_before);
+        assert!(!index.entries.contains_key("root/page/child"));
+        assert!(!index.entries.contains_key("root/page"));
+        assert!(index.entries.contains_key("root"));
     }
 }

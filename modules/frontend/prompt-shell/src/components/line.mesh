@@ -78,10 +78,10 @@ local function optional(name)
 end
 
 local apps = optional("mesh.apps")
-local wm = optional("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
-local system = optional("mesh.system")
+local system_model = require("@mesh/system/model")
 local session_lock = optional("mesh.session-lock")
 
 PROMPT = "C:\\>"
@@ -238,22 +238,14 @@ local function show_help()
 end
 
 local function show_workspaces()
-    if wm == nil or not wm.available then
+    if not workspaces.status().available then
         push(t("out.no_wm"))
         return
     end
-    local counts = {}
-    local highest = 4
-    for _, workspace in wm.workspaces do
-        if workspace.id > 0 then
-            counts[workspace.id] = workspace.windows or 0
-            highest = math.max(highest, math.min(workspace.id, 9))
-        end
-    end
     push(t("out.ws_head"))
-    for id = 1, highest do
-        push(pad(t("out.ws_row", { id = tostring(id) }), 9) .. "<DIR>  " .. pad(t("out.ws_windows", { count = tostring(counts[id] or 0) }), 16)
-            .. (id == wm.active_workspace and t("out.ws_current") or ""))
+    for _, workspace in workspaces.list({ min_slots = 4, max_slots = 9 }) do
+        push(pad(t("out.ws_row", { id = tostring(workspace.id) }), 9) .. "<DIR>  " .. pad(t("out.ws_windows", { count = tostring(workspace.windows) }), 16)
+            .. (workspace.active and t("out.ws_current") or ""))
     end
 end
 
@@ -305,22 +297,23 @@ local function run(command)
     elseif verb == "bat" then
         show_battery()
     elseif verb == "mem" then
-        if system == nil or system.available ~= true then
+        local mem, disk = system_model.memory(), system_model.disk()
+        if not mem.available then
             push(t("out.no_system"))
         else
             local gb = 1073741824
-            push(t("out.memory", { used = string.format("%.1f", system.memory_used / gb), total = string.format("%.1f", system.memory_total / gb) }))
-            push(t("out.disk", { used = string.format("%.0f", system.disk_used / gb), total = string.format("%.0f", system.disk_total / gb) }))
+            push(t("out.memory", { used = string.format("%.1f", mem.used / gb), total = string.format("%.1f", mem.total / gb) }))
+            push(t("out.disk", { used = string.format("%.0f", disk.used / gb), total = string.format("%.0f", disk.total / gb) }))
         end
     elseif verb == "ws" then
         if rest == "" then
             show_workspaces()
-        elseif wm == nil or not wm.available then
+        elseif not workspaces.status().available then
             push(t("out.no_wm"))
         elseif not tonumber(rest) or tonumber(rest) < 1 then
             push(t("out.bad_ws"))
         else
-            wm.focus_workspace(math.floor(tonumber(rest)))
+            workspaces.focus(tonumber(rest))
         end
     elseif verb == "vol" or verb == "mute" then
         if not audio.volume().available then

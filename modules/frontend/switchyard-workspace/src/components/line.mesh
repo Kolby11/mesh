@@ -109,12 +109,12 @@ local VolumePop = require("./pop-volume.mesh")
 local NotesPop = require("./pop-notes.mesh")
 local PowerPop = require("./pop-power.mesh")
 local t = import("mesh.i18n", "t")
-local wm = require("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 local audio = require("@mesh/audio/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local clock_model = require("@mesh/clock/model")
-local notifications = require("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 
 clock_digits = { "0", "0", "0", "0" }
 clock_label = ""
@@ -127,28 +127,16 @@ tick()
 task.every(60000, tick, { align = "minute" })
 
 effect(function()
-    local active = wm.available and wm.active_workspace or 1
-    local occupied, names = {}, {}
-    local highest = 6
-    if wm.available then
-        for _, workspace in wm.workspaces do
-            if workspace.id > 0 and workspace.id <= 10 then
-                occupied[workspace.id] = (workspace.windows or 0) > 0
-                local name = workspace.name or ""
-                if name ~= "" and name ~= tostring(workspace.id) then names[workspace.id] = name end
-                highest = math.max(highest, workspace.id)
-            end
-        end
-    end
     local list = {}
-    for id = 1, highest do
-        local name = names[id] or t("station." .. tostring(id))
+    for _, workspace in workspaces.list({ min_slots = 6, max_slots = 10 }) do
+        local id = workspace.id
+        local name = workspace.name ~= "" and workspace.name ~= tostring(id) and workspace.name or t("station." .. tostring(id))
         list[id] = {
             id = id,
             number = tostring(id),
             name = mesh.locale.upper(name),
-            active = active == id,
-            occupied = occupied[id] == true,
+            active = workspace.active,
+            occupied = workspace.occupied,
             label = t("line.station", { id = tostring(id), name = name }),
         }
     end
@@ -180,13 +168,13 @@ effect(function()
 end)
 
 effect(function()
-    local ready = notifications.available
-    local count = ready and #notifications.notifications or 0
-    msg_state = ready and notifications.dnd and "red" or count > 0 and "amber" or "green"
+    local notices = notifications.status()
+    local count = notices.count
+    msg_state = notices.dnd and "red" or count > 0 and "amber" or "green"
     msg_label = t("signal.msg_long", { count = tostring(count) })
 end)
 
-function focusStation(id) if wm.available then wm.focus_workspace(id) end end
+function focusStation(id) workspaces.focus(id) end
 function openSettings() pcall(mesh.shell.show_surface, "@mesh/settings") end
 function onVolumeScroll(event)
     local dy = tonumber(event and event.delta and event.delta.y) or 0

@@ -615,14 +615,28 @@ impl Shell {
             "primary": entry("primary", primary.clone().into()),
             "connected": outputs
                 .iter()
-                .map(|output| serde_json::json!({
-                    "name": output.name,
-                    "x": output.x,
-                    "y": output.y,
-                    "width": output.width,
-                    "height": output.height,
-                    "primary": primary.as_deref() == Some(output.name.as_str()),
-                }))
+                .map(|output| {
+                    let safe_area = self.output_placement.safe_area(&output.name);
+                    let (work_width, work_height) = output.work_area(safe_area);
+                    serde_json::json!({
+                        "name": output.name,
+                        "x": output.x,
+                        "y": output.y,
+                        "width": output.width,
+                        "height": output.height,
+                        "primary": primary.as_deref() == Some(output.name.as_str()),
+                        "safe_area": {
+                            "top": safe_area.top,
+                            "right": safe_area.right,
+                            "bottom": safe_area.bottom,
+                            "left": safe_area.left,
+                        },
+                        "work_area": {
+                            "width": work_width,
+                            "height": work_height,
+                        },
+                    })
+                })
                 .collect::<Vec<_>>(),
         })
     }
@@ -1763,6 +1777,14 @@ impl Shell {
         };
 
         let theme_changed = old_theme != new_settings.theme || old_fonts != new_settings.fonts;
+        let context_only_change = old_fonts == new_settings.fonts
+            && old_theme.active == new_settings.theme.active
+            && old_theme.mode == new_settings.theme.mode
+            && old_theme.tokens == new_settings.theme.tokens
+            && old_theme.accessibility_tokens == new_settings.theme.accessibility_tokens
+            && old_theme.stylesheet == new_settings.theme.stylesheet
+            && old_theme.context != new_settings.theme.context
+            && self.theme.active().id == new_settings.theme.active;
         let prepared_theme = if theme_changed {
             let Some(graph) = self.installed_module_graph.as_ref().filter(|graph| {
                 graph
@@ -1775,30 +1797,54 @@ impl Shell {
                 ));
                 return Ok(requests);
             };
-            let (theme, theme_watch) = match prepare_theme_state_for_graph(&new_settings, graph) {
-                Ok(Some(candidate)) => (candidate.engine, candidate.watch),
-                Ok(None) => {
-                    self.record_theme_reload_failure(&mesh_core_theme::ThemeError::NotFound(
-                        new_settings.theme.active.clone(),
-                    ));
-                    return Ok(requests);
+            if context_only_change {
+                let descriptor = graph
+                    .theme_catalog()
+                    .get(&new_settings.theme.active)
+                    .expect("active theme verified above");
+                let mut root_context = descriptor.context.clone();
+                let (written, errors) = mesh_core_theme::ContextWrites::from_json(
+                    &serde_json::Value::Object(new_settings.theme.context.clone()),
+                );
+                for error in errors {
+                    tracing::warn!("skipped shell.theme.context entry: {error}");
                 }
-                Err(error) => {
-                    self.record_theme_reload_failure(&error);
-                    return Ok(requests);
-                }
-            };
-            let mut theme = theme;
-            theme.update_active(|active| {
-                crate::shell::discovery::apply_font_registry_tokens(active, &self.font_registry);
-            });
-            let active_theme_id = theme.active().id.clone();
-            tracing::info!(
-                "active theme changed: {} -> {}",
-                old_theme.active,
-                active_theme_id
-            );
-            Some((theme, theme_watch))
+                root_context.layer(&written);
+                let mut theme = self.theme.clone();
+                theme.update_active(|active| active.set_root_context(&root_context));
+                let mut theme_watch = self.theme_watch.clone();
+                theme_watch.revision = theme.active_snapshot().revision;
+                Some((theme, theme_watch))
+            } else {
+                let (theme, theme_watch) = match prepare_theme_state_for_graph(&new_settings, graph)
+                {
+                    Ok(Some(candidate)) => (candidate.engine, candidate.watch),
+                    Ok(None) => {
+                        self.record_theme_reload_failure(&mesh_core_theme::ThemeError::NotFound(
+                            new_settings.theme.active.clone(),
+                        ));
+                        return Ok(requests);
+                    }
+                    Err(error) => {
+                        self.record_theme_reload_failure(&error);
+                        return Ok(requests);
+                    }
+                };
+                let mut theme = theme;
+                theme.update_active(|active| {
+                    crate::shell::discovery::apply_font_registry_tokens(
+                        active,
+                        &self.font_registry,
+                    );
+                });
+                let active_theme_id = theme.active().id.clone();
+                tracing::info!(
+                    "active theme changed: {} -> {}",
+                    old_theme.active,
+                    active_theme_id
+                );
+                Some((theme, theme_watch))
+            }
         } else {
             None
         };

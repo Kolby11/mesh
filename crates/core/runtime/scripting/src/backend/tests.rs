@@ -1866,20 +1866,23 @@ evals = {}
 session = "instance"
 vrr = 0
 monitors = {
-    { name = "DP-1", description = "HP Inc. HP E32k G5", width = 3840, height = 2160, refreshRate = 60.0, scale = 1.0, x = 6580, y = -373, transform = 0, connected = true },
-    { name = "DP-2", description = "HP Inc. HP U32 4K HDR", width = 3840, height = 2160, refreshRate = 60.0, scale = 1.0, x = 10420, y = -373, transform = 0, connected = true },
-    { name = "eDP-2", description = "Samsung Display Corp.", width = 2880, height = 1800, refreshRate = 120.0, scale = 1.0, x = 7108, y = 1865, transform = 0, connected = true },
+    { name = "DP-1", description = "HP Inc. HP E32k G5", width = 3840, height = 2160, refreshRate = 60.0, scale = 1.0, x = 6580, y = -373, transform = 0, connected = true, disabled = false },
+    { name = "DP-2", description = "HP Inc. HP U32 4K HDR", width = 3840, height = 2160, refreshRate = 60.0, scale = 1.0, x = 10420, y = -373, transform = 0, connected = true, disabled = false },
+    { name = "eDP-2", description = "Samsung Display Corp.", width = 2880, height = 1800, refreshRate = 120.0, scale = 1.0, x = 7108, y = 1865, transform = 0, connected = true, disabled = false },
 }
 mesh.socket_stream = function() return nil end
 mesh.exec = function(program, args)
     if program == "sh" then return { success = true, stdout = session } end
     if args[1] == "monitors" then
+        local include_disabled = args[2] == "all"
         local rows = {}
         for _, m in monitors do
-            if m.connected then
+            if m.connected and (include_disabled or not m.disabled) then
                 rows[#rows + 1] = string.format(
-                    '{"name":"%s","description":"%s","width":%d,"height":%d,"refreshRate":%f,"scale":%f,"x":%d,"y":%d,"transform":%d,"vrr":%s}',
-                    m.name, m.description, m.width, m.height, m.refreshRate, m.scale, m.x, m.y, m.transform, vrr == 1 and "true" or "false")
+                    '{"name":"%s","description":"%s","width":%d,"height":%d,"refreshRate":%f,"scale":%f,"x":%d,"y":%d,"transform":%d,"vrr":%s,"disabled":%s}',
+                    m.name, m.description, m.width, m.height, m.refreshRate, m.scale, m.x, m.y, m.transform,
+                    (not m.disabled and vrr == 1) and "true" or "false",
+                    m.disabled and "true" or "false")
             end
         end
         return { success = true, stdout = "[" .. table.concat(rows, ",") .. "]" }
@@ -1887,12 +1890,20 @@ mesh.exec = function(program, args)
     if args[1] == "eval" then
         table.insert(evals, args[2])
         for line in string.gmatch(args[2], "[^\n]+") do
-            local name, mode, x, y, scale, t = string.match(line, 'output = "([^"]+)", mode = "([^"]+)", position = "(%-?%d+)x(%-?%d+)", scale = ([%d%.]+), transform = (%d)')
-            for _, m in monitors do
-                if m.name == name then
-                    local w, h = string.match(mode, "^(%d+)x(%d+)")
-                    m.width, m.height = tonumber(w), tonumber(h)
-                    m.x, m.y, m.scale, m.transform = tonumber(x), tonumber(y), tonumber(scale), tonumber(t)
+            local disabled_name = string.match(line, 'output = "([^"]+)", disable = true')
+            if disabled_name then
+                for _, m in monitors do
+                    if m.name == disabled_name then m.disabled = true end
+                end
+            else
+                local name, mode, x, y, scale, t = string.match(line, 'output = "([^"]+)", mode = "([^"]+)", position = "(%-?%d+)x(%-?%d+)", scale = ([%d%.]+), transform = (%d)')
+                for _, m in monitors do
+                    if m.name == name then
+                        local w, h = string.match(mode, "^(%d+)x(%d+)")
+                        m.width, m.height = tonumber(w), tonumber(h)
+                        m.x, m.y, m.scale, m.transform = tonumber(x), tonumber(y), tonumber(scale), tonumber(t)
+                        m.disabled = false
+                    end
                 end
             end
             local v = string.match(line, "vrr = (%d)")
@@ -2058,6 +2069,286 @@ fn bundled_hyprland_display_profiles_refuse_overlap_and_unknown_shapes() {
     assert_eq!(moved["ok"], true, "{moved}");
     assert!(evals().get::<String>(1).unwrap().contains(r#"output = "DP-1""#));
     drop(ctx);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn bundled_hyprland_display_disables_and_reenables_outputs_in_profiles() {
+    let root = temp_storage_root("hyprland display disabled outputs");
+    let script = bundled_backend_script("../../../../modules/backend/hyprland-display/src/main.luau");
+    let mut ctx = BackendScriptContext::new_with_storage_root("@mesh/hyprland-display", &root);
+    ctx.load_script(&script).unwrap();
+    ctx.ensure_lua().unwrap().load(DISPLAY_PROFILE_STUB).exec().unwrap();
+    ctx.set_has_consumers(true);
+    let initial = ctx.call_init().unwrap().unwrap();
+    assert_eq!(initial["outputs"][2]["disabled"], false);
+    let lua = ctx.ensure_lua().unwrap().clone();
+    let evals = || lua.globals().get::<Table>("evals").unwrap();
+    let run = |ctx: &mut BackendScriptContext, name: &str, payload: serde_json::Value| {
+        match ctx.run_command_with_result(name, &payload).unwrap() {
+            BackendCommandRun::Finished(outcome) => outcome.result,
+            BackendCommandRun::Suspended { task, .. } => panic!("{name} suspended as task {task}"),
+        }
+    };
+
+    // Save the 3-monitor enabled arrangement first.
+    assert_eq!(run(&mut ctx, "save_profile", serde_json::json!({ "name": "All three", "primary": "DP-1" }))["ok"], true);
+
+    // Disable the laptop panel and save a "Docked" profile.
+    let disabled = run(&mut ctx, "set_enabled", serde_json::json!({ "name": "eDP-2", "enabled": false }));
+    assert_eq!(disabled["ok"], true, "{disabled}");
+    assert_eq!(evals().raw_len(), 1);
+    assert_eq!(
+        evals().get::<String>(1).unwrap(),
+        r#"hl.monitor({ output = "eDP-2", disable = true })"#
+    );
+    let state = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(state["outputs"].as_array().map(Vec::len), Some(3), "disabled outputs stay visible via monitors all");
+    assert_eq!(state["outputs"][2]["disabled"], true);
+    assert_eq!(state["active_profile"], "");
+    // Disabled outputs do not accept scale or position edits.
+    assert_eq!(run(&mut ctx, "set_scale", serde_json::json!({ "name": "eDP-2", "scale": 1.5 }))["ok"], false);
+    assert_eq!(run(&mut ctx, "set_position", serde_json::json!({ "name": "eDP-2", "x": 0, "y": 0 }))["ok"], false);
+    // Moving DP-1 into disabled eDP-2's stale coordinates is allowed (disabled outputs skip overlap checks).
+    assert_eq!(run(&mut ctx, "set_position", serde_json::json!({ "name": "DP-1", "x": 6580, "y": 1000 }))["ok"], true);
+    assert_eq!(run(&mut ctx, "set_position", serde_json::json!({ "name": "DP-1", "x": 6580, "y": -373 }))["ok"], true);
+
+    assert_eq!(run(&mut ctx, "save_profile", serde_json::json!({ "name": "Docked", "primary": "DP-1" }))["ok"], true);
+    let state = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(state["active_profile"], "Docked", "{state:?}");
+    assert_eq!(state["profiles"][1]["outputs"][2]["disabled"], true);
+
+    // Re-enable eDP-2 via set_enabled, then apply Docked and All three profiles.
+    let before = evals().raw_len();
+    let enabled = run(&mut ctx, "set_enabled", serde_json::json!({ "name": "eDP-2", "enabled": true }));
+    assert_eq!(enabled["ok"], true, "{enabled}");
+    assert_eq!(evals().raw_len(), before + 1);
+    assert!(evals().get::<String>(before + 1).unwrap().contains(r#"output = "eDP-2", mode = "2880x1800@120""#));
+    let state = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(state["outputs"][2]["disabled"], false);
+    assert_eq!(state["active_profile"], "All three");
+
+    // Applying Docked disables eDP-2; applying again sends nothing.
+    let before = evals().raw_len();
+    assert_eq!(run(&mut ctx, "apply_profile", serde_json::json!({ "name": "Docked" }))["ok"], true);
+    assert_eq!(evals().raw_len(), before + 1);
+    assert_eq!(
+        evals().get::<String>(before + 1).unwrap(),
+        r#"hl.monitor({ output = "eDP-2", disable = true })"#
+    );
+    let state = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(state["active_profile"], "Docked");
+    assert_eq!(state["outputs"][2]["disabled"], true);
+    assert_eq!(run(&mut ctx, "apply_profile", serde_json::json!({ "name": "Docked" }))["ok"], true);
+    assert_eq!(evals().raw_len(), before + 1, "already matching profile sends no eval");
+
+    // Applying All three re-enables eDP-2 in one eval.
+    assert_eq!(run(&mut ctx, "apply_profile", serde_json::json!({ "name": "All three" }))["ok"], true);
+    assert_eq!(evals().raw_len(), before + 2);
+    assert!(evals().get::<String>(before + 2).unwrap().contains(r#"output = "eDP-2", mode = "2880x1800@120""#));
+    let state = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(state["active_profile"], "All three");
+    assert_eq!(state["outputs"][2]["disabled"], false);
+
+    // Swapping the sole active screen in one apply_config emits enable before disable.
+    assert_eq!(run(&mut ctx, "set_enabled", serde_json::json!({ "name": "DP-2", "enabled": false }))["ok"], true);
+    assert_eq!(run(&mut ctx, "set_enabled", serde_json::json!({ "name": "eDP-2", "enabled": false }))["ok"], true);
+    let before = evals().raw_len();
+    let swapped = run(&mut ctx, "apply_config", serde_json::json!({
+        "adaptive_sync": false,
+        "outputs": [
+            { "name": "DP-1", "description": "HP Inc. HP E32k G5", "mode": "3840x2160@60", "x": 0, "y": 0, "scale": 1.0, "transform": 0, "hdr": false, "disabled": true },
+            { "name": "eDP-2", "description": "Samsung Display Corp.", "mode": "2880x1800@120", "x": 0, "y": 0, "scale": 1.0, "transform": 0, "hdr": false, "disabled": false },
+        ]
+    }));
+    assert_eq!(swapped["ok"], true, "{swapped}");
+    let code = evals().get::<String>(before + 1).unwrap();
+    let lines: Vec<&str> = code.lines().collect();
+    assert_eq!(lines.len(), 2, "{code}");
+    assert!(lines[0].contains(r#"output = "eDP-2", mode = "2880x1800@120""#), "enable must precede disable: {code}");
+    assert_eq!(lines[1], r#"hl.monitor({ output = "DP-1", disable = true })"#);
+    drop(ctx);
+
+    // A new Hyprland session restores the disabled state when another monitor is connected,
+    // but refuses to disable the sole connected monitor.
+    let mut next = BackendScriptContext::new_with_storage_root("@mesh/hyprland-display", &root);
+    next.load_script(&script).unwrap();
+    next.ensure_lua().unwrap().load(DISPLAY_PROFILE_STUB).exec().unwrap();
+    next.ensure_lua().unwrap().load(r#"session = "second""#).exec().unwrap();
+    next.call_init().unwrap();
+    let restored = next.ensure_lua().unwrap().globals().get::<Table>("evals").unwrap().get::<String>(1).unwrap();
+    assert!(restored.contains(r#"output = "DP-1", disable = true"#), "{restored}");
+    assert!(restored.contains(r#"output = "DP-2", disable = true"#), "{restored}");
+    assert!(!restored.contains(r#"output = "eDP-2", disable = true"#), "{restored}");
+    drop(next);
+
+    let mut solo = BackendScriptContext::new_with_storage_root("@mesh/hyprland-display", &root);
+    solo.load_script(&script).unwrap();
+    solo.ensure_lua().unwrap().load(DISPLAY_PROFILE_STUB).exec().unwrap();
+    solo.ensure_lua().unwrap().load(r#"session = "third"; monitors[2].connected = false; monitors[3].connected = false"#).exec().unwrap();
+    solo.call_init().unwrap();
+    let solo_evals = solo.ensure_lua().unwrap().globals().get::<Table>("evals").unwrap();
+    assert_eq!(solo_evals.raw_len(), 0, "restore never disables the only connected monitor");
+    drop(solo);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn bundled_hyprland_display_refuses_to_disable_every_output() {
+    let root = temp_storage_root("hyprland display refuse disable all");
+    let script = bundled_backend_script("../../../../modules/backend/hyprland-display/src/main.luau");
+    let mut ctx = BackendScriptContext::new_with_storage_root("@mesh/hyprland-display", &root);
+    ctx.load_script(&script).unwrap();
+    ctx.ensure_lua().unwrap().load(DISPLAY_PROFILE_STUB).exec().unwrap();
+    ctx.set_has_consumers(true);
+    ctx.call_init().unwrap();
+    let lua = ctx.ensure_lua().unwrap().clone();
+    let evals = || lua.globals().get::<Table>("evals").unwrap();
+    let run = |ctx: &mut BackendScriptContext, name: &str, payload: serde_json::Value| {
+        match ctx.run_command_with_result(name, &payload).unwrap() {
+            BackendCommandRun::Finished(outcome) => outcome.result,
+            BackendCommandRun::Suspended { task, .. } => panic!("{name} suspended as task {task}"),
+        }
+    };
+
+    // Refuses disabling all 3 at once via apply_config.
+    let all_off = run(&mut ctx, "apply_config", serde_json::json!({
+        "adaptive_sync": false,
+        "outputs": [
+            { "name": "DP-1", "description": "HP Inc. HP E32k G5", "mode": "3840x2160@60", "x": 6580, "y": -373, "scale": 1.0, "transform": 0, "hdr": false, "disabled": true },
+            { "name": "DP-2", "description": "HP Inc. HP U32 4K HDR", "mode": "3840x2160@60", "x": 10420, "y": -373, "scale": 1.0, "transform": 0, "hdr": false, "disabled": true },
+            { "name": "eDP-2", "description": "Samsung Display Corp.", "mode": "2880x1800@120", "x": 7108, "y": 1865, "scale": 1.0, "transform": 0, "hdr": false, "disabled": true },
+        ]
+    }));
+    assert_eq!(all_off["ok"], false, "{all_off}");
+    assert_eq!(all_off["error"], "cannot disable every output");
+    assert_eq!(evals().raw_len(), 0);
+
+    // Disable two outputs, then refuse disabling the last via both set_enabled and apply_config.
+    assert_eq!(run(&mut ctx, "set_enabled", serde_json::json!({ "name": "DP-2", "enabled": false }))["ok"], true);
+    assert_eq!(run(&mut ctx, "set_enabled", serde_json::json!({ "name": "eDP-2", "enabled": false }))["ok"], true);
+    let before = evals().raw_len();
+    let last_set = run(&mut ctx, "set_enabled", serde_json::json!({ "name": "DP-1", "enabled": false }));
+    assert_eq!(last_set["ok"], false, "{last_set}");
+    assert_eq!(last_set["error"], "cannot disable every output");
+    let last_cfg = run(&mut ctx, "apply_config", serde_json::json!({
+        "adaptive_sync": false,
+        "outputs": [
+            { "name": "DP-1", "description": "HP Inc. HP E32k G5", "mode": "3840x2160@60", "x": 6580, "y": -373, "scale": 1.0, "transform": 0, "hdr": false, "disabled": true },
+        ]
+    }));
+    assert_eq!(last_cfg["ok"], false, "{last_cfg}");
+    assert_eq!(last_cfg["error"], "cannot disable every output");
+    assert_eq!(evals().raw_len(), before, "refused disables reach no compositor");
+    drop(ctx);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn bundled_hyprland_display_auto_applies_on_passive_hotplug_without_consumers() {
+    let root = temp_storage_root("hyprland display passive hotplug");
+    let script = bundled_backend_script("../../../../modules/backend/hyprland-display/src/main.luau");
+    let stream_stub = r#"
+opens, closes = 0, 0
+mesh.socket_stream = function()
+    opens += 1
+    return { program = "hyprland", id = source_id }
+end
+mesh.close_stream = function(source)
+    assert(source.id == source_id)
+    closes += 1
+    return true
+end
+mesh.socket_request = function(_path, req)
+    if req == "j/monitors all" then
+        local r = mesh.exec("hyprctl", { "monitors", "all", "-j" })
+        return { success = r.success, response = r.stdout }
+    end
+    return { success = false }
+end
+"#;
+
+    let mut ctx = BackendScriptContext::new_with_storage_root("@mesh/hyprland-display", &root);
+    ctx.load_script(&script).unwrap();
+    let lua = ctx.ensure_lua().unwrap().clone();
+    lua.load(DISPLAY_PROFILE_STUB).exec().unwrap();
+    lua.load(stream_stub).exec().unwrap();
+    let stream = ctx.stream_state().register("hyprland".into(), vec![]).unwrap();
+    lua.globals().set("source_id", stream.id().raw()).unwrap();
+    ctx.set_has_consumers(true);
+    ctx.call_init().unwrap();
+    let count = |lua: &mlua::Lua, key: &str| lua.globals().get::<u32>(key).unwrap();
+    let evals = |lua: &mlua::Lua| lua.globals().get::<Table>("evals").unwrap();
+    let run = |ctx: &mut BackendScriptContext, name: &str, payload: serde_json::Value| {
+        match ctx.run_command_with_result(name, &payload).unwrap() {
+            BackendCommandRun::Finished(outcome) => outcome.result,
+            BackendCommandRun::Suspended { task, .. } => panic!("{name} suspended as task {task}"),
+        }
+    };
+    assert_eq!(count(&lua, "opens"), 1);
+
+    // Save an automatic profile with DP-2 rotated and eDP-2 disabled.
+    assert_eq!(run(&mut ctx, "set_transform", serde_json::json!({ "name": "DP-2", "transform": 1 }))["ok"], true);
+    assert_eq!(run(&mut ctx, "set_enabled", serde_json::json!({ "name": "eDP-2", "enabled": false }))["ok"], true);
+    assert_eq!(run(&mut ctx, "save_profile", serde_json::json!({ "name": "Docked", "primary": "DP-1" }))["ok"], true);
+    assert_eq!(run(&mut ctx, "set_profile_auto", serde_json::json!({ "name": "Docked", "enabled": true }))["ok"], true);
+
+    // Unplug eDP-2 and reset DP-2 while consumers are still connected, then drop consumers.
+    lua.load("monitors[3].connected = false; monitors[3].disabled = false; monitors[2].transform = 0").exec().unwrap();
+    ctx.run_poll().unwrap();
+    ctx.set_has_consumers(false);
+    ctx.run_demand_hook(false).unwrap();
+    assert_eq!(count(&lua, "closes"), 0, "event stream stays open while an automatic profile exists");
+
+    // Non-hotplug events schedule no timer when no consumers are attached.
+    ctx.run_stream_batch_for_stream(&stream, &["focusedmon>>DP-1,1".into()]).unwrap();
+    assert_eq!(ctx.pending_task_count(), 0);
+
+    // Plug eDP-2 back in: monitoraddedv2 schedules a debounced task.delay and auto-applies with zero run_poll calls.
+    lua.load("monitors[3].connected = true; monitors[3].disabled = false").exec().unwrap();
+    let before = evals(&lua).raw_len();
+    ctx.run_stream_batch_for_stream(&stream, &["monitoraddedv2>>3,eDP-2,Samsung Display Corp.".into()]).unwrap();
+    assert_eq!(ctx.pending_task_count(), 1);
+    assert_eq!(evals(&lua).raw_len(), before, "debounced until delay elapses");
+    // A burst second event resets the debounce timer without duplicating work.
+    ctx.run_stream_batch_for_stream(&stream, &["monitoradded>>eDP-2".into()]).unwrap();
+    assert_eq!(ctx.pending_task_count(), 1);
+    let task_run = ctx.run_due_tasks(std::time::Instant::now() + std::time::Duration::from_millis(350));
+    assert!(task_run.errors.is_empty(), "{:?}", task_run.errors);
+    assert_eq!(ctx.pending_task_count(), 0);
+    assert_eq!(evals(&lua).raw_len(), before + 1, "automatic profile applied without any run_poll");
+    let applied_code = evals(&lua).get::<String>(before + 1).unwrap();
+    assert!(applied_code.contains(r#"output = "DP-2""#) && applied_code.contains("transform = 1"), "{applied_code}");
+    assert!(applied_code.contains(r#"output = "eDP-2", disable = true"#), "{applied_code}");
+    assert_eq!(task_run.state.unwrap()["active_profile"], "Docked");
+    drop(ctx);
+
+    // Same-session restart with has_consumers == false opens the stream and seeds known_key.
+    let mut next = BackendScriptContext::new_with_storage_root("@mesh/hyprland-display", &root);
+    next.load_script(&script).unwrap();
+    let next_lua = next.ensure_lua().unwrap().clone();
+    next_lua.load(DISPLAY_PROFILE_STUB).exec().unwrap();
+    next_lua.load(stream_stub).exec().unwrap();
+    next_lua.load("monitors[3].connected = false").exec().unwrap();
+    let next_stream = next.stream_state().register("hyprland".into(), vec![]).unwrap();
+    next_lua.globals().set("source_id", next_stream.id().raw()).unwrap();
+    next.set_has_consumers(false);
+    next.call_init().unwrap();
+    assert_eq!(count(&next_lua, "opens"), 1, "same-session restart subscribes for auto profiles");
+    assert_eq!(evals(&next_lua).raw_len(), 0);
+
+    // Reconnecting eDP-2 immediately triggers debounced auto-apply (known_key was seeded on start).
+    next_lua.load("monitors[3].connected = true; monitors[3].disabled = false").exec().unwrap();
+    next.run_stream_batch_for_stream(&next_stream, &["monitoraddedv2>>3,eDP-2,Samsung Display Corp.".into()]).unwrap();
+    let task_run = next.run_due_tasks(std::time::Instant::now() + std::time::Duration::from_millis(350));
+    assert!(task_run.errors.is_empty(), "{:?}", task_run.errors);
+    assert_eq!(evals(&next_lua).raw_len(), 1, "auto-applied after same-session restart with zero polls");
+    assert_eq!(task_run.state.unwrap()["active_profile"], "Docked");
+
+    // Turning auto off while has_consumers == false closes the event stream.
+    assert_eq!(run(&mut next, "set_profile_auto", serde_json::json!({ "name": "Docked", "enabled": false }))["ok"], true);
+    assert_eq!(count(&next_lua, "closes"), 1, "turning off the last auto profile closes the stream");
+    drop(next);
     let _ = std::fs::remove_dir_all(root);
 }
 

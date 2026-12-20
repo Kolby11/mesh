@@ -142,6 +142,7 @@ impl Shell {
             .nth(1)
             .is_some();
         let mut layer_placement_changed = false;
+        let mut exclusive_zone_changed = false;
         let mut painted = Vec::new();
         'component: for index in 0..self.components.len() {
             let runtime = &mut self.components[index];
@@ -401,7 +402,12 @@ impl Shell {
                         .surfaces
                         .get_mut(&surface_id)
                         .ok_or_else(|| ShellRunError::MissingSurface(surface_id.clone()))?;
-                    self.components[index].component.render(surface)
+                    let before_exclusive = (surface.role, surface.edge, surface.exclusive_zone);
+                    let result = self.components[index].component.render(surface);
+                    if before_exclusive != (surface.role, surface.edge, surface.exclusive_zone) {
+                        exclusive_zone_changed = true;
+                    }
+                    result
                 };
                 if let Err(error) = render_result {
                     self.contain_component_failure(index, "render", &error);
@@ -887,12 +893,18 @@ impl Shell {
                             )
                         })
                         .unwrap_or((width, height, SurfacePadding::default()));
-                    let (padded_width, padded_height) = match configured_layer_buffer {
-                        Some((buffer_width, buffer_height)) => (
-                            padded_width.min(buffer_width.max(width)),
-                            padded_height.min(buffer_height.max(height)),
-                        ),
-                        None => (padded_width, padded_height),
+                    let (padded_width, padded_height, padding) = match configured_layer_buffer {
+                        Some((buffer_width, buffer_height)) => {
+                            let clamped_width = padded_width.min(buffer_width.max(width));
+                            let clamped_height = padded_height.min(buffer_height.max(height));
+                            let clamped_padding = clamp_padding_to_slack(
+                                padding,
+                                clamped_width.saturating_sub(width),
+                                clamped_height.saturating_sub(height),
+                            );
+                            (clamped_width, clamped_height, clamped_padding)
+                        }
+                        None => (padded_width, padded_height, padding),
                     };
                     SurfaceExtent::padded(extent_content, (padded_width, padded_height))
                         .with_content_origin((padding.left, padding.top))
@@ -1099,6 +1111,12 @@ impl Shell {
         }
         if layer_placement_changed {
             self.request_layer_geometry_refresh();
+        }
+        if exclusive_zone_changed {
+            let requests = self.reconcile_output_safe_areas();
+            if !requests.is_empty() {
+                self.enqueue_effects(requests);
+            }
         }
         self.render_stalled = rendered_ready_component && !any_component_presented;
         // After painting, so an issue recorded while building a tree reaches

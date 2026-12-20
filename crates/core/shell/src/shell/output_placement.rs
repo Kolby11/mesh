@@ -8,11 +8,12 @@
 use super::*;
 use mesh_core_frontend_runtime::FrontendSurfaceComponent;
 use mesh_core_frontend_shell_adapter::SurfaceOutputHint;
-use mesh_core_surface_policy::SurfacePolicyEdge;
 use mesh_core_surface_policy::outputs::{
-    OutputGeometry, OutputMode, OutputOverride, OutputPlacement, OutputPlacementClass,
-    primary_output, resolve_output_placement,
+    ExclusiveSurface, OutputGeometry, OutputMode, OutputOverride, OutputPlacement,
+    OutputPlacementClass, SafeAreaInsets, compute_safe_area_insets, primary_output,
+    resolve_output_placement,
 };
+use mesh_core_surface_policy::SurfacePolicyEdge;
 use std::collections::{BTreeMap, HashSet};
 use std::hash::{Hash, Hasher};
 
@@ -23,6 +24,9 @@ pub(in crate::shell) struct OutputPlacementState {
     key: Option<u64>,
     outputs_revision: Option<u64>,
     outputs: Vec<OutputGeometry>,
+    /// Per-output safe-area insets reserved by visible exclusive-zone layer
+    /// surfaces on each connected output.
+    safe_areas: BTreeMap<String, SafeAreaInsets>,
     /// Roots whose `surface.output` names a connector that is not connected,
     /// with that connector, so the diagnostic is raised and cleared once.
     missing: BTreeMap<String, String>,
@@ -39,6 +43,15 @@ impl OutputPlacementState {
             .find(|output| output.name == name)
             .map(|output| (output.width, output.height))
     }
+
+    pub(in crate::shell) fn safe_area(&self, name: &str) -> SafeAreaInsets {
+        self.safe_areas.get(name).copied().unwrap_or_default()
+    }
+
+    pub(in crate::shell) fn work_area_for_name(&self, name: &str) -> Option<(u32, u32)> {
+        let output = self.outputs.iter().find(|output| output.name == name)?;
+        Some(output.work_area(self.safe_area(name)))
+    }
 }
 
 /// The surface id of a root's instance on another output.
@@ -49,7 +62,8 @@ pub(in crate::shell) fn output_instance_surface_id(root: &str, output: &str) -> 
 fn placement_class(hint: &SurfaceOutputHint<'_>) -> OutputPlacementClass {
     use mesh_core_wayland::{Edge, Layer, SurfaceRole};
     match hint.role {
-        SurfaceRole::Window | SurfaceRole::Lock => OutputPlacementClass::Unplaced,
+        SurfaceRole::Window => OutputPlacementClass::Unplaced,
+        SurfaceRole::Lock => OutputPlacementClass::Lock,
         SurfaceRole::Layer if hint.layer == Layer::Background => OutputPlacementClass::Background,
         SurfaceRole::Layer if hint.visible_on_start => OutputPlacementClass::Edge(match hint.edge {
             Edge::Top => SurfacePolicyEdge::Top,
@@ -76,6 +90,7 @@ impl Shell {
         self.settings.outputs.primary.hash(&mut hasher);
         self.settings.outputs.mode.as_str().hash(&mut hasher);
         self.presentation_engine.input_output().hash(&mut hasher);
+        self.session_lock.phase().is_held().hash(&mut hasher);
         if let Some(handoff) = &self.profile_handoff {
             handoff.retiring().hash(&mut hasher);
         }
@@ -84,6 +99,10 @@ impl Shell {
             runtime.output_root.hash(&mut hasher);
             self.surface_visible(&runtime.surface_id).hash(&mut hasher);
             runtime.component.surface_output_hint().hash(&mut hasher);
+            self.surfaces
+                .get(&runtime.surface_id)
+                .map(|surface| (surface.role, surface.edge, surface.exclusive_zone))
+                .hash(&mut hasher);
         }
         hasher.finish()
     }
@@ -97,24 +116,104 @@ impl Shell {
             return VecDeque::new();
         }
         let mut requests = VecDeque::new();
+        let mut outputs_changed = false;
         if self.output_placement.outputs_revision != Some(outputs_revision) {
             let outputs = self.presentation_engine.outputs();
-            let changed = outputs != self.output_placement.outputs;
+            outputs_changed = outputs != self.output_placement.outputs;
             self.output_placement.outputs = outputs;
             self.output_placement.outputs_revision = Some(outputs_revision);
-            // `mesh.settings` publishes the connected outputs.
-            if changed {
-                match self.sync_settings_service_state() {
-                    Ok(next) => requests.extend(next),
-                    Err(error) => tracing::warn!(%error, "publishing connected outputs failed"),
-                }
-            }
         }
         requests.extend(self.apply_output_placement());
+        let safe_areas_changed = self.reconcile_output_safe_areas_inner();
+        // `mesh.settings` publishes the connected outputs with their safe areas.
+        if outputs_changed || safe_areas_changed {
+            match self.sync_settings_service_state() {
+                Ok(next) => requests.extend(next),
+                Err(error) => tracing::warn!(%error, "publishing connected outputs failed"),
+            }
+        }
         // Mounting and retiring instances changes the key; record the settled
         // one so the next turn is quiet.
         self.output_placement.key = Some(self.output_placement_key(outputs_revision));
         requests
+    }
+
+    /// Recompute per-output safe-area insets from visible exclusive-zone layer
+    /// surfaces, push updates to affected components, and republish
+    /// `mesh.settings` when any output's insets changed.
+    pub(in crate::shell) fn reconcile_output_safe_areas(&mut self) -> VecDeque<SourcedRequest> {
+        let mut requests = VecDeque::new();
+        if self.reconcile_output_safe_areas_inner() {
+            match self.sync_settings_service_state() {
+                Ok(next) => requests.extend(next),
+                Err(error) => tracing::warn!(%error, "publishing output safe areas failed"),
+            }
+        }
+        requests
+    }
+
+    fn compute_output_safe_areas(&self) -> BTreeMap<String, SafeAreaInsets> {
+        let retiring = self
+            .profile_handoff
+            .as_ref()
+            .map(|handoff| handoff.retiring().iter().cloned().collect::<HashSet<_>>())
+            .unwrap_or_default();
+        let exclusive_surfaces: Vec<ExclusiveSurface<'_>> = self
+            .components
+            .iter()
+            .filter_map(|runtime| {
+                if retiring.contains(runtime.surface_id.as_str())
+                    || runtime.parent.popup_config.is_some()
+                    || runtime.parent.popup_parent_surface.is_some()
+                {
+                    return None;
+                }
+                let output = runtime.output.as_deref()?;
+                let surface = self.surfaces.get(&runtime.surface_id)?;
+                if surface.role != mesh_core_wayland::SurfaceRole::Layer {
+                    return None;
+                }
+                let edge = match surface.edge? {
+                    mesh_core_wayland::Edge::Top => SurfacePolicyEdge::Top,
+                    mesh_core_wayland::Edge::Bottom => SurfacePolicyEdge::Bottom,
+                    mesh_core_wayland::Edge::Left => SurfacePolicyEdge::Left,
+                    mesh_core_wayland::Edge::Right => SurfacePolicyEdge::Right,
+                };
+                Some(ExclusiveSurface {
+                    output,
+                    edge,
+                    exclusive_zone: surface.exclusive_zone,
+                    visible: self.surface_visible(&runtime.surface_id),
+                })
+            })
+            .collect();
+        self.output_placement
+            .outputs
+            .iter()
+            .map(|output| {
+                (
+                    output.name.clone(),
+                    compute_safe_area_insets(output, &exclusive_surfaces),
+                )
+            })
+            .collect()
+    }
+
+    fn reconcile_output_safe_areas_inner(&mut self) -> bool {
+        let next = self.compute_output_safe_areas();
+        let changed = next != self.output_placement.safe_areas;
+        self.output_placement.safe_areas = next;
+        for runtime in &mut self.components {
+            let (safe_area, work_area) = match runtime.output.as_deref() {
+                Some(output) => (
+                    self.output_placement.safe_area(output),
+                    self.output_placement.work_area_for_name(output),
+                ),
+                None => (SafeAreaInsets::default(), None),
+            };
+            runtime.component.set_surface_safe_area(safe_area, work_area);
+        }
+        changed
     }
 
     fn apply_output_placement(&mut self) -> VecDeque<SourcedRequest> {
@@ -124,6 +223,7 @@ impl Shell {
         let primary = primary_output(&outputs, configured_primary.as_deref())
             .map(|index| outputs[index].name.clone());
         let input_output = self.presentation_engine.input_output();
+        let lock_held = self.session_lock.phase().is_held();
         let retiring = self
             .profile_handoff
             .as_ref()
@@ -150,10 +250,22 @@ impl Shell {
             };
             let runtime_visible = visible.contains(runtime.surface_id.as_str());
             let placement = if hint.role == mesh_core_wayland::SurfaceRole::Lock {
-                // The lock UI covers the primary; core fallbacks cover the rest.
-                OutputPlacement {
-                    outputs: primary.iter().cloned().collect(),
-                    missing_output: None,
+                if lock_held {
+                    resolve_output_placement(
+                        &outputs,
+                        configured_primary.as_deref(),
+                        None,
+                        mode,
+                        OutputPlacementClass::Lock,
+                        &OutputOverride::Follow,
+                    )
+                } else {
+                    // While unlocked, keep the root instance on the primary
+                    // output without mounting idle per-output lock UIs.
+                    OutputPlacement {
+                        outputs: primary.iter().cloned().collect(),
+                        missing_output: None,
+                    }
                 }
             } else {
                 let class = placement_class(&hint);
@@ -298,6 +410,10 @@ impl Shell {
         .with_output_instance_surface_id(surface_id)
         .with_locale_snapshot(self.locale.snapshot());
         component.set_surface_output(Some(output));
+        component.set_surface_safe_area(
+            self.output_placement.safe_area(output),
+            self.output_placement.work_area_for_name(output),
+        );
         let diagnostics = self
             .diagnostics
             .register_instance(module_id.clone(), surface_id.to_string());
@@ -335,8 +451,10 @@ impl Shell {
         runtime.output_root = Some(root.to_string());
         tracing::info!(surface_id, output, "mounted output instance");
         let mut requests = origin.attribute(component_requests).collect::<VecDeque<_>>();
+        let is_lock = self.components[index].component.surface_role()
+            == mesh_core_wayland::SurfaceRole::Lock;
         let root_visible = self.surface_visible(root);
-        if self.surface_visible(surface_id) != root_visible {
+        if !is_lock && self.surface_visible(surface_id) != root_visible {
             match self.set_surface_visibility(surface_id.to_string(), root_visible) {
                 Ok(next) => requests.extend(next),
                 Err(error) => tracing::warn!(surface_id, %error, "output instance visibility"),
@@ -397,7 +515,7 @@ mod tests {
         );
         assert_eq!(
             placement_class(&hint(SurfaceRole::Lock, Layer::Overlay, false)),
-            OutputPlacementClass::Unplaced
+            OutputPlacementClass::Lock
         );
     }
 }

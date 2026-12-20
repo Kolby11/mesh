@@ -159,9 +159,9 @@
 <script lang="luau">
 local GlassButton = require("@mesh/glass-controls")
 local PrefsPage = require("./prefs-page.mesh")
-local SettingsGroup = require("./kit/settings-group.mesh")
-local SettingsPageHead = require("./kit/settings-page-head.mesh")
-local SettingsRow = require("./kit/settings-row.mesh")
+local SettingsGroup = require("@mesh/settings-kit/group")
+local SettingsPageHead = require("@mesh/settings-kit/page-head")
+local SettingsRow = require("@mesh/settings-kit/row")
 local glass_backdrops = require("@mesh/glass-material/strength")
 hidden = false
 

@@ -152,14 +152,13 @@ local AudioPopover = require("@mesh/audio-popover")
 local BrightnessControl = require("@mesh/brightness-widget")
 local DndControl = require("@mesh/dnd-widget")
 local t = import("mesh.i18n", "t")
-local wm = require("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local audio = require("@mesh/audio/model")
 local media = require("@mesh/media/model")
-local notifications = require("mesh.notifications")
-local system_ok, system = pcall(require, "mesh.system")
-if not system_ok then system = nil end
+local notifications = require("@mesh/notifications/model")
+local system_model = require("@mesh/system/model")
 
 local SLOTS = 5
 local DIM_MIN, DIM_SPAN = 46, 190
@@ -189,29 +188,19 @@ local function upper(value)
 end
 
 effect(function()
-    local occupied = {}
-    local highest = SLOTS
-    local active = wm.available and wm.active_workspace or 1
-    if wm.available then
-        for _, workspace in wm.workspaces do
-            if workspace.id > 0 then
-                occupied[workspace.id] = (workspace.windows or 0) > 0
-                highest = math.max(highest, math.min(workspace.id, 9))
-            end
-        end
-    end
+    local items = workspaces.list({ min_slots = SLOTS, max_slots = 9 })
     local list = {}
-    for id = 1, highest do
+    for _, workspace in items do
         list[#list + 1] = {
-            id = id,
-            number = string.format("%02d", id),
-            label = t("tb.sheet_n", { id = tostring(id) }),
-            active = active == id,
-            occupied = occupied[id] == true,
+            id = workspace.id,
+            number = string.format("%02d", workspace.id),
+            label = t("tb.sheet_n", { id = tostring(workspace.id) }),
+            active = workspace.active,
+            occupied = workspace.occupied,
         }
     end
     sheets = list
-    sheets_of = t("tb.of", { total = string.format("%02d", highest) })
+    sheets_of = t("tb.of", { total = string.format("%02d", #items) })
 end)
 
 effect(function()
@@ -268,17 +257,15 @@ effect(function()
         hint = battery_hint,
         alert = cell.low,
     }
-    if system ~= nil then
-        local cpu = math.clamp(math.floor(system.cpu + 0.5), 0, 100)
-        list[#list + 1] = {
-            id = "cpu",
-            label = t("dims.cpu"),
-            width = dimension_width(cpu),
-            caption = system.available and (tostring(cpu) .. " %") or "—",
-            hint = t("dims.cpu_hint", { value = tostring(cpu) }),
-            alert = cpu >= 90,
-        }
-    end
+    local cpu = system_model.cpu()
+    list[#list + 1] = {
+        id = "cpu",
+        label = t("dims.cpu"),
+        width = dimension_width(cpu.percent),
+        caption = cpu.available and (tostring(cpu.percent) .. " %") or "—",
+        hint = t("dims.cpu_hint", { value = tostring(cpu.percent) }),
+        alert = cpu.state == "high",
+    }
     meters = list
 end)
 
@@ -308,14 +295,14 @@ effect(function()
 end)
 
 effect(function()
-    local items = notifications.notifications
-    revisions_count = #items
-    if #items == 0 then
+    local status = notifications.status()
+    revisions_count = status.count
+    if status.count == 0 then
         revisions_line = t("notes.no_revisions")
     else
-        local latest = items[1]
-        local summary = (latest.summary or "") ~= "" and latest.summary or (latest.app_name or "")
-        revisions_line = t("notes.revisions", { count = tostring(#items), latest = upper(summary) })
+        local latest = notifications.list({ limit = 1 })[1]
+        local summary = latest and (latest.summary ~= "" and latest.summary or latest.app_name) or ""
+        revisions_line = t("notes.revisions", { count = tostring(status.count), latest = upper(summary) })
     end
 end)
 
@@ -332,7 +319,7 @@ task.every(60000, tick, { align = "minute" })
 task.every(1000, function() if playing then refresh_progress() end end)
 
 function onSheet(id)
-    if wm.available then wm.focus_workspace(id) end
+    workspaces.focus(id)
 end
 
 function onPrevious()

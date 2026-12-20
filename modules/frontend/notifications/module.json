@@ -1,0 +1,22 @@
+{
+  "name": "@mesh/notifications",
+  "version": "0.1.0",
+  "description": "Notifications presentation model: unread count, do-not-disturb state, normalized notification and popup lists, popup events, and notification actions, for any notification frontend.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "library",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.notifications": ">=1.0"
+      }
+    },
+    "provides": {
+      "libraries": [
+        {
+          "namespace": "@mesh/notifications",
+          "path": "lib"
+        }
+      ]
+    }
+  }
+}

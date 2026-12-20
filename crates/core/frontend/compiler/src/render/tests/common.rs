@@ -50,6 +50,7 @@ impl FrontendCompositionResolver for IdentityTranslationComposition {
         Some(TemplateExpressionResult {
             value,
             service_reads,
+            failed: false,
         })
     }
 
@@ -104,6 +105,7 @@ impl FrontendCompositionResolver for TypedExpressionComposition {
         Some(TemplateExpressionResult {
             value,
             service_reads: Vec::new(),
+            failed: false,
         })
     }
 

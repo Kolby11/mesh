@@ -927,5 +927,8 @@
   "pref.profiles.confirm": "Ponechať profil {name}? Návrat o {seconds} s.",
   "pref.profiles.reverted": "Predchádzajúca konfigurácia displejov je späť.",
   "pref.profiles.reverted_auto": "Nepotvrdené včas: predchádzajúca konfigurácia displejov je späť.",
+  "pref.profiles.disabled": "vypnutý",
+  "pref.output_enabled": "Používať tento monitor",
+  "pref.output_enabled.copy": "Vypne tento monitor, aj keď zostane pripojený. Aspoň jeden monitor musí zostať zapnutý.",
   "keyboard.hints": "Klávesové nápovedy"
 }

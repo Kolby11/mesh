@@ -63,6 +63,11 @@ end
 }
 .lab-drawer.mesh-surface-entering { opacity: 0; transform: translateX(-24px); }
 .lab-drawer.mesh-surface-exiting { opacity: 0; transform: translateX(-16px); transition-duration: var(--animation-duration-fast); }
+@context (edge: right) {
+    .lab-drawer { padding: 14px 12px 14px 0; }
+    .lab-drawer.mesh-surface-entering { transform: translateX(24px); }
+    .lab-drawer.mesh-surface-exiting { transform: translateX(16px); }
+}
 .lab-panel { width: 600px; max-height: 1000px; padding: 16px 18px; gap: 12px; border-radius: 24px; border: 1px solid var(--crt-phosphor-dim); background: radial-gradient(ellipse at 20% 0%, var(--crt-screen-glow) 0%, var(--crt-screen) 65%); box-shadow: 0 0 30px 2px var(--crt-halo), 0 14px 40px 0 var(--crt-vignette); color: var(--crt-phosphor); font-family: var(--typography-family); }
 .lab-head { width: 100%; gap: 10px; align-items: center; }
 .lab-led { width: 8px; height: 8px; border-radius: 9999px; background: var(--crt-phosphor); box-shadow: 0 0 8px 2px var(--crt-halo); }

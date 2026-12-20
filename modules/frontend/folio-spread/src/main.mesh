@@ -135,8 +135,8 @@ end
 
 local apps = optional("mesh.apps")
 local media = require("@mesh/media/model")
-local notifications = optional("mesh.notifications")
-local weather = optional("mesh.weather")
+local notifications = require("@mesh/notifications/model")
+local weather = require("@mesh/weather/model")
 local device = optional("mesh.device")
 
 local ROMAN = {
@@ -196,18 +196,19 @@ local function hhmm(stamp)
 end
 
 effect(function()
-    weather_present = weather ~= nil and weather.available
+    local wx = weather.current()
+    weather_present = wx.available
     if not weather_present then return end
-    weather_temp = string.format("%d°", math.floor(weather.temperature + 0.5))
-    local condition = t("weather." .. weather.condition)
+    weather_temp = wx.temperature_short
+    local condition = t("weather." .. wx.condition)
     local split = utf8.offset(condition, 2) or (#condition + 1)
     weather_condition = mesh.locale.upper(string.sub(condition, 1, split - 1)) .. string.sub(condition, split)
-    weather_place = t("weather.place", { place = weather.location })
+    weather_place = t("weather.place", { place = wx.location })
     local parts = {}
-    if weather.high and weather.low then
-        parts[#parts + 1] = t("weather.range", { high = string.format("%d°", math.floor(weather.high + 0.5)), low = string.format("%d°", math.floor(weather.low + 0.5)) })
+    if wx.high and wx.low then
+        parts[#parts + 1] = t("weather.range", { high = weather.degrees(wx.high), low = weather.degrees(wx.low) })
     end
-    local sunset = hhmm(weather.sunset)
+    local sunset = hhmm(wx.sunset)
     if sunset then parts[#parts + 1] = t("weather.sunset", { time = sunset }) end
     weather_detail = mesh.locale.upper(table.concat(parts, "  ·  "))
 end)
@@ -264,18 +265,15 @@ end)
 
 effect(function()
     local list = {}
-    if notifications ~= nil and notifications.available then
-        for _, note in notifications.notifications do
-            if #list >= 3 then break end
-            local body = note.body or ""
-            if #body > 140 then body = string.sub(body, 1, 137) .. "…" end
-            list[#list + 1] = {
-                id = note.id,
-                summary = (note.summary or "") ~= "" and note.summary or (note.app_name or ""),
-                body = body,
-                sign = t("letters.sign", { app = note.app_name or "" }),
-            }
-        end
+    for _, note in notifications.list({ limit = 3 }) do
+        local body = note.body
+        if #body > 140 then body = string.sub(body, 1, 137) .. "…" end
+        list[#list + 1] = {
+            id = note.id,
+            summary = note.summary ~= "" and note.summary or note.app_name,
+            body = body,
+            sign = t("letters.sign", { app = note.app_name }),
+        }
     end
     letters = list
 end)
@@ -310,7 +308,7 @@ function onNext()
 end
 
 function onDismiss(id)
-    if notifications and notifications.available then notifications.dismiss(id) end
+    notifications.dismiss(id)
 end
 </script>
 

@@ -155,6 +155,27 @@ end)
         transform: translateX(110px);
     }
 
+    @context (edge: left) {
+        .drawer {
+            align-items: flex-start;
+        }
+
+        .panel {
+            border-radius: 0 25px 25px 0;
+        }
+
+        .fillet-cut {
+            left: 0px;
+        }
+
+        .panel.mesh-surface-entering,
+        .fillet.mesh-surface-entering,
+        .panel.mesh-surface-exiting,
+        .fillet.mesh-surface-exiting {
+            transform: translateX(-110px);
+        }
+    }
+
     .level {
         gap: 8px;
         align-items: center;

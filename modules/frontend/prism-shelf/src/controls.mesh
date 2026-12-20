@@ -56,11 +56,11 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local system = require("mesh.system")
+local system_model = require("@mesh/system/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local bluetooth = require("@mesh/bluetooth/model")
-local notifications = require("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
 local brightness = require("@mesh/brightness/model")
@@ -90,11 +90,11 @@ task.every(60000, function() if open then timeNow() end end, { align = "minute" 
 effect(function()
     local cell = power.battery()
     battery = cell.available and t("battery", { percent = mesh.locale.format_percent(cell.percent) }) or ""
-    cpu = math.round(system.cpu)
-    local used, total = system.memory_used, system.memory_total
-    ram = total > 0 and math.round(100 * used / total) or 0
-    cpu_label = system.available and mesh.locale.format_percent(cpu) or "—"
-    ram_label = system.available and string.format("%.1f/%.0fG", used / 1073741824, total / 1073741824) or "—"
+    local snap = system_model.snapshot()
+    cpu = snap.cpu.percent
+    ram = snap.memory.percent
+    cpu_label = snap.cpu.available and snap.cpu.text or "—"
+    ram_label = snap.memory.available and string.format("%.1f/%.0fG", snap.memory.used / 1073741824, snap.memory.total / 1073741824) or "—"
     -- Without a network provider the connection state is unknown, not
     -- offline: traffic counters come from mesh.system and may still move.
     local link = network.status()
@@ -102,13 +102,14 @@ effect(function()
     network_icon = not known and "network-wireless" or online and (link.kind == "ethernet" and "network-wired" or "network-wireless-signal-excellent") or "network-wireless-offline"
     -- Unknown state with moving counters reads as plain "Network" activity
     -- rather than contradicting the live rates beneath it.
-    connection = not known and (system.available and t("network_activity") or t("network_unknown")) or online and (link.ssid ~= "" and link.ssid or link.interface) or t("offline")
-    traffic = system.available and string.format("↓ %s     ↑ %s", rate(system.net_rx), rate(system.net_tx)) or ""
+    connection = not known and (snap.available and t("network_activity") or t("network_unknown")) or online and (link.ssid ~= "" and link.ssid or link.interface) or t("offline")
+    traffic = snap.available and string.format("↓ %s     ↑ %s", rate(snap.network.rx), rate(snap.network.tx)) or ""
     local adapter = bluetooth.status()
     bt_ready = adapter.available
     bt_on = adapter.powered
-    focus_ready = notifications.available
-    focus_on = focus_ready and notifications.dnd
+    local notices = notifications.status()
+    focus_ready = notices.available
+    focus_on = notices.dnd
     local track = media.now_playing()
     media_ready = track.has_track
     playing = track.playing
@@ -137,7 +138,7 @@ effect(function()
 end)
 function settings() open = false; mesh.shell.show_surface("@mesh/settings") end
 function toggleBluetooth() bluetooth.set_enabled(not bt_on) end
-function toggleFocus() if focus_ready then notifications.set_dnd(not focus_on) end end
+function toggleFocus() notifications.toggle_dnd() end
 function toggleWarmth() if display_ready then display.set_night_light(not warm, display.night_light_kelvin) end end
 function askRestart() pending_action = "reboot" end
 function askPowerOff() pending_action = "poweroff" end

@@ -26,7 +26,9 @@ pub fn thread_vm() -> Lua {
     THREAD_REALM.with(|realm| realm.lua.clone())
 }
 
-/// Return the policy and host-resource broker for this thread's shared realm.
+/// Return the global backstop policy for this thread's shared realm.
+/// Individual [`crate::ScriptContext`] instances derive independent per-context
+/// budgets from it so one component's counters do not starve unrelated ones.
 pub(crate) fn thread_policy() -> RuntimePolicy {
     THREAD_REALM.with(|realm| realm.policy.clone())
 }
@@ -60,5 +62,16 @@ mod tests {
         let lua = thread_vm();
         let result = lua.load("string.format = function() end").exec();
         assert!(result.is_err(), "sandbox should prevent mutating stdlib");
+    }
+
+    #[test]
+    fn thread_policy_derives_independent_per_context_budgets() {
+        let realm = thread_policy();
+        let first = realm.new_context_budget();
+        let second = realm.new_context_budget();
+
+        assert!(!first.same_counters(&second));
+        assert!(!first.same_counters(&realm.budget()));
+        assert!(first.heap_limit() < realm.budget().heap_limit());
     }
 }

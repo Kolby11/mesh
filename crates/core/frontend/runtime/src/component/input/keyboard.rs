@@ -134,79 +134,77 @@ impl FrontendSurfaceComponent {
                 &key,
                 modifiers,
             )?;
+            let key_input = mesh_core_interaction::KeyInput {
+                key: &key,
+                ctrl: modifiers.ctrl,
+                shift: modifiers.shift,
+                alt: modifiers.alt,
+                meta: false,
+            };
             if is_input_key(tree, &focused_key) {
                 self.clear_selection();
-                let input_id = find_node_by_key(tree, &focused_key)
-                    .expect("is_input_key verified the focused input exists")
-                    .id;
+                let input_node = find_node_by_key(tree, &focused_key)
+                    .expect("is_input_key verified the focused input exists");
+                let input_id = input_node.id;
                 let editable = is_editable_input_key(tree, &focused_key);
-                match key.as_str() {
-                    "Backspace" if editable => {
-                        let current = self.delete_input_text(
-                            input_id,
-                            self.input_previous_scalar_bytes(input_id),
-                            0,
-                        );
+                let kind = mesh_core_elements::element_contract_for_tag(source_element_tag(
+                    input_node,
+                ))
+                .map_or(mesh_core_elements::ElementKind::Input, |contract| {
+                    contract.kind
+                });
+                self.ensure_input_value_seeded(input_node);
+                if let Some(mesh_core_interaction::ElementBehaviorAction::Input(edit)) =
+                    mesh_core_interaction::dispatch_element_key(
+                        kind,
+                        mesh_core_interaction::ElementBehaviorState::Input(
+                            self.input_behavior_state(input_id),
+                        ),
+                        key_input,
+                    )
+                {
+                    let is_delete_key = matches!(key.as_str(), "Backspace" | "Delete");
+                    if editable || (!edit.text_changed() && !is_delete_key) {
+                        let text_changed = edit.text_changed();
+                        let current = self.apply_input_edit(input_id, edit);
                         self.clear_selection();
                         self.invalidate_text_state();
-                        requests.extend(self.dispatch_text_input_value_handlers(
-                            tree,
-                            &focused_key,
-                            &current,
-                        )?);
+                        if text_changed {
+                            requests.extend(self.dispatch_text_input_value_handlers(
+                                tree,
+                                &focused_key,
+                                &current,
+                            )?);
+                        }
                         return Ok(requests);
                     }
-                    "Delete" if editable => {
-                        let current = self.delete_input_text(
-                            input_id,
-                            0,
-                            self.input_next_scalar_bytes(input_id),
-                        );
-                        self.clear_selection();
-                        self.invalidate_text_state();
-                        requests.extend(self.dispatch_text_input_value_handlers(
-                            tree,
-                            &focused_key,
-                            &current,
-                        )?);
-                        return Ok(requests);
-                    }
-                    _ => {}
                 }
-            } else if (Self::key_matches_any_binding(
-                &key,
-                &keyboard_settings.slider_decrement_keys,
-            ) || Self::key_matches_any_binding(
-                &key,
-                &keyboard_settings.slider_increment_keys,
-            )) && is_slider_key(tree, &focused_key)
-            {
-                self.clear_selection();
-                let delta = if Self::key_matches_any_binding(
-                    &key,
+            } else if is_slider_key(tree, &focused_key)
+                && let Some(slider_state) = self.slider_behavior_state(tree, &focused_key)
+                && let Some(value) = mesh_core_interaction::handle_slider_key_with_bindings(
+                    slider_state,
+                    key_input,
                     &keyboard_settings.slider_decrement_keys,
-                ) {
-                    -1.0
-                } else {
-                    1.0
-                };
-                if let Some(value) = self.slider_step_value(tree, &focused_key, delta) {
-                    self.preserve_slider_value(tree, &focused_key, value);
-                    self.invalidate_interaction_restyle();
-                    requests.extend(self.call_node_handler(
-                        tree,
-                        &focused_key,
-                        "change",
-                        &[serde_json::json!(value)],
-                    )?);
-                    requests.extend(self.call_node_handler(
-                        tree,
-                        &focused_key,
-                        "release",
-                        &[serde_json::json!(value)],
-                    )?);
-                    return Ok(requests);
-                }
+                    &keyboard_settings.slider_increment_keys,
+                )
+            {
+                let value = value as f32;
+                self.clear_selection();
+                self.preserve_slider_value(tree, &focused_key, value);
+                self.invalidate_interaction_restyle();
+                requests.extend(self.call_node_handler(
+                    tree,
+                    &focused_key,
+                    "change",
+                    &[serde_json::json!(value)],
+                )?);
+                requests.extend(self.call_node_handler(
+                    tree,
+                    &focused_key,
+                    "release",
+                    &[serde_json::json!(value)],
+                )?);
+                return Ok(requests);
             }
 
             if let Some(focused_node) = find_node_by_key(tree, &focused_key)
@@ -1119,6 +1117,8 @@ pub(in crate::component) struct KeyHintState {
     pub(in crate::component) held: bool,
     pub(in crate::component) down_at: Option<std::time::Instant>,
     pub(in crate::component) repaint: bool,
+    /// Per-input UTF-8 byte selection anchors paired with `input_cursors`.
+    pub(super) input_selection_anchors: HashMap<NodeId, usize>,
 }
 
 /// Whether `focused` is `ancestor` itself or lies beneath it; node keys are

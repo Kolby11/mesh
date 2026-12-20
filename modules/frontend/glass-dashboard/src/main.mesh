@@ -30,7 +30,7 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local clock_model = require("@mesh/clock/model")
-local system = require("mesh.system")
+local system_model = require("@mesh/system/model")
 local Stats = require("./components/stats.mesh")
 local Player = require("./components/player.mesh")
 local Inbox = require("./components/inbox.mesh")
@@ -41,13 +41,11 @@ greeting = ""
 date_label = ""
 uptime_label = ""
 
-local function duration(seconds)
-    seconds = math.max(0, math.floor(seconds or 0))
-    local days, hours, minutes = seconds // 86400, (seconds % 86400) // 3600, (seconds % 3600) // 60
-    if days > 0 then
-        return string.format("%dd %dh", days, hours)
+local function duration(up)
+    if up.days > 0 then
+        return string.format("%dd %dh", up.days, up.hours)
     end
-    return string.format("%dh %02dm", hours, minutes)
+    return string.format("%dh %02dm", up.hours, up.minutes)
 end
 
 local function tick()
@@ -57,7 +55,8 @@ local function tick()
 end
 
 effect(function()
-    uptime_label = system.available and t("dashboard.uptime", { time = duration(system.uptime) }) or ""
+    local up = system_model.uptime()
+    uptime_label = up.available and t("dashboard.uptime", { time = duration(up) }) or ""
 end)
 
 tick()

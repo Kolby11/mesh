@@ -34,6 +34,7 @@
           "active": true
         },
         "@mesh/zenith-bar#default": {
+          "role": "dock",
           "module": "@mesh/zenith-bar",
           "entrypoint": "main",
           "active": true

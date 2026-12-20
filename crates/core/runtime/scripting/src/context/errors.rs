@@ -161,4 +161,7 @@ pub enum ScriptError {
 
     #[error("unsupported interface operation: {interface}.{method}")]
     UnsupportedOperation { interface: String, method: String },
+
+    #[error("{0}")]
+    ResourceLimit(crate::policy::ResourceLimit),
 }

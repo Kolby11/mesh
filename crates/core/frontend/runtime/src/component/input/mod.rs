@@ -7,6 +7,8 @@ pub(in crate::component) use focus::FocusReveal;
 mod keyboard;
 pub(in crate::component) use keyboard::KeyHintState;
 mod widgets;
+#[cfg(test)]
+mod behavior_tests;
 
 use focus::selectable_text_target_key;
 #[cfg(test)]
@@ -92,7 +94,13 @@ impl FrontendSurfaceComponent {
                 *cursor <= surrounding_text.len() && surrounding_text.is_char_boundary(*cursor)
             })
             .unwrap_or(surrounding_text.len());
-        let (surrounding_text, cursor) = if surrounding_text.len()
+        let anchor = self
+            .input_selection_anchor(node_id)
+            .filter(|anchor| {
+                *anchor <= surrounding_text.len() && surrounding_text.is_char_boundary(*anchor)
+            })
+            .unwrap_or(cursor);
+        let (surrounding_text, cursor, anchor) = if surrounding_text.len()
             > MAX_TEXT_INPUT_SURROUNDING_BYTES
         {
             let mut start = cursor.saturating_sub(MAX_TEXT_INPUT_SURROUNDING_BYTES / 2);
@@ -104,29 +112,90 @@ impl FrontendSurfaceComponent {
                 end -= 1;
             }
             let cursor = cursor.saturating_sub(start);
-            (surrounding_text[start..end].to_string(), cursor)
+            let anchor = anchor.clamp(start, end).saturating_sub(start);
+            (surrounding_text[start..end].to_string(), cursor, anchor)
         } else {
-            (surrounding_text, cursor)
+            (surrounding_text, cursor, anchor)
         };
         Some(mesh_core_frontend_shell_adapter::TextInputState {
             surrounding_text,
             cursor,
-            anchor: cursor,
+            anchor,
         })
     }
 
-    /// Insert text at the focused input's UTF-8 cursor and return its new
-    /// value. Cursor positions stay byte-based because that is the unit used
-    /// by text-input-v3, but every mutation is kept on scalar boundaries.
-    pub(super) fn insert_input_text(&mut self, node_id: NodeId, text: &str) -> String {
-        let value = self.input_values.entry(node_id).or_default();
-        let cursor = self.input_cursors.entry(node_id).or_insert(value.len());
-        if *cursor > value.len() || !value.is_char_boundary(*cursor) {
-            *cursor = value.len();
+    pub(super) fn input_selection_anchor(&self, node_id: NodeId) -> Option<usize> {
+        self.key_hints.input_selection_anchors.get(&node_id).copied()
+    }
+
+    pub(super) fn set_input_selection_anchor(&mut self, node_id: NodeId, anchor: Option<usize>) {
+        if let Some(anchor) = anchor {
+            self.key_hints.input_selection_anchors.insert(node_id, anchor);
+        } else {
+            self.key_hints.input_selection_anchors.remove(&node_id);
         }
-        value.insert_str(*cursor, text);
-        *cursor += text.len();
-        value.clone()
+    }
+
+    pub(super) fn clear_input_selection_anchors(&mut self) {
+        self.key_hints.input_selection_anchors.clear();
+    }
+
+    pub(super) fn ensure_input_value_seeded(&mut self, node: &WidgetNode) {
+        if self.input_values.contains_key(&node.id) {
+            return;
+        }
+        if let Some(authored) = node.attributes.get(mesh_core_elements::Prop::Value) {
+            self.input_values.insert(node.id, authored.clone());
+        }
+    }
+
+    pub(super) fn input_behavior_state<'a>(
+        &'a self,
+        node_id: NodeId,
+    ) -> mesh_core_interaction::InputState<'a> {
+        let value = self
+            .input_values
+            .get(&node_id)
+            .map(String::as_str)
+            .unwrap_or("");
+        let cursor_byte = self
+            .input_cursors
+            .get(&node_id)
+            .copied()
+            .filter(|cursor| *cursor <= value.len() && value.is_char_boundary(*cursor))
+            .unwrap_or(value.len());
+        let selection_anchor_byte = self
+            .input_selection_anchor(node_id)
+            .filter(|anchor| *anchor <= value.len() && value.is_char_boundary(*anchor))
+            .filter(|anchor| *anchor != cursor_byte);
+        mesh_core_interaction::InputState {
+            value,
+            cursor_byte,
+            selection_anchor_byte,
+        }
+    }
+
+    pub(super) fn apply_input_edit(
+        &mut self,
+        node_id: NodeId,
+        edit: mesh_core_interaction::InputEdit,
+    ) -> String {
+        if let Some(updated) = edit.value {
+            self.input_values.insert(node_id, updated);
+        }
+        self.input_cursors.insert(node_id, edit.cursor_byte);
+        self.set_input_selection_anchor(node_id, edit.selection_anchor_byte);
+        self.input_values.get(&node_id).cloned().unwrap_or_default()
+    }
+
+    /// Insert text at the focused input's UTF-8 cursor, replacing any active
+    /// selection, and return its new value. Cursor positions stay byte-based
+    /// because that is the unit used by text-input-v3, but every mutation is
+    /// kept on scalar boundaries.
+    pub(super) fn insert_input_text(&mut self, node_id: NodeId, text: &str) -> String {
+        let edit =
+            mesh_core_interaction::apply_text_insert(self.input_behavior_state(node_id), text);
+        self.apply_input_edit(node_id, edit)
     }
 
     /// Delete the requested UTF-8 byte ranges around the focused input's
@@ -159,37 +228,9 @@ impl FrontendSurfaceComponent {
         if start < end {
             value.replace_range(start..end, "");
             *cursor = start;
+            self.key_hints.input_selection_anchors.remove(&node_id);
         }
         value.clone()
-    }
-
-    pub(super) fn input_previous_scalar_bytes(&self, node_id: NodeId) -> usize {
-        let Some(value) = self.input_values.get(&node_id) else {
-            return 0;
-        };
-        let cursor = self
-            .input_cursors
-            .get(&node_id)
-            .copied()
-            .filter(|cursor| *cursor <= value.len() && value.is_char_boundary(*cursor))
-            .unwrap_or(value.len());
-        value[..cursor]
-            .chars()
-            .next_back()
-            .map_or(0, char::len_utf8)
-    }
-
-    pub(super) fn input_next_scalar_bytes(&self, node_id: NodeId) -> usize {
-        let Some(value) = self.input_values.get(&node_id) else {
-            return 0;
-        };
-        let cursor = self
-            .input_cursors
-            .get(&node_id)
-            .copied()
-            .filter(|cursor| *cursor <= value.len() && value.is_char_boundary(*cursor))
-            .unwrap_or(value.len());
-        value[cursor..].chars().next().map_or(0, char::len_utf8)
     }
 
     pub(in crate::component) fn handle_component_input(
@@ -1103,6 +1144,7 @@ impl FrontendSurfaceComponent {
                         && let Some(input_node) = input_node
                     {
                         self.clear_selection();
+                        self.ensure_input_value_seeded(input_node);
                         let current = self.insert_input_text(input_node.id, &ch.to_string());
                         self.invalidate_text_state();
                         return self.dispatch_text_input_value_handlers(
@@ -1139,6 +1181,7 @@ impl FrontendSurfaceComponent {
                             .collect();
                         if !accepted.is_empty() {
                             self.clear_selection();
+                            self.ensure_input_value_seeded(input_node);
                             let current = self.insert_input_text(input_node.id, &accepted);
                             self.invalidate_text_state();
                             return self.dispatch_text_input_value_handlers(
@@ -1176,6 +1219,7 @@ impl FrontendSurfaceComponent {
                     if is_editable_input_key(tree, &focused_key)
                         && let Some(input_node) = input_node
                     {
+                        self.ensure_input_value_seeded(input_node);
                         let previous = self
                             .input_values
                             .get(&input_node.id)
@@ -1209,6 +1253,7 @@ impl FrontendSurfaceComponent {
                     if is_editable_input_key(tree, &focused_key)
                         && let Some(input_node) = input_node
                     {
+                        self.ensure_input_value_seeded(input_node);
                         let previous = self
                             .input_values
                             .get(&input_node.id)

@@ -6,16 +6,23 @@
 
 use mesh_core_runtime::SandboxConfig;
 use mlua::{Compiler, Lua, VmState};
+use std::cell::{Cell, RefCell};
 use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
+/// Soft per-context heap ceiling as a fraction of the shared realm's VM-wide
+/// `memory_limit`, so one leaking component trips its local budget before
+/// exhausting the shared VM for unrelated components.
+const CONTEXT_HEAP_LIMIT_DIVISOR: u64 = 4;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResourceKind {
     Instruction,
     FrameTime,
+    Memory,
     Output,
     Queue,
     Event,
@@ -28,6 +35,7 @@ impl ResourceKind {
         match self {
             Self::Instruction => "instruction",
             Self::FrameTime => "frame-time",
+            Self::Memory => "memory",
             Self::Output => "output",
             Self::Queue => "queue",
             Self::Event => "event",
@@ -54,6 +62,20 @@ impl std::fmt::Display for ResourceLimit {
     }
 }
 
+impl std::error::Error for ResourceLimit {}
+
+/// Point-in-time snapshot of one frontend context's resource counters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContextBudgetCounters {
+    pub instructions_executed: u64,
+    pub attributed_heap_bytes: u64,
+    pub heap_limit: u64,
+    pub aggregate_in_use: u64,
+    pub queued_items: u64,
+    pub queued_output_bytes: u64,
+    pub events: u64,
+}
+
 #[derive(Debug)]
 struct ResourceCounters {
     callback_output: AtomicU64,
@@ -64,6 +86,8 @@ struct ResourceCounters {
     active_children: AtomicU64,
     callback_depth: AtomicU32,
     remaining_instructions: AtomicU64,
+    instructions_executed: AtomicU64,
+    attributed_heap_bytes: AtomicU64,
     /// Earliest coarse wall time at which this window could exhaust its CPU budget.
     frame_check_after: AtomicU64,
     frame_cpu_start: AtomicU64,
@@ -83,6 +107,8 @@ impl Default for ResourceCounters {
             active_children: AtomicU64::new(0),
             callback_depth: AtomicU32::new(0),
             remaining_instructions: AtomicU64::new(0),
+            instructions_executed: AtomicU64::new(0),
+            attributed_heap_bytes: AtomicU64::new(0),
             frame_check_after: AtomicU64::new(FRAME_CLOCK_PAUSED),
             frame_cpu_start: AtomicU64::new(0),
             frame_accumulated_us: AtomicU64::new(0),
@@ -135,8 +161,78 @@ impl ResourceBudget {
         Duration::from_millis(self.config.child_process_timeout_ms)
     }
 
-    pub(crate) fn begin_callback(&self) -> ExecutionGuard {
-        if self.counters.callback_depth.fetch_add(1, Ordering::AcqRel) == 0 {
+    pub(crate) fn identity(&self) -> usize {
+        Arc::as_ptr(&self.counters) as usize
+    }
+
+    pub(crate) fn same_counters(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.counters, &other.counters)
+    }
+
+    pub(crate) fn attributed_heap_bytes(&self) -> u64 {
+        self.counters.attributed_heap_bytes.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn heap_limit(&self) -> u64 {
+        self.config.memory_limit
+    }
+
+    pub(crate) fn instructions_executed(&self) -> u64 {
+        self.counters.instructions_executed.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn snapshot(&self) -> ContextBudgetCounters {
+        ContextBudgetCounters {
+            instructions_executed: self.counters.instructions_executed.load(Ordering::Acquire),
+            attributed_heap_bytes: self.counters.attributed_heap_bytes.load(Ordering::Acquire),
+            heap_limit: self.config.memory_limit,
+            aggregate_in_use: self.counters.aggregate.load(Ordering::Acquire),
+            queued_items: self.counters.queued_items.load(Ordering::Acquire),
+            queued_output_bytes: self.counters.queued_output.load(Ordering::Acquire),
+            events: self.counters.events.load(Ordering::Acquire),
+        }
+    }
+
+    pub(crate) fn reset_attributed_heap(&self) {
+        self.counters
+            .attributed_heap_bytes
+            .store(0, Ordering::Release);
+    }
+
+    /// Apply a signed `lua.used_memory()` delta to this budget's attributed
+    /// heap counter, clamping at zero on net GC drops.
+    pub(crate) fn apply_heap_delta(&self, delta: i64) {
+        if delta == 0 {
+            return;
+        }
+        let _ = self.counters.attributed_heap_bytes.fetch_update(
+            Ordering::AcqRel,
+            Ordering::Acquire,
+            |current| {
+                Some(if delta >= 0 {
+                    current.saturating_add(delta as u64)
+                } else {
+                    current.saturating_sub(delta.unsigned_abs())
+                })
+            },
+        );
+    }
+
+    pub(crate) fn check_heap_limit(&self) -> Result<(), ResourceLimit> {
+        let limit = self.config.memory_limit;
+        if self.attributed_heap_bytes() > limit {
+            Err(ResourceLimit {
+                kind: ResourceKind::Memory,
+                limit,
+            })
+        } else {
+            Ok(())
+        }
+    }
+
+    fn enter_callback_window(&self) -> u32 {
+        let previous = self.counters.callback_depth.fetch_add(1, Ordering::AcqRel);
+        if previous == 0 {
             self.counters.callback_output.store(0, Ordering::Release);
             self.counters
                 .remaining_instructions
@@ -147,8 +243,52 @@ impl ResourceBudget {
             self.counters.frame_pause_depth.store(0, Ordering::Release);
             self.open_frame_window(0);
         }
+        previous
+    }
+
+    fn leave_callback_window(&self) {
+        if self.counters.callback_depth.fetch_sub(1, Ordering::AcqRel) == 1 {
+            let callback_output = self.counters.callback_output.swap(0, Ordering::AcqRel);
+            self.release_aggregate(callback_output);
+        }
+    }
+
+    pub(crate) fn begin_callback(&self) -> ExecutionGuard {
+        let previous_depth = self.enter_callback_window();
+        let realm_id = self.identity();
+        let frame_id = push_active_frame(realm_id, self.clone(), previous_depth, None);
         ExecutionGuard {
+            frame_id,
+            realm_id,
             budget: self.clone(),
+            realm_backstop: None,
+            lua: None,
+            _thread_bound: PhantomData,
+        }
+    }
+
+    /// Begin a per-context callback on a shared thread-local Luau realm,
+    /// tracking this context's instruction/time/heap counters while keeping
+    /// `realm_backstop` active as the VM-wide backstop.
+    pub(crate) fn begin_context_callback(
+        &self,
+        realm_backstop: &ResourceBudget,
+        lua: &Lua,
+    ) -> ExecutionGuard {
+        let now_mem = lua.used_memory();
+        let separate_backstop = !self.same_counters(realm_backstop);
+        if separate_backstop {
+            realm_backstop.enter_callback_window();
+        }
+        let previous_depth = self.enter_callback_window();
+        let realm_id = realm_backstop.identity();
+        let frame_id = push_active_frame(realm_id, self.clone(), previous_depth, Some(now_mem));
+        ExecutionGuard {
+            frame_id,
+            realm_id,
+            budget: self.clone(),
+            realm_backstop: separate_backstop.then(|| realm_backstop.clone()),
+            lua: Some(lua.clone()),
             _thread_bound: PhantomData,
         }
     }
@@ -171,12 +311,7 @@ impl ResourceBudget {
         thread_cpu_us().saturating_sub(self.counters.frame_cpu_start.load(Ordering::Acquire))
     }
 
-    /// Pause the frame-time clock for the duration of a blocking host
-    /// operation (for example waiting on a child process), which already has
-    /// its own timeout. `frame_budget_us` bounds the script's own CPU time
-    /// per callback, not time spent blocked on a host operation the sandbox
-    /// separately times out.
-    pub(crate) fn pause_frame_clock(&self) -> FramePause {
+    fn suspend_frame_clock(&self) {
         if self
             .counters
             .frame_pause_depth
@@ -193,6 +328,28 @@ impl ResourceBudget {
                     .fetch_add(self.frame_window_cpu_us(), Ordering::AcqRel);
             }
         }
+    }
+
+    fn resume_frame_clock(&self) {
+        let previous = self
+            .counters
+            .frame_pause_depth
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |depth| {
+                depth.checked_sub(1)
+            });
+        if previous == Ok(1) {
+            let accumulated = self.counters.frame_accumulated_us.load(Ordering::Acquire);
+            self.open_frame_window(accumulated);
+        }
+    }
+
+    /// Pause the frame-time clock for the duration of a blocking host
+    /// operation (for example waiting on a child process), which already has
+    /// its own timeout. `frame_budget_us` bounds the script's own CPU time
+    /// per callback, not time spent blocked on a host operation the sandbox
+    /// separately times out.
+    pub(crate) fn pause_frame_clock(&self) -> FramePause {
+        self.suspend_frame_clock();
         FramePause {
             budget: self.clone(),
             _thread_bound: PhantomData,
@@ -215,6 +372,9 @@ impl ResourceBudget {
         if self.counters.callback_depth.load(Ordering::Acquire) == 0 {
             return Ok(());
         }
+        self.counters
+            .instructions_executed
+            .fetch_add(1, Ordering::Relaxed);
         let previous = self
             .counters
             .remaining_instructions
@@ -380,20 +540,7 @@ pub(crate) struct FramePause {
 
 impl Drop for FramePause {
     fn drop(&mut self) {
-        if self
-            .budget
-            .counters
-            .frame_pause_depth
-            .fetch_sub(1, Ordering::AcqRel)
-            == 1
-        {
-            let accumulated = self
-                .budget
-                .counters
-                .frame_accumulated_us
-                .load(Ordering::Acquire);
-            self.budget.open_frame_window(accumulated);
-        }
+        self.budget.resume_frame_clock();
     }
 }
 
@@ -440,30 +587,165 @@ fn reserve_counter(
     }
 }
 
+struct ActiveBudgetFrame {
+    id: u64,
+    realm_id: usize,
+    budget: ResourceBudget,
+    heap_cursor: Option<usize>,
+}
+
+thread_local! {
+    static ACTIVE_BUDGET_STACK: RefCell<Vec<ActiveBudgetFrame>> = const { RefCell::new(Vec::new()) };
+    static NEXT_FRAME_ID: Cell<u64> = const { Cell::new(1) };
+}
+
+fn next_frame_id() -> u64 {
+    NEXT_FRAME_ID.with(|cell| {
+        let id = cell.get();
+        cell.set(id.wrapping_add(1));
+        id
+    })
+}
+
+fn push_active_frame(
+    realm_id: usize,
+    budget: ResourceBudget,
+    previous_depth: u32,
+    now_mem: Option<usize>,
+) -> u64 {
+    let id = next_frame_id();
+    ACTIVE_BUDGET_STACK.with(|stack| {
+        let mut stack = stack.borrow_mut();
+        if let Some(prev) = stack
+            .iter_mut()
+            .rev()
+            .find(|frame| frame.realm_id == realm_id)
+        {
+            if let (Some(now_mem), Some(prev_mem)) = (now_mem, prev.heap_cursor) {
+                prev.budget
+                    .apply_heap_delta(now_mem as i64 - prev_mem as i64);
+                prev.heap_cursor = Some(now_mem);
+            }
+            if !prev.budget.same_counters(&budget) {
+                prev.budget.suspend_frame_clock();
+                if previous_depth > 0 {
+                    budget.resume_frame_clock();
+                }
+            }
+        }
+        stack.push(ActiveBudgetFrame {
+            id,
+            realm_id,
+            budget,
+            heap_cursor: now_mem,
+        });
+    });
+    id
+}
+
+fn pop_active_frame(id: u64, realm_id: usize, now_mem: Option<usize>) {
+    ACTIVE_BUDGET_STACK.with(|stack| {
+        let mut stack = stack.borrow_mut();
+        let removed = if stack.last().is_some_and(|frame| frame.id == id) {
+            stack.pop()
+        } else {
+            stack
+                .iter()
+                .rposition(|frame| frame.id == id)
+                .map(|index| stack.remove(index))
+        };
+        let Some(frame) = removed else {
+            return;
+        };
+        if let (Some(now_mem), Some(prev_mem)) = (now_mem, frame.heap_cursor) {
+            frame
+                .budget
+                .apply_heap_delta(now_mem as i64 - prev_mem as i64);
+        }
+        if let Some(prev) = stack
+            .iter_mut()
+            .rev()
+            .find(|frame| frame.realm_id == realm_id)
+        {
+            if let Some(now_mem) = now_mem
+                && prev.heap_cursor.is_some()
+            {
+                prev.heap_cursor = Some(now_mem);
+            }
+            if !prev.budget.same_counters(&frame.budget) {
+                if frame
+                    .budget
+                    .counters
+                    .callback_depth
+                    .load(Ordering::Acquire)
+                    > 1
+                {
+                    frame.budget.suspend_frame_clock();
+                }
+                prev.budget.resume_frame_clock();
+            }
+        }
+    });
+}
+
+fn checkpoint_realm(realm_budget: &ResourceBudget, lua: &Lua) -> Result<(), ResourceLimit> {
+    let realm_id = realm_budget.identity();
+    let active_checked_realm = ACTIVE_BUDGET_STACK.with(|stack| -> Result<bool, ResourceLimit> {
+        let mut stack = stack.borrow_mut();
+        let Some(top) = stack
+            .iter_mut()
+            .rev()
+            .find(|frame| frame.realm_id == realm_id)
+        else {
+            return Ok(false);
+        };
+        top.budget.checkpoint()?;
+        if let Some(prev_mem) = top.heap_cursor {
+            let now_mem = lua.used_memory();
+            if now_mem != prev_mem {
+                top.heap_cursor = Some(now_mem);
+                top.budget
+                    .apply_heap_delta(now_mem as i64 - prev_mem as i64);
+            }
+            top.budget.check_heap_limit()?;
+        }
+        Ok(top.budget.same_counters(realm_budget))
+    })?;
+    if !active_checked_realm {
+        realm_budget.checkpoint()?;
+    }
+    Ok(())
+}
+
 /// An execution window. Nested host calls share the outer window, so one
 /// callback cannot reset its own instruction or output budget by re-entering
 /// the host.
 #[derive(Debug)]
 pub(crate) struct ExecutionGuard {
+    frame_id: u64,
+    realm_id: usize,
     budget: ResourceBudget,
+    realm_backstop: Option<ResourceBudget>,
+    lua: Option<Lua>,
     _thread_bound: PhantomData<Rc<()>>,
+}
+
+impl ExecutionGuard {
+    /// Settle the callback's final heap delta and verify its soft heap ceiling.
+    pub(crate) fn finish(self) -> Result<(), ResourceLimit> {
+        let budget = self.budget.clone();
+        drop(self);
+        budget.check_heap_limit()
+    }
 }
 
 impl Drop for ExecutionGuard {
     fn drop(&mut self) {
-        if self
-            .budget
-            .counters
-            .callback_depth
-            .fetch_sub(1, Ordering::AcqRel)
-            == 1
-        {
-            let callback_output = self
-                .budget
-                .counters
-                .callback_output
-                .swap(0, Ordering::AcqRel);
-            self.budget.release_aggregate(callback_output);
+        let now_mem = self.lua.as_ref().map(Lua::used_memory);
+        pop_active_frame(self.frame_id, self.realm_id, now_mem);
+        self.budget.leave_callback_window();
+        if let Some(backstop) = &self.realm_backstop {
+            backstop.leave_callback_window();
         }
     }
 }
@@ -485,6 +767,14 @@ impl RuntimePolicy {
         Self::new(SandboxConfig::default())
     }
 
+    /// Derive an independent per-context budget for one component sharing this
+    /// realm, with a soft heap ceiling below the VM-wide `memory_limit`.
+    pub(crate) fn new_context_budget(&self) -> ResourceBudget {
+        let mut config = self.budget.config().clone();
+        config.memory_limit = (config.memory_limit / CONTEXT_HEAP_LIMIT_DIVISOR).max(1);
+        ResourceBudget::new(config)
+    }
+
     /// Apply every interpreter-side part of the policy exactly once when a
     /// realm is created. Host-side budgets continue to use the same broker.
     pub(crate) fn install(&self, lua: &Lua) -> mlua::Result<()> {
@@ -504,11 +794,10 @@ impl RuntimePolicy {
         lua.sandbox(true)?;
         lua.set_memory_limit(self.budget.config().memory_limit as usize)?;
         let budget = self.budget.clone();
-        lua.set_interrupt(move |_| {
-            budget
-                .checkpoint()
+        lua.set_interrupt(move |lua| {
+            checkpoint_realm(&budget, lua)
                 .map(|_| VmState::Continue)
-                .map_err(|limit| mlua::Error::RuntimeError(limit.to_string()))
+                .map_err(mlua::Error::external)
         });
         Ok(())
     }
@@ -884,6 +1173,144 @@ mod tests {
         assert!(budget.recharge_storage(60, 20).is_ok());
         assert!(budget.recharge_storage(20, 100).is_ok());
         assert!(budget.recharge_storage(100, 101).is_err());
+    }
+
+    #[test]
+    fn attributed_heap_clamps_at_zero_on_gc_drops() {
+        let budget = ResourceBudget::new(SandboxConfig::default());
+        budget.apply_heap_delta(4096);
+        assert_eq!(budget.attributed_heap_bytes(), 4096);
+        budget.apply_heap_delta(-1024);
+        assert_eq!(budget.attributed_heap_bytes(), 3072);
+        budget.apply_heap_delta(-100_000);
+        assert_eq!(budget.attributed_heap_bytes(), 0);
+    }
+
+    #[test]
+    fn nested_context_callbacks_attribute_instructions_and_heap_to_active_context() {
+        let realm_policy = RuntimePolicy::default();
+        let realm_budget = realm_policy.budget();
+        let lua = Lua::new();
+        realm_policy.install(&lua).unwrap();
+
+        let budget_a = realm_policy.new_context_budget();
+        let budget_b = realm_policy.new_context_budget();
+
+        let run_a_inner = {
+            let budget_a = budget_a.clone();
+            let realm_budget = realm_budget.clone();
+            lua.create_function(move |lua, ()| {
+                let guard = budget_a.begin_context_callback(&realm_budget, lua);
+                let inner: mlua::Function = lua.load(
+                    "local s = 0; for i = 1, 50 do s += i end; return string.rep('a', 16384)",
+                ).into_function()?;
+                let _ = inner.call::<mlua::String>(())?;
+                guard
+                    .finish()
+                    .map_err(|limit| mlua::Error::RuntimeError(limit.to_string()))
+            })
+            .unwrap()
+        };
+
+        let run_b = {
+            let budget_b = budget_b.clone();
+            let realm_budget = realm_budget.clone();
+            lua.create_function(move |lua, ()| {
+                let guard = budget_b.begin_context_callback(&realm_budget, lua);
+                let work: mlua::Function = lua
+                    .load(
+                        "local cb = ...
+                         local keep = {}
+                         for i = 1, 2000 do
+                             keep[i] = i
+                         end
+                         cb()
+                         for i = 1, 2000 do
+                             keep[i] = i + 1
+                         end
+                         return keep",
+                    )
+                    .into_function()?;
+                let _ = work.call::<mlua::Table>(run_a_inner.clone())?;
+                guard
+                    .finish()
+                    .map_err(|limit| mlua::Error::RuntimeError(limit.to_string()))
+            })
+            .unwrap()
+        };
+
+        {
+            let guard = budget_a.begin_context_callback(&realm_budget, &lua);
+            let outer: mlua::Function = lua
+                .load(
+                    "local call_b = ...
+                     local s = 0
+                     for i = 1, 50 do s += i end
+                     call_b()
+                     for i = 1, 50 do s += i end",
+                )
+                .into_function()
+                .unwrap();
+            outer.call::<()>(run_b).unwrap();
+            guard.finish().unwrap();
+        }
+
+        assert!(
+            budget_b.instructions_executed() >= 4_000,
+            "B should be charged for its own ~4000 loop iterations: {}",
+            budget_b.instructions_executed()
+        );
+        assert!(
+            budget_a.instructions_executed() >= 150 && budget_a.instructions_executed() < 500,
+            "A should only be charged for its outer+inner work, not B's: {}",
+            budget_a.instructions_executed()
+        );
+        assert!(
+            realm_budget.instructions_executed()
+                >= budget_a.instructions_executed() + budget_b.instructions_executed(),
+            "realm backstop should track the combined execution"
+        );
+    }
+
+    #[test]
+    fn per_context_soft_heap_ceiling_isolates_leaking_context_from_sibling() {
+        let realm_policy = RuntimePolicy::default();
+        let realm_budget = realm_policy.budget();
+        let lua = Lua::new();
+        realm_policy.install(&lua).unwrap();
+
+        let mut config_a = SandboxConfig::default();
+        config_a.memory_limit = 64 * 1024;
+        let budget_a = ResourceBudget::new(config_a);
+        let budget_b = realm_policy.new_context_budget();
+
+        let bloat_error = {
+            let _guard = budget_a.begin_context_callback(&realm_budget, &lua);
+            lua.load(
+                "local t = {}
+                 for i = 1, 2000 do
+                     t[i] = string.rep('x', 1024)
+                 end",
+            )
+            .exec()
+            .expect_err("context A must trip its per-context soft heap ceiling")
+        };
+        assert!(
+            bloat_error.to_string().contains("memory"),
+            "expected memory budget error, got: {bloat_error}"
+        );
+        assert!(budget_a.attributed_heap_bytes() > 64 * 1024);
+
+        let result: u32 = {
+            let guard = budget_b.begin_context_callback(&realm_budget, &lua);
+            let value = lua
+                .load("local n = 0; for i = 1, 100 do n += i end; return n")
+                .eval()
+                .expect("context B must keep running on the shared VM");
+            guard.finish().unwrap();
+            value
+        };
+        assert_eq!(result, 5050);
     }
 }
 

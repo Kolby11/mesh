@@ -196,13 +196,22 @@ impl ScriptContext {
             let mut tracked = self.tracked_service_fields.lock().unwrap();
             std::mem::take(&mut *tracked)
         };
-        let _budget = self.realm_policy.begin_callback();
-        self.service_context_state.lock().unwrap().enter_template();
-        let evaluated = handle
-            .closure
-            .call::<LuaValue>(locals)
-            .map_err(map_lua_error);
-        self.service_context_state.lock().unwrap().exit_template();
+        let evaluated = {
+            let guard = self.begin_callback();
+            self.service_context_state.lock().unwrap().enter_template();
+            let evaluated = handle
+                .closure
+                .call::<LuaValue>(locals)
+                .map_err(map_lua_error);
+            self.service_context_state.lock().unwrap().exit_template();
+            match evaluated {
+                Ok(value) => guard
+                    .finish()
+                    .map(|()| value)
+                    .map_err(ScriptError::ResourceLimit),
+                Err(error) => Err(error),
+            }
+        };
         let expression_reads = self.finish_service_reads(previous_reads);
         let value = evaluated.and_then(|value| {
             // Evaluation can call back into Luau and mutate a nested row since

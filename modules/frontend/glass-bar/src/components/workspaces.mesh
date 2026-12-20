@@ -30,7 +30,7 @@
 </template>
 
 <script lang="luau">
-local wm = require("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 local t = import("mesh.i18n", "t")
 
 -- A fixed strip of slots, like the reference rice: empty workspaces still
@@ -46,18 +46,8 @@ direction = "right"
 local previous_active = nil
 
 effect(function()
-    local occupied = {}
-    local highest = default_slots()
-    local current_active = wm.active_workspace
-    if wm.available then
-        for _, workspace in wm.workspaces do
-            if workspace.id > 0 then
-                occupied[workspace.id] = (workspace.windows or 0) > 0
-                highest = math.max(highest, workspace.id)
-            end
-        end
-    end
-
+    local state = workspaces.status()
+    local current_active = state.available and state.active or nil
     if previous_active ~= nil and current_active ~= nil and previous_active ~= current_active then
         if current_active < previous_active then
             direction = "left"
@@ -68,12 +58,12 @@ effect(function()
     previous_active = current_active
 
     local list = {}
-    for id = 1, math.min(highest, 10) do
+    for _, workspace in workspaces.list({ min_slots = default_slots(), max_slots = 10 }) do
         list[#list + 1] = {
-            id = id,
-            label = t("workspace.label", { id = tostring(id) }),
-            active = current_active == id,
-            occupied = occupied[id] == true,
+            id = workspace.id,
+            label = t("workspace.label", { id = tostring(workspace.id) }),
+            active = workspace.active,
+            occupied = workspace.occupied,
         }
     end
     items = list
@@ -87,7 +77,7 @@ function onSwitch(id)
             direction = "right"
         end
     end
-    wm.focus_workspace(id)
+    workspaces.focus(id)
 end
 
 function onLeave() end

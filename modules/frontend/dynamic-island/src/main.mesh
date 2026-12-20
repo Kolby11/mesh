@@ -61,8 +61,8 @@ local t = import("mesh.i18n", "t")
 local audio = require("@mesh/audio/model")
 local brightness = require("@mesh/brightness/model")
 local media = require("@mesh/media/model")
-local ok_notifications, notifications = pcall(require, "mesh.notifications")
-local ok_wm, wm = pcall(require, "mesh.wm")
+local notifications = require("@mesh/notifications/model")
+local workspaces = require("@mesh/workspaces/model")
 local ok_recorder, recorder = pcall(require, "mesh.recorder")
 local ok_theme, theme = pcall(require, "mesh.theme")
 
@@ -525,23 +525,22 @@ effect(function()
     last_brightness = value
 end)
 
-if ok_wm then
-    effect(function()
-        if not wm.available then
-            last_workspace = nil
-            return
+effect(function()
+    local state = workspaces.status()
+    if not state.available then
+        last_workspace = nil
+        return
+    end
+    local id = state.active
+    if last_workspace ~= nil and last_workspace ~= id then
+        local name = tostring(id)
+        for _, workspace in workspaces.list() do
+            if workspace.id == id and workspace.name ~= "" then name = workspace.name end
         end
-        local id = wm.active_workspace
-        if last_workspace ~= nil and last_workspace ~= id then
-            local name = tostring(id)
-            for _, workspace in wm.workspaces do
-                if workspace.id == id and workspace.name ~= "" then name = workspace.name end
-            end
-            showEvent("workspace", "view-grid", t("event.workspace"), t("event.workspace_detail", { name = name }), -1)
-        end
-        last_workspace = id
-    end)
-end
+        showEvent("workspace", "view-grid", t("event.workspace"), t("event.workspace_detail", { name = name }), -1)
+    end
+    last_workspace = id
+end)
 
 effect(function()
     local track = media.now_playing()
@@ -557,19 +556,18 @@ effect(function()
     last_title = title
 end)
 
-if ok_notifications and notifications.PopupShown then
-    notifications.PopupShown:on(function(popup)
-        if not notifications.available or notifications.dnd then return end
-        for _, item in notifications.notifications do
-            if item.id == popup.id then
-                local detail = item.body ~= "" and item.body or item.app_name
-                showEvent("notification", "notifications", item.summary ~= "" and item.summary or item.app_name,
-                    detail, -1, NOTIFICATION_EVENT_MS)
-                return
-            end
+notifications.on_popup_shown(function(popup)
+    local status = notifications.status()
+    if not status.available or status.dnd then return end
+    for _, item in notifications.list() do
+        if item.id == popup.id then
+            local detail = item.body ~= "" and item.body or item.app_name
+            showEvent("notification", "notifications", item.summary ~= "" and item.summary or item.app_name,
+                detail, -1, NOTIFICATION_EVENT_MS)
+            return
         end
-    end)
-end
+    end
+end)
 
 if ok_recorder then
     local last_recording = nil
@@ -585,10 +583,10 @@ if ok_recorder then
 end
 
 -- The island's compositor glass follows the theme, as in the Glass bar.
-if ok_theme and ok_wm then
+if ok_theme then
     effect(function()
         local wanted = theme.compositor_glass
-        if wm.available and wanted ~= nil then wm.set_glass_enabled(wanted) end
+        if wanted ~= nil then workspaces.set_glass_enabled(wanted) end
     end)
 end
 

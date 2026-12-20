@@ -55,6 +55,7 @@ impl FrontendSurfaceComponent {
         if previous_key != next_key {
             self.keyboard_button_press_activations.clear();
             self.input_preedits.clear();
+            self.clear_input_selection_anchors();
             if let Some(previous_key) = previous_key.as_deref() {
                 let event = self.build_focus_event(tree, previous_key, "blur");
                 requests.extend(self.call_node_handler(tree, previous_key, "blur", &[event])?);

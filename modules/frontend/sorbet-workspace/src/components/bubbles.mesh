@@ -107,13 +107,13 @@ local ProfileSwitcher = require("@mesh/profile-switcher")
 local NotesPop = require("./pop-notes.mesh")
 local PowerPop = require("./pop-power.mesh")
 local t = import("mesh.i18n", "t")
-local wm = require("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
 local clock_model = require("@mesh/clock/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
-local notifications = require("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 
 clock = "00:00"
 weekday = ""
@@ -134,19 +134,18 @@ task.every(60000, tick, { align = "minute" })
 
 
 effect(function()
-    local active = wm.available and wm.active_workspace or 1
-    local occupied = {}
-    if wm.available then
-        for _, workspace in wm.workspaces do
-            occupied[workspace.id] = (workspace.windows or 0) > 0
-        end
-    end
+    local state = workspaces.status()
     local list = {}
-    for id = 1, 5 do
-        list[id] = { id = id, active = active == id, occupied = occupied[id] == true, label = t("cluster.spaces", { id = tostring(id) }) }
+    for _, workspace in workspaces.list({ min_slots = 5, max_slots = 5 }) do
+        list[workspace.id] = {
+            id = workspace.id,
+            active = workspace.active,
+            occupied = workspace.occupied,
+            label = t("cluster.spaces", { id = tostring(workspace.id) }),
+        }
     end
     spaces = list
-    active_space = active
+    active_space = state.available and state.active or 1
 end)
 
 effect(function()
@@ -181,13 +180,13 @@ effect(function()
 end)
 
 effect(function()
-    local ready = notifications.available
-    dnd = ready and notifications.dnd
-    note_count = ready and #notifications.notifications or 0
+    local status = notifications.status()
+    dnd = status.dnd
+    note_count = status.count
     notes_label = note_count > 0 and t("notes.count", { count = tostring(note_count) }) or t("notes.title")
 end)
 
-function focusSpace(id) if wm.available then wm.focus_workspace(id) end end
+function focusSpace(id) workspaces.focus(id) end
 function previous() if media_ready then media.previous() end end
 function playPause() if media_ready then media.toggle() end end
 function nextTrack() if media_ready then media.next() end end

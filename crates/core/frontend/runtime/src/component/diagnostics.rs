@@ -116,12 +116,26 @@ impl FrontendSurfaceComponent {
         expression: &str,
         error: impl std::fmt::Display,
     ) {
-        self.template_patch_recovery_pending.set(true);
-        let message = format!(
-            "template expression '{expression}' failed for frontend runtime '{instance_key}': {error}; retaining the last-known-good tree or showing a bounded error placeholder until the expression recovers"
+        let normalized_expression = expression.trim();
+        self.template_expression_failure_marks.set(
+            self.template_expression_failure_marks
+                .get()
+                .wrapping_add(1),
         );
-        *self.template_expression_failure.borrow_mut() =
-            Some((instance_key.to_string(), message.clone()));
+        let key = (instance_key.to_string(), normalized_expression.to_string());
+        self.template_expression_failures_this_pass
+            .borrow_mut()
+            .insert(key.clone());
+        let issue_code = format!(
+            "template-expression:{}:{instance_key}:{normalized_expression}",
+            self.compiled.manifest.package.id
+        );
+        self.active_template_expression_issues
+            .borrow_mut()
+            .insert(key, issue_code.clone());
+        let message = format!(
+            "template expression '{expression}' failed for frontend runtime '{instance_key}': {error}; retaining the node's last-known-good value or empty fallback until the expression recovers"
+        );
         tracing::warn!(
             component_id = %self.compiled.manifest.package.id,
             instance_key,
@@ -131,10 +145,7 @@ impl FrontendSurfaceComponent {
         );
         if let Some(diagnostics) = &self.diagnostics {
             diagnostics.record_issue_with_source(
-                format!(
-                    "template-expression:{}:{instance_key}",
-                    self.compiled.manifest.package.id
-                ),
+                issue_code,
                 mesh_core_diagnostics::DiagnosticCategory::Template,
                 mesh_core_diagnostics::IssueSeverity::Error,
                 message,
@@ -144,12 +155,58 @@ impl FrontendSurfaceComponent {
         }
     }
 
-    pub(super) fn resolve_template_expression_failure(&self, instance_key: &str) {
-        if let Some(diagnostics) = &self.diagnostics {
-            diagnostics.resolve_issue(&format!(
-                "template-expression:{}:{instance_key}",
-                self.compiled.manifest.package.id
-            ));
+    /// Resolve every open template-expression diagnostic that did not recur
+    /// during the just-completed full tree build.
+    pub(super) fn reconcile_template_expression_failures_after_build(&self) {
+        let failures = self.template_expression_failures_this_pass.borrow();
+        let mut active = self.active_template_expression_issues.borrow_mut();
+        let resolved: Vec<((String, String), String)> = active
+            .iter()
+            .filter(|(key, _)| !failures.contains(*key))
+            .map(|(key, code)| (key.clone(), code.clone()))
+            .collect();
+        for (key, code) in resolved {
+            active.remove(&key);
+            if let Some(diagnostics) = &self.diagnostics {
+                diagnostics.resolve_issue(&code);
+            }
+        }
+    }
+
+    /// Resolve open template-expression diagnostics for expressions that were
+    /// re-evaluated during a write-time patch and succeeded, without touching
+    /// sibling failures that were not part of the patch.
+    pub(super) fn reconcile_evaluated_template_expression_failures(
+        &self,
+        evaluated: &HashSet<(String, String)>,
+    ) {
+        if evaluated.is_empty() {
+            return;
+        }
+        let failures = self.template_expression_failures_this_pass.borrow();
+        let mut active = self.active_template_expression_issues.borrow_mut();
+        for key in evaluated {
+            if !failures.contains(key)
+                && let Some(code) = active.remove(key)
+                && let Some(diagnostics) = &self.diagnostics
+            {
+                diagnostics.resolve_issue(&code);
+            }
+        }
+    }
+
+    pub(super) fn resolve_template_expression_failures_for_instance(&self, instance_key: &str) {
+        let mut active = self.active_template_expression_issues.borrow_mut();
+        let removed: Vec<((String, String), String)> = active
+            .iter()
+            .filter(|((instance, _), _)| instance == instance_key)
+            .map(|(key, code)| (key.clone(), code.clone()))
+            .collect();
+        for (key, code) in removed {
+            active.remove(&key);
+            if let Some(diagnostics) = &self.diagnostics {
+                diagnostics.resolve_issue(&code);
+            }
         }
     }
 

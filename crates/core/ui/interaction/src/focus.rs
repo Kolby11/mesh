@@ -14,6 +14,69 @@ struct FocusTraversalTarget {
     selected: bool,
 }
 
+enum FocusEntryPayload {
+    Single(FocusTraversalTarget),
+    Group(Vec<FocusTraversalTarget>),
+}
+
+struct FocusEntry {
+    left: f32,
+    top: f32,
+    bottom: f32,
+    discovery_index: usize,
+    payload: FocusEntryPayload,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RegionKind {
+    None,
+    Tabs,
+    Container,
+}
+
+trait ReadingOrderBox {
+    fn left(&self) -> f32;
+    fn top(&self) -> f32;
+    fn bottom(&self) -> f32;
+    fn discovery_index(&self) -> usize;
+}
+
+impl ReadingOrderBox for FocusTraversalTarget {
+    fn left(&self) -> f32 {
+        self.left
+    }
+
+    fn top(&self) -> f32 {
+        self.top
+    }
+
+    fn bottom(&self) -> f32 {
+        self.bottom
+    }
+
+    fn discovery_index(&self) -> usize {
+        self.discovery_index
+    }
+}
+
+impl ReadingOrderBox for FocusEntry {
+    fn left(&self) -> f32 {
+        self.left
+    }
+
+    fn top(&self) -> f32 {
+        self.top
+    }
+
+    fn bottom(&self) -> f32 {
+        self.bottom
+    }
+
+    fn discovery_index(&self) -> usize {
+        self.discovery_index
+    }
+}
+
 pub fn find_focusable_at(node: &WidgetNode, x: f32, y: f32) -> Option<String> {
     find_focusable_at_with_transform(
         node,
@@ -29,28 +92,39 @@ pub fn collect_focus_traversal(node: &WidgetNode) -> Vec<String> {
     collect_focus_traversal_from(node, None)
 }
 
-/// Tab order as seen from the focused `current` element. Each `tabs` group is
-/// one stop, as in the WAI-ARIA tabs pattern: the focused tab when focus is
-/// inside the group, otherwise its selected tab, otherwise its first tab.
+/// Tab order as seen from the focused `current` element. Independent container
+/// regions (`tabs`, `scroll`, and landmark roles) are ordered as atomic units
+/// against their siblings by their container bounding boxes, and each `tabs`
+/// group collapses to one stop (focused > selected > first) anchored at the
+/// `tabs` container's own bounding box before sibling ordering.
 pub fn collect_focus_traversal_from(node: &WidgetNode, current: Option<&str>) -> Vec<String> {
-    let mut targets = Vec::new();
-    collect_focus_traversal_with_transform(
+    let modal_scope = crate::active_modal_scope(node).map(|scope| scope as *const WidgetNode);
+    let mut entries = Vec::new();
+    collect_focus_entries_with_transform(
         node,
         root_transform(0.0, 0.0),
         &AffineClipStack::default(),
         NodeEligibility::ROOT,
         None,
-        &mut targets,
+        modal_scope,
+        modal_scope.is_none(),
+        current,
+        &mut entries,
     );
 
-    order_focus_targets(&mut targets);
-    let scope = crate::active_modal_scope(node);
-    targets.retain(|target| scope.is_none_or(|scope| crate::scope_contains(scope, &target.key)));
-    collapse_tab_groups(&mut targets, current);
+    let mut targets = flatten_entries(entries);
+    targets.sort_by_key(|target| {
+        let tabindex = target.tabindex.unwrap_or(0);
+        (tabindex <= 0, tabindex.max(0))
+    });
     targets.into_iter().map(|target| target.key).collect()
 }
 
-fn collapse_tab_groups(targets: &mut Vec<FocusTraversalTarget>, current: Option<&str>) {
+fn collapse_tab_group(
+    targets: &mut Vec<FocusTraversalTarget>,
+    group: NodeId,
+    current: Option<&str>,
+) {
     let rank = |target: &FocusTraversalTarget| {
         if current == Some(target.key.as_str()) {
             0
@@ -60,25 +134,23 @@ fn collapse_tab_groups(targets: &mut Vec<FocusTraversalTarget>, current: Option<
             2
         }
     };
-    let mut stops: Vec<(NodeId, usize)> = Vec::new();
+    let mut stop: Option<usize> = None;
     for (index, target) in targets.iter().enumerate() {
-        let Some(group) = target.tab_group else {
+        if target.tab_group != Some(group) {
             continue;
-        };
-        match stops.iter_mut().find(|(id, _)| *id == group) {
-            Some((_, stop)) if rank(target) < rank(&targets[*stop]) => *stop = index,
+        }
+        match stop {
+            Some(best) if rank(target) < rank(&targets[best]) => stop = Some(index),
             Some(_) => {}
-            None => stops.push((group, index)),
+            None => stop = Some(index),
         }
     }
-    if stops.is_empty() {
+    let Some(stop) = stop else {
         return;
-    }
+    };
     let mut index = 0;
     targets.retain(|target| {
-        let keep = target
-            .tab_group
-            .is_none_or(|group| stops.contains(&(group, index)));
+        let keep = target.tab_group != Some(group) || index == stop;
         index += 1;
         keep
     });
@@ -193,18 +265,24 @@ fn find_focusable_at_with_transform(
     None
 }
 
-fn collect_focus_traversal_with_transform(
+#[allow(clippy::too_many_arguments)]
+fn collect_focus_entries_with_transform(
     node: &WidgetNode,
     parent_transform: AffineTransform,
     clips: &AffineClipStack,
     parent_policy: NodeEligibility,
     tab_group: Option<NodeId>,
-    targets: &mut Vec<FocusTraversalTarget>,
+    modal_scope: Option<*const WidgetNode>,
+    in_scope: bool,
+    current: Option<&str>,
+    entries: &mut Vec<FocusEntry>,
 ) {
     let policy = parent_policy.child(node);
     if !policy.allows(InteractionTarget::Focus) {
         return;
     }
+
+    let in_scope = in_scope || modal_scope.is_some_and(|scope| std::ptr::eq(node, scope));
 
     let world = node_world_transform(parent_transform, node);
     let rect = node_rect_with_transform(node, world);
@@ -225,21 +303,24 @@ fn collect_focus_traversal_with_transform(
         return;
     }
 
-    if let Some((left, top, _right, bottom)) = visible_rect
+    let self_target = if in_scope
+        && let Some((left, top, _right, bottom)) = visible_rect
         && node_is_tabbable(node)
         && let Some(key) = node.mesh_key()
     {
-        targets.push(FocusTraversalTarget {
+        Some(FocusTraversalTarget {
             key: key.to_owned(),
             tabindex: parse_tabindex(node),
             left,
             top,
             bottom,
-            discovery_index: targets.len(),
+            discovery_index: 0,
             tab_group: tab_group.filter(|_| crate::node_is_source(node, &["tab"])),
             selected: node.accessibility.state.selected,
-        });
-    }
+        })
+    } else {
+        None
+    };
 
     let child_transform = child_world_transform(world, node);
     // Content scrolled out of a scroll container's viewport stays reachable:
@@ -249,74 +330,169 @@ fn collect_focus_traversal_with_transform(
     } else {
         push_node_clip(clips, node, world)
     };
-    let child_group = if crate::node_is_source(node, &["tabs"]) {
+    let region_kind = node_region_kind(node);
+    let child_group = if region_kind == RegionKind::Tabs {
         Some(node.id)
     } else {
         tab_group
     };
 
+    if region_kind == RegionKind::None {
+        if let Some(mut target) = self_target {
+            let discovery_index = entries.len();
+            target.discovery_index = discovery_index;
+            entries.push(FocusEntry {
+                left: target.left,
+                top: target.top,
+                bottom: target.bottom,
+                discovery_index,
+                payload: FocusEntryPayload::Single(target),
+            });
+        }
+        for child in &node.children {
+            collect_focus_entries_with_transform(
+                child,
+                child_transform,
+                &child_clips,
+                policy,
+                child_group,
+                modal_scope,
+                in_scope,
+                current,
+                entries,
+            );
+        }
+        return;
+    }
+
+    let mut child_entries = Vec::new();
     for child in &node.children {
-        collect_focus_traversal_with_transform(
+        collect_focus_entries_with_transform(
             child,
             child_transform,
             &child_clips,
             policy,
             child_group,
-            targets,
+            modal_scope,
+            in_scope,
+            current,
+            &mut child_entries,
         );
     }
+
+    let mut region_targets =
+        Vec::with_capacity(child_entries.len() + usize::from(self_target.is_some()));
+    if let Some(target) = self_target {
+        region_targets.push(target);
+    }
+    region_targets.extend(flatten_entries(child_entries));
+
+    if region_kind == RegionKind::Tabs {
+        collapse_tab_group(&mut region_targets, node.id, current);
+    }
+
+    if region_targets.is_empty() {
+        return;
+    }
+
+    let (left, top, bottom) = visible_rect
+        .filter(|_| node_has_layout_geometry(node))
+        .map(|(left, top, _right, bottom)| (left, top, bottom))
+        .or_else(|| union_target_bounds(&region_targets))
+        .unwrap_or((rect.0, rect.1, rect.3));
+
+    let discovery_index = entries.len();
+    let payload = if region_targets.len() == 1 {
+        let mut only = region_targets.pop().expect("len checked above");
+        only.left = left;
+        only.top = top;
+        only.bottom = bottom;
+        only.discovery_index = discovery_index;
+        FocusEntryPayload::Single(only)
+    } else {
+        FocusEntryPayload::Group(region_targets)
+    };
+    entries.push(FocusEntry {
+        left,
+        top,
+        bottom,
+        discovery_index,
+        payload,
+    });
+}
+
+fn flatten_entries(mut entries: Vec<FocusEntry>) -> Vec<FocusTraversalTarget> {
+    order_in_reading_order(&mut entries);
+    let mut out = Vec::with_capacity(entries.len());
+    for entry in entries {
+        match entry.payload {
+            FocusEntryPayload::Single(target) => out.push(target),
+            FocusEntryPayload::Group(targets) => out.extend(targets),
+        }
+    }
+    out
+}
+
+fn union_target_bounds(targets: &[FocusTraversalTarget]) -> Option<(f32, f32, f32)> {
+    let first = targets.first()?;
+    let (mut left, mut top, mut bottom) = (first.left, first.top, first.bottom);
+    for target in &targets[1..] {
+        left = left.min(target.left);
+        top = top.min(target.top);
+        bottom = bottom.max(target.bottom);
+    }
+    Some((left, top, bottom))
 }
 
 fn content_bounds_from_rect(rect: mesh_core_elements::LayoutRect) -> ContentBounds {
     (rect.x, rect.y, rect.x + rect.width, rect.y + rect.height)
 }
 
-/// Order targets for Tab traversal: positive `tabindex` first by value, then
-/// everything else in reading order. Reading order bands targets into rows,
-/// then orders each row left to right. A target shares the row of the row's
-/// first target only when each one's vertical centre lies within the other's
-/// extent, so a full-height control such as an edge handle forms its own row
-/// instead of pulling every control beside it into one left-to-right band.
-/// Banding is a single pass over a total order, so the result does not depend
-/// on the sort algorithm the way a pairwise overlap test would.
-fn order_focus_targets(targets: &mut [FocusTraversalTarget]) {
-    targets.sort_by(|left, right| {
-        compare_f32(left.top, right.top)
-            .then_with(|| compare_f32(left.left, right.left))
-            .then_with(|| left.discovery_index.cmp(&right.discovery_index))
+/// Band items into visual rows top to bottom, ordering each row left to right.
+/// An item shares the row of the row's first item only when each one's vertical
+/// centre lies within the other's extent, so a full-height control such as an
+/// edge handle forms its own row instead of pulling every control beside it
+/// into one left-to-right band. Banding is a single pass over a total order, so
+/// the result does not depend on the sort algorithm the way a pairwise overlap
+/// test would.
+fn order_in_reading_order<T: ReadingOrderBox>(items: &mut [T]) {
+    items.sort_by(|left, right| {
+        compare_f32(left.top(), right.top())
+            .then_with(|| compare_f32(left.left(), right.left()))
+            .then_with(|| left.discovery_index().cmp(&right.discovery_index()))
     });
-    let centre = |target: &FocusTraversalTarget| (target.top + target.bottom) * 0.5;
-    let contains =
-        |target: &FocusTraversalTarget, y: f32| target.top <= y && y <= target.bottom;
+    let centre = |item: &T| (item.top() + item.bottom()) * 0.5;
+    let contains = |item: &T, y: f32| item.top() <= y && y <= item.bottom();
     let mut row_start = 0;
-    while row_start < targets.len() {
-        let first = &targets[row_start];
+    while row_start < items.len() {
+        let first_top = items[row_start].top();
+        let first_bottom = items[row_start].bottom();
+        let first_centre = (first_top + first_bottom) * 0.5;
         let mut row_end = row_start + 1;
-        while row_end < targets.len()
-            && contains(first, centre(&targets[row_end]))
-            && contains(&targets[row_end], centre(first))
+        while row_end < items.len()
+            && first_top <= centre(&items[row_end])
+            && centre(&items[row_end]) <= first_bottom
+            && contains(&items[row_end], first_centre)
         {
             row_end += 1;
         }
-        targets[row_start..row_end].sort_by(|left, right| {
-            compare_f32(left.left, right.left)
-                .then_with(|| compare_f32(left.top, right.top))
-                .then_with(|| left.discovery_index.cmp(&right.discovery_index))
+        items[row_start..row_end].sort_by(|left, right| {
+            compare_f32(left.left(), right.left())
+                .then_with(|| compare_f32(left.top(), right.top()))
+                .then_with(|| left.discovery_index().cmp(&right.discovery_index()))
         });
         row_start = row_end;
     }
-    // Discovery indices are the contiguous push order 0..len.
-    let mut reading_rank = vec![0; targets.len()];
-    for (rank, target) in targets.iter().enumerate() {
-        reading_rank[target.discovery_index] = rank;
-    }
+}
+
+/// Order targets for Tab traversal: positive `tabindex` first by value, then
+/// everything else in reading order.
+#[cfg(test)]
+fn order_focus_targets(targets: &mut [FocusTraversalTarget]) {
+    order_in_reading_order(targets);
     targets.sort_by_key(|target| {
         let tabindex = target.tabindex.unwrap_or(0);
-        (
-            tabindex <= 0,
-            tabindex.max(0),
-            reading_rank[target.discovery_index],
-        )
+        (tabindex <= 0, tabindex.max(0))
     });
 }
 
@@ -366,6 +542,43 @@ fn node_is_native_focusable(node: &WidgetNode) -> bool {
                 "list-item",
             ],
         )
+}
+
+fn node_region_kind(node: &WidgetNode) -> RegionKind {
+    if crate::node_is_source(node, &["tabs"]) {
+        RegionKind::Tabs
+    } else if node_is_scroll_region(node) || node_is_landmark_region(node) {
+        RegionKind::Container
+    } else {
+        RegionKind::None
+    }
+}
+
+fn node_is_scroll_region(node: &WidgetNode) -> bool {
+    node.tag == "scroll"
+        || crate::node_is_source(node, &["scroll", "scroll-view", "scroll-area"])
+        || node_scrolls_contents(node)
+}
+
+fn node_is_landmark_region(node: &WidgetNode) -> bool {
+    // Plain layout containers default to `AccessibilityRole::Region`, so only
+    // an explicit `role` attribute opts a container into landmark grouping.
+    if let Some(role) = node.attributes.get(Prop::Role)
+        && matches!(
+            role.trim().to_ascii_lowercase().as_str(),
+            "navigation" | "main" | "region" | "complementary"
+        )
+    {
+        return true;
+    }
+    matches!(
+        &node.accessibility.role,
+        mesh_core_elements::AccessibilityRole::Custom(role)
+            if matches!(
+                role.trim().to_ascii_lowercase().as_str(),
+                "navigation" | "main" | "complementary"
+            )
+    )
 }
 
 fn node_scrolls_contents(node: &WidgetNode) -> bool {
@@ -537,5 +750,212 @@ mod tests {
             .map(|target| target.key.as_str())
             .collect::<Vec<_>>();
         assert_eq!(keys, ["first", "second", "plain"]);
+    }
+
+    fn box_node(key: &str, tag: &str, x: f32, y: f32, width: f32, height: f32) -> WidgetNode {
+        let mut node = WidgetNode::new(tag);
+        node.set_mesh_key(key);
+        node.layout.x = x;
+        node.layout.y = y;
+        node.layout.width = width;
+        node.layout.height = height;
+        node
+    }
+
+    fn tab_node(key: &str, y: f32, selected: bool) -> WidgetNode {
+        let mut node = box_node(key, "box", 0.0, y, 180.0, 36.0);
+        node.attributes
+            .insert(Prop::DataMeshElement, "tab".into());
+        node.accessibility.state.selected = selected;
+        node
+    }
+
+    fn vertical_tabs_with_workspace(selected_index: usize, scrollable_workspace: bool) -> WidgetNode {
+        let mut root = box_node("root", "column", 0.0, 0.0, 900.0, 640.0);
+
+        let mut toolbar = box_node("toolbar", "row", 0.0, 0.0, 900.0, 44.0);
+        toolbar
+            .children
+            .push(box_node("search", "input", 16.0, 6.0, 220.0, 32.0));
+        toolbar
+            .children
+            .push(box_node("close", "button", 840.0, 6.0, 40.0, 32.0));
+        root.children.push(toolbar);
+
+        let mut body = box_node("body", "row", 0.0, 50.0, 900.0, 590.0);
+
+        let mut tabs = box_node("sidebar-tabs", "box", 0.0, 50.0, 200.0, 590.0);
+        tabs.attributes
+            .insert(Prop::DataMeshElement, "tabs".into());
+        for i in 0..8 {
+            tabs.children.push(tab_node(
+                &format!("tab-{i}"),
+                50.0 + i as f32 * 56.0,
+                i == selected_index,
+            ));
+        }
+        body.children.push(tabs);
+
+        let mut workspace = box_node(
+            "workspace",
+            if scrollable_workspace { "scroll" } else { "column" },
+            220.0,
+            50.0,
+            680.0,
+            590.0,
+        );
+        if scrollable_workspace {
+            workspace.computed_style.overflow_y = mesh_core_elements::style::Overflow::Auto;
+            workspace.scroll_metrics.get_or_insert_default().max_y = 400.0;
+        }
+        for (i, y) in [62.0, 170.0, 310.0, 470.0].into_iter().enumerate() {
+            workspace.children.push(box_node(
+                &format!("row-{i}"),
+                "button",
+                236.0,
+                y,
+                200.0,
+                36.0,
+            ));
+        }
+        body.children.push(workspace);
+        root.children.push(body);
+        root
+    }
+
+    #[test]
+    fn vertical_tabs_sidebar_stays_before_workspace_regardless_of_selected_tab() {
+        for scrollable_workspace in [true, false] {
+            for selected in [0, 3, 7] {
+                let tree = vertical_tabs_with_workspace(selected, scrollable_workspace);
+                let expected_tab = format!("tab-{selected}");
+                let traversal = collect_focus_traversal(&tree);
+                assert_eq!(
+                    traversal,
+                    vec![
+                        "search".to_string(),
+                        "close".to_string(),
+                        expected_tab.clone(),
+                        "row-0".to_string(),
+                        "row-1".to_string(),
+                        "row-2".to_string(),
+                        "row-3".to_string(),
+                    ],
+                    "selected={selected}, scrollable_workspace={scrollable_workspace}"
+                );
+                assert_eq!(
+                    next_focus_target(&tree, Some(&expected_tab), false).as_deref(),
+                    Some("row-0")
+                );
+                assert_eq!(
+                    next_focus_target(&tree, Some("row-0"), true).as_deref(),
+                    Some(expected_tab.as_str())
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn side_by_side_scroll_columns_traverse_each_column_completely_before_next() {
+        let mut root = box_node("root", "row", 0.0, 0.0, 600.0, 400.0);
+
+        let mut left = box_node("left-scroll", "scroll", 0.0, 0.0, 280.0, 400.0);
+        left.computed_style.overflow_y = mesh_core_elements::style::Overflow::Auto;
+        left.children
+            .push(box_node("left-0", "button", 10.0, 10.0, 200.0, 32.0));
+        left.children
+            .push(box_node("left-1", "button", 10.0, 120.0, 200.0, 32.0));
+        left.children
+            .push(box_node("left-2", "button", 10.0, 260.0, 200.0, 32.0));
+
+        let mut right = box_node("right-scroll", "scroll", 300.0, 0.0, 280.0, 400.0);
+        right.computed_style.overflow_y = mesh_core_elements::style::Overflow::Auto;
+        right
+            .children
+            .push(box_node("right-0", "button", 10.0, 10.0, 200.0, 32.0));
+        right
+            .children
+            .push(box_node("right-1", "button", 10.0, 120.0, 200.0, 32.0));
+        right
+            .children
+            .push(box_node("right-2", "button", 10.0, 260.0, 200.0, 32.0));
+
+        // Add right before left in DOM order to verify visual left-to-right ordering.
+        root.children.push(right);
+        root.children.push(left);
+
+        assert_eq!(
+            collect_focus_traversal(&root),
+            ["left-0", "left-1", "left-2", "right-0", "right-1", "right-2"]
+        );
+    }
+
+    #[test]
+    fn landmark_regions_group_siblings_while_plain_columns_stay_flat() {
+        let mut grouped = box_node("root", "row", 0.0, 0.0, 600.0, 400.0);
+        let mut nav = box_node("nav", "column", 0.0, 0.0, 200.0, 400.0);
+        nav.attributes.insert(Prop::Role, "navigation".into());
+        nav.children
+            .push(box_node("nav-0", "button", 0.0, 10.0, 160.0, 32.0));
+        nav.children
+            .push(box_node("nav-1", "button", 0.0, 100.0, 160.0, 32.0));
+
+        let mut main = box_node("main", "column", 220.0, 0.0, 380.0, 400.0);
+        main.attributes.insert(Prop::Role, "main".into());
+        main.children
+            .push(box_node("main-0", "button", 0.0, 10.0, 160.0, 32.0));
+        main.children
+            .push(box_node("main-1", "button", 0.0, 100.0, 160.0, 32.0));
+
+        grouped.children.push(nav);
+        grouped.children.push(main);
+        assert_eq!(
+            collect_focus_traversal(&grouped),
+            ["nav-0", "nav-1", "main-0", "main-1"]
+        );
+
+        // Without explicit landmark roles, plain columns keep flat row banding.
+        let mut flat = box_node("root", "row", 0.0, 0.0, 600.0, 400.0);
+        let mut col_a = box_node("col-a", "column", 0.0, 0.0, 200.0, 400.0);
+        col_a
+            .children
+            .push(box_node("a-0", "button", 0.0, 10.0, 160.0, 32.0));
+        col_a
+            .children
+            .push(box_node("a-1", "button", 0.0, 100.0, 160.0, 32.0));
+        let mut col_b = box_node("col-b", "column", 220.0, 0.0, 380.0, 400.0);
+        col_b
+            .children
+            .push(box_node("b-0", "button", 0.0, 10.0, 160.0, 32.0));
+        col_b
+            .children
+            .push(box_node("b-1", "button", 0.0, 100.0, 160.0, 32.0));
+        flat.children.push(col_a);
+        flat.children.push(col_b);
+        assert_eq!(collect_focus_traversal(&flat), ["a-0", "b-0", "a-1", "b-1"]);
+    }
+
+    #[test]
+    fn global_positive_tabindex_still_precedes_grouped_regions() {
+        let mut root = box_node("root", "row", 0.0, 0.0, 600.0, 400.0);
+        let mut left = box_node("left", "scroll", 0.0, 0.0, 280.0, 400.0);
+        left.children
+            .push(box_node("l0", "button", 0.0, 10.0, 100.0, 30.0));
+        let mut l1 = box_node("l1", "button", 0.0, 80.0, 100.0, 30.0);
+        l1.attributes.insert(Prop::Tabindex, "2".into());
+        left.children.push(l1);
+
+        let mut right = box_node("right", "scroll", 300.0, 0.0, 280.0, 400.0);
+        let mut r0 = box_node("r0", "button", 0.0, 10.0, 100.0, 30.0);
+        r0.attributes.insert(Prop::Tabindex, "1".into());
+        right.children.push(r0);
+        right
+            .children
+            .push(box_node("r1", "button", 0.0, 80.0, 100.0, 30.0));
+
+        root.children.push(left);
+        root.children.push(right);
+
+        assert_eq!(collect_focus_traversal(&root), ["r0", "l1", "l0", "r1"]);
     }
 }

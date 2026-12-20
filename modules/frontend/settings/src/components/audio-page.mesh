@@ -1,84 +1,50 @@
 <template>
     <column class="audio-page" hidden={hidden}>
-        <row class="kit-hero audio-hero" role="group" aria-label={t('pref.section.output')}>
-            <box class="kit-hero-tile" class:kit-hero-tile-off={muted_state or controls_disabled} aria-hidden="true">
-                <icon class="kit-hero-glyph" class:kit-hero-glyph-off={muted_state or controls_disabled} name={volume_icon} size="26" />
-            </box>
-            <column class="kit-hero-copy">
-                <text class="kit-hero-title">{output_name}</text>
-                <text class="kit-hero-status">{t(audio_status)}</text>
-                <row class="audio-volume" hidden={controls_disabled}>
-                    <slider class="kit-slider-track" min="0" max="100" value="{volume_percent}"
-                        onchange={onVolumeChange} onrelease={onVolumeCommit} disabled={controls_disabled} aria-label={t('audio.volume')} />
-                    <text class="kit-slider-value">{volume_label}</text>
-                </row>
-            </column>
+        <SettingsHero icon={volume_icon} title={output_name} status={t(audio_status)} on={not (muted_state or controls_disabled)}
+            show_actions={not controls_disabled}>
+            <row slot="actions" class="audio-volume">
+                <slider class="kit-slider-track" min="0" max="100" value="{volume_percent}"
+                    onchange={onVolumeChange} onrelease={onVolumeCommit} disabled={controls_disabled} aria-label={t('audio.volume')} />
+                <text class="kit-slider-value">{volume_label}</text>
+            </row>
             <button class="kit-button" hidden={controls_disabled} aria-pressed={muted_state} onclick={onToggleMute}>
                 <text>{muted_state and t('audio.unmute') or t('audio.mute')}</text>
             </button>
-        </row>
+        </SettingsHero>
 
-        <column class="kit-group" role="group" aria-label={t('audio.effects')} hidden={not sound_available}>
-            <row class="kit-group-head">
-                <column class="kit-group-copy">
-                    <text class="kit-group-title">{t('audio.effects')}</text>
-                </column>
-            </row>
-            <column class="kit-group-list">
-                <row class="kit-row">
-                    <box class="kit-row-icon" aria-hidden="true"><icon class="kit-row-glyph" name="audio-x-generic" size="20" /></box>
-                    <column class="kit-row-copy"><text class="kit-row-title">{t('audio.effects')}</text></column>
-                    <row class="kit-row-end">
-                        <switch checked={effects_enabled} onchange={onEffectsToggle} aria-label={t("audio.effects")} />
-                    </row>
+        <SettingsGroup title={t('audio.effects')} hidden={not sound_available}>
+            <SettingsRow first={true} icon="audio-x-generic" title={t('audio.effects')}>
+                <switch checked={effects_enabled} onchange={onEffectsToggle} aria-label={t("audio.effects")} />
+            </SettingsRow>
+            <SettingsRow icon="audio-volume-medium" title={t('audio.effects_volume')}>
+                <row class="kit-slider">
+                    <slider class="kit-slider-track" min="0" max="100" value="{effects_volume}" onrelease={onEffectsVolume}
+                        disabled={not effects_enabled} aria-label={t("audio.effects_volume")} />
+                    <text class="kit-slider-value">{effects_volume_label}</text>
                 </row>
-                <column class="kit-row-frame">
-                    <box class="kit-row-rule" aria-hidden="true" />
-                    <row class="kit-row">
-                        <box class="kit-row-icon" aria-hidden="true"><icon class="kit-row-glyph" name="audio-volume-medium" size="20" /></box>
-                        <column class="kit-row-copy"><text class="kit-row-title">{t('audio.effects_volume')}</text></column>
-                        <row class="kit-row-end kit-slider">
-                            <slider class="kit-slider-track" min="0" max="100" value="{effects_volume}" onrelease={onEffectsVolume}
-                                disabled={not effects_enabled} aria-label={t("audio.effects_volume")} />
-                            <text class="kit-slider-value">{effects_volume_label}</text>
-                        </row>
-                    </row>
-                </column>
-                {#if has_notification_cue}
-                    <column class="kit-row-frame">
-                        <box class="kit-row-rule" aria-hidden="true" />
-                        <row class="kit-row">
-                            <box class="kit-row-icon" aria-hidden="true"><icon class="kit-row-glyph" name="notifications" size="20" /></box>
-                            <column class="kit-row-copy"><text class="kit-row-title">{t("audio.notification_sounds")}</text></column>
-                            <row class="kit-row-end">
-                                <switch ref="notificationSound" checked={notification_enabled} disabled={not effects_enabled}
-                                    onchange={onNotificationSound} aria-label={t("audio.notification_sounds")} />
-                            </row>
-                        </row>
-                    </column>
-                {/if}
-                <column class="kit-row-frame">
-                    <box class="kit-row-rule" aria-hidden="true" />
-                    <row class="kit-row kit-row-stacked">
-                        <box class="kit-row-icon" aria-hidden="true"><icon class="kit-row-glyph" name="media-playback-start" size="20" /></box>
-                        <column class="kit-row-copy">
-                            <text class="kit-row-title">{t('audio.preview')}</text>
-                            <row class="kit-row-below">
-                                {#for preview in previews key={preview.cue}}
-                                    <button class="kit-button" disabled={not effects_enabled or effects_volume == 0 or (preview.cue == "notification" and not notification_enabled)} onclick={onPreview(preview.cue)}>
-                                        <text>{t(preview.label)}</text>
-                                    </button>
-                                {/for}
-                            </row>
-                        </column>
-                    </row>
-                </column>
-            </column>
-        </column>
+            </SettingsRow>
+            {#if has_notification_cue}
+                <SettingsRow icon="notifications" title={t("audio.notification_sounds")}>
+                    <switch ref="notificationSound" checked={notification_enabled} disabled={not effects_enabled}
+                        onchange={onNotificationSound} aria-label={t("audio.notification_sounds")} />
+                </SettingsRow>
+            {/if}
+            <SettingsRow stacked={true} icon="media-playback-start" title={t('audio.preview')}>
+                {#for preview in previews key={preview.cue}}
+                    <button class="kit-button" disabled={not effects_enabled or effects_volume == 0 or (preview.cue == "notification" and not notification_enabled)} onclick={onPreview(preview.cue)}>
+                        <text>{t(preview.label)}</text>
+                    </button>
+                {/for}
+            </SettingsRow>
+        </SettingsGroup>
     </column>
 </template>
 
 <script lang="luau">
+local SettingsGroup = require("@mesh/settings-kit/group")
+local SettingsHero = require("@mesh/settings-kit/hero")
+local SettingsRow = require("@mesh/settings-kit/row")
+
 hidden = false
 
 local has_settings, settings = pcall(require, "mesh.settings")
@@ -208,5 +174,5 @@ end
 
 <style>
     .audio-page { width: 100%; height: auto; flex-shrink: 0; }
-    .audio-volume { width: 100%; height: auto; gap: 12px; align-items: center; margin-top: 8px; }
+    .audio-volume { width: 100%; height: auto; gap: 12px; align-items: center; }
 </style>

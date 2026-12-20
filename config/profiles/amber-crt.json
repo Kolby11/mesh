@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "revision": 1,
+  "revision": 14,
   "from": {
     "module": "@mesh/amber-crt-desktop"
   },
@@ -13,11 +13,15 @@
   "nodeSlots": {},
   "settings": {
     "shell": {
-      "theme": {
-        "active": "@mesh/amber-crt:amber-crt"
-      },
       "fonts": {
-        "ui_family": "UbuntuMono Nerd Font Mono"
+        "shell_scale": 100,
+        "ui_family": "Google Sans Flex"
+      },
+      "icons": {
+        "default_pack": "Papirus-Dark"
+      },
+      "theme": {
+        "active": "@mesh/liquid-glass:liquid-glass"
       }
     }
   }

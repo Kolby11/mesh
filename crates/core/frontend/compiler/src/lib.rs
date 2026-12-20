@@ -154,9 +154,13 @@ pub trait FrontendCompositionResolver {
         locals: Option<&Arc<TemplateLocals>>,
     ) -> Option<TemplateExpressionResult<Arc<serde_json::Value>>> {
         let result = self.evaluate_template_expression_in(instance_key, expression, locals)?;
+        if result.failed {
+            return None;
+        }
         Some(TemplateExpressionResult {
             value: Arc::new(result.value),
             service_reads: result.service_reads,
+            failed: false,
         })
     }
 
@@ -220,6 +224,7 @@ pub trait ProjectedContent {
 pub struct TemplateExpressionResult<T = serde_json::Value> {
     pub value: T,
     pub service_reads: Vec<(String, String)>,
+    pub failed: bool,
 }
 
 /// The distinct `{#for}` item names declared anywhere in the component template.
@@ -1251,6 +1256,7 @@ pub(crate) mod test_support {
             Some(TemplateExpressionResult {
                 value,
                 service_reads,
+                failed: false,
             })
         }
     }

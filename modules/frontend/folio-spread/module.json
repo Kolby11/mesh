@@ -17,6 +17,8 @@
       "modules": {
         "@mesh/media": ">=0.1.0",
         "@mesh/clock": ">=0.1.0",
+        "@mesh/weather": ">=0.1.0",
+        "@mesh/notifications": ">=0.1.0",
         "@mesh/app-launcher": ">=0.1.0"
       },
       "resources": {

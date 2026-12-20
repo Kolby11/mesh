@@ -619,3 +619,155 @@ fn changing_only_the_padding_still_counts_as_a_config_change() {
         SurfacePolicyChange::InputRegionOnly,
     );
 }
+
+#[test]
+fn lock_config_preserves_output_and_recreates_on_output_change() {
+    let mut first = SurfaceConfig {
+        role: SurfaceRole::Lock,
+        output: Some("DP-1".into()),
+        namespace: "@mesh/lock-screen".into(),
+        ..SurfaceConfig::default()
+    };
+    set_requested_size(&mut first, (1920, 1080), SurfacePadding::default());
+    assert_eq!(
+        first.policy_snapshot(KeyboardMode::Exclusive).output.as_deref(),
+        Some("DP-1")
+    );
+
+    let mut moved = first.clone();
+    moved.output = Some("DP-2".into());
+    let diff = surface_config_change(&first, KeyboardMode::Exclusive, &moved, KeyboardMode::Exclusive);
+    assert_eq!(diff.change, SurfacePolicyChange::LayerRecreate);
+    assert!(diff.requires_recreation());
+}
+
+#[test]
+fn clamped_1024x720_layer_config_stays_configured_and_aligns_input_region() {
+    let make_settings_cfg = |content: (u32, u32), padding: SurfacePadding, margin_top: i32| {
+        let extent = SurfaceExtent::from_content_and_padding(
+            ContentExtent::from_size(content).expect("positive content"),
+            padding,
+        )
+        .expect("padded settings extent");
+        let surface_size = extent.surface_size();
+        SurfaceConfig {
+            role: SurfaceRole::Layer,
+            edge: Some(Edge::Top),
+            layer: MeshLayer::Overlay,
+            size_policy: LayerSurfaceSizePolicy::Fixed,
+            extent,
+            wire_size: LayerWireSize::fixed(surface_size.0, surface_size.1)
+                .expect("fixed wire size"),
+            exclusive_zone: 0,
+            keyboard_mode: KeyboardMode::OnDemand,
+            namespace: "@mesh/settings".into(),
+            margin_top,
+            margin_right: 0,
+            margin_bottom: 0,
+            margin_left: 0,
+            ..SurfaceConfig::default()
+        }
+    };
+
+    let output = Some((1024, 720));
+    let shadow = SurfacePadding {
+        left: 48,
+        top: 12,
+        right: 48,
+        bottom: 72,
+    };
+
+    // Unclamped first configure (before wl_surface::enter) vs clamped follow-up
+    // once sway has already configured 1024x720: must not clear `configured`.
+    let initial_unclamped = make_settings_cfg((1280, 880), SurfacePadding::default(), 0);
+    let clamped_full = clamp_surface_config_to_output(
+        make_settings_cfg((1280, 880), shadow, 12),
+        output,
+    );
+    assert_eq!(clamped_full.surface_size(), (1024, 720));
+    assert_eq!(clamped_full.content_size(), (1024, 720));
+    assert_eq!(clamped_full.margin_top, 0);
+    assert!(
+        !layer_config_invalidates_configured(
+            &initial_unclamped,
+            KeyboardMode::OnDemand,
+            &clamped_full,
+            KeyboardMode::OnDemand,
+            true,
+            (1024, 720),
+            (true, true),
+        ),
+        "clamping down to the already-configured 1024x720 geometry must not clear configured"
+    );
+    assert_eq!(
+        content_input_region((1024, 720), clamped_full.content_size(), clamped_full.padding(), false),
+        None,
+        "a surface whose content fills the clamped 1024x720 extent must accept input everywhere"
+    );
+
+    // Settings sized to 1000x632 with shadow reserve -> clamped to 1024x716.
+    // The reserve gives way before content shrinks, and input origin clamps
+    // from left=48 to x=24 to match the shell's clamped `content_origin`.
+    let clamped_with_reserve = clamp_surface_config_to_output(
+        make_settings_cfg((1000, 632), shadow, 0),
+        output,
+    );
+    assert_eq!(clamped_with_reserve.surface_size(), (1024, 716));
+    assert_eq!(clamped_with_reserve.content_size(), (1000, 632));
+    assert_eq!(
+        content_input_region(
+            (1024, 716),
+            clamped_with_reserve.content_size(),
+            clamped_with_reserve.padding(),
+            false,
+        ),
+        Some(DamageRect {
+            x: 24,
+            y: 12,
+            width: 1000,
+            height: 632,
+        })
+    );
+
+    // Under a 56px top bar, sway clamps usable height to 664. Changing the
+    // requested height from 720 to 716 still exceeds 664, so sway skips a new
+    // configure and `configured` must remain true.
+    assert!(!layer_config_invalidates_configured(
+        &clamped_full,
+        KeyboardMode::OnDemand,
+        &clamped_with_reserve,
+        KeyboardMode::OnDemand,
+        true,
+        (1024, 664),
+        (true, true),
+    ));
+
+    // Actually shrinking below the compositor-configured height still requires
+    // a fresh configure.
+    let smaller = clamp_surface_config_to_output(
+        make_settings_cfg((1000, 500), SurfacePadding::default(), 0),
+        output,
+    );
+    assert!(layer_config_invalidates_configured(
+        &clamped_with_reserve,
+        KeyboardMode::OnDemand,
+        &smaller,
+        KeyboardMode::OnDemand,
+        true,
+        (1024, 664),
+        (true, true),
+    ));
+
+    // Normal unconstrained growth still requires a fresh configure.
+    let grown = make_settings_cfg((480, 56), SurfacePadding::default(), 0);
+    let small = make_settings_cfg((320, 56), SurfacePadding::default(), 0);
+    assert!(layer_config_invalidates_configured(
+        &small,
+        KeyboardMode::OnDemand,
+        &grown,
+        KeyboardMode::OnDemand,
+        true,
+        (320, 56),
+        (true, true),
+    ));
+}

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "revision": 385,
+  "revision": 440,
   "from": {
     "module": "@mesh/glass"
   },
@@ -13,16 +13,17 @@
     "@mesh/settings": {
       "props": {
         "global": {
+          "high_contrast": false,
           "low_battery_percent": 15.0,
           "reduce_motion": false,
-          "show_battery_percent": true
+          "show_battery_percent": false
         }
       }
     },
     "shell": {
       "fonts": {
-        "base_size": 14,
-        "shell_scale": 100,
+        "base_size": 16,
+        "shell_scale": 109,
         "ui_family": "Google Sans Flex"
       },
       "i18n": {
@@ -44,7 +45,7 @@
       },
       "render": {
         "backdrop": {
-          "image": "/home/kolby/Pictures/Wallpapers/silk-folds.jpeg"
+          "image": "/home/kolby/projects/mesh/modules/themes/prism/ribbon.jpg"
         }
       },
       "theme": {
@@ -56,8 +57,8 @@
           "@mesh/glass-material.glass.backdrop.lens": "refract(14px 12px circle) dispersion(2px) reflection(0.7)",
           "@mesh/glass-material.glass.backdrop.panel": "blur(1.6px) refract(22px 22px circle) dispersion(2.5px) reflection(0.7)",
           "@mesh/glass-material.glass.backdrop.pill": "blur(0.8px) refract(10px 10px circle) dispersion(2px) reflection(0.7)",
-          "color-on-primary": "#ffffff",
-          "color-primary": "#0a6fe0",
+          "color-on-primary": "#2a1a11",
+          "color-primary": "#f4a572",
           "glass.strength.blur": 5,
           "glass.strength.liquid": 100,
           "glass.strength.style": "liquid"

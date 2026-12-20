@@ -213,7 +213,7 @@ fn a_crashed_lock_ui_keeps_the_session_locked_and_the_core_fallback_unlocks() {
     shell.register_component(ui);
     lock(&mut shell);
 
-    let index = shell.lock_ui_index().unwrap();
+    let index = shell.lock_ui_indices()[0];
     shell.components[index].quarantined = true;
     shell.sync_session_lock().unwrap();
     assert_eq!(shell.session_lock.phase(), LockPhase::Locked);
@@ -390,7 +390,7 @@ fn requests_cannot_show_hide_or_retarget_the_lock_surface() {
         },
     );
     assert_eq!(
-        shell.components[shell.lock_ui_index().unwrap()]
+        shell.components[shell.lock_ui_indices()[0]]
             .component
             .surface_role(),
         mesh_core_wayland::SurfaceRole::Lock
@@ -405,4 +405,179 @@ fn the_ipc_lock_command_has_no_unlock_counterpart() {
         Some(CoreRequest::LockSession)
     ));
     assert!(parse_ipc_command("shell:unlock").is_none());
+}
+
+#[test]
+fn multi_output_lock_ui_routes_per_monitor_focus_and_falls_back_atomically() {
+    let mut shell = test_shell("pw");
+    let (primary_ui, primary_keys) = recording(LOCK_UI, mesh_core_wayland::SurfaceRole::Lock);
+    shell.register_component(primary_ui);
+    let secondary_id = format!("{LOCK_UI}@DP-2");
+    let (secondary_ui, secondary_keys) =
+        recording(&secondary_id, mesh_core_wayland::SurfaceRole::Lock);
+    shell.register_component(secondary_ui);
+    shell
+        .components
+        .iter_mut()
+        .find(|runtime| runtime.surface_id == secondary_id)
+        .unwrap()
+        .output_root = Some(LOCK_UI.into());
+
+    lock(&mut shell);
+    assert!(shell.surface_is_effectively_visible(LOCK_UI));
+    assert!(shell.surface_is_effectively_visible(&secondary_id));
+    assert_eq!(shell.keyboard_focus_surface.as_deref(), Some(LOCK_UI));
+
+    // Typing on the secondary monitor's lock UI shifts focus there and
+    // redirects subsequent fallback typing to the focused monitor's UI.
+    for event in [text(&secondary_id, "a"), text(FALLBACK, "b")] {
+        shell.presentation_engine.testing_push_event(event);
+    }
+    shell.dispatch_wayland().unwrap();
+    assert_eq!(
+        shell.keyboard_focus_surface.as_deref(),
+        Some(secondary_id.as_str())
+    );
+    assert!(primary_keys.lock().unwrap().is_empty());
+    assert_eq!(*secondary_keys.lock().unwrap(), ["a", "b"]);
+
+    // If any lock UI instance becomes unhealthy, every lock UI unmaps
+    // atomically so the core fallback takes over every output.
+    let secondary_index = shell
+        .components
+        .iter()
+        .position(|runtime| runtime.surface_id == secondary_id)
+        .unwrap();
+    shell.components[secondary_index].quarantined = true;
+    shell.sync_session_lock().unwrap();
+    assert!(shell.session_lock.ui_failed());
+    assert!(!shell.surface_is_effectively_visible(LOCK_UI));
+    assert!(!shell.surface_is_effectively_visible(&secondary_id));
+    assert!(shell.lock_fallback_takes_input());
+}
+
+#[test]
+fn multi_output_lock_ui_mounts_per_output_on_lock_and_maps_hotplug_while_locked() {
+    use super::common::isolated_settings_file;
+    use mesh_core_surface_policy::outputs::OutputGeometry;
+    use std::fs;
+
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let modules = dir.path().join("modules");
+    let theme = modules.join("theme");
+    fs::create_dir_all(&theme).unwrap();
+    fs::write(
+        theme.join("module.json"),
+        serde_json::json!({
+            "name": "@test/theme", "version": "1.0.0",
+            "mesh": {"apiVersion": "0.1", "kind": "theme", "provides": {"themes": [{
+                "id": "fixture", "label": "Fixture", "modes": {"default": "theme.css"},
+                "default_mode": "default"
+            }]}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(theme.join("theme.css"), ":root { --color-background: #123456; }").unwrap();
+    let lock_dir = modules.join("lock");
+    fs::create_dir_all(&lock_dir).unwrap();
+    fs::write(
+        lock_dir.join("module.json"),
+        serde_json::json!({
+            "name": "@test/lock", "version": "1.0.0",
+            "mesh": {"apiVersion": "0.1", "kind": "ui", "entry": "main.mesh",
+                "surface": {"role": "lock"}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        lock_dir.join("main.mesh"),
+        "<template><box><text>Lock</text></box></template>",
+    )
+    .unwrap();
+    let desk = modules.join("desk");
+    fs::create_dir_all(&desk).unwrap();
+    fs::write(
+        desk.join("module.json"),
+        serde_json::json!({
+            "name": "@test/desk", "version": "1.0.0",
+            "mesh": {"apiVersion": "0.1", "kind": "composition", "compose": {
+                "resources": {"theme": "@test/theme"},
+                "roots": {"@test/lock#default": {"module": "@test/lock"}}
+            }}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("module.json"),
+        serde_json::json!({"mesh": {
+            "schemaVersion": 1, "modulesDir": "modules", "modules": {
+                "@test/theme": {"kind": "theme", "path": "theme"},
+                "@test/lock": {"kind": "ui", "path": "lock"},
+                "@test/desk": {"kind": "composition", "path": "desk"}
+            }
+        }})
+        .to_string(),
+    )
+    .unwrap();
+    fs::create_dir_all(dir.path().join("profiles")).unwrap();
+    fs::write(
+        dir.path().join("profiles/desk.json"),
+        serde_json::json!({
+            "schemaVersion": 3, "revision": 1,
+            "from": {"module": "@test/desk"},
+            "roots": {},
+            "settings": {"shell": {"outputs": {"mode": "primary", "primary": "DP-1"}}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(dir.path().join("active-profile"), "desk\n").unwrap();
+
+    let mut shell = test_shell("pw");
+    shell.presentation_engine.testing_set_outputs(vec![
+        OutputGeometry::new("DP-1", 0, 0, 1920, 1080),
+        OutputGeometry::new("DP-2", 1920, 0, 1920, 1080),
+    ]);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    requests.extend(shell.reconcile_output_placement());
+    shell.drain_requests(&mut requests).unwrap();
+
+    // Unlocked: only the primary instance is mounted and hidden.
+    assert_eq!(shell.lock_ui_indices().len(), 1);
+    assert!(!shell.surface_is_effectively_visible("@test/lock#default"));
+
+    // Locking mounts the secondary instance and maps both on the same turn.
+    lock(&mut shell);
+    let mut requests = shell.reconcile_output_placement();
+    requests.extend(shell.sync_session_lock().unwrap());
+    shell.drain_requests(&mut requests).unwrap();
+    assert_eq!(shell.lock_ui_indices().len(), 2);
+    assert!(shell.surface_is_effectively_visible("@test/lock#default"));
+    assert!(shell.surface_is_effectively_visible("@test/lock#default@DP-2"));
+
+    // Hotplugging a third output while locked mounts and maps it immediately.
+    shell.presentation_engine.testing_set_outputs(vec![
+        OutputGeometry::new("DP-1", 0, 0, 1920, 1080),
+        OutputGeometry::new("DP-2", 1920, 0, 1920, 1080),
+        OutputGeometry::new("HDMI-A-1", 3840, 0, 1920, 1080),
+    ]);
+    let mut requests = shell.reconcile_output_placement();
+    requests.extend(shell.sync_session_lock().unwrap());
+    shell.drain_requests(&mut requests).unwrap();
+    assert_eq!(shell.lock_ui_indices().len(), 3);
+    assert!(shell.surface_is_effectively_visible("@test/lock#default@HDMI-A-1"));
+
+    // Unlocking unmaps every instance and retires the per-output extras.
+    authenticate(&mut shell, "pw");
+    let mut requests = shell.reconcile_output_placement();
+    shell.drain_requests(&mut requests).unwrap();
+    assert_eq!(shell.lock_ui_indices().len(), 1);
+    assert!(!shell.surface_is_effectively_visible("@test/lock#default"));
 }

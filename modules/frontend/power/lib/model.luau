@@ -46,6 +46,13 @@ local function positive(value)
     return number ~= nil and number == number and number > 0 and number ~= math.huge and number or 0
 end
 
+local function format_percent(percent)
+    if mesh ~= nil and mesh.locale ~= nil and mesh.locale.format_percent ~= nil then
+        return mesh.locale.format_percent(percent)
+    end
+    return string.format("%d%%", percent)
+end
+
 -- The battery.
 --   available  whether a power service is serving it
 --   present    whether the machine has a battery: a service that reports no
@@ -64,7 +71,7 @@ end
 function model.battery()
     local available = power ~= nil and power.available == true
     local charging = available and power.charging == true
-    local present = available and (power.level > 0 or charging or power.energy_full_watt_hours > 0)
+    local present = available and (positive(power.level) > 0 or charging or positive(power.energy_full_watt_hours) > 0)
     if not present then
         return {
             available = available,
@@ -92,7 +99,7 @@ function model.battery()
         critical = percent <= model.CRITICAL_PERCENT and not charging,
         state = charging and "charging" or "discharging",
         icon = model.icon(percent, charging),
-        text = mesh.locale.format_percent(percent),
+        text = format_percent(percent),
         minutes = math.floor(positive(minutes) + 0.5),
         watts = positive(power.power_draw_watts),
         health = positive(power.health_percent),

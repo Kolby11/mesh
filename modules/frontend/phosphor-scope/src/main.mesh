@@ -1,10 +1,10 @@
 <template>
-    <box class="ps-root" style="width: 100%; height: 100%;">
+    <box class="ps-root" class:rail-right={rail_right} style="width: 100%; height: 100%;">
         <box class="ps-grid ps-grid-v" style:background-image={grid_v} aria-hidden="true" />
         <box class="ps-grid ps-grid-h" style:background-image={grid_h} aria-hidden="true" />
 
-        <row class="ps-field">
-            <box class="ps-rail-gap" />
+        <row class="ps-field" class:rail-right={rail_right}>
+            <box class="ps-rail-gap" hidden={rail_right} />
             <column class="ps-main">
                 <row class="ps-header" aria-hidden="true">
                     <text class="ps-caption">{t("scope.header")}</text>
@@ -89,6 +89,7 @@
                     </column>
                 </row>
             </column>
+            <box class="ps-rail-gap" hidden={not rail_right} />
         </row>
     </box>
 </template>
@@ -101,10 +102,17 @@ local function optional(name)
     return ok and service or nil
 end
 
-local wm = optional("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 local media = require("@mesh/media/model")
-local system = optional("mesh.system")
+local system_model = require("@mesh/system/model")
 local visualizer = optional("mesh.visualizer")
+local settings = optional("mesh.settings")
+
+rail_right = computed(function()
+    local layout = settings and type(settings.layout) == "table" and settings.layout or nil
+    local dock = layout and type(layout.dock_side) == "table" and layout.dock_side or nil
+    return dock ~= nil and dock.value == "right"
+end)
 
 local RADAR = 600
 local SLOTS = 5
@@ -154,24 +162,16 @@ hub_small = ""
 header_right = ""
 
 effect(function()
-    local occupied = {}
-    local highest = SLOTS
-    local active = 1
-    local ready = wm ~= nil and wm.available
-    if ready then
-        active = wm.active_workspace
-        for _, workspace in wm.workspaces do
-            if workspace.id > 0 then
-                occupied[workspace.id] = workspace.windows or 0
-                highest = math.max(highest, math.min(workspace.id, 10))
-            end
-        end
-    end
+    local state = workspaces.status()
+    local items = workspaces.list({ min_slots = SLOTS, max_slots = 10 })
+    local highest = #items
+    local active = state.available and state.active or 1
     local list = {}
     local busy = 0
-    for id = 1, highest do
+    for _, workspace in items do
+        local id = workspace.id
         local angle = math.rad((id - 1) / highest * 360 + 36)
-        local windows = occupied[id] or 0
+        local windows = workspace.windows
         if windows > 0 then busy += 1 end
         -- Busier workspaces sit closer to the centre: nearer contacts.
         local reach = windows > 0 and math.max(0.42, 0.78 - windows * 0.08) or 0.86
@@ -180,8 +180,8 @@ effect(function()
         local y = RADAR / 2 - math.cos(angle) * radius
         list[#list + 1] = {
             id = id,
-            active = active == id,
-            occupied = windows > 0,
+            active = workspace.active,
+            occupied = workspace.occupied,
             left = string.format("%dpx", math.floor(x - 14)),
             top = string.format("%dpx", math.floor(y - 14)),
             tag_left = string.format("%dpx", math.floor(x + 14)),
@@ -192,19 +192,20 @@ effect(function()
     end
     blips = list
     hub_big = string.format("%02d", active)
-    hub_small = ready and t("scope.hub", { busy = tostring(busy), total = tostring(highest) }) or t("scope.hub_offline")
+    hub_small = state.available and t("scope.hub", { busy = tostring(busy), total = tostring(highest) }) or t("scope.hub_offline")
     header_right = t("scope.header_right", { count = tostring(highest) })
 end)
 
 cpu_points = "0,50 100,50"
 cpu_label = ""
 effect(function()
-    if system == nil or system.available ~= true then
+    local cpu = system_model.cpu()
+    if not cpu.available then
         cpu_points = "0,92 100,92"
         cpu_label = t("scope.ch2_offline")
         return
     end
-    local history = system.cpu_history
+    local history = cpu.history
     local count = #history
     if count < 2 then
         cpu_points = "0,92 100,92"
@@ -217,7 +218,7 @@ effect(function()
         end
         cpu_points = table.concat(points, " ")
     end
-    cpu_label = t("scope.ch2", { value = string.format("%d", math.floor(system.cpu + 0.5)) })
+    cpu_label = t("scope.ch2", { value = tostring(cpu.percent) })
 end)
 
 media_ready = false
@@ -304,7 +305,7 @@ effect(function()
 end)
 
 function onWorkspace(id)
-    if wm ~= nil and wm.available then wm.focus_workspace(id) end
+    workspaces.focus(id)
 end
 
 function onPlayPause() if media_ready then media.toggle() end end
@@ -322,6 +323,10 @@ function onPrevious() if media_ready then media.previous() end end
         background: radial-gradient(ellipse at 56% 44%, var(--crt-screen-glow) 0%, var(--crt-screen) 62%);
         color: var(--crt-phosphor);
         font-family: var(--typography-family);
+    }
+
+    .ps-root.rail-right {
+        background: radial-gradient(ellipse at 44% 44%, var(--crt-screen-glow) 0%, var(--crt-screen) 62%);
     }
 
     .ps-grid {

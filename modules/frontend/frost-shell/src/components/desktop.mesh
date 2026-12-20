@@ -51,7 +51,7 @@ local function optional(name)
 end
 
 local apps = optional("mesh.apps")
-local system = optional("mesh.system")
+local system_model = require("@mesh/system/model")
 
 local MAX_SHORTCUTS = 6
 
@@ -73,8 +73,7 @@ shortcuts = computed(function()
     return list
 end)
 
-local function reading(id, percent)
-    local value = math.clamp(math.floor(percent + 0.5), 0, 100)
+local function reading(id, value)
     local name = t("gadget." .. id)
     local text = tostring(value) .. "%"
     return { id = id, name = name, value = value, text = text, label = name .. " " .. text }
@@ -82,13 +81,14 @@ end
 
 meters = computed(function()
     local list = {}
-    if system == nil or system.available ~= true then return list end
-    list[#list + 1] = reading("cpu", system.cpu)
-    if system.memory_total > 0 then
-        list[#list + 1] = reading("memory", system.memory_used / system.memory_total * 100)
+    local cpu, mem, disk = system_model.cpu(), system_model.memory(), system_model.disk()
+    if not cpu.available then return list end
+    list[#list + 1] = reading("cpu", cpu.percent)
+    if mem.total > 0 then
+        list[#list + 1] = reading("memory", mem.percent)
     end
-    if system.disk_total > 0 then
-        list[#list + 1] = reading("disk", system.disk_used / system.disk_total * 100)
+    if disk.total > 0 then
+        list[#list + 1] = reading("disk", disk.percent)
     end
     return list
 end)

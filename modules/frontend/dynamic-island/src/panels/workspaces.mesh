@@ -22,7 +22,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local ok, wm = pcall(require, "mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 
 onclose = nil
 window_title = ""
@@ -31,47 +31,34 @@ cards = {}
 local COUNT = 8
 
 effect(function()
-    local available = ok and wm.available
-    local by_id = {}
-    local count = COUNT
-    if available then
-        for _, workspace in wm.workspaces do
-            if workspace.id > 0 then
-                by_id[workspace.id] = workspace
-                if workspace.id > count and workspace.id <= 20 then count = workspace.id end
-            end
-        end
-    end
-    local active = available and wm.active_workspace or 1
     local list = {}
-    for id = 1, count do
-        local workspace = by_id[id]
-        local windows = workspace and workspace.windows or 0
+    for _, workspace in workspaces.list({ min_slots = COUNT, max_slots = 20 }) do
+        local windows = workspace.windows
         local dots = {}
         for index = 1, math.min(windows, 6) do table.insert(dots, index) end
         local class = "ws-card"
-        if id == active then
+        if workspace.active then
             class = "ws-card ws-card-active"
-        elseif windows > 0 then
+        elseif workspace.occupied then
             class = "ws-card ws-card-busy"
         end
         table.insert(list, {
-            id = id,
-            name = workspace and workspace.name ~= "" and workspace.name or tostring(id),
+            id = workspace.id,
+            name = workspace.label,
             class = class,
-            active = id == active,
+            active = workspace.active,
             dots = dots,
             detail = windows == 0 and t("workspaces.empty") or t("workspaces.windows", { count = windows }),
-            label = t("event.workspace_detail", { name = tostring(id) }),
+            label = t("event.workspace_detail", { name = tostring(workspace.id) }),
         })
     end
     cards = list
-    local window = available and wm.active_window or nil
-    window_title = window and (window.title or window.class or "") or ""
+    local win = workspaces.window()
+    window_title = win.title ~= "" and win.title or win.class
 end)
 
 function focus(id)
-    if ok and wm.available then wm.focus_workspace(id) end
+    workspaces.focus(id)
     if onclose then onclose() end
 end
 </script>

@@ -53,8 +53,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local icons = require("@mesh/dynamic-island/icons")
-local ok, weather = pcall(require, "mesh.weather")
+local weather = require("@mesh/weather/model")
 
 ready = false
 location = ""
@@ -67,54 +66,54 @@ hours = {}
 days = {}
 
 local function degrees(value)
-    return value ~= nil and string.format("%d°", math.round(value)) or "--"
+    local text = weather.degrees(value)
+    return text ~= "" and text or "--"
 end
 
 effect(function()
-    ready = ok and weather.available and weather.updated_at > 0
+    local wx = weather.current()
+    ready = wx.available and wx.updated_at > 0
     if not ready then return end
-    location = weather.location
-    temperature = degrees(weather.temperature)
-    condition = weather.condition
-    feels = t("weather.feels", { value = degrees(weather.feels_like) })
-    icon = icons.weather(weather.condition, weather.is_day)
+    location = wx.location
+    temperature = wx.temperature_short
+    condition = wx.condition
+    feels = t("weather.feels", { value = wx.feels_like_short })
+    icon = wx.icon
     local list = {}
     local function fact(id, glyph, value)
         if value ~= nil then
             table.insert(list, { id = id, icon = glyph, label = t("weather." .. id), value = value })
         end
     end
-    fact("range", "go-up", weather.high ~= nil and (degrees(weather.high) .. " / " .. degrees(weather.low)) or nil)
-    fact("humidity", "water-drop", weather.humidity ~= nil and string.format("%d%%", math.round(weather.humidity)) or nil)
-    fact("wind", "weather-windy", weather.wind_speed ~= nil and t("weather.wind_value", { value = math.round(weather.wind_speed) }) or nil)
-    fact("uv", "weather-clear", weather.uv_max ~= nil and string.format("%.1f", weather.uv_max) or nil)
-    fact("sunrise", "weather-clear", weather.sunrise ~= nil and mesh.locale.format_time(weather.sunrise) or nil)
-    fact("sunset", "weather-clear-night", weather.sunset ~= nil and mesh.locale.format_time(weather.sunset) or nil)
+    fact("range", "go-up", wx.high ~= nil and (degrees(wx.high) .. " / " .. degrees(wx.low)) or nil)
+    fact("humidity", "water-drop", wx.humidity ~= nil and string.format("%d%%", math.round(wx.humidity)) or nil)
+    fact("wind", "weather-windy", wx.wind_speed ~= nil and t("weather.wind_value", { value = math.round(wx.wind_speed) }) or nil)
+    fact("uv", "weather-clear", wx.uv_max ~= nil and string.format("%.1f", wx.uv_max) or nil)
+    fact("sunrise", "weather-clear", wx.sunrise ~= nil and mesh.locale.format_time(wx.sunrise) or nil)
+    fact("sunset", "weather-clear-night", wx.sunset ~= nil and mesh.locale.format_time(wx.sunset) or nil)
     facts = list
     local upcoming = {}
     local now = os.time()
-    for _, entry in weather.hourly do
+    for _, entry in weather.hourly() do
         if entry.time >= now - 3600 and #upcoming < 12 then
             table.insert(upcoming, {
                 key = entry.time,
                 time = mesh.locale.format_time(entry.time),
-                icon = icons.weather(entry.condition, nil),
-                temperature = degrees(entry.temperature),
+                icon = entry.icon,
+                temperature = entry.temperature_short,
             })
         end
     end
     hours = upcoming
     local week = {}
-    for index, entry in weather.daily or {} do
-        if index <= 7 then
-            table.insert(week, {
-                key = entry.time,
-                name = index == 1 and t("weather.today") or mesh.locale.format_weekday(entry.time, "short"),
-                icon = icons.weather(entry.condition, true),
-                high = degrees(entry.high),
-                low = degrees(entry.low),
-            })
-        end
+    for index, entry in weather.daily(7) do
+        table.insert(week, {
+            key = entry.time,
+            name = index == 1 and t("weather.today") or mesh.locale.format_weekday(entry.time, "short"),
+            icon = entry.icon,
+            high = entry.high_short,
+            low = entry.low_short,
+        })
     end
     days = week
 end)

@@ -1,0 +1,22 @@
+{
+  "name": "@mesh/system",
+  "version": "0.1.0",
+  "description": "System load presentation model: processor, memory, disk, graphics, network throughput and uptime readers and formatters, for any system monitor frontend.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "library",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.system": ">=1.0"
+      }
+    },
+    "provides": {
+      "libraries": [
+        {
+          "namespace": "@mesh/system",
+          "path": "lib"
+        }
+      ]
+    }
+  }
+}

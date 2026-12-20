@@ -10,6 +10,8 @@
       "modules": {
         "@mesh/clock": ">=0.1.0",
         "@mesh/power": ">=0.1.0",
+        "@mesh/system": ">=0.1.0",
+        "@mesh/weather": ">=0.1.0",
         "@mesh/profile-switcher": ">=0.1.0"
       },
       "optionalInterfaces": {

@@ -44,7 +44,7 @@
                 {:else if section.kind == "arrangement"}
                     <DisplayArrangement onopen={onNav} />
                 {:else if section.kind == "display_profiles"}
-                    <DisplayProfiles revision={view_revision} />
+                    <DisplayProfiles />
                 {:else if section.kind == "master"}
                     <AudioPage />
                 {:else if section.kind == "profile_grid"}
@@ -95,13 +95,7 @@
                                 <SettingsRow command={true} icon={row.icon} title={row.title} description={row.copy_text} first={row.first} disabled={row.disabled} danger={row.danger} hidden={row.advanced and not section.open} onactivate={onAction(row.id)} />
                             {:else if row.kind == "choice"}
                                 <SettingsRow stacked={true} icon={row.icon} title={row.title} description={row.copy_text} first={row.first} disabled={row.disabled} hidden={row.advanced and not section.open}>
-                                    <row class="pref-choices kit-choices" role="radiogroup" aria-label={row.title}>
-                                        {#for opt in row.options key={opt.id}}
-                                            <button class="pref-choice" class:pref-choice-active={opt.active} role="radio" aria-checked={opt.active} disabled={row.disabled} onclick={onChoice(row.id, opt.id)}>
-                                                <text>{t(opt.label)}</text>
-                                            </button>
-                                        {/for}
-                                    </row>
+                                    <SettingsChoices label={row.title} choices={row.options} disabled={row.disabled} onpick={onChoicePick} />
                                 </SettingsRow>
                             {:else}
                                 <SettingsRow icon={row.icon} title={row.title} description={row.copy_text} value={row.kind == "info" and row.value_text or ""} first={row.first} disabled={row.disabled and row.kind ~= "info"} danger={row.danger} hidden={row.advanced and not section.open}>
@@ -162,11 +156,12 @@
 local AudioPage = require("./audio-page.mesh")
 local DisplayArrangement = require("./display-arrangement.mesh")
 local DisplayProfiles = require("./display-profiles.mesh")
-local SettingsGroup = require("./kit/settings-group.mesh")
-local SettingsHero = require("./kit/settings-hero.mesh")
-local SettingsObject = require("./kit/settings-object.mesh")
-local SettingsPageHead = require("./kit/settings-page-head.mesh")
-local SettingsRow = require("./kit/settings-row.mesh")
+local SettingsChoices = require("@mesh/settings-kit/choices")
+local SettingsGroup = require("@mesh/settings-kit/group")
+local SettingsHero = require("@mesh/settings-kit/hero")
+local SettingsObject = require("@mesh/settings-kit/object")
+local SettingsPageHead = require("@mesh/settings-kit/page-head")
+local SettingsRow = require("@mesh/settings-kit/row")
 hidden = false
 
 local raw_t = import("mesh.i18n", "t")
@@ -183,9 +178,9 @@ local function optional(name)
 end
 
 local settings = optional("mesh.settings")
-local notifications = optional("mesh.notifications@>=1.0")
-local power = optional("mesh.power@>=1.0")
-local brightness = optional("mesh.brightness@>=1.0")
+local notifications = require("@mesh/notifications/model")
+local power = require("@mesh/power/model")
+local brightness = require("@mesh/brightness/model")
 local apps = optional("mesh.apps@>=1.0")
 local session = optional("mesh.session@>=1.0")
 local display = optional("mesh.display@>=1.2")
@@ -202,9 +197,9 @@ local function published_graph()
 end
 local theme = optional("mesh.theme")
 local glass_backdrops = require("@mesh/glass-material/strength")
-local net = optional("mesh.network@>=1.0")
+local net = require("@mesh/network/model")
 local nd = optional("mesh.network-details@>=1.0")
-local bt = optional("mesh.bluetooth@>=1.0")
+local bt = require("@mesh/bluetooth/model")
 local hw = optional("mesh.hardware@>=1.0")
 local device = optional("mesh.device@>=1.0")
 local audio_devices = optional("mesh.audio-devices@>=1.0")
@@ -229,7 +224,6 @@ local DEFAULTS = {
 -- leading gap; every other page is a full page.
 local EMBEDDED = { appearance = true, appearance_windows = true }
 kit_embedded = false
-view_revision = 0
 -- Groups whose folded rows are shown; `open_revision` makes the view rebuild.
 open_sections = {}
 open_revision = 0
@@ -357,6 +351,7 @@ local HAS_COPY = {
     ["night_light"] = true,
     ["night_light_kelvin"] = true,
     ["notify_app"] = true,
+    ["output_enabled"] = true,
     ["output_hdr"] = true,
     ["output_scale"] = true,
     ["outputs"] = true,
@@ -526,12 +521,16 @@ end
 
 local PAGES = {}
 
+local function notifications_unavailable()
+    return not notifications.status().available
+end
+
 PAGES.notifications = {
     { id = "delivery", title = "pref.section.delivery", copy = "pref.section.delivery.copy", rows = {
         sw("dnd", {
-            get = function() return usable(notifications) and notifications.dnd end,
-            set = function(value) if usable(notifications) then report(notifications.set_dnd(value)) end end,
-            disabled = needs(notifications),
+            get = function() return notifications.status().dnd end,
+            set = function(value) report(notifications.set_dnd_async(value)) end,
+            disabled = notifications_unavailable,
         }),
     } },
     -- Provider settings can only be written while the provider is part of the
@@ -541,19 +540,19 @@ PAGES.notifications = {
             fmt = suffix(" s"),
             get = function() return number(provider_setting(NOTIFICATIONS_MODULE, "timeout_seconds", 6), 6) end,
             set = function(value) write_provider_setting(NOTIFICATIONS_MODULE, "timeout_seconds", value) end,
-            disabled = needs(notifications),
+            disabled = notifications_unavailable,
         }),
         stepper("max_banners", 1, 1, 8, {
             get = function() return number(provider_setting(NOTIFICATIONS_MODULE, "max_popups", 3), 3) end,
             set = function(value) write_provider_setting(NOTIFICATIONS_MODULE, "max_popups", value) end,
-            disabled = needs(notifications),
+            disabled = notifications_unavailable,
         }),
     } },
     { id = "centre", title = "pref.section.centre", copy = "", rows = {
         stepper("history", 10, 10, 200, {
             get = function() return number(provider_setting(NOTIFICATIONS_MODULE, "history", 50), 50) end,
             set = function(value) write_provider_setting(NOTIFICATIONS_MODULE, "history", value) end,
-            disabled = needs(notifications),
+            disabled = notifications_unavailable,
         }),
     } },
 }
@@ -573,12 +572,14 @@ end
 PAGES.power = {
     { id = "battery", title = "pref.section.battery", copy = "pref.section.battery.copy", rows = {
         info("power_health", function()
-            if not usable(power) or power.health_percent <= 0 then return t("pref.unavailable") end
-            return percent(power.health_percent)
+            local bat = power.battery()
+            if not bat.available or bat.health <= 0 then return t("pref.unavailable") end
+            return percent(bat.health)
         end),
         info("power_draw", function()
-            if not usable(power) then return t("pref.unavailable") end
-            return string.format("%.1f W", power.power_draw_watts)
+            local bat = power.battery()
+            if not bat.available then return t("pref.unavailable") end
+            return string.format("%.1f W", bat.watts)
         end),
     } },
     { id = "profile", title = "pref.section.profile", copy = "", rows = {
@@ -640,9 +641,11 @@ local function output_rows()
         return rows
     end
     for _, output in ipairs(display.outputs) do
+        local summary = output.disabled == true and t("common.disabled")
+            or string.format("%d×%d @ %d Hz", number(output.width, 0), number(output.height, 0), math.floor(number(output.refresh, 0) + 0.5))
         rows[#rows + 1] = {
             id = "out:" .. output.name, kind = "nav", label = "pref.raw", label_text = output.name, copy = "",
-            value = string.format("%d×%d @ %d Hz", number(output.width, 0), number(output.height, 0), math.floor(number(output.refresh, 0) + 0.5)),
+            value = summary,
         }
     end
     return rows
@@ -653,20 +656,21 @@ PAGES.display = {
         slider("brightness", 10, 5, 100, {
             icon = "display-brightness-medium",
             fmt = suffix("%"),
-            get = function() return usable(brightness) and brightness.level or 0 end,
+            get = function() return brightness.level().percent end,
             set = function(value)
-                if not usable(brightness) then return end
+                if not brightness.level().available then return end
                 write_notice = ""
-                report(brightness.set(value), "pref.brightness_failed")
+                report(brightness.set_async(value), "pref.brightness_failed")
                 -- A provider can accept the call while the device keeps its
                 -- level (a guarded or absent backlight); say so once it settles.
                 task.delay(2500, function()
-                    if usable(brightness) and math.abs(brightness.level - value) > 2 then
+                    local current = brightness.level()
+                    if current.available and math.abs(current.percent - value) > 2 then
                         write_notice = t("pref.brightness_not_applied")
                     end
                 end)
             end,
-            disabled = needs(brightness),
+            disabled = function() return not brightness.level().available end,
         }),
         slider("shell_scale", 25, 75, 200, {
             icon = "view-grid",
@@ -1086,7 +1090,7 @@ end
 
 -- ===== Wi-Fi ================================================================
 
-local function wifi_on() return usable(net) and net.wifi_enabled end
+local function wifi_on() return net.status().wifi_enabled end
 
 local function find_ap(ssid)
     for _, n in ipairs(usable(nd) and nd.networks or {}) do
@@ -1147,8 +1151,8 @@ local function wifi_hero()
         rows = {
             sw("wifi_enabled", {
                 get = wifi_on,
-                set = function(value) if usable(net) then net.set_wifi_enabled(value) end end,
-                disabled = needs(net),
+                set = function(value) net.set_wifi_enabled(value) end,
+                disabled = function() return not net.status().available end,
             }),
         },
         actions = actions,
@@ -1177,7 +1181,7 @@ LISTS.wifi = function()
             id = "available", title = "pref.section.available_networks", copy = "", rows = nearby,
             actions = {
                 action("wifi_scan", "pref.scan", function()
-                    if usable(nd) then nd.refresh() elseif usable(net) then net.scan() end
+                    if usable(nd) then nd.refresh() else net.scan() end
                 end, { icon = "view-refresh", disabled = function() return not wifi_on() end }),
             },
         }
@@ -1331,16 +1335,16 @@ local function bt_kind(device_entry)
 end
 
 local function find_bt(id)
-    if not usable(bt) then return nil end
-    for _, d in ipairs(bt.paired_devices) do if d.id == id then return d, true end end
-    for _, d in ipairs(bt.nearby_devices) do if d.id == id then return d, false end end
+    for _, d in ipairs(bt.devices()) do
+        if d.id == id then return d, d.paired end
+    end
     return nil
 end
 
 local function bt_summary(d)
     local parts = {}
     if d.connected then parts[#parts + 1] = t("common.connected") end
-    if (d.battery or -1) >= 0 then parts[#parts + 1] = d.battery .. "%" end
+    if (d.battery or 0) > 0 then parts[#parts + 1] = d.battery .. "%" end
     if #parts == 0 then parts[1] = bt_kind(d) end
     return table.concat(parts, " · ")
 end
@@ -1357,13 +1361,14 @@ end
 -- The adapter is the hero; paired devices are objects the user owns, so they
 -- are tiles; nearby devices are a plain list with a Pair button each.
 LISTS.bluetooth = function()
-    local on = usable(bt) and bt.powered == true
+    local adapter_state = bt.status()
+    local on = adapter_state.available and adapter_state.powered
     local status = t("pref.bt.status.off")
     if on then
-        if bt.scanning then
+        if adapter_state.scanning then
             status = t("pref.bt.status.scanning")
-        elseif bt.discoverable and not empty(bt.adapter_name) then
-            status = t("pref.bt.status.visible", { name = bt.adapter_name })
+        elseif adapter_state.discoverable and not empty(adapter_state.adapter_name) then
+            status = t("pref.bt.status.visible", { name = adapter_state.adapter_name })
         else
             status = t("pref.bt.status.on")
         end
@@ -1372,25 +1377,31 @@ LISTS.bluetooth = function()
         id = "radio", kind = "hero", icon = "bluetooth", title_text = t("pref.bt_power"), status = status, on = on,
         rows = {
             sw("bt_power", {
-                get = function() return usable(bt) and bt.powered end,
-                set = function(value) if usable(bt) then bt.set_enabled(value) end end,
-                disabled = needs(bt),
+                get = function() return bt.status().powered end,
+                set = function(value) bt.set_enabled(value) end,
+                disabled = function() return not bt.status().available end,
             }),
         },
         actions = on and {
             action("bt_scan", "pref.bt.scan", function() bt.scan() end, {
-                icon = "view-refresh", disabled = function() return not usable(bt) or bt.powered ~= true or bt.scanning end,
+                icon = "view-refresh", disabled = function()
+                    local s = bt.status()
+                    return not s.available or not s.powered or s.scanning
+                end,
             }),
         } or {},
     } }
-    if not usable(bt) then return sections end
+    if not adapter_state.available then return sections end
+    local devices = bt.devices()
     local paired = {}
-    for _, d in ipairs(bt.paired_devices) do
-        local row = nav("dev:" .. d.id, d.name, bt_summary(d))
-        row.icon = bt_icon(d)
-        row.active = d.connected == true
-        row.meter = (d.battery or -1) >= 0 and d.battery / 100 or -1
-        paired[#paired + 1] = row
+    for _, d in ipairs(devices) do
+        if d.paired then
+            local row = nav("dev:" .. d.id, d.name, bt_summary(d))
+            row.icon = bt_icon(d)
+            row.active = d.connected == true
+            row.meter = (d.battery or 0) > 0 and d.battery / 100 or -1
+            paired[#paired + 1] = row
+        end
     end
     if #paired == 0 then
         sections[#sections + 1] = { id = "paired", title = "pref.section.paired_devices", copy = "", rows = { info("no_paired", function() return "" end) } }
@@ -1399,16 +1410,18 @@ LISTS.bluetooth = function()
     end
     if on then
         local nearby = {}
-        for _, d in ipairs(bt.nearby_devices) do
-            local mac = d.id
-            nearby[#nearby + 1] = action("pair:" .. mac, "pref.pair", function() bt.pair(mac) end, {
-                label_text = d.name, icon = bt_icon(d), description = bt_kind(d),
-            })
+        for _, d in ipairs(devices) do
+            if not d.paired then
+                local mac = d.id
+                nearby[#nearby + 1] = action("pair:" .. mac, "pref.pair", function() bt.pair(mac) end, {
+                    label_text = d.name, icon = bt_icon(d), description = bt_kind(d),
+                })
+            end
         end
-        if #nearby == 0 then nearby[1] = info("no_nearby", function() return bt.scanning and t("common.scanning") or "" end) end
+        if #nearby == 0 then nearby[1] = info("no_nearby", function() return bt.status().scanning and t("common.scanning") or "" end) end
         sections[#sections + 1] = { id = "nearby", title = "pref.section.nearby_devices", copy = "pref.section.nearby_devices.copy", rows = nearby }
     end
-    local adapter = nav("adapter", t("pref.adapter"), bt.adapter_name or "")
+    local adapter = nav("adapter", t("pref.adapter"), adapter_state.adapter_name)
     adapter.icon = "computer"
     sections[#sections + 1] = { id = "adapter", title = "pref.section.this_computer", copy = "", rows = { adapter } }
     return sections
@@ -1416,15 +1429,16 @@ end
 
 DETAIL.bluetooth = function(id)
     local sections = {}
-    if not usable(bt) then return sections end
+    local adapter_state = bt.status()
+    if not adapter_state.available then return sections end
     if id == "adapter" then
         sections[#sections + 1] = back(t("pref.adapter"))
         sections[#sections + 1] = { id = "adapter", title = "pref.section.adapter", copy = "", rows = {
-            kv("adapter_name", bt.adapter_name), kv("bt_address", bt.adapter_address),
-            field("adapter_rename", bt.adapter_name),
+            kv("adapter_name", adapter_state.adapter_name), kv("bt_address", adapter_state.adapter_address),
+            field("adapter_rename", adapter_state.adapter_name),
             action("adapter_rename", "pref.rename", function() bt.set_adapter_name(field_text); field_text = "" end, { disabled = function() return field_text == "" end }),
-            sw("discoverable", { get = function() return bt.discoverable end, set = function(value) bt.set_discoverable(value) end }),
-            sw("pairable", { get = function() return bt.pairable end, set = function(value) bt.set_pairable(value) end }),
+            sw("discoverable", { get = function() return bt.status().discoverable end, set = function(value) bt.set_discoverable(value) end }),
+            sw("pairable", { get = function() return bt.status().pairable end, set = function(value) bt.set_pairable(value) end }),
         } }
     elseif id:sub(1, 4) == "dev:" then
         local mac = id:sub(5)
@@ -1432,7 +1446,7 @@ DETAIL.bluetooth = function(id)
         sections[#sections + 1] = back(d and d.name or mac)
         if d then
             local rows = { kv("bt_type", bt_kind(d)), kv("bt_address", d.address), kv("status", bt_summary(d)) }
-            if (d.battery or -1) >= 0 then rows[#rows + 1] = meter("bt_battery", t("pref.kv.bt_battery"), d.battery / 100, d.battery .. "%") end
+            if (d.battery or 0) > 0 then rows[#rows + 1] = meter("bt_battery", t("pref.kv.bt_battery"), d.battery / 100, d.battery .. "%") end
             if (d.rssi or 0) ~= 0 then rows[#rows + 1] = kv("bt_rssi", d.rssi .. " dBm") end
             if not empty(d.vendor_id) then rows[#rows + 1] = kv("bt_ids", d.vendor_id .. ":" .. d.product_id) end
             sections[#sections + 1] = { id = "details", title = "pref.section.device_details", copy = "", rows = rows }
@@ -1505,15 +1519,17 @@ LISTS.device = function()
         local rows = {}
         for _, o in ipairs(display.outputs) do
             rows[#rows + 1] = { id = "out:" .. o.name, kind = "info", label = "pref.raw", label_text = o.name, copy = "", get = function()
+                if o.disabled == true then return t("common.disabled") end
                 return string.format("%d×%d @ %d Hz · %.2f×", o.width, o.height, math.floor(o.refresh + 0.5), o.scale)
             end }
         end
         if #rows > 0 then sections[#sections + 1] = { id = "displays", title = "pref.section.displays", copy = "", rows = rows } end
     end
-    if usable(power) then
+    local bat = power.battery()
+    if bat.present then
         sections[#sections + 1] = { id = "battery", title = "pref.section.battery", copy = "", rows = {
-            kv("battery_level", percent(power.level) .. (power.charging and (" · " .. t("pref.charging")) or "")),
-            kv("battery_health", power.health_percent > 0 and percent(power.health_percent) or t("pref.unavailable")),
+            kv("battery_level", percent(bat.percent) .. (bat.charging and (" · " .. t("pref.charging")) or "")),
+            kv("battery_health", bat.health > 0 and percent(bat.health) or t("pref.unavailable")),
         } }
     end
     local graph = published_graph()
@@ -1541,12 +1557,13 @@ DETAIL.device = function(id)
 end
 
 LISTS.power = function()
-    if not usable(power) then return {} end
-    local remaining = duration_text(power.charging and power.time_to_full_minutes or power.time_remaining_minutes)
-    local status = percent(power.level) .. " · " .. t(power.charging and "pref.charging" or "pref.on_battery")
+    local bat = power.battery()
+    if not bat.present then return {} end
+    local remaining = duration_text(bat.minutes)
+    local status = percent(bat.percent) .. " · " .. t(bat.charging and "pref.charging" or "pref.on_battery")
     if remaining ~= t("pref.never") then status = status .. " · " .. remaining end
     return { {
-        id = "battery_hero", kind = "hero", title = "pref.section.battery", icon = power.charging and "battery-full-charging" or "battery-good",
+        id = "battery_hero", kind = "hero", title = "pref.section.battery", icon = bat.charging and "battery-full-charging" or "battery-good",
         status = status, on = true, rows = {},
     } }
 end
@@ -1632,6 +1649,49 @@ DETAIL.display = function(id)
     local output = name and find_output_by_name(name)
     if not output then return sections end
     sections[#sections + 1] = back(name)
+    local is_disabled = output.disabled == true
+    local detail_rows = {
+        kv("out_description", output.description),
+        kv("status", is_disabled and t("common.disabled") or t("common.enabled")),
+        sw("output_enabled", {
+            get = function()
+                local live = find_output_by_name(name)
+                return live ~= nil and live.disabled ~= true
+            end,
+            set = function(value)
+                if usable(display) and type(display.set_enabled) == "function" then
+                    report(display.set_enabled(name, value))
+                end
+            end,
+            disabled = function()
+                if not usable(display) or type(display.set_enabled) ~= "function" then return true end
+                local live = find_output_by_name(name)
+                if not live or live.disabled == true then return false end
+                local enabled_count = 0
+                for _, item in ipairs(display.outputs) do
+                    if item.disabled ~= true then enabled_count += 1 end
+                end
+                return enabled_count <= 1
+            end,
+        }),
+    }
+    if not is_disabled then
+        detail_rows[#detail_rows + 1] = kv("out_mode", string.format("%d×%d @ %.2f Hz", output.width, output.height, output.refresh))
+        detail_rows[#detail_rows + 1] = kv("out_position", output.x .. ", " .. output.y)
+        detail_rows[#detail_rows + 1] = kv("out_orientation", ORIENTATION_NAMES[output.transform or 0] and t(ORIENTATION_NAMES[output.transform or 0]) or tostring(output.transform))
+        detail_rows[#detail_rows + 1] = kv("out_vrr", output.vrr and t("common.enabled") or t("common.disabled"))
+        detail_rows[#detail_rows + 1] = stepper("output_scale", 0.25, 0.5, 3, {
+            label_key = "pref.output_scale", fmt = function(value) return string.format("%.2f×", tonumber(value) or 1) end,
+            get = function() local live = find_output_by_name(name); return live and number(live.scale, 1) or 1 end,
+            set = function(value) display.set_scale(name, value) end,
+        })
+        detail_rows[#detail_rows + 1] = sw("output_hdr", {
+            get = function() local live = find_output_by_name(name); return live ~= nil and live.hdr == true end,
+            set = function(value) display.set_hdr(name, value) end,
+        })
+    end
+    sections[#sections + 1] = { id = "out", title = "pref.section.connection_details", copy = "", rows = detail_rows }
+    if is_disabled then return sections end
     local resolutions, refreshes, seen_res, seen_hz = {}, {}, {}, {}
     local current = string.format("%dx%d", output.width, output.height)
     for _, mode in ipairs(output.modes or {}) do
@@ -1641,22 +1701,6 @@ DETAIL.display = function(id)
             if res == current and not seen_hz[hz] then seen_hz[hz] = true; refreshes[#refreshes + 1] = mode end
         end
     end
-    sections[#sections + 1] = { id = "out", title = "pref.section.connection_details", copy = "", rows = {
-        kv("out_description", output.description),
-        kv("out_mode", string.format("%d×%d @ %.2f Hz", output.width, output.height, output.refresh)),
-        kv("out_position", output.x .. ", " .. output.y),
-        kv("out_orientation", ORIENTATION_NAMES[output.transform or 0] and t(ORIENTATION_NAMES[output.transform or 0]) or tostring(output.transform)),
-        kv("out_vrr", output.vrr and t("common.enabled") or t("common.disabled")),
-        stepper("output_scale", 0.25, 0.5, 3, {
-            label_key = "pref.output_scale", fmt = function(value) return string.format("%.2f×", tonumber(value) or 1) end,
-            get = function() local live = find_output_by_name(name); return live and number(live.scale, 1) or 1 end,
-            set = function(value) display.set_scale(name, value) end,
-        }),
-        sw("output_hdr", {
-            get = function() local live = find_output_by_name(name); return live ~= nil and live.hdr == true end,
-            set = function(value) display.set_hdr(name, value) end,
-        }),
-    } }
     local res_rows = {}
     for _, entry in ipairs(resolutions) do
         local active = entry.res == current
@@ -1697,8 +1741,8 @@ local function notification_app_rows()
     for name in pairs(muted) do seen[name] = true end
     local names = {}
     for name in pairs(muted) do names[#names + 1] = name end
-    for _, item in ipairs(usable(notifications) and notifications.notifications or {}) do
-        local name = tostring(item.app_name or "")
+    for _, item in ipairs(notifications.list()) do
+        local name = item.app_name
         if name ~= "" and not seen[name] then seen[name] = true; names[#names + 1] = name end
     end
     table.sort(names)
@@ -1859,7 +1903,7 @@ local ROW_ICONS = {
     reduce_motion = "preferences-desktop-accessibility", reduce_transparency = "blur",
     lock_on_suspend = "lock", lock_timeout_min = "lock",
     user_name = "avatar-default", session_service = "system-users",
-    dock_side = "view-dual", dock_side_shell = "view-dual", output_mode = "video-display", output_mode_shell = "video-display",
+    dock_side = "view-dual", dock_side_shell = "view-dual", output_mode = "video-display", output_mode_shell = "video-display", output_enabled = "video-display",
     node_volume = "audio-volume-high", node_muted = "audio-volume-muted", node_default = "object-select",
     memory = "memory", swap = "memory", storage = "drive-harddisk",
 }
@@ -1868,13 +1912,13 @@ local EMPTY_ICONS = { wifi = "network-wireless-offline", bluetooth = "bluetooth"
 
 local MISSING = {
     wifi = function()
-        if not usable(net) and not usable(nd) then return "wifi.service_unavailable", "wifi.install_provider" end
+        if not net.status().available and not usable(nd) then return "wifi.service_unavailable", "wifi.install_provider" end
     end,
     bluetooth = function()
-        if not usable(bt) then return "bluetooth.service_unavailable", "bluetooth.install_mesh_backend" end
+        if not bt.status().available then return "bluetooth.service_unavailable", "bluetooth.install_mesh_backend" end
     end,
     notifications = function()
-        if not usable(notifications) then return "pref.notifications_unavailable", "pref.notifications_unavailable.copy" end
+        if not notifications.status().available then return "pref.notifications_unavailable", "pref.notifications_unavailable.copy" end
     end,
 }
 
@@ -1933,7 +1977,12 @@ local function build_view(page)
             row.value_text = def.text or ""
         elseif def.kind == "choice" then
             for _, option in ipairs(def.options) do
-                row.options[#row.options + 1] = { id = option, label = "pref." .. def.id .. "." .. option, active = tostring(value) == option }
+                row.options[#row.options + 1] = {
+                    id = option,
+                    label = t("pref." .. def.id .. "." .. option),
+                    value = def.id .. ":" .. option,
+                    active = tostring(value) == option,
+                }
             end
         end
         -- A label-less action is the whole row (Disconnect, Forget).
@@ -1966,10 +2015,31 @@ local function build_view(page)
         end
     end
     if page == "display" and detail == "" and usable(display) and #display.outputs > 0 then
-        -- The arrangement lists every monitor and opens each one's settings,
-        -- so the page drops the separate monitor list.
+        -- The arrangement lists enabled monitors and opens each one's settings;
+        -- keep the separate list only for disabled outputs so they stay reachable.
+        local disabled_names = {}
+        local has_disabled = false
+        for _, output in ipairs(display.outputs) do
+            if output.disabled == true then
+                disabled_names["out:" .. output.name] = true
+                has_disabled = true
+            end
+        end
         for index = #sections, 1, -1 do
-            if sections[index].id == "outputs" then table.remove(sections, index) end
+            if sections[index].id == "outputs" then
+                if not has_disabled then
+                    table.remove(sections, index)
+                else
+                    local kept = {}
+                    for _, row in ipairs(sections[index].rows) do
+                        if disabled_names[row.id] then
+                            row.first = #kept == 0
+                            kept[#kept + 1] = row
+                        end
+                    end
+                    sections[index].rows = kept
+                end
+            end
         end
         table.insert(sections, 1, { id = "arrangement", kind = "arrangement" })
         if type(display.profiles) == "table" then table.insert(sections, 2, { id = "display_profiles", kind = "display_profiles" }) end
@@ -1986,7 +2056,6 @@ local function build_view(page)
         list[#list + 1] = section
     end
     kit_view = list
-    view_revision += 1
 end
 
 -- Sources that change often (scans, per-second counters, PipeWire streams),
@@ -1994,12 +2063,14 @@ end
 -- every change.
 local PAGE_SOURCES = {
     wifi = function()
-        return { net and net.wifi_enabled, nd and nd.connection, nd and nd.networks, nd and nd.saved, nd and nd.hotspot_active }
+        return { net.status().wifi_enabled, nd and nd.connection, nd and nd.networks, nd and nd.saved, nd and nd.hotspot_active }
     end,
     bluetooth = function()
+        local status = bt.status()
+        local devices = bt.devices()
         return {
-            bt and bt.powered, bt and bt.scanning, bt and bt.paired_devices, bt and bt.nearby_devices, bt and bt.adapter_name,
-            bt and bt.discoverable, bt and bt.pairable,
+            status.available, status.powered, status.scanning, status.adapter_name, status.discoverable, status.pairable,
+            #devices,
         }
     end,
     device = function()
@@ -2015,9 +2086,12 @@ local PAGE_SOURCES = {
 
 effect(function()
     local page = props.page
+    local bat = power.battery()
+    local backlight = brightness.level()
     -- Subscribe to every source a row of this page can read.
     local _ = {
-        notifications and notifications.dnd, power and power.level, power and power.charging, power and power.time_to_full_minutes, power and power.time_remaining_minutes, brightness and brightness.level,
+        notifications.status().dnd, bat.available, bat.present, bat.percent, bat.charging, bat.minutes, bat.watts, bat.health,
+        backlight.available, backlight.percent,
         apps and apps.installed, packages and packages.active_profile, settings and settings.namespaces, settings and settings.layout,
         display and display.outputs, display and display.night_light, display and display.night_light_kelvin, display and display.adaptive_sync,
         input and input.pointer_speed, input and input.natural_scroll, input and input.tap_to_click, input and input.disable_while_typing,
@@ -2054,6 +2128,12 @@ function onChoice(id, option)
     local def = row_index[id]
     if not def or row_disabled(def) then return end
     write(def, option)
+end
+
+function onChoicePick(pick)
+    if type(pick) ~= "string" then return end
+    local id, option = string.match(pick, "^([^:]+):(.*)$")
+    if id then onChoice(id, option) end
 end
 
 function onStep(id, direction)
@@ -2205,11 +2285,6 @@ end
         gap: 10px;
     }
 
-    .kit-choices {
-        margin-top: 0;
-        flex-wrap: wrap;
-    }
-
     .kit-slider { width: 300px; max-width: 100%; height: auto; gap: 12px; align-items: center; flex-shrink: 1; }
     .kit-slider-track { flex-grow: 1; min-width: 120px; }
     .kit-slider-value {
@@ -2358,32 +2433,4 @@ end
     .pref-meter { width: 100%; height: 6px; border-radius: var(--glass-radius-round); background: var(--color-surface-container-highest); }
     .pref-meter::fill { background: var(--color-primary); border-radius: var(--glass-radius-round); }
     .pref-meter-text { text-align: right; }
-
-    .pref-choices { width: 100%; gap: 6px; margin-top: 8px; height: auto; }
-    .pref-choice {
-        min-height: 34px;
-        padding: 4px 10px;
-        flex-grow: 1;
-        flex-shrink: 1;
-        justify-content: center;
-        align-items: center;
-        border-radius: var(--radius-md);
-        border-width: 0;
-        background-color: var(--color-surface-container-highest);
-        color: var(--glass-settings-text);
-        font-size: var(--typography-size-sm);
-    }
-    .pref-choice:hover { background-color: var(--color-surface-bright); }
-    .pref-choice-active,
-    .pref-choice-active:hover { background-color: var(--color-primary); color: var(--color-on-primary); font-weight: 700; }
-    .pref-choice:disabled { opacity: 0.4; }
-
-    /* After the base .pref-choice rules (no specificity): kit choice chips
-    hug their labels, since a row of equal full-width slabs read as several
-    primary buttons. */
-    .kit-choices .pref-choice {
-        flex-grow: 0;
-        min-height: 32px;
-        padding: 4px 14px;
-    }
 </style>

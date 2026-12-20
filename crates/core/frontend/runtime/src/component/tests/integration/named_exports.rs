@@ -233,3 +233,76 @@ fn projected_content_must_target_a_slot_the_export_declares() {
         failure.message
     );
 }
+
+#[test]
+fn changing_a_bound_prop_on_a_named_export_patches_child_without_rebuilding_parent() {
+    let root = workspace(
+        r##"<template>
+<column style="width: 240px; height: 200px">
+  <Mixer title={heading} />
+  <Kit />
+</column>
+</template>
+<script lang="luau">
+local Kit = require("@mesh/test-kit")
+local Mixer = require("@mesh/test-kit/mixer")
+heading = "Initial"
+function rename()
+  heading = "Updated"
+end
+</script>
+<style>.mixer-title { background-color: #ff0000; }</style>
+"##,
+    );
+    let catalog = FrontendCatalog::from_modules(&modules(root.path()), None).unwrap();
+    assert!(catalog.diagnostics().is_empty(), "{:?}", catalog.diagnostics());
+
+    let mut component = mount(catalog);
+    let theme = default_theme();
+    let extent = SurfaceExtent::unpadded(240, 200);
+    let mut buffer = PixelBuffer::new(240, 200);
+    component.invalidate_script_state();
+    component
+        .paint_raster(&theme, extent, &mut buffer, 1.0)
+        .unwrap();
+    assert_eq!(texts(&component), ["Initial", "tick", "default"]);
+
+    component.take_invalidation_snapshot();
+    component.call_namespaced_handler("rename", &[]).unwrap();
+    assert!(
+        !component
+            .dirty_types
+            .contains(ComponentDirtyFlags::SCRIPT_NARROW),
+        "named export prop write should patch in place without scheduling a parent rebuild"
+    );
+    component
+        .paint_raster(&theme, extent, &mut buffer, 1.0)
+        .unwrap();
+    let snapshot = component.take_invalidation_snapshot().unwrap();
+    assert!(!snapshot.full_rebuild);
+    assert_eq!(snapshot.component.script_narrow, 0);
+    assert!(snapshot.patched_node_count >= 1);
+    assert_eq!(texts(&component), ["Updated", "tick", "default"]);
+
+    // The patched binding must retain the exporting module's identity and style scope.
+    let tree = component.last_tree.as_ref().unwrap();
+    let title = first_node_by_class(tree, "mixer-title").unwrap();
+    assert_eq!(title.module_id(), Some(KIT_ID));
+    assert_eq!(
+        title.computed_style.background_color,
+        mesh_core_elements::style::Color {
+            r: 0,
+            g: 255,
+            b: 0,
+            a: 255,
+        }
+    );
+
+    let patched_pixels = buffer.data().to_vec();
+    let mut fresh_buffer = PixelBuffer::new(240, 200);
+    component.invalidate_script_state();
+    component
+        .paint_raster(&theme, extent, &mut fresh_buffer, 1.0)
+        .unwrap();
+    assert_eq!(patched_pixels, fresh_buffer.data());
+}

@@ -41,11 +41,11 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local notifications = require("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 
 local has_sounds, sounds = pcall(require, "mesh.sounds")
-if has_sounds and notifications.PopupShown then
-    notifications.PopupShown:on(function(event)
+if has_sounds then
+    notifications.on_popup_shown(function(event)
         if event.silent or not sounds.available then return end
         local cues = sounds.cues
         if type(cues) ~= "table" or table.find(cues, "notification") then sounds.play("notification") end
@@ -109,31 +109,19 @@ local function card_height(toast)
 end
 
 local function card(item)
-    local actions, default_action = {}, nil
-    for _, action in item.actions or {} do
-        if action.key == "default" then
-            default_action = "default"
-        elseif #actions < 3 then
-            actions[#actions + 1] = { key = action.key, label = action.label }
-        end
-    end
-    local icon = item.app_icon or ""
-    local is_path = string.sub(icon, 1, 1) == "/"
-    local image = item.image or ""
     return {
         id = item.id,
         app = item.app_name ~= "" and item.app_name or t("toasts.label"),
-        time = item.time,
-        icon_path = is_path and icon or "",
-        icon_name = (icon ~= "" and not is_path) and icon or "notifications",
+        time = item.time > 0 and item.time or os.time(),
+        icon_path = item.icon_path,
+        icon_name = item.icon_name,
         summary = item.summary,
         body = item.body,
-        -- Sender pixels (a blob) win over an image path.
-        picture = item.image_data or (string.sub(image, 1, 1) == "/" and image or ""),
-        critical = item.urgency == 2,
-        actions = actions,
-        has_actions = #actions > 0,
-        default_action = default_action,
+        picture = item.picture,
+        critical = item.critical,
+        actions = item.actions,
+        has_actions = item.has_actions,
+        default_action = item.default_action,
         leaving = false,
     }
 end
@@ -245,7 +233,7 @@ local function sync(items)
 end
 
 effect(function()
-    notification_items = notifications.notifications or {}
+    notification_items = notifications.list({ popup_only = true, limit = MAX_TOASTS, max_actions = 3 })
     sync(notification_items)
 end)
 

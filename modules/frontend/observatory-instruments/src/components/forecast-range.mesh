@@ -14,17 +14,15 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local weather = require("mesh.weather")
-local function temp(value)
-    return type(value) == "number" and tostring(math.round(value)) .. "°" .. weather.unit or "—"
-end
+local weather = require("@mesh/weather/model")
 effect(function()
-    available = weather.available
+    local wx = weather.current()
+    available = wx.available
     if not available then return end
-    location = weather.location
-    low = temp(weather.low)
-    high = temp(weather.high)
-    humidity = type(weather.humidity) == "number" and mesh.locale.format_percent(weather.humidity) or "—"
-    uv = type(weather.uv_max) == "number" and string.format("%.1f", weather.uv_max) or "—"
+    location = wx.location
+    low = wx.low_text ~= "" and wx.low_text or "—"
+    high = wx.high_text ~= "" and wx.high_text or "—"
+    humidity = wx.humidity ~= nil and mesh.locale.format_percent(wx.humidity) or "—"
+    uv = wx.uv_max ~= nil and string.format("%.1f", wx.uv_max) or "—"
 end)
 </script>

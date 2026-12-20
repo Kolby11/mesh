@@ -63,18 +63,12 @@
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local t = import("mesh.i18n", "t")
-local wm = require("mesh.wm")
-
-local function optional(name)
-    local ok, service = pcall(require, name)
-    return ok and service or nil
-end
-
+local workspaces = require("@mesh/workspaces/model")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
 local network = require("@mesh/network/model")
-local system = optional("mesh.system")
-local notifications = optional("mesh.notifications")
+local system_model = require("@mesh/system/model")
+local notifications = require("@mesh/notifications/model")
 
 local SETTINGS = "@mesh/settings"
 
@@ -105,25 +99,14 @@ local function upper(text)
 end
 
 effect(function()
-    local occupied = {}
-    local highest = 5
-    local active = wm.active_workspace
-    if wm.available then
-        for _, workspace in wm.workspaces do
-            if workspace.id > 0 and workspace.id <= 10 then
-                occupied[workspace.id] = (workspace.windows or 0) > 0
-                highest = math.max(highest, workspace.id)
-            end
-        end
-    end
     local list = {}
-    for id = 1, highest do
+    for _, workspace in workspaces.list({ min_slots = 5, max_slots = 10 }) do
         list[#list + 1] = {
-            id = id,
-            number = tostring(id),
-            label = t("pages.page", { id = tostring(id) }),
-            active = active == id,
-            occupied = occupied[id] == true,
+            id = workspace.id,
+            number = tostring(workspace.id),
+            label = t("pages.page", { id = tostring(workspace.id) }),
+            active = workspace.active,
+            occupied = workspace.occupied,
         }
     end
     pages = list
@@ -165,19 +148,18 @@ effect(function()
 end)
 
 effect(function()
-    system_present = system ~= nil and system.available
+    local mem = system_model.memory()
+    system_present = mem.available
     if not system_present then return end
     local gib = 1024 * 1024 * 1024
-    memory_label = upper(t("notes.memory", { used = string.format("%.1f", system.memory_used / gib) }))
+    memory_label = upper(t("notes.memory", { used = string.format("%.1f", mem.used / gib) }))
 end)
 
 effect(function()
-    local count = 0
-    letters_ready = notifications ~= nil and notifications.available
-    if letters_ready then
-        count = #notifications.notifications
-    end
-    letters_held = letters_ready and notifications.dnd
+    local status = notifications.status()
+    local count = status.count
+    letters_ready = status.available
+    letters_held = status.dnd
     local label = count == 1 and t("notes.letter") or t("notes.letters", { count = tostring(count) })
     letters_label = upper(letters_held and t("notes.letters_held", { letters = label }) or label)
     letters_hint = not letters_ready and t("notes.letters_unavailable")
@@ -186,7 +168,7 @@ effect(function()
 end)
 
 function onHoldLetters()
-    if letters_ready then notifications.set_dnd(not letters_held) end
+    notifications.toggle_dnd()
 end
 
 local function tick()
@@ -198,7 +180,7 @@ tick()
 task.every(60000, tick, { align = "minute" })
 
 function onWorkspace(id)
-    if wm.available then wm.focus_workspace(id) end
+    workspaces.focus(id)
 end
 
 function onMute()

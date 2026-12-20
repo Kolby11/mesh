@@ -56,7 +56,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local ok, notifications = pcall(require, "mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 available = false
 dnd = false
 resume_time = ""
@@ -83,20 +83,19 @@ local function matching(history, text)
     return result
 end
 
-if ok then
-    effect(function()
-        available = notifications.available
-        dnd = notifications.dnd
-        local deadline = notifications.dnd_until
-        resume_time = dnd and deadline > 0 and mesh.locale.format_time(deadline) or ""
-        local history = notifications.notifications
-        has_items = history[1] ~= nil
-        items = matching(history, query)
-    end)
-end
+effect(function()
+    local status = notifications.status()
+    available = status.available
+    dnd = status.dnd
+    local deadline = status.dnd_until
+    resume_time = dnd and deadline > 0 and mesh.locale.format_time(deadline) or ""
+    local history = notifications.list()
+    has_items = history[1] ~= nil
+    items = matching(history, query)
+end)
 
 function setDnd(value)
-    if available then notifications.set_dnd(value) end
+    notifications.set_dnd(value)
 end
 
 function changeSearch(event)
@@ -108,15 +107,15 @@ function resetSearch()
 end
 
 function clear()
-    if available and query == "" then notifications.clear() end
+    if query == "" then notifications.clear() end
 end
 
 function dismiss(id)
-    if available then notifications.dismiss(id) end
+    notifications.dismiss(id)
 end
 
 function invoke(id, action)
-    if available then notifications.invoke(id, action) end
+    notifications.invoke(id, action)
 end
 </script>
 

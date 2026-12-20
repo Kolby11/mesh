@@ -658,6 +658,17 @@ fn validate_theme_mode_policy(
     Some(JsonValue::Object(accepted))
 }
 
+/// Side keys retired when surfaces began publishing their edge as context.
+fn retired_side_key(key: &str) -> Option<&'static str> {
+    match key {
+        "right_aligned" | "right_inset" => Some(
+            "remove it: the side follows the surface's edge (set shell.layout.dock_side to move \
+             a side dock), and the distance from that edge is \"side_inset\"",
+        ),
+        _ => None,
+    }
+}
+
 /// Diagnose a key no declaration claims, suggesting the nearest known one.
 pub fn unknown_key_diagnostic(
     namespace: &str,
@@ -677,6 +688,14 @@ pub fn unknown_key_diagnostic_from(
     known: &[&str],
 ) -> SettingsDiagnostic {
     let path = join_path(key_prefix, key);
+    if let Some(replacement) = retired_side_key(key) {
+        return SettingsDiagnostic::error(
+            namespace,
+            path,
+            format!("\"{key}\" was removed; it is ignored"),
+            replacement.to_string(),
+        );
+    }
     match nearest_key(key, known) {
         Some(candidate) => SettingsDiagnostic::error(
             namespace,
@@ -785,6 +804,45 @@ mod tests {
             nearest_key("anchr", &["anchor", "layer", "blur"]),
             Some("anchor")
         );
+    }
+
+    #[test]
+    fn retired_side_keys_name_their_replacement() {
+        for retired in ["right_aligned", "right_inset"] {
+            let diagnostic = unknown_key_diagnostic_from(
+                "@mesh/glass-notifications",
+                "",
+                retired,
+                &["side_inset"],
+            );
+            assert_eq!(diagnostic.severity, SettingsDiagnosticSeverity::Error);
+            assert!(
+                diagnostic.message.contains("was removed"),
+                "{}",
+                diagnostic.message
+            );
+            assert!(diagnostic.suggested_action.contains("shell.layout.dock_side"));
+            assert!(diagnostic.suggested_action.contains("side_inset"));
+        }
+
+        let schema = serde_json::json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "side_inset": { "type": "size" }
+            }
+        });
+        let mut diagnostics = Vec::new();
+        let accepted = validate_json_schema(
+            "@mesh/glass-notifications",
+            "",
+            &schema,
+            &serde_json::json!({ "right_aligned": true, "right_inset": "18px", "side_inset": "12px" }),
+            &mut diagnostics,
+        );
+        assert_eq!(accepted, serde_json::json!({ "side_inset": "12px" }));
+        assert_eq!(diagnostics.len(), 2);
+        assert!(diagnostics.iter().all(SettingsDiagnostic::is_error));
     }
 
     #[test]

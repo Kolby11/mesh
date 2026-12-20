@@ -33,24 +33,20 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 
-local function optional(name)
-    local ok, service = pcall(require, name)
-    return ok and service or nil
-end
-
-local wm = optional("mesh.wm")
+local workspaces_model = require("@mesh/workspaces/model")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
 local network = require("@mesh/network/model")
-local notifications = optional("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 
 workspaces = computed(function()
+    local state = workspaces_model.status()
     local highest = 4
     local active = 1
-    if wm ~= nil and wm.available then
-        active = wm.active_workspace
-        for _, workspace in wm.workspaces do
-            if workspace.id > 0 and (workspace.windows or 0) > 0 then
+    if state.available then
+        active = state.active
+        for _, workspace in workspaces_model.list() do
+            if workspace.id > 0 and workspace.occupied then
                 highest = math.max(highest, math.min(workspace.id, 9))
             end
         end
@@ -68,18 +64,12 @@ workspaces = computed(function()
     return list
 end)
 
-local active_window = computed(function()
-    return wm ~= nil and wm.available and wm.active_window or nil
-end)
-
 window_title = computed(function()
-    local window = active_window()
-    return window and (window.title or "") or ""
+    return workspaces_model.window().title
 end)
 
 window_line = computed(function()
-    if window_title == "" then return t("status.idle") end
-    return window_title
+    return workspaces_model.window({ fallback = t("status.idle") }).text
 end)
 
 net = computed(function()
@@ -124,8 +114,7 @@ battery = computed(function()
 end)
 
 message_count = computed(function()
-    if notifications == nil or notifications.available ~= true then return 0 end
-    return #notifications.notifications
+    return notifications.status().count
 end)
 
 message_field = computed(function()
@@ -147,7 +136,7 @@ tick()
 task.every(60000, tick, { align = "minute" })
 
 function onWorkspace(id)
-    if wm ~= nil and wm.available then wm.focus_workspace(id) end
+    workspaces_model.focus(id)
 end
 
 function onMute()

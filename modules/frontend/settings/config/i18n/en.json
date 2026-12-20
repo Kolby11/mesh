@@ -927,5 +927,8 @@
   "pref.profiles.confirm": "Keep the profile {name}? Reverting in {seconds} s.",
   "pref.profiles.reverted": "The previous display configuration is back.",
   "pref.profiles.reverted_auto": "Not confirmed in time: the previous display configuration is back.",
+  "pref.profiles.disabled": "disabled",
+  "pref.output_enabled": "Use this monitor",
+  "pref.output_enabled.copy": "Turn this monitor off while keeping it connected. At least one monitor stays on.",
   "keyboard.hints": "Key hints"
 }

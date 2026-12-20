@@ -10,7 +10,7 @@
         <column class="kit-group kit-group-first" role="group" aria-label={t('diagnostics.active')}>
             <row class="kit-group-head">
                 <column class="kit-group-copy">
-                    <text class="kit-group-title">{t('diagnostics.active')}</text>
+                    <text class="kit-group-title" role="heading" aria-level="2">{t('diagnostics.active')}</text>
                     <text class="kit-group-description">{counts}</text>
                 </column>
             </row>
@@ -60,7 +60,7 @@
 </template>
 
 <script lang="luau">
-local SettingsPageHead = require("./kit/settings-page-head.mesh")
+local SettingsPageHead = require("@mesh/settings-kit/page-head")
 hidden = false
 
 local raw_t = import("mesh.i18n", "t")

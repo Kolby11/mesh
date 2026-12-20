@@ -52,3 +52,15 @@ test("the overlay is decorative and takes no pointer input", function(h)
     h.expect(ui:all({ role = "button" })).count(0)
     h.expect(ui:all({ role = "text-input" })).count(0)
 end)
+
+test("disabled outputs are skipped when numbering", function(h)
+    local list = outputs()
+    list[2].disabled = true
+    local ui = h.mount({
+        services = { ["mesh.display"] = { available = true, outputs = list } },
+        connector = "eDP-2",
+        output = { width = 1920, height = 1080 },
+    })
+    h.expect(ui:text()).contains("2").contains("eDP-2").lacks("3")
+    h.expect(ui:diagnostics()).count(0)
+end)

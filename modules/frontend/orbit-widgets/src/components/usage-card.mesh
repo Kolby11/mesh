@@ -12,7 +12,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local system = require("mesh.system")
+local system_model = require("@mesh/system/model")
 
 cpu = "—"
 caption = t("usage.waiting")
@@ -22,13 +22,14 @@ local function gib(bytes)
 end
 
 effect(function()
-    if system.available ~= true then
+    local cpu_stat, mem = system_model.cpu(), system_model.memory()
+    if not cpu_stat.available then
         cpu = "—"
         caption = t("usage.waiting")
         return
     end
-    cpu = mesh.locale.format_percent(math.floor(system.cpu + 0.5))
-    caption = t("usage.caption", { used = gib(system.memory_used), total = gib(system.memory_total) })
+    cpu = cpu_stat.text
+    caption = t("usage.caption", { used = gib(mem.used), total = gib(mem.total) })
 end)
 </script>
 

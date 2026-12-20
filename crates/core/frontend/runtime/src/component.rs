@@ -371,7 +371,13 @@ impl InstanceKeyInterner {
         }
         if let Some(identity) = loop_identity {
             self.scratch.push_str("@key:");
-            self.scratch.push_str(identity);
+            for ch in identity.chars() {
+                match ch {
+                    '%' => self.scratch.push_str("%25"),
+                    '/' => self.scratch.push_str("%2F"),
+                    _ => self.scratch.push(ch),
+                }
+            }
         }
         if let Some(key) = self.keys.get(self.scratch.as_str()) {
             return Arc::clone(key);
@@ -848,6 +854,12 @@ pub struct FrontendSurfaceComponent {
     /// Connector of the output this surface is placed on, published to
     /// scripts as `surface.output`.
     pub(super) placed_output: Option<String>,
+    /// Safe-area insets reserved by visible exclusive-zone surfaces on this
+    /// surface's placed output, published to scripts as `surface.safe_area`.
+    pub(super) safe_area: mesh_core_surface_policy::SafeAreaInsets,
+    /// Usable logical extent of this surface's placed output after subtracting
+    /// `safe_area`, published to scripts as `surface.work_area` when known.
+    pub(super) work_area: Option<(u32, u32)>,
     /// True while this surface is promoted to an `xdg_popup`. Popups are placed
     /// by their `xdg_positioner` (see `configure_popup`), so `render_layout`
     /// must not poke anchor/margin/size onto the underlying surface — doing so
@@ -1108,9 +1120,19 @@ pub struct FrontendSurfaceComponent {
     /// for a re-measure so layer requests do not fall back to zero.
     last_measured_size: Option<(u32, u32)>,
     paint_overflow: PaintOverflow,
+    /// Frozen base paint overflow for the active layer-surface layout-animation
+    /// envelope, mirroring `ChildSurfaceCache::envelope_reserves` so the layer
+    /// surface is configured at most once on start and once on completion.
+    surface_envelope_reserve: Option<(mesh_core_elements::LayoutRect, PaintOverflow)>,
     /// Where the shell placed the content inside the padded buffer; the
     /// synthetic surface root pads its layout by this much.
     surface_content_origin: (u32, u32),
+    /// Pending shift in `surface_content_origin` caused by an envelope padding
+    /// update while a layout animation is in flight.
+    surface_origin_shift: (f32, f32),
+    /// Cumulative origin shift applied to in-flight layout-animation tracks so
+    /// painted rects stay aligned with the padded buffer origin.
+    layout_animation_origin_offset: (f32, f32),
     /// Per axis: this paint has no size for the surface, only a stand-in, so
     /// the synthetic surface root is laid out `auto` on that axis and the
     /// content measures itself. Written by `paint`, read by `finalize_tree`.
@@ -1231,10 +1253,16 @@ pub struct FrontendSurfaceComponent {
     /// every subsequent paint can publish the same bounded placeholder until
     /// the next successful runtime creation.
     runtime_failure: RefCell<Option<String>>,
-    /// Set only for the duration of a tree build. Expression evaluation is a
-    /// value-returning frontend API, so the resolver records the failure here
-    /// and the host swaps the incomplete tree for its last-known-good copy.
-    template_expression_failure: RefCell<Option<(String, String)>>,
+    /// `(instance_key, expression)` pairs whose evaluation errored during the
+    /// current build or write-time patch pass.
+    template_expression_failures_this_pass: RefCell<HashSet<(String, String)>>,
+    /// Open template-expression diagnostic issue codes keyed by
+    /// `(instance_key, expression)`. Reconciled per pass so recovered
+    /// expressions clear without clobbering sibling failures.
+    active_template_expression_issues: RefCell<HashMap<(String, String), String>>,
+    /// Monotonic counter incremented on every template expression failure so
+    /// component memoization vetoes caching subtrees containing failing nodes.
+    template_expression_failure_marks: Cell<u64>,
     /// Desired visibility for surface portals (`<ImportedSurface hidden={...} />`).
     /// Updated during build_tree; compared to last_surface_states in tick().
     pending_surface_states: RefCell<HashMap<String, bool>>,
@@ -1323,6 +1351,10 @@ pub struct FrontendSurfaceComponent {
     /// The last rebuild of each instance that holds projected content.
     projection_epochs: RefCell<HashMap<Arc<str>, u64>>,
     projection_epoch: Cell<u64>,
+    /// Projected memo entries built or reused during the current tree build,
+    /// as `(instance_key, host_instance_key, host_own_generation)`, so their
+    /// `ProjectionStamp` can be settled once sibling prop syncs finish.
+    projected_memo_entries_this_build: RefCell<Vec<(Arc<str>, Arc<str>, u64)>>,
     /// The slots each embedded instance's parent filled, published to the
     /// child's script as `slots`.
     component_slots: RefCell<HashMap<Arc<str>, Arc<[Arc<str>]>>>,
@@ -1610,6 +1642,8 @@ impl FrontendSurfaceComponent {
             pending_surface_role_change: None,
             keyboard_mode_override: None,
             placed_output: None,
+            safe_area: mesh_core_surface_policy::SafeAreaInsets::default(),
+            work_area: None,
             popup_promoted: false,
             frontend_catalog,
             frontend_validation_graph,
@@ -1724,7 +1758,10 @@ impl FrontendSurfaceComponent {
             measured_size: None,
             last_measured_size: None,
             paint_overflow: PaintOverflow::default(),
+            surface_envelope_reserve: None,
             surface_content_origin: (0, 0),
+            surface_origin_shift: (0.0, 0.0),
+            layout_animation_origin_offset: (0.0, 0.0),
             unmeasured_root_axes: (false, false),
             last_definite_root_size: (None, None),
             initial_style_container_size: None,
@@ -1791,7 +1828,9 @@ impl FrontendSurfaceComponent {
             diagnostics: None,
             defer_declared_icon_diagnostics: false,
             runtime_failure: RefCell::new(None),
-            template_expression_failure: RefCell::new(None),
+            template_expression_failures_this_pass: RefCell::new(HashSet::new()),
+            active_template_expression_issues: RefCell::new(HashMap::new()),
+            template_expression_failure_marks: Cell::new(0),
             pending_surface_states: RefCell::new(HashMap::new()),
             last_surface_states: HashMap::new(),
             portal_hidden_bindings: RefCell::new(HashMap::new()),
@@ -1828,6 +1867,7 @@ impl FrontendSurfaceComponent {
             component_memo: RefCell::new(HashMap::new()),
             projection_epochs: RefCell::new(HashMap::new()),
             projection_epoch: Cell::new(0),
+            projected_memo_entries_this_build: RefCell::new(Vec::new()),
             component_slots: RefCell::new(HashMap::new()),
             runtime_generations: RefCell::new(memo::RuntimeGenerationIndex::default()),
             prepared_component_styles: RefCell::new(HashMap::new()),

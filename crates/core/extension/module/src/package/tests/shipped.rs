@@ -737,11 +737,37 @@ fn shipped_side_docks_follow_the_dock_side_preference() {
     assert_eq!(anchors("@mesh/meridian-desktop", "left", &meridian), [some("left")]);
     assert_eq!(anchors("@mesh/meridian-desktop", "right", &meridian), [some("right")]);
 
-    // No root of Phosphor is tagged `dock`, so its rail stays where it was
-    // designed whatever the preference says.
     assert_eq!(
-        anchors("@mesh/phosphor-desktop", "right", &["@mesh/phosphor-rail#default"]),
-        [some("left")]
+        anchors(
+            "@mesh/phosphor-desktop",
+            "right",
+            &["@mesh/phosphor-rail#default", "@mesh/phosphor-workspace#default"]
+        ),
+        [some("right"), some("right")]
+    );
+    assert_eq!(
+        anchors(
+            "@mesh/ledger-desktop",
+            "right",
+            &["@mesh/ledger-workspace#default", "@mesh/glass-notifications#default"]
+        ),
+        [some("right"), some("left")]
+    );
+    assert_eq!(
+        anchors(
+            "@mesh/paper-desktop",
+            "right",
+            &["@mesh/paper-margin#default", "@mesh/glass-notifications#default"]
+        ),
+        [some("right"), some("left")]
+    );
+    assert_eq!(
+        anchors(
+            "@mesh/zenith-desktop",
+            "right",
+            &["@mesh/zenith-bar#default", "@mesh/zenith-osd#default"]
+        ),
+        [some("right"), some("left")]
     );
 
     // A top bar is a dock too, and no preference moves it or its neighbours.

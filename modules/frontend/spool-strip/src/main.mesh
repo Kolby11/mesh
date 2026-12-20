@@ -106,7 +106,7 @@ local function optional(name)
     return ok and service or nil
 end
 
-local wm = optional("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
@@ -154,34 +154,24 @@ track_artist = ""
 reel_film = "70px"
 
 effect(function()
-    local count = math.clamp(math.floor(tonumber(props.frames) or 6), 1, 10)
-    local windows = {}
-    local active = 1
-    local focused = wm and wm.available and wm.active_window or nil
-    local focused_title = focused and (focused.title or focused.class or "") or ""
-    if wm and wm.available then
-        active = wm.active_workspace
-        for _, workspace in wm.workspaces do
-            if workspace.id > 0 then
-                windows[workspace.id] = workspace.windows or 0
-                count = math.max(count, math.min(workspace.id, 10))
-            end
-        end
-    end
+    local min_count = math.clamp(math.floor(tonumber(props.frames) or 6), 1, 10)
+    local win = workspaces.window()
+    local focused_title = win.title ~= "" and win.title or win.class
     local list = {}
-    for id = 1, count do
+    for _, workspace in workspaces.list({ min_slots = min_count, max_slots = 10 }) do
+        local id = workspace.id
         -- Each open window is exposed as one light bar in the frame, up to
         -- four, so a frame reads as a tiny contact print of its workspace.
         local thumbs = {}
-        for n = 1, math.min(windows[id] or 0, 4) do
+        for n = 1, math.min(workspace.windows, 4) do
             thumbs[n] = { id = n, height = string.format("%dpx", 22 + ((id * 7 + n * 13) % 4) * 6) }
         end
         list[id] = {
             id = id,
             number = string.format("%dA", id),
             label = t("strip.workspace", { id = tostring(id) }),
-            active = active == id,
-            title = active == id and focused_title or "",
+            active = workspace.active,
+            title = workspace.active and focused_title or "",
             thumbs = thumbs,
         }
     end
@@ -254,7 +244,7 @@ function onTimecode()
 end
 
 function onWorkspace(id)
-    if wm and wm.available then wm.focus_workspace(id) end
+    workspaces.focus(id)
 end
 
 function onPlayPause() media.toggle() end

@@ -478,3 +478,157 @@ fn thread_cpu_ns() -> u64 {
         .and_then(|stat| stat.split_whitespace().next()?.parse().ok())
         .unwrap_or(0)
 }
+
+/// Stage 3: a content-measured layer surface expanding and shrinking animates
+/// smoothly with at most two surface geometry reconfigs per transition, keeps
+/// its exclusive zone at the final value throughout, and never clips its
+/// painted box mid-flight.
+#[test]
+fn content_measured_layer_surface_envelope_animates_without_clipping_or_reconfig_churn() {
+    use mesh_core_frontend_shell_adapter::{PaintOverflow, ShellComponent};
+    use mesh_core_wayland::StubSurface;
+
+    let source = r#"
+<template>
+  <column class="panel" class:tall={tall} onclick={toggle}>
+    <box class="body" />
+  </column>
+</template>
+<script lang="luau">
+tall = false
+function toggle() tall = not tall end
+</script>
+<style>
+.panel { width: 120px; height: auto; padding: 0; flex-shrink: 0; transition: height 180ms linear; }
+.body { width: 120px; height: 60px; flex-shrink: 0; background: #336699; transition: height 180ms linear; }
+.panel.tall .body { height: 180px; }
+</style>
+"#;
+    let theme = default_theme();
+    let mut component = test_frontend_component(source);
+    let mut stub = StubSurface::default();
+    let mut current_content = (120u32, 60u32);
+    let mut current_overflow = PaintOverflow::default();
+
+    let paint_step = |component: &mut FrontendSurfaceComponent,
+                      stub: &mut StubSurface,
+                      current_content: &mut (u32, u32),
+                      current_overflow: &mut PaintOverflow|
+     -> (bool, u32, u32, i32) {
+        let content = *current_content;
+        let overflow = *current_overflow;
+        // Mirror top-anchored layer paint reserve: horizontal centered (equal
+        // left/right), top pinned at margin 0, bottom takes overflow.bottom.
+        let pad_x = overflow.left.max(overflow.right);
+        let pad_bottom = overflow.bottom;
+        let padded = (content.0 + pad_x * 2, content.1 + pad_bottom);
+        let extent = SurfaceExtent::padded(content, padded).with_content_origin((pad_x, 0));
+        let mut buffer = PixelBuffer::new(padded.0.max(1), padded.1.max(1));
+        component
+            .paint_raster(&theme, extent, &mut buffer, 1.0)
+            .unwrap();
+        let mut reconfigured = false;
+        if component.wants_render() || component.measured_size.is_some() {
+            component.render(stub).unwrap();
+        }
+        let next_content = (stub.width.max(1), stub.height.max(1));
+        let next_overflow = component.paint_overflow();
+        if next_content != *current_content || next_overflow != *current_overflow {
+            *current_content = next_content;
+            *current_overflow = next_overflow;
+            component.surface_size_changed(next_content.0, next_content.1);
+            reconfigured = true;
+        }
+        let next_pad_x = next_overflow.left.max(next_overflow.right);
+        let next_padded_h = next_content.1 + next_overflow.bottom;
+        (reconfigured, next_padded_h, next_pad_x, stub.exclusive_zone)
+    };
+
+    // Settle initial compact state (120x60).
+    for _ in 0..4 {
+        paint_step(&mut component, &mut stub, &mut current_content, &mut current_overflow);
+    }
+    assert_eq!(current_content, (120, 60));
+    assert_eq!(stub.exclusive_zone, 60);
+
+    // 1) Expand 60 -> 180: <= 2 reconfigs, constant final exclusive_zone = 180,
+    // monotonic painted height, no mid-flight clipping.
+    call(&mut component, "panel", "click");
+    let mut expand_reconfigs = 0usize;
+    let mut expand_heights = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let (reconfigured, padded_h, _, ez) =
+            paint_step(&mut component, &mut stub, &mut current_content, &mut current_overflow);
+        if reconfigured {
+            expand_reconfigs += 1;
+        }
+        assert_eq!(ez, 180, "exclusive zone must stay at the final value while expanding");
+        let panel = node(&component, "panel");
+        assert_eq!(panel.layout.height, 180.0);
+        let painted = panel.paint_layout();
+        assert!(
+            painted.y + painted.height <= padded_h as f32 + 1.0,
+            "expanding box clipped: painted={painted:?} padded_h={padded_h}"
+        );
+        expand_heights.push(painted.height);
+        if component.layout_animator.is_idle() && !reconfigured {
+            break;
+        }
+        assert!(Instant::now() < deadline, "expand did not settle");
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    assert!(expand_reconfigs <= 2, "expand reconfigured {expand_reconfigs} times");
+    assert!(expand_heights.len() > 2, "expand must animate: {expand_heights:?}");
+    assert!(
+        expand_heights.windows(2).all(|pair| pair[1] >= pair[0]),
+        "expand painted heights must grow monotonically: {expand_heights:?}"
+    );
+    assert_eq!(*expand_heights.last().unwrap(), 180.0);
+    assert_eq!(current_content, (120, 180));
+    assert_eq!(current_overflow, PaintOverflow::default());
+
+    // 2) Shrink 180 -> 60: <= 2 reconfigs (envelope reserve on start, settle
+    // back to 60 on end), constant final exclusive_zone = 60, no clipping!
+    call(&mut component, "panel", "click");
+    let mut shrink_reconfigs = 0usize;
+    let mut shrink_heights = Vec::new();
+    let mut saw_envelope_reserve = false;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let (reconfigured, padded_h, _, ez) =
+            paint_step(&mut component, &mut stub, &mut current_content, &mut current_overflow);
+        if reconfigured {
+            shrink_reconfigs += 1;
+        }
+        if current_overflow.bottom >= 120 {
+            saw_envelope_reserve = true;
+        }
+        assert_eq!(ez, 60, "exclusive zone must stay at the final value while shrinking");
+        let panel = node(&component, "panel");
+        assert_eq!(panel.layout.height, 60.0);
+        let painted = panel.paint_layout();
+        assert!(
+            painted.y + painted.height <= padded_h as f32 + 1.0,
+            "shrinking box clipped: painted={painted:?} padded_h={padded_h} content={current_content:?} overflow={current_overflow:?} env={:?} layout={:?}",
+            component.layout_animator.envelope(panel.id),
+            panel.layout
+        );
+        shrink_heights.push(painted.height);
+        if component.layout_animator.is_idle() && !reconfigured {
+            break;
+        }
+        assert!(Instant::now() < deadline, "shrink did not settle");
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    assert!(saw_envelope_reserve, "shrinking layer must carry an envelope reserve");
+    assert!(shrink_reconfigs <= 2, "shrink reconfigured {shrink_reconfigs} times");
+    assert!(shrink_heights.len() > 2, "shrink must animate: {shrink_heights:?}");
+    assert!(
+        shrink_heights.windows(2).all(|pair| pair[1] <= pair[0]),
+        "shrink painted heights must decrease monotonically: {shrink_heights:?}"
+    );
+    assert_eq!(*shrink_heights.last().unwrap(), 60.0);
+    assert_eq!(current_content, (120, 60));
+    assert_eq!(current_overflow, PaintOverflow::default());
+}

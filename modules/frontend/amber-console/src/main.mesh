@@ -51,7 +51,7 @@ local function optional(name)
 end
 
 local apps = optional("mesh.apps")
-local wm = optional("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 local audio = require("@mesh/audio/model")
 local media = require("@mesh/media/model")
 
@@ -221,8 +221,7 @@ local function run(command)
     elseif verb == "ws" then
         local id = tonumber(rest)
         if not id then return fail(t("prompt.bad_ws")) end
-        if wm == nil or not wm.available then return fail(t("prompt.no_wm")) end
-        wm.focus_workspace(id)
+        if not workspaces.focus(id) then return fail(t("prompt.no_wm")) end
         console_open = false
     elseif verb == "vol" then
         local level = tonumber(rest)

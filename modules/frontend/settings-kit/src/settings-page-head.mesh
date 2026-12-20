@@ -7,7 +7,7 @@
                 </button>
                 <icon class="kit-crumb-separator" name="go-next" size="20" aria-hidden="true" />
             {/if}
-            <text class="kit-page-title">{title}</text>
+            <text class="kit-page-title" role="heading" aria-level="1">{title}</text>
         </row>
         <text class="kit-page-subtitle" hidden={subtitle == ""}>{subtitle}</text>
     </column>

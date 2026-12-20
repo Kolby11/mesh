@@ -40,7 +40,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local system = require("mesh.system")
+local system_model = require("@mesh/system/model")
 local byte_units = {"B/s", "KiB/s", "MiB/s", "GiB/s", "TiB/s"}
 local bit_units = {"bit/s", "kbit/s", "Mbit/s", "Gbit/s", "Tbit/s"}
 local snapshot = {}
@@ -68,13 +68,14 @@ end
 -- While paused the headline rates show the inspected sample, so stepping
 -- through the chart does not add rows and resize the card.
 effect(function()
+    local net = system_model.network()
     local sample = paused and snapshot[selected]
-    incoming = rate(if sample then sample.rx else system.available and system.net_rx)
-    outgoing = rate(if sample then sample.tx else system.available and system.net_tx)
+    incoming = rate(if sample then sample.rx else net.available and net.rx)
+    outgoing = rate(if sample then sample.tx else net.available and net.tx)
 end)
 
 effect(function()
-    local samples = paused and snapshot or system.available and system.net_history or {}
+    local samples = paused and snapshot or system_model.network().history
     local first = math.max(1, #samples - 29)
     local rx_max, tx_max = 0, 0
     for i = first, #samples do
@@ -108,7 +109,7 @@ end)
 function toggleHistory()
     table.clear(snapshot)
     if not paused then
-        local samples = system.available and system.net_history or {}
+        local samples = system_model.network().history
         for i = math.max(1, #samples - 29), #samples do
             snapshot[#snapshot + 1] = {uptime = samples[i].uptime, rx = samples[i].rx, tx = samples[i].tx}
         end

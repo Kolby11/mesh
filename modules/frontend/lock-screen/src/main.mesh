@@ -68,7 +68,7 @@
 local t = import("mesh.i18n", "t")
 local lock = require("mesh.session-lock")
 local media = require("@mesh/media/model")
-local notifications = require("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 local theme = require("mesh.theme")
 
 local SHAKE_MS = 420
@@ -229,8 +229,7 @@ end
 
 -- Only the count is shown: notification content stays private while locked.
 function notificationCount()
-    if notifications.available ~= true then return 0 end
-    return #notifications.notifications
+    return notifications.status().count
 end
 
 function notificationText()

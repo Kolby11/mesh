@@ -324,6 +324,9 @@ impl FrontendSurfaceComponent {
                 }
             }
         }
+        self.template_expression_failures_this_pass
+            .borrow_mut()
+            .clear();
         let mut refreshed_lists = Vec::new();
         let mut refreshed_bindings = HashMap::new();
         for list_index in list_targets {
@@ -337,7 +340,7 @@ impl FrontendSurfaceComponent {
             };
             let bound = LocaleBoundState::with_localized_misses(
                 &state,
-                self.locale.module_translator(module_id),
+                self.locale.module_translator(translator_module_id(module_id)),
                 self.localized_misses_handle(instance),
             );
             // A list read straight from a member whose writes were all
@@ -412,12 +415,6 @@ impl FrontendSurfaceComponent {
             }
             refreshed_lists.push((list_index, changes));
         }
-        if readers
-            .keys()
-            .any(|instance| self.has_template_expression_failure_for(instance))
-        {
-            return false;
-        }
         targets.sort_unstable();
         targets.dedup();
         let mut component_targets: Vec<_> = component_targets.into_iter().collect();
@@ -438,7 +435,7 @@ impl FrontendSurfaceComponent {
         let mut patched = HashSet::new();
         let mut changes = mesh_core_elements::FrameDirty::default();
         let mut dependencies_changed = false;
-        let mut evaluated_instances = HashSet::new();
+        let mut evaluated_expressions: HashSet<(String, String)> = HashSet::new();
         for path in &targets {
             let Some(mut node) = node_at_path(&tree, path).cloned() else {
                 continue;
@@ -446,13 +443,16 @@ impl FrontendSurfaceComponent {
             if let Some(bindings) = refreshed_bindings.get(path) {
                 node.set_template_bindings(Arc::clone(bindings));
             }
-            let Some(instance_key) = node
-                .template_bindings()
-                .map(|bindings| bindings.instance_key.to_string())
-            else {
+            let Some(instance_key) = node.template_bindings().map(|bindings| {
+                let instance_key = bindings.instance_key.to_string();
+                for expression in bindings.expressions() {
+                    evaluated_expressions
+                        .insert((instance_key.clone(), expression.trim().to_owned()));
+                }
+                instance_key
+            }) else {
                 continue;
             };
-            evaluated_instances.insert(instance_key.clone());
             let state = match states.get(&instance_key) {
                 Some(state) => Arc::clone(state),
                 None => {
@@ -475,7 +475,8 @@ impl FrontendSurfaceComponent {
             let module_id = &module_ids[&instance_key];
             let bound = LocaleBoundState::with_localized_misses(
                 &state,
-                self.locale.module_translator(module_id),
+                self.locale
+                    .module_translator(translator_module_id(module_id)),
                 self.localized_misses_handle(&instance_key),
             );
             let patch =
@@ -486,15 +487,6 @@ impl FrontendSurfaceComponent {
                 changes.mark(node.id, patch.change);
             }
             staged.push((path.clone(), node));
-        }
-        // A failing expression must not publish a partially evaluated tree;
-        // the narrow rebuild owns failure handling and its diagnostics.
-        let failed = evaluated_instances
-            .iter()
-            .any(|instance_key| self.has_template_expression_failure_for(instance_key));
-        if failed {
-            self.last_tree = Some(tree);
-            return false;
         }
         let mut component_stages = Vec::new();
         let mut component_targets: Vec<_> = component_targets.into_iter().collect();
@@ -519,6 +511,7 @@ impl FrontendSurfaceComponent {
                 return false;
             };
             for (name, source) in recipe.props.bindings.clone().iter() {
+                evaluated_expressions.insert((recipe.parent.clone(), source.trim().to_owned()));
                 let Ok(expression) = mesh_core_expression::compile_expression(source) else {
                     self.last_tree = Some(tree);
                     return false;
@@ -538,11 +531,9 @@ impl FrontendSurfaceComponent {
                     &*state,
                     &result.service_reads,
                 );
-                recipe.props.values.insert_value(name.clone(), result.value);
-            }
-            if self.has_template_expression_failure_for(&recipe.parent) {
-                self.last_tree = Some(tree);
-                return false;
+                if !result.failed {
+                    recipe.props.values.insert_value(name.clone(), result.value);
+                }
             }
             component_stages.push((path, recipe));
         }
@@ -566,8 +557,13 @@ impl FrontendSurfaceComponent {
                 .map(|(_, previous)| previous);
             if let Some(instance) = node.memo_instance().map(|instance| instance.to_string())
                 && let Some(previous) = previous
-                && let Some(child_patches) =
-                    self.patch_child_props(&tree, &instance, previous, &recipe)
+                && let Some(child_patches) = self.patch_child_props(
+                    &tree,
+                    &instance,
+                    previous,
+                    &recipe,
+                    &mut evaluated_expressions,
+                )
             {
                 for (child_path, child, change, child_dependencies_changed) in child_patches {
                     dependencies_changed |= child_dependencies_changed;
@@ -649,6 +645,7 @@ impl FrontendSurfaceComponent {
             self.dirty_types |= ComponentDirtyFlags::INTERACTION_RESTYLE;
             self.style_only_dirty = true;
         }
+        self.reconcile_evaluated_template_expression_failures(&evaluated_expressions);
         true
     }
 }
@@ -718,6 +715,7 @@ impl FrontendSurfaceComponent {
         instance: &str,
         previous: &super::composition::ComponentPropRecipe,
         recipe: &super::composition::ComponentPropRecipe,
+        evaluated_expressions: &mut HashSet<(String, String)>,
     ) -> Option<Vec<(NodePath, WidgetNode, mesh_core_elements::ChangeClass, bool)>> {
         // Prop-bound handler calls are wired onto the child's nodes when it
         // is built, keyed by the values of their props.
@@ -765,12 +763,19 @@ impl FrontendSurfaceComponent {
         let state = self.runtime_state(instance)?;
         let bound = LocaleBoundState::with_localized_misses(
             &state,
-            self.locale.module_translator(&module_id),
+            self.locale
+                .module_translator(translator_module_id(&module_id)),
             self.localized_misses_handle(instance),
         );
         let mut patched = Vec::with_capacity(paths.len());
         for path in paths {
             let mut node = node_at_path(tree, &path)?.clone();
+            if let Some(bindings) = node.template_bindings() {
+                for expression in bindings.expressions() {
+                    evaluated_expressions
+                        .insert((instance.to_string(), expression.trim().to_owned()));
+                }
+            }
             let patch = mesh_core_frontend::patch_template_bindings(&mut node, &bound, Some(self));
             let change = if patch.changed() {
                 patch.change
@@ -778,9 +783,6 @@ impl FrontendSurfaceComponent {
                 mesh_core_elements::ChangeClass::empty()
             };
             patched.push((path, node, change, patch.dependencies_changed));
-        }
-        if self.has_template_expression_failure_for(instance) {
-            return None;
         }
         self.runtimes
             .lock()
@@ -790,6 +792,12 @@ impl FrontendSurfaceComponent {
             .consume_template_changes();
         Some(patched)
     }
+}
+
+fn translator_module_id(module_id: &str) -> &str {
+    module_id
+        .split_once("::")
+        .map_or(module_id, |(package, _)| package)
 }
 
 fn node_at_path<'tree>(root: &'tree WidgetNode, path: &[usize]) -> Option<&'tree WidgetNode> {

@@ -118,6 +118,7 @@ pub(super) struct MemoEffectMarks {
     popover: u64,
     error: u64,
     portal: u64,
+    template_failure: u64,
 }
 
 pub(super) fn component_props_fingerprint(
@@ -172,6 +173,11 @@ impl FrontendSurfaceComponent {
         self.runtime_generations
             .borrow_mut()
             .sync(instance_key, generation);
+    }
+
+    pub(super) fn remove_runtime_generation(&self, instance_key: &str) {
+        self.observation_token_cache.set(None);
+        self.runtime_generations.borrow_mut().remove(instance_key);
     }
 
     pub(super) fn rebuild_runtime_generation_index(&self) {
@@ -248,7 +254,12 @@ impl FrontendSurfaceComponent {
         }
         self.component_memo_hits
             .set(self.component_memo_hits.get().wrapping_add(1));
-        Some(entry.node.clone())
+        let node = entry.node.clone();
+        drop(memo);
+        if let Some(host) = projection_host {
+            self.record_projected_memo_entry(instance_key, host);
+        }
+        Some(node)
     }
 
     pub(super) fn memo_effect_marks(&self) -> MemoEffectMarks {
@@ -256,13 +267,15 @@ impl FrontendSurfaceComponent {
             popover: self.popover_wrapper_marks.get(),
             error: self.error_placeholder_marks.get(),
             portal: self.portal_state_writes.get(),
+            template_failure: self.template_expression_failure_marks.get(),
         }
     }
 
     /// Stores the built subtree for `instance_key` unless the build performed
     /// side effects that cannot be replayed from cache (surface-portal state
-    /// writes). Popover-wrapper and error-placeholder marks are recorded on
-    /// the entry so reuse re-sets the corresponding presence flags.
+    /// writes or template expression failures). Popover-wrapper and
+    /// error-placeholder marks are recorded on the entry so reuse re-sets the
+    /// corresponding presence flags.
     pub(super) fn store_component_memo(
         &self,
         instance_key: &str,
@@ -276,10 +289,12 @@ impl FrontendSurfaceComponent {
     ) {
         let instance = self.instance_keys.borrow_mut().intern(instance_key);
         node.set_memo_instance(instance.clone());
-        if self.portal_state_writes.get() != marks_before.portal {
-            // A nested surface portal published visibility state during this
-            // build; that write must re-run on every build, so the subtree is
-            // not cacheable.
+        if self.portal_state_writes.get() != marks_before.portal
+            || self.template_expression_failure_marks.get() != marks_before.template_failure
+        {
+            // A nested surface portal published visibility state or a template
+            // expression errored during this build; the subtree must re-run on
+            // later builds so side effects replay and recovered expressions heal.
             self.component_memo.borrow_mut().remove(instance_key);
             return;
         }
@@ -306,6 +321,9 @@ impl FrontendSurfaceComponent {
                 node: node.clone(),
             },
         );
+        if let Some(host) = projection_host {
+            self.record_projected_memo_entry(instance_key, host);
+        }
     }
 
     /// Publish pre-animation projections only. Layout and runtime identities
@@ -332,6 +350,54 @@ impl FrontendSurfaceComponent {
     pub(super) fn clear_component_memo(&self) {
         self.component_memo.borrow_mut().clear();
         self.projection_epochs.borrow_mut().clear();
+        self.projected_memo_entries_this_build.borrow_mut().clear();
+    }
+
+    fn record_projected_memo_entry(&self, instance_key: &str, host_instance_key: &str) {
+        self.ensure_runtime_generation_index();
+        let Some(host_own_generation) = self
+            .runtime_generations
+            .borrow()
+            .own_generation(host_instance_key)
+        else {
+            return;
+        };
+        let mut interner = self.instance_keys.borrow_mut();
+        let instance = interner.intern(instance_key);
+        let host = interner.intern(host_instance_key);
+        drop(interner);
+        self.projected_memo_entries_this_build.borrow_mut().push((
+            instance,
+            host,
+            host_own_generation,
+        ));
+    }
+
+    /// Reconcile `ProjectionStamp`s recorded during this build once every
+    /// sibling prop sync has settled. Mid-build `bump_path` calls from later
+    /// siblings advance their shared host's `subtree_generation` without
+    /// changing the host's own runtime state; refreshing entries whose host's
+    /// own generation is unchanged keeps them consistent with the post-build
+    /// index.
+    pub(super) fn settle_projected_memo_stamps(&self) {
+        let recorded = std::mem::take(&mut *self.projected_memo_entries_this_build.borrow_mut());
+        if recorded.is_empty() {
+            return;
+        }
+        self.ensure_runtime_generation_index();
+        let mut memo = self.component_memo.borrow_mut();
+        for (instance_key, host_key, host_own_generation) in recorded {
+            if self.runtime_generations.borrow().own_generation(&host_key)
+                != Some(host_own_generation)
+            {
+                continue;
+            }
+            if let Some(entry) = memo.get_mut(&instance_key)
+                && entry.projection.is_some()
+            {
+                entry.projection = self.projection_stamp(&host_key);
+            }
+        }
     }
 
     fn projection_stamp(&self, host_instance_key: &str) -> Option<ProjectionStamp> {

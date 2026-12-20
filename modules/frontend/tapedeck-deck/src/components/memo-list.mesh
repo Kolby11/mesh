@@ -31,8 +31,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local ok, notifications = pcall(require, "mesh.notifications")
-if not ok then notifications = nil end
+local notifications = require("@mesh/notifications/model")
 
 notes_open = false
 notes = {}
@@ -40,25 +39,23 @@ note_count = 0
 
 effect(function()
     local list = {}
-    if notifications and notifications.available then
-        for _, note in notifications.notifications do
-            list[#list + 1] = {
-                id = note.id,
-                app = mesh.locale.upper((note.app_name or "") ~= "" and note.app_name or t("notes.app")),
-                summary = note.summary or "",
-                body = note.body or "",
-            }
-        end
+    for _, note in notifications.list() do
+        list[#list + 1] = {
+            id = note.id,
+            app = mesh.locale.upper(note.app_name ~= "" and note.app_name or t("notes.app")),
+            summary = note.summary,
+            body = note.body,
+        }
     end
     notes = list
     note_count = #list
 end)
 
 function onDismiss(id)
-    if notifications then notifications.dismiss(id) end
+    notifications.dismiss(id)
 end
 
 function onClearNotes()
-    if notifications then notifications.clear() end
+    notifications.clear()
 end
 </script>

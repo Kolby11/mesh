@@ -80,7 +80,7 @@ local ok_devices, devices = pcall(require, "mesh.audio-devices")
 local brightness = require("@mesh/brightness/model")
 local network = require("@mesh/network/model")
 local bluetooth = require("@mesh/bluetooth/model")
-local ok_notifications, notifications = pcall(require, "mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 local ok_display, display = pcall(require, "mesh.display")
 local ok_recorder, recorder = pcall(require, "mesh.recorder")
 local ok_profile, power_profile = pcall(require, "mesh.power-profile")
@@ -140,11 +140,11 @@ effect(function()
         label = t("face.bluetooth"),
         state = adapter.device ~= "" and adapter.device or (adapter.powered and t("controls.on") or t("controls.off")),
     })
-    local dnd = ok_notifications and notifications.available and notifications.dnd
+    local notices = notifications.status()
     table.insert(list, {
-        id = "dnd", icon = dnd and "notifications-disabled" or "notifications", page = "",
-        available = ok_notifications and notifications.available, on = dnd,
-        label = t("notifications.dnd"), state = dnd and t("controls.on") or t("controls.off"),
+        id = "dnd", icon = notices.icon, page = "",
+        available = notices.available, on = notices.dnd,
+        label = t("notifications.dnd"), state = notices.dnd and t("controls.on") or t("controls.off"),
     })
     local night = ok_display and display.available and display.night_light
     table.insert(list, {
@@ -268,8 +268,8 @@ function onTile(id)
         network.toggle_wifi()
     elseif id == "bluetooth" then
         bluetooth.toggle()
-    elseif id == "dnd" and ok_notifications and notifications.available then
-        notifications.set_dnd(not notifications.dnd)
+    elseif id == "dnd" then
+        notifications.toggle_dnd()
     elseif id == "night" and ok_display and display.available then
         local kelvin = display.night_light_kelvin > 0 and display.night_light_kelvin or NIGHT_KELVIN
         display.set_night_light(not display.night_light, kelvin)

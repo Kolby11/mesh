@@ -249,7 +249,17 @@ impl SurfaceExtent {
 
     pub fn with_surface_size(self, size: (u32, u32)) -> Result<Self, SurfaceExtentError> {
         let surface = ContentExtent::from_size(size)?;
-        Self::from_surface_and_padding(surface, self.padding)
+        // When a surface is clamped to an output, paint reserve gives way
+        // before content shrinks, matching shell paint and input-region math.
+        let content = ContentExtent::from_size((
+            self.content.width().min(surface.width()),
+            self.content.height().min(surface.height()),
+        ))?;
+        Ok(Self {
+            content,
+            surface,
+            padding: self.padding,
+        })
     }
 }
 
@@ -491,7 +501,7 @@ impl SurfaceConfig {
                 extent.padding().right,
                 extent.padding().bottom,
             ],
-            output: (self.role == SurfaceRole::Layer)
+            output: matches!(self.role, SurfaceRole::Layer | SurfaceRole::Lock)
                 .then(|| self.output.clone())
                 .flatten(),
         }
@@ -601,8 +611,10 @@ pub(super) fn clamp_surface_config_to_output(
         Some(Edge::Top) => {
             let max_left = max_width.saturating_sub(width) as i32;
             let max_right = max_width.saturating_sub(width) as i32;
+            let max_top = max_height.saturating_sub(height) as i32;
             cfg.margin_left = cfg.margin_left.clamp(0, max_left.max(0));
             cfg.margin_right = cfg.margin_right.clamp(0, max_right.max(0));
+            cfg.margin_top = cfg.margin_top.clamp(0, max_top.max(0));
         }
         Some(Edge::Bottom) => {
             let max_left = max_width.saturating_sub(width) as i32;

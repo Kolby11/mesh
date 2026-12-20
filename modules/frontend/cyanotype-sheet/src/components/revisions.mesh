@@ -40,7 +40,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local notifications = require("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 
 local LETTERS = "ABCDEFGHJKLMNPRSTUVWY"
 
@@ -50,23 +50,22 @@ revisions_open = false
 dnd = false
 
 effect(function()
+    local status = notifications.status()
     local list = {}
-    local items = notifications.notifications
-    for index, item in items do
-        if index > 12 then break end
-        local letter_index = ((#items - index) % #LETTERS) + 1
-        local summary = (item.summary or "") ~= "" and item.summary or (item.app_name or "")
+    for index, item in notifications.list({ limit = 12 }) do
+        local letter_index = ((status.count - index) % #LETTERS) + 1
+        local summary = item.summary ~= "" and item.summary or item.app_name
         list[#list + 1] = {
             id = item.id,
             letter = string.sub(LETTERS, letter_index, letter_index),
             summary = mesh.locale.upper(summary),
-            body = item.body or "",
-            app = mesh.locale.upper(item.app_name or ""),
+            body = item.body,
+            app = mesh.locale.upper(item.app_name),
         }
     end
     revisions = list
-    revisions_count = #items
-    dnd = notifications.dnd
+    revisions_count = status.count
+    dnd = status.dnd
 end)
 
 function onDismiss(id)
@@ -78,7 +77,7 @@ function onClearAll()
 end
 
 function onHold()
-    notifications.set_dnd(not dnd)
+    notifications.toggle_dnd()
 end
 </script>
 

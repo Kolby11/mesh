@@ -3,7 +3,7 @@
         <column class="display-stage" role="group" aria-label={t('pref.arrange.title')}>
             <row class="display-stage-head">
                 <column class="display-stage-copy">
-                    <text class="kit-group-title">{t('pref.arrange.title')}</text>
+                    <text class="kit-group-title" role="heading" aria-level="2">{t('pref.arrange.title')}</text>
                     <text class="kit-group-description">{t('pref.arrange.copy_short')}</text>
                 </column>
                 <button class="kit-button" disabled={not has_outputs} onclick={onIdentify}>
@@ -39,59 +39,36 @@
             </row>
         </column>
 
-        <column class="kit-group" role="group" aria-label={sel_name} hidden={not has_selection}>
-            <row class="kit-group-head">
-                <column class="kit-group-copy">
-                    <text class="kit-group-title">{sel_name}</text>
-                    <text class="kit-group-description" hidden={sel_summary == ""}>{sel_summary}</text>
+        <SettingsGroup title={sel_name} description={sel_summary} hidden={not has_selection} show_actions={not selected_is_primary}>
+            <button slot="actions" class="kit-button kit-button-quiet" disabled={selected_is_primary or not has_selection} onclick={onMakePrimary}>
+                <text>{make_primary_label}</text>
+            </button>
+            <SettingsRow first={true} stacked={true} icon="video-display" title={orientation_title} description={t('pref.orient.hint')}>
+                <column class="monitor-orientation">
+                    <SettingsChoices label={orientation_title} choices={orientation_choices} disabled={not can_rotate} onpick={onOrientation} />
+                    <row class="monitor-confirm" role="alert" hidden={not confirm_open}>
+                        <text class="monitor-confirm-text">{confirm_text}</text>
+                        <button class="kit-button" onclick={onKeepOrientation}><text>{t('pref.orient.keep')}</text></button>
+                        <button class="kit-button" onclick={onRevertOrientation}><text>{t('pref.orient.revert')}</text></button>
+                    </row>
                 </column>
-                <row class="kit-group-actions" hidden={selected_is_primary}>
-                    <button class="kit-button kit-button-quiet" disabled={selected_is_primary or not has_selection} onclick={onMakePrimary}>
-                        <text>{make_primary_label}</text>
-                    </button>
-                </row>
-            </row>
-            <column class="kit-group-list">
-                <row class="kit-row kit-row-stacked">
-                    <box class="kit-row-icon" aria-hidden="true"><icon class="kit-row-glyph" name="video-display" size="20" /></box>
-                    <column class="kit-row-copy">
-                        <text class="kit-row-title">{orientation_title}</text>
-                        <text class="kit-row-description">{t('pref.orient.hint')}</text>
-                        <column class="kit-row-below monitor-orientation">
-                            <SettingsChoices label={orientation_title} choices={orientation_choices} disabled={not can_rotate} onpick={onOrientation} />
-                            <row class="monitor-confirm" role="alert" hidden={not confirm_open}>
-                                <text class="monitor-confirm-text">{confirm_text}</text>
-                                <button class="kit-button" onclick={onKeepOrientation}><text>{t('pref.orient.keep')}</text></button>
-                                <button class="kit-button" onclick={onRevertOrientation}><text>{t('pref.orient.revert')}</text></button>
-                            </row>
-                        </column>
-                    </column>
-                </row>
-                <SettingsRow nav={true} icon="view-dashboard" title={details_label} description={t('pref.arrange.mode_row')} value={sel_mode} onactivate={onDetails} />
-            </column>
-        </column>
+            </SettingsRow>
+            <SettingsRow nav={true} icon="view-dashboard" title={details_label} description={t('pref.arrange.mode_row')} value={sel_mode} onactivate={onDetails} />
+        </SettingsGroup>
 
-        <column class="kit-group" role="group" aria-label={t('pref.arrange.primary')}>
-            <column class="kit-group-list">
-                <row class="kit-row kit-row-stacked">
-                    <box class="kit-row-icon" aria-hidden="true"><icon class="kit-row-glyph" name="object-select" size="20" /></box>
-                    <column class="kit-row-copy">
-                        <text class="kit-row-title">{t('pref.arrange.primary')}</text>
-                        <text class="kit-row-description">{t('pref.arrange.primary_hint')}</text>
-                        <column class="kit-row-below">
-                            <SettingsChoices label={t('pref.arrange.primary')} choices={primary_choices} onpick={onPrimary} />
-                        </column>
-                    </column>
-                </row>
-            </column>
-        </column>
+        <SettingsGroup>
+            <SettingsRow first={true} stacked={true} icon="object-select" title={t('pref.arrange.primary')} description={t('pref.arrange.primary_hint')}>
+                <SettingsChoices label={t('pref.arrange.primary')} choices={primary_choices} onpick={onPrimary} />
+            </SettingsRow>
+        </SettingsGroup>
     </column>
 </template>
 
 <script lang="luau">
 local arrange = require("@mesh/settings/arrange")
-local SettingsChoices = require("./kit/settings-choices.mesh")
-local SettingsRow = require("./kit/settings-row.mesh")
+local SettingsChoices = require("@mesh/settings-kit/choices")
+local SettingsGroup = require("@mesh/settings-kit/group")
+local SettingsRow = require("@mesh/settings-kit/row")
 
 local raw_t = import("mesh.i18n", "t")
 local function t(key, ...)
@@ -161,15 +138,17 @@ end
 local function boxes()
     local list = {}
     if not usable() then return list end
-    for index, output in ipairs(display.outputs) do
-        local scale = math.max(0.5, tonumber(output.scale) or 1)
-        local w = tonumber(output.logical_width) or (tonumber(output.width) or 0) / scale
-        local h = tonumber(output.logical_height) or (tonumber(output.height) or 0) / scale
-        local at = pending and pending[output.name]
-        list[#list + 1] = {
-            name = output.name, number = index, x = at and at.x or output.x, y = at and at.y or output.y, w = math.max(1, w), h = math.max(1, h),
-            width = output.width, height = output.height, transform = math.floor(tonumber(output.transform) or 0),
-        }
+    for _, output in ipairs(display.outputs) do
+        if output.disabled ~= true then
+            local scale = math.max(0.5, tonumber(output.scale) or 1)
+            local w = tonumber(output.logical_width) or (tonumber(output.width) or 0) / scale
+            local h = tonumber(output.logical_height) or (tonumber(output.height) or 0) / scale
+            local at = pending and pending[output.name]
+            list[#list + 1] = {
+                name = output.name, number = #list + 1, x = at and at.x or output.x, y = at and at.y or output.y, w = math.max(1, w), h = math.max(1, h),
+                width = output.width, height = output.height, transform = math.floor(tonumber(output.transform) or 0),
+            }
+        end
     end
     return list
 end
@@ -284,7 +263,9 @@ end
 local function snapshot()
     local entries = {}
     for _, output in ipairs(display.outputs) do
-        entries[#entries + 1] = { name = output.name, x = output.x, y = output.y, transform = math.floor(tonumber(output.transform) or 0) }
+        if output.disabled ~= true then
+            entries[#entries + 1] = { name = output.name, x = output.x, y = output.y, transform = math.floor(tonumber(output.transform) or 0) }
+        end
     end
     return entries
 end

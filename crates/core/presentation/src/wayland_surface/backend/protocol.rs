@@ -38,6 +38,32 @@ pub(super) fn build_positioner(
     Ok(positioner)
 }
 
+/// The wire geometry requests sent by [`apply_config`] for a layer surface,
+/// excluding keyboard interactivity (which does not trigger a configure).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct LayerProtocolGeometry {
+    pub(super) layer: MeshLayer,
+    pub(super) anchor: Anchor,
+    pub(super) exclusive_zone: i32,
+    pub(super) size: (u32, u32),
+    pub(super) margins: [i32; 4],
+}
+
+pub(super) fn layer_protocol_geometry(cfg: &SurfaceConfig) -> LayerProtocolGeometry {
+    LayerProtocolGeometry {
+        layer: cfg.layer,
+        anchor: map_anchor(cfg),
+        exclusive_zone: cfg.exclusive_zone,
+        size: layer_protocol_size(cfg),
+        margins: [
+            cfg.margin_top,
+            cfg.margin_right,
+            cfg.margin_bottom,
+            cfg.margin_left,
+        ],
+    }
+}
+
 pub(in crate::wayland_surface) fn apply_config(layer_surface: &LayerSurface, cfg: &SurfaceConfig) {
     let (protocol_width, protocol_height) = layer_protocol_size(cfg);
     layer_surface.set_layer(map_layer(cfg.layer));

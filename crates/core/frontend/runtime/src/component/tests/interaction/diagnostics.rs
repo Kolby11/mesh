@@ -3,49 +3,73 @@ use mesh_core_elements::Prop;
 use std::fs;
 
 #[test]
-fn template_expression_failure_retains_last_tree_and_records_actionable_diagnostic() {
+fn template_expression_failure_retains_node_value_while_siblings_update_and_clears_on_recovery() {
     let mut component = test_frontend_component(
         r#"
 <template>
-  <box><text>{should_fail and explode() or label}</text></box>
+  <column>
+    <text class="primary">{should_fail and explode() or label}</text>
+    <text class="sibling">{counter}</text>
+    <text class="other">{other_fail and explode_other() or "ok"}</text>
+  </column>
 </template>
 <script lang="luau">
 label = "healthy"
+counter = 1
 should_fail = false
+other_fail = false
 
 function explode()
     error("expression boom")
 end
 
-function fail_expression()
-    should_fail = true
+function explode_other()
+    error("sibling boom")
 end
 
-function recover_expression()
+function fail_and_tick()
+    should_fail = true
+    counter = 2
+end
+
+function fail_other()
+    other_fail = true
+end
+
+function tick_while_failing()
+    counter = 3
+end
+
+function recover_primary()
     should_fail = false
+    label = "recovered"
+end
+
+function recover_other()
+    other_fail = false
 end
 </script>
 "#,
     );
     let theme = default_theme();
-    let mut buffer = PixelBuffer::new(240, 40);
+    let mut buffer = PixelBuffer::new(240, 80);
 
     component
-        .paint_raster(&theme, SurfaceExtent::unpadded(240, 40), &mut buffer, 1.0)
+        .paint_raster(&theme, SurfaceExtent::unpadded(240, 80), &mut buffer, 1.0)
         .unwrap();
-    assert_eq!(rendered_text(&component), vec!["healthy"]);
+    assert_eq!(rendered_text(&component), vec!["healthy", "1", "ok"]);
 
     component
-        .call_namespaced_handler("fail_expression", &[])
+        .call_namespaced_handler("fail_and_tick", &[])
         .unwrap();
     component
-        .paint_raster(&theme, SurfaceExtent::unpadded(240, 40), &mut buffer, 1.0)
+        .paint_raster(&theme, SurfaceExtent::unpadded(240, 80), &mut buffer, 1.0)
         .unwrap();
 
     assert_eq!(
         rendered_text(&component),
-        vec!["healthy"],
-        "an expression failure must not publish a partially evaluated tree"
+        vec!["healthy", "2", "ok"],
+        "a failing expression must retain its own node's prior value while healthy siblings update"
     );
     let diagnostics = component
         .diagnostics
@@ -59,29 +83,79 @@ end
             && issue.source_path.is_some()
     }));
 
+    // A second failing expression records its own diagnostic; healthy siblings keep updating.
+    component.call_namespaced_handler("fail_other", &[]).unwrap();
     component
-        .call_namespaced_handler("recover_expression", &[])
+        .call_namespaced_handler("tick_while_failing", &[])
         .unwrap();
     component
-        .paint_raster(&theme, SurfaceExtent::unpadded(240, 40), &mut buffer, 1.0)
+        .paint_raster(&theme, SurfaceExtent::unpadded(240, 80), &mut buffer, 1.0)
         .unwrap();
-    assert_eq!(rendered_text(&component), vec!["healthy"]);
+    assert_eq!(rendered_text(&component), vec!["healthy", "3", "ok"]);
+    assert_eq!(
+        diagnostics
+            .active_issues()
+            .iter()
+            .filter(|issue| issue.category == mesh_core_diagnostics::DiagnosticCategory::Template)
+            .count(),
+        2
+    );
+
+    // Recovering the first expression clears only its diagnostic without clobbering the sibling failure.
+    component
+        .call_namespaced_handler("recover_primary", &[])
+        .unwrap();
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(240, 80), &mut buffer, 1.0)
+        .unwrap();
+    assert_eq!(rendered_text(&component), vec!["recovered", "3", "ok"]);
+    let active_template: Vec<_> = diagnostics
+        .active_issues()
+        .into_iter()
+        .filter(|issue| issue.category == mesh_core_diagnostics::DiagnosticCategory::Template)
+        .collect();
+    assert_eq!(active_template.len(), 1);
+    assert!(active_template[0].message.contains("sibling boom"));
+
+    // Recovering the second expression clears the remaining diagnostic.
+    component
+        .call_namespaced_handler("recover_other", &[])
+        .unwrap();
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(240, 80), &mut buffer, 1.0)
+        .unwrap();
+    assert_eq!(rendered_text(&component), vec!["recovered", "3", "ok"]);
     assert!(
         diagnostics
             .active_issues()
             .iter()
-            .all(|issue| { issue.category != mesh_core_diagnostics::DiagnosticCategory::Template })
+            .all(|issue| issue.category != mesh_core_diagnostics::DiagnosticCategory::Template)
     );
 }
 
 #[test]
-fn first_template_expression_failure_uses_bounded_error_placeholder() {
+fn first_mount_template_expression_failure_keeps_surface_and_healthy_siblings_mounted() {
     let mut component = test_frontend_component(
         r#"
-<template><text>{explode()}</text></template>
+<template>
+  <surface>
+    <row>
+      <text class="broken">{should_fail and explode() or "fixed"}</text>
+      <button class="settings-btn" onclick={press}><text>{btn_label}</text></button>
+    </row>
+  </surface>
+</template>
 <script lang="luau">
+should_fail = true
+btn_label = "Settings"
 function explode()
     error("initial expression boom")
+end
+function press()
+    btn_label = "Clicked"
+end
+function recover()
+    should_fail = false
 end
 </script>
 "#,
@@ -93,21 +167,39 @@ end
         .paint_raster(&theme, SurfaceExtent::unpadded(240, 40), &mut buffer, 1.0)
         .unwrap();
 
-    let tree = component.last_tree.as_ref().expect("placeholder tree");
-    assert!(tree.is_error_placeholder());
+    let tree = component.last_tree.as_ref().expect("surface tree");
+    assert!(!tree.is_error_placeholder());
+    assert_eq!(tree.tag, "surface");
+    assert!(first_node_by_class(tree, "settings-btn").is_some());
+    assert_eq!(rendered_text(&component), vec!["", "Settings"]);
+    let diagnostics = component
+        .diagnostics
+        .as_ref()
+        .expect("diagnostics handle")
+        .clone();
+    assert!(diagnostics.active_issues().iter().any(|issue| {
+        issue.category == mesh_core_diagnostics::DiagnosticCategory::Template
+            && issue.message.contains("initial expression boom")
+    }));
+
+    // Healthy sibling controls remain interactive and update live.
+    component.call_namespaced_handler("press", &[]).unwrap();
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(240, 40), &mut buffer, 1.0)
+        .unwrap();
+    assert_eq!(rendered_text(&component), vec!["", "Clicked"]);
+
+    // Recovering the failing expression renders its real value and clears the diagnostic.
+    component.call_namespaced_handler("recover", &[]).unwrap();
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(240, 40), &mut buffer, 1.0)
+        .unwrap();
+    assert_eq!(rendered_text(&component), vec!["fixed", "Clicked"]);
     assert!(
-        rendered_text(&component)
-            .iter()
-            .any(|text| text.contains("initial expression boom"))
-    );
-    assert!(
-        component
-            .diagnostics
-            .as_ref()
-            .expect("diagnostics handle")
+        diagnostics
             .active_issues()
             .iter()
-            .any(|issue| issue.category == mesh_core_diagnostics::DiagnosticCategory::Template)
+            .all(|issue| issue.category != mesh_core_diagnostics::DiagnosticCategory::Template)
     );
 }
 

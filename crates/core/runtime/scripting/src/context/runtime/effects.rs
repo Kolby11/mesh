@@ -45,6 +45,8 @@ struct EffectInputs {
 impl ScriptContext {
     pub(super) fn install_effect_api(&mut self, globals: &Table) -> Result<(), ScriptError> {
         let queue = Arc::clone(&self.effects);
+        let budget = self.budget.clone();
+        let realm_budget = self.realm_policy.budget();
         globals
             .set(
                 "effect",
@@ -76,6 +78,8 @@ impl ScriptContext {
                         );
                         drop(queue);
                         let handle = lua.create_table()?;
+                        let cancel_budget = budget.clone();
+                        let cancel_realm_budget = realm_budget.clone();
                         handle.set(
                             "cancel",
                             lua.create_function(move |lua, _: mlua::MultiValue| {
@@ -84,7 +88,10 @@ impl ScriptContext {
                                 }
                                 let previous = cleanup.lock().unwrap().take();
                                 if let Some(key) = previous {
+                                    let guard = cancel_budget
+                                        .begin_context_callback(&cancel_realm_budget, lua);
                                     lua.registry_value::<Function>(&key)?.call::<()>(())?;
+                                    guard.finish().map_err(mlua::Error::external)?;
                                 }
                                 Ok(true)
                             })?,
@@ -367,13 +374,16 @@ impl ScriptContext {
                 effect.inputs = None;
                 let previous = effect.cleanup.lock().unwrap().take();
                 if let Some(key) = previous {
-                    let _budget = self.realm_policy.begin_callback();
-                    if let Err(error) = self
+                    let guard = self.begin_callback();
+                    let cleanup_result = self
                         .lua()
                         .registry_value::<Function>(&key)
                         .and_then(|cleanup| cleanup.call::<()>(()))
+                        .map_err(map_lua_error);
+                    if let Err(error) = cleanup_result
+                        .and_then(|()| guard.finish().map_err(ScriptError::ResourceLimit))
                     {
-                        errors.push(map_lua_error(error));
+                        errors.push(error);
                     }
                 }
                 let previous_reads =
@@ -386,14 +396,16 @@ impl ScriptContext {
                     computeds.push_frame();
                 }
                 let result = (|| {
-                    let _budget = self.realm_policy.begin_callback();
+                    let guard = self.begin_callback();
                     let callback: Function = self
                         .lua()
                         .registry_value(&effect.callback)
                         .map_err(lua_err)?;
-                    callback
+                    let value = callback
                         .call::<LuaValue>(self.current_self_table()?)
-                        .map_err(map_lua_error)
+                        .map_err(map_lua_error)?;
+                    guard.finish().map_err(ScriptError::ResourceLimit)?;
+                    Ok(value)
                 })();
                 let computed_reads = self
                     .computeds
@@ -415,9 +427,12 @@ impl ScriptContext {
                 effect.inputs = Some(self.effect_inputs(reads, members, computed_reads));
                 match result {
                     Ok(LuaValue::Function(cleanup)) if effect.cancelled.load(Ordering::Acquire) => {
-                        let _budget = self.realm_policy.begin_callback();
-                        if let Err(error) = cleanup.call::<()>(()) {
-                            errors.push(map_lua_error(error));
+                        let guard = self.begin_callback();
+                        let cleanup_result = cleanup.call::<()>(()).map_err(map_lua_error);
+                        if let Err(error) = cleanup_result
+                            .and_then(|()| guard.finish().map_err(ScriptError::ResourceLimit))
+                        {
+                            errors.push(error);
                         }
                         self.sync_state_from_lua();
                         self.sync_side_channels();
@@ -470,13 +485,15 @@ impl ScriptContext {
             if let Some(key) = cleanup
                 && self.vm.is_some()
             {
-                let _budget = self.realm_policy.begin_callback();
+                let guard = self.begin_callback();
                 if let Err(error) = self
                     .lua()
                     .registry_value::<Function>(&key)
                     .and_then(|cleanup| cleanup.call::<()>(()))
                 {
                     tracing::warn!(module = %self.module_id, %error, "reactive effect cleanup failed");
+                } else if let Err(limit) = guard.finish() {
+                    tracing::warn!(module = %self.module_id, error = %limit, "reactive effect cleanup exceeded budget");
                 }
             }
         }

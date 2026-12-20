@@ -1,9 +1,15 @@
 <template><row class="strip">{#for item in items key={item.id}}<button class="slot" class:active={item.active} onclick={switchWorkspace(item.id)} aria-label={item.label}><text class="number">{item.label}</text></button>{/for}</row></template>
 <script lang="luau">
-local wm = require("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 items = {}
-effect(function() local list = {} for id = 1, 5 do list[#list + 1] = { id = id, label = tostring(id), active = wm.available and wm.active_workspace == id } end items = list end)
-function switchWorkspace(id) wm.focus_workspace(id) end
+effect(function()
+    local list = {}
+    for _, workspace in workspaces.list({ min_slots = 5, max_slots = 5 }) do
+        list[#list + 1] = { id = workspace.id, label = tostring(workspace.id), active = workspace.active }
+    end
+    items = list
+end)
+function switchWorkspace(id) workspaces.focus(id) end
 </script>
 <style>
 .strip { margin-top: 6px; padding: 4px; gap: 4px; border-radius: 999px; background: var(--color-surface); }

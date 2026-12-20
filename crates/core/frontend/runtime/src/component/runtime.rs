@@ -409,17 +409,22 @@ impl FrontendSurfaceComponent {
         });
         drop(runtimes);
         self.portal_hidden_bindings.get_mut().retain(|_, (key, _)| keep(key));
-        for key in retired_keys {
-            self.component_memo.get_mut().remove(&key);
-            self.component_callbacks.get_mut().remove(&key);
-            self.component_slots.get_mut().remove(&key);
-            self.projection_epochs.get_mut().remove(&key);
-            self.failed_runtime_creations.get_mut().remove(&key);
-            interner.keys.remove(&key);
-            interner.keyed.remove(&key);
+        for key in &retired_keys {
+            self.component_memo.get_mut().remove(key);
+            self.component_callbacks.get_mut().remove(key);
+            self.component_slots.get_mut().remove(key);
+            self.projection_epochs.get_mut().remove(key);
+            self.failed_runtime_creations.get_mut().remove(key);
+            interner.keys.remove(key);
+            interner.keyed.remove(key);
+        }
+        for key in &retired_keys {
+            self.resolve_template_expression_failures_for_instance(key);
         }
         if !retired_generations.is_empty() {
-            self.rebuild_runtime_generation_index();
+            for key in retired_generations.keys() {
+                self.remove_runtime_generation(key);
+            }
         }
     }
 
@@ -1277,30 +1282,6 @@ impl FrontendSurfaceComponent {
         super::error_placeholder::error_placeholder_widget(&content)
     }
 
-    pub(super) fn has_template_expression_failure_for(&self, instance_key: &str) -> bool {
-        self.template_expression_failure
-            .borrow()
-            .as_ref()
-            .is_some_and(|(failed_instance_key, _)| failed_instance_key == instance_key)
-    }
-
-    pub(super) fn take_template_expression_failure_for(
-        &self,
-        instance_key: &str,
-    ) -> Option<String> {
-        let mut failure = self.template_expression_failure.borrow_mut();
-        if failure
-            .as_ref()
-            .is_some_and(|(failed_instance_key, _)| failed_instance_key == instance_key)
-        {
-            failure.take().map(|(_, message)| message)
-        } else {
-            drop(failure);
-            self.resolve_template_expression_failure(instance_key);
-            None
-        }
-    }
-
     pub(super) fn ensure_local_component_runtime(
         &self,
         instance_key: &str,
@@ -1475,23 +1456,19 @@ impl FrontendSurfaceComponent {
                 );
             prepared
         });
-        let node =
-            mesh_core_frontend::build_embedded_widget_tree_from_component_with_prepared_styles_and_owner(
-                component,
-                host,
-                &theme,
-                container_width,
-                container_height,
-                Some(self),
-                instance_key,
-                Some(&bound),
-                &prepared_styles,
-                source_path,
-                projection,
-            );
-        self.take_template_expression_failure_for(instance_key)
-            .map(|message| self.build_error_widget(&host.package.id, message))
-            .unwrap_or(node)
+        mesh_core_frontend::build_embedded_widget_tree_from_component_with_prepared_styles_and_owner(
+            component,
+            host,
+            &theme,
+            container_width,
+            container_height,
+            Some(self),
+            instance_key,
+            Some(&bound),
+            &prepared_styles,
+            source_path,
+            projection,
+        )
     }
 
     pub(super) fn render_embedded_instance(
@@ -1570,15 +1547,12 @@ impl FrontendSurfaceComponent {
             Some(&measurer),
             projection,
         );
-        let expression_failure = self.take_template_expression_failure_for(instance_key);
         super::composition::annotate_source_file(
             &mut tree,
             &compiled.source_path.display().to_string(),
         );
         self.render_stack.borrow_mut().pop();
-        expression_failure
-            .map(|message| self.build_error_widget(module_id, message))
-            .unwrap_or(tree)
+        tree
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -2472,12 +2446,27 @@ impl FrontendSurfaceComponent {
         resolution
     }
 
-    /// The read-only `surface` global: this surface's instance id and the
-    /// connector it is placed on (absent until placement resolves one).
+    /// The read-only `surface` global: this surface's instance id, the
+    /// connector it is placed on (absent until placement resolves one), and
+    /// that output's safe-area insets and usable work area (when known).
     pub(super) fn surface_descriptor(&self) -> serde_json::Value {
-        let mut descriptor = serde_json::json!({ "id": self.surface_id });
+        let mut descriptor = serde_json::json!({
+            "id": self.surface_id,
+            "safe_area": {
+                "top": self.safe_area.top,
+                "right": self.safe_area.right,
+                "bottom": self.safe_area.bottom,
+                "left": self.safe_area.left,
+            },
+        });
         if let Some(output) = &self.placed_output {
             descriptor["output"] = serde_json::json!(output);
+        }
+        if let Some((width, height)) = self.work_area {
+            descriptor["work_area"] = serde_json::json!({
+                "width": width,
+                "height": height,
+            });
         }
         descriptor
     }

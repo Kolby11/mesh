@@ -60,7 +60,7 @@ local t = import("mesh.i18n", "t")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local icons = require("@mesh/dynamic-island/icons")
 local media = require("@mesh/media/model")
-local ok_weather, weather = pcall(require, "mesh.weather")
+local weather = require("@mesh/weather/model")
 
 onopen = nil
 tools = {}
@@ -102,24 +102,21 @@ effect(function()
     art = has and now.art or ""
 end)
 
-if ok_weather then
-    effect(function()
-        if not weather.available or weather.updated_at <= 0 then
-            location, temperature, weather_label = t("panel.weather"), "--", t("weather.unavailable")
-            return
-        end
-        location = weather.location ~= "" and weather.location or t("panel.weather")
-        temperature = string.format("%d°", math.round(weather.temperature))
-        weather_icon = icons.weather(weather.condition, weather.is_day)
-        local range = ""
-        if weather.high ~= nil and weather.low ~= nil then
-            range = " · " .. t("weather.high_low", { high = math.round(weather.high), low = math.round(weather.low) })
-        end
-        weather_label = weather.condition .. range
-    end)
-else
-    location, weather_label = t("panel.weather"), t("weather.unavailable")
-end
+effect(function()
+    local wx = weather.current()
+    if not wx.available or wx.updated_at <= 0 then
+        location, temperature, weather_label = t("panel.weather"), "--", t("weather.unavailable")
+        return
+    end
+    location = wx.location ~= "" and wx.location or t("panel.weather")
+    temperature = wx.temperature_short
+    weather_icon = wx.icon
+    local range = ""
+    if wx.high ~= nil and wx.low ~= nil then
+        range = " · " .. t("weather.high_low", { high = math.round(wx.high), low = math.round(wx.low) })
+    end
+    weather_label = wx.condition .. range
+end)
 
 local function open(name)
     if onopen then onopen(name) end

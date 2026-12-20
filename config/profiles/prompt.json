@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "revision": 1,
+  "revision": 12,
   "from": {
     "module": "@mesh/prompt-desktop"
   },
@@ -13,11 +13,18 @@
   "nodeSlots": {},
   "settings": {
     "shell": {
-      "theme": {
-        "active": "@mesh/prompt:prompt"
-      },
       "fonts": {
-        "ui_family": "UbuntuMono Nerd Font Mono"
+        "ui_family": "TeX Gyre Heros Cn"
+      },
+      "icons": {
+        "default_pack": "Papirus"
+      },
+      "theme": {
+        "active": "@mesh/tapedeck:tapedeck",
+        "tokens": {
+          "color-on-primary": "#11271e",
+          "color-primary": "#8fe3c4"
+        }
       }
     }
   }

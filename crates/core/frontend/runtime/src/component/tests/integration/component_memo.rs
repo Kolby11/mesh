@@ -1736,7 +1736,7 @@ function retain() privateValue = "preserved" end
 }
 
 #[test]
-fn component_prop_expression_failure_keeps_last_good_tree_until_rebuild() {
+fn component_prop_expression_failure_retains_prior_prop_while_siblings_update() {
     let mut component = memo_surface(
         r#"<template><column><Child label={label(value)} /><text>{value}</text></column></template>
 <script lang="luau">
@@ -1755,13 +1755,18 @@ function change() value = 2 end
         .call_namespaced_handler(&format!("__mesh_embed__::{PARENT_ID}::change"), &[])
         .unwrap();
     assert!(
-        component
+        !component
             .dirty_types
-            .contains(ComponentDirtyFlags::SCRIPT_NARROW)
+            .contains(ComponentDirtyFlags::SCRIPT_NARROW),
+        "a failing prop binding must not abort healthy sibling patches"
     );
     assert!(node_with_content(component.last_tree.as_ref().unwrap(), "valid").is_some());
-    assert!(node_with_content(component.last_tree.as_ref().unwrap(), "1").is_some());
-    assert!(node_with_content(component.last_tree.as_ref().unwrap(), "2").is_none());
+    assert!(node_with_content(component.last_tree.as_ref().unwrap(), "2").is_some());
+    let diagnostics = component.diagnostics.as_ref().expect("diagnostics handle");
+    assert!(diagnostics.active_issues().iter().any(|issue| {
+        issue.category == mesh_core_diagnostics::DiagnosticCategory::Template
+            && issue.message.contains("invalid label")
+    }));
 }
 
 #[test]
@@ -2137,4 +2142,118 @@ output = {}
     let tree = component.last_tree.as_ref().unwrap();
     assert!(node_with_content(tree, "first").is_some());
     assert!(node_with_content(tree, "second").is_some());
+}
+
+#[test]
+fn retiring_keyed_page_never_recycles_memo_stamps_on_stateful_child_rebuild() {
+    let mut component = memo_surface(
+        r#"
+<template>
+    <column>
+        <text>{parent_tick}</text>
+        {#if page == "list"}
+            {#for item in items key={item.id}}
+                <EntryCard label={item.name} />
+            {/for}
+        {:else}
+            <ProfilesPanel />
+        {/if}
+    </column>
+</template>
+<script lang="luau">
+local EntryCard = require("./entry-card.mesh")
+local ProfilesPanel = require("./profiles-panel.mesh")
+page = "list"
+parent_tick = 0
+items = {
+    { id = "@mesh/one", name = "One" },
+    { id = "@mesh/two", name = "Two" },
+    { id = "@mesh/three", name = "Three" },
+    { id = "@mesh/four", name = "Four" },
+    { id = "@mesh/five", name = "Five" },
+    { id = "@mesh/six", name = "Six" },
+}
+function open_profiles() page = "profiles" end
+function bump_parent() parent_tick += 1 end
+</script>
+"#,
+        &[
+            (
+                "EntryCard",
+                r#"
+<template><text>{label}</text></template>
+<script lang="luau">label = ""</script>
+"#,
+            ),
+            (
+                "ProfilesPanel",
+                r#"
+<template>
+    <column>
+        <text class="prompt-state">{prompt_open and "prompt-visible" or "prompt-hidden"}</text>
+        <text class="step-count">{steps}</text>
+    </column>
+</template>
+<script lang="luau">
+prompt_open = false
+steps = 0
+function show_prompt()
+    prompt_open = true
+    steps += 1
+end
+</script>
+"#,
+            ),
+        ],
+    );
+    let theme = default_theme();
+    let extent = SurfaceExtent::unpadded(240, 200);
+    let mut buffer = PixelBuffer::new(240, 200);
+    let mut paint = |component: &mut FrontendSurfaceComponent| {
+        component
+            .paint_raster(&theme, extent, &mut buffer, 1.0)
+            .unwrap();
+    };
+
+    // Mount the keyed list page first (with slash-containing keys like `@mesh/one`).
+    paint(&mut component);
+    rebuild(&mut component, 240, 200);
+    let tree = component.last_tree.as_ref().unwrap();
+    assert!(node_with_content(tree, "One").is_some());
+    // Ensure keyed instances escaped `/` so `parent_instance_key` resolves to PARENT_ID.
+    let has_escaped = component
+        .runtimes
+        .lock()
+        .unwrap()
+        .keys()
+        .any(|key| key.contains("%2F"));
+    assert!(has_escaped, "slash in loop key must be percent-escaped");
+
+    // Switch to the profiles page; retiring the 6 keyed instances must not reset
+    // subtree generation stamps.
+    component
+        .call_namespaced_handler("open_profiles", &[])
+        .unwrap();
+    paint(&mut component);
+    rebuild(&mut component, 240, 200);
+    assert!(node_with_content(component.last_tree.as_ref().unwrap(), "prompt-hidden").is_some());
+
+    // Mutate the stateful child via write-time patch, then force a parent rebuild.
+    let show_prompt = format!("__mesh_embed__::{PARENT_ID}/local:ProfilesPanel::show_prompt");
+    component
+        .call_namespaced_handler(&show_prompt, &[])
+        .unwrap();
+    paint(&mut component);
+    assert!(node_with_content(component.last_tree.as_ref().unwrap(), "prompt-visible").is_some());
+
+    component
+        .call_namespaced_handler("bump_parent", &[])
+        .unwrap();
+    rebuild(&mut component, 240, 200);
+    let tree = component.last_tree.as_ref().unwrap();
+    assert!(
+        node_with_content(tree, "prompt-visible").is_some(),
+        "parent rebuild must never restore a stale memoized child via a recycled stamp"
+    );
+    assert!(node_with_content(tree, "prompt-hidden").is_none());
 }

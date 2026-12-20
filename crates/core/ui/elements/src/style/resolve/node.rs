@@ -242,7 +242,7 @@ impl<'a> StyleResolver<'a> {
         attrs: &StyleNodeAttrs,
         context: StyleContext,
     ) -> (ComputedStyle, Vec<StyleDiagnostic>) {
-        let index = StyleRuleIndex::new(rules);
+        let index = StyleRuleIndex::for_owned_rules(rules);
         self.resolve_node_style_with_attrs_indexed(rules, &index, attrs, context)
     }
 
@@ -252,7 +252,7 @@ impl<'a> StyleResolver<'a> {
         attrs: &StyleNodeAttrs,
         context: StyleContext,
     ) -> ComputedStyle {
-        let index = StyleRuleIndex::new(rules);
+        let index = StyleRuleIndex::for_owned_rules(rules);
         self.resolve_node_style_with_attrs_indexed_no_diagnostics(rules, &index, attrs, context)
     }
 
@@ -380,11 +380,6 @@ impl<'a> StyleResolver<'a> {
         };
         let mut variables_scope =
             VariableScope::new(inherited_variables.cloned().unwrap_or_default());
-        if !self.theme.context_layers().is_empty() {
-            for (name, value) in context_token_overrides(self.theme, attrs.context).iter() {
-                variables_scope.insert_variable(name, value);
-            }
-        }
         let mut style = if let Some(initial) = attrs.part_initial {
             // A part never takes its host tag's theme defaults (`slider { … }`
             // sizes the control, not its thumb).
@@ -418,6 +413,15 @@ impl<'a> StyleResolver<'a> {
             }
             defaults.style.clone()
         };
+        let module_id = attrs.module_id();
+        if self.theme.has_context_layers_for_module(module_id) {
+            for (name, value) in
+                context_token_overrides(self.theme, attrs.context, attrs.module_scope, module_id)
+                    .iter()
+            {
+                variables_scope.insert_variable(name, value);
+            }
+        }
         let mut explicit_properties = StylePropertyMask::default();
         let ancestry = index.effective_ancestry(attrs.ancestry);
 
@@ -610,5 +614,87 @@ impl<'a> StyleResolver<'a> {
                 .insert(tag.to_owned(), cached.clone());
         }
         cached
+    }
+}
+
+#[cfg(test)]
+mod module_context_token_tests {
+    use super::*;
+    use crate::Prop;
+    use crate::tree::WidgetNode;
+    use mesh_core_theme::ContextWrites;
+
+    #[test]
+    fn module_context_token_layers_apply_only_to_matching_module_subtree() {
+        let pack = mesh_core_theme::parse_theme_css(
+            "pack",
+            "Pack",
+            r#"
+            @module "@x/y" {
+                :root { --foo: 12px; }
+                @context (density: compact) {
+                    :root { --foo: 6px; }
+                }
+            }
+            "#,
+        )
+        .unwrap();
+        let mut theme = mesh_core_theme::Theme::compose_layers(
+            &mesh_core_theme::default_theme(),
+            &pack,
+            "@me/pack:pack",
+            "dark",
+            Vec::new(),
+            &Default::default(),
+        )
+        .unwrap();
+        theme.set_root_context(&ContextWrites::default());
+        assert!(theme.context_layers().is_empty());
+        assert!(theme.has_context_layers_for_module(Some("@x/y")));
+        assert!(!theme.has_context_layers_for_module(Some("@other/z")));
+
+        let parsed = mesh_core_component::parse_component_shared(
+            "<template><box /></template><style>.card { gap: var(--foo, 20px); }</style>",
+        )
+        .unwrap();
+        let rules = &parsed.style.as_ref().expect("style block").rules;
+
+        let make_card = |module: &str| {
+            let mut node = WidgetNode::new("box");
+            node.attributes.insert(Prop::Class, "card".into());
+            node.set_module_id(module);
+            node
+        };
+
+        let (compact_writes, diagnostics) =
+            ContextWrites::from_json(&serde_json::json!({ "density": "compact" }));
+        assert!(diagnostics.is_empty());
+
+        let mut root = WidgetNode::new("surface");
+        // Root-context node inside @x/y keeps the folded root value (12px).
+        root.children.push(make_card("@x/y"));
+
+        // Non-root compact subtree with siblings from @x/y and @other/z.
+        let mut compact = WidgetNode::new("box");
+        compact.set_context_writes(compact_writes.intern());
+        compact.children.push(make_card("@x/y"));
+        compact.children.push(make_card("@other/z"));
+        root.children.push(compact);
+
+        let context = StyleContext {
+            container_width: 800.0,
+            container_height: 600.0,
+        };
+        StyleResolver::new(&theme)
+            .with_finalized_memo_styles(true)
+            .restyle_subtree_children_cached(&mut root, rules, context, &mut None);
+
+        assert_eq!(root.children[0].computed_style.gap, 12.0);
+        assert_eq!(root.children[1].children[0].computed_style.gap, 6.0);
+        assert_eq!(root.children[1].children[1].computed_style.gap, 20.0);
+        assert!(!root.children[1].children[1]
+            .computed_style
+            .custom_properties
+            .contains_key("--foo"));
     }
 }

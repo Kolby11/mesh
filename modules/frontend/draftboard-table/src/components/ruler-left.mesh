@@ -57,11 +57,11 @@ local ProfileSwitcher = require("@mesh/profile-switcher")
 local Launcher = require("@mesh/app-launcher")
 local AudioPopover = require("@mesh/audio-popover")
 local t = import("mesh.i18n", "t")
-local wm = require("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local audio = require("@mesh/audio/model")
-local notifications = require("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 
 local SLOTS = 5
 
@@ -95,25 +95,14 @@ notes_hint = ""
 dnd = false
 
 effect(function()
-    local occupied = {}
-    local highest = SLOTS
-    local active = wm.available and wm.active_workspace or 1
-    if wm.available then
-        for _, workspace in wm.workspaces do
-            if workspace.id > 0 then
-                occupied[workspace.id] = (workspace.windows or 0) > 0
-                highest = math.max(highest, math.min(workspace.id, 9))
-            end
-        end
-    end
     local list = {}
-    for id = 1, highest do
+    for _, workspace in workspaces.list({ min_slots = SLOTS, max_slots = 9 }) do
         list[#list + 1] = {
-            id = id,
-            number = tostring(id),
-            label = t("ruler.sheet", { id = tostring(id) }),
-            active = active == id,
-            occupied = occupied[id] == true,
+            id = workspace.id,
+            number = tostring(workspace.id),
+            label = t("ruler.sheet", { id = tostring(workspace.id) }),
+            active = workspace.active,
+            occupied = workspace.occupied,
         }
     end
     sheets = list
@@ -165,14 +154,15 @@ effect(function()
 end)
 
 effect(function()
-    local count = #notifications.notifications
-    dnd = notifications.dnd
+    local status = notifications.status()
+    local count = status.count
+    dnd = status.dnd
     notes_label = dnd and t("ruler.quiet") or tostring(count)
     notes_hint = dnd and t("ruler.quiet_on_hint") or t("ruler.notes_hint", { count = tostring(count) })
 end)
 
 function onSheet(id)
-    if wm.available then wm.focus_workspace(id) end
+    workspaces.focus(id)
 end
 
 function onMute()
@@ -193,7 +183,7 @@ function openSettings()
 end
 
 function onQuiet()
-    notifications.set_dnd(not dnd)
+    notifications.toggle_dnd()
 end
 </script>
 

@@ -76,7 +76,7 @@ local function optional(name)
     return ok and service or nil
 end
 
-local wm = optional("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
 local network = require("@mesh/network/model")
@@ -95,26 +95,15 @@ volume_text = ""
 volume_label = ""
 
 effect(function()
-    local count = math.clamp(math.floor(tonumber(props.bins) or 6), 1, 10)
-    local occupied = {}
-    local active = 1
-    if wm and wm.available then
-        active = wm.active_workspace
-        for _, workspace in wm.workspaces do
-            if workspace.id > 0 then
-                occupied[workspace.id] = (workspace.windows or 0) > 0
-                count = math.max(count, math.min(workspace.id, 10))
-            end
-        end
-    end
+    local min_count = math.clamp(math.floor(tonumber(props.bins) or 6), 1, 10)
     local list = {}
-    for id = 1, count do
-        list[id] = {
-            id = id,
-            number = tostring(id),
-            label = t("shelf.workspace", { id = tostring(id) }),
-            active = active == id,
-            occupied = occupied[id] == true,
+    for _, workspace in workspaces.list({ min_slots = min_count, max_slots = 10 }) do
+        list[workspace.id] = {
+            id = workspace.id,
+            number = tostring(workspace.id),
+            label = t("shelf.workspace", { id = tostring(workspace.id) }),
+            active = workspace.active,
+            occupied = workspace.occupied,
         }
     end
     bins = list
@@ -167,7 +156,7 @@ tick()
 task.every(60000, tick, { align = "minute" })
 
 function onWorkspace(id)
-    if wm and wm.available then wm.focus_workspace(id) end
+    workspaces.focus(id)
 end
 
 function onSettings()

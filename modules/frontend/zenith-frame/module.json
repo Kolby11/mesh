@@ -7,10 +7,16 @@
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
+      "optionalInterfaces": {
+        "mesh.settings": ">=1.0"
+      },
       "capabilities": [
         "shell.surface",
         "theme.read",
         "locale.read"
+      ],
+      "optionalCapabilities": [
+        "service.settings.read"
       ]
     },
     "surface": {

@@ -343,6 +343,7 @@
         "shell.surface",
         "theme.read",
         "locale.read",
+        "service.settings.read",
         "service.wm.read",
         "service.wm.control",
         "service.media.read",
@@ -580,6 +581,7 @@
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\\\"\"]",
         "net.socket",
         "exec.argv:hyprctl:[\"monitors\",\"-j\"]",
+        "exec.argv:hyprctl:[\"monitors\",\"all\",\"-j\"]",
         "exec.argv:hyprctl:[\"eval\",\"*\"]",
         "exec.argv:hyprctl:[\"hyprsunset\",\"temperature\"]",
         "exec.argv:hyprctl:[\"hyprsunset\",\"temperature\",\"*\"]",
@@ -1046,7 +1048,8 @@
       "@mesh/zenith-frame": [
         "shell.surface",
         "theme.read",
-        "locale.read"
+        "locale.read",
+        "service.settings.read"
       ],
       "@mesh/zenith-bar": [
         "shell.surface",
@@ -1075,6 +1078,7 @@
         "shell.surface",
         "theme.read",
         "locale.read",
+        "service.settings.read",
         "service.session.read",
         "service.session.control"
       ],

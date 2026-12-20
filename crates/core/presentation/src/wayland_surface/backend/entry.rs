@@ -221,6 +221,86 @@ pub(super) fn next_popup_reposition_token(previous: u32) -> Option<u32> {
     previous.checked_add(1).filter(|token| *token != 0)
 }
 
+/// Derive the content input rect inside `extent`, clamping the leading origin
+/// when the compositor or output clamp compressed the paint reserve so the
+/// input region stays aligned with the shell's clamped `content_origin`.
+pub(super) fn content_input_region(
+    extent: (u32, u32),
+    content_size: (u32, u32),
+    padding: SurfacePadding,
+    input_passthrough: bool,
+) -> Option<DamageRect> {
+    if input_passthrough {
+        return Some(DamageRect {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+        });
+    }
+    let width = extent.0.max(1);
+    let height = extent.1.max(1);
+    let mut rect = padding.content_rect(width, height)?;
+    let (content_width, content_height) = content_size;
+    rect.width = rect.width.max(content_width.min(width));
+    rect.height = rect.height.max(content_height.min(height));
+    rect.x = padding.left.min(width.saturating_sub(rect.width));
+    rect.y = padding.top.min(height.saturating_sub(rect.height));
+    if rect.x == 0 && rect.y == 0 && rect.width == width && rect.height == height {
+        return None;
+    }
+    Some(rect)
+}
+
+/// Whether applying `next` over a layer surface should clear `configured` and
+/// wait for a fresh compositor configure.
+pub(super) fn layer_config_invalidates_configured(
+    previous: &SurfaceConfig,
+    previous_keyboard_mode: KeyboardMode,
+    next: &SurfaceConfig,
+    next_keyboard_mode: KeyboardMode,
+    configured: bool,
+    configured_size: (u32, u32),
+    configured_axes: (bool, bool),
+) -> bool {
+    if !configured {
+        return true;
+    }
+    let change = surface_config_change(previous, previous_keyboard_mode, next, next_keyboard_mode);
+    if !change.requires_fresh_configure() {
+        return false;
+    }
+    let old_geom = layer_protocol_geometry(previous);
+    let new_geom = layer_protocol_geometry(next);
+    if old_geom == new_geom {
+        return false;
+    }
+    if old_geom.layer != new_geom.layer
+        || old_geom.anchor != new_geom.anchor
+        || old_geom.exclusive_zone != new_geom.exclusive_zone
+        || old_geom.margins != new_geom.margins
+    {
+        return true;
+    }
+    let axis_keeps_configured = |old: u32, new: u32, current: u32, axis_configured: bool| {
+        new == old
+            || (axis_configured
+                && new != 0
+                && (new == current || (old > current && new > current)))
+    };
+    !(axis_keeps_configured(
+        old_geom.size.0,
+        new_geom.size.0,
+        configured_size.0,
+        configured_axes.0,
+    ) && axis_keeps_configured(
+        old_geom.size.1,
+        new_geom.size.1,
+        configured_size.1,
+        configured_axes.1,
+    ))
+}
+
 impl WaylandRole {
     pub(in crate::wayland_surface) fn wl_surface(&self) -> &wl_surface::WlSurface {
         match self {
@@ -511,23 +591,12 @@ impl SurfaceEntry {
         &self,
         extent: (u32, u32),
     ) -> Option<DamageRect> {
-        if self.input_passthrough {
-            return Some(DamageRect {
-                x: 0,
-                y: 0,
-                width: 0,
-                height: 0,
-            });
-        }
-        let mut rect = self
-            .padding
-            .content_rect(extent.0.max(1), extent.1.max(1))?;
-        let (content_width, content_height) = self.cfg.content_size();
-        let available_width = extent.0.saturating_sub(self.padding.left);
-        let available_height = extent.1.saturating_sub(self.padding.top);
-        rect.width = rect.width.max(content_width.min(available_width));
-        rect.height = rect.height.max(content_height.min(available_height));
-        Some(rect)
+        content_input_region(
+            extent,
+            self.cfg.content_size(),
+            self.padding,
+            self.input_passthrough,
+        )
     }
 
     /// The input region: the content region of `extent`, narrowed to the
@@ -586,26 +655,41 @@ impl SurfaceEntry {
             return;
         };
         let change = surface_config_change(&self.cfg, self.applied_keyboard_mode, &cfg, keyboard_mode);
-        let requires_fresh_configure = change.requires_fresh_configure();
+        let old_protocol = layer_protocol_geometry(&self.cfg);
+        let new_protocol = layer_protocol_geometry(&cfg);
+        let requires_fresh_configure = layer_config_invalidates_configured(
+            &self.cfg,
+            self.applied_keyboard_mode,
+            &cfg,
+            keyboard_mode,
+            self.configured,
+            (self.width, self.height),
+            self.configured_axes,
+        );
+        let protocol_unchanged =
+            self.configured && old_protocol == new_protocol && self.applied_keyboard_mode == keyboard_mode;
         tracing::debug!(
             namespace = %cfg.namespace,
             change = ?change.change,
             requires_fresh_configure,
+            protocol_unchanged,
             old_wire = ?self.cfg.wire_size,
             new_wire = ?cfg.wire_size,
             "layer_shell: applying layer config"
         );
-        let effective_cfg = cfg.with_keyboard_mode(keyboard_mode);
-        apply_config(layer_surface, &effective_cfg);
-        layer_surface.commit();
+        if !protocol_unchanged {
+            let effective_cfg = cfg.with_keyboard_mode(keyboard_mode);
+            apply_config(layer_surface, &effective_cfg);
+            layer_surface.commit();
+        }
         self.cfg = cfg;
         self.applied_keyboard_mode = keyboard_mode;
         // Geometry/layout reconfiguration can require a fresh layer-shell
         // configure before another buffer attach. Keyboard interactivity-only
-        // changes do not, and some compositors never answer them with a new
-        // configure event. Keeping `configured` true in that case avoids
-        // dropping every subsequent present after a mouse-triggered focus
-        // transition on an already visible surface.
+        // changes, identical wire geometry, and fixed sizes already clamped by
+        // the compositor do not: compositors like sway skip sending another
+        // configure when the arranged box does not change, so clearing
+        // `configured` would stall every subsequent present and input update.
         if requires_fresh_configure {
             self.configured = false;
         }

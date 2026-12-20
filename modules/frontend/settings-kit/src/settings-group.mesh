@@ -2,7 +2,7 @@
     <column class="kit-group" class:kit-group-first={first} role="group" aria-label={title} hidden={hidden}>
         <row class="kit-group-head" hidden={title == "" and description == "" and not has_actions()}>
             <column class="kit-group-copy">
-                <text class="kit-group-title" hidden={title == ""}>{title}</text>
+                <text class="kit-group-title" role="heading" aria-level="2" hidden={title == ""}>{title}</text>
                 <text class="kit-group-description" hidden={description == ""}>{description}</text>
             </column>
             <row class="kit-group-actions" hidden={not has_actions()}>

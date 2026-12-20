@@ -120,6 +120,20 @@ fn apply_published_expansion(root: &WidgetNode, found: &mut [ElementSnapshot]) {
 }
 
 fn collect(node: &WidgetNode, query: &ElementQuery, shown: bool, found: &mut Vec<ElementSnapshot>) {
+    if node.is_promoted_popover() || node.is_promoted_window() {
+        // The parent surface marks this subtree hidden because it is
+        // presented on a surface of its own; judge it as that surface does.
+        // Its `hidden` marker only excludes it from the parent's paint.
+        let mut surface_root = node.clone();
+        surface_root.attributes.remove(Prop::Hidden);
+        mesh_core_elements::normalize_accessibility(&mut surface_root);
+        collect_node(&surface_root, query, shown, found);
+        return;
+    }
+    collect_node(node, query, shown, found);
+}
+
+fn collect_node(node: &WidgetNode, query: &ElementQuery, shown: bool, found: &mut Vec<ElementSnapshot>) {
     let shown = shown && node.computed_style.display != Display::None && !node.accessibility.hidden;
     if !shown && !query.hidden {
         return;

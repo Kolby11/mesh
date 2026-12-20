@@ -661,7 +661,8 @@ impl ScriptContext {
     ) -> Result<(), ScriptError> {
         let prepared = PreparedScript::prepare(script.lang, &script.source)?;
         self.ensure_initialized()?;
-        let budget = self.realm_policy.budget();
+        let budget = self.budget.clone();
+        let realm_budget = self.realm_policy.budget();
         let runtime = Runtime::new().map_err(|error| ScriptError::InitFailed(error.to_string()))?;
         runtime.set_memory_limit(budget.config().memory_limit as usize);
         runtime.set_max_stack_size(512 * 1024);
@@ -683,6 +684,7 @@ impl ScriptContext {
             pending.clone(),
             context,
             budget,
+            realm_budget,
             Arc::clone(&prepared.code),
             Arc::clone(&persistent),
         )?;
@@ -699,6 +701,7 @@ impl ScriptContext {
         pending: PendingModel,
         context: Context,
         budget: ResourceBudget,
+        realm_budget: ResourceBudget,
         source: Arc<str>,
         persistent: Arc<AtomicBool>,
     ) -> Result<mlua::Table, ScriptError> {
@@ -706,8 +709,12 @@ impl ScriptContext {
         let err = |error: mlua::Error| ScriptError::InitFailed(error.to_string());
         let api = lua.create_table().map_err(err)?;
 
-        let (ctx_init, budget_init, persistent_init) =
-            (context.clone(), budget.clone(), Arc::clone(&persistent));
+        let (ctx_init, budget_init, realm_init, persistent_init) = (
+            context.clone(),
+            budget.clone(),
+            realm_budget.clone(),
+            Arc::clone(&persistent),
+        );
         let has_props = self
             .prop_layers
             .lock()
@@ -717,9 +724,9 @@ impl ScriptContext {
         api.raw_set("has_props", has_props).map_err(err)?;
         let init = lua
             .create_function(move |lua, args: MultiValue| {
-                let _guard = budget_init.begin_callback();
+                let guard = budget_init.begin_context_callback(&realm_init, lua);
                 let inputs = component_inputs(lua, args)?;
-                ctx_init
+                let value = ctx_init
                     .with(|ctx| {
                         call_js(&ctx, "__mesh_boot", inputs, &budget_init)?;
                         ctx.eval::<(), _>(source.as_bytes())
@@ -732,12 +739,15 @@ impl ScriptContext {
                         persistent_init.store(hooks, Ordering::Relaxed);
                         publish(lua, &ctx, &budget_init, None)
                     })
-                    .map_err(mlua::Error::runtime)
+                    .map_err(mlua::Error::runtime)?;
+                guard.finish().map_err(mlua::Error::external)?;
+                Ok(value)
             })
             .map_err(err)?;
         api.raw_set("init", init).map_err(err)?;
 
-        let (ctx_call, budget_call) = (context.clone(), budget.clone());
+        let (ctx_call, budget_call, realm_call) =
+            (context.clone(), budget.clone(), realm_budget.clone());
         let mut bridge = ModelBridge {
             last: LastModel::Empty,
             pending,
@@ -750,7 +760,7 @@ impl ScriptContext {
                             "unknown component entry {entry}"
                         )));
                     }
-                    let _guard = budget_call.begin_callback();
+                    let guard = budget_call.begin_context_callback(&realm_call, lua);
                     let args = if entry == "__mesh_update" {
                         component_inputs(lua, args)?
                     } else {
@@ -758,12 +768,14 @@ impl ScriptContext {
                             .map(|arg| lua_json(lua, arg))
                             .collect::<mlua::Result<Vec<Value>>>()?
                     };
-                    ctx_call
+                    let value = ctx_call
                         .with(|ctx| {
                             call_js(&ctx, &entry, args, &budget_call)?;
                             publish(lua, &ctx, &budget_call, Some((&mut bridge, previous)))
                         })
-                        .map_err(mlua::Error::runtime)
+                        .map_err(mlua::Error::runtime)?;
+                    guard.finish().map_err(mlua::Error::external)?;
+                    Ok(value)
                 },
             )
             .map_err(err)?;
@@ -785,28 +797,31 @@ impl ScriptContext {
             .map_err(err)?;
         api.raw_set("persistent", is_persistent).map_err(err)?;
 
-        let (ctx_restore, budget_restore) = (context.clone(), budget.clone());
+        let (ctx_restore, budget_restore, realm_restore) =
+            (context.clone(), budget.clone(), realm_budget.clone());
         let restore = lua
             .create_function(move |lua, saved: String| {
-                let _guard = budget_restore.begin_callback();
+                let guard = budget_restore.begin_context_callback(&realm_restore, lua);
                 let decoded: Value = serde_json::from_str(&saved).map_err(mlua::Error::external)?;
-                ctx_restore
+                let value = ctx_restore
                     .with(|ctx| {
                         call_js(&ctx, "restoreState", vec![decoded], &budget_restore).map_err(
                             |error| error.replace("component callbacks", "restoreState"),
                         )?;
                         publish(lua, &ctx, &budget_restore, None)
                     })
-                    .map_err(mlua::Error::runtime)
+                    .map_err(mlua::Error::runtime)?;
+                guard.finish().map_err(mlua::Error::external)?;
+                Ok(value)
             })
             .map_err(err)?;
         api.raw_set("restore", restore).map_err(err)?;
 
-        let (ctx_save, budget_save) = (context, budget);
+        let (ctx_save, budget_save, realm_save) = (context, budget, realm_budget);
         let save = lua
             .create_function(move |lua, ()| {
-                let _guard = budget_save.begin_callback();
-                ctx_save
+                let guard = budget_save.begin_context_callback(&realm_save, lua);
+                let value = ctx_save
                     .with(|ctx| -> Result<mlua::Value, String> {
                         let save: Function = ctx
                             .eval("saveState")
@@ -825,7 +840,9 @@ impl ScriptContext {
                             .map(mlua::Value::String)
                             .map_err(|error| error.to_string())
                     })
-                    .map_err(mlua::Error::runtime)
+                    .map_err(mlua::Error::runtime)?;
+                guard.finish().map_err(mlua::Error::external)?;
+                Ok(value)
             })
             .map_err(err)?;
         api.raw_set("save", save).map_err(err)?;
@@ -842,7 +859,7 @@ mod tests {
         use mesh_core_elements::VariableStore;
         let mut ctx = ScriptContext::new("@test/js-sync", Default::default()).unwrap();
         ctx.load_script("model = {}").unwrap();
-        let budget = ctx.realm_policy.budget();
+        let budget = ctx.budget.clone();
         let mut bridge = ModelBridge::default();
         ctx.pending_js_model = Some(bridge.pending.clone());
         for edited in [false, true] {

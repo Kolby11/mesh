@@ -154,11 +154,13 @@ pub(super) fn paint_reserve(
     }
 }
 
-/// Layer-shell margins and exclusive zone once a paint reserve on a
-/// one-sided anchor has been taken out of that side's margin, as
-/// `([top, right, bottom, left], exclusive_zone)`. The exclusive zone grows by
-/// what the anchored edge's margin gave up, so the reserved strip of the
-/// output stays the same.
+/// Layer-shell margins and exclusive zone once a paint reserve has been taken
+/// out of anchored margins, as `([top, right, bottom, left], exclusive_zone)`.
+/// A one-sided anchor absorbs its side's padding; a two-sided non-spanning
+/// anchor absorbs the symmetric share out of both margins so the centered
+/// content keeps its position while giving the compositor room on tight
+/// outputs. The exclusive zone grows by what the anchored edge's margin gave
+/// up, so the reserved strip of the output stays the same.
 pub(super) fn margins_after_reserve(
     surface: &StubSurface,
     padding: SurfacePadding,
@@ -179,19 +181,40 @@ pub(super) fn margins_after_reserve(
         *margin -= taken;
         taken
     };
+    let give_symmetric = |margins: &mut [i32; 4], first: usize, second: usize, pad_a: u32, pad_b: u32| {
+        let taken = i32::try_from(pad_a.min(pad_b))
+            .unwrap_or(i32::MAX)
+            .min(margins[first].max(0))
+            .min(margins[second].max(0));
+        margins[first] -= taken;
+        margins[second] -= taken;
+        taken
+    };
     let mut given = [0; 4];
-    if one_sided(anchor_top, anchor_bottom) && surface.height != 0 {
-        if anchor_top {
-            given[0] = give(&mut margins[0], padding.top);
-        } else {
-            given[2] = give(&mut margins[2], padding.bottom);
+    if surface.height != 0 {
+        if one_sided(anchor_top, anchor_bottom) {
+            if anchor_top {
+                given[0] = give(&mut margins[0], padding.top);
+            } else {
+                given[2] = give(&mut margins[2], padding.bottom);
+            }
+        } else if anchor_top && anchor_bottom {
+            let taken = give_symmetric(&mut margins, 0, 2, padding.top, padding.bottom);
+            given[0] = taken;
+            given[2] = taken;
         }
     }
-    if one_sided(anchor_left, anchor_right) && surface.width != 0 {
-        if anchor_right {
-            given[1] = give(&mut margins[1], padding.right);
-        } else {
-            given[3] = give(&mut margins[3], padding.left);
+    if surface.width != 0 {
+        if one_sided(anchor_left, anchor_right) {
+            if anchor_right {
+                given[1] = give(&mut margins[1], padding.right);
+            } else {
+                given[3] = give(&mut margins[3], padding.left);
+            }
+        } else if anchor_left && anchor_right {
+            let taken = give_symmetric(&mut margins, 3, 1, padding.left, padding.right);
+            given[3] = taken;
+            given[1] = taken;
         }
     }
     let exclusive_zone = if surface.exclusive_zone > 0 {
@@ -207,6 +230,35 @@ pub(super) fn margins_after_reserve(
         surface.exclusive_zone
     };
     (margins, exclusive_zone)
+}
+
+/// Shrink `padding` proportionally on each axis when the compositor configured
+/// a layer buffer smaller than `content + padding`, so `content_origin` stays
+/// inside the available `(buffer - content)` slack.
+pub(super) fn clamp_padding_to_slack(
+    padding: SurfacePadding,
+    slack_x: u32,
+    slack_y: u32,
+) -> SurfacePadding {
+    let clamp_axis = |lead: u32, trail: u32, slack: u32| {
+        let total = lead.saturating_add(trail);
+        if total <= slack {
+            return (lead, trail);
+        }
+        if slack == 0 {
+            return (0, 0);
+        }
+        let new_lead = ((u64::from(lead) * u64::from(slack)) / u64::from(total)) as u32;
+        (new_lead, slack.saturating_sub(new_lead))
+    };
+    let (left, right) = clamp_axis(padding.left, padding.right, slack_x);
+    let (top, bottom) = clamp_axis(padding.top, padding.bottom, slack_y);
+    SurfacePadding {
+        left,
+        top,
+        right,
+        bottom,
+    }
 }
 
 pub(super) fn map_popover_anchor(anchor: PopoverAnchor) -> PopupAnchor {
@@ -499,5 +551,53 @@ mod overlay_reserve_tests {
             }
         );
         assert!(paint_reserve(&window, shadow, false).is_zero());
+    }
+
+    #[test]
+    fn two_sided_anchor_absorbs_symmetric_padding_out_of_margins() {
+        // Settings on a 1024x720 output: top-anchored (anchoring both left and
+        // right) with non-spanning width, 12px margins, and a 60px shadow.
+        let mut settings = surface(SurfaceRole::Layer, Some(Edge::Top), (1000, 680));
+        settings.margin_top = 12;
+        settings.margin_left = 12;
+        settings.margin_right = 12;
+        let padding = paint_reserve(&settings, overflow(60, 36, 60, 84), false);
+        assert_eq!(padding, SurfacePadding { left: 60, top: 12, right: 60, bottom: 84 });
+        let (margins, exclusive_zone) = margins_after_reserve(&settings, padding);
+        assert_eq!(margins, [0, 0, 0, 0]);
+        assert_eq!(exclusive_zone, 0);
+
+        // Asymmetric margins (e.g. a side rail on the left) only give up their
+        // shared minimum so the centered content's horizontal offset stays put.
+        settings.margin_left = 80;
+        settings.margin_right = 12;
+        let (margins, _) = margins_after_reserve(&settings, padding);
+        assert_eq!(margins[3], 68);
+        assert_eq!(margins[1], 0);
+        assert_eq!(margins[3] - margins[1], 80 - 12);
+    }
+
+    #[test]
+    fn clamp_padding_to_slack_keeps_content_origin_inside_configured_buffer() {
+        let padding = SurfacePadding {
+            left: 60,
+            top: 12,
+            right: 60,
+            bottom: 84,
+        };
+        assert_eq!(
+            clamp_padding_to_slack(padding, 0, 0),
+            SurfacePadding::default()
+        );
+        assert_eq!(
+            clamp_padding_to_slack(padding, 24, 48),
+            SurfacePadding {
+                left: 12,
+                top: 6,
+                right: 12,
+                bottom: 42,
+            }
+        );
+        assert_eq!(clamp_padding_to_slack(padding, 120, 96), padding);
     }
 }

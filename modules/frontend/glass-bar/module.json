@@ -57,6 +57,7 @@
         "service.idle.control"
       ],
       "modules": {
+        "@mesh/workspaces": ">=0.1.0",
         "@mesh/media": ">=0.1.0",
         "@mesh/network": ">=0.1.0",
         "@mesh/clock": ">=0.1.0",
@@ -65,7 +66,9 @@
         "@mesh/app-launcher": ">=0.1.0",
         "@mesh/glass-material": ">=0.1.0",
         "@mesh/profile-switcher": ">=0.1.0",
-        "@mesh/audio": ">=0.1.0"
+        "@mesh/audio": ">=0.1.0",
+        "@mesh/weather": ">=0.1.0",
+        "@mesh/notifications": ">=0.1.0"
       }
     },
     "icons": {

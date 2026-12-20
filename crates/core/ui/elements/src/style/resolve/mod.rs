@@ -149,7 +149,7 @@ impl<'a> StyleResolver<'a> {
                         context: None,
                     })
                     .collect::<Vec<_>>();
-                let index = StyleRuleIndex::new(&rules);
+                let index = StyleRuleIndex::for_owned_rules(&rules);
                 (rules, index)
             });
         index.changed_dependencies_preserve_matches(rules, old, new, context)

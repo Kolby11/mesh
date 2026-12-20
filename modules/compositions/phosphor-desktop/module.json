@@ -29,6 +29,7 @@
           }
         },
         "@mesh/phosphor-rail#default": {
+          "role": "dock",
           "module": "@mesh/phosphor-rail",
           "entrypoint": "main",
           "active": true,

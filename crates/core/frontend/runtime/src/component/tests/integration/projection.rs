@@ -526,6 +526,160 @@ function change() body = "two" end
     assert_eq!(texts(&component), ["Host", "two", "0"]);
 }
 
+#[test]
+fn slot_hosting_component_with_dynamic_props_in_nested_keyed_child_refreshes() {
+    const GROUP_CARD: &str = r#"
+<template>
+    <column class="card">
+        <row class="card-head" hidden={title == "" and not has_actions()}>
+            <text class="card-title" hidden={title == ""}>{title}</text>
+            <row class="card-actions" hidden={not has_actions()}>
+                <slot name="actions" />
+            </row>
+        </row>
+        <column class="card-body">
+            <slot />
+        </column>
+    </column>
+</template>
+<script lang="luau">
+title = ""
+show_actions = nil
+function has_actions()
+    if show_actions ~= nil then return show_actions == true end
+    return slots.actions == true
+end
+</script>
+"#;
+    const ITEM_ROW: &str = r#"
+<template>
+    <column class="item-row">
+        <text class="row-title">{title}</text>
+        <slot />
+    </column>
+</template>
+<script lang="luau">
+title = ""
+</script>
+"#;
+    const CHILD: &str = r#"
+<template>
+    <column class="child">
+        <text class="summary">{sel_name}</text>
+        <Card title={sel_name} show_actions={flag}>
+            <button slot="actions" class="act" onclick={update}><text>Act</text></button>
+            <ItemRow title={row_title}><text class="inner">{inner}</text></ItemRow>
+        </Card>
+    </column>
+</template>
+<script lang="luau">
+local Card = require("./card.mesh")
+local ItemRow = require("./item-row.mesh")
+sel_name = "Monitor A"
+flag = false
+row_title = "Row A"
+inner = "Inner A"
+function update()
+    sel_name = "Monitor B"
+    flag = true
+    row_title = "Row B"
+    inner = "Inner B"
+end
+function update_again()
+    sel_name = "Monitor C"
+    flag = false
+    row_title = "Row C"
+    inner = "Inner C"
+end
+</script>
+"#;
+    const PAGE: &str = r#"
+<template>
+    <column class="page">
+        {#for section in sections key={section.id}}
+            <Child />
+        {/for}
+    </column>
+</template>
+<script lang="luau">
+local Child = require("./child.mesh")
+sections = { { id = "main" } }
+</script>
+"#;
+    const ROOT: &str = r#"
+<template>
+    <column class="root" style="width: 240px; height: 200px">
+        <Page />
+    </column>
+</template>
+<script lang="luau">
+local Page = require("./page.mesh")
+</script>
+"#;
+
+    let mut component = surface(
+        ROOT,
+        &[
+            ("Page", PAGE),
+            ("Child", CHILD),
+            ("Card", GROUP_CARD),
+            ("ItemRow", ITEM_ROW),
+        ],
+    );
+    paint(&mut component);
+    rebuild(&mut component);
+    assert_eq!(
+        texts(&component),
+        ["Monitor A", "Monitor A", "Row A", "Inner A"]
+    );
+    let child_key = format!("{PARENT_ID}/local:Page/local:Child@0@key:\"main\"");
+    let actions = first_node_by_class(component.last_tree.as_ref().unwrap(), "card-actions")
+        .expect("card-actions");
+    assert_eq!(actions.attributes.get(Prop::Hidden).map(String::as_str), Some("true"));
+
+    let update_handler = format!("__mesh_embed__::{child_key}::update");
+    component.call_namespaced_handler(&update_handler, &[]).unwrap();
+    let live_b = paint(&mut component);
+    component
+        .retained_tree
+        .assert_complete(component.last_tree.as_ref().unwrap());
+    assert_eq!(
+        texts(&component),
+        ["Monitor B", "Monitor B", "Act", "Row B", "Inner B"]
+    );
+    let actions = first_node_by_class(component.last_tree.as_ref().unwrap(), "card-actions")
+        .expect("card-actions");
+    assert_eq!(actions.attributes.get(Prop::Hidden).map(String::as_str), Some("false"));
+    let fresh_b = rebuild(&mut component);
+    assert!(live_b == fresh_b, "first update must match a full rebuild");
+
+    // An unchanged rebuild must reuse both the nested projected Card and
+    // ItemRow via settled projection stamps.
+    let hits_before = component.component_memo_hit_count();
+    let settled_b = rebuild(&mut component);
+    assert!(settled_b == fresh_b);
+    assert!(
+        component.component_memo_hit_count() > hits_before,
+        "unchanged rebuild after projected prop sync must hit component memo"
+    );
+
+    let update_again = format!("__mesh_embed__::{child_key}::update_again");
+    component.call_namespaced_handler(&update_again, &[]).unwrap();
+    let live_c = paint(&mut component);
+    component
+        .retained_tree
+        .assert_complete(component.last_tree.as_ref().unwrap());
+    assert_eq!(
+        texts(&component),
+        ["Monitor C", "Monitor C", "Row C", "Inner C"]
+    );
+    let actions = first_node_by_class(component.last_tree.as_ref().unwrap(), "card-actions")
+        .expect("card-actions");
+    assert_eq!(actions.attributes.get(Prop::Hidden).map(String::as_str), Some("true"));
+    let fresh_c = rebuild(&mut component);
+    assert!(live_c == fresh_c, "second update must match a full rebuild");
+}
+
 // cargo test -p mesh-core-frontend-runtime --release --features test-support -- projected_content_rebuild_cost --ignored --nocapture
 #[test]
 #[ignore = "release-only projected-content measurement"]

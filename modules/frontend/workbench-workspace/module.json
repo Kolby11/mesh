@@ -12,7 +12,8 @@
         "@mesh/network": ">=0.1.0",
         "@mesh/clock": ">=0.1.0",
         "@mesh/power": ">=0.1.0",
-        "@mesh/audio": ">=0.1.0"
+        "@mesh/audio": ">=0.1.0",
+        "@mesh/notifications": ">=0.1.0"
       },
       "optionalInterfaces": {
         "mesh.media": ">=1.0",

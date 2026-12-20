@@ -1,9 +1,9 @@
 local test = require("mesh.test")
 
-local function output(name, description, w, h, x, y, transform, scale)
+local function output(name, description, w, h, x, y, transform, scale, disabled)
     local turned = transform % 2 == 1
     return { name = name, description = description, width = w, height = h, logical_width = turned and h or w, logical_height = turned and w or h,
-        refresh = 60.0, scale = scale or 1.0, transform = transform, x = x, y = y, focused = false, vrr = false, hdr = false, modes = {} }
+        refresh = 60.0, scale = scale or 1.0, transform = transform, x = x, y = y, focused = false, vrr = false, hdr = false, disabled = disabled == true, modes = {} }
 end
 
 local function owner(dp2_transform)
@@ -16,7 +16,7 @@ end
 
 local function entry(out, mode)
     return { name = out.name, description = out.description, mode = mode or string.format("%dx%d@60", out.width, out.height),
-        x = out.x, y = out.y, scale = out.scale, transform = out.transform, hdr = false }
+        x = out.x, y = out.y, scale = out.scale, transform = out.transform, hdr = false, disabled = out.disabled == true }
 end
 
 local function profile(name, outputs, extra)
@@ -58,6 +58,14 @@ end
 
 local DESK = profile("Desk", owner())
 local PORTRAIT = profile("Portrait desk", owner(1), { primary = "DP-2", auto = true })
+
+local function lid_closed()
+    local outs = owner()
+    outs[3].disabled = true
+    return outs
+end
+
+local CLAMSHELL = profile("Clamshell", lid_closed())
 
 test("saved profiles are listed with their monitors and the active one is marked", function(h)
     local ui = mount(h, { DESK, PORTRAIT }, "Desk")
@@ -205,4 +213,46 @@ test("the section is localized", function(h)
     ui:all({ role = "tab" })[4]:click()
     h.advance(300)
     h.expect(ui:text()).contains("Profily displejov").contains("Aktívny")
+end)
+
+test("a profile with a disabled monitor summarizes it as disabled", function(h)
+    local ui = mount(h, { DESK, CLAMSHELL }, "Desk")
+    h.expect(ui:text()).contains("DP-1 3840×2160 · DP-2 3840×2160 · eDP-2 disabled")
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("applying a profile that disables a monitor asks to keep it and reverting re-enables it", function(h)
+    local ui = mount(h, { DESK, CLAMSHELL }, "Desk")
+    nth(ui, "Apply", 2):click()
+    h.advance(100)
+    local applied = calls(ui, "apply_profile")
+    h.expect(applied).count(1)
+    h.expect(applied[1].args.name).equals("Clamshell")
+    h.expect(ui:text()).contains("Keep the profile Clamshell? Reverting in 15 s.")
+    ui:find({ role = "button", name = "Revert" }):click()
+    h.advance(100)
+    local reverted = calls(ui, "apply_config")
+    h.expect(reverted).count(1)
+    local by_name = {}
+    for _, o in reverted[1].args.outputs do by_name[o.name] = o end
+    h.expect(by_name["eDP-2"].disabled).equals(false)
+    h.expect(by_name["DP-1"].disabled).equals(false)
+    h.expect(by_name["DP-2"].disabled).equals(false)
+    h.expect(ui:text()).contains("The previous display configuration is back.")
+end)
+
+test("a disabled monitor stays reachable on the Display page to re-enable", function(h)
+    local ui = mount(h, { DESK, CLAMSHELL }, "Clamshell", lid_closed())
+    local row = ui:find({ role = "button", name = "eDP-2" })
+    h.expect(row.attrs["aria-description"]).equals("Disabled")
+    row:click()
+    h.advance(200)
+    local toggle = ui:find({ role = "switch", name = "Use this monitor" })
+    h.expect(toggle.checked).equals(false)
+    toggle:click()
+    h.advance(100)
+    local sent = calls(ui, "set_enabled")
+    h.expect(sent).count(1)
+    h.expect(sent[1].args.name).equals("eDP-2")
+    h.expect(sent[1].args.enabled).equals(true)
 end)

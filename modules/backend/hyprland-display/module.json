@@ -12,6 +12,7 @@
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\\\"\"]",
         "net.socket",
         "exec.argv:hyprctl:[\"monitors\",\"-j\"]",
+        "exec.argv:hyprctl:[\"monitors\",\"all\",\"-j\"]",
         "exec.argv:hyprctl:[\"eval\",\"*\"]",
         "exec.argv:hyprctl:[\"hyprsunset\",\"temperature\"]",
         "exec.argv:hyprctl:[\"hyprsunset\",\"temperature\",\"*\"]",
@@ -51,7 +52,7 @@
       {
         "demand": "consumers",
         "interface": "mesh.display",
-        "version": "1.3",
+        "version": "1.4",
         "provider": "hyprland-display",
         "label": "Hyprland outputs",
         "priority": 100

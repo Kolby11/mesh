@@ -426,7 +426,7 @@ fn service_fields_patch_parent_and_child_in_one_transaction() {
 }
 
 #[test]
-fn service_binding_failure_does_not_publish_partial_patches() {
+fn service_binding_failure_contains_failure_to_failing_node_while_siblings_update() {
     let source = r#"
 <script lang="luau">
 local audio = require('mesh.audio@>=1.0')
@@ -446,24 +446,18 @@ end
     let extent = SurfaceExtent::unpadded(640, 160);
     let mut buffer = PixelBuffer::new(640, 160);
     prime_audio_component(&mut component, &theme, &mut buffer);
-    let previous = buffer.data().to_vec();
     apply_audio_update(&mut component, 20, true);
     component
         .paint_raster(&theme, extent, &mut buffer, 1.0)
         .unwrap();
-    assert_eq!(buffer.data(), previous.as_slice());
-    assert!(!rendered_text(&component).iter().any(|text| text == "20"));
+    // Healthy sibling bindings update live while the failing expression retains
+    // its last-known-good value ("10").
+    assert_eq!(rendered_text(&component), vec!["20", "10", "true"]);
     apply_audio_update(&mut component, 20, false);
     component
         .paint_raster(&theme, extent, &mut buffer, 1.0)
         .unwrap();
-    assert_eq!(
-        rendered_text(&component)
-            .iter()
-            .filter(|text| text.as_str() == "20")
-            .count(),
-        2
-    );
+    assert_eq!(rendered_text(&component), vec!["20", "20", "false"]);
 }
 
 #[test]

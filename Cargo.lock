@@ -2413,6 +2413,7 @@ dependencies = [
  "mesh-core-render",
  "mesh-core-scripting",
  "mesh-core-service",
+ "mesh-core-surface-policy",
  "mesh-core-theme",
  "mesh-core-wayland",
  "serde_json",
@@ -2675,6 +2676,9 @@ dependencies = [
 [[package]]
 name = "mesh-core-surface-policy"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "mesh-core-theme"

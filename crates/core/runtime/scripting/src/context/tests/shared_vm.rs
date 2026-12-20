@@ -441,3 +441,272 @@ function init() end
     parent.resync_state();
     assert_eq!(parent.state.get("received"), Some(serde_json::json!(42)));
 }
+
+#[test]
+fn exhausting_one_context_queue_or_instruction_budget_does_not_block_sibling() {
+    let vm = SurfaceVm::new();
+
+    let mut config_a = mesh_core_runtime::SandboxConfig::default();
+    config_a.queue_budget = 2;
+    config_a.instruction_budget = 500;
+    config_a.frame_budget_us = 1_000_000;
+
+    let caps = CapabilitySet::from_ids(["service.audio.control"]);
+    let mut ctx_a = ScriptContext::new("@mesh/noisy", caps.clone()).unwrap();
+    ctx_a.attach_shared_vm(&vm);
+    ctx_a.set_context_budget_for_test(crate::policy::ResourceBudget::new(config_a));
+    ctx_a.set_interface_catalog(audio_catalog());
+    ctx_a
+        .load_script(
+            r#"
+function enqueue_one()
+    require("mesh.audio").set_volume("default", 25)
+end
+function spin()
+    local total = 0
+    for i = 1, 5000 do
+        total = total + i
+    end
+    return total
+end
+"#,
+        )
+        .unwrap();
+
+    let mut ctx_b = ScriptContext::new("@mesh/sibling", caps).unwrap();
+    ctx_b.attach_shared_vm(&vm);
+    ctx_b.set_interface_catalog(audio_catalog());
+    ctx_b
+        .load_script(
+            r#"
+done = 0
+function enqueue_and_compute()
+    require("mesh.audio").set_volume("default", 60)
+    local total = 0
+    for i = 1, 2000 do
+        total = total + i
+    end
+    done = total
+end
+"#,
+        )
+        .unwrap();
+
+    ctx_a.call_handler("enqueue_one", &[]).unwrap();
+    ctx_a.call_handler("enqueue_one", &[]).unwrap();
+    let queue_err = ctx_a
+        .call_handler("enqueue_one", &[])
+        .expect_err("context A must hit its own queue budget");
+    assert!(
+        matches!(
+            queue_err,
+            ScriptError::ResourceLimit(crate::ResourceLimit {
+                kind: crate::ResourceKind::Queue,
+                limit: 2,
+            })
+        ),
+        "expected queue ResourceLimit, got: {queue_err:?}"
+    );
+
+    let instruction_err = ctx_a
+        .call_handler("spin", &[])
+        .expect_err("context A must hit its own instruction budget");
+    assert!(
+        matches!(
+            instruction_err,
+            ScriptError::ResourceLimit(crate::ResourceLimit {
+                kind: crate::ResourceKind::Instruction,
+                limit: 500,
+            })
+        ),
+        "expected instruction ResourceLimit, got: {instruction_err:?}"
+    );
+
+    // Sibling B on the same shared VM stays completely unblocked for both
+    // side-effect queuing and instruction execution.
+    ctx_b
+        .call_handler("enqueue_and_compute", &[])
+        .expect("sibling B must not be blocked by A's exhausted budgets");
+    assert_eq!(ctx_b.state.get("done"), Some(serde_json::json!(2_001_000)));
+    assert_eq!(ctx_b.drain_published_events().len(), 1);
+}
+
+#[test]
+fn nested_live_binding_calls_attribute_instructions_and_heap_to_active_context() {
+    std::thread::spawn(|| {
+        let vm = SurfaceVm::new();
+
+        let mut child = ScriptContext::new("@mesh/nested-b", CapabilitySet::default()).unwrap();
+        child.attach_shared_vm(&vm);
+        child
+            .load_script(
+                r#"
+local notify
+retained = {}
+function init(self)
+    notify = self.Notify
+end
+function heavy()
+    local total = 0
+    for i = 1, 3000 do
+        total = total + i
+    end
+    for i = 1, 40 do
+        retained[i] = string.rep("b" .. tostring(i), 1024)
+    end
+    notify:fire({ sum = total })
+    for i = 1, 3000 do
+        total = total + i
+    end
+    return total
+end
+"#,
+            )
+            .unwrap();
+        child.call_init().unwrap();
+
+        let mut parent = ScriptContext::new("@mesh/nested-a", CapabilitySet::default()).unwrap();
+        parent.attach_shared_vm(&vm);
+        parent
+            .load_script(
+                r#"
+inner_hits = 0
+outer_sum = 0
+function listen()
+    child.Notify:on(function(_event)
+        local n = 0
+        for i = 1, 40 do
+            n = n + i
+        end
+        inner_hits = n
+    end)
+end
+function run_nested()
+    local n = 0
+    for i = 1, 40 do
+        n = n + i
+    end
+    outer_sum = child.heavy() + n
+end
+"#,
+            )
+            .unwrap();
+
+        parent.install_live_binding("child", &child).unwrap();
+        parent.call_handler("listen", &[]).unwrap();
+
+        let parent_before = parent.budget_counters();
+        let child_before = child.budget_counters();
+
+        parent.call_handler("run_nested", &[]).unwrap();
+
+        let parent_after = parent.budget_counters();
+        let child_after = child.budget_counters();
+
+        let parent_instructions =
+            parent_after.instructions_executed - parent_before.instructions_executed;
+        let child_instructions =
+            child_after.instructions_executed - child_before.instructions_executed;
+        let parent_heap_delta = parent_after
+            .attributed_heap_bytes
+            .saturating_sub(parent_before.attributed_heap_bytes);
+        let child_heap_delta = child_after
+            .attributed_heap_bytes
+            .saturating_sub(child_before.attributed_heap_bytes);
+
+        assert_eq!(parent.state.get("inner_hits"), Some(serde_json::json!(820)));
+        assert!(
+            child_instructions >= 6_000,
+            "child B should be charged for its ~6000 loop iterations: {child_instructions}"
+        );
+        assert!(
+            parent_instructions >= 80 && parent_instructions < 1_000,
+            "parent A should only be charged for its own outer+callback loops, not B's: {parent_instructions}"
+        );
+        assert!(
+            child_heap_delta >= 32 * 1024,
+            "child B's retained strings must be attributed to B: {child_heap_delta}"
+        );
+        assert!(
+            parent_heap_delta < child_heap_delta,
+            "parent A must not absorb B's retained heap: parent={parent_heap_delta}, child={child_heap_delta}"
+        );
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
+fn per_context_heap_ceiling_trips_leaking_component_without_breaking_sibling() {
+    std::thread::spawn(|| {
+        let vm = SurfaceVm::new();
+
+        let mut config_a = mesh_core_runtime::SandboxConfig::default();
+        config_a.memory_limit = 64 * 1024;
+        config_a.frame_budget_us = 1_000_000;
+
+        let mut leaker = ScriptContext::new("@mesh/leaker", CapabilitySet::default()).unwrap();
+        leaker.attach_shared_vm(&vm);
+        leaker.set_context_budget_for_test(crate::policy::ResourceBudget::new(config_a));
+        leaker
+            .load_script(
+                r#"
+bag = {}
+function leak()
+    for i = 1, 2000 do
+        bag[i] = string.rep("x" .. tostring(i), 1024)
+    end
+end
+"#,
+            )
+            .unwrap();
+
+        let mut sibling = ScriptContext::new("@mesh/healthy", CapabilitySet::default()).unwrap();
+        sibling.attach_shared_vm(&vm);
+        sibling
+            .load_script(
+                r#"
+result = 0
+function work()
+    local total = 0
+    for i = 1, 100 do
+        total = total + i
+    end
+    result = total
+end
+"#,
+            )
+            .unwrap();
+
+        let sibling_heap_before = sibling.attributed_heap_bytes();
+        let error = leaker
+            .call_handler("leak", &[])
+            .expect_err("leaking component must trip its per-context heap ceiling");
+        assert!(
+            matches!(
+                error,
+                ScriptError::ResourceLimit(crate::ResourceLimit {
+                    kind: crate::ResourceKind::Memory,
+                    limit: 65_536,
+                })
+            ),
+            "expected memory ResourceLimit, got: {error:?}"
+        );
+        assert!(
+            leaker.attributed_heap_bytes() > 64 * 1024,
+            "leaker attributed heap should exceed its ceiling: {}",
+            leaker.attributed_heap_bytes()
+        );
+
+        sibling
+            .call_handler("work", &[])
+            .expect("healthy sibling must keep executing on the shared VM");
+        assert_eq!(sibling.state.get("result"), Some(serde_json::json!(5050)));
+        assert!(
+            sibling.attributed_heap_bytes().saturating_sub(sibling_heap_before) < 64 * 1024,
+            "healthy sibling must not inherit leaker's heap attribution"
+        );
+    })
+    .join()
+    .unwrap();
+}

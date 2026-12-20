@@ -14,6 +14,13 @@ local function ready()
     return brightness ~= nil and brightness.available == true
 end
 
+local function format_percent(percent)
+    if mesh ~= nil and mesh.locale ~= nil and mesh.locale.format_percent ~= nil then
+        return mesh.locale.format_percent(percent)
+    end
+    return string.format("%d%%", percent)
+end
+
 -- A whole level in 0..100, rounded to nearest; non-numbers, NaN and
 -- infinities read as 0.
 function model.percent(value)
@@ -76,7 +83,7 @@ function model.level()
         percent = percent,
         state = "normal",
         icon = model.icon(percent),
-        text = mesh.locale.format_percent(percent),
+        text = format_percent(percent),
     }
 end
 
@@ -91,6 +98,17 @@ function model.set(percent)
     written, written_over = level, brightness.level
     brightness.set(level)
     return true
+end
+
+-- Same as `set`, returning the underlying service call handle (or nil when
+-- unavailable) for callers that await completion status.
+function model.set_async(percent)
+    if not ready() then
+        return nil
+    end
+    local level = model.percent(percent)
+    written, written_over = level, brightness.level
+    return brightness.set(level)
 end
 
 -- Move the level by `delta` percent points.

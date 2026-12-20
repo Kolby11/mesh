@@ -33,8 +33,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local ok, notifications = pcall(require, "mesh.notifications")
-if not ok then notifications = nil end
+local notifications = require("@mesh/notifications/model")
 
 open = false
 ready = false
@@ -43,28 +42,26 @@ items = {}
 has_items = false
 
 effect(function()
-    ready = notifications ~= nil and notifications.available
-    dnd = ready and notifications.dnd
+    local status = notifications.status()
+    ready = status.available
+    dnd = status.dnd
     local list = {}
-    if ready then
-        for _, note in notifications.notifications do
-            local stamp = note.time and mesh.locale.format_time(math.floor(note.time)) or "--:--"
-            list[#list + 1] = {
-                id = note.id,
-                urgent = (note.urgency or 1) >= 2,
-                head = stamp .. "  " .. mesh.locale.upper(note.app_name or "") .. ((note.summary or "") ~= "" and ("  ·  " .. note.summary) or ""),
-                body = note.body or "",
-            }
-            if #list >= 6 then break end
-        end
+    for _, note in notifications.list({ limit = 6 }) do
+        local stamp = note.time > 0 and mesh.locale.format_time(math.floor(note.time)) or "--:--"
+        list[#list + 1] = {
+            id = note.id,
+            urgent = note.critical,
+            head = stamp .. "  " .. mesh.locale.upper(note.app_name) .. (note.summary ~= "" and ("  ·  " .. note.summary) or ""),
+            body = note.body,
+        }
     end
     items = list
     has_items = #list > 0
 end)
 
-function onDismiss(id) if ready then notifications.dismiss(id) end end
-function onClear() if ready then notifications.clear() end end
-function onDnd() if ready then notifications.set_dnd(not dnd) end end
+function onDismiss(id) notifications.dismiss(id) end
+function onClear() notifications.clear() end
+function onDnd() notifications.toggle_dnd() end
 </script>
 
 <style>

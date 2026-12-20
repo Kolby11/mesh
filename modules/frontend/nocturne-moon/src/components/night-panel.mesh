@@ -116,7 +116,7 @@ end
 local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
 local brightness = require("@mesh/brightness/model")
-local notifications = optional("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 local session = optional("mesh.session")
 
 open = false
@@ -170,19 +170,17 @@ effect(function()
 end)
 
 effect(function()
-    notes_ready = notifications ~= nil and notifications.available
-    dnd = notes_ready and notifications.dnd
+    local status = notifications.status()
+    notes_ready = status.available
+    dnd = status.dnd
     local list = {}
-    if notes_ready then
-        for _, note in notifications.notifications do
-            if #list >= 4 then break end
-            local app = (note.app_name or "") ~= "" and note.app_name or t("night.app")
-            list[#list + 1] = {
-                id = note.id,
-                summary = note.summary or "",
-                meta = (note.body or "") ~= "" and (app .. " · " .. note.body) or app,
-            }
-        end
+    for _, note in notifications.list({ limit = 4 }) do
+        local app = note.app_name ~= "" and note.app_name or t("night.app")
+        list[#list + 1] = {
+            id = note.id,
+            summary = note.summary,
+            meta = note.body ~= "" and (app .. " · " .. note.body) or app,
+        }
     end
     notes = list
     note_total = #list
@@ -198,9 +196,9 @@ function onNext() media.next() end
 function onMute() audio.toggle_mute() end
 function onVolume(value) audio.set(value) end
 function onBrightness(value) brightness.set(value) end
-function onQuiet() if notes_ready then notifications.set_dnd(not dnd) end end
-function onClear() if notes_ready then notifications.clear() end end
-function onDismiss(id) if notes_ready then notifications.dismiss(id) end end
+function onQuiet() notifications.toggle_dnd() end
+function onClear() notifications.clear() end
+function onDismiss(id) notifications.dismiss(id) end
 
 function onAsk(action)
     confirm = action

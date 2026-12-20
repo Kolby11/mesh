@@ -22,12 +22,21 @@ pub(in crate::shell) enum LockInputRoute {
 }
 
 impl Shell {
-    /// The root component declared `mesh.surface.role: "lock"`, if any.
-    pub(in crate::shell) fn lock_ui_index(&self) -> Option<usize> {
-        self.components.iter().position(|runtime| {
-            runtime.component.surface_role() == mesh_core_wayland::SurfaceRole::Lock
-                && runtime.parent.popup_parent_surface.is_none()
-        })
+    /// All non-popup components declared `mesh.surface.role: "lock"`, with the
+    /// root/home instance first so primary focus stays deterministic.
+    pub(in crate::shell) fn lock_ui_indices(&self) -> Vec<usize> {
+        let mut indices: Vec<usize> = self
+            .components
+            .iter()
+            .enumerate()
+            .filter_map(|(index, runtime)| {
+                (runtime.component.surface_role() == mesh_core_wayland::SurfaceRole::Lock
+                    && runtime.parent.popup_parent_surface.is_none())
+                .then_some(index)
+            })
+            .collect();
+        indices.sort_by_key(|&index| self.components[index].output_root.is_some());
+        indices
     }
 
     fn lock_ui_healthy(&self, index: usize) -> bool {
@@ -151,9 +160,10 @@ impl Shell {
             self.session_lock
                 .set_caps_lock(self.presentation_engine.caps_lock_active());
         }
-        let ui = self.lock_ui_index();
+        let ui_indices = self.lock_ui_indices();
         if phase.is_held() {
-            let healthy = ui.is_some_and(|index| self.lock_ui_healthy(index));
+            let healthy = !ui_indices.is_empty()
+                && ui_indices.iter().all(|&index| self.lock_ui_healthy(index));
             if !healthy {
                 if !self.session_lock.ui_failed() {
                     tracing::warn!(
@@ -163,20 +173,31 @@ impl Shell {
                 self.session_lock.set_ui_failed(true);
             }
         }
-        if let Some(index) = ui {
+        let want_visible = phase.is_held() && !self.session_lock.ui_failed();
+        let mut visible_lock_surfaces = Vec::with_capacity(ui_indices.len());
+        for &index in &ui_indices {
             let surface_id = self.components[index].surface_id.clone();
-            let want_visible = phase.is_held() && !self.session_lock.ui_failed();
             if self.surface_is_effectively_visible(&surface_id) != want_visible {
                 requests.extend(self.set_surface_visibility_now(surface_id.clone(), want_visible)?);
                 if want_visible {
-                    // Focus the first Tab stop, the password field, so the
-                    // lock screen is usable without a pointer.
-                    self.claim_keyboard_focus_for_surface(&surface_id);
+                    // Focus the first Tab stop, the password field, so every
+                    // output's lock screen is usable without a pointer.
                     self.components[index].component.receive_keyboard_entry();
                 }
             }
             if want_visible {
-                self.keyboard_focus_surface = Some(surface_id);
+                visible_lock_surfaces.push(surface_id);
+            }
+        }
+        if want_visible && !visible_lock_surfaces.is_empty() {
+            let focus_on_visible_lock_ui = self
+                .keyboard_focus_surface
+                .as_ref()
+                .is_some_and(|focused| visible_lock_surfaces.iter().any(|id| id == focused));
+            if !focus_on_visible_lock_ui {
+                let primary_id = visible_lock_surfaces[0].clone();
+                self.claim_keyboard_focus_for_surface(&primary_id);
+                self.keyboard_focus_surface = Some(primary_id);
             }
         }
         self.resolve_lock_acks();
@@ -240,13 +261,23 @@ impl Shell {
         if phase == LockPhase::Unlocked {
             return LockInputRoute::Normal;
         }
-        let ui_surface = self
-            .lock_ui_index()
-            .filter(|_| !self.session_lock.ui_failed())
-            .map(|index| self.components[index].surface_id.clone())
-            .filter(|surface_id| self.surface_is_effectively_visible(surface_id));
+        let visible_ui_surfaces: Vec<SurfaceId> = if self.session_lock.ui_failed() {
+            Vec::new()
+        } else {
+            self.lock_ui_indices()
+                .into_iter()
+                .map(|index| self.components[index].surface_id.clone())
+                .filter(|surface_id| self.surface_is_effectively_visible(surface_id))
+                .collect()
+        };
+        let preferred_ui = self
+            .keyboard_focus_surface
+            .as_ref()
+            .filter(|focused| visible_ui_surfaces.iter().any(|id| id == *focused))
+            .cloned()
+            .or_else(|| visible_ui_surfaces.first().cloned());
         if is_lock_fallback_surface(physical_surface_id) {
-            return match ui_surface {
+            return match preferred_ui {
                 Some(surface_id) if keyboard => {
                     self.keyboard_focus_surface = Some(surface_id.clone());
                     LockInputRoute::Redirect(surface_id)
@@ -254,7 +285,7 @@ impl Shell {
                 _ => LockInputRoute::Consumed,
             };
         }
-        if ui_surface.as_deref() == Some(physical_surface_id) {
+        if visible_ui_surfaces.iter().any(|id| id == physical_surface_id) {
             if keyboard {
                 self.keyboard_focus_surface = Some(physical_surface_id.to_string());
             }
@@ -269,7 +300,7 @@ impl Shell {
     /// Whether the core fallback, rather than a lock UI, takes typing now.
     pub(in crate::shell) fn lock_fallback_takes_input(&self) -> bool {
         self.session_lock.phase().is_held()
-            && (self.session_lock.ui_failed() || self.lock_ui_index().is_none())
+            && (self.session_lock.ui_failed() || self.lock_ui_indices().is_empty())
     }
 
     /// Typing on a core fallback lock surface.

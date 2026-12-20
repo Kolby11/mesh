@@ -68,10 +68,9 @@
 local Dial = require("./dial.mesh")
 local t = import("mesh.i18n", "t")
 local clock_model = require("@mesh/clock/model")
-local system = require("mesh.system")
+local system_model = require("@mesh/system/model")
 local media = require("@mesh/media/model")
-local weather_ok, weather = pcall(require, "mesh.weather")
-if not weather_ok then weather = nil end
+local weather = require("@mesh/weather/model")
 
 -- The wall is a fixed 16 x 9 run of 120 px tiles; accent glazes recur on a
 -- prime stride so the pattern never lines up into stripes.
@@ -102,40 +101,28 @@ tick()
 task.every(60000, tick, { align = "minute" })
 
 effect(function()
-    local ready = system.available
-    local heat = ready and tonumber(system.temperature) or nil
+    local cpu, mem = system_model.cpu(), system_model.memory()
+    local ready = cpu.available
+    local heat = cpu.temperature
     heat_reading = heat and string.format("%d", math.floor(heat + 0.5)) or "—"
     heat_fraction = heat and math.clamp(heat / 100, 0, 1) or 0
-    local load = ready and system.cpu or 0
-    load_reading = ready and string.format("%d", math.floor(load + 0.5)) or "—"
-    load_fraction = math.clamp(load / 100, 0, 1)
-    local used, total = system.memory_used, system.memory_total
-    local memory = total > 0 and used / total or 0
-    memory_reading = ready and total > 0 and string.format("%d", math.floor(memory * 100 + 0.5)) or "—"
-    memory_fraction = memory
+    load_reading = ready and string.format("%d", cpu.percent) or "—"
+    load_fraction = cpu.ratio
+    memory_reading = ready and mem.total > 0 and string.format("%d", mem.percent) or "—"
+    memory_fraction = mem.ratio
     firing_note = heat and (heat >= 75 and t("studio.hot") or heat >= 50 and t("studio.warm") or t("studio.cool")) or t("studio.idle")
 end)
 
-local function weatherIcon(condition, day)
-    condition = string.lower(condition or "")
-    if string.find(condition, "thunder") or string.find(condition, "storm") then return "weather-storm" end
-    if string.find(condition, "snow") then return "weather-snow" end
-    if string.find(condition, "rain") or string.find(condition, "drizzle") or string.find(condition, "shower") then return "weather-showers" end
-    if string.find(condition, "fog") or string.find(condition, "mist") then return "weather-fog" end
-    if string.find(condition, "cloud") or string.find(condition, "overcast") then return day and "weather-few-clouds" or "weather-overcast" end
-    return day and "weather-clear" or "weather-clear-night"
-end
-
 effect(function()
-    local ready = weather ~= nil and weather.available
-    local unit = ready and (weather.unit == "fahrenheit" and "°F" or "°C") or ""
-    weather_temp = ready and string.format("%d%s", math.floor(weather.temperature + 0.5), unit) or "--°"
-    weather_condition = ready and t("condition." .. weather.condition) or t("studio.no_weather")
-    weather_range = ready and weather.high and weather.low and t("studio.range", {
-        high = string.format("%d", math.floor(weather.high + 0.5)),
-        low = string.format("%d", math.floor(weather.low + 0.5)),
+    local wx = weather.current()
+    local ready = wx.available
+    weather_temp = ready and wx.temperature_text or "--°"
+    weather_condition = ready and t("condition." .. wx.condition) or t("studio.no_weather")
+    weather_range = ready and wx.high and wx.low and t("studio.range", {
+        high = string.format("%d", math.floor(wx.high + 0.5)),
+        low = string.format("%d", math.floor(wx.low + 0.5)),
     }) or ""
-    weather_icon = ready and weatherIcon(weather.condition, weather.is_day) or "weather-overcast"
+    weather_icon = wx.icon
     weather_label = t("studio.weather") .. " " .. weather_temp .. " " .. weather_condition
 end)
 

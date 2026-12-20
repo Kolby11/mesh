@@ -79,12 +79,12 @@ local function optional(name)
     return ok and service or nil
 end
 
-local system = optional("mesh.system")
+local system_model = require("@mesh/system/model")
 local power = require("@mesh/power/model")
 local clock_model = require("@mesh/clock/model")
 local media = require("@mesh/media/model")
 local apps = optional("mesh.apps")
-local notifications = optional("mesh.notifications")
+local notifications = require("@mesh/notifications/model")
 
 local BAND = 240
 local PERIOD = 3
@@ -134,11 +134,6 @@ local function gib(bytes)
     return string.format("%.1f", (bytes or 0) / 1073741824)
 end
 
-local function percent(used, total)
-    if not total or total <= 0 then return 0 end
-    return math.clamp((used or 0) / total * 100, 0, 100)
-end
-
 local function pad(text, width)
     text = tostring(text or "")
     if utf8.len(text) and utf8.len(text) > width then
@@ -176,16 +171,13 @@ power_line = ""
 temp_line = ""
 
 effect(function()
-    local ready = system ~= nil and system.available
-    if ready then
-        local cpu = system.cpu
-        cpu_line = string.format("CPU %s %3d%%", meter(cpu), math.floor(cpu + 0.5))
-        cpu_spark = "HST [" .. sparkline(system.cpu_history, CELLS) .. "]"
-        local memory = percent(system.memory_used, system.memory_total)
-        mem_line = string.format("MEM %s %sG", meter(memory), gib(system.memory_used))
-        local disk = percent(system.disk_used, system.disk_total)
-        disk_line = string.format("DSK %s %3d%%", meter(disk), math.floor(disk + 0.5))
-        temp_line = system.temperature and t("tube.temperature", { value = string.format("%d", math.floor(system.temperature + 0.5)) }) or t("tube.no_sensor")
+    local cpu, mem, disk = system_model.cpu(), system_model.memory(), system_model.disk()
+    if cpu.available then
+        cpu_line = string.format("CPU %s %3d%%", meter(cpu.percent), cpu.percent)
+        cpu_spark = "HST [" .. sparkline(cpu.history, CELLS) .. "]"
+        mem_line = string.format("MEM %s %sG", meter(mem.percent), gib(mem.used))
+        disk_line = string.format("DSK %s %3d%%", meter(disk.percent), disk.percent)
+        temp_line = cpu.temperature and t("tube.temperature", { value = string.format("%d", math.floor(cpu.temperature + 0.5)) }) or t("tube.no_sensor")
     else
         cpu_line = "CPU " .. t("tube.offline")
         cpu_spark = ""
@@ -279,17 +271,14 @@ has_messages = false
 many_messages = false
 effect(function()
     local list = {}
-    if notifications ~= nil and notifications.available then
-        for _, note in notifications.notifications do
-            local stamp = note.time and mesh.locale.format_time(math.floor(note.time)) or "--:--"
-            local source = mesh.locale.upper(note.app_name or "")
-            local summary = note.summary or ""
-            list[#list + 1] = {
-                id = note.id,
-                line = stamp .. " " .. pad(source ~= "" and (source .. ": " .. summary) or summary, 34),
-            }
-            if #list >= 5 then break end
-        end
+    for _, note in notifications.list({ limit = 5 }) do
+        local stamp = note.time > 0 and mesh.locale.format_time(math.floor(note.time)) or "--:--"
+        local source = mesh.locale.upper(note.app_name)
+        local summary = note.summary
+        list[#list + 1] = {
+            id = note.id,
+            line = stamp .. " " .. pad(source ~= "" and (source .. ": " .. summary) or summary, 34),
+        }
     end
     messages = list
     has_messages = #list > 0
@@ -300,8 +289,8 @@ function onPlayPause() if media_ready then media.toggle() end end
 function onNext() if media_ready then media.next() end end
 function onPrevious() if media_ready then media.previous() end end
 function onJob(id) if apps ~= nil then apps.activate(id) end end
-function onDismiss(id) if notifications ~= nil then notifications.dismiss(id) end end
-function onClear() if notifications ~= nil then notifications.clear() end end
+function onDismiss(id) notifications.dismiss(id) end
+function onClear() notifications.clear() end
 </script>
 
 <style>

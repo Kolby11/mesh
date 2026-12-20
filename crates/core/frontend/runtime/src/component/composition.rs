@@ -107,8 +107,9 @@ impl FrontendSurfaceComponent {
     }
 
     /// Push `recipe`'s current prop values into the existing runtime of the
-    /// local child `instance_key`, as a rebuild of that child would, without
-    /// building it. `false` when the child is not a live local component.
+    /// local or named-export child `instance_key`, as a rebuild of that child
+    /// would, without building it. `false` when the child is not a live
+    /// file-backed component.
     pub(super) fn refresh_local_component_props(
         &self,
         instance_key: &str,
@@ -117,8 +118,12 @@ impl FrontendSurfaceComponent {
         if !self.runtimes.lock().unwrap().contains_key(instance_key) {
             return false;
         }
-        let Some((compiled, resolved)) =
-            self.local_component(&recipe.host, recipe.owner.as_deref(), &recipe.alias)
+        let Some((compiled, resolved)) = self
+            .local_component(&recipe.host, recipe.owner.as_deref(), &recipe.alias)
+            .or_else(|| {
+                self.exported_component(&recipe.host, recipe.owner.as_deref(), &recipe.alias)
+                    .and_then(Result::ok)
+            })
         else {
             return false;
         };
@@ -238,6 +243,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             return Some(mesh_core_frontend::TemplateExpressionResult {
                 value,
                 service_reads: Vec::new(),
+                failed: false,
             });
         }
         let runtimes = self.runtimes.lock().ok()?;
@@ -250,6 +256,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                 Some(mesh_core_frontend::TemplateExpressionResult {
                     value,
                     service_reads,
+                    failed: false,
                 })
             }
             Err(error) => {
@@ -257,6 +264,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                 Some(mesh_core_frontend::TemplateExpressionResult {
                     value: serde_json::Value::Null,
                     service_reads: Vec::new(),
+                    failed: true,
                 })
             }
         }
@@ -271,6 +279,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             return Some(mesh_core_frontend::TemplateExpressionResult {
                 value,
                 service_reads: Vec::new(),
+                failed: false,
             });
         }
         let runtimes = self.runtimes.lock().ok()?;
@@ -283,6 +292,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                 Some(mesh_core_frontend::TemplateExpressionResult {
                     value,
                     service_reads,
+                    failed: false,
                 })
             }
             Err(error) => {
@@ -290,6 +300,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                 Some(mesh_core_frontend::TemplateExpressionResult {
                     value: serde_json::Value::Null,
                     service_reads: Vec::new(),
+                    failed: true,
                 })
             }
         }
@@ -308,6 +319,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             Ok((value, service_reads)) => Some(mesh_core_frontend::TemplateExpressionResult {
                 value,
                 service_reads,
+                failed: false,
             }),
             Err(error) => {
                 self.record_template_expression_failure(instance_key, expression.source(), error);

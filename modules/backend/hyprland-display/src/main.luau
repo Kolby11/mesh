@@ -23,10 +23,12 @@ local POLL_MS = 3000
 -- shows, so it re-reads shortly after one of those events and otherwise polls
 -- slowly. Without the socket it keeps the original poll.
 local WATCHED_EVENTS = { monitoradded = true, monitoraddedv2 = true, monitorremoved = true, monitorremovedv2 = true, focusedmon = true, focusedmonv2 = true, configreloaded = true }
+local HOTPLUG_EVENTS = { monitoradded = true, monitoraddedv2 = true, monitorremoved = true, monitorremovedv2 = true }
 local IDLE_POLL_MS = 60000
 local EVENT_DELAY_MS = 300
 local event_stream = nil
-local reopen = false
+local event_gen = 0
+local hotplug_timer = nil
 -- Hyprland's request socket beside the event socket; the monitor list is read
 -- there instead of starting `hyprctl`.
 local request_socket = nil
@@ -68,29 +70,6 @@ local function settled_poll_ms()
     return event_stream and IDLE_POLL_MS or POLL_MS
 end
 
-function on_stream_batch(self, program, lines, id)
-    if event_stream == nil or id ~= event_stream.id or dirty then return end
-    for _, line in lines do
-        if WATCHED_EVENTS[line:match("^(%w+)>>") or ""] then
-            dirty = true
-            mesh.service.set_poll_interval(EVENT_DELAY_MS)
-            return
-        end
-    end
-end
-
-function on_stream_closed(self, program, _success, id)
-    if sunset ~= nil and id == sunset.id then
-        sunset = nil
-        sunset_kelvin = nil
-        return
-    end
-    if event_stream ~= nil and id == event_stream.id then
-        event_stream = nil
-        dirty = false
-        mesh.service.set_poll_interval(settled_poll_ms())
-    end
-end
 local IDENTITY_KELVIN = 6000
 local DEFAULT_NIGHT_KELVIN = 4500
 
@@ -116,11 +95,11 @@ end
 
 local function read_outputs()
     local text
-    local reply = request_socket and mesh.socket_request(request_socket, "j/monitors")
+    local reply = request_socket and mesh.socket_request(request_socket, "j/monitors all")
     if reply and reply.success then
         text = reply.response
     else
-        local result = mesh.exec("hyprctl", { "monitors", "-j" })
+        local result = mesh.exec("hyprctl", { "monitors", "all", "-j" })
         if not result.success then return nil end
         text = result.stdout
     end
@@ -128,6 +107,7 @@ local function read_outputs()
     if not ok or type(list) ~= "table" then return nil end
     local outputs, vrr = {}, false
     for _, m in ipairs(list) do
+        local disabled = m.disabled == true
         local preset = tostring(m.colorManagementPreset or "")
         local scale = tonumber(m.scale) or 1
         if scale <= 0 then scale = 1 end
@@ -154,9 +134,10 @@ local function read_outputs()
             focused = m.focused == true,
             vrr = m.vrr == true,
             hdr = preset == "hdr" or preset == "hdredid",
+            disabled = disabled,
             modes = modes,
         }
-        if m.vrr == true then vrr = true end
+        if not disabled and m.vrr == true then vrr = true end
     end
     return outputs, vrr
 end
@@ -181,11 +162,11 @@ end
 
 -- Saved display profiles live in provider storage as `profiles`, a list of
 -- { name, auto, adaptive_sync, primary, outputs = { { name, description, mode,
--- x, y, scale, transform, hdr } } }. A profile output is matched to a connected
--- one by its description (make, model and serial), which survives a changed
--- connector name; the connector name only breaks ties between identical panels.
--- `primary` is the primary output's description. Outputs a profile does not
--- name keep their current settings; disabling an output is not supported.
+-- x, y, scale, transform, hdr, disabled } } }. A profile output is matched to a
+-- connected one by its description (make, model and serial), which survives a
+-- changed connector name; the connector name only breaks ties between identical
+-- panels. `primary` is the primary output's description. Outputs a profile does
+-- not name keep their current settings.
 local MAX_PROFILES = 32
 local MAX_NAME = 48
 local store = nil
@@ -196,6 +177,13 @@ local function stored_profiles()
     local list = store and store.profiles
     if type(list) ~= "table" then return {} end
     return list
+end
+
+local function has_auto_profiles()
+    for _, profile in ipairs(stored_profiles()) do
+        if profile.auto == true then return true end
+    end
+    return false
 end
 
 local function mode_of(output)
@@ -246,6 +234,10 @@ local function resolve_entries(entries, outputs)
 end
 
 local function entry_matches(entry, output)
+    local entry_disabled = entry.disabled == true
+    local output_disabled = output.disabled == true
+    if entry_disabled ~= output_disabled then return false end
+    if entry_disabled then return true end
     return entry.mode == mode_of(output)
         and entry.x == output.x and entry.y == output.y
         and math.abs((tonumber(entry.scale) or 1) - output.scale) < 0.001
@@ -268,7 +260,7 @@ local function profile_views(outputs, vrr)
         local complete = resolved == #entries and #entries == #outputs
         local primary = ""
         for i, entry in ipairs(entries) do
-            if paired[i] and entry.description == profile.primary then primary = paired[i].name end
+            if paired[i] and entry.disabled ~= true and entry.description == profile.primary then primary = paired[i].name end
         end
         views[#views + 1] = {
             name = profile.name,
@@ -339,6 +331,10 @@ local function monitor_code(output, scale, hdr, mode, x, y, transform)
         x or output.x, y or output.y, tostring(scale), transform or output.transform or 0, hdr and "hdr" or "auto")
 end
 
+local function monitor_disabled_code(name)
+    return string.format('hl.monitor({ output = "%s", disable = true })', name)
+end
+
 -- Odd transforms are quarter turns: the logical box swaps axes.
 local function logical_size(output, transform)
     local rotated = transform % 2 == 1
@@ -387,10 +383,32 @@ local function apply_night(enabled, kelvin)
     return sunset ~= nil
 end
 
+local function needs_events()
+    return session ~= nil and (mesh.service.has_consumers() or has_auto_profiles())
+end
+
+local function cancel_hotplug_timer()
+    if hotplug_timer then
+        task.cancel(hotplug_timer)
+        hotplug_timer = nil
+    end
+end
+
+local function schedule_hotplug_refresh()
+    cancel_hotplug_timer()
+    hotplug_timer = task.delay(EVENT_DELAY_MS, function()
+        hotplug_timer = nil
+        if not session or mesh.service.has_consumers() or not has_auto_profiles() then return end
+        refresh(false)
+    end)
+end
+
 local function subscribe()
+    if not needs_events() or event_stream then return end
+    local gen = event_gen
     local stream = subscribe_events()
-    -- Looking up the socket yields. Demand can disappear during the lookup.
-    if stream and (reopen or not mesh.service.has_consumers()) then
+    -- Looking up the socket yields. Demand or auto profiles can change during the lookup.
+    if stream and (gen ~= event_gen or not needs_events() or event_stream ~= nil) then
         mesh.close_stream(stream)
         return
     end
@@ -398,12 +416,66 @@ local function subscribe()
     mesh.service.set_poll_interval(settled_poll_ms())
 end
 
+local function sync_event_stream()
+    if needs_events() then
+        if not event_stream then subscribe() end
+    else
+        event_gen += 1
+        cancel_hotplug_timer()
+        if event_stream then mesh.close_stream(event_stream) end
+        event_stream = nil
+        dirty = false
+        mesh.service.set_poll_interval(settled_poll_ms())
+    end
+end
+
+function on_stream_batch(self, program, lines, id)
+    if event_stream == nil or id ~= event_stream.id then return end
+    if not mesh.service.has_consumers() then
+        if not has_auto_profiles() then return end
+        for _, line in lines do
+            if HOTPLUG_EVENTS[line:match("^(%w+)>>") or ""] then
+                schedule_hotplug_refresh()
+                return
+            end
+        end
+        return
+    end
+    if dirty then return end
+    for _, line in lines do
+        if WATCHED_EVENTS[line:match("^(%w+)>>") or ""] then
+            dirty = true
+            mesh.service.set_poll_interval(EVENT_DELAY_MS)
+            return
+        end
+    end
+end
+
+function on_stream_closed(self, program, _success, id)
+    if sunset ~= nil and id == sunset.id then
+        sunset = nil
+        sunset_kelvin = nil
+        return
+    end
+    if event_stream ~= nil and id == event_stream.id then
+        event_stream = nil
+        dirty = false
+        cancel_hotplug_timer()
+        mesh.service.set_poll_interval(settled_poll_ms())
+    end
+end
+
 function on_demand(self, active)
-    reopen = active
-    if active then return end
-    if event_stream then mesh.close_stream(event_stream) end
-    event_stream = nil
-    dirty = false
+    if active then
+        cancel_hotplug_timer()
+    else
+        local was_dirty = dirty
+        dirty = false
+        if was_dirty and has_auto_profiles() and session then
+            schedule_hotplug_refresh()
+        end
+    end
+    sync_event_stream()
 end
 
 function start(self)
@@ -414,10 +486,15 @@ function start(self)
         mesh.service.set_poll_interval(0)
         return
     end
-    if mesh.service.has_consumers() then subscribe() end
+    sync_event_stream()
     local saved = self.storage
     if saved.restored_session == session then
-        if mesh.service.has_consumers() then refresh(true) end
+        if mesh.service.has_consumers() then
+            refresh(true)
+        elseif has_auto_profiles() then
+            local outputs = read_outputs()
+            if outputs then known_key = connected_key(outputs) end
+        end
         return
     end
     refresh(true)
@@ -428,32 +505,44 @@ function start(self)
     if saved.night_light ~= nil then
         apply_night(saved.night_light == true, tonumber(saved.night_light_kelvin) or DEFAULT_NIGHT_KELVIN)
     end
-    local restore = {}
+    local would_enable = 0
     for _, output in ipairs(state.outputs) do
-        local scale = saved["scale:" .. output.name]
-        local hdr = saved["hdr:" .. output.name]
-        local mode = saved["mode:" .. output.name]
-        local px, py = tostring(saved["pos:" .. output.name] or ""):match("^(%-?%d+)x(%-?%d+)$")
-        px, py = tonumber(px), tonumber(py)
-        local transform = tonumber(saved["transform:" .. output.name])
-        local turned = transform ~= nil and transform ~= output.transform
-        local moved = px ~= nil and (px ~= output.x or py ~= output.y)
-        if (scale ~= nil and tonumber(scale) ~= output.scale) or (hdr ~= nil and hdr ~= output.hdr) or mode ~= nil or moved or turned then
-            restore[#restore + 1] = monitor_code(output, tonumber(scale) or output.scale, hdr == true, mode, px, py, transform)
+        local saved_disabled = saved["disabled:" .. output.name]
+        local want_disabled = saved_disabled == true or (saved_disabled == nil and output.disabled)
+        if not want_disabled then would_enable += 1 end
+    end
+    local restore_enable, restore_disable = {}, {}
+    for _, output in ipairs(state.outputs) do
+        local saved_disabled = saved["disabled:" .. output.name]
+        if saved_disabled == true then
+            if would_enable > 0 and not output.disabled then
+                restore_disable[#restore_disable + 1] = monitor_disabled_code(output.name)
+            end
+        elseif not output.disabled or saved_disabled == false then
+            local scale = saved["scale:" .. output.name]
+            local hdr = saved["hdr:" .. output.name]
+            local mode = saved["mode:" .. output.name]
+            local px, py = tostring(saved["pos:" .. output.name] or ""):match("^(%-?%d+)x(%-?%d+)$")
+            px, py = tonumber(px), tonumber(py)
+            local transform = tonumber(saved["transform:" .. output.name])
+            local turned = transform ~= nil and transform ~= output.transform
+            local moved = px ~= nil and (px ~= output.x or py ~= output.y)
+            local reenable = saved_disabled == false and output.disabled
+            if reenable or (scale ~= nil and tonumber(scale) ~= output.scale) or (hdr ~= nil and hdr ~= output.hdr) or mode ~= nil or moved or turned then
+                restore_enable[#restore_enable + 1] = monitor_code(output, tonumber(scale) or output.scale, hdr == true, mode, px, py, transform)
+            end
         end
     end
+    local restore = {}
+    for _, code in ipairs(restore_enable) do restore[#restore + 1] = code end
+    for _, code in ipairs(restore_disable) do restore[#restore + 1] = code end
     -- One eval, so the compositor sees the whole saved arrangement at once.
     if #restore > 0 then eval_ok(table.concat(restore, "\n")) end
     if mesh.service.has_consumers() then refresh(true) end
 end
 
 function on_poll(self)
-    if not session then return end
-    if reopen then
-        reopen = false
-        subscribe()
-    end
-    if not mesh.service.has_consumers() then return end
+    if not session or not mesh.service.has_consumers() then return end
     refresh(dirty)
     if dirty then
         dirty = false
@@ -468,6 +557,7 @@ function on_command_set_scale(self)
     if not output or not safe_name(output.name) or not scale or scale < 0.5 or scale > 4 then
         return { ok = false, error = "invalid output or scale" }
     end
+    if output.disabled then return { ok = false, error = "output is disabled" } end
     local ok = eval_ok(monitor_code(output, scale, output.hdr))
     if ok then self.storage["scale:" .. output.name] = scale end
     refresh(true)
@@ -480,6 +570,7 @@ function on_command_set_hdr(self)
     if not output or not safe_name(output.name) then
         return { ok = false, error = "unknown output" }
     end
+    if output.disabled then return { ok = false, error = "output is disabled" } end
     local enabled = payload.enabled == true
     local ok = eval_ok(monitor_code(output, output.scale, enabled))
     if ok then self.storage["hdr:" .. output.name] = enabled end
@@ -515,6 +606,7 @@ function on_command_set_mode(self)
     if not output or not safe_name(output.name) or not width then
         return { ok = false, error = "invalid output or mode" }
     end
+    if output.disabled then return { ok = false, error = "output is disabled" } end
     local mode = string.format("%sx%s@%d", width, height, math.floor(tonumber(hz) + 0.5))
     local ok = eval_ok(monitor_code(output, output.scale, output.hdr, mode))
     if ok then self.storage["mode:" .. output.name] = mode end
@@ -584,7 +676,7 @@ local function apply_layout(self, entries, push)
     local anchors = {}
     for _, entry in ipairs(entries) do
         local output = type(entry) == "table" and find_output(entry.name) or nil
-        if not output or not safe_name(output.name) then
+        if not output or output.disabled or not safe_name(output.name) then
             return { ok = false, error = "invalid output or position" }
         end
         local has_x, has_y = entry.x ~= nil, entry.y ~= nil
@@ -602,9 +694,11 @@ local function apply_layout(self, entries, push)
     end
     local boxes = {}
     for _, output in ipairs(state.outputs) do
-        local at = target[output.name]
-        local w, h = logical_size(output, at.transform)
-        boxes[#boxes + 1] = { name = output.name, x = at.x, y = at.y, w = w, h = h }
+        if not output.disabled then
+            local at = target[output.name]
+            local w, h = logical_size(output, at.transform)
+            boxes[#boxes + 1] = { name = output.name, x = at.x, y = at.y, w = w, h = h }
+        end
     end
     if push then
         if not push_apart(boxes, anchors) then return { ok = false, error = "outputs would overlap" } end
@@ -622,10 +716,12 @@ local function apply_layout(self, entries, push)
     end
     local codes, changed = {}, {}
     for _, output in ipairs(state.outputs) do
-        local at = target[output.name]
-        if at.x ~= output.x or at.y ~= output.y or at.transform ~= (output.transform or 0) then
-            codes[#codes + 1] = monitor_code(output, output.scale, output.hdr, nil, at.x, at.y, at.transform)
-            changed[#changed + 1] = output.name
+        if not output.disabled then
+            local at = target[output.name]
+            if at.x ~= output.x or at.y ~= output.y or at.transform ~= (output.transform or 0) then
+                codes[#codes + 1] = monitor_code(output, output.scale, output.hdr, nil, at.x, at.y, at.transform)
+                changed[#changed + 1] = output.name
+            end
         end
     end
     if #codes == 0 then return { ok = true } end
@@ -667,10 +763,65 @@ local function mode_available(output, mode)
     return false
 end
 
--- Applies full output settings (mode, position, scale, transform, HDR) and the
--- global adaptive-sync setting to the connected outputs the entries describe,
--- in one eval, and refuses a result that overlaps. Entries with no connected
--- output are ignored and outputs without an entry stay as they are.
+local function fallback_mode(output)
+    if output.width > 0 and output.height > 0 then
+        return mode_of(output)
+    end
+    if #output.modes > 0 then
+        local mw, mh, mhz = output.modes[1]:match("^(%d+)x(%d+)@([%d%.]+)")
+        if mw then
+            return string.format("%sx%s@%d", mw, mh, math.floor(tonumber(mhz) + 0.5))
+        end
+    end
+    return "preferred"
+end
+
+function on_command_set_enabled(self)
+    local payload = mesh.service.payload()
+    local output = find_output(payload.name)
+    if not output or not safe_name(output.name) then
+        return { ok = false, error = "unknown output" }
+    end
+    local enabled = payload.enabled == true
+    if not enabled then
+        if output.disabled then return { ok = true } end
+        local remaining = 0
+        for _, other in ipairs(state.outputs) do
+            if other.name ~= output.name and not other.disabled then
+                remaining += 1
+            end
+        end
+        if remaining == 0 then
+            return { ok = false, error = "cannot disable every output" }
+        end
+        local ok = eval_ok(monitor_disabled_code(output.name))
+        if ok then self.storage["disabled:" .. output.name] = true end
+        refresh(true)
+        return { ok = ok }
+    end
+    if not output.disabled then return { ok = true } end
+    local saved = self.storage
+    local scale = tonumber(saved["scale:" .. output.name]) or output.scale
+    local hdr = saved["hdr:" .. output.name]
+    if hdr == nil then hdr = output.hdr end
+    local mode = saved["mode:" .. output.name]
+    if type(mode) ~= "string" or not mode:match("^%d+x%d+@%d+$") or not mode_available(output, mode) then
+        mode = fallback_mode(output)
+    end
+    local px, py = tostring(saved["pos:" .. output.name] or ""):match("^(%-?%d+)x(%-?%d+)$")
+    local x, y = tonumber(px) or output.x, tonumber(py) or output.y
+    local transform = valid_transform(saved["transform:" .. output.name]) or output.transform or 0
+    local ok = eval_ok(monitor_code(output, scale, hdr == true, mode, x, y, transform))
+    if ok then self.storage["disabled:" .. output.name] = false end
+    refresh(true)
+    return { ok = ok }
+end
+
+-- Applies full output settings (mode, position, scale, transform, HDR, disabled)
+-- and the global adaptive-sync setting to the connected outputs the entries
+-- describe, in one eval, and refuses a result that overlaps or disables every
+-- output. Entries with no connected output are ignored and outputs without an
+-- entry stay as they are.
 apply_config = function(self, entries, adaptive_sync)
     if type(entries) ~= "table" or #entries == 0 then return { ok = false, error = "no outputs" } end
     local paired = resolve_entries(entries, state.outputs)
@@ -679,6 +830,7 @@ apply_config = function(self, entries, adaptive_sync)
         target[output.name] = {
             mode = mode_of(output), x = output.x, y = output.y, scale = output.scale,
             transform = output.transform or 0, hdr = output.hdr == true,
+            disabled = output.disabled == true,
         }
     end
     local matched = 0
@@ -686,47 +838,75 @@ apply_config = function(self, entries, adaptive_sync)
         local output = paired[i]
         if output then
             if not safe_name(output.name) then return { ok = false, error = "invalid output" } end
-            local x, y, scale = tonumber(entry.x), tonumber(entry.y), tonumber(entry.scale)
-            local transform = valid_transform(entry.transform)
-            if not x or not y or not scale or scale < 0.5 or scale > 4 or not transform
-                or type(entry.mode) ~= "string" or not entry.mode:match("^%d+x%d+@%d+$") then
-                return { ok = false, error = "invalid profile output" }
-            end
             local at = target[output.name]
-            at.x, at.y, at.scale, at.transform, at.hdr = math.floor(x + 0.5), math.floor(y + 0.5), scale, transform, entry.hdr == true
-            -- A mode this panel no longer offers keeps the one in use.
-            if mode_available(output, entry.mode) then at.mode = entry.mode end
+            if entry.disabled == true then
+                at.disabled = true
+            else
+                local x, y, scale = tonumber(entry.x), tonumber(entry.y), tonumber(entry.scale)
+                local transform = valid_transform(entry.transform)
+                if not x or not y or not scale or scale < 0.5 or scale > 4 or not transform
+                    or type(entry.mode) ~= "string" or not entry.mode:match("^%d+x%d+@%d+$") then
+                    return { ok = false, error = "invalid profile output" }
+                end
+                at.disabled = false
+                at.x, at.y, at.scale, at.transform, at.hdr = math.floor(x + 0.5), math.floor(y + 0.5), scale, transform, entry.hdr == true
+                -- A mode this panel no longer offers keeps the one in use.
+                if mode_available(output, entry.mode) then
+                    at.mode = entry.mode
+                elseif output.disabled then
+                    at.mode = fallback_mode(output)
+                end
+            end
             matched += 1
             changed[#changed + 1] = output
         end
     end
     if matched == 0 then return { ok = false, error = "no connected output matches" } end
+    local enabled_count = 0
+    for _, output in ipairs(state.outputs) do
+        if not target[output.name].disabled then enabled_count += 1 end
+    end
+    if enabled_count == 0 then return { ok = false, error = "cannot disable every output" } end
     local boxes = {}
     for _, output in ipairs(state.outputs) do
         local at = target[output.name]
-        local w, h = at.mode:match("^(%d+)x(%d+)@")
-        local rotated = at.transform % 2 == 1
-        local pw, ph = tonumber(rotated and h or w), tonumber(rotated and w or h)
-        boxes[#boxes + 1] = {
-            name = output.name, x = at.x, y = at.y,
-            w = math.floor(pw / at.scale + 0.5), h = math.floor(ph / at.scale + 0.5),
-        }
+        if not at.disabled then
+            local w, h = at.mode:match("^(%d+)x(%d+)@")
+            if w and h then
+                local rotated = at.transform % 2 == 1
+                local pw, ph = tonumber(rotated and h or w), tonumber(rotated and w or h)
+                boxes[#boxes + 1] = {
+                    name = output.name, x = at.x, y = at.y,
+                    w = math.floor(pw / at.scale + 0.5), h = math.floor(ph / at.scale + 0.5),
+                }
+            end
+        end
     end
     for i = 1, #boxes do
         for j = i + 1, #boxes do
             if boxes_overlap(boxes[i], boxes[j]) then return { ok = false, error = "outputs would overlap" } end
         end
     end
-    local codes, touched = {}, {}
+    -- Enable/configure rules run before disable rules so the compositor never
+    -- passes through zero active outputs while swapping screens in one eval.
+    local enable_codes, disable_codes, touched = {}, {}, {}
     for _, output in ipairs(changed) do
         local at = target[output.name]
         touched[#touched + 1] = output.name
-        if at.mode ~= mode_of(output) or at.x ~= output.x or at.y ~= output.y
+        if at.disabled then
+            if not output.disabled then
+                disable_codes[#disable_codes + 1] = monitor_disabled_code(output.name)
+            end
+        elseif output.disabled
+            or at.mode ~= mode_of(output) or at.x ~= output.x or at.y ~= output.y
             or math.abs(at.scale - output.scale) > 0.001 or at.transform ~= (output.transform or 0)
             or at.hdr ~= (output.hdr == true) then
-            codes[#codes + 1] = monitor_code(output, at.scale, at.hdr, at.mode, at.x, at.y, at.transform)
+            enable_codes[#enable_codes + 1] = monitor_code(output, at.scale, at.hdr, at.mode, at.x, at.y, at.transform)
         end
     end
+    local codes = {}
+    for _, code in ipairs(enable_codes) do codes[#codes + 1] = code end
+    for _, code in ipairs(disable_codes) do codes[#codes + 1] = code end
     local vrr_changed = type(adaptive_sync) == "boolean" and adaptive_sync ~= state.adaptive_sync
     if vrr_changed then
         codes[#codes + 1] = string.format("hl.config({ misc = { vrr = %d } })", adaptive_sync and 1 or 0)
@@ -736,11 +916,14 @@ apply_config = function(self, entries, adaptive_sync)
     if ok then
         for _, name in ipairs(touched) do
             local at = target[name]
-            self.storage["pos:" .. name] = string.format("%dx%d", at.x, at.y)
-            self.storage["transform:" .. name] = at.transform
-            self.storage["scale:" .. name] = at.scale
-            self.storage["mode:" .. name] = at.mode
-            self.storage["hdr:" .. name] = at.hdr
+            self.storage["disabled:" .. name] = at.disabled
+            if not at.disabled then
+                self.storage["pos:" .. name] = string.format("%dx%d", at.x, at.y)
+                self.storage["transform:" .. name] = at.transform
+                self.storage["scale:" .. name] = at.scale
+                self.storage["mode:" .. name] = at.mode
+                self.storage["hdr:" .. name] = at.hdr
+            end
         end
         if vrr_changed then self.storage.adaptive_sync = adaptive_sync end
     end
@@ -784,9 +967,10 @@ function on_command_save_profile(self)
     for _, output in ipairs(state.outputs) do
         outputs[#outputs + 1] = {
             name = output.name, description = output.description, mode = mode_of(output),
-            x = output.x, y = output.y, scale = output.scale, transform = output.transform or 0, hdr = output.hdr == true,
+            x = output.x, y = output.y, scale = output.scale, transform = output.transform or 0,
+            hdr = output.hdr == true, disabled = output.disabled == true,
         }
-        if output.name == payload.primary then primary = output.description end
+        if not output.disabled and output.name == payload.primary then primary = output.description end
     end
     local record = {
         name = name, auto = index ~= nil and list[index].auto == true or false,
@@ -816,7 +1000,9 @@ function on_command_delete_profile(self)
     local index = profile_index(list, mesh.service.payload().name)
     if not index then return { ok = false, error = "unknown profile" } end
     table.remove(list, index)
-    return write_profiles(self, list)
+    local result = write_profiles(self, list)
+    sync_event_stream()
+    return result
 end
 
 function on_command_rename_profile(self)
@@ -837,5 +1023,7 @@ function on_command_set_profile_auto(self)
     local index = profile_index(list, payload.name)
     if not index then return { ok = false, error = "unknown profile" } end
     list[index].auto = payload.enabled == true
-    return write_profiles(self, list)
+    local result = write_profiles(self, list)
+    sync_event_stream()
+    return result
 end

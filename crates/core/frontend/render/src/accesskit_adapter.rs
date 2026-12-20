@@ -60,6 +60,9 @@ fn accesskit_node(node: &AccessibilityTreeNode) -> (AccessKitNodeId, Node) {
             AccessibilityOrientation::Vertical => Orientation::Vertical,
         });
     }
+    if let Some(level) = node.info.level {
+        accesskit_node.set_level(usize::from(level));
+    }
     if node.info.focusable {
         accesskit_node.add_action(Action::Focus);
     }
@@ -180,6 +183,7 @@ fn role_for(role: &AccessibilityRole) -> Role {
         AccessibilityRole::TabList => Role::TabList,
         AccessibilityRole::TabPanel => Role::TabPanel,
         AccessibilityRole::Separator => Role::Splitter,
+        AccessibilityRole::Heading => Role::Heading,
         AccessibilityRole::Custom(_) => Role::GenericContainer,
     }
 }
@@ -337,5 +341,39 @@ mod tests {
                 .iter()
                 .any(|(id, _)| *id == AccessKitNodeId(22))
         );
+    }
+
+    #[test]
+    fn accesskit_update_publishes_heading_role_and_level() {
+        let mut root = node("box", 40);
+        let mut heading = node("text", 41);
+        heading.attributes.insert(Prop::Role, "heading".into());
+        heading.attributes.insert(Prop::AriaLevel, "2".into());
+        heading
+            .attributes
+            .insert(Prop::Content, "Display Settings".into());
+        let mut unlevelled = node("text", 42);
+        unlevelled.attributes.insert(Prop::Role, "heading".into());
+        unlevelled
+            .attributes
+            .insert(Prop::Content, "Section".into());
+        root.children.push(heading);
+        root.children.push(unlevelled);
+
+        let update = build_accesskit_runtime_update(&root);
+        let find = |id| {
+            update
+                .nodes
+                .iter()
+                .find(|(node_id, _)| *node_id == AccessKitNodeId(id))
+                .map(|(_, node)| node)
+                .expect("node")
+        };
+
+        assert_eq!(find(41).role(), Role::Heading);
+        assert_eq!(find(41).level(), Some(2));
+        assert_eq!(find(41).label(), Some("Display Settings"));
+        assert_eq!(find(42).role(), Role::Heading);
+        assert_eq!(find(42).level(), None);
     }
 }

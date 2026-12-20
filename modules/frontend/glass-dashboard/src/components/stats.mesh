@@ -31,7 +31,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local system = require("mesh.system")
+local system_model = require("@mesh/system/model")
 
 local METER_HEIGHT = 92
 local HISTORY_HEIGHT = 54
@@ -41,24 +41,6 @@ available = false
 meters = {}
 history = {}
 network_label = ""
-
-local function percent(used, total)
-    if not total or total <= 0 then
-        return 0
-    end
-    return math.clamp((used or 0) / total * 100, 0, 100)
-end
-
-local function bytes(value)
-    local units = { "B", "KB", "MB", "GB", "TB" }
-    local unit = 1
-    value = value or 0
-    while value >= 1024 and unit < #units do
-        value /= 1024
-        unit += 1
-    end
-    return string.format(unit <= 2 and "%.0f %s" or "%.1f %s", value, units[unit])
-end
 
 local function meter(id, glyph, label, value, fraction)
     return {
@@ -71,15 +53,14 @@ local function meter(id, glyph, label, value, fraction)
 end
 
 effect(function()
-    available = system.available
-    local cpu = system.cpu
-    local memory = percent(system.memory_used, system.memory_total)
-    local disk = percent(system.disk_used, system.disk_total)
-    local temperature = system.temperature
+    local snap = system_model.snapshot()
+    available = snap.available
+    local cpu, mem, disk, net = snap.cpu, snap.memory, snap.disk, snap.network
+    local temperature = cpu.temperature
     meters = {
-        meter("cpu", "utilities-system-monitor", t("stats.cpu"), string.format("%d%%", math.floor(cpu + 0.5)), cpu / 100),
-        meter("memory", "memory", t("stats.memory"), string.format("%d%%", math.floor(memory + 0.5)), memory / 100),
-        meter("disk", "drive-harddisk", t("stats.disk"), string.format("%d%%", math.floor(disk + 0.5)), disk / 100),
+        meter("cpu", cpu.icon, t("stats.cpu"), string.format("%d%%", cpu.percent), cpu.ratio),
+        meter("memory", mem.icon, t("stats.memory"), string.format("%d%%", mem.percent), mem.ratio),
+        meter("disk", disk.icon, t("stats.disk"), string.format("%d%%", disk.percent), disk.ratio),
         meter(
             "temperature",
             "sensors-temperature",
@@ -89,7 +70,7 @@ effect(function()
         ),
     }
     local points = {}
-    local samples = system.cpu_history
+    local samples = cpu.history
     for index = 1, HISTORY_POINTS do
         local sample = samples[#samples - HISTORY_POINTS + index] or 0
         points[index] = {
@@ -99,8 +80,8 @@ effect(function()
     end
     history = points
     network_label = available and t("stats.network", {
-        down = bytes(system.net_rx) .. "/s",
-        up = bytes(system.net_tx) .. "/s",
+        down = net.rx_text,
+        up = net.tx_text,
     }) or ""
 end)
 </script>

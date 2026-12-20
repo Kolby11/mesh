@@ -5,7 +5,7 @@ use crate::{
     document::Document,
     knowledge::{css::CSS_PROPERTIES, mesh_api::{DEMAND_DESCRIPTION, DEMAND_HOOK, MESH_API_ENTRIES, REACTIVE_GLOBALS}, tags::TAG_DEFS},
     module_registry::ModuleRegistry,
-    util::{Block, block_at_offset, position_to_offset},
+    util::{Block, StyleContext, block_at_offset, position_to_offset, style_context_at},
 };
 
 pub fn hover(doc: &Document, position: Position, registry: &ModuleRegistry) -> Option<Hover> {
@@ -98,6 +98,17 @@ fn hover_style(doc: &Document, content: &str, offset: usize) -> Option<String> {
         return Some(markdown);
     }
 
+    if let Some(markdown) = hover_context(content, offset) {
+        return Some(markdown);
+    }
+
+    if matches!(
+        style_context_at(content, offset),
+        StyleContext::AtRulePrelude { ref rule, .. } if rule == "context"
+    ) {
+        return None;
+    }
+
     let word = word_at(content, offset);
     if word.is_empty() {
         return None;
@@ -117,6 +128,96 @@ fn hover_style(doc: &Document, content: &str, offset: usize) -> Option<String> {
     }
 
     None
+}
+
+fn hover_context(content: &str, offset: usize) -> Option<String> {
+    let offset = offset.min(content.len());
+    let (word_start, word_end) = if content.as_bytes().get(offset) == Some(&b'@') {
+        word_span_at(content, offset + 1)
+    } else {
+        word_span_at(content, offset)
+    };
+    if word_start == word_end {
+        return None;
+    }
+    let word = &content[word_start..word_end];
+
+    if word_start > 0
+        && content.as_bytes()[word_start - 1] == b'@'
+        && word.eq_ignore_ascii_case("context")
+        && matches!(
+            style_context_at(content, word_end),
+            StyleContext::AtRule { ref prefix } if prefix.eq_ignore_ascii_case("context")
+        )
+    {
+        return Some(context_at_rule_markdown());
+    }
+
+    match style_context_at(content, offset) {
+        StyleContext::AtRulePrelude { rule, key: None } if rule == "context" => {
+            context_key_markdown(word)
+        }
+        StyleContext::AtRulePrelude {
+            rule,
+            key: Some(key),
+        } if rule == "context" => context_value_markdown(&key, word),
+        _ => None,
+    }
+}
+
+fn context_at_rule_markdown() -> String {
+    let keys = mesh_core_theme::ContextVocabulary::shared()
+        .keys()
+        .collect::<Vec<_>>()
+        .join("`, `");
+    format!(
+        "**`@context`**\n\nRules that apply where the inherited context set satisfies every `(key: value)` term.\n\nKeys: `{keys}`"
+    )
+}
+
+fn context_key_markdown(key: &str) -> Option<String> {
+    let vocabulary = mesh_core_theme::ContextVocabulary::shared();
+    let spec = vocabulary.key(key)?;
+    let mut lines = vec![
+        format!("**`{key}`** context key"),
+        format!("Values: `{}`", spec.values.join("` | `")),
+    ];
+    if let Some(default) = &spec.default {
+        lines.push(format!("Default: `{default}`"));
+    } else if let Some(derive) = &spec.derive {
+        lines.push(format!(
+            "Default: derived from `{}` and `{}`",
+            derive.from[0], derive.from[1]
+        ));
+    }
+    if spec.ordered {
+        lines.push("Ordered: a value also matches every value before it.".to_string());
+    }
+    if spec.open {
+        lines.push(
+            "Open: writers may lead with a custom value followed by a fallback.".to_string(),
+        );
+    }
+    Some(lines.join("\n\n"))
+}
+
+fn context_value_markdown(key: &str, value: &str) -> Option<String> {
+    let vocabulary = mesh_core_theme::ContextVocabulary::shared();
+    let spec = vocabulary.key(key)?;
+    let chain = vocabulary.chain(key, value).ok()?;
+    let chain_display = chain
+        .iter()
+        .map(|entry| &**entry)
+        .collect::<Vec<_>>()
+        .join(" → ");
+    let mut lines = vec![
+        format!("**`{key}: {value}`**"),
+        format!("a `{value}` node matches: `{chain_display}`"),
+    ];
+    if spec.default.as_deref() == Some(value) {
+        lines.push(format!("Default value for `{key}`."));
+    }
+    Some(lines.join("\n\n"))
 }
 
 fn hover_script(
@@ -290,6 +391,94 @@ audio.set_volume()
         assert!(command.contains("Typed command declared by `mesh.audio`."));
     }
 
+    #[test]
+    fn context_prelude_hover_explains_at_rule_keys_and_values() {
+        let source = r#"<template><box class="frame" /></template>
+
+<style>
+@context (form: glyph) and (density: compact) {
+  .frame { gap: 4px; }
+}
+@context (content: detail) {
+  .frame { padding: 8px; }
+}
+</style>
+"#;
+        let doc = Document::new(Url::parse("file:///test.mesh").unwrap(), source.into());
+        let registry = ModuleRegistry::empty();
+
+        let at_pos = source.find("@context").unwrap();
+        for offset in [at_pos, at_pos + 1, at_pos + 4] {
+            let markdown = hover_at(&doc, offset, &registry);
+            assert!(markdown.contains("`@context`"), "{markdown}");
+            assert!(markdown.contains("orientation"), "{markdown}");
+        }
+
+        let form_pos = source.find("form").unwrap();
+        let form_hover = hover_at(&doc, form_pos + 2, &registry);
+        assert!(form_hover.contains("`form`"), "{form_hover}");
+        assert!(form_hover.contains("glyph"), "{form_hover}");
+        assert!(form_hover.contains("Default: `regular`"), "{form_hover}");
+
+        let glyph_pos = source.find("glyph").unwrap();
+        let glyph_hover = hover_at(&doc, glyph_pos + 2, &registry);
+        assert!(glyph_hover.contains("glyph → compact → regular"), "{glyph_hover}");
+
+        let density_pos = source.find("density").unwrap();
+        let density_hover = hover_at(&doc, density_pos + 3, &registry);
+        assert!(density_hover.contains("`density`"), "{density_hover}");
+        assert!(density_hover.contains("spacious"), "{density_hover}");
+
+        let compact_pos = source.find("compact").unwrap();
+        let compact_hover = hover_at(&doc, compact_pos + 3, &registry);
+        assert!(compact_hover.contains("`density: compact`"), "{compact_hover}");
+        assert!(compact_hover.contains("matches: `compact`"), "{compact_hover}");
+
+        let content_pos = source.find("content").unwrap();
+        let content_hover = hover_at(&doc, content_pos + 3, &registry);
+        assert!(content_hover.contains("derived from `form` and `density`"), "{content_hover}");
+        assert!(content_hover.contains("Ordered"), "{content_hover}");
+
+        let detail_pos = source.find("detail").unwrap();
+        let detail_hover = hover_at(&doc, detail_pos + 2, &registry);
+        assert!(detail_hover.contains("detail → useful → essential"), "{detail_hover}");
+
+        let gap_pos = source.find("gap").unwrap();
+        let gap_hover = hover_at(&doc, gap_pos + 1, &registry);
+        assert!(gap_hover.contains("`gap`"), "{gap_hover}");
+    }
+
+    #[test]
+    fn context_prelude_hover_ignores_unknown_terms_and_does_not_leak_outside() {
+        let source = r#"<template><box class="form" /></template>
+
+<style>
+@context (color: red) and (form: bogus) {
+  .form { color: red; }
+}
+</style>
+"#;
+        let doc = Document::new(Url::parse("file:///test.mesh").unwrap(), source.into());
+        let registry = ModuleRegistry::empty();
+
+        // Unknown context key `color` inside `@context (...)` does not fall through to CSS `color`.
+        let unknown_key = source.find("color").unwrap();
+        assert!(hover(&doc, offset_to_position(&doc.source, unknown_key + 2), &registry).is_none());
+
+        // Unknown context value `bogus` returns no hover.
+        let unknown_value = source.find("bogus").unwrap();
+        assert!(hover(&doc, offset_to_position(&doc.source, unknown_value + 2), &registry).is_none());
+
+        // Class selector `.form` does not trigger context key hover.
+        let selector_form = source.rfind("form").unwrap();
+        assert!(hover(&doc, offset_to_position(&doc.source, selector_form + 2), &registry).is_none());
+
+        // Real CSS property `color` inside the rule body still hovers normally.
+        let css_color = source.rfind("color").unwrap();
+        let markdown = hover_at(&doc, css_color + 2, &registry);
+        assert!(markdown.contains("`color`"), "{markdown}");
+    }
+
     fn hover_at(doc: &Document, offset: usize, registry: &ModuleRegistry) -> String {
         let hover = hover(doc, offset_to_position(&doc.source, offset), registry).expect("hover");
         let HoverContents::Markup(markdown) = hover.contents else {
@@ -356,6 +545,11 @@ fn prop_call_name_at(source: &str, offset: usize) -> Option<&str> {
 
 /// Extract the word (alphanumeric + hyphens) around a byte offset.
 fn word_at(source: &str, offset: usize) -> &str {
+    let (start, end) = word_span_at(source, offset);
+    &source[start..end]
+}
+
+fn word_span_at(source: &str, offset: usize) -> (usize, usize) {
     let offset = offset.min(source.len());
     let bytes = source.as_bytes();
 
@@ -373,5 +567,5 @@ fn word_at(source: &str, offset: usize) -> &str {
         .map(|p| p + offset)
         .unwrap_or(source.len());
 
-    &source[start..end]
+    (start, end)
 }

@@ -41,8 +41,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local ok, notifications = pcall(require, "mesh.notifications")
-if not ok then notifications = nil end
+local notifications = require("@mesh/notifications/model")
 
 ready = false
 dnd = false
@@ -51,27 +50,26 @@ total = 0
 more_text = ""
 
 effect(function()
-    ready = notifications ~= nil and notifications.available
-    dnd = ready and notifications.dnd
+    local status = notifications.status()
+    ready = status.available
+    dnd = status.dnd
     local list = {}
-    local all = ready and notifications.notifications or {}
-    for _, note in all do
-        if #list >= 5 then break end
-        local app = (note.app_name or "") ~= "" and note.app_name or t("clip.app")
+    for _, note in notifications.list({ limit = 5 }) do
+        local app = note.app_name ~= "" and note.app_name or t("clip.app")
         list[#list + 1] = {
             id = note.id,
-            summary = note.summary or "",
-            meta = (note.body or "") ~= "" and (app .. " — " .. note.body) or app,
+            summary = note.summary,
+            meta = note.body ~= "" and (app .. " — " .. note.body) or app,
         }
     end
     notes = list
-    total = #all
+    total = status.count
     more_text = total > #list and t("clip.more", { count = tostring(total - #list) }) or ""
 end)
 
-function onDone(id) if ready then notifications.dismiss(id) end end
-function onClear() if ready then notifications.clear() end end
-function onQuiet() if ready then notifications.set_dnd(not dnd) end end
+function onDone(id) notifications.dismiss(id) end
+function onClear() notifications.clear() end
+function onQuiet() notifications.toggle_dnd() end
 </script>
 
 <style>

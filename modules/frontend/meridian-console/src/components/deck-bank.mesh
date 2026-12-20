@@ -5,7 +5,7 @@
 </template>
 <script>
 local t = import("mesh.i18n", "t")
-local wm = require("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 decks = {}
 effect(function()
     local list = {}
@@ -14,20 +14,21 @@ effect(function()
         if n == 0 then return t("empty") end
         return t(n == 1 and "window_one" or "window_many", { w = tostring(n) })
     end
-    for _, ws in wm.workspaces do
+    for _, ws in workspaces.list() do
         if ws.id > 0 then
-            table.insert(list, {id = ws.id, name = ws.name, count = count_label(ws.windows), active = ws.id == wm.active_workspace, label = t("deck", {n = ws.name, w = tostring(ws.windows)})})
+            table.insert(list, {id = ws.id, name = ws.name, count = count_label(ws.windows), active = ws.active, label = t("deck", {n = ws.name, w = tostring(ws.windows)})})
         end
     end
     -- A compositor that reports no workspace list still has the current one.
     if #list == 0 then
-        local id = wm.active_workspace
+        local state = workspaces.status()
+        local id = state.available and state.active or 1
         local name = tostring(id)
         table.insert(list, {id = id, name = name, count = count_label(0), active = true, label = t("deck", {n = name, w = "0"})})
     end
     decks = list
 end)
-function focus(id) if wm.available then wm.focus_workspace(id) end end
+function focus(id) workspaces.focus(id) end
 </script>
 <style>
 .deck { width: 100%; justify-content: space-between; align-items: center; }

@@ -25,7 +25,7 @@
 <script lang="luau">
 local MediaCard = require("./media-card.mesh")
 local WeatherCard = require("./weather-card.mesh")
-local weather = require("mesh.weather")
+local weather = require("@mesh/weather/model")
 local t = import("mesh.i18n", "t")
 
 clock = ""
@@ -39,13 +39,14 @@ local function tick()
 end
 
 effect(function()
-    if weather.available then
-        local parts = {tostring(math.round(weather.temperature)) .. " °" .. weather.unit}
-        if weather.condition and weather.condition ~= "" then
-            parts[#parts + 1] = t("weather." .. weather.condition)
+    local wx = weather.current()
+    if wx.available then
+        local parts = {tostring(math.round(wx.temperature)) .. " °" .. wx.unit}
+        if wx.condition ~= "" then
+            parts[#parts + 1] = t("weather." .. wx.condition)
         end
-        if weather.location and weather.location ~= "" then
-            parts[#parts + 1] = weather.location
+        if wx.location ~= "" then
+            parts[#parts + 1] = wx.location
         end
         forecast = table.concat(parts, " · ")
     else
@@ -90,7 +91,7 @@ end
     .paper-clock { padding: 0; border: 0; background-image: none; box-shadow: none; backdrop-filter: none; }
     .paper-time { height: 114px; font-size: 96px; }
     .retro { padding-inline: 32px; }
-    .rail { padding-inline: 14px 16px; flex-direction: row; flex-wrap: wrap; gap: 24px; }
+    .rail { padding-left: 16px; padding-right: 16px; flex-direction: row; flex-wrap: wrap; gap: 24px; }
 
     @container (max-width: 800px) {
         .canvas { padding-inline: 20px; }

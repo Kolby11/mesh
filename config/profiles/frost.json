@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "revision": 1,
+  "revision": 8,
   "from": {
     "module": "@mesh/frost-desktop"
   },
@@ -13,11 +13,18 @@
   "nodeSlots": {},
   "settings": {
     "shell": {
-      "theme": {
-        "active": "@mesh/frost:frost"
-      },
       "fonts": {
-        "ui_family": "DejaVu Sans"
+        "ui_family": "UbuntuMono Nerd Font Mono"
+      },
+      "icons": {
+        "default_pack": "Papirus"
+      },
+      "theme": {
+        "active": "@mesh/prompt:prompt",
+        "tokens": {
+          "color-on-primary": "#ffffff",
+          "color-primary": "#0a6fe0"
+        }
       }
     }
   }

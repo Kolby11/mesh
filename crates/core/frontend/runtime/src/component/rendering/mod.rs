@@ -632,9 +632,11 @@ impl FrontendSurfaceComponent {
         self.composition_occurrences.borrow_mut().clear();
         self.has_promoted_popover_wrappers.set(false);
         self.has_error_placeholders.set(false);
-        self.template_expression_failure.borrow_mut().take();
+        self.template_expression_failures_this_pass
+            .borrow_mut()
+            .clear();
+        self.projected_memo_entries_this_build.borrow_mut().clear();
         let tree_build_started = std::time::Instant::now();
-        let fallback_tree = selective.map(|(previous, _)| previous);
         let root_context = self.root_context_writes(theme);
         let mut tree = if let Some(runtime_failure) = self.runtime_failure.borrow().clone() {
             self.build_error_widget(&self.compiled.manifest.package.id, runtime_failure)
@@ -642,7 +644,7 @@ impl FrontendSurfaceComponent {
             let _ambient = mesh_core_elements::style::AmbientContextGuard::enter(
                 mesh_core_theme::ContextSetId::DEFAULT.derive(root_context),
             );
-            self.compiled.build_tree_for_finalization(
+            let built = self.compiled.build_tree_for_finalization(
                 theme,
                 width,
                 height,
@@ -650,23 +652,15 @@ impl FrontendSurfaceComponent {
                 self.root_instance_key(),
                 self,
                 selective,
-            )
+            );
+            self.settle_projected_memo_stamps();
+            built
         };
-        if let Some((_failed_instance_key, failure)) =
-            self.template_expression_failure.borrow_mut().take()
-        {
-            self.composition_occurrences.borrow_mut().clear();
-            self.pending_surface_states.borrow_mut().clear();
-            self.portal_hidden_bindings.borrow_mut().clear();
-            tree = fallback_tree
-                .cloned()
-                .or_else(|| self.last_tree.clone())
-                .unwrap_or_else(|| {
-                    self.build_error_widget(&self.compiled.manifest.package.id, failure)
-                });
-        } else {
+        if selective.is_none() {
+            self.reconcile_template_expression_failures_after_build();
+        }
+        if self.active_template_expression_issues.borrow().is_empty() {
             self.template_patch_recovery_pending.set(false);
-            self.resolve_template_expression_failure(self.root_instance_key());
         }
         if let Err(error) = mesh_core_elements::validate_widget_tree(&tree) {
             tracing::error!(
@@ -750,6 +744,7 @@ impl FrontendSurfaceComponent {
         // set, so gate on what the hooks did rather than on their existence.
         let can_selectively_build = root_lifecycle_settled
             && !self.template_patch_recovery_pending.get()
+            && self.active_template_expression_issues.borrow().is_empty()
             && !selective_rebuild_nodes.is_empty()
             && self.selective_service_build_supported
             && !self.effects_changed_templates;
@@ -785,12 +780,14 @@ impl FrontendSurfaceComponent {
             self.build_tree_with_surface_css_props(theme, width, height, surface_css_props)
         };
         if scope_is_safe
-            && let Some(affected) = self
+            && let Some(changed_layout) = self.layout_state.changed_nodes.as_ref()
+            && let Some(mut affected) = self
                 .last_tree
                 .as_ref()
                 .or(previous.as_ref())
                 .and_then(|previous| runtime_tree::narrow_script_dirty_roots(previous, &tree))
         {
+            affected.extend(changed_layout.iter().copied());
             if self.profiling_enabled {
                 let mut full_affected = affected.clone();
                 narrow_expand_ancestors(&tree, &affected, &mut full_affected);

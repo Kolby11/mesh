@@ -1639,22 +1639,21 @@ impl FrontendSurfaceComponent {
             .collect()
     }
 
-    pub(super) fn slider_step_value(
+    pub(super) fn slider_behavior_state(
         &self,
         tree: &WidgetNode,
         slider_key: &str,
-        delta: f32,
-    ) -> Option<f32> {
+    ) -> Option<mesh_core_interaction::SliderState> {
         let node = find_node_by_key(tree, slider_key)?;
         let min = node
             .attributes
             .get(Prop::Min)
-            .and_then(|value| value.parse::<f32>().ok())
+            .and_then(|value| value.parse::<f64>().ok())
             .unwrap_or(0.0);
         let max = node
             .attributes
             .get(Prop::Max)
-            .and_then(|value| value.parse::<f32>().ok())
+            .and_then(|value| value.parse::<f64>().ok())
             .unwrap_or(100.0);
         if max <= min {
             return None;
@@ -1662,17 +1661,26 @@ impl FrontendSurfaceComponent {
 
         let current = self
             .slider_value(tree, slider_key)
+            .map(f64::from)
             .unwrap_or(min)
             .clamp(min, max);
         let step = node
             .attributes
             .get(Prop::Step)
-            .and_then(|value| value.parse::<f32>().ok())
+            .and_then(|value| value.parse::<f64>().ok())
             .filter(|value| *value > 0.0)
             .unwrap_or_else(|| ((max - min) / 20.0).max(0.01));
-        let raw_next = (current + delta * step).clamp(min, max);
-        let stepped = (((raw_next - min) / step).round() * step + min).clamp(min, max);
-        Some(stepped)
+        let vertical = node
+            .attributes
+            .get(Prop::Orient)
+            .is_some_and(|v| v == "vertical");
+        Some(mesh_core_interaction::SliderState {
+            value: current,
+            min,
+            max,
+            step,
+            vertical,
+        })
     }
 }
 

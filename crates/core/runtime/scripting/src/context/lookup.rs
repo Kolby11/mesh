@@ -109,7 +109,14 @@ pub(super) fn map_lua_error(err: mlua::Error) -> ScriptError {
 fn extract_script_error(err: &mlua::Error) -> Option<ScriptError> {
     match err {
         mlua::Error::CallbackError { cause, .. } => extract_script_error(cause),
-        mlua::Error::ExternalError(err) => err.downcast_ref::<ScriptError>().cloned(),
+        mlua::Error::ExternalError(err) => err
+            .downcast_ref::<ScriptError>()
+            .cloned()
+            .or_else(|| {
+                err.downcast_ref::<crate::policy::ResourceLimit>()
+                    .cloned()
+                    .map(ScriptError::ResourceLimit)
+            }),
         _ => None,
     }
 }

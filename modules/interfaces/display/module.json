@@ -1,13 +1,13 @@
 {
   "name": "@mesh/display-interface",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Standard display output and comfort contract, independent of its providers.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.display",
-      "version": "1.3",
+      "version": "1.4",
       "domain": "display",
       "relationship": "base",
       "contract": {
@@ -56,6 +56,7 @@
           "set_position": "(name: string, x: int, y: int) -> Result",
           "set_layout": "(positions: OutputPosition[]) -> Result",
           "set_transform": "(name: string, transform: int) -> Result",
+          "set_enabled": "(name: string, enabled: boolean) -> Result",
           "save_profile": "(name: string, primary: string) -> Result",
           "apply_profile": "(name: string) -> Result",
           "apply_config": "(outputs: ProfileOutput[], adaptive_sync: boolean) -> Result",
@@ -80,6 +81,7 @@
             "focused": "boolean",
             "vrr": "boolean",
             "hdr": "boolean",
+            "disabled": "boolean",
             "modes": "string[]"
           },
           "OutputPosition": {
@@ -96,7 +98,8 @@
             "y": "int",
             "scale": "float",
             "transform": "int",
-            "hdr": "boolean"
+            "hdr": "boolean",
+            "disabled": "boolean"
           },
           "Profile": {
             "name": "string",
@@ -137,6 +140,9 @@
               "service.display.control"
             ],
             "set_transform": [
+              "service.display.control"
+            ],
+            "set_enabled": [
               "service.display.control"
             ],
             "save_profile": [

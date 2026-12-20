@@ -1,5 +1,5 @@
 {
-  "revision": 204,
+  "revision": 207,
   "schemaVersion": 1,
   "shell": {
     "fonts": {
@@ -12,6 +12,9 @@
     },
     "icons": {
       "default_pack": "Breeze_Light"
+    },
+    "layout": {
+      "dock_side": "left"
     },
     "render": {
       "blur": {

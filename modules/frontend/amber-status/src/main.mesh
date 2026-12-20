@@ -48,17 +48,12 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 
-local function optional(name)
-    local ok, service = pcall(require, name)
-    return ok and service or nil
-end
-
-local wm = optional("mesh.wm")
+local workspaces_model = require("@mesh/workspaces/model")
 local audio = require("@mesh/audio/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
-local system = optional("mesh.system")
-local notifications = optional("mesh.notifications")
+local system_model = require("@mesh/system/model")
+local notifications = require("@mesh/notifications/model")
 
 local SETTINGS = "@mesh/settings"
 
@@ -68,38 +63,25 @@ local function meter(percent, cells)
 end
 
 workspaces = computed(function()
-    local occupied = {}
-    local highest = 5
-    local active = 1
-    if wm ~= nil and wm.available then
-        active = wm.active_workspace
-        for _, workspace in wm.workspaces do
-            if workspace.id > 0 then
-                occupied[workspace.id] = (workspace.windows or 0) > 0
-                highest = math.max(highest, math.min(workspace.id, 10))
-            end
-        end
-    end
     local list = {}
-    for id = 1, highest do
+    for _, workspace in workspaces_model.list({ min_slots = 5, max_slots = 10 }) do
         list[#list + 1] = {
-            id = id,
-            glyph = tostring(id % 10),
-            label = t("status.workspace", { id = tostring(id) }),
-            active = active == id,
-            occupied = occupied[id] == true,
+            id = workspace.id,
+            glyph = tostring(workspace.id % 10),
+            label = t("status.workspace", { id = tostring(workspace.id) }),
+            active = workspace.active,
+            occupied = workspace.occupied,
         }
     end
     return list
 end)
 
 local active_window = computed(function()
-    return wm ~= nil and wm.available and wm.active_window or nil
+    return workspaces_model.window()
 end)
 
 window_title = computed(function()
-    local window = active_window()
-    return window and (window.title or "") or ""
+    return active_window().title
 end)
 
 window_line = computed(function()
@@ -107,15 +89,16 @@ window_line = computed(function()
         return t("status.idle")
     end
     local window = active_window()
-    local class = window and (window.class or window.app_id or "") or ""
+    local class = window.class ~= "" and window.class or window.app_id
     return "» " .. mesh.locale.upper(class ~= "" and (class .. ": ") or "") .. window_title
 end)
 
 cpu_field = computed(function()
-    if system == nil or system.available ~= true then
+    local cpu = system_model.cpu()
+    if not cpu.available then
         return "CPU ---%"
     end
-    return string.format("CPU %s %3d%%", meter(system.cpu, 6), math.floor(system.cpu + 0.5))
+    return string.format("CPU %s %3d%%", meter(cpu.percent, 6), cpu.percent)
 end)
 
 net = computed(function()
@@ -173,10 +156,7 @@ battery = computed(function()
 end)
 
 messages = computed(function()
-    local count = 0
-    if notifications ~= nil and notifications.available then
-        count = #notifications.notifications
-    end
+    local count = notifications.status().count
     return {
         count = count,
         field = string.format("MSG %02d", math.min(count, 99)),
@@ -196,7 +176,7 @@ tick()
 task.every(60000, tick, { align = "minute" })
 
 function onWorkspace(id)
-    if wm ~= nil and wm.available then wm.focus_workspace(id) end
+    workspaces_model.focus(id)
 end
 
 function onVolume(value)

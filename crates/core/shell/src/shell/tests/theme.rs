@@ -2091,3 +2091,162 @@ fn authoritative_theme_publication_builds_payload_once() {
     let builds = crate::shell::runtime::THEME_PAYLOAD_BUILDS.with(|count| count.get());
     assert_eq!(builds, 1, "one committed theme publication builds one snapshot");
 }
+
+#[test]
+fn shell_theme_context_update_is_a_single_theme_revision_and_restyles_without_remount() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let modules = dir.path().join("modules");
+    let theme_dir = modules.join("theme");
+    fs::create_dir_all(&theme_dir).unwrap();
+    fs::write(
+        theme_dir.join("module.json"),
+        serde_json::json!({
+            "name": "@test/theme", "version": "1.0.0",
+            "mesh": {"apiVersion": "0.1", "kind": "theme", "provides": {"themes": [{
+                "id": "ctx", "label": "Context", "modes": {"default": "theme.css"},
+                "default_mode": "default"
+            }]}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        theme_dir.join("theme.css"),
+        ":root { --spacing-md: 12px; } @context (density: compact) { :root { --spacing-md: 6px; } }",
+    )
+    .unwrap();
+    let card_dir = modules.join("card");
+    fs::create_dir_all(&card_dir).unwrap();
+    fs::write(
+        card_dir.join("module.json"),
+        serde_json::json!({
+            "name": "@test/card", "version": "1.0.0",
+            "mesh": {"apiVersion": "0.1", "kind": "ui", "entry": "main.mesh",
+                "surface": {"anchor": "top", "layer": "top", "visible_on_start": true}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        card_dir.join("main.mesh"),
+        r#"<template><box class="card"><text>{mounted_token}</text></box></template>
+<script lang="luau">
+mounted_token = "initial-mount"
+</script>
+<style>
+.card { width: 100px; padding: var(--spacing-md); }
+@context (density: compact) {
+  .card { width: 64px; }
+}
+</style>"#,
+    )
+    .unwrap();
+    let desk_dir = modules.join("desk");
+    fs::create_dir_all(&desk_dir).unwrap();
+    fs::write(
+        desk_dir.join("module.json"),
+        serde_json::json!({
+            "name": "@test/desk", "version": "1.0.0",
+            "mesh": {"apiVersion": "0.1", "kind": "composition", "compose": {
+                "resources": {"theme": "@test/theme"},
+                "roots": {"@test/card#default": {"module": "@test/card"}}
+            }}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("module.json"),
+        serde_json::json!({"mesh": {
+            "schemaVersion": 1, "modulesDir": "modules", "modules": {
+                "@test/theme": {"kind": "theme", "path": "theme"},
+                "@test/card": {"kind": "ui", "path": "card"},
+                "@test/desk": {"kind": "composition", "path": "desk"}
+            }
+        }})
+        .to_string(),
+    )
+    .unwrap();
+    fs::create_dir_all(dir.path().join("profiles")).unwrap();
+    fs::write(
+        dir.path().join("profiles/desk.json"),
+        serde_json::json!({
+            "schemaVersion": 3, "revision": 1,
+            "from": {"module": "@test/desk"},
+            "roots": {},
+            "settings": {"shell": {"theme": {"active": "@test/theme:ctx"}}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(dir.path().join("active-profile"), "desk\n").unwrap();
+
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    for _ in 0..3 {
+        shell.render_components().unwrap();
+        shell
+            .presentation_engine
+            .testing_set_surface_configured("@test/card#default", true);
+    }
+
+    assert_eq!(shell.components.len(), 1);
+    let component_ptr_before =
+        (&*shell.components[0].component) as *const dyn types::ShellComponent as *const () as usize;
+    assert_eq!(
+        shell.theme.active().token("spacing.md").unwrap().to_string(),
+        "12px"
+    );
+    let card_width = |shell: &Shell| -> f32 {
+        let tree = shell.components[0].component.last_widget_tree().unwrap();
+        tree.children[0].layout.width
+    };
+    assert_eq!(card_width(&shell), 100.0);
+
+    // Update `shell.theme.context` via settings reload.
+    let mut store = mesh_core_config::SettingsStore::load_from(&shell.settings_watch.path).unwrap();
+    store.set_namespace(
+        mesh_core_config::SHELL_NAMESPACE,
+        serde_json::json!({ "theme": { "context": { "density": "compact" } } }),
+    );
+    store.save().unwrap();
+    shell.settings_watch.modified_at = None;
+    shell.next_shell_settings_reload_check = std::time::Instant::now();
+    crate::shell::runtime::THEME_PAYLOAD_BUILDS.with(|count| count.set(0));
+    let before_revision = shell.theme.active().revision();
+    let mut requests = shell.reload_locale_if_settings_changed().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    let after_revision = shell.theme.active().revision();
+    let builds = crate::shell::runtime::THEME_PAYLOAD_BUILDS.with(|count| count.get());
+
+    assert_eq!(
+        after_revision,
+        before_revision + 1,
+        "shell.theme.context update must advance theme.revision() by exactly 1"
+    );
+    assert_eq!(builds, 1, "one theme revision publishes once");
+    assert_eq!(
+        shell.theme.active().token("spacing.md").unwrap().to_string(),
+        "6px"
+    );
+    assert_eq!(shell.components.len(), 1);
+    let component_ptr_after =
+        (&*shell.components[0].component) as *const dyn types::ShellComponent as *const () as usize;
+    assert_eq!(
+        component_ptr_before, component_ptr_after,
+        "component instance must be restyled in place without remounting"
+    );
+
+    // Re-render and verify the component's @context rule took effect in place.
+    for _ in 0..3 {
+        shell.render_components().unwrap();
+    }
+    assert_eq!(card_width(&shell), 64.0);
+}

@@ -12,36 +12,26 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local weather = require("mesh.weather")
+local weather = require("@mesh/weather/model")
 
-local GLYPHS = {
-    clear = "weather-clear",
-    ["partly-cloudy"] = "weather-few-clouds",
-    cloudy = "weather-overcast",
-    fog = "weather-fog",
-    drizzle = "weather-showers-scattered",
-    rain = "weather-showers",
-    snow = "weather-snow",
-    storm = "weather-storm",
-}
-
-glyph = GLYPHS.cloudy
+glyph = weather.icon("cloudy")
 temperature = "—"
 caption = t("weather.waiting")
 
 effect(function()
-    if weather.available ~= true then
-        glyph = GLYPHS.cloudy
+    local wx = weather.current()
+    if not wx.available then
+        glyph = weather.icon("cloudy")
         temperature = "—"
         caption = t("weather.waiting")
         return
     end
-    local state = weather.condition
-    glyph = (state == "clear" and weather.is_day == false) and "weather-clear-night" or GLYPHS[state] or GLYPHS.cloudy
-    temperature = tostring(math.floor(weather.temperature + 0.5)) .. "°"
-    local condition = GLYPHS[state] and t("weather." .. state) or state
-    local location = weather.location
-    caption = location ~= "" and condition .. " · " .. location or condition
+    glyph = wx.icon
+    temperature = wx.temperature_short
+    local key = "weather." .. wx.condition
+    local translated = t(key)
+    local condition = translated ~= key and translated or wx.condition
+    caption = wx.location ~= "" and condition .. " · " .. wx.location or condition
 end)
 </script>
 

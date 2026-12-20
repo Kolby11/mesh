@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "revision": 1,
+  "revision": 5,
   "from": {
     "module": "@mesh/island"
   },
@@ -11,6 +11,11 @@
   "nodeSlots": {},
   "settings": {
     "shell": {
+      "render": {
+        "backdrop": {
+          "image": "/home/kolby/projects/mesh/modules/themes/prism/ribbon.jpg"
+        }
+      },
       "theme": {
         "active": "@mesh/onyx:onyx"
       }

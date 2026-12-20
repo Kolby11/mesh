@@ -137,6 +137,7 @@ mod tests {
             Some(crate::TemplateExpressionResult {
                 value,
                 service_reads,
+                failed: false,
             })
         }
         fn render_import(

@@ -55,26 +55,40 @@ pub(super) fn apply_source_tag_defaults(source_tag: &SourceTag, attributes: &mut
     }
 }
 
+pub(super) fn resolve_inline_content_checked(
+    node: &TemplateNode,
+    state: Option<&dyn VariableStore>,
+    instance_key: &str,
+    composition: Option<&dyn FrontendCompositionResolver>,
+) -> (String, bool) {
+    match node {
+        TemplateNode::Text(text) => (text.content.clone(), false),
+        TemplateNode::Expr(expr) => state
+            .map(|store| {
+                let (value, failed) = evaluate_template_expression_checked(
+                    &expr.expression,
+                    Some(store),
+                    instance_key,
+                    composition,
+                );
+                if failed {
+                    (String::new(), true)
+                } else {
+                    (template_value_to_string(value), false)
+                }
+            })
+            .unwrap_or_else(|| (format!("{{ {} }}", expr.expression), false)),
+        _ => (String::new(), false),
+    }
+}
+
 pub(super) fn resolve_inline_content(
     node: &TemplateNode,
     state: Option<&dyn VariableStore>,
     instance_key: &str,
     composition: Option<&dyn FrontendCompositionResolver>,
 ) -> String {
-    match node {
-        TemplateNode::Text(text) => text.content.clone(),
-        TemplateNode::Expr(expr) => state
-            .map(|store| {
-                template_value_to_string(evaluate_template_expression(
-                    &expr.expression,
-                    Some(store),
-                    instance_key,
-                    composition,
-                ))
-            })
-            .unwrap_or_else(|| format!("{{ {} }}", expr.expression)),
-        _ => String::new(),
-    }
+    resolve_inline_content_checked(node, state, instance_key, composition).0
 }
 
 pub(super) fn build_component_ref(
@@ -403,17 +417,19 @@ pub(super) fn parse_attributes_runtime(
                     );
                     continue;
                 }
-                let value = state
+                let (value, failed) = state
                     .map(|store| {
-                        evaluate_template_expression(
+                        evaluate_template_expression_checked(
                             binding,
                             Some(store),
                             instance_key,
                             composition,
                         )
                     })
-                    .unwrap_or(serde_json::Value::Null);
-                resolved.insert_value(AttrKey::new(&attr.name), value);
+                    .unwrap_or((serde_json::Value::Null, false));
+                if !failed {
+                    resolved.insert_value(AttrKey::new(&attr.name), value);
+                }
             }
             AttributeValue::InstanceBinding(_) => {}
             AttributeValue::EventHandlerExpression {
@@ -464,29 +480,34 @@ pub(super) fn parse_attributes_runtime(
                     resolve_event_handler_value(state, handler),
                     namespace_handlers,
                 );
+                let mut args_failed = false;
                 let resolved_args: Vec<serde_json::Value> = args
                     .iter()
                     .map(|arg| {
-                        state
+                        let (value, failed) = state
                             .map(|store| {
-                                evaluate_template_expression(
+                                evaluate_template_expression_checked(
                                     arg,
                                     Some(store),
                                     instance_key,
                                     composition,
                                 )
                             })
-                            .unwrap_or(serde_json::Value::Null)
+                            .unwrap_or((serde_json::Value::Null, false));
+                        args_failed |= failed;
+                        value
                     })
                     .collect();
-                event_handler_calls.insert(
-                    normalize_event_handler_name(&attr.name),
-                    EventHandlerCall {
-                        handler: resolved_handler.clone(),
-                        args: resolved_args,
-                    },
-                );
-                event_handlers.insert(normalize_event_handler_name(&attr.name), resolved_handler);
+                if !args_failed {
+                    event_handler_calls.insert(
+                        normalize_event_handler_name(&attr.name),
+                        EventHandlerCall {
+                            handler: resolved_handler.clone(),
+                            args: resolved_args,
+                        },
+                    );
+                    event_handlers.insert(normalize_event_handler_name(&attr.name), resolved_handler);
+                }
             }
         }
     }

@@ -30,17 +30,12 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local system = require("mesh.system")
+local system_model = require("@mesh/system/model")
 
 available = false
 meters = {}
 
 local GIB = 1073741824
-
-local function fraction(used, total)
-    if type(used) ~= "number" or type(total) ~= "number" or total <= 0 then return 0 end
-    return math.clamp(used / total, 0, 1)
-end
 
 local function amount(used, total, digits)
     if type(used) ~= "number" or type(total) ~= "number" or total <= 0 then return "—" end
@@ -58,16 +53,16 @@ local function reading(id, label, value, share)
 end
 
 effect(function()
-    available = system.available
-    local cpu = available and system.cpu or nil
+    local cpu, mem, disk = system_model.cpu(), system_model.memory(), system_model.disk()
+    available = cpu.available
     local list = {
-        reading("cpu", t("stats.cpu"), cpu and string.format("%d %%", math.floor(cpu + 0.5)) or "—", cpu and cpu / 100 or 0),
-        reading("memory", t("stats.memory"), available and amount(system.memory_used, system.memory_total, 1) or "—", available and fraction(system.memory_used, system.memory_total) or 0),
+        reading("cpu", t("stats.cpu"), available and string.format("%d %%", cpu.percent) or "—", cpu.ratio),
+        reading("memory", t("stats.memory"), available and amount(mem.used, mem.total, 1) or "—", mem.ratio),
     }
-    if available and system.disk_total > 0 then
-        list[#list + 1] = reading("disk", t("stats.disk"), amount(system.disk_used, system.disk_total, 0), fraction(system.disk_used, system.disk_total))
+    if available and disk.total > 0 then
+        list[#list + 1] = reading("disk", t("stats.disk"), amount(disk.used, disk.total, 0), disk.ratio)
     end
-    local temperature = available and tonumber(system.temperature) or nil
+    local temperature = cpu.temperature
     if temperature then
         list[#list + 1] = reading("temperature", t("stats.temperature"), string.format("%d °C", math.floor(temperature + 0.5)), (temperature - 25) / 75)
     end

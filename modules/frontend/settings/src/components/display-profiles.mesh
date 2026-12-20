@@ -1,22 +1,9 @@
 <template>
-    <column class="kit-group" role="group" aria-label={t('pref.profiles.title')} hidden={not has_outputs}>
-        <row class="kit-group-head">
-            <column class="kit-group-copy">
-                <text class="kit-group-title">{t('pref.profiles.title')}</text>
-                <text class="kit-group-description">{t('pref.profiles.copy')}</text>
-            </column>
-        </row>
-        <column class="kit-group-list">
+    <SettingsGroup title={t('pref.profiles.title')} description={t('pref.profiles.copy')} hidden={not has_outputs}>
         <text class="kit-empty-note" hidden={#profile_rows > 0}>{t('pref.profiles.empty')}</text>
         {#for profile in profile_rows key={profile.id}}
-            <column class="kit-row-frame">
-                <box class="kit-row-rule" hidden={profile.first} aria-hidden="true" />
-                <row class="kit-row kit-row-stacked">
-                    <box class="kit-row-icon" aria-hidden="true"><icon class="kit-row-glyph" name="video-display" size="20" /></box>
-                    <column class="kit-row-copy">
-                        <text class="kit-row-title">{profile.name}</text>
-                        <text class="kit-row-description">{profile.summary}</text>
-                        <column class="kit-row-below">
+            <SettingsRow icon="video-display" title={profile.name} description={profile.summary}
+                value={profile.active and t('pref.profiles.active') or ""} first={profile.first} stacked={true}>
                 <row class="display-profile-tools" hidden={profile.renaming or profile.deleting}>
                     <button class="kit-button" disabled={profile.active} onclick={onApply(profile.name)}>
                         <text>{t('pref.profiles.apply')}</text>
@@ -42,37 +29,28 @@
                     <button class="kit-button kit-button-danger" onclick={onDeleteConfirm}><text>{t('pref.profiles.delete_confirm')}</text></button>
                     <button class="kit-button" onclick={onCancel}><text>{t('pref.profiles.cancel')}</text></button>
                 </row>
-                        </column>
-                    </column>
-                    <text class="kit-row-value" hidden={not profile.active}>{t('pref.profiles.active')}</text>
-                </row>
-            </column>
+            </SettingsRow>
         {/for}
-        <column class="kit-row-frame">
-            <box class="kit-row-rule" hidden={#profile_rows == 0} aria-hidden="true" />
-            <row class="kit-row">
-                <box class="kit-row-icon" aria-hidden="true"><icon class="kit-row-glyph" name="list-add" size="20" /></box>
+        <SettingsRow icon="list-add" title={t('pref.profiles.save_label')} first={#profile_rows == 0}>
             <row class="profile-save" role="group" aria-label={t('pref.profiles.save_label')}>
                 <input class="profile-name-input" value={save_draft} oninput={onSaveInput} onkeydown={onSaveKey}
                     placeholder={t('pref.profiles.name_placeholder')} aria-label={t('pref.profiles.save_label')} />
                 <button class="kit-button" disabled={save_draft == ""} onclick={onSave}><text>{t('pref.profiles.save')}</text></button>
             </row>
-            </row>
-        </column>
+        </SettingsRow>
         <text class="display-profile-status" role="status" hidden={status == ""}>{status}</text>
         <row class="display-profile-keep" role="alert" hidden={not confirm_open}>
             <text class="display-profile-confirm">{confirm_text}</text>
             <button class="kit-button" onclick={onKeep}><text>{t('pref.orient.keep')}</text></button>
             <button class="kit-button" onclick={onRevert}><text>{t('pref.orient.revert')}</text></button>
         </row>
-        </column>
-    </column>
+    </SettingsGroup>
 </template>
 
 <script lang="luau">
--- Plain kit markup rather than SettingsGroup/SettingsRow: a component that
--- hosts slot content and receives changing props stopped this nested
--- component from refreshing (2026-12-18 log).
+local SettingsGroup = require("@mesh/settings-kit/group")
+local SettingsRow = require("@mesh/settings-kit/row")
+
 local raw_t = import("mesh.i18n", "t")
 local function t(key, ...)
     if key == nil or key == "" then return "" end
@@ -93,12 +71,7 @@ profile_rows = {}
 save_draft = ""
 rename_draft = ""
 status = ""
--- Bumped by the owning page on every rebuild. Without a changed prop that
--- rebuild could restore this component's previous render and drop a prompt
--- or status written just before it (2026-12-18 log).
-revision = 0
 confirm_open = false
-
 confirm_text = ""
 
 -- Seconds a resolution, scale or orientation change stays revertible.
@@ -129,10 +102,14 @@ end
 local function summarize(profile)
     local parts = {}
     for _, entry in ipairs(profile.outputs or {}) do
-        local w, h = tostring(entry.mode):match("^(%d+)x(%d+)")
-        local turned = (tonumber(entry.transform) or 0) % 2 == 1
-        local shown = w and (turned and (h .. "×" .. w) or (w .. "×" .. h)) or resolution(entry.mode)
-        parts[#parts + 1] = entry.name .. " " .. shown
+        if entry.disabled == true then
+            parts[#parts + 1] = entry.name .. " " .. t("pref.profiles.disabled")
+        else
+            local w, h = tostring(entry.mode):match("^(%d+)x(%d+)")
+            local turned = (tonumber(entry.transform) or 0) % 2 == 1
+            local shown = w and (turned and (h .. "×" .. w) or (w .. "×" .. h)) or resolution(entry.mode)
+            parts[#parts + 1] = entry.name .. " " .. shown
+        end
     end
     local text = table.concat(parts, " · ")
     if not profile.matches_connected then text = text .. " — " .. t("pref.profiles.partial") end
@@ -193,6 +170,7 @@ local function snapshot()
             name = output.name, description = output.description,
             mode = string.format("%dx%d@%d", output.width, output.height, math.floor((tonumber(output.refresh) or 0) + 0.5)),
             x = output.x, y = output.y, scale = output.scale, transform = math.floor(tonumber(output.transform) or 0), hdr = output.hdr == true,
+            disabled = output.disabled == true,
         }
     end
     return { outputs = entries, adaptive_sync = display.adaptive_sync == true, primary = configured_primary() }
@@ -208,16 +186,21 @@ local function find_output(entry)
     return nil
 end
 
--- Resolution, scale and orientation can leave a screen unusable, so applying
--- a profile that changes one asks for confirmation.
+-- Disabling an output, or changing resolution, scale or orientation, can leave
+-- a screen unusable, so applying a profile that changes one asks for confirmation.
 local function needs_confirmation(profile)
     for _, entry in ipairs(profile.outputs or {}) do
         local output = find_output(entry)
         if output then
-            local mode = string.format("%dx%d@%d", output.width, output.height, math.floor((tonumber(output.refresh) or 0) + 0.5))
-            if mode ~= entry.mode or math.abs((tonumber(entry.scale) or 1) - (tonumber(output.scale) or 1)) > 0.001
-                or (tonumber(entry.transform) or 0) ~= math.floor(tonumber(output.transform) or 0) then
+            if (entry.disabled == true) ~= (output.disabled == true) then
                 return true
+            end
+            if entry.disabled ~= true then
+                local mode = string.format("%dx%d@%d", output.width, output.height, math.floor((tonumber(output.refresh) or 0) + 0.5))
+                if mode ~= entry.mode or math.abs((tonumber(entry.scale) or 1) - (tonumber(output.scale) or 1)) > 0.001
+                    or (tonumber(entry.transform) or 0) ~= math.floor(tonumber(output.transform) or 0) then
+                    return true
+                end
             end
         end
     end
@@ -301,9 +284,6 @@ function onApply(name)
             describe_confirm()
             tick(confirm_token)
         end
-        -- A frame later: the settings write rebuilds the owning page, and a
-        -- rebuild in the same turn can drop this component's pending state
-        -- writes (2026-12-18 log).
         if profile.primary ~= "" then write_primary(profile.primary) end
     end)
 end

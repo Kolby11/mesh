@@ -5,7 +5,7 @@
         <column class="kit-group kit-group-first" role="group" aria-label={t('advanced.installed_modules')}>
             <row class="kit-group-head">
                 <column class="kit-group-copy">
-                    <text class="kit-group-title">{t('advanced.installed_modules')}</text>
+                    <text class="kit-group-title" role="heading" aria-level="2">{t('advanced.installed_modules')}</text>
                     <text class="kit-group-description">{modules_match_count .. t(modules_of) .. modules_total_count .. t(modules_summary) .. modules_notice_separator .. t(module_notice)}</text>
                 </column>
                 <row class="kit-group-actions">
@@ -66,7 +66,7 @@
         <column class="kit-group" role="group" aria-label={t('advanced.active_providers')}>
             <row class="kit-group-head">
                 <column class="kit-group-copy">
-                    <text class="kit-group-title">{t('advanced.active_providers')}</text>
+                    <text class="kit-group-title" role="heading" aria-level="2">{t('advanced.active_providers')}</text>
                     <text class="kit-group-description">{providers_count .. t(providers_summary) .. providers_notice_separator .. t(provider_notice)}</text>
                 </column>
             </row>
@@ -99,16 +99,14 @@
             {/if}
         </column>
 
-        <column class="kit-group" role="group" aria-label={t('advanced.layout')}>
-            <column class="kit-group-list">
-                <SettingsRow first={true} nav={true} icon="view-dashboard" title={t('advanced.layout')} description={t('advanced.layout.copy')} onactivate={openCompositionEditor} />
-            </column>
-        </column>
+        <SettingsGroup>
+            <SettingsRow first={true} nav={true} icon="view-dashboard" title={t('advanced.layout')} description={t('advanced.layout.copy')} onactivate={openCompositionEditor} />
+        </SettingsGroup>
 
         <column class="kit-group" role="group" aria-label={t('advanced.module_preferences')}>
             <row class="kit-group-head">
                 <column class="kit-group-copy">
-                    <text class="kit-group-title">{t('advanced.module_preferences')}</text>
+                    <text class="kit-group-title" role="heading" aria-level="2">{t('advanced.module_preferences')}</text>
                     <text class="kit-group-description">{t('advanced.module_preferences.copy')}</text>
                 </column>
             </row>
@@ -165,8 +163,9 @@
 </template>
 
 <script lang="luau">
-local SettingsPageHead = require("./kit/settings-page-head.mesh")
-local SettingsRow = require("./kit/settings-row.mesh")
+local SettingsGroup = require("@mesh/settings-kit/group")
+local SettingsPageHead = require("@mesh/settings-kit/page-head")
+local SettingsRow = require("@mesh/settings-kit/row")
 
 local MODULE_ICONS = {
     frontend = "view-dashboard", backend = "utilities-system-monitor", theme = "palette", composition = "view-grid",

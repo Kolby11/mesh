@@ -1,7 +1,7 @@
 {
   "clock.aria": "The time is {time}",
   "almanac": "Week {week}  ·  day {day}  ·  {left} days left in the year",
-  "hint": "Everything else waits in the left margin.",
+  "hint": "Everything else waits in the margin.",
   "weather.line": "{temperature} and {condition} over {place}",
   "weather.clear": "clear",
   "weather.partly-cloudy": "partly cloudy",

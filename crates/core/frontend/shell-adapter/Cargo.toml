@@ -17,6 +17,7 @@ mesh-core-elements = { workspace = true }
 mesh-core-locale = { workspace = true }
 mesh-core-render = { workspace = true }
 mesh-core-scripting = { workspace = true }
+mesh-core-surface-policy = { workspace = true }
 mesh-core-theme = { workspace = true }
 mesh-core-wayland = { workspace = true }
 

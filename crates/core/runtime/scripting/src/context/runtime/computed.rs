@@ -14,7 +14,7 @@ use super::sync::{array_item_delta, record_changed_items, record_changed_public_
 use super::*;
 use crate::ScriptError;
 use mesh_core_elements::VariableStore;
-use crate::policy::RuntimePolicy;
+use crate::policy::ResourceBudget;
 use mlua::{
     Function, Lua, LuaSerdeExt, MetaMethod, RegistryKey, Table, UserData, UserDataMethods,
     Value as LuaValue,
@@ -75,7 +75,8 @@ pub(super) struct Computeds {
     service_reads: Arc<Mutex<HashMap<String, HashSet<String>>>>,
     services: Arc<Mutex<ServiceContextState>>,
     revision: Arc<AtomicU64>,
-    policy: RuntimePolicy,
+    budget: ResourceBudget,
+    realm_budget: ResourceBudget,
 }
 
 impl std::fmt::Debug for Computeds {
@@ -117,7 +118,8 @@ impl ScriptContext {
             service_reads: Arc::clone(&self.tracked_service_fields),
             services: Arc::clone(&self.service_context_state),
             revision: Arc::clone(&self.effect_revision),
-            policy: self.realm_policy.clone(),
+            budget: self.budget.clone(),
+            realm_budget: self.realm_policy.budget(),
         }
     }
 
@@ -575,8 +577,14 @@ impl Computeds {
         }
         let previous_service_reads = std::mem::take(&mut *self.service_reads.lock().unwrap());
         let result = {
-            let _budget = self.policy.begin_callback();
-            callback.call::<LuaValue>(())
+            let guard = self.budget.begin_context_callback(&self.realm_budget, lua);
+            match callback.call::<LuaValue>(()) {
+                Ok(value) => guard
+                    .finish()
+                    .map(|()| value)
+                    .map_err(mlua::Error::external),
+                Err(error) => Err(error),
+            }
         };
         let service_reads = {
             let mut tracked = self.service_reads.lock().unwrap();

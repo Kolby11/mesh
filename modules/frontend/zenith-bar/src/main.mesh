@@ -72,7 +72,7 @@ local Notifications = require("@mesh/dnd-widget")
 local ClockPanel = require("./clock-panel.mesh")
 local clock_model = require("@mesh/clock/model")
 local t = import("mesh.i18n", "t")
-local wm = require("mesh.wm")
+local workspaces_model = require("@mesh/workspaces/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local bluetooth = require("@mesh/bluetooth/model")
@@ -97,32 +97,21 @@ battery_low = false
 -- A fixed run of slots, so the active pill visibly travels between
 -- positions; occupied workspaces beyond the run extend it.
 effect(function()
-    local occupied = {}
-    local highest = math.clamp(math.floor(tonumber(props.slots) or 5), 1, 10)
-    local active = wm.active_workspace
-    if wm.available then
-        for _, workspace in wm.workspaces do
-            if workspace.id > 0 then
-                occupied[workspace.id] = (workspace.windows or 0) > 0
-                highest = math.max(highest, math.min(workspace.id, 10))
-            end
-        end
-    end
+    local min_slots = math.clamp(math.floor(tonumber(props.slots) or 5), 1, 10)
     local list = {}
-    for id = 1, highest do
+    for _, workspace in workspaces_model.list({ min_slots = min_slots, max_slots = 10 }) do
         list[#list + 1] = {
-            id = id,
-            label = t("bar.workspace", { id = tostring(id) }),
-            active = active == id,
-            occupied = occupied[id] == true,
+            id = workspace.id,
+            label = t("bar.workspace", { id = tostring(workspace.id) }),
+            active = workspace.active,
+            occupied = workspace.occupied,
         }
     end
     workspaces = list
 end)
 
 effect(function()
-    local window = wm.available and wm.active_window or nil
-    window_title = props.show_window and window and (window.title or "") or ""
+    window_title = props.show_window and workspaces_model.window().title or ""
 end)
 
 effect(function()
@@ -165,7 +154,7 @@ tick()
 task.every(60000, tick, { align = "minute" })
 
 function onWorkspace(id)
-    if wm.available then wm.focus_workspace(id) end
+    workspaces_model.focus(id)
 end
 
 function onSettings()

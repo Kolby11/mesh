@@ -5,16 +5,14 @@
 </template>
 
 <script lang="luau">
-local wm = require("mesh.wm")
+local workspaces = require("@mesh/workspaces/model")
 
 local function windowTitle()
-    local window = wm and wm.active_window
-    local title = window and window.title or ""
-    if title == "" then return "Desktop" end
-    if (utf8.len(title) or #title) > 36 then
-        return string.sub(title, 1, (utf8.offset(title, 35) or 35) - 1) .. "…"
+    local info = workspaces.window({ fallback = "Desktop" })
+    if (utf8.len(info.title) or #info.title) > 36 then
+        return workspaces.window({ max_chars = 35, fallback = "Desktop" }).text
     end
-    return title
+    return info.text
 end
 </script>
 
