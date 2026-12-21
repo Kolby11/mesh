@@ -1,0 +1,194 @@
+<template>
+    <box class="overlay" onscroll={onScroll}>
+        <button onkeydown={onType} class="scrim" tabindex="-1" aria-label={t("keybind.close.label")} onclick={onClose} keybind="close" onkeybind={onClose} />
+        <column class="panel" aria-label={t("launcher.title")}>
+            <row class="search-bar">
+                <input class="search" ref="search" value={query} oninput={onSearch} onkeydown={onKey} placeholder={t("launcher.placeholder")} aria-label={t("launcher.search")} />
+                <icon class="magnifier" name="system-search" size="22" />
+            </row>
+            <row class="grid" style:width={grid_width} style:height={grid_height}>
+                {#for app in visible_apps key={app.id}}
+                    <button onkeydown={onType} class="tile" onclick={onLaunch(app.id)} aria-label={app.name} title={app.name}>
+                        {#if app.has_file}
+                            <image class="art" src={app.icon} alt="" />
+                        {:else}
+                            <icon class="art" name="application-x-executable" size="76" />
+                        {/if}
+                        <text class="name">{app.name}</text>
+                        <box class="dot" class:running={app.running} />
+                    </button>
+                {/for}
+                <text class="empty" hidden={#visible_apps > 0}>{query == "" and t("launcher.empty") or t("launcher.no_match")}</text>
+            </row>
+            <row class="pager">
+                <button onkeydown={onType} class="arrow" onclick={onPrevious} keybind="previous" onkeybind={onPrevious} aria-label={t("keybind.previous")}>
+                    <icon class="chevron" name="go-previous" size="20" aria-hidden="true" />
+                </button>
+                {#for item in pages key={item}}
+                    <button onkeydown={onType} class="step" onclick={go(item)} aria-label={tostring(item)} aria-pressed={page == item}>
+                        <box class="indicator" class:selected={page == item} />
+                    </button>
+                {/for}
+                <button onkeydown={onType} class="arrow" ref="next" onclick={onNext} keybind="next" onkeybind={onNext} aria-label={t("keybind.next")}>
+                    <icon class="chevron" name="go-next" size="20" aria-hidden="true" />
+                </button>
+            </row>
+        </column>
+    </box>
+</template>
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local apps = require("mesh.apps")
+query = ""
+page = 1
+visible_apps = {}
+pages = { 1 }
+grid_width = "960px"
+grid_height = "600px"
+
+local function rank(name, lower, needle)
+    if needle == "" or lower == needle then return 0 end
+    local start = string.find(lower, needle, 1, true)
+    if not start then return nil end
+    if start == 1 then return 1 end
+    -- Treat the capital T in XTerm like the start of a word.
+    while start do
+        local before = string.sub(name, start - 1, start - 1)
+        local initial = string.sub(name, start, start)
+        local following = string.sub(name, start + 1, start + 1)
+        if string.match(before, "%W") or (string.match(initial, "%u")
+            and (string.match(before, "%l") or string.match(following, "%l"))) then
+            return 2
+        end
+        start = string.find(lower, needle, start + 1, true)
+    end
+    return 3
+end
+
+local matches = computed(function()
+    local installed = apps.installed
+    local source = #installed > 0 and installed or apps.apps
+    local result = {}
+    local needle = string.lower(query)
+    for _, app in source do
+        local name = app.name or app.id
+        local lower = string.lower(name)
+        local score = rank(name, lower, needle)
+        if score then
+            local icon = app.icon or ""
+            table.insert(result, { id = app.id, name = name, icon = icon, score = score, lower = lower,
+                has_file = string.sub(icon, 1, 1) == "/", running = app.running })
+        end
+    end
+    table.sort(result, function(a, b)
+        if a.score ~= b.score then return a.score < b.score end
+        if needle ~= "" and #a.lower ~= #b.lower then return #a.lower < #b.lower end
+        if a.lower ~= b.lower then return a.lower < b.lower end
+        return a.id < b.id
+    end)
+    return result
+end)
+
+effect(function()
+    local work = surface and surface.work_area
+    local cols = math.clamp(math.floor(((work and work.width or 1280) - 100) / 176), 1, 7)
+    local rows = math.clamp(math.floor(((work and work.height or 800) - 180) / 160), 1, 5)
+    grid_width = tostring(cols * 176 + 8) .. "px"
+    grid_height = tostring(rows * 160 + 8) .. "px"
+    local size = cols * rows
+    local list = matches()
+    local count = math.max(1, math.ceil(#list / size))
+    local steps, items = {}, {}
+    for i = 1, count do steps[i] = i end
+    pages = steps
+    local current = math.min(count, page)
+    if current ~= page then page = current end
+    for i = (current - 1) * size + 1, math.min(current * size, #list) do
+        table.insert(items, list[i])
+    end
+    visible_apps = items
+end)
+
+local pendingReset
+local function cancelReset()
+    if pendingReset then
+        task.cancel(pendingReset)
+        pendingReset = nil
+    end
+end
+
+function go(index)
+    cancelReset()
+    page = index
+end
+function onNext() go(page % #pages + 1) end
+function onPrevious() go((page - 2) % #pages + 1) end
+function onScroll(event)
+    local dy = event.delta.y
+    if dy < 0 then onNext() elseif dy > 0 then onPrevious() end
+end
+function onSearch(value)
+    cancelReset()
+    page = 1
+    query = tostring(value or "")
+end
+function onType(event)
+    local mods = event.modifiers or {}
+    if mods.ctrl or mods.alt or mods.meta or mods.super then return end
+    local key = event.key
+    if key == "Backspace" then
+        local start = utf8.offset(query, -1)
+        if start then onSearch(string.sub(query, 1, start - 1)) end
+    elseif utf8.len(key) == 1 and not string.match(key, "%c") then
+        onSearch(query .. key)
+    else
+        return
+    end
+    refs.search:focus()
+end
+function onClose()
+    mesh.shell.hide_surface("@mesh/launchpad")
+    cancelReset()
+    -- Keep the filtered grid intact while the compositor captures the closing layer.
+    pendingReset = task.delay(220, function()
+        pendingReset = nil
+        onSearch("")
+    end)
+end
+function onLaunch(id)
+    apps.activate(id)
+    onClose()
+end
+function onKey(event)
+    if event.key == "Enter" and visible_apps[1] then onLaunch(visible_apps[1].id) end
+end
+</script>
+<style>
+    .overlay { position: relative; exclusive-zone: ignore; width: 100%; height: 100%; justify-content: center; align-items: center; background: transparent; }
+    /* Keep a full blur region when a tooltip adds its own smaller region. */
+    .scrim { position: absolute; top: 0; left: 0; width: 100%; height: 100%; padding: 0; border-radius: 0; background: rgba(8,13,26,0.82); backdrop-filter: blur(1px); }
+    .panel { align-items: center; gap: 24px; color: #ffffff; transition: transform 180ms ease-out, opacity 180ms ease-out; }
+    .panel.mesh-surface-entering { opacity: 0; transform: scale(0.96); }
+    .search, .pager { align-items: center; justify-content: center; border-radius: 28px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); }
+    .search-bar { position: relative; width: 400px; height: 52px; }
+    .magnifier { position: absolute; left: 18px; top: 15px; width: 22px; height: 22px; pointer-events: none; }
+    .search { width: 100%; height: 100%; padding: 0 20px 0 52px; font-size: 17px; color: #ffffff; }
+    .search:focus-visible { outline: none; border: 2px solid rgba(146,195,255,0.9); }
+    .grid { gap: 0; flex-wrap: wrap; align-content: start; justify-content: center; }
+    .tile { flex-direction: column; width: 174px; height: 158px; padding: 12px 4px; gap: 8px; align-items: center; justify-content: center; border-radius: 24px; background: transparent; }
+    .tile:hover, .tile:focus-visible, .arrow:hover { background: rgba(255,255,255,0.15); }
+    .tile:active { transform: scale(0.94); }
+    .art { width: 88px; height: 88px; color: #ffffff; }
+    .name, .empty { height: 22px; color: #ffffff; text-align: center; font-size: 15px; font-weight: 500; text-overflow: ellipsis; }
+    .name { width: 164px; }
+    .empty { width: 100%; }
+    .dot, .indicator { width: 6px; height: 6px; border-radius: 8px; background: transparent; }
+    .running, .selected { background: #ffffff; }
+    .pager { padding: 4px; gap: 2px; }
+    .step, .arrow { background: transparent; border-radius: 18px; padding: 0; justify-content: center; align-items: center; }
+    .step { width: 20px; height: 30px; }
+    .arrow { width: 34px; height: 34px; }
+    .chevron { width: 20px; height: 20px; color: #ffffff; pointer-events: none; }
+    .indicator { background: rgba(255,255,255,0.35); width: 9px; height: 9px; }
+    .indicator.selected { background: #ffffff; }
+</style>

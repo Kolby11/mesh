@@ -340,10 +340,10 @@ fn desktop_spectrum_remeasures_shadow_when_playback_changes() {
 /// of them from script-side measurements that disagreed with that layout.
 #[test]
 fn moving_a_widget_leaves_the_others_in_place() {
-    // Each widget's card wrapper, in board order (media, then weather).
+    // Each widget's slot including its spectrum, in board order (media, then weather).
     let painted = |component: &FrontendSurfaceComponent, index: usize| {
         fn cards<'a>(node: &'a WidgetNode, out: &mut Vec<&'a WidgetNode>) {
-            if node.attributes.get_by_name("class").is_some_and(|c| c.split_whitespace().any(|c| c == "widget-card")) {
+            if node.attributes.get_by_name("class").is_some_and(|c| c.split_whitespace().any(|c| c == "widget-slot")) {
                 out.push(node);
             }
             node.children.iter().for_each(|child| cards(child, out));
@@ -377,7 +377,7 @@ fn moving_a_widget_leaves_the_others_in_place() {
 fn an_editing_drag_moves_a_default_placed_card_exactly() {
     let painted = |component: &FrontendSurfaceComponent, index: usize| {
         fn cards<'a>(node: &'a WidgetNode, out: &mut Vec<&'a WidgetNode>) {
-            if node.attributes.get_by_name("class").is_some_and(|c| c.split_whitespace().any(|c| c == "widget-card")) {
+            if node.attributes.get_by_name("class").is_some_and(|c| c.split_whitespace().any(|c| c == "widget-slot")) {
                 out.push(node);
             }
             node.children.iter().for_each(|child| cards(child, out));
@@ -446,11 +446,39 @@ fn a_widget_dragged_past_the_corner_stays_on_the_board_while_editing() {
         let board = first_node_with_ref(tree, "widgetDesktop").unwrap().layout;
         assert_eq!(board.height, height as f32, "the editing board fills the surface");
         let card = first_node_by_class(tree, "widget-card").unwrap();
-        // Layout bounds under the card's `translate`.
+        // Layout bounds under the slot's `translate`.
         let placed = find_node_bounds_by_key(tree, card.mesh_key().unwrap(), 0.0, 0.0).unwrap();
         assert!(
             placed.2 <= board.x + board.width + 0.5 && placed.3 <= board.y + board.height + 0.5,
             "{handler}{args:?}: card at {placed:?} leaves the board {board:?}"
         );
+    }
+}
+
+#[test]
+fn moving_a_large_player_up_keeps_it_on_the_desktop_after_editing() {
+    let mut component = widgets("player-layer");
+    let (width, height) = (1920, 900);
+    paint(&mut component, width, height);
+    paint(&mut component, width, height);
+    press(&mut component, "editToggle", width, height);
+    let key = component.root_instance_key().to_owned();
+    for (handler, args) in [
+        ("onPreset", serde_json::json!(["media-1", "large"])),
+        ("onMove", serde_json::json!(["media-1", 0, -160, true])),
+        ("onDone", serde_json::json!([])),
+    ] {
+        component
+            .call_namespaced_handler(
+                &format!("__mesh_embed__::{key}::{handler}"),
+                args.as_array().unwrap(),
+            )
+            .unwrap();
+        paint(&mut component, width, height);
+    }
+    // A fitted desktop can be shorter than the unshifted large player.
+    for h in [500, 500, height] {
+        paint(&mut component, width, h);
+        assert!(component.child_surface_requests().is_empty(), "desktop widget escaped at {h}px");
     }
 }

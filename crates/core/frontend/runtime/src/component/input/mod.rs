@@ -443,11 +443,34 @@ impl FrontendSurfaceComponent {
                 button,
                 pressed,
             } => {
-                // MESH's activation contract is primary-button-only. Keep
-                // other button codes in the input ABI so future pointer
-                // handlers can consume them without making right/middle
-                // clicks activate buttons today.
+                // Auxiliary presses are opt-in. Never start a primary drag,
+                // change focus or synthesize an activation for these buttons.
                 if button != mesh_core_wayland::PRIMARY_POINTER_BUTTON {
+                    if pressed {
+                        let hit = mesh_core_interaction::pointer_press_hit_pruned(
+                            tree,
+                            x,
+                            y,
+                            self.painted_extents()
+                                .as_ref()
+                                .map(|extents| extents as &dyn mesh_core_interaction::PaintedExtents),
+                        );
+                        if let Some(target) = hit.target
+                            && target.node.event_handlers.contains_key("auxdown")
+                        {
+                            let mut event = self.build_click_event_for_button(
+                                tree,
+                                target.key,
+                                Some(target.node),
+                                target.bounds,
+                                x,
+                                y,
+                                button,
+                            );
+                            event["type"] = serde_json::json!("auxdown");
+                            return self.call_resolved_node_handler(target.node, "auxdown", &[event]);
+                        }
+                    }
                     return Ok(Vec::new());
                 }
                 if !pressed && self.active_scrollbar_drag.take().is_some() {

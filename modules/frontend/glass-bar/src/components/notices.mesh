@@ -1,18 +1,10 @@
-<props>
-{
-    compact = { type = "bool", default = false },
-    rail = { type = "bool", default = false },
-}
-</props>
-
 <template>
-    <button class="notices-pill" class:notices-compact={props.compact} class:notices-rail={props.rail}
+    <button class="notices-pill" class:has-count={count > 0}
         ref="glassNotices" title={label} aria-label={label} aria-haspopup="true">
-        <icon class="notices-glyph" name={dnd and "notifications-disabled" or "notifications"} size="16" />
-        <text class="notices-count" hidden={count == 0 or props.rail}>{count_text}</text>
+        <icon class="notices-glyph" name={dnd and "notifications-disabled" or "notifications"} size="20" />
+        <text class="notices-count" hidden={count == 0}>{count_text}</text>
         <popover class="notices-shell" open={open} anchor-ref="glassNotices"
-            anchor={props.rail and "right" or "bottom"} gravity={props.rail and "right" or "bottom-left"}
-            offset-x={props.rail and 12 or 0} offset-y={props.rail and 0 or 12}
+            anchor="bottom" gravity="bottom-left" offset-y={12}
             open-on="click" grab="click" aria-label={t("notifications.title")}>
             <column class="notices-panel">
                 <text class="notices-title">{t("notifications.title")}</text>
@@ -50,41 +42,19 @@ end)
 
 <style>
     .notices-pill {
-        min-height: 36px;
-        min-width: 36px;
-        gap: 5px;
-        padding: 0 11px;
+        width: 36px;
+        height: 36px;
+        flex-shrink: 0;
+        padding: 0;
         align-items: center;
         justify-content: center;
-        border-radius: var(--glass-radius-bar);
-        border: 1px solid var(--glass-rim);
-        background-color: transparent;
-        background-image: var(--glass-surface-pill);
-        box-shadow: var(--glass-shadow-pill);
-        backdrop-filter: var(--glass-backdrop-pill);
+        border-radius: var(--glass-radius-control);
+        background: var(--glass-fill-inset);
         color: var(--glass-text);
-        transform: translateY(0px);
-        transition-property: transform, border-color;
-        transition-duration: var(--animation-duration-medium);
-        transition-timing-function: var(--animation-curves-bezier-emphasized-decelerate);
     }
-    .notices-pill:hover { border-color: var(--glass-rim-hover); transform: translateY(var(--animation-lift-hover)); }
-    .notices-pill:active { transform: scale(var(--animation-scale-press)); }
-    .notices-pill:expanded { border-color: var(--glass-rim-hover); }
-    .notices-compact {
-        min-height: 26px;
-        min-width: 26px;
-        padding: 0 5px;
-        gap: 4px;
-        border: 0;
-        background-image: none;
-        box-shadow: none;
-        backdrop-filter: none;
-        transform: none;
-    }
-    .notices-compact:hover { background: var(--glass-hover); transform: none; }
-    .notices-rail { width: 40px; height: 34px; padding: 0; color: var(--color-inverse-on-surface); }
-    .notices-glyph { width: 18px; height: 18px; color: inherit; }
+    .notices-pill.has-count { width: fit; gap: 5px; padding: 0 10px; }
+    .notices-pill:hover, .notices-pill:expanded { background-color: var(--glass-hover); }
+    .notices-glyph { width: 20px; height: 20px; flex-shrink: 0; color: inherit; }
     .notices-count { font-size: 13px; font-weight: 700; color: inherit; }
 
     .notices-shell { width: fit; height: fit; padding: 16px; background: transparent; opacity: 1; transform: translateY(0px) scale(1); transition: transform var(--animation-duration-long) var(--animation-curves-bezier-emphasized-decelerate), opacity var(--animation-duration-short) var(--animation-curves-bezier-standard); }

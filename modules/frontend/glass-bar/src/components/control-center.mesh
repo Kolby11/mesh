@@ -10,6 +10,7 @@
                     <text class="eyebrow">{t("controls.eyebrow")}</text>
                     <text class="heading-title">{t("controls.welcome")}</text>
                 </column>
+                <Notices />
                 <button class="round-button" onclick={onSettings} aria-label={t("controls.settings")}><icon name="settings" size="20" /></button>
             </row>
             <row class="tiles">
@@ -24,6 +25,13 @@
                     <text class="caption">{audio_available and t("controls.toggle") or t("ccsound.no_device")}</text>
                 </button>
             </row>
+            <button class="caffeine" hidden={not caffeine_available} class:connection-active={caffeine}
+                onclick={onCaffeine} aria-pressed={caffeine} aria-label={t("status.caffeine")} title={caffeine_label}>
+                <icon class="slider-glyph" name="keep-awake" size="20" />
+                <text class="tile-title">{t("status.caffeine")}</text>
+                <box class="spacer" />
+                <text class="value">{caffeine and t("controls.on") or t("controls.off")}</text>
+            </button>
             <column class="level">
                 <row class="level-heading"><text class="tile-title">{t("controls.volume")}</text><text class="value">{volume_label}</text></row>
                 <text class="unavailable-note" hidden={audio_available}>{t("ccsound.note")}</text>
@@ -33,7 +41,7 @@
                 <row class="level-heading"><text class="tile-title">{t("controls.brightness")}</text><text class="value">{brightness_label}</text></row>
                 <row class="slider-row"><icon class="slider-glyph" name="display-brightness-high" size="20" /><slider class="level-slider" ref="glassBrightness" value={brightness_level} min="0" max="100" onchange={onBrightness} disabled={not brightness_available} aria-label={t("controls.brightness")} /></row>
             </column>
-            <row class="footer"><icon class="slider-glyph" name={battery_glyph} size="18" /><text class="caption">{battery_label}</text><box class="spacer"/><button class="settings-link" onclick={onSettings}><text>{t("controls.all_settings")}</text></button></row>
+            <row class="footer"><icon hidden={not has_battery} class="slider-glyph" name={battery_glyph} size="18" /><text hidden={not has_battery} class="caption">{battery_label}</text><box class="spacer"/><button class="settings-link" onclick={onSettings}><text>{t("controls.all_settings")}</text></button></row>
         </column>
     </popover>
 </template>
@@ -43,6 +51,22 @@ local audio = require("@mesh/audio/model")
 local brightness = require("@mesh/brightness/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
+local Notices = require("./notices.mesh")
+local idle = require("mesh.idle")
+
+caffeine_available = false
+caffeine = false
+caffeine_label = ""
+effect(function()
+    caffeine_available = idle.available == true
+    caffeine = caffeine_available and idle.inhibited == true
+    caffeine_label = caffeine and t("status.caffeine_on") or t("status.caffeine_off")
+end)
+
+function onCaffeine()
+    if caffeine_available then idle.set_inhibited(not caffeine) end
+end
+
 open = false
 volume = 0
 volume_label = "--"
@@ -54,6 +78,7 @@ brightness_available = false
 network_label = t("controls.offline")
 network_glyph = "network-wireless-offline"
 battery_glyph = "battery-caution"
+has_battery = false
 battery_label = t("controls.power_unavailable")
 effect(function()
     local output = audio.volume()
@@ -69,7 +94,7 @@ effect(function()
     network_label = link.connected and (link.ssid ~= "" and link.ssid or link.kind) or t("controls.offline")
     network_glyph = link.icon
     local cell = power.battery()
-    local has_battery = cell.present
+    has_battery = cell.present
     battery_glyph = not has_battery and "battery-caution" or cell.charging and "battery-full-charging" or "battery-good"
     battery_label = has_battery and (tostring(cell.percent) .. "%" .. (cell.charging and (" · " .. t("controls.charging")) or (" · " .. t("controls.on_battery")))) or t("controls.power_unavailable")
 end)
@@ -115,6 +140,13 @@ end
     .round-button { width: 36px; height: 36px; padding: 0; justify-content: center; align-items: center; border-radius: var(--glass-radius-control); background: var(--glass-fill-inset); }
     .tiles { width: 100%; gap: 12px; }
     .connection { flex-direction: column; flex-grow: 1; flex-basis: 0; min-width: 0; height: 112px; padding: 14px; gap: 7px; border-radius: var(--glass-radius-card); align-items: flex-start; border: 1px solid var(--glass-rim-inset); background: var(--glass-fill-inset); }
+    .caffeine {
+        width: 100%; height: 44px; padding-inline: 14px; align-items: center; gap: 10px;
+        border-radius: var(--glass-radius-card); border: 1px solid var(--glass-rim);
+        background-image: var(--glass-surface-pill);
+    }
+    .caffeine.connection-active { background-image: var(--glass-surface-active); border-color: var(--glass-rim-accent); }
+    .caffeine:hover { background-color: var(--glass-hover); }
     .connection-active { background-image: var(--glass-surface-control); border-color: var(--glass-rim-accent); }
     .connection-unavailable { opacity: 0.6; }
     .unavailable-note { width: 100%; font-size: 12px; color: var(--glass-text-muted); }

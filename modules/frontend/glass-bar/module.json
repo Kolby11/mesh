@@ -1,7 +1,7 @@
 {
   "name": "@mesh/glass-bar",
   "version": "0.1.0",
-  "description": "Floating top bar of liquid-glass pills: launcher, clock, date, workspaces, now playing, recording, weather and system status.",
+  "description": "Floating top bar of liquid-glass pills: launcher, clock, date, workspaces, now playing, weather, system tray and system status.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
@@ -18,7 +18,7 @@
         "mesh.settings": ">=1.0",
         "mesh.weather": ">=1.0",
         "mesh.network": ">=1.0",
-        "mesh.recorder": ">=1.0",
+        "mesh.tray": ">=2.1",
         "mesh.brightness": ">=1.0",
         "mesh.notifications": ">=1.0",
         "mesh.idle": ">=1.1"
@@ -46,8 +46,8 @@
         "service.media.control",
         "service.weather.read",
         "service.network.read",
-        "service.recorder.read",
-        "service.recorder.control",
+        "service.tray.read",
+        "service.tray.control",
         "service.settings.read",
         "service.brightness.read",
         "service.brightness.control",
@@ -57,6 +57,7 @@
         "service.idle.control"
       ],
       "modules": {
+        "@mesh/tray-interface": "^2.1.0",
         "@mesh/workspaces": ">=0.1.0",
         "@mesh/media": ">=0.1.0",
         "@mesh/network": ">=0.1.0",

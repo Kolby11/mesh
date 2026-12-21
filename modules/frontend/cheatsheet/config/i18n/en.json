@@ -1,4 +1,6 @@
 {
+  "keybind.previous": "Previous page",
+  "keybind.next": "Next page",
   "sheet.title": "Shortcut cheatsheet",
   "sheet.tab": "Keybinds",
   "sheet.empty": "No described keybinds were found in the Hyprland config",

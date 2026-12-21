@@ -21,6 +21,7 @@
         "@mesh/glass-material": ">=0.1.0",
         "@mesh/glass-notifications": ">=0.1.0",
         "@mesh/glass-dashboard": ">=0.1.0",
+        "@mesh/launchpad": ">=0.1.0",
         "@mesh/radial-launcher": ">=0.1.0",
         "@mesh/wallpaper-parallax": ">=0.1.0",
         "@mesh/keybind-help": ">=0.1.0",
@@ -75,6 +76,11 @@
           "entrypoint": "main",
           "active": true
         },
+        "@mesh/launchpad#default": {
+          "module": "@mesh/launchpad",
+          "entrypoint": "main",
+          "active": true
+        },
         "@mesh/radial-launcher#default": {
           "module": "@mesh/radial-launcher",
           "entrypoint": "main",
@@ -119,7 +125,7 @@
         "mesh.media": "@mesh/mpris-media",
         "mesh.weather": "@mesh/open-meteo-weather",
         "mesh.network": "@mesh/networkmanager-network",
-        "mesh.recorder": "@mesh/wf-recorder",
+        "mesh.tray": "@mesh/status-notifier-tray",
         "mesh.system": "@mesh/proc-system",
         "mesh.visualizer": "@mesh/cava-visualizer"
       },
@@ -137,6 +143,7 @@
         "@mesh/timedatectl-time",
         "@mesh/bluetoothctl-bluetooth",
         "@mesh/hypridle-idle",
+        "@mesh/status-notifier-tray",
         "@mesh/nmcli-network-details",
         "@mesh/sysfs-hardware",
         "@mesh/wpctl-audio-devices",

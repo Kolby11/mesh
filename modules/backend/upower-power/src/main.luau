@@ -1,5 +1,5 @@
 -- UPower-backed power/battery backend.
--- Finds the first battery device by introspecting UPower's device tree and
+-- Finds a system battery by introspecting UPower's device tree and
 -- reads its properties over D-Bus into the mesh.power state contract. UPower
 -- signals refresh promptly on power-source and device changes; a slow poll
 -- keeps battery level and estimates current.
@@ -34,19 +34,20 @@ local function debug_warn(message)
     mesh.log.warn("[upower-power] " .. message)
 end
 
-local function discover_battery_path()
+local function battery_candidates()
     local reply = mesh.dbus_call("system", {
         destination = UPOWER,
         path = DEVICES,
         interface = "org.freedesktop.DBus.Introspectable",
         member = "Introspect",
     })
-    if not reply.success then
-        return nil
-    end
+    if not reply.success then return {} end
     local xml = reply.body[1] and reply.body[1].value or ""
-    local name = xml:match('<node%s+name="(battery_[^"]+)"')
-    return name and (DEVICES .. "/" .. name) or nil
+    local paths = {}
+    for name in xml:gmatch('<node%s+name="(battery_[^"]+)"') do
+        paths[#paths + 1] = DEVICES .. "/" .. name
+    end
+    return paths
 end
 
 local function device_properties(path)
@@ -69,17 +70,18 @@ local function device_properties(path)
 end
 
 local function read_state()
-    if battery_path == nil then
-        battery_path = discover_battery_path()
-        if battery_path == nil then
-            return nil
+    -- UPower also names wireless mice and keyboard batteries "battery_*".
+    local device
+    for _, path in battery_path and { battery_path } or battery_candidates() do
+        local props = device_properties(path)
+        if props and props.PowerSupply ~= false and props.IsPresent ~= false
+            and (props.Type == nil or props.Type == 2) then
+            device = props
+            battery_path = path
+            break
         end
-        debug_info("discovered battery at " .. battery_path)
     end
-
-    local device = device_properties(battery_path)
-    if device == nil or device.IsPresent == false then
-        -- Device may have been removed; rediscover next tick.
+    if not device then
         battery_path = nil
         return nil
     end

@@ -1,0 +1,231 @@
+<template>
+    <row class="tray" hidden={not available or #active == 0}>
+        {#for item in active key={item.id}}
+            <button class="tray-item tray-inline" aria-label={item.label} title={item.tip}
+                onclick={activate(item.id)} onauxdown={press(item.id)} onscroll={scroll(item.id)}>
+                <icon class="tray-icon" name={item.icon} src={item.image} size="20" />
+            </button>
+        {/for}
+        <button class="tray-item" ref="glassTray" title={t("tray.title")} aria-label={t("tray.title")} aria-haspopup="true">
+            <icon class="tray-icon" name="pan-down-symbolic" size="16" />
+            <popover class="tray-popup" open={open} anchor-ref="glassTray" anchor="bottom" gravity="bottom" offset-y="12" open-on="click" onopenchange={onDisclosure} grab="click" aria-label={t("tray.title")}>
+                <column class="tray-panel">
+                    <text class="tray-heading">{menu_title ~= "" and menu_title or t("tray.title")}</text>
+                    {#if menu_id ~= ""}
+                        <column class="tray-list">
+                            {#if #parents > 0}
+                                <button class="tray-action" onclick={goBack}><text>‹  {t("tray.back")}</text></button>
+                            {/if}
+                            {#for row in actions key={row.action}}
+                                {#if row.separator}
+                                    <box class="tray-divider" />
+                                {:else}
+                                    <button class="tray-action" disabled={not row.enabled} onclick={choose(row.action)} aria-label={row.label}>
+                                        <text class="action-name">{row.label}</text>
+                                        <text>{row.submenu and "›" or row.checked and "✓" or ""}</text>
+                                    </button>
+                                {/if}
+                            {/for}
+                        </column>
+                    {:else if #items == 0}
+                        <text class="tray-empty">{available and t("tray.empty") or t("tray.unavailable")}</text>
+                    {:else}
+                        <column class="tray-list">
+                            {#for item in items key={item.id}}
+                                <row class="tray-row">
+                                    <button class="tray-app" aria-label={item.label} title={item.tip}
+                                        onclick={activate(item.id)} onauxdown={press(item.id)} onscroll={scroll(item.id)}>
+                                        <icon class="tray-icon" name={item.icon} src={item.image} size="20" />
+                                        <text class="tray-name">{item.label}</text>
+                                    </button>
+                                    <button class="tray-item" onclick={menu(item.id)} aria-label={t("tray.menu", { name = item.label })}>
+                                        <text class="tray-more">•••</text>
+                                    </button>
+                                </row>
+                            {/for}
+                        </column>
+                    {/if}
+                </column>
+            </popover>
+        </button>
+    </row>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local tray = require("mesh.tray")
+open = false
+available = false
+items = {}
+active = {}
+menu_id = ""
+menu_title = ""
+actions = {}
+parents = {}
+local request = 0
+
+function resetMenu()
+    request += 1
+    menu_id, menu_title, actions, parents = "", "", {}, {}
+end
+
+function onDisclosure(event)
+    -- Keep the current content during the closing animation.
+    if event.open then resetMenu() else request += 1 end
+end
+
+effect(function()
+    available = tray.available == true
+    local all, visible, passive = {}, {}, {}
+    for _, entry in tray.items or {} do
+        local label = entry.title
+        if not label or label == "" then label = entry.tooltip_title end
+        if not label or label == "" then label = entry.application_id end
+        if not label or label == "" then label = entry.id end
+        local icon = entry.icon_name or ""
+        -- Spotify advertises a private icon name and a temporary launcher title.
+        if entry.application_id == "spotify-client" then
+            label = "Spotify"
+            if string.match(icon, "^spotify%-linux%-%d+$") then icon = "spotify-client" end
+        end
+        if string.match(entry.application_id or "", "^vesktop_status_icon_") then label = "Vesktop" end
+        local path = string.sub(icon, 1, 1) == "/"
+        local item = {
+            id = entry.id, label = label, menu_only = entry.item_is_menu,
+            tip = entry.tooltip_text and entry.tooltip_text ~= "" and entry.tooltip_text or label,
+            icon = not path and icon ~= "" and icon or "application-x-executable",
+            image = path and icon or entry.icon_pixmap or "",
+        }
+        all[#all + 1] = item
+        if entry.status == "Passive" then
+            passive[#passive + 1] = item
+        elseif #visible < 3 then
+            visible[#visible + 1] = item
+        end
+    end
+    for _, item in passive do
+        if #visible == 3 then break end
+        visible[#visible + 1] = item
+    end
+    items, active = all, visible
+    if menu_id ~= "" then
+        for _, item in all do if item.id == menu_id then return end end
+        open = false
+        resetMenu()
+    end
+end)
+
+local function position(event)
+    local p = event and event.pointer or {}
+    return math.floor(p.x or 0), math.floor(p.y or 0)
+end
+
+local function loadMenu(id, title, stack, x, y)
+    request += 1
+    local token = request
+    local call = tray.menu_layout(id, stack[#stack] or 0)
+    task.spawn(function()
+        local ok, reply = pcall(function() return call:await() end)
+        if request ~= token then return end
+        local result = ok and reply and reply.result
+        if not result or not result.ok or not result.entries or #result.entries == 0 then
+            if #stack == 0 then
+                open = false
+                tray.context_menu(id, x, y)
+            end
+            return
+        end
+        menu_id, menu_title, parents, actions = id, title, stack, result.entries
+        open = true
+    end)
+end
+
+function menu(id, event)
+    local x, y = position(event)
+    for _, item in items do
+        if item.id == id then loadMenu(id, item.label, {}, x, y); return end
+    end
+end
+
+function choose(action)
+    for _, row in actions do
+        if row.action ~= action or not row.enabled or row.separator then continue end
+        if row.submenu then
+            local stack = table.clone(parents)
+            stack[#stack + 1] = action
+            loadMenu(menu_id, menu_title, stack, 0, 0)
+        else
+            tray.menu_click(menu_id, action)
+            open = false
+            request += 1
+        end
+        return
+    end
+end
+
+function goBack()
+    local stack = table.clone(parents)
+    table.remove(stack)
+    loadMenu(menu_id, menu_title, stack, 0, 0)
+end
+
+function activate(id, event)
+    for _, item in items do
+        if item.id == id and item.menu_only then menu(id, event); return end
+    end
+    resetMenu()
+    open = false
+    local x, y = position(event)
+    tray.activate(id, x, y)
+end
+
+function press(id, event)
+    local button = event.pointer.button
+    if button == 0x111 then
+        menu(id, event)
+    elseif button == 0x112 then
+        local x, y = position(event)
+        tray.secondary_activate(id, x, y)
+    end
+end
+
+function scroll(id, event)
+    local dy = event.delta.y or 0
+    if dy ~= 0 then tray.scroll(id, dy > 0 and 120 or -120, "vertical") end
+end
+</script>
+
+<style>
+    .tray {
+        padding: 2px 4px; gap: 1px; min-height: 36px; align-items: center;
+        border-radius: var(--glass-radius-bar); border: 1px solid var(--glass-rim);
+        background-image: var(--glass-surface-pill); box-shadow: var(--glass-shadow-pill);
+        backdrop-filter: var(--glass-backdrop-pill); color: var(--glass-text);
+    }
+    .tray-item, .tray-app {
+        padding: 0; width: 30px; height: 30px; justify-content: center; align-items: center;
+        background: transparent; border-radius: 15px; color: var(--glass-text);
+    }
+    .tray-item:hover, .tray-app:hover { background: var(--glass-hover); }
+    .tray-icon { width: 20px; height: 20px; color: var(--glass-text); }
+    .tray-popup { width: fit; height: fit; padding: 14px; background: transparent; }
+    .tray-panel {
+        width: 288px; padding: 16px; gap: 10px; border-radius: var(--glass-radius-window);
+        border: 1px solid var(--glass-rim); background-image: var(--glass-surface-panel);
+        box-shadow: var(--glass-shadow-card); backdrop-filter: var(--glass-backdrop-panel);
+        color: var(--glass-text);
+    }
+    .tray-heading { font-size: 16px; font-weight: 700; color: var(--glass-text-heading); }
+    .tray-empty { font-size: 14px; color: var(--glass-text-muted); }
+    .tray-list { max-height: 360px; overflow-y: auto; gap: 4px; }
+    .tray-action { width: 100%; height: 36px; flex-shrink: 0; align-items: center; justify-content: space-between; padding-inline: 10px; border-radius: 9px; background: transparent; color: var(--glass-text); }
+    .tray-action:hover { background: var(--glass-hover); }
+    .tray-action:disabled { opacity: 0.45; }
+    .action-name { max-width: 210px; font-size: 14px; text-overflow: ellipsis; }
+    .tray-divider { width: 100%; height: 1px; background: var(--glass-rim); }
+    .tray-row { align-items: center; gap: 4px; flex-shrink: 0; }
+    .tray-app { width: 214px; height: 36px; justify-content: flex-start; padding-inline: 8px; gap: 10px; }
+    .tray-name { width: 166px; font-size: 14px; text-overflow: ellipsis; color: var(--glass-text); }
+    .tray-more { color: var(--glass-text); font-size: 12px; }
+    @container (max-width: 1300px) { .tray-inline { display: none; } }
+</style>

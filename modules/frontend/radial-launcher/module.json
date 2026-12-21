@@ -35,7 +35,7 @@
     "entry": "src/main.mesh",
     "surface": {
       "exclusive_group": "overlay",
-      "aliases": ["launcher"],
+      "aliases": ["wheel"],
       "anchor": "top",
       "layer": "overlay",
       "keyboard_mode": "exclusive",

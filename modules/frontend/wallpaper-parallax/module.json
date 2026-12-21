@@ -15,6 +15,7 @@
     "entry": "src/main.mesh",
     "surface": {
       "exclusive_group": "overlay",
+      "aliases": ["wallpapers"],
       "anchor": "top",
       "layer": "overlay",
       "keyboard_mode": "exclusive",

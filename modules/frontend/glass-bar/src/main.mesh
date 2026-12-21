@@ -20,17 +20,19 @@
                 </button>
                 <ProfileSwitcher trigger_hover="var(--glass-hover)" />
             </row>
-            <Clock />
             <Workspaces />
+            <box class="bar-spacer" />
+            <row class="bar-extra"><NowPlaying /></row>
         </row>
 
         <row class="cluster cluster-center">
-            <NowPlaying />
-            <Recorder />
-            <Weather />
+            <Clock />
         </row>
 
         <row class="cluster cluster-end">
+            <row class="bar-extra"><Weather /></row>
+            <box class="bar-spacer" />
+            <SystemTray />
             <Status />
         </row>
     </row>
@@ -116,8 +118,8 @@ local apps = require("mesh.apps")
 local Clock = require("./components/clock.mesh")
 local Workspaces = require("./components/workspaces.mesh")
 local NowPlaying = require("./components/now-playing.mesh")
-local Recorder = require("./components/recorder.mesh")
 local Weather = require("./components/weather.mesh")
+local SystemTray = require("./components/system-tray.mesh")
 local Status = require("./components/status.mesh")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local t = import("mesh.i18n", "t")
@@ -242,11 +244,13 @@ function onActivate(id) apps.activate(id) end
         justify-content: flex-start;
     }
 
-    .cluster-center {
+    /* Balance the two sides even when media or weather changes width. */
+    .cluster-start, .cluster-end, .bar-spacer {
+        flex-basis: 0;
         flex-grow: 1;
         flex-shrink: 1;
-        justify-content: center;
     }
+    .bar-extra { min-width: 0; flex-shrink: 1; }
 
     .cluster-end {
         justify-content: flex-end;
@@ -334,7 +338,7 @@ function onActivate(id) apps.activate(id) end
         .cluster { gap: 5px; }
     }
     @container (max-width: 1100px) {
-        .cluster-center { display: none; }
+        .bar-extra { display: none; }
     }
 
     .desktop-bar {

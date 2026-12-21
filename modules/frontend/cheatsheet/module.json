@@ -51,6 +51,9 @@
         { "id": "en", "locale": "en", "path": "config/i18n/en.json" }
       ],
       "keybinds": {
+        "previous": {"label": {"t": "keybind.previous", "fallback": "Previous page"}, "category": {"t": "keybind.category", "fallback": "Pages"}, "trigger": {"kind": "shortcut", "key": "ArrowLeft"}},
+        "next": {"label": {"t": "keybind.next", "fallback": "Next page"}, "category": {"t": "keybind.category", "fallback": "Pages"}, "trigger": {"kind": "shortcut", "key": "ArrowRight"}},
+
         "close": {
           "label": { "t": "keybind.close.label", "fallback": "Close cheatsheet" },
           "description": { "t": "keybind.close.description", "fallback": "Hide the shortcut cheatsheet" },

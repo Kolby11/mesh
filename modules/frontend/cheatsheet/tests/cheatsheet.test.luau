@@ -96,3 +96,15 @@ test("a provider refresh with the same keybinds renders nothing", function(h)
     end)
     h.expect(m.frames.max).equals(0)
 end)
+
+test("oversized sections continue across pages and wrap back", function(h)
+    local list = {}
+    for i = 1, 180 do list[i] = bind({ "Super" }, "q", "Shortcut " .. i) end
+    local ui = mount(h, { { name = "Apps", binds = list } })
+    h.expect(ui:text()).contains("Shortcut 1").lacks("Shortcut 180")
+    ui:find({ ref = "previous" }):click()
+    h.expect(ui:text()).contains("Shortcut 180")
+    ui:find({ ref = "next" }):click()
+    h.expect(ui:text()).lacks("Shortcut 180")
+    h.expect(ui:diagnostics()).count(0)
+end)

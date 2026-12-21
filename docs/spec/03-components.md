@@ -156,6 +156,10 @@ function type: its declarations are static, persistable data.
 Backend and interface props remain targets (§2); this function transport is
 for component callbacks.
 
+An interactive target can opt into non-primary presses with `onauxdown`.
+The event includes the Linux button code. It does not activate the target,
+start a drag or move focus.
+
 Primary pointer drag handlers (`onpointerdown`, `onpointermove`, `onpointerup`)
 use logical surface coordinates and retain the pressed target through release,
 including outside its bounds. Target removal ends capture. The

@@ -1,0 +1,110 @@
+{
+  "name": "@mesh/launchpad",
+  "version": "0.1.0",
+  "description": "Searchable, paged application grid.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "interfaces": {
+        "mesh.apps": ">=1.0"
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.apps.read",
+        "service.apps.launch"
+      ],
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      }
+    },
+    "entry": "src/main.mesh",
+    "surface": {
+      "exclusive_group": "overlay",
+      "aliases": [
+        "launcher"
+      ],
+      "anchor": "top",
+      "layer": "overlay",
+      "keyboard_mode": "exclusive",
+      "visible_on_start": false
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Applications"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "dialog"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ],
+      "keybinds": {
+        "close": {
+          "label": {
+            "t": "keybind.close.label",
+            "fallback": "Close launcher"
+          },
+          "category": {
+            "t": "keybind.category",
+            "fallback": "Applications"
+          },
+          "trigger": {
+            "kind": "shortcut",
+            "key": "Escape"
+          }
+        },
+        "previous": {
+          "label": {
+            "t": "keybind.previous",
+            "fallback": "Previous page"
+          },
+          "category": {
+            "t": "keybind.category",
+            "fallback": "Pages"
+          },
+          "trigger": {
+            "kind": "shortcut",
+            "key": "ArrowLeft"
+          }
+        },
+        "next": {
+          "label": {
+            "t": "keybind.next",
+            "fallback": "Next page"
+          },
+          "category": {
+            "t": "keybind.category",
+            "fallback": "Pages"
+          },
+          "trigger": {
+            "kind": "shortcut",
+            "key": "ArrowRight"
+          }
+        }
+      }
+    }
+  }
+}

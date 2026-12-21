@@ -9,6 +9,10 @@ fn pointer_button_identity_reaches_click_event_without_secondary_activation() {
 <template><box /></template>
 <script lang="luau">
 clicks = 0
+auxiliary = 0
+function onAux(event)
+    auxiliary = event.pointer.button
+end
 observed_button = 0
 function onClick(event)
     clicks = clicks + 1
@@ -24,7 +28,7 @@ end
         10.0,
         80.0,
         28.0,
-        &[("click", "onClick")],
+        &[("click", "onClick"), ("auxdown", "onAux")],
     )]));
     let theme = default_theme();
 
@@ -43,6 +47,10 @@ end
             )
             .unwrap();
     }
+    assert_eq!(
+        runtime_value(&component, "auxiliary"),
+        Some(serde_json::json!(0x111))
+    );
     assert_eq!(
         runtime_value(&component, "clicks"),
         Some(serde_json::json!(0))

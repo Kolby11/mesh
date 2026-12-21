@@ -1,9 +1,14 @@
 local test = require("mesh.test")
 
-test("the caffeine pill asks the idle service and shows the optimistic state", function(h)
+test("the Quick Settings caffeine toggle asks the idle service and shows the optimistic state", function(h)
     local ui = h.mount({
         services = { ["mesh.idle"] = { available = true, inhibited = false } },
     })
+    h.expect(ui:query({ class = "language" })).missing()
+    h.expect(ui:query({ class = "caffeine" })).missing()
+    h.advance(1000)
+    ui:find({ ref = "glassControls" }):tap()
+    h.advance(300)
     local pill = ui:find({ class = "caffeine" })
     h.expect(pill.attrs["aria-pressed"]).equals("false")
     pill:click()

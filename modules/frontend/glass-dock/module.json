@@ -12,7 +12,8 @@
       "modules": {
         "@mesh/app-launcher": ">=0.1.0",
         "@mesh/glass-material": ">=0.1.0",
-        "@mesh/radial-launcher": ">=0.1.0"
+        "@mesh/radial-launcher": ">=0.1.0",
+        "@mesh/launchpad": ">=0.1.0"
       },
       "capabilities": [
         "shell.surface",
@@ -64,14 +65,14 @@
         }
       ],
       "keybinds": {
-        "radial": {
+        "grid": {
           "label": {
-            "t": "keybind.radial.label",
-            "fallback": "Radial launcher"
+            "t": "keybind.grid.label",
+            "fallback": "App grid"
           },
           "description": {
-            "t": "keybind.radial.description",
-            "fallback": "Show or hide the radial launcher of apps"
+            "t": "keybind.grid.description",
+            "fallback": "Toggle the app grid"
           },
           "category": {
             "t": "keybind.category",

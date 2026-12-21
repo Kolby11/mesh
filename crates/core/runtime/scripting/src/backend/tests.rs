@@ -5703,7 +5703,12 @@ level = 30
 mesh.dbus_subscribe = function(...) return { program = "dbus:power" } end
 mesh.dbus_call = function(_, req)
     if req.member == "Introspect" then
-        return { success = true, body = { { value = '<node name="battery_BAT0"/>' } } }
+        return { success = true, body = { { value = '<node name="battery_hidpp_0"/><node name="battery_BAT0"/>' } } }
+    end
+    if req.path:find("battery_hidpp_0", 1, true) then
+        return { success = true, body = { { value = {
+            Type = { value = 5 }, PowerSupply = { value = false }, Percentage = { value = 97 }
+        } } } }
     end
     reads += 1
     return { success = true, body = { { value = { Percentage = { value = level } } } } }

@@ -1,6 +1,7 @@
 <props>
 {
     desktop_layout = { type = "enum", options = { "shelf", "floating", "paper", "tapedeck", "rail" }, default = "shelf" },
+    show_search = { type = "bool", default = true, label = "Show search button" },
     icon_size = { type = "number", default = 64, min = 32, max = 96, step = 2, label = "Icon size" },
 }
 </props>
@@ -30,15 +31,17 @@
                 </column>
             {/for}
             <box class="dock-divider" class:compact-divider={props.desktop_layout ~= "shelf"} class:rail-divider={props.desktop_layout == "rail"} />
-            <column class="slot launcher-slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
-                <button class="tile glyph-tile launcher-tile" class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} ref="glassLauncher" aria-label={t("launcher.title")} title={t("launcher.title")}>
-                    <icon class="launcher-glyph" class:rail-glyph={props.desktop_layout == "rail"} class:compact-glyph={props.desktop_layout ~= "shelf"} name="system-search" size="30" />
-                    <Launcher side={props.desktop_layout == "rail" and "left" or "top"} onopenchange={onLauncherOpenChange} />
-                </button>
-                <box class="dot" class:rail-dot={props.desktop_layout == "rail"} />
-            </column>
+            {#if props.show_search}
+                <column class="slot launcher-slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
+                    <button class="tile glyph-tile launcher-tile" class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} ref="glassLauncher" aria-label={t("launcher.title")} title={t("launcher.title")}>
+                        <icon class="launcher-glyph" class:rail-glyph={props.desktop_layout == "rail"} class:compact-glyph={props.desktop_layout ~= "shelf"} name="system-search" size="30" />
+                        <Launcher side={props.desktop_layout == "rail" and "left" or "top"} onopenchange={onLauncherOpenChange} />
+                    </button>
+                    <box class="dot" class:rail-dot={props.desktop_layout == "rail"} />
+                </column>
+            {/if}
             <column class="slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
-                <button class="tile glyph-tile" class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} aria-label={t("launcher.radial")} title={t("launcher.radial")} onclick={onRadial} keybind="radial" onkeybind={onRadial}>
+                <button class="tile glyph-tile" class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} aria-label={t("launcher.grid")} title={t("launcher.grid")} onclick={onGrid} keybind="grid" onkeybind={onGrid}>
                     <icon class="launcher-glyph" class:rail-glyph={props.desktop_layout == "rail"} class:compact-glyph={props.desktop_layout ~= "shelf"} name="view-grid" size="30" />
                 </button>
                 <box class="dot" class:rail-dot={props.desktop_layout == "rail"} />
@@ -75,15 +78,15 @@ end)
 
 function onHover(index) hovered_index = index end
 function onLeave() hovered_index = 0 end
--- The radial launcher shares the bar overlays' exclusive group, so it
+-- The app grid shares the bar overlays' exclusive group, so it
 -- replaces whichever one is open.
-function onRadial()
+function onGrid()
     hovered_index = 0
-    mesh.shell.toggle_surface("@mesh/radial-launcher")
+    mesh.shell.toggle_surface("@mesh/launchpad")
 end
 -- The launcher is a popover, not an overlay surface, so it clears the
 -- overlays it would otherwise sit on itself.
-local OVERLAYS = { "@mesh/settings", "@mesh/glass-dashboard", "@mesh/wallpaper-parallax", "@mesh/radial-launcher" }
+local OVERLAYS = { "@mesh/settings", "@mesh/glass-dashboard", "@mesh/wallpaper-parallax", "@mesh/launchpad", "@mesh/radial-launcher" }
 -- Opening a popup moves the pointer onto another surface without a leave
 -- event on the dock, so the magnified tile is released here.
 function onLauncherOpenChange(event)
@@ -140,13 +143,13 @@ end
         align-items: center;
         border-radius: var(--glass-radius-card);
         border: 1px solid transparent;
-        /* A colour with any alpha counts as authored; alpha 0 would let the
-        theme's opaque `button` fill paint over the glass. */
-        background-color: var(--glass-fill-lens);
+        background-color: transparent;
         background-image: none;
         box-shadow: none;
         backdrop-filter: none;
     }
+
+    .glyph-tile, .compact-tile { background-color: var(--glass-fill-lens); }
 
     /* Launchers have no artwork of their own, so their glyph sits on a glass
     squircle the size of an app icon. */

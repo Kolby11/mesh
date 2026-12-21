@@ -9,8 +9,8 @@
     {#if props.desktop_layout == "widgets"}
     <column ref="widgetDesktop" class="board" class:board-editing={editing} style:height={not editing and board_height > 0 and tostring(board_height) .. "px" or nil} aria-label={t("board.title")}>
         {#for widget in placed key={widget.id}}
-            <box class="widget-slot" ref={widget.id} class:home-media={widget.home == "media"} class:home-weather={widget.home == "weather"} style:left={widget.left and tostring(widget.left) .. "px" or nil} style:top={widget.top and tostring(widget.top) .. "px" or nil}>
-                <box class="widget-card" style:transform={widget.home and (widget.dx ~= 0 or widget.dy ~= 0) and ("translate(" .. tostring(widget.dx) .. "px, " .. tostring(widget.dy) .. "px)") or nil}>
+            <box class="widget-slot" ref={widget.id} class:home-media={widget.home == "media"} class:home-weather={widget.home == "weather"} style:left={widget.left and tostring(widget.left) .. "px" or nil} style:top={widget.top and tostring(widget.top) .. "px" or nil} style:transform={widget.home and (widget.dx ~= 0 or widget.dy ~= 0) and ("translate(" .. tostring(widget.dx) .. "px, " .. tostring(widget.dy) .. "px)") or nil}>
+                <box class="widget-card">
                     {#if widget.kind == "media"}
                         <MediaCard card_width={widget.card_width} card_height={widget.card_height} />
                     {:else if widget.kind == "weather"}
@@ -207,6 +207,8 @@ local function layout(list)
             kind = widget.kind,
             name = t("widget." .. widget.kind),
             home = home_of(widget),
+            -- Translate the entire slot, including its spectrum, so the
+            -- bounds used for overflow popups follow the visible widget.
             -- A widget at its default place moves by an offset from it, so
             -- moving one needs no measurement and never shifts the others.
             dx = widget.x == nil and (widget.dx or 0) or 0,

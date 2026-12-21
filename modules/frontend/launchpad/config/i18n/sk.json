@@ -1,0 +1,11 @@
+{
+  "launcher.title": "Aplikácie",
+  "launcher.search": "Nájsť aplikáciu",
+  "launcher.placeholder": "Hľadať aplikáciu…",
+  "launcher.empty": "Nenašli sa žiadne aplikácie",
+  "launcher.no_match": "Žiadne zodpovedajúce aplikácie",
+  "keybind.previous": "Predchádzajúca strana",
+  "keybind.next": "Ďalšia strana",
+  "keybind.close.label": "Zavrieť spúšťač",
+  "keybind.category": "Aplikácie"
+}

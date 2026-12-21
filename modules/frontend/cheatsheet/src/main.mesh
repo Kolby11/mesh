@@ -3,14 +3,17 @@
         <button class="scrim" onclick={onClose} keybind="close" onkeybind={onClose} aria-label={t("sheet.title")} tabindex="-1" />
         <column class="sheet" aria-label={t("sheet.title")}>
             <row class="tabs">
+                <button class="arrow" ref="previous" onclick={onPrevious} keybind="previous" onkeybind={onPrevious} aria-label={t("keybind.previous")} hidden={total == 1}>‹</button>
                 <row class="tab">
                     <text class="tab-label">{t("sheet.tab")}</text>
+                    <text class="tab-label" hidden={total == 1}>{tostring(page) .. " / " .. tostring(total)}</text>
                 </row>
+                <button class="arrow" ref="next" onclick={onNext} keybind="next" onkeybind={onNext} aria-label={t("keybind.next")} hidden={total == 1}>›</button>
             </row>
             <row class="columns">
                 {#for column in columns key={column.id}}
                     <column class="column">
-                        {#for section in column.sections key={section.name}}
+                        {#for section in column.sections key={section.id}}
                             <column class="section">
                                 <text class="section-title">{section.name}</text>
                                 {#for bind in section.binds key={bind.id}}
@@ -21,7 +24,7 @@
                                                 <text class="keycap">{cap.label}</text>
                                             {/for}
                                         </row>
-                                        <text class="comment">{bind.comment}</text>
+                                        <text class="comment" title={bind.comment}>{bind.comment}</text>
                                     </row>
                                 {/for}
                             </column>
@@ -39,10 +42,8 @@ local t = import("mesh.i18n", "t")
 local keybinds = require("mesh.wm-keybinds")
 
 local SURFACE = "@mesh/cheatsheet"
-local COLUMN_COUNT = 3
--- A section's header counts as this many rows when balancing the columns.
-local TITLE_ROWS = 2
-
+page = 1
+total = 1
 columns = {}
 has_rows = false
 
@@ -83,40 +84,65 @@ local function caps(bind, index)
     return list
 end
 
--- Sections stay whole and in config order; each goes to the shortest column
--- so far, so the three columns come out about the same height.
-effect(function()
-    local built, heights = {}, {}
-    for index = 1, COLUMN_COUNT do
-        built[index] = { id = "c" .. index, sections = {} }
-        heights[index] = 0
-    end
-    local any = false
-    for _, section in keybinds.sections do
-        local binds = {}
-        for index, bind in section.binds or {} do
-            binds[#binds + 1] = {
-                id = section.name .. ":" .. index,
-                comment = bind.comment,
-                caps = caps(bind, index),
-            }
+-- Leave space for the pager, padding and section headings. A long section
+-- continues with its heading in the next column or on the next page.
+local pages = computed(function()
+    local work = surface and surface.work_area
+    local width = work and work.width or 1600
+    local height = work and work.height or 800
+    local count = math.clamp(math.floor((width - 64) / 490), 1, 3)
+    local capacity = math.max(3, math.floor((height - 135) / 30))
+    local result, built, heights = {}, {}, {}
+    local function newPage()
+        built, heights = {}, {}
+        for i = 1, count do
+            built[i] = { id = "c" .. i, sections = {} }
+            heights[i] = 0
         end
-        if #binds > 0 then
-            any = true
+        table.insert(result, built)
+    end
+    newPage()
+    for number, section in keybinds.sections or {} do
+        local source = section.binds or {}
+        local first = 1
+        while first <= #source do
             local target = 1
-            for index = 2, COLUMN_COUNT do
-                if heights[index] < heights[target] then target = index end
+            for i = 2, count do
+                if heights[i] < heights[target] then target = i end
             end
-            local sections = built[target].sections
-            sections[#sections + 1] = { name = section.name, binds = binds }
-            heights[target] += #binds + TITLE_ROWS
+            local room = capacity - heights[target] - 2
+            if room < 1 then
+                newPage()
+                target, room = 1, capacity - 2
+            end
+            local binds = {}
+            local last = math.min(#source, first + room - 1)
+            for i = first, last do
+                local bind = source[i]
+                table.insert(binds, { id = tostring(number) .. ":" .. i, comment = bind.comment, caps = caps(bind, i) })
+            end
+            table.insert(built[target].sections, { id = tostring(number) .. ":" .. first, name = section.name, binds = binds })
+            heights[target] += #binds + 2
+            first = last + 1
         end
     end
-    columns = built
-    has_rows = any
+    return result
 end)
 
-function onClose() mesh.shell.hide_surface(SURFACE) end
+effect(function()
+    local all = pages()
+    total = #all
+    if page > #all then page = 1 end
+    columns = all[page]
+    has_rows = #all[1][1].sections > 0
+end)
+
+function onNext() page = page % total + 1 end
+function onPrevious() page = (page - 2) % total + 1 end
+function onClose()
+    page = 1
+    mesh.shell.hide_surface(SURFACE)
+end
 </script>
 
 <style>
@@ -129,19 +155,21 @@ function onClose() mesh.shell.hide_surface(SURFACE) end
     .sheet.mesh-surface-entering { opacity: 0; transform: translateY(20px) scale(0.97); }
     .sheet.mesh-surface-exiting { opacity: 0; transform: translateY(10px) scale(0.98); transition-duration: var(--animation-duration-fast); }
 
-    .tabs { width: 100%; justify-content: center; }
-    .tab { padding: 6px 14px; align-items: center; border-radius: var(--cheatsheet-radius-tab); background: color-mix(in srgb, var(--color-primary) 22%, transparent); }
+    .arrow { width: 36px; height: 36px; padding: 0; border-radius: 18px; background: var(--color-surface-container-high); color: var(--color-on-surface); font-size: 24px; align-items: center; justify-content: center; }
+    .arrow:hover { background: var(--color-primary); color: var(--color-on-primary); }
+    .tabs { gap: 12px; align-items: center; width: 100%; justify-content: center; }
+    .tab { gap: 14px; padding: 6px 14px; align-items: center; border-radius: var(--cheatsheet-radius-tab); background: color-mix(in srgb, var(--color-primary) 22%, transparent); }
     .tab-label { height: 20px; font-size: 13px; font-weight: 600; color: var(--color-on-surface); }
 
-    .columns { gap: 36px; align-items: start; }
+    .columns { gap: 24px; align-items: start; }
     .column { gap: 20px; align-items: start; }
     .section { gap: 8px; align-items: start; }
     .section-title { height: 26px; font-size: 20px; font-weight: 500; color: var(--color-on-surface); }
 
-    .bind { gap: 18px; align-items: center; }
-    .keys { width: 190px; gap: 4px; align-items: center; }
-    .keycap { height: 20px; padding: 1px 6px; font-size: 11px; font-weight: 600; border-radius: var(--cheatsheet-radius-keycap); border: 1px solid var(--color-outline-variant); background: var(--color-surface-container-high); color: var(--color-on-surface); }
+    .bind { width: 462px; gap: 10px; align-items: center; }
+    .keys { width: 232px; flex-shrink: 0; gap: 3px; align-items: center; }
+    .keycap { height: 20px; padding: 1px 4px; font-size: 11px; font-weight: 600; border-radius: var(--cheatsheet-radius-keycap); border: 1px solid var(--color-outline-variant); background: var(--color-surface-container-high); color: var(--color-on-surface); }
     .plus { height: 20px; font-size: 11px; color: var(--color-on-surface-variant); }
-    .comment { height: 18px; font-size: 12px; color: var(--color-on-surface-variant); }
+    .comment { width: 220px; text-overflow: ellipsis; height: 18px; font-size: 12px; color: var(--color-on-surface-variant); }
     .empty { height: 40px; font-size: 13px; color: var(--color-on-surface-variant); }
 </style>

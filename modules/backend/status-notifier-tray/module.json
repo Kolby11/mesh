@@ -9,9 +9,10 @@
     "entry": "src/main.luau",
     "uses": {
       "modules": {
-        "@mesh/tray-interface": "^2.0.0"
+        "@mesh/tray-interface": "^2.1.0"
       },
       "capabilities": [
+        "dbus.call:session:*:com.canonical.dbusmenu",
         "dbus.own:session:org.kde.StatusNotifierHost.mesh",
         "dbus.own:session:org.kde.StatusNotifierWatcher",
         "dbus.own:session:org.freedesktop.StatusNotifierWatcher",
@@ -35,7 +36,7 @@
     "implements": [
       {
         "interface": "mesh.tray",
-        "version": "2.0",
+        "version": "2.1",
         "provider": "status-notifier",
         "label": "StatusNotifier (D-Bus)",
         "priority": 100

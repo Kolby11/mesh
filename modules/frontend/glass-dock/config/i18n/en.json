@@ -1,7 +1,7 @@
 {
   "launcher.title": "Applications",
-  "launcher.radial": "Radial launcher",
-  "keybind.radial.label": "Radial launcher",
-  "keybind.radial.description": "Show or hide the radial launcher of apps",
+  "launcher.grid": "App grid",
+  "keybind.grid.label": "App grid",
+  "keybind.grid.description": "Toggle the app grid",
   "keybind.category": "Dock"
 }

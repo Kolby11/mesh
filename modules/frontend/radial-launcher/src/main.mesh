@@ -226,7 +226,7 @@ function nextTrack() if media_ready then media.next() end end
 </script>
 
 <style>
-    .overlay { width: 100%; height: 100%; justify-content: center; align-items: center; background: transparent; }
+    .overlay { position: relative; exclusive-zone: ignore; width: 100%; height: 100%; justify-content: center; align-items: center; background: transparent; }
     .scrim { position: absolute; left: 0; top: 0; width: 100%; height: 100%; padding: 0; border-radius: 0; background: var(--color-scrim); opacity: 0.45; transition: opacity var(--animation-duration-short) var(--animation-curves-bezier-standard); }
     .scrim.mesh-surface-entering { opacity: 0; }
     .scrim.mesh-surface-exiting { opacity: 0; transition-duration: var(--animation-duration-fast); }

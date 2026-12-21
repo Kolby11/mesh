@@ -1,0 +1,11 @@
+{
+  "launcher.title": "Applications",
+  "launcher.search": "Find an application",
+  "launcher.placeholder": "Find an application…",
+  "launcher.empty": "No applications found",
+  "launcher.no_match": "No matching applications",
+  "keybind.previous": "Previous page",
+  "keybind.next": "Next page",
+  "keybind.close.label": "Close launcher",
+  "keybind.category": "Applications"
+}

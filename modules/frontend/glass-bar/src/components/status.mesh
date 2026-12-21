@@ -7,13 +7,6 @@
 
 <template>
     <row class="status" class:compact={props.compact} class:rail={props.rail}>
-        <button hidden={props.rail} class="status-pill status-chip status-chip-btn language" class:compact-pill={props.compact} onclick={onLanguage} title={t("status.language_title")} aria-label={t("status.language", { language = language })}>
-            <icon class="status-glyph" name="preferences-desktop-locale" size="13" />
-            <text class="status-label">{language}</text>
-        </button>
-        <button hidden={not caffeine_available} class="status-pill status-round status-chip-btn caffeine" class:caffeine-on={caffeine} class:compact-pill={props.compact} class:rail-pill={props.rail} onclick={onCaffeine} title={caffeine_label} aria-label={t("status.caffeine")} aria-pressed={caffeine}>
-            <icon class="status-glyph" class:caffeine-glyph-on={caffeine} name="keep-awake" size="14" />
-        </button>
         <button class="status-pill status-round status-chip-btn" class:compact-pill={props.compact} class:rail-pill={props.rail} onclick={onOpenControls} title={network_label} aria-label={network_label}>
             <icon class="status-glyph" name={network_glyph} size="14" />
         </button>
@@ -33,7 +26,6 @@
             <icon class="status-glyph status-glyph-dark" class:compact-battery-text={props.compact} name={battery_glyph} size="13" />
             <text class="status-label status-label-dark" class:compact-battery-text={props.compact} class:compact-low-text={props.compact and battery_low} hidden={not battery_show}>{battery_text}</text>
         </button>
-        <Notices compact={props.compact} rail={props.rail} />
         <button class="status-pill status-round control-trigger" class:compact-pill={props.compact} class:rail-pill={props.rail} ref="glassControls" title={t("controls.title")} aria-label={t("controls.title")} aria-haspopup="true">
             <icon class="status-glyph" name="configure" size="16" />
             <ControlCenter rail={props.rail} bind:this={controls} />
@@ -53,30 +45,9 @@ local function pref(name, fallback)
 end
 local t = import("mesh.i18n", "t")
 local ControlCenter = require("./control-center.mesh")
-local Notices = require("./notices.mesh")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
 local network = require("@mesh/network/model")
-local idle = require("mesh.idle")
-
-caffeine_available = false
-caffeine = false
-caffeine_label = ""
-effect(function()
-    caffeine_available = idle.available == true
-    caffeine = caffeine_available and idle.inhibited == true
-    caffeine_label = caffeine and t("status.caffeine_on") or t("status.caffeine_off")
-end)
-
-function onCaffeine()
-    if caffeine_available then idle.set_inhibited(not caffeine) end
-end
-
-language = string.upper(string.sub(mesh.locale.current() or "en", 1, 2))
-
-effect(function()
-    language = string.upper(string.sub(mesh.locale.current() or "en", 1, 2))
-end)
 network_glyph = "network-wireless-offline"
 network_label = t("status.offline")
 volume_glyph = "audio-volume-high"
@@ -140,11 +111,6 @@ end)
 -- which holds the network, sound, brightness and power details.
 function onOpenControls()
     if controls then controls.show() end
-end
-
--- The interface language is chosen in Settings.
-function onLanguage()
-    mesh.shell.show_surface("@mesh/settings")
 end
 
 -- Without an audio service there is nothing to mute; the control center
@@ -213,12 +179,6 @@ end
 
     /* The battery is the one solid accent pill on the right, as in the
     reference; its colours follow the material accent roles. */
-    .status-pill.caffeine-on {
-        border: 1px solid var(--glass-rim-accent);
-        background-image: var(--glass-surface-active);
-        --icon-fill: 1;
-    }
-
     .status-pill.status-battery {
         border: 1px solid var(--glass-rim-accent);
         background-image: var(--glass-surface-battery);
@@ -316,5 +276,4 @@ end
     }
     .compact-pill.rail-battery { flex-direction: column; height: fit; gap: 0; width: 58px; }
     button.rail-pill:hover { background: var(--glass-hover); }
-    .caffeine-glyph-on { color: var(--glass-text-on-accent); }
 </style>

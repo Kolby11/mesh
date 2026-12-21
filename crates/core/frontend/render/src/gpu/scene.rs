@@ -230,6 +230,21 @@ fn size_class(extent: u32) -> u32 {
     extent.div_ceil(SIZE_CLASS).saturating_mul(SIZE_CLASS)
 }
 
+// Keep each replay under one rectangular scissor. A complex GPU clip can
+// blend translucent backgrounds again in the gaps between moving controls.
+// Batch nearby rectangles while keeping distant updates local.
+fn replay_damage(mut damage: Vec<DamageRect>) -> Vec<DamageRect> {
+    if damage.len() > 1 {
+        let bounds = damage.iter().copied().reduce(DamageRect::union).unwrap();
+        let area: u64 = damage.iter().map(|rect| rect.area()).sum();
+        if bounds.area() <= area.saturating_mul(2) {
+            damage.clear();
+            damage.push(bounds);
+        }
+    }
+    damage
+}
+
 impl GpuSceneRenderer {
     /// Construct on the worker on the compositor's device. Probe descriptors
     /// before enabling this renderer; unsupported export falls back to SHM.
@@ -435,18 +450,7 @@ impl SceneRenderer for GpuSceneRenderer {
             .rects()
             .to_vec()
         };
-        let mut region = skia_safe::Region::new();
-        for rect in &damage {
-            region.op_rect(
-                skia_safe::IRect::from_xywh(
-                    rect.x as i32,
-                    rect.y as i32,
-                    rect.width as i32,
-                    rect.height as i32,
-                ),
-                skia_safe::region::RegionOp::Union,
-            );
-        }
+        let damage = replay_damage(damage);
         if self.residency.images.max_bytes() > 0 {
             self.context.skia.set_resource_cache_limit(
                 self.budget
@@ -459,10 +463,20 @@ impl SceneRenderer for GpuSceneRenderer {
             self.rasterizations += 1;
         }
         let canvas = state.retained.canvas();
-        canvas.save();
-        canvas.clip_region(&region, None);
-        snapshot.resources().draw(canvas);
-        canvas.restore();
+        for rect in &damage {
+            canvas.save();
+            canvas.clip_irect(
+                skia_safe::IRect::from_xywh(
+                    rect.x as i32,
+                    rect.y as i32,
+                    rect.width as i32,
+                    rect.height as i32,
+                ),
+                skia_safe::ClipOp::Intersect,
+            );
+            snapshot.resources().draw(canvas);
+            canvas.restore();
+        }
         self.context
             .skia
             .perform_deferred_cleanup(UNUSED_RESOURCE_TTL, None);
@@ -578,6 +592,21 @@ mod tests {
     use crate::{FractionalScale, FramePaintPlan, PixelBuffer};
     use std::os::unix::fs::MetadataExt;
     use std::time::Duration;
+
+    #[test]
+    fn replay_groups_neighboring_tiles_but_preserves_sparse_damage() {
+        let tile = DamageRect {
+            x: 10,
+            y: 12,
+            width: 48,
+            height: 48,
+        };
+        let neighbor = DamageRect { x: 74, ..tile };
+        let distant = DamageRect { x: 900, ..tile };
+        assert_eq!(replay_damage(vec![tile, neighbor]), [tile.union(neighbor)]);
+        assert_eq!(replay_damage(vec![tile, distant]), [tile, distant]);
+        assert!(replay_damage(Vec::new()).is_empty());
+    }
 
     fn raster_image(color: skia_safe::Color) -> skia_safe::Image {
         let mut surface = skia_safe::surfaces::raster_n32_premul((16, 16)).unwrap();

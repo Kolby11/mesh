@@ -276,15 +276,20 @@ and otherwise exports the corresponding watcher. Registration accepts service
 names or a sender-relative object path. The provider publishes item metadata,
 tracks item signals and bus-owner loss, retries watcher connections, and
 forwards `activate`, `secondary_activate`, `context_menu` and `scroll` commands.
-Menu-only items activate through `ContextMenu`.
+Menu-only items activate through `ContextMenu`. When the provider runs out of
+signal subscriptions, it still accepts items and refreshes them every ten seconds.
 
 Items expose semantic icon names (including attention and overlay names),
 tooltip text, a menu object path and icon-theme path. A pixmap-only item
 exposes `icon_pixmap`, a [blob](#blobs) of the pixmap closest to 32px (at most
 512×512) in `image/x-mesh-argb32`; pass it to `<image src>`. Names are
 preferred. Registration is bounded to 32 items, and published metadata is
-bounded. Consumers render these fields using their own modules; a composed
-DBusMenu UI is not included. See the [StatusNotifier specification](https://specifications.freedesktop.org/status-notifier-item/latest-single/).
+bounded. In version 2.1, `menu_layout(id, parent)` asks the registered app
+to prepare its DBusMenu and returns up to 128 visible entries for one level.
+Start with parent zero and pass a submenu action ID to descend.
+`menu_click(id, action)` delivers the selected action to the same application.
+Glass uses these methods on right-click and from the tray list. If the root
+menu is unavailable, Glass asks the app to show its own context menu. See the [StatusNotifier specification](https://specifications.freedesktop.org/status-notifier-item/latest-single/).
 
 ## Blobs
 

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "revision": 461,
+  "revision": 479,
   "from": {
     "module": "@mesh/glass"
   },
@@ -10,6 +10,13 @@
   "resources": {},
   "nodeSlots": {},
   "settings": {
+    "@mesh/glass-dock": {
+      "props": {
+        "global": {
+          "show_search": false
+        }
+      }
+    },
     "@mesh/settings": {
       "props": {
         "global": {
@@ -23,11 +30,12 @@
     "shell": {
       "fonts": {
         "base_size": 16,
-        "shell_scale": 109,
+        "shell_scale": 75,
         "ui_family": "Google Sans Flex"
       },
       "i18n": {
         "fallback_locale": "en",
+        "hour_cycle": "h23",
         "locale": "en",
         "policy": "manual"
       },
@@ -37,6 +45,7 @@
       "keyboard": {
         "assigned": {
           "@mesh/glass-dock#default": {
+            "grid": "a",
             "radial": "a"
           }
         },

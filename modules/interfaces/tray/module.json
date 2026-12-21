@@ -1,13 +1,13 @@
 {
   "name": "@mesh/tray-interface",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "StatusNotifier tray items and activation controls.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.tray",
-      "version": "2.0",
+      "version": "2.1",
       "domain": "tray",
       "relationship": "base",
       "contract": {
@@ -19,6 +19,8 @@
           "activate": "(id: string, x: int, y: int) -> Result",
           "secondary_activate": "(id: string, x: int, y: int) -> Result",
           "context_menu": "(id: string, x: int, y: int) -> Result",
+          "menu_layout": "(id: string, parent: int) -> MenuLayout",
+          "menu_click": "(id: string, action: int) -> Result",
           "scroll": "(id: string, delta: int, orientation: string) -> Result"
         },
         "events": {},
@@ -39,6 +41,15 @@
             "menu": "string",
             "icon_pixmap": "blob?"
           },
+          "MenuLayout": { "ok": "boolean", "entries": "MenuEntry[]" },
+          "MenuEntry": {
+            "action": "int",
+            "label": "string",
+            "enabled": "boolean",
+            "separator": "boolean",
+            "submenu": "boolean",
+            "checked": "boolean"
+          },
           "Result": { "ok": "boolean", "error": "string" }
         },
         "capabilities": {
@@ -47,6 +58,8 @@
             "activate": ["service.tray.control"],
             "secondary_activate": ["service.tray.control"],
             "context_menu": ["service.tray.control"],
+            "menu_layout": ["service.tray.control"],
+            "menu_click": ["service.tray.control"],
             "scroll": ["service.tray.control"]
           },
           "permissions": {

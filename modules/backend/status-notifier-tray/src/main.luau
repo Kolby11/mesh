@@ -121,6 +121,14 @@ local function item_properties(entry, interface)
     return next(props) and props or nil
 end
 
+-- Signal streams share a finite backend budget. Registration and commands
+-- still work when it is full, and on_poll refreshes every registered item.
+local function item_stream(spec)
+    local ok, handle = pcall(mesh.dbus_subscribe, "session", spec)
+    if ok then return handle end
+    return nil
+end
+
 local function refresh(entry)
     local props
     for _, interface in ITEMS do
@@ -144,13 +152,13 @@ local function refresh(entry)
     local pixels = entry.item.status == "NeedsAttention" and props.AttentionIconPixmap or props.IconPixmap
     if entry.item.icon_name == "" then entry.item.icon_pixmap = pixmap(pixels) end
     if not entry.subscription then
-        entry.subscription = mesh.dbus_subscribe("session", {
+        entry.subscription = item_stream({
             sender = entry.owner, path_namespace = entry.path, interface = entry.interface,
         })
         if entry.subscription then subscriptions[entry.subscription.id] = entry.id end
     end
     if not entry.property_subscription then
-        entry.property_subscription = mesh.dbus_subscribe("session", {
+        entry.property_subscription = item_stream({
             sender = entry.owner, path_namespace = entry.path, interface = "org.freedesktop.DBus.Properties",
         })
         if entry.property_subscription then subscriptions[entry.property_subscription.id] = entry.id end
@@ -216,7 +224,13 @@ local function subscribe_watcher(watcher)
 end
 
 local function connect(watcher)
-    if watcher.local_service or reconcile(watcher) then return end
+    -- D-Bus calls yield. A poll and the host-start event can otherwise
+    -- both try to own the same watcher and overwrite its live handle.
+    if watcher.local_service or watcher.connecting then return end
+    watcher.connecting = true
+    local remote = reconcile(watcher)
+    watcher.connecting = false
+    if remote or watcher.local_service then return end
     watcher.local_service = mesh.dbus_serve("session", {
         name = watcher.name, path = PATH, interface = watcher.name,
         methods = {
@@ -319,7 +333,7 @@ function on_stream_event(self, event)
             end
             for _, id in gone do remove(id) end
         end
-        if watchers[name] and new ~= "" and not watchers[name].local_service then
+        if watchers[name] and new ~= "" and not watchers[name].local_service and not watchers[name].connecting then
             reconcile(watchers[name])
             publish()
         elseif host_changed then publish() end
@@ -381,4 +395,50 @@ function on_command_scroll(self)
     local args = mesh.service.payload()
     if args.orientation ~= "horizontal" and args.orientation ~= "vertical" then return { ok = false, error = "invalid orientation" } end
     return invoke(args.id, "Scroll", "is", { args.delta, args.orientation })
+end
+
+-- Resolve the destination from the registered item, never from UI input.
+local function menuCall(id, member, signature, args)
+    local entry = entries[id]
+    local path = entry and entry.item and entry.item.menu
+    if not path or path == "" or path == "/" or path == "/NO_DBUSMENU" then
+        return { success = false, error = "tray menu unavailable" }
+    end
+    return call(entry.owner, path, "com.canonical.dbusmenu", member, signature, args)
+end
+
+function on_command_menu_layout(self)
+    local args = mesh.service.payload()
+    local rows = mesh.json.decode("[]")
+    menuCall(args.id, "AboutToShow", "i", { args.parent })
+    local reply = menuCall(args.id, "GetLayout", "iias", { args.parent, 1, {
+        "label", "enabled", "visible", "type", "children-display", "toggle-state",
+    } })
+    local root = reply.success and plain(reply.body[2])
+    local children = type(root) == "table" and plain(root[3])
+    if type(children) == "table" then
+        for _, child in children do
+            local node = plain(child)
+            if type(node) ~= "table" then continue end
+            local action, props = plain(node[1]), plain(node[2])
+            if type(action) ~= "number" or type(props) ~= "table" or plain(props.visible) == false then continue end
+            local separator = plain(props.type) == "separator"
+            local label = text(plain(props.label)):gsub("_(.)", function(c) return c end)
+            if not separator and label == "" then continue end
+            rows[#rows + 1] = {
+                action = action, label = label, separator = separator,
+                enabled = plain(props.enabled) ~= false,
+                submenu = plain(props["children-display"]) == "submenu",
+                checked = plain(props["toggle-state"]) == 1,
+            }
+            if #rows == 128 then break end
+        end
+    end
+    return { ok = #rows > 0, entries = rows }
+end
+
+function on_command_menu_click(self)
+    local args = mesh.service.payload()
+    local reply = menuCall(args.id, "Event", "isvu", { args.action, "clicked", { signature = "i", value = 0 }, 0 })
+    return { ok = reply.success, error = reply.error or "" }
 end

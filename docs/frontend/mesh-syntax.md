@@ -833,6 +833,7 @@ Common event attributes:
 | Attribute      | Fires when                 |
 | ------------- | ------------------------- |
 | `onclick`      | element is clicked         |
+| `onauxdown` | non-primary press on a hit target, without activation or drag capture. Read `event.pointer.button` for right (`0x111`) or middle (`0x112`) |
 | `onpointerdown` | primary pointer button pressed on the element |
 | `onpointermove` | pointer moves while the pressed element holds capture |
 | `onpointerup`   | primary pointer button released, including outside the pressed element |

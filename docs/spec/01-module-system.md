@@ -220,7 +220,7 @@ mutually exclusive overlays. When a show or toggle request makes a root
 surface visible, the shell first hides every other visible root surface whose
 manifest declares the same group; surfaces in other groups or in none are
 untouched, and hiding never shows anything. The shipped `overlay` group holds
-Settings, the Glass dashboard, the wallpaper picker and the radial launcher, so
+Settings, the Glass dashboard, the wallpaper picker, the app grid and the radial launcher, so
 their translucent panels never stack. The group is the module's own statement
 about its surface: it is author-only, never a user setting, and grants no
 privilege — any surface may join a group, and joining only lets other members

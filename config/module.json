@@ -680,6 +680,27 @@
       "@mesh/freedesktop-notifications": [
         "dbus.own:session:org.freedesktop.Notifications"
       ],
+      "@mesh/status-notifier-tray": [
+        "dbus.own:session:org.kde.StatusNotifierHost.mesh",
+        "dbus.own:session:org.kde.StatusNotifierWatcher",
+        "dbus.own:session:org.freedesktop.StatusNotifierWatcher",
+        "dbus.subscribe:session:org.freedesktop.DBus",
+        "dbus.call:session:org.freedesktop.DBus:org.freedesktop.DBus",
+        "dbus.read:session:org.kde.StatusNotifierWatcher:org.kde.StatusNotifierWatcher",
+        "dbus.call:session:org.kde.StatusNotifierWatcher:org.kde.StatusNotifierWatcher",
+        "dbus.subscribe:session:org.kde.StatusNotifierWatcher",
+        "dbus.read:session:*:org.kde.StatusNotifierItem",
+        "dbus.call:session:*:org.kde.StatusNotifierItem",
+        "dbus.call:session:*:com.canonical.dbusmenu",
+        "dbus.subscribe:session:*:org.kde.StatusNotifierItem",
+        "dbus.read:session:org.freedesktop.StatusNotifierWatcher:org.freedesktop.StatusNotifierWatcher",
+        "dbus.call:session:org.freedesktop.StatusNotifierWatcher:org.freedesktop.StatusNotifierWatcher",
+        "dbus.subscribe:session:org.freedesktop.StatusNotifierWatcher",
+        "dbus.read:session:*:org.freedesktop.StatusNotifierItem",
+        "dbus.call:session:*:org.freedesktop.StatusNotifierItem",
+        "dbus.subscribe:session:*:org.freedesktop.StatusNotifierItem",
+        "dbus.subscribe:session:*:org.freedesktop.DBus.Properties"
+      ],
       "@mesh/glass-bar": [
         "locale.read",
         "service.apps.launch",
@@ -696,8 +717,8 @@
         "service.notifications.control",
         "service.notifications.read",
         "service.power.read",
-        "service.recorder.control",
-        "service.recorder.read",
+        "service.tray.control",
+        "service.tray.read",
         "service.settings.read",
         "service.weather.read",
         "service.wm.control",
@@ -855,6 +876,7 @@
         "theme.read"
       ],
       "@mesh/halo-orb": ["locale.read", "shell.surface", "theme.read"],
+      "@mesh/launchpad": ["locale.read", "service.apps.launch", "service.apps.read", "shell.surface", "theme.read"],
       "@mesh/radial-launcher": [
         "locale.read",
         "service.apps.launch",

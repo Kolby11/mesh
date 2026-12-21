@@ -1,7 +1,7 @@
 {
   "launcher.title": "Aplikácie",
-  "launcher.radial": "Radiálne menu",
-  "keybind.radial.label": "Radiálne menu",
-  "keybind.radial.description": "Zobraziť alebo skryť radiálne menu aplikácií",
+  "launcher.grid": "Mriežka aplikácií",
+  "keybind.grid.label": "Mriežka aplikácií",
+  "keybind.grid.description": "Prepnúť mriežku aplikácií",
   "keybind.category": "Dok"
 }

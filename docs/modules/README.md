@@ -29,17 +29,18 @@ All are `ui` modules. Placement is `surface` when the module declares default
 | `@mesh/language-popover` | embedded | `src/main.mesh` | Embeddable language chooser |
 | `@mesh/theme-selector` | embedded | `src/main.mesh` | Embeddable theme chooser |
 | `@mesh/prism-shelf` | surface | `src/main.mesh` | Bottom workspace and status capsule with an app launcher and tiled control center |
-| `@mesh/glass-bar` | surface | `src/main.mesh` | Floating panels, menu strip, taskbar or workspace rail. The clock opens one panel with notifications beside the date, month calendar and day cards, and a bell pill opens the notification list on its own; also hosts live audio/brightness controls |
+| `@mesh/glass-bar` | surface | `src/main.mesh` | Floating panels, menu strip, taskbar or workspace rail. The Glass islands layout centers a single time and date button between media and weather. The right side shows up to three tray icons, prioritizing active items, and a menu for all registered items. Right-click an icon or use the three-dot button in the list for app actions. The tray hides when empty. Quick Settings includes Caffeine, notifications, volume and brightness. Clicking the clock opens the calendar and notifications. |
 | `@mesh/observatory-instruments` | surface | `src/main.mesh` | CPU trace, charge estimate, transfer rates, day/year progress, forecast and interactive lunar almanac |
 | `@mesh/glass-widgets` | surface | `src/main.mesh` | Desktop widget board: media, weather, clock, computer stats and notes widgets placed freely and saved per instance. Edit mode drags widgets, resizes them by a corner knob or S/M/L presets inside the card, removes them, and adds more from a widget library; other layouts show fixed cards |
 | `@mesh/keybind-help` | surface | `src/main.mesh` | Keyboard shortcuts window opened by `F1`, listing every binding by surface |
-| `@mesh/cheatsheet` | surface | `src/main.mesh` | Dark compositor-shortcut cheatsheet: the window manager's described keybinds in sections and columns of keycaps; reads `mesh.wm-keybinds`; open it with `mesh-shell` IPC `shell:toggle_surface:@mesh/cheatsheet` |
+| `@mesh/cheatsheet` | surface | `src/main.mesh` | Paged compositor shortcuts with left and right arrow navigation. The window manager's described keybinds in sections and columns of keycaps; reads `mesh.wm-keybinds`; open it with `mesh-shell` IPC `shell:toggle_surface:@mesh/cheatsheet` |
+| `@mesh/launchpad` | surface | `src/main.mesh` | Full-screen app grid with search, page dots and arrow navigation |
 | `@mesh/radial-launcher` | surface | `src/main.mesh` | Radial overlay with a retained app ring, a clock hub and media wedges |
 | `@mesh/drawing-canvas` | embedded | `src/main.mesh` | Retained drawing commands with path-shaped interactive regions |
 | `@mesh/lock-screen` | surface | `src/main.mesh` | Session lock screen on the `lock` surface role: clock, date, the user's avatar or initials and name, a password field with a Caps Lock warning and a shake on a wrong password, a backoff countdown, and optional now-playing and notification-count widgets. Paints the configured wallpaper blurred under a scrim (`--lock-wallpaper-filter`, `--lock-scrim`) and themes its card, field and avatar through contract tokens and `--lock-*` module tokens, which Liquid Glass sets to a frosted panel; shown only while the core session lock is held ([configuration](../configuration/overview.md#session-lock)) |
 | `@mesh/glass-power` | surface | `src/main.mesh` | Hidden right-edge power panel: hovering the middle of the edge slides out sleep, restart and power off; restart and power off need a second click |
 | `@mesh/halo-orb` | surface | `src/main.mesh` | Always-visible pill with the time, an orb that toggles the radial launcher, a Settings button and the shell switcher |
-| `@mesh/glass-dock` | surface | `src/main.mesh` | Glass shelf of app icons with running dots and the launchers after a separator, neighboring-icon magnification, compact shelf or vertical application rail |
+| `@mesh/glass-dock` | surface | `src/main.mesh` | Glass shelf of app icons with running dots and the app grid after a separator, optional search button (`show_search`), neighboring-icon magnification, compact shelf or vertical application rail |
 | `@mesh/app-launcher` | embedded | `src/main.mesh` | Searchable grid and list launcher. Enter in search opens the first match. Shift+Tab reaches Grid then List. Tab or Down enters results, arrows navigate, and Enter opens the focused app. Escape returns to the launcher button. The host chooses which side of its trigger it opens on. Its `launcher` `mesh.navigation.item` (`src/nav-item.mesh`) is a bar button that opens it |
 | `@mesh/level-osd` | surface | `src/main.mesh` | Brief volume and brightness indicator driven by live service changes |
 | `@mesh/monitor-identify` | surface | `src/main.mesh` | Click-through overlay on every output labelling it with its number, connector and model; shown briefly by Settings > Display > Identify |
@@ -67,7 +68,7 @@ All are `ui` modules. Placement is `surface` when the module declares default
 | `@mesh/glass-dashboard` | surface | `src/main.mesh` | Overlay with system meters and history, the current track with a live spectrum, notifications and weather |
 | `@mesh/glass-wallpapers` | surface | `src/main.mesh` | Overlay wallpaper picker: tilted carousel and colour strip; applies through `mesh.theme.set_backdrop_image`; not in the glass composition |
 | `@mesh/wallpaper-carousel` | surface | `src/main.mesh` | Wallpaper selector widget under the bar: endless strip of tall cards that slide, shrink with distance and pan across `mesh.wallpapers` panoramas |
-| `@mesh/wallpaper-parallax` | surface | `src/main.mesh` | Wallpaper picker under the bar: endless strip of five slanted cards that slide while their upright `mesh.wallpapers` panoramas pan in parallax; the glass composition's wallpaper selector |
+| `@mesh/wallpaper-parallax` | surface | `src/main.mesh` | Wallpaper picker under the bar: endless strip of five slanted cards that slide while their upright `mesh.wallpapers` panoramas pan in parallax; the glass composition's wallpaper selector, available as `mesh-shell surface toggle wallpapers` |
 | `@mesh/dynamic-island` | surface | `src/main.mesh` | A top-centre island that morphs between a compact bar, brief live activities and expanded panels. Compact faces (status, now playing, latest notification, timer or stopwatch) change with the wheel; a 6 px hover strip above it opens Home after 650 ms. Volume, brightness, mute, media, notification, battery and workspace changes play live activities. A tab row reaches the Home, Workspaces, Media, Notifications, Controls (tiles, sliders and Wi-Fi, Bluetooth and audio subpages), Calendar, Clock (timer, stopwatch, world clocks), Weather, Resources, Wallpaper, Capture, Search (apps plus a calculator), Launcher and System panels; Ctrl+PageUp/PageDown step through them with a sliding crossfade, and Escape closes. Size changes animate through retained layout, without a layout pass per frame. Faces and panels live in `src/faces/` and `src/panels/`, helpers in its `@mesh/dynamic-island` library. English and Slovak. Inspired by the DynamicShell Quickshell island |
 | `@mesh/profile-switcher` | embedded | `src/main.mesh` | Shell switcher trigger; also a `mesh.navigation.item` contribution |
 | `@mesh/profile-menu` | embedded | `src/main.mesh` | Popover listing profiles. Searchable lists keep their size while filtering, so the popup never moves; `side="right"` opens downward from the trigger's top edge and flips up near the screen bottom. In searchable lists, Ctrl+F from a profile row returns to the filter. **Clear search** restores the full list and focuses the filter. Selecting a profile switches live via `mesh.packages` |
@@ -113,14 +114,18 @@ The glass composition follows the liquid-glass showcase's floating islands,
 light rims, refracted translucent cards and raised dock lenses. The clock opens
 a month calendar; the rightmost status button opens quick
 controls. The bell opens the notification center with Do not disturb, clear,
-dismiss and notification actions. Search matches words across the app name, title and body. **Clear search** restores the full list. The dock's search button opens the application
-launcher. The bar's
+dismiss and notification actions. Search matches words across the app name, title and body. **Clear search** restores the full list. The dock's search button opens a compact application picker.
+The grid button and `mesh-shell surface toggle launcher` open the full-screen
+grid. Typing from an app or page control returns focus to search. Exact names,
+prefixes and word starts rank ahead of matches inside words. Press Enter in
+search to launch the first visible result or use the arrows and dots to browse. The wheel remains available through
+`mesh-shell surface toggle wheel`. The bar's
 dashboard and wallpaper buttons toggle those overlays. The dashboard closes with
 Escape, its close button or a click outside the panel. The wallpaper carousel
 is a widget under the bar, centred horizontally, driven by arrows,
 PageUp/PageDown and the wheel; Enter, Space or a click on the centre card
 applies the wallpaper and closes it, and Escape or a click outside the cards
-closes it. Settings, the dashboard, the wallpaper carousel, the radial launcher
+closes it. Settings, the dashboard, the wallpaper carousel, the grid, the radial launcher
 and the dock's application launcher replace one another: opening one hides
 whichever of the others is open. Notification toasts
 anchor to the top edge and slide down from under the bar.
@@ -131,7 +136,9 @@ use arrow keys (10 px, Shift for 1 px); Enter/Escape finishes, and Reset restore
 responsive defaults. Explicit component size inputs keep the painted card, its
 layout wrapper and the spectrum width synchronized. Custom dimensions
 persist per component instance and remain bounded by the output; the spectrum
-follows the media card width. Desktop widgets use the bottom layer, so wallpaper
+moves with the media card and follows its width. Both share one position so
+their bounds stay together when the board shrinks after editing. Desktop
+widgets use the bottom layer, so wallpaper
 clients must use the background layer to stay behind them. Their frost uses the
 actual compositor backdrop rather than the configured wallpaper image. Media
 controls follow service playback state, progress advances while playing, and
@@ -166,7 +173,7 @@ clears pending display state, and failures show a localized notice.
 | `@mesh/pipewire-audio` | backend | `src/main.luau` | `mesh.audio` through native PipeWire events and control tools |
 | `@mesh/pulseaudio-audio` | backend | `src/main.luau` | `mesh.audio` through PulseAudio tools |
 | `@mesh/backlight-brightness` | backend | `src/main.luau` | `mesh.brightness` through `brightnessctl`; level changes arrive through a `fs.watch` of the backlight's `actual_brightness` |
-| `@mesh/upower-power` | backend | `src/main.luau` | Power state through UPower tooling |
+| `@mesh/upower-power` | backend | `src/main.luau` | System battery state from UPower, excluding peripheral batteries |
 | `@mesh/hyprland-wm` | backend | `src/main.luau` | Hyprland shell/window-manager integration. Without a Hyprland instance signature it starts no `hyprctl` and does not poll; ext-workspace records alone update it |
 | `@mesh/device-info` | backend | `src/main.luau` | Linux device information for system/settings surfaces |
 | `@mesh/mpris-media` | backend | `src/main.luau` | `mesh.media` through `playerctl`, with per-instance playback controls, cached cover art and fallback to a remaining player when the selected player closes |
@@ -267,7 +274,7 @@ desktop layout. See [module-system §5](../spec/01-module-system.md).
 | Module | Kind | Contribution |
 | --- | --- | --- |
 | `@mesh/prism-desktop` | composition | Prism shelf, wallpaper and Settings. Activate with `mesh-shell profile use prism`. Click the shelf clock for media, connectivity, display, sound and session controls. |
-| `@mesh/halo` | composition | A bare desktop with one orb that opens the radial launcher |
+| `@mesh/halo` | composition | The orb opens the wheel and the launcher shortcut opens the app grid |
 | `@mesh/glass` | composition | Liquid-glass desktop: glass bar, desktop cards, dock, notification toasts, dashboard and wallpaper carousel; recommends the liquid glass theme |
 | `@mesh/zenith-desktop` | composition | Zenith frame, left bar, top dashboard drawer, right session and level drawers, notification toasts, wallpaper and Settings; recommends the Zenith theme. Activate with `mesh-shell profile use zenith`. |
 | `@mesh/amber-crt-desktop` | composition | Amber terminal tube, status line and command line, and Settings; recommends the Amber CRT theme |

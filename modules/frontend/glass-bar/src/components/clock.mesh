@@ -18,24 +18,10 @@
             <DatePanel rail={props.rail} compact={true} />
         </button>
     {:else}
-    <button class="clock-group" ref="glassCalendar" title={full_label} aria-label={full_label} aria-haspopup="true">
-        <row class="pill pill-clock">
-            <text class="big" font-features="tnum">{hours}</text>
-            <column class="stack">
-                <text class="small" font-features="tnum">{minutes}</text>
-                <text class="small small-dim" font-features="tnum">{seconds}</text>
-                <text class="small small-dim" hidden={meridiem == ""}>{meridiem}</text>
-            </column>
-        </row>
-        <row class="pill pill-clock">
-            <text class="big">{day}</text>
-            <column class="stack">
-                <text class="small">{weekday}</text>
-                <text class="small small-dim">{month}</text>
-            </column>
-        </row>
-        <DatePanel />
-    </button>
+        <button class="clock-group" ref="glassCalendar" title={full_label} aria-label={full_label} aria-haspopup="true">
+            <text class="clock-label" font-features="tnum">{bar_label}</text>
+            <DatePanel />
+        </button>
     {/if}
 </template>
 
@@ -44,29 +30,21 @@ local DatePanel = require("./date-panel.mesh")
 local clock_model = require("@mesh/clock/model")
 hours = "--"
 minutes = "--"
-seconds = "--"
-meridiem = ""
-day = "--"
-weekday = ""
-month = ""
+bar_label = ""
 full_label = ""
 compact_label = ""
 
 local function tick()
     local parts = clock_model.parts()
     hours = parts.hh
-    meridiem = parts.period
     minutes = parts.mm
-    seconds = parts.ss
-    day = parts.dd
-    weekday = mesh.locale.upper(parts.weekday_short)
-    month = mesh.locale.upper(parts.month_short)
+    bar_label = parts.time .. "  " .. parts.weekday_short .. ", " .. parts.month_short .. " " .. tostring(parts.day)
     full_label = mesh.locale.format_date(parts.now, "full") .. " " .. parts.time
     compact_label = mesh.locale.format_date(parts.now, "short") .. "  " .. parts.time
 end
 
 effect(tick)
-task.every(1000, tick, { align = "second" })
+task.every(60000, tick, { align = "minute" })
 </script>
 
 <style>
@@ -92,73 +70,27 @@ task.every(1000, tick, { align = "second" })
         box-shadow: inset 1px 1px 0 var(--glass-rim-inset);
     }
 
-    /* Time and date are one control that opens one panel, so they sit
-    close together and lift as a unit. */
     .clock-group {
-        padding: 0;
-        align-items: center;
-        gap: 3px;
-        border-radius: var(--glass-radius-round);
-        background: transparent;
-    }
-
-    .pill {
         min-height: 36px;
+        padding: 0 14px;
         align-items: center;
+        justify-content: center;
         border-radius: var(--glass-radius-round);
         border: 1px solid var(--glass-rim);
         background-color: transparent;
         background-image: var(--glass-surface-pill);
         box-shadow: var(--glass-shadow-pill);
         backdrop-filter: var(--glass-backdrop-pill);
-    }
-
-    .pill-clock {
-        gap: 4px;
-        padding-inline: 14px 11px;
-        transition: background-color 200 cubic-bezier(0.2, 0, 0, 1);
-    }
-
-
-    .big {
-        font-size: 21px;
-        font-weight: 600;
-        line-height: 1.2;
-        color: var(--glass-text);
-    }
-
-    .stack {
-        gap: 0;
-        justify-content: center;
-    }
-
-    .small {
-        font-size: 10px;
-        font-weight: 600;
-        line-height: 1.2;
-        color: var(--glass-text);
-    }
-
-    .small-dim {
-        color: var(--glass-text-muted);
-    }
-
-    /* Motion: one vocabulary for the whole shell, all from theme tokens.
-    Containers lift by --animation-lift-hover and brighten their rim; controls
-    scale by --animation-scale-hover/-press and ring with the focus token. */
-
-    .pill {
-        transform: translateY(0px);
-        transition-property: transform, border-color, opacity;
-        transition-duration: var(--animation-duration-medium);
-        transition-timing-function: var(--animation-curves-bezier-emphasized-decelerate);
-    }
-
-    .clock-group {
         transform: translateY(0px);
         transition-property: transform;
         transition-duration: var(--animation-duration-medium);
         transition-timing-function: var(--animation-curves-bezier-emphasized-decelerate);
+    }
+
+    .clock-label {
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--glass-text);
     }
 
     .clock-group:hover {
