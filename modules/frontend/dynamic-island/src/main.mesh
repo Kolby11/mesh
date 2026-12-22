@@ -1,7 +1,7 @@
 <template>
     <column class="stage" keybind="previous_panel" onkeybind={previousPanel}>
         <box class="edge" style:width={COMPACT_W .. "px"} onmouseenter={onEdgeEnter} onmouseleave={onEdgeLeave} aria-hidden="true" />
-        <box class={island_class} style:width={size_w .. "px"} style:height={size_h .. "px"} onscroll={onIslandScroll} keybind="close" onkeybind={closePanel} aria-label={t("island.label")}>
+        <box class={island_class} style:width={size_w .. "px"} style:height={size_h .. "px"} onscroll={onIslandScroll} keybind="close" onkeybind={closePanel} light-dismiss={expanded and not edge_opened} ondismiss={closePanel} onpresswithin={onIslandPress} aria-label={t("island.label")}>
             <box class={face_layer_class} style:left={face_left .. "px"} keybind="next_panel" onkeybind={nextPanel}>
                 {#for slot in face_slots key={slot.key}}
                     <box class={slot.class}>
@@ -126,6 +126,9 @@ quick_tabs = { "home", "workspaces", "media", "notifications", "controls", "cale
     "weather", "resources", "wallpaper", "capture", "search", "launcher", "system" }
 
 expanded = false
+-- The panel opened under a resting pointer and nobody has used it yet. Waiting
+-- for a press elsewhere takes the keyboard, which may be in use in a window.
+edge_opened = false
 panel = ""
 panel_views = {}
 size_w = COMPACT_W
@@ -270,6 +273,7 @@ end
 
 function openPanel(name, page)
     if not PANELS[name] then return end
+    edge_opened = false
     if name == "controls" then controls_page = page or "main" end
     if expanded and panel == name then return end
     if edge_task then
@@ -347,8 +351,15 @@ function closePanel()
     end)
 end
 
+-- Also the handler of the panel actions in module.json. Returning false on
+-- close keeps the keyboard with the window the user is in.
 function togglePanel(name)
-    if expanded and panel == name then closePanel() else openPanel(name) end
+    if expanded and panel == name then
+        closePanel()
+        return false
+    end
+    openPanel(name)
+    return true
 end
 
 -- A panel whose content changes size while open (Controls pages, search
@@ -419,7 +430,12 @@ function onEdgeEnter()
     edge_task = task.delay(EDGE_OPEN_MS, function()
         edge_task = nil
         openPanel(FACE_PANEL[current_face()] or "home")
+        edge_opened = true
     end)
+end
+
+function onIslandPress()
+    edge_opened = false
 end
 
 function onEdgeLeave()

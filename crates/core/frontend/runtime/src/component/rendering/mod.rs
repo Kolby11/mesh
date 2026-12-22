@@ -77,6 +77,7 @@ fn state_rule_requires_layout<'a>(
                     | "mix-blend-mode"
                     | "mask-image"
                     | "scroll-fade"
+                    | "color-interpolation-method"
                     | "z-index"
                     | "visibility"
                     | "text-align"
@@ -406,6 +407,30 @@ impl FrontendSurfaceComponent {
         Some((output_width as f32 - margins).max(1.0))
     }
 
+    /// The space a paint lays the surface root out in. An axis neither the
+    /// shell nor a measurement has sized yet offers the output's extent less
+    /// the root's margins, the most the surface can be given. A popup is
+    /// already bounded by its parent surface.
+    fn layout_available_size(&self, tree: &WidgetNode, width: u32, height: u32) -> (f32, f32) {
+        let mut available = (width as f32, height as f32);
+        if self.popup_promoted {
+            return available;
+        }
+        let (Some(output), Some(root)) = (self.initial_style_container_size, tree.children.first())
+        else {
+            return available;
+        };
+        let margin = root.computed_style.margin;
+        let (origin_x, origin_y) = self.surface_content_origin;
+        if self.unmeasured_root_axes.0 {
+            available.0 = (output.0 as f32 - margin.horizontal()).max(1.0) + origin_x as f32;
+        }
+        if self.unmeasured_root_axes.1 {
+            available.1 = (output.1 as f32 - margin.vertical()).max(1.0) + origin_y as f32;
+        }
+        available
+    }
+
     pub(super) fn render_layout(&self, surface: &mut dyn ShellSurface) {
         // Promoted popovers are positioned entirely by their `xdg_positioner`;
         // the layer-surface anchor/margin/size pokes below do not apply and the
@@ -614,6 +639,7 @@ impl FrontendSurfaceComponent {
         }
         self.refresh_active_theme(theme);
         self.pending_component_prop_refreshes.clear();
+        self.pending_keyed_item_rebuilds.clear();
         self.component_subtrees_patched = false;
         let root_state = self
             .runtime_state(self.root_instance_key())
@@ -630,8 +656,11 @@ impl FrontendSurfaceComponent {
             stack.push(self.root_instance_key().to_string());
         }
         self.composition_occurrences.borrow_mut().clear();
+        self.rows_kept_this_build.get_mut().clear();
         self.has_promoted_popover_wrappers.set(false);
-        self.has_error_placeholders.set(false);
+        if selective.is_none() {
+            self.has_error_placeholders.set(false);
+        }
         self.template_expression_failures_this_pass
             .borrow_mut()
             .clear();
@@ -822,7 +851,12 @@ impl FrontendSurfaceComponent {
         // Input keeps the last painted geometry until paint commits the queued
         // child refreshes; another pointer event may arrive before this frame.
         let mut pending = std::mem::take(&mut self.pending_component_prop_refreshes);
+        self.rows_kept_this_build.get_mut().clear();
         pending.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut rebuilt_items = std::mem::take(&mut self.pending_keyed_item_rebuilds);
+        // A refreshed child is built whole, its keyed items included.
+        rebuilt_items.retain(|item| !pending.iter().any(|(path, _)| item.first.starts_with(path)));
+        let refreshed_children = !pending.is_empty();
         for (path, recipe) in pending {
             let Some(node) = mesh_core_frontend::FrontendCompositionResolver::render_import(
                 self,
@@ -849,8 +883,21 @@ impl FrontendSurfaceComponent {
                 *target = replacement.take().expect("one child refresh target");
             });
         }
+        if !self.replace_keyed_items(
+            &mut tree,
+            theme,
+            (width as f32, height as f32),
+            rebuilt_items,
+        ) {
+            self.last_tree = Some(tree);
+            return None;
+        }
         if replaced {
             self.interaction_snapshot_valid = false;
+        }
+        if refreshed_children {
+            // Not for rebuilt items: a fresh layout reports no geometry
+            // changes, so rows an item moves would jump instead of gliding.
             self.layout_state.valid = false;
         }
         self.finalize_tree(
@@ -970,6 +1017,7 @@ impl FrontendSurfaceComponent {
             .with_window_state(self.window_states)
             .with_promoted_windows(&self.promoted_window_keys)
             .with_expanded_triggers(&self.expanded_triggers)
+            .with_active_option(self.active_option_id)
             .with_shortcuts(
                 shortcut_cache
                     .as_ref()
@@ -1067,6 +1115,16 @@ impl FrontendSurfaceComponent {
                 node.state.insert(NodeState::SURFACE_ENTERING);
             }
         }
+        self.popup_placements.retain(|node_key, placement| {
+            if let Some(node) =
+                lifecycle_node_mut(tree, self.last_frame_snapshot.as_ref(), node_key)
+                && node.placed_popup() != *placement
+            {
+                node.set_placed_popup(*placement);
+                annotation_dirty.insert(node.id);
+            }
+            placement.is_some()
+        });
         if trigger_kind == "rebuild" {
             self.node_service_field_deps = NodeServiceFieldDependencies::build(tree);
         }
@@ -1404,6 +1462,19 @@ impl FrontendSurfaceComponent {
             self.animation_pass_dirty_roots = Some(sampled);
         }
         let layout_work_required = !reused_retained_layout || !self.layout_state.valid;
+        let has_error_cards = self.has_error_placeholders.get();
+        // A resized surface is laid out again even when nothing is dirty.
+        let available = self.layout_available_size(tree, width, height);
+        let refit_error_cards = has_error_cards
+            && (layout_work_required || self.layout_state.last_available != available);
+        let mut restyled_cards = HashSet::new();
+        if has_error_cards {
+            restyled_cards = if refit_error_cards {
+                self.error_cards.expand(tree)
+            } else {
+                self.error_cards.collapse(tree)
+            };
+        }
         // Enter the retained layout path on every finalized tree. On
         // VISUAL_REPAINT-only frames `compute_incremental` updates retained
         // styles and intentionally skips Taffy `compute_layout`; on invalid,
@@ -1423,6 +1494,7 @@ impl FrontendSurfaceComponent {
             .map(|mut nodes| {
                 nodes.extend(&patched_nodes);
                 nodes.extend(&annotation_dirty);
+                nodes.extend(&restyled_cards);
                 nodes.extend(self.animation_sample_nodes());
                 // Completed or snapped transitions have already left the
                 // registry, but their final samples still change layout.
@@ -1438,8 +1510,8 @@ impl FrontendSurfaceComponent {
                 &mut self.layout_state,
                 snapshot,
                 nodes,
-                width as f32,
-                height as f32,
+                available.0,
+                available.1,
                 &mut self.intrinsic_layout_cache,
                 Some(&measurer),
             );
@@ -1447,8 +1519,8 @@ impl FrontendSurfaceComponent {
             LayoutEngine::compute_incremental_with_dirty_node_snapshots(
                 tree,
                 &mut self.layout_state,
-                width as f32,
-                height as f32,
+                available.0,
+                available.1,
                 dirty_layout,
                 dirty_structural,
                 None,
@@ -1456,6 +1528,14 @@ impl FrontendSurfaceComponent {
                 Some(&measurer),
             );
         }
+        if refit_error_cards {
+            restyled_cards.extend(self.fit_error_cards(tree, width, height, &measurer));
+        }
+        for &id in &restyled_cards {
+            self.frame_dirty
+                .mark(id, mesh_core_elements::ChangeClass::STYLE);
+        }
+        annotation_dirty.extend(restyled_cards);
         self.advance_interaction_frame(mesh_core_interaction::InteractionFramePhase::LayoutReady);
         if layout_work_required {
             self.record_profiling_stage(
@@ -1580,6 +1660,7 @@ impl FrontendSurfaceComponent {
             .clone_from(&self.checked_values);
         self.previous_expanded_triggers
             .clone_from(&self.expanded_triggers);
+        self.previous_active_option_id = self.active_option_id;
         self.previous_slider_values.clone_from(&self.slider_values);
         self.interaction_snapshot_valid = true;
         for &id in &annotation_dirty {
@@ -1644,6 +1725,40 @@ impl FrontendSurfaceComponent {
                 .is_none()
                 .then(|| HashSet::from([tree.id]));
         }
+    }
+
+    /// Collapse the error cards the finished layout left short of room and lay
+    /// the tree out again. Returns the nodes whose style changed.
+    fn fit_error_cards(
+        &mut self,
+        tree: &mut WidgetNode,
+        width: u32,
+        height: u32,
+        measurer: &SharedTextMeasurer,
+    ) -> HashSet<NodeId> {
+        let surface_height = (!self.unmeasured_root_axes.1)
+            .then(|| (height + self.surface_content_origin.1) as f32);
+        self.error_cards.fit(tree, surface_height);
+        let collapsed = self.error_cards.collapse(tree);
+        if collapsed.is_empty() {
+            return collapsed;
+        }
+        let available = self.layout_available_size(tree, width, height);
+        let full_changed = self.layout_state.changed_nodes.take();
+        let full_changes = std::mem::take(&mut self.layout_state.layout_changes);
+        LayoutEngine::compute_incremental_with_dirty_node_snapshots(
+            tree,
+            &mut self.layout_state,
+            available.0,
+            available.1,
+            true,
+            false,
+            None,
+            &mut self.intrinsic_layout_cache,
+            Some(measurer),
+        );
+        self.layout_state.merge_previous_pass(full_changed, full_changes);
+        collapsed
     }
 
     /// Publish only after animation and the authoritative retained diff finish.
@@ -1726,6 +1841,7 @@ impl FrontendSurfaceComponent {
             input_preedits: self.input_preedits.clone(),
             checked_values: self.checked_values.clone(),
             expanded_triggers: self.expanded_triggers.clone(),
+            active_option_id: self.active_option_id,
             slider_values: self.slider_values.clone(),
             slider_script_values: self.slider_script_values.clone(),
             shortcuts_generation: self.shortcuts_generation(),
@@ -1763,6 +1879,7 @@ impl FrontendSurfaceComponent {
         for (before, now) in [
             (previous.active_id, self.pointer_down_id),
             (previous.active_slider_id, self.active_slider_id),
+            (previous.active_option_id, self.active_option_id),
         ] {
             if before != now {
                 changed.extend(before.into_iter().chain(now));
@@ -1838,6 +1955,16 @@ impl FrontendSurfaceComponent {
             // no explicit focus-visible key is stored, so logical focus is
             // part of the dependency for this pseudo-state too.
             changed_ids.extend(self.previous_focused_key.into_iter().chain(focused_id));
+        }
+
+        if dependencies.contains(mesh_core_elements::PseudoState::FocusVisible)
+            && self.previous_active_option_id != self.active_option_id
+        {
+            changed_ids.extend(
+                self.previous_active_option_id
+                    .into_iter()
+                    .chain(self.active_option_id),
+            );
         }
 
         if dependencies.contains(mesh_core_elements::PseudoState::Active)

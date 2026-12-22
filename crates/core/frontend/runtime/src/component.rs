@@ -9,7 +9,7 @@ use mesh_core_frontend_shell_adapter::{
     ComponentError, ComponentInput, ComponentProfilingRecord, CoreEvent, CoreRequest,
     FrontendEffectRevision, FrontendFrame, FrontendFrameEffects, FrontendFrameRevisions,
     FrontendInvalidation, FrontendPaintMetadata, FrontendServiceSnapshot, KeyModifiers,
-    PaintOverflow, ServiceEvent, ShellComponent, SurfaceExtent, TabFocusTarget,
+    ModuleActionOutcome, PaintOverflow, ServiceEvent, ShellComponent, SurfaceExtent, TabFocusTarget,
 };
 use mesh_core_config::SettingsStore;
 use mesh_core_interaction::{
@@ -23,6 +23,7 @@ use mesh_core_interaction::{
 };
 mod animation;
 mod catalog;
+mod combobox;
 mod composition;
 mod diagnostics;
 mod disclosure;
@@ -31,6 +32,7 @@ pub use error_placeholder::error_placeholder_translations;
 mod input;
 mod interaction_state;
 mod layout_animation;
+mod light_dismiss;
 mod memo;
 mod primitives;
 mod rendering;
@@ -911,6 +913,10 @@ pub struct FrontendSurfaceComponent {
     /// `_mesh_key`s of newly opened child popovers receiving a controlled
     /// first paint in their collapsed entrance state.
     entering_child_keys: HashSet<String>,
+    /// Where the shell last reported each child popover's popup, by
+    /// `_mesh_key`. `finalize_tree` writes it to the popover's node; `None`
+    /// clears the node of a popup that is gone and is then dropped.
+    popup_placements: HashMap<String, Option<mesh_core_elements::PlacedPopup>>,
     dirty: bool,
     /// Set when only appearance changed (e.g. hover) without script-state
     /// changes. Triggers a paint via `wants_render`, but lets `paint` skip the
@@ -986,6 +992,7 @@ pub struct FrontendSurfaceComponent {
     pending_embedded_popover_focus_restore: Option<bool>,
     /// Triggers and hover/deadline state of this surface's `<popover>`s.
     disclosures: DisclosureRegistry,
+    light_dismissals: light_dismiss::LightDismissals,
     primitives: primitives::PrimitiveState,
     /// Set when focus is transferred INTO this surface from another via Tab.
     /// `(surface_id, key)` of the trigger element to return to when Tab/
@@ -1020,6 +1027,10 @@ pub struct FrontendSurfaceComponent {
     /// Triggers whose disclosure popover is open: `:expanded` without a
     /// script-maintained `aria-expanded`. Owned by the disclosure controller.
     expanded_triggers: HashSet<NodeId>,
+    combobox: combobox::ComboboxState,
+    /// The focused combobox's active option, which matches `:focus-visible`.
+    active_option_id: Option<NodeId>,
+    previous_active_option_id: Option<NodeId>,
     reactive_effects_pending: bool,
     /// Whether effects settled since the last painted frame wrote script state
     /// that a template expression reads. An effect is only observable through
@@ -1285,6 +1296,7 @@ pub struct FrontendSurfaceComponent {
     component_prop_recipes: RefCell<HashMap<Arc<str>, composition::ComponentPropRecipe>>,
     component_subtrees_patched: bool,
     pending_component_prop_refreshes: Vec<(Vec<usize>, composition::ComponentPropRecipe)>,
+    pending_keyed_item_rebuilds: Vec<template_patch::KeyedItemRebuild>,
     component_callbacks: RefCell<
         HashMap<Arc<str>, std::collections::BTreeMap<mesh_core_elements::AttrKey, HandlerTarget>>,
     >,
@@ -1336,6 +1348,7 @@ pub struct FrontendSurfaceComponent {
     animation_hold: Option<(Instant, ComponentDirtyFlags)>,
     has_promoted_popover_wrappers: Cell<bool>,
     has_error_placeholders: Cell<bool>,
+    error_cards: error_placeholder::ErrorCards,
     /// Instances whose runtime creation failed in a way no later frame can
     /// change: an interface with no provider, or a capability not granted.
     /// Both are fixed for this component's catalog, so retrying rebuilt a
@@ -1348,6 +1361,12 @@ pub struct FrontendSurfaceComponent {
     /// locale, and container size are unchanged — skipping template
     /// re-evaluation, style resolution, and prop sync for that subtree.
     component_memo: RefCell<HashMap<Arc<str>, memo::ComponentMemoEntry>>,
+    /// The built rows of each instance's keyed `{#for}` blocks, by source
+    /// offset, for the next build to reuse.
+    built_rows: RefCell<HashMap<Arc<str>, HashMap<usize, memo::KeptRows>>>,
+    /// Blocks whose rows this build already kept. One that is built twice,
+    /// as projected content can be, must not place the same nodes twice.
+    rows_kept_this_build: RefCell<HashSet<(Arc<str>, usize)>>,
     /// The last rebuild of each instance that holds projected content.
     projection_epochs: RefCell<HashMap<Arc<str>, u64>>,
     projection_epoch: Cell<u64>,
@@ -1596,6 +1615,7 @@ impl FrontendSurfaceComponent {
     ) -> Self {
         let compiled = compiled.into();
         let settings = settings.into();
+        mesh_core_render::install_font_metrics();
         let motion_policy = MotionPolicy::new(settings.shell().motion.reduced);
         let settings_namespace = compiled.manifest.package.id.clone();
         let settings_state = resolve_frontend_module_settings_with_props(
@@ -1663,6 +1683,7 @@ impl FrontendSurfaceComponent {
             closing_child_keys: HashSet::new(),
             promoted_window_keys: HashSet::new(),
             entering_child_keys: HashSet::new(),
+            popup_placements: HashMap::new(),
             dirty: true,
             style_only_dirty: false,
             dirty_types: ComponentDirtyFlags::TREE_REBUILD | ComponentDirtyFlags::SURFACE_CONFIG,
@@ -1700,6 +1721,7 @@ impl FrontendSurfaceComponent {
             embedded_popover_return_focus: None,
             pending_embedded_popover_focus_restore: None,
             disclosures: DisclosureRegistry::default(),
+            light_dismissals: Default::default(),
             primitives: primitives::PrimitiveState::default(),
             return_focus: None,
             close_on_focus_leave: false,
@@ -1715,6 +1737,9 @@ impl FrontendSurfaceComponent {
             slider_script_values: HashMap::new(),
             checked_values: HashMap::new(),
             expanded_triggers: HashSet::new(),
+            combobox: combobox::ComboboxState::default(),
+            active_option_id: None,
+            previous_active_option_id: None,
             reactive_effects_pending: true,
             effects_changed_templates: false,
             script_narrow_requires_template: false,
@@ -1838,6 +1863,7 @@ impl FrontendSurfaceComponent {
             component_prop_recipes: RefCell::new(HashMap::new()),
             component_subtrees_patched: false,
             pending_component_prop_refreshes: Vec::new(),
+            pending_keyed_item_rebuilds: Vec::new(),
             component_callbacks: RefCell::new(HashMap::new()),
             ref_node_keys: RefCell::new(HashMap::new()),
             element_metric_nodes: RefCell::new(HashMap::new()),
@@ -1863,8 +1889,11 @@ impl FrontendSurfaceComponent {
             animation_hold: None,
             has_promoted_popover_wrappers: Cell::new(false),
             has_error_placeholders: Cell::new(false),
+            error_cards: Default::default(),
             failed_runtime_creations: RefCell::new(HashMap::new()),
             component_memo: RefCell::new(HashMap::new()),
+            built_rows: RefCell::new(HashMap::new()),
+            rows_kept_this_build: RefCell::new(HashSet::new()),
             projection_epochs: RefCell::new(HashMap::new()),
             projection_epoch: Cell::new(0),
             projected_memo_entries_this_build: RefCell::new(Vec::new()),

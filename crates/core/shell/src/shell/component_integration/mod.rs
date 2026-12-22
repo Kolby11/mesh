@@ -10,8 +10,10 @@ use mesh_core_theme::default_theme;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+mod action;
 mod glass;
 mod service;
 mod appearance;
 mod live_replay;
+mod popup_placement;
 mod surface_size;

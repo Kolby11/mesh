@@ -1,6 +1,6 @@
 use crate::registry::SupportedAxes;
 use anyhow::{Result, bail};
-use mesh_core_resources::ResourceFingerprint;
+use mesh_core_resources::{ResourceFingerprint, ResourceMappingExplanation};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -70,6 +70,35 @@ pub struct FontAsset {
     /// Parsed during resource preparation so resolution never has to read or
     /// parse a module-owned glyph map on the render path.
     pub prepared_glyphs: Option<Arc<HashMap<String, u32>>>,
+}
+
+impl IconPackBindings {
+    /// The pack's shared and consumer-scoped mappings as inspection tools
+    /// read them, in name order.
+    pub fn mapping_explanations(&self) -> Vec<ResourceMappingExplanation> {
+        let shared = self.mappings.iter().map(|(name, mapping)| {
+            ResourceMappingExplanation::shared_icon(
+                &self.module_id,
+                name,
+                &mapping.target,
+                mapping.multicolor,
+            )
+        });
+        let scoped = self.vocabularies.iter().flat_map(|(consumer, mappings)| {
+            mappings.iter().map(move |(name, mapping)| {
+                ResourceMappingExplanation::scoped_icon(
+                    &self.module_id,
+                    consumer,
+                    name,
+                    &mapping.target,
+                    mapping.multicolor,
+                )
+            })
+        });
+        let mut explanations: Vec<_> = shared.chain(scoped).collect();
+        explanations.sort_by(|left, right| left.semantic_name.cmp(&right.semantic_name));
+        explanations
+    }
 }
 
 /// Per-frontend icon resolution context, registered with the icon

@@ -10,11 +10,13 @@ use std::sync::Arc;
 use mesh_core_render::{DamageRect, PixelBuffer, SurfaceCanvas};
 use mesh_core_wayland::WindowStates;
 
-pub use dev_window::{DevWindowEvent as WindowEvent, DevWindowKeyEvent as WindowKeyEvent, KeyMods};
+pub use dev_window::{
+    DevWindowEvent as WindowEvent, DevWindowKeyEvent as WindowKeyEvent, KeyMods, OutsideInteraction,
+};
 pub use wayland_surface::{
-    ContentExtent, LayerSurfaceSizePolicy, LayerWireExtent, LayerWireSize, PopupAnchor,
-    PopupConfig, PopupConstraint, PopupGravity, PopupPlacement, SurfaceConfig, SurfaceExtent,
-    PresentationSample, SurfaceExtentError, SurfacePadding, UnmeasuredSize,
+    ContentExtent, LayerSurfaceSizePolicy, LayerWireExtent, LayerWireSize, PlacedPopup,
+    PopupAnchor, PopupConfig, PopupConstraint, PopupGravity, PopupPlacement, PresentationSample,
+    SurfaceConfig, SurfaceExtent, SurfaceExtentError, SurfacePadding, UnmeasuredSize,
 };
 
 /// Surface ids of the core fallback lock surfaces start with this prefix. Key
@@ -513,6 +515,7 @@ struct TestingBackend {
     configure_error: Option<String>,
     popup_configure_error: Option<String>,
     popup_configs: HashMap<String, PopupConfig>,
+    popup_positions: HashMap<String, (i32, i32)>,
     surface_configs: HashMap<String, SurfaceConfig>,
     pointer_input_rects: HashMap<String, DamageRect>,
     surface_config_history: Vec<(String, SurfaceConfig)>,
@@ -551,6 +554,7 @@ struct TestingBackend {
     compositor_sizes: HashMap<String, (u32, u32)>,
     configure_answers: HashMap<String, (u32, u32)>,
     keyboard_focus_requests: Vec<String>,
+    outside_dismissal_surfaces: Vec<String>,
     session_lock_unsupported: bool,
     session_lock_status: SessionLockStatus,
     session_lock_events: Vec<SessionLockEvent>,
@@ -707,6 +711,11 @@ impl PresentationEngine {
     }
 
     #[doc(hidden)]
+    pub fn is_testing_backend(&self) -> bool {
+        matches!(self.backend, Backend::Testing(_))
+    }
+
+    #[doc(hidden)]
     pub fn testing_with_popup_support(popup_supported: bool) -> Self {
         Self {
             backend: Backend::Testing(Box::new(TestingBackend {
@@ -783,6 +792,17 @@ impl PresentationEngine {
     pub fn testing_answer_configures_with(&mut self, surface_id: &str, size: (u32, u32)) {
         if let Backend::Testing(backend) = &mut self.backend {
             backend.configure_answers.insert(surface_id.to_string(), size);
+        }
+    }
+
+    /// Answer popup configures with the window-geometry position a compositor
+    /// chose under its constraints.
+    #[doc(hidden)]
+    pub fn testing_set_popup_position(&mut self, surface_id: &str, position: (i32, i32)) {
+        if let Backend::Testing(backend) = &mut self.backend {
+            backend
+                .popup_positions
+                .insert(surface_id.to_string(), position);
         }
     }
 
@@ -1540,6 +1560,26 @@ impl PresentationEngine {
                 backend.popup_configs.insert(surface_id.to_string(), config);
                 Ok(())
             }
+        }
+    }
+
+    /// Where a popup's content is on its parent surface. Until the compositor
+    /// first configures it this is the placement without constraint
+    /// adjustment. `None` for other surfaces and while the compositor has yet
+    /// to answer a reposition.
+    pub fn placed_popup(&self, surface_id: &str) -> Option<PlacedPopup> {
+        match &self.backend {
+            Backend::WaylandSurface(bridge) => bridge.placed_popup(surface_id),
+            Backend::DevWindow(_) => None,
+            Backend::Testing(backend) => backend.popup_configs.get(surface_id).map(|config| {
+                config.placed(
+                    backend
+                        .popup_positions
+                        .get(surface_id)
+                        .copied()
+                        .filter(|_| !backend.unconfigured_surfaces.contains(surface_id)),
+                )
+            }),
         }
     }
 
@@ -2311,6 +2351,32 @@ impl PresentationEngine {
         }
     }
 
+    /// The surfaces showing something that an interaction elsewhere should
+    /// dismiss. While the list is not empty the compositor is asked to report
+    /// presses outside MESH as [`WindowEvent::OutsideInteraction`]; with
+    /// `hyprland_focus_grab_v1` such a press goes to no window. Without that
+    /// protocol the event reports the keyboard leaving a listed surface.
+    /// A surface with [`KeyboardMode::None`](mesh_core_wayland::KeyboardMode)
+    /// cannot ask for a report, because either signal needs the keyboard.
+    pub fn set_outside_dismissal_surfaces(&mut self, surfaces: &[&str]) {
+        match &mut self.backend {
+            Backend::WaylandSurface(bridge) => bridge.set_outside_dismissal_surfaces(surfaces),
+            Backend::DevWindow(_) => {}
+            Backend::Testing(backend) => {
+                backend.outside_dismissal_surfaces =
+                    surfaces.iter().map(|id| id.to_string()).collect();
+            }
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn testing_outside_dismissal_surfaces(&self) -> &[String] {
+        match &self.backend {
+            Backend::Testing(backend) => &backend.outside_dismissal_surfaces,
+            _ => &[],
+        }
+    }
+
     pub fn set_text_input_state(
         &mut self,
         surface_id: Option<&str>,
@@ -2685,6 +2751,7 @@ pub fn event_surface_id(event: &WindowEvent) -> &str {
         WindowEvent::PointerMove { surface_id, .. }
         | WindowEvent::PointerLeave { surface_id }
         | WindowEvent::KeyboardEnter { surface_id }
+        | WindowEvent::OutsideInteraction { surface_id, .. }
         | WindowEvent::PointerButton { surface_id, .. }
         | WindowEvent::PointerButtonWithIdentity { surface_id, .. }
         | WindowEvent::Scroll { surface_id, .. }

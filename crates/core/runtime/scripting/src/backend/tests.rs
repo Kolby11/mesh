@@ -6991,6 +6991,86 @@ async fn live_mpris_publishes_playerctl_position() {
 }
 
 #[test]
+fn hyprland_keybinds_list_only_the_bind_a_chord_ends_up_with() {
+    let script =
+        bundled_backend_script("../../../../modules/backend/hyprland-keybinds/src/main.luau");
+    let mut ctx = BackendScriptContext::new("@mesh/hyprland-keybinds");
+    ctx.load_script(&script).unwrap();
+    ctx.ensure_lua()
+        .unwrap()
+        .load(
+            r#"
+mesh.exec = function() return { success = true, stderr = "", stdout = "/home/test" } end
+mesh.watch_path = function() return nil end
+local files = {
+    ["hyprland/keybinds.lua"] = [==[
+--##! Launcher
+hl.bind("SUPER + D", hl.dsp.global("quickshell:overview"), { description = "Overview" })
+--##! Shell
+hl.bind("Shift + Super + n", hl.dsp.global("quickshell:sidebar"), { description = "Sidebar" })
+hl.bind("SUPER + M", hl.dsp.global("quickshell:media"), { description = "Media" })
+hl.bind("SUPER + W", hl.dsp.exec_cmd("a"), { description = "First of two" })
+hl.bind("SUPER + W", hl.dsp.exec_cmd("b"), { description = "Second of two" })
+]==],
+    ["custom/keybinds.lua"] = [==[
+local function replace_bind(keys, dispatcher, options)
+    hl.unbind(keys)
+    hl.bind(keys, dispatcher, options)
+end
+replace_bind("SUPER + M", hl.dsp.exec_cmd("wlogout"))
+]==],
+    ["mesh/generated.lua"] = [==[
+--##! MESH
+hl.unbind("SUPER + D")
+hl.bind("SUPER + D", hl.dsp.exec_cmd("mesh-shell surface toggle launcher"), { description = "Toggle launcher" })
+hl.unbind("SUPER + SHIFT + N")
+hl.bind("SUPER + SHIFT + N", hl.dsp.exec_cmd("mesh-shell surface toggle notifications"), { description = "Toggle notifications" })
+]==],
+}
+mesh.read_file = function(path)
+    local contents = files[path:match("/hypr/(.*)$")]
+    return { success = contents ~= nil, contents = contents }
+end
+"#,
+        )
+        .exec()
+        .unwrap();
+    let outcome = ctx
+        .run_command_finished("refresh", &serde_json::json!({}))
+        .unwrap();
+    let state = outcome.state.expect("refresh publishes state");
+    let listed = state["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|section| {
+            let comments = section["binds"].as_array().unwrap().iter();
+            let comments = comments.map(|bind| bind["comment"].as_str().unwrap().to_owned());
+            (
+                section["name"].as_str().unwrap(),
+                comments.collect::<Vec<_>>(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        listed,
+        [
+            (
+                "Shell",
+                vec!["First of two".to_owned(), "Second of two".to_owned()]
+            ),
+            (
+                "MESH",
+                vec![
+                    "Toggle launcher".to_owned(),
+                    "Toggle notifications".to_owned()
+                ]
+            ),
+        ]
+    );
+}
+
+#[test]
 fn hyprland_keybinds_group_described_binds_by_section_comment() {
     let script = bundled_backend_script("../../../../modules/backend/hyprland-keybinds/src/main.luau");
     let mut ctx = BackendScriptContext::new("@mesh/hyprland-keybinds");

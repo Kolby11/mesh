@@ -5,7 +5,7 @@ pub mod package;
 
 pub use lifecycle::{ModuleHealthRecord, ModuleHealthState, ModuleInstance, ModuleState};
 pub use manifest::{
-    AccessibilitySection, ComponentExport, DependencyGraphError, ExportsSection,
+    AccessibilitySection, ActionContribution, ComponentExport, DependencyGraphError, ExportsSection,
     ExtensionPointContribution, HostedExtensionPoint, IconRequirementsSection, KeybindAction,
     KeybindScope, KeybindTrigger, KeybindTriggerKind, KeybindsSection, LoadedManifest,
     LocalizedText, Manifest, ManifestSource, ModuleSection, ModuleType, ProvidedInterface,

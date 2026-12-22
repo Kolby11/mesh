@@ -21,6 +21,8 @@ type NodePath = Vec<usize>;
 pub(super) struct TemplateBindingIndex {
     readers: HashMap<Arc<str>, HashMap<String, Vec<NodePath>>>,
     list_readers: HashMap<Arc<str>, HashMap<String, Vec<usize>>>,
+    /// Lists by the iterable of a state-reading loop inside their items.
+    inner_loop_readers: HashMap<Arc<str>, HashMap<String, Vec<usize>>>,
     lists: Vec<IndexedTemplateList>,
     components: Vec<(NodePath, super::composition::ComponentPropRecipe)>,
     component_readers: HashMap<String, HashMap<String, Vec<usize>>>,
@@ -31,6 +33,23 @@ struct IndexedTemplateList {
     list: Arc<mesh_core_elements::KeyedTemplateList>,
     items: Vec<Vec<NodePath>>,
     values: Vec<serde_json::Value>,
+}
+
+/// What a subtree replaced at the next paint may change.
+const REPLACED_SUBTREE: mesh_core_elements::ChangeClass = mesh_core_elements::ChangeClass::LAYOUT
+    .union(mesh_core_elements::ChangeClass::PAINT)
+    .union(mesh_core_elements::ChangeClass::HIT)
+    .union(mesh_core_elements::ChangeClass::A11Y);
+
+/// A keyed list item to build again at the next paint because an inner loop's
+/// keys changed. Built from the item's newest value in the binding index.
+pub(super) struct KeyedItemRebuild {
+    /// Path of the item's first node; its nodes are consecutive siblings.
+    pub(super) first: NodePath,
+    len: usize,
+    list: usize,
+    item: usize,
+    loop_start: usize,
 }
 
 impl TemplateBindingIndex {
@@ -85,6 +104,17 @@ impl TemplateBindingIndex {
                             .entry(item.list.source.clone())
                             .or_default()
                             .push(list_index);
+                        for inner in item.list.state_reading_loops() {
+                            let lists = index
+                                .inner_loop_readers
+                                .entry(Arc::clone(&bindings.instance_key))
+                                .or_default()
+                                .entry(inner.iterable.clone())
+                                .or_default();
+                            if lists.last() != Some(&list_index) {
+                                lists.push(list_index);
+                            }
+                        }
                         index.lists.push(IndexedTemplateList {
                             instance: Arc::clone(&bindings.instance_key),
                             list: Arc::clone(&item.list),
@@ -277,6 +307,7 @@ impl FrontendSurfaceComponent {
 
         let mut targets: Vec<NodePath> = Vec::new();
         let mut list_targets = HashSet::new();
+        let mut inner_loop_targets = HashSet::new();
         let mut component_targets = HashSet::new();
         for (instance, expressions) in &readers {
             for expression in expressions {
@@ -295,6 +326,11 @@ impl FrontendSurfaceComponent {
                     .component_readers
                     .get(instance)
                     .and_then(|readers| readers.get(expression.trim()));
+                let inner_loops = self
+                    .template_binding_index
+                    .inner_loop_readers
+                    .get(instance.as_str())
+                    .and_then(|readers| readers.get(expression.trim()));
                 let expected = self
                     .runtimes
                     .lock()
@@ -310,8 +346,15 @@ impl FrontendSurfaceComponent {
                 if expected != components.map_or(0, Vec::len) {
                     return false;
                 }
-                if bindings.is_none() && lists.is_none() && components.is_none() {
+                if bindings.is_none()
+                    && lists.is_none()
+                    && components.is_none()
+                    && inner_loops.is_none()
+                {
                     return false;
+                }
+                if let Some(inner_loops) = inner_loops {
+                    inner_loop_targets.extend(inner_loops.iter().copied());
                 }
                 if let Some(components) = components {
                     component_targets.extend(components.iter().copied());
@@ -329,7 +372,9 @@ impl FrontendSurfaceComponent {
             .clear();
         let mut refreshed_lists = Vec::new();
         let mut refreshed_bindings = HashMap::new();
-        for list_index in list_targets {
+        let mut rebuilt_items = Vec::new();
+        let mut evaluated_expressions: HashSet<(String, String)> = HashSet::new();
+        for &list_index in list_targets.union(&inner_loop_targets) {
             let list = &self.template_binding_index.lists[list_index];
             let instance = list.instance.as_ref();
             let Some(state) = self.runtime_state(instance) else {
@@ -357,6 +402,7 @@ impl FrontendSurfaceComponent {
                     Some(changed)
                 });
             let changed_items = match item_delta {
+                _ if !list_targets.contains(&list_index) => Some(Vec::new()),
                 Some(changed) => mesh_core_frontend::refresh_keyed_template_items(
                     &list.list,
                     &bound,
@@ -374,18 +420,48 @@ impl FrontendSurfaceComponent {
                 )
                 .map(|items| items.into_iter().enumerate().collect()),
             };
-            let Some(changed_items) = changed_items else {
+            let Some(mut changed_items) = changed_items else {
                 return false;
             };
+            // A state-reading inner loop may change any item, including one
+            // whose own value did not.
+            let inner_loops_changed = inner_loop_targets.contains(&list_index);
+            if inner_loops_changed {
+                let refreshed: HashSet<_> =
+                    changed_items.iter().map(|(index, _)| *index).collect();
+                changed_items.extend(
+                    (0..list.values.len())
+                        .filter(|index| !refreshed.contains(index))
+                        .map(|index| (index, list.values[index].clone())),
+                );
+                evaluated_expressions.extend(
+                    list.list
+                        .state_reading_loops()
+                        .map(|inner| (instance.to_owned(), inner.iterable.clone())),
+                );
+            }
             let mut changes = Vec::new();
             for (index, value) in changed_items {
-                if list.values[index] == value {
+                if list.values[index] == value && !inner_loops_changed {
                     continue;
                 }
                 if list.list.nested {
-                    let Some(locals) = self.rebind_nested_item(tree, list, index, &bound, &value)
-                    else {
+                    let rebound = self.rebind_nested_item(tree, list, index, &bound, &value);
+                    // The build shows a failed inner loop as empty and reports it.
+                    if !self
+                        .template_expression_failures_this_pass
+                        .borrow()
+                        .is_empty()
+                    {
                         return false;
+                    }
+                    let Some(locals) = rebound else {
+                        let Some(rebuild) = self.keyed_item_rebuild(tree, list_index, index) else {
+                            return false;
+                        };
+                        rebuilt_items.push(rebuild);
+                        changes.push((index, value));
+                        continue;
                     };
                     for (path, bindings) in locals {
                         refreshed_bindings.insert(path.clone(), bindings);
@@ -435,7 +511,6 @@ impl FrontendSurfaceComponent {
         let mut patched = HashSet::new();
         let mut changes = mesh_core_elements::FrameDirty::default();
         let mut dependencies_changed = false;
-        let mut evaluated_expressions: HashSet<(String, String)> = HashSet::new();
         for path in &targets {
             let Some(mut node) = node_at_path(&tree, path).cloned() else {
                 continue;
@@ -576,13 +651,7 @@ impl FrontendSurfaceComponent {
                 continue;
             }
             patched.insert(node.id);
-            changes.mark(
-                node.id,
-                mesh_core_elements::ChangeClass::LAYOUT
-                    | mesh_core_elements::ChangeClass::PAINT
-                    | mesh_core_elements::ChangeClass::HIT
-                    | mesh_core_elements::ChangeClass::A11Y,
-            );
+            changes.mark(node.id, REPLACED_SUBTREE);
             self.pending_component_prop_refreshes
                 .retain(|(target, _)| !target.starts_with(&path));
             if !self
@@ -611,6 +680,24 @@ impl FrontendSurfaceComponent {
             for (index, value) in changes {
                 values[index] = value;
             }
+        }
+        for rebuild in rebuilt_items {
+            for offset in 0..rebuild.len {
+                let mut path = rebuild.first.clone();
+                *path.last_mut().expect("an item is never the root") += offset;
+                if let Some(node) = node_at_path(&tree, &path) {
+                    patched.insert(node.id);
+                    changes.mark(node.id, REPLACED_SUBTREE);
+                }
+            }
+            if !self
+                .pending_keyed_item_rebuilds
+                .iter()
+                .any(|pending| pending.first == rebuild.first)
+            {
+                self.pending_keyed_item_rebuilds.push(rebuild);
+            }
+            self.component_subtrees_patched = true;
         }
         if !replaced_paths.is_empty() {
             self.component_subtrees_patched = true;
@@ -651,9 +738,158 @@ impl FrontendSurfaceComponent {
 }
 
 impl FrontendSurfaceComponent {
-    /// Bindings of a changed item of a nested keyed list, each node's locals
-    /// rebound from `value`. `None` when an inner loop's keys changed, so
-    /// the item's shape needs a rebuild.
+    /// The component whose template `instance` evaluates, with the manifest it
+    /// is built under and whether its handlers name their instance. `None` for
+    /// instances with no recorded import, such as slot contributions.
+    fn template_source(
+        &self,
+        instance: &str,
+    ) -> Option<(
+        Arc<mesh_core_component::ComponentFile>,
+        &mesh_core_module::Manifest,
+        bool,
+    )> {
+        if instance == self.root_instance_key() {
+            return Some((
+                Arc::clone(&self.compiled.component),
+                &self.compiled.manifest,
+                false,
+            ));
+        }
+        let recipes = self.component_prop_recipes.borrow();
+        let recipe = recipes.get(instance)?;
+        let (compiled, resolved) = self.file_component(recipe)?;
+        Some((resolved.component, &compiled.manifest, true))
+    }
+
+    /// How to build item `item` of list `list` again without the rest of the
+    /// template. `None` when its nodes cannot be told apart from their
+    /// siblings, or its template is projected into another component.
+    fn keyed_item_rebuild(
+        &self,
+        tree: &WidgetNode,
+        list: usize,
+        item: usize,
+    ) -> Option<KeyedItemRebuild> {
+        let indexed = &self.template_binding_index.lists[list];
+        let first = indexed.items[item].first()?.clone();
+        let mut owner = self.root_instance_key();
+        let mut ancestor = tree;
+        for &child in &first {
+            ancestor = ancestor.children.get(child)?;
+            owner = ancestor.memo_instance().unwrap_or(owner);
+        }
+        if owner != &*indexed.instance {
+            return None;
+        }
+        let loop_start = ancestor
+            .template_bindings()?
+            .locals
+            .as_deref()
+            .and_then(outermost_origin)?
+            .loop_start;
+        let (component, _, _) = self.template_source(&indexed.instance)?;
+        let len = mesh_core_frontend::replaceable_keyed_item_len(&component, loop_start)?;
+        let siblings = indexed.items[item]
+            .iter()
+            .filter(|path| path.len() == first.len())
+            .count();
+        (siblings == len).then_some(KeyedItemRebuild {
+            first,
+            len,
+            list,
+            item,
+            loop_start,
+        })
+    }
+
+    /// Build each of `items` from the current state and put it in place of its
+    /// old nodes. `false` when one could not be built or evaluated cleanly;
+    /// the caller then builds the whole template.
+    pub(super) fn replace_keyed_items(
+        &mut self,
+        tree: &mut WidgetNode,
+        theme: &Theme,
+        container: (f32, f32),
+        items: Vec<KeyedItemRebuild>,
+    ) -> bool {
+        if items.is_empty() {
+            return true;
+        }
+        self.template_expression_failures_this_pass
+            .borrow_mut()
+            .clear();
+        let started = std::time::Instant::now();
+        let mut built = Vec::with_capacity(items.len());
+        for rebuild in &items {
+            let indexed = &self.template_binding_index.lists[rebuild.list];
+            let instance = indexed.instance.as_ref();
+            let Some((component, manifest, namespaced)) = self.template_source(instance) else {
+                return false;
+            };
+            let Some(state) = self.runtime_state(instance) else {
+                return false;
+            };
+            let bound = LocaleBoundState::with_localized_misses(
+                &state,
+                self.locale.module_translator(&manifest.package.id),
+                self.localized_misses_handle(instance),
+            );
+            let Some(mut nodes) = mesh_core_frontend::build_keyed_template_item(
+                &component,
+                manifest,
+                theme,
+                container,
+                &indexed.list,
+                rebuild.loop_start,
+                rebuild.item,
+                &indexed.values[rebuild.item],
+                &bound,
+                instance,
+                self,
+                namespaced,
+            ) else {
+                return false;
+            };
+            if let Some(source) =
+                node_at_path(tree, &rebuild.first).and_then(WidgetNode::source_file)
+            {
+                for node in &mut nodes {
+                    super::composition::annotate_source_file(node, source);
+                }
+            }
+            built.push(nodes);
+        }
+        if !self
+            .template_expression_failures_this_pass
+            .borrow()
+            .is_empty()
+        {
+            return false;
+        }
+        // An item keeps its node count, so replacing one never moves another.
+        for (rebuild, nodes) in items.iter().zip(built) {
+            let (&position, parent) = rebuild.first.split_last().expect("checked when queued");
+            let mut nodes = Some(nodes);
+            mesh_core_elements::for_each_node_at_paths_mut(tree, &[parent], |_, parent| {
+                (*parent.children).splice(
+                    position..position + rebuild.len,
+                    nodes.take().expect("one parent per item"),
+                );
+            });
+        }
+        self.record_profiling_stage(
+            mesh_core_debug::ProfilingStage::TreeBuild,
+            started,
+            Some("keyed_item"),
+        );
+        true
+    }
+
+    /// Bindings of an item of a nested keyed list, each node's locals rebound
+    /// from `value` and what the inner loops now iterate; empty when neither
+    /// changed. `None` when an inner loop's keys changed, so the item's shape
+    /// needs a rebuild.
     fn rebind_nested_item(
         &self,
         tree: &WidgetNode,
@@ -663,24 +899,30 @@ impl FrontendSurfaceComponent {
         value: &serde_json::Value,
     ) -> Option<Vec<(NodePath, Arc<mesh_core_elements::TemplateBindings>)>> {
         let paths = &list.items[index];
-        let origin = node_at_path(tree, paths.first()?)?
-            .template_bindings()?
+        let first = node_at_path(tree, paths.first()?)?.template_bindings()?;
+        let origin = first
             .locals
             .as_deref()
-            .and_then(|locals| {
-                std::iter::successors(Some(locals), |layer| layer.outer().map(Arc::as_ref))
-                    .last()?
-                    .origin()
-            })?;
-        let locals = mesh_core_frontend::rebind_nested_keyed_item(
+            .and_then(outermost_origin)?;
+        let rebind = mesh_core_frontend::rebind_nested_keyed_item(
             &list.list,
             state,
             &list.instance,
             Some(self as &dyn mesh_core_frontend::FrontendCompositionResolver),
             origin,
             &list.values[index],
+            first
+                .keyed_item
+                .as_ref()
+                .and_then(|item| item.inner_iterations.as_ref()),
             value,
         )?;
+        let (locals, iterations) = match rebind {
+            mesh_core_frontend::NestedItemRebind::Unchanged => return Some(Vec::new()),
+            mesh_core_frontend::NestedItemRebind::Rebound(locals, iterations) => {
+                (locals, iterations)
+            }
+        };
         let mut rebound = Vec::with_capacity(paths.len());
         let mut iteration = Vec::new();
         for path in paths {
@@ -697,6 +939,9 @@ impl FrontendSurfaceComponent {
             let key: Vec<_> = iteration.iter().rev().copied().collect::<Option<_>>()?;
             let mut next = (**bindings).clone();
             next.locals = Some(Arc::clone(locals.get(&key)?));
+            if let Some(item) = &mut next.keyed_item {
+                item.inner_iterations = iterations.clone();
+            }
             rebound.push((path.clone(), Arc::new(next)));
         }
         Some(rebound)
@@ -792,6 +1037,15 @@ impl FrontendSurfaceComponent {
             .consume_template_changes();
         Some(patched)
     }
+}
+
+/// The loop iteration that bound the outermost layer of `locals`.
+fn outermost_origin(
+    locals: &mesh_core_elements::TemplateLocals,
+) -> Option<mesh_core_elements::LoopOrigin> {
+    std::iter::successors(Some(locals), |layer| layer.outer().map(Arc::as_ref))
+        .last()?
+        .origin()
 }
 
 fn translator_module_id(module_id: &str) -> &str {

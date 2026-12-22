@@ -200,7 +200,8 @@ impl FrontendSurfaceComponent {
     ) -> Result<Vec<CoreRequest>, ComponentError> {
         let payload = serde_json::json!(value);
         let args = std::slice::from_ref(&payload);
-        let mut requests = self.call_node_handler(tree, input_key, "input", args)?;
+        let mut requests = self.combobox_edited(tree, input_key)?;
+        requests.extend(self.call_node_handler(tree, input_key, "input", args)?);
         requests.extend(self.call_node_handler(tree, input_key, "change", args)?);
         Ok(requests)
     }

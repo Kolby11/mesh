@@ -347,6 +347,65 @@ fn pointer_enter_cancels_hover_bridge_popover_hide() {
 }
 
 #[test]
+fn a_cancelled_hover_bridge_hide_never_restarts_the_popover() {
+    const POPOVER: &str = "@mesh/quick-settings";
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    let state = Arc::new(Mutex::new(TransitionRecordingState::default()));
+    shell.register_component(Box::new(FocusRecordingComponent::new(
+        "@mesh/navigation-bar",
+        Arc::new(Mutex::new(FocusRecordingState::default())),
+    )));
+    shell.register_component(Box::new(TransitionRecordingComponent::new(
+        POPOVER,
+        120,
+        Arc::clone(&state),
+    )));
+    let mut emitted = shell
+        .apply_request(CoreRequest::ActivatePopover {
+            surface_id: POPOVER.into(),
+            trigger_surface: "@mesh/navigation-bar".into(),
+            trigger_key: "settings-button".into(),
+            focus: false,
+        })
+        .unwrap();
+    shell.drain_requests(&mut emitted).unwrap();
+    state.lock().unwrap().exiting.clear();
+    let hide = |shell: &mut Shell, defer_for_hover_bridge| {
+        shell
+            .apply_request(CoreRequest::HidePopover {
+                surface_id: POPOVER.into(),
+                defer_for_hover_bridge,
+            })
+            .unwrap();
+    };
+
+    hide(&mut shell, true);
+    assert!(shell.cancel_pending_popover_hide(POPOVER));
+    hide(&mut shell, true);
+    shell
+        .apply_request(CoreRequest::ShowSurface {
+            surface_id: POPOVER.into(),
+        })
+        .unwrap();
+    assert!(
+        state.lock().unwrap().exiting.is_empty(),
+        "a popover that never started leaving must not replay its entrance"
+    );
+
+    hide(&mut shell, false);
+    assert_eq!(state.lock().unwrap().exiting, [true]);
+    hide(&mut shell, true);
+    assert_eq!(
+        state.lock().unwrap().exiting,
+        [true, false],
+        "an exit under way turns back"
+    );
+    assert!(shell.core.surfaces[POPOVER].closing_until.is_none());
+}
+
+#[test]
 fn pointer_leave_from_promoted_popover_schedules_hover_bridge_hide() {
     let mut shell = Shell::new();
     shell.presentation_engine =
@@ -779,4 +838,72 @@ fn a_primary_press_reports_outside_presses_to_other_components_only() {
 
     assert_eq!(bar_state.lock().unwrap().presses_elsewhere, 1);
     assert_eq!(dock_state.lock().unwrap().presses_elsewhere, 0);
+}
+
+/// Only a visible component with something to dismiss makes the compositor
+/// watch for presses outside the shell, and only it hears about them.
+#[test]
+fn outside_interactions_reach_the_visible_components_that_wait_for_them() {
+    use mesh_core_presentation::{OutsideInteraction, WindowEvent};
+
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    let bar_state = Arc::new(Mutex::new(FocusRecordingState::default()));
+    let island_state = Arc::new(Mutex::new(FocusRecordingState::default()));
+    shell.register_component(Box::new(FocusRecordingComponent::new(
+        "@test/bar",
+        bar_state.clone(),
+    )));
+    shell.register_component(Box::new(FocusRecordingComponent::new(
+        "@test/island",
+        island_state.clone(),
+    )));
+    shell
+        .apply_request(CoreRequest::ShowSurface {
+            surface_id: "@test/island".into(),
+        })
+        .unwrap();
+    shell.sync_outside_dismissal_surfaces();
+    assert!(
+        shell
+            .presentation_engine
+            .testing_outside_dismissal_surfaces()
+            .is_empty()
+    );
+
+    island_state.lock().unwrap().awaits_outside_interaction = true;
+    shell.sync_outside_dismissal_surfaces();
+    assert_eq!(
+        shell.presentation_engine.testing_outside_dismissal_surfaces(),
+        ["@test/island"]
+    );
+    for interaction in [OutsideInteraction::Press, OutsideInteraction::FocusLeft] {
+        shell
+            .presentation_engine
+            .testing_push_event(WindowEvent::OutsideInteraction {
+                surface_id: "@test/island".into(),
+                interaction,
+            });
+    }
+    shell.dispatch_wayland().unwrap();
+    assert_eq!(
+        island_state.lock().unwrap().outside_interactions,
+        [false, true]
+    );
+    assert!(bar_state.lock().unwrap().outside_interactions.is_empty());
+
+    shell
+        .apply_request(CoreRequest::HideSurface {
+            surface_id: "@test/island".into(),
+        })
+        .unwrap();
+    shell.sync_outside_dismissal_surfaces();
+    assert!(
+        shell
+            .presentation_engine
+            .testing_outside_dismissal_surfaces()
+            .is_empty(),
+        "a hidden surface has nothing to dismiss"
+    );
 }

@@ -342,6 +342,15 @@ impl<'a> StyleResolver<'a> {
         };
 
         match result {
+            Ok(value)
+                if strict_animation_tokens
+                    && value.trim().parse::<f32>().is_ok()
+                    && self
+                        .cached_theme_token_name(name)
+                        .starts_with("animation.duration.") =>
+            {
+                Ok(format!("{}ms", value.trim()))
+            }
             Ok(value) => Ok(value),
             Err(error) => self.resolve_fallback_or_error(
                 fallback,
@@ -521,6 +530,21 @@ impl<'a> StyleResolver<'a> {
 
         output.push_str(rest);
         Ok(output)
+    }
+
+    /// The `animation` shorthand, where a bare number is an iteration count:
+    /// duration tokens, which themes store without a unit, resolve to `ms`.
+    pub(super) fn resolve_animation_shorthand(
+        &self,
+        value: &StyleValue,
+        variables: &HashMap<String, StyleValue>,
+        context: &mut ResolutionContext,
+    ) -> String {
+        self.resolve_value_with_variables_mode_context(value, variables, true, context)
+            .or_else(|_| {
+                self.resolve_value_with_variables_mode_context(value, variables, false, context)
+            })
+            .unwrap_or_default()
     }
 
     pub(super) fn validate_animation_value_with_variables_context(

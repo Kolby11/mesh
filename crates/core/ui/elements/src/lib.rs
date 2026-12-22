@@ -63,7 +63,7 @@ pub use frame_dirty::FrameDirty;
 pub use interaction_contract::{
     AffineClip, AffineClipMask, AffineClipStack, AffineTransform, HOVER_INTENT_CLOSE_DELAY, InteractionTarget,
     NodeEligibility, child_eligibility, child_transform, local_transform, node_can_receive_target,
-    node_clip, node_eligibility, node_layout_bounds, node_transform, paint_child_transform,
+    node_clip, node_clips_children, node_eligibility, node_layout_bounds, node_transform, paint_child_transform,
     paint_node_clip, paint_node_layout_bounds, paint_node_transform, root_transform,
     transformed_layout_at, transformed_layout_for, transformed_offset,
 };
@@ -92,9 +92,10 @@ pub use style::{
 };
 pub use tree::EventHandlerCall;
 pub use tree::{
-    InnerKeyedLoop, InputPreedit, KeyedTemplateItem, KeyedTemplateList, NodeId, NodeState, OpenBinding,
-    PaintOrderChildren, TemplateBindings, TemplateHandlerBinding, TextSelection, WidgetNode,
-    WidgetScrollMetrics, WidgetTreeValidationError, WindowSurfaceState, children_in_paint_order,
+    InnerIterations, InnerKeyedLoop, InputPreedit, KeyedTemplateItem, KeyedTemplateList, NodeId,
+    NodeState, OpenBinding, PaintOrderChildren, PlacedPopup, TemplateBindings,
+    TemplateHandlerBinding, TextSelection, WidgetNode, WidgetScrollMetrics,
+    WidgetTreeValidationError, WindowSurfaceState, children_in_paint_order,
     for_each_node_at_paths_mut, paint_order_child_indices, validate_widget_tree,
 };
 

@@ -1,5 +1,5 @@
 use super::*;
-use mesh_core_elements::{NodeId, Prop};
+use mesh_core_elements::{AccessibilityRole, NodeId, Prop};
 
 #[derive(Debug, Clone)]
 struct FocusTraversalTarget {
@@ -180,11 +180,13 @@ pub fn tab_group_items(tree: &WidgetNode, key: &str) -> Option<(Vec<String>, usi
         .find(|node| crate::node_is_source(node, &["tabs"]))?;
     fn collect(node: &WidgetNode, tabs: &mut Vec<String>) {
         for child in &node.children {
-            if !node_allows(child, InteractionTarget::Focus) {
+            if !node_admits(child, InteractionTarget::Focus) {
                 continue;
             }
             if crate::node_is_source(child, &["tab"]) {
-                if let Some(key) = child.mesh_key() {
+                if let Some(key) = child.mesh_key()
+                    && node_allows(child, InteractionTarget::Focus)
+                {
                     tabs.push(key.to_owned());
                 }
             } else if !crate::node_is_source(child, &["tabs"]) {
@@ -234,7 +236,7 @@ fn find_focusable_at_with_transform(
     clips: &AffineClipStack,
     inherited_pointer: bool,
 ) -> Option<String> {
-    if !node_allows(node, InteractionTarget::Focus) {
+    if !node_admits(node, InteractionTarget::Focus) {
         return None;
     }
     let world = node_world_transform(parent_transform, node);
@@ -278,7 +280,7 @@ fn collect_focus_entries_with_transform(
     entries: &mut Vec<FocusEntry>,
 ) {
     let policy = parent_policy.child(node);
-    if !policy.allows(InteractionTarget::Focus) {
+    if !policy.admits(InteractionTarget::Focus) {
         return;
     }
 
@@ -519,8 +521,16 @@ fn node_is_tabbable(node: &WidgetNode) -> bool {
 
     match parse_tabindex(node) {
         Some(value) => value >= 0,
-        None => node_is_native_focusable(node),
+        // The combobox input that owns the list points at its options.
+        None => node_is_native_focusable(node) && !has_option_role(node),
     }
+}
+
+fn has_option_role(node: &WidgetNode) -> bool {
+    node.attributes
+        .get(Prop::Role)
+        .or_else(|| node.attributes.get(Prop::AriaRole))
+        .is_some_and(|role| AccessibilityRole::from_name(role) == AccessibilityRole::Option)
 }
 
 fn node_is_native_focusable(node: &WidgetNode) -> bool {

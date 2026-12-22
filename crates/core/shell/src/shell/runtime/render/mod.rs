@@ -10,6 +10,7 @@ mod tests;
 
 pub(in crate::shell) use appearance_fade::AppearanceFade;
 pub(in crate::shell) use backdrop::BackdropScans;
+pub(super) use child::retired_child_owner;
 use popup::*;
 
 use super::super::*;
@@ -61,6 +62,8 @@ impl Shell {
     #[cfg(any(test, feature = "harness"))]
     pub(in crate::shell) fn render_components(&mut self) -> Result<(), ShellRunError> {
         self.render_components_inner()?;
+        self.yield_overflow_copies();
+        self.sync_outside_dismissal_surfaces();
         self.process_effects();
         Ok(())
     }
@@ -108,17 +111,15 @@ impl Shell {
             }
         }
         self.drain_surface_lifecycle_events()?;
+        self.observe_popup_placements();
         self.present_deferred_child_frames()?;
+        self.paint_deferred_children()?;
         self.reconcile_scene_completions();
         self.record_presentation_latency();
         self.drain_window_close_requests()?;
         self.sync_text_input_state()?;
 
-        let font_revision = self.font_registry.revision();
-        if self.font_renderer_revision != font_revision {
-            mesh_core_render::set_font_database(self.font_registry.font_database());
-            self.font_renderer_revision = font_revision;
-        }
+        self.sync_font_database();
 
         let mut keybind_requests = self.sync_keybind_service_state()?;
         self.enqueue_effects(std::mem::take(&mut keybind_requests));
@@ -932,11 +933,7 @@ impl Shell {
                     });
                 }
 
-                mesh_core_render::set_shared_font_aliases(
-                    &self
-                        .font_registry
-                        .shared_reference_aliases_for_module(self.components[index].component.id()),
-                );
+                self.use_component_font_aliases(index);
                 let backdrop = self.backdrop_frame(&surface_id);
                 // Every layer surface is tracked: one above the background
                 // starts or stops sampling the wallpaper as geometry changes.
@@ -1264,6 +1261,52 @@ impl Shell {
         }
     }
 
+    fn sync_font_database(&mut self) {
+        let revision = self.font_registry.revision();
+        if self.font_renderer_revision != revision {
+            mesh_core_render::set_font_database(self.font_registry.font_database());
+            self.font_renderer_revision = revision;
+        }
+    }
+
+    /// Text resolves font families through the aliases of the component being
+    /// laid out or painted.
+    pub(in crate::shell) fn use_component_font_aliases(&self, index: usize) {
+        mesh_core_render::set_shared_font_aliases(
+            &self
+                .font_registry
+                .shared_reference_aliases_for_module(self.components[index].component.id()),
+        );
+    }
+
+    /// Paints popups whose content changed while the compositor still held
+    /// their previous frame. An idle parent has no later frame to do it, so a
+    /// typed character would otherwise stay invisible until the next key.
+    fn paint_deferred_children(&mut self) -> Result<(), ShellRunError> {
+        for index in 0..self.components.len() {
+            // A component with work of its own reconciles its children below.
+            if self.components[index].quarantined
+                || self.components[index].component.wants_render()
+                || !self.deferred_child_paint_ready(&self.components[index])
+            {
+                continue;
+            }
+            for child in &mut self.components[index].children {
+                child.paint_deferred = false;
+            }
+            let surface_id = self.components[index].surface_id.clone();
+            let scale = self.presentation_engine.surface_scale(&surface_id);
+            match self.reconcile_child_surface_requests(index, &surface_id, &surface_id, scale) {
+                Ok(_) => {}
+                Err(ShellRunError::Component(error)) => {
+                    self.contain_component_failure(index, "build", &error);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
     /// Presents popup frames painted before the compositor could take them,
     /// typically a new popup's first frame painted while its first configure
     /// was in flight. Without this the retry waits for the parent's next
@@ -1477,7 +1520,12 @@ impl Shell {
         let kind = self.components[index].children[child_index].kind;
         self.invalidate_debug_snapshot_cache();
         self.pending_popover_hides.remove(&surface_id);
-        self.components[index].children.remove(child_index);
+        let child = self.components[index].children.remove(child_index);
+        if kind == ChildSurfaceKind::Popover {
+            self.components[index]
+                .component
+                .set_child_popup_placement(&child.node_key, None);
+        }
         if kind == ChildSurfaceKind::Window {
             self.presentation_engine.destroy_surface(&surface_id);
         } else {
@@ -1938,11 +1986,8 @@ impl Shell {
             return Ok(true);
         };
         let mut canvas = SurfaceCanvas::Scene(scene);
-        mesh_core_render::set_shared_font_aliases(
-            &self
-                .font_registry
-                .shared_reference_aliases_for_module(self.components[index].component.id()),
-        );
+        self.sync_font_database();
+        self.use_component_font_aliases(index);
         let started = std::time::Instant::now();
         let _resource_scope = self.components[index].parent.resource_paints.enter();
         let runtime = &mut self.components[index];

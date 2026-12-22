@@ -43,17 +43,24 @@ impl FrontendSurfaceComponent {
         }
 
         self.motion_policy = next;
-        self.transitions.clear();
+        self.reset_style_animations();
         self.layout_animator.snap_all();
         self.surface_envelope_reserve = None;
         self.surface_origin_shift = (0.0, 0.0);
         self.layout_animation_origin_offset = (0.0, 0.0);
+        self.invalidate_style_path(ComponentDirtyFlags::STYLE_RELAYOUT);
+    }
+
+    /// Forget every running or finished transition and keyframe animation, so
+    /// the next paint starts keyframes from their first frame.
+    fn reset_style_animations(&mut self) {
+        self.transitions.clear();
         self.keyframe_animations.clear();
         self.keyframe_rules.clear();
         self.keyframe_animation_slots.clear();
         self.keyframe_animation_lifecycles.clear();
         self.has_active_keyframe_animation = false;
-        self.invalidate_style_path(ComponentDirtyFlags::STYLE_RELAYOUT);
+        self.animation_hold = None;
     }
 
     /// Drop retained render/layout state so the next paint rebuilds the tree.
@@ -672,6 +679,7 @@ impl ShellComponent for FrontendSurfaceComponent {
                 self.visible = *visible;
                 if !visible {
                     self.surface_exiting = false;
+                    self.reset_style_animations();
                     self.clear_selection();
                     self.reset_interaction_owners();
                     self.input_preedits.clear();
@@ -2012,6 +2020,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.component_slots.get_mut().clear();
         self.component_prop_recipes.get_mut().clear();
         self.pending_component_prop_refreshes.clear();
+        self.pending_keyed_item_rebuilds.clear();
         self.component_subtrees_patched = false;
         self.portal_hidden_bindings.get_mut().clear();
         self.pending_surface_states.get_mut().clear();
@@ -2102,6 +2111,32 @@ impl ShellComponent for FrontendSurfaceComponent {
         args: serde_json::Value,
     ) -> Option<Result<Vec<CoreRequest>, ComponentError>> {
         self.apply_keyed_element_action(node_key, action, args)
+    }
+
+    fn module_actions(&self) -> Vec<String> {
+        self.compiled.manifest.actions.keys().cloned().collect()
+    }
+
+    fn invoke_module_action(
+        &mut self,
+        action: &str,
+    ) -> Option<Result<ModuleActionOutcome, ComponentError>> {
+        let declared = self.compiled.manifest.actions.get(action)?.clone();
+        // `run_script_call` records a handler error and swallows it, so the
+        // closure reports success itself.
+        let mut accepts_focus = None;
+        let result = self.run_script_call(None, &declared.handler, |script_ctx| {
+            accepts_focus =
+                Some(script_ctx.call_action_handler(&declared.handler, &declared.args)?);
+            Ok(Vec::new())
+        });
+        Some(result.map(|requests| match accepts_focus {
+            Some(accepts_focus) => ModuleActionOutcome::Ran {
+                requests: self.record_frontend_host_effects(requests),
+                focus: declared.focus && accepts_focus,
+            },
+            None => ModuleActionOutcome::Failed,
+        }))
     }
 
     fn child_surface_debug_tree(
@@ -2364,13 +2399,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         let Some(node) = find_node_by_key(tree, node_key) else {
             return 0;
         };
-        node.computed_style
-            .transitions
-            .iter()
-            .filter(|transition| transition.properties.all || transition.properties.opacity)
-            .map(|transition| u64::from(transition.duration_ms))
-            .max()
-            .unwrap_or(0)
+        opacity_transition_ms(&node.computed_style)
     }
 
     fn fills_output(&self) -> bool {
@@ -2445,7 +2474,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         }
         // The show/hide transition is a CSS `transition` on the surface root
         // (replacing the old manifest `display_transition`). Read the resolved
-        // opacity transition duration from the last painted root style; the
+        // opacity transition time from the last painted root style; the
         // shell delays unmapping the surface by this long so the exit animation
         // (typically `opacity -> 0` under `.mesh-surface-exiting`) can play.
         // `last_tree`'s root is the synthetic `surface` wrapper; the component's
@@ -2457,25 +2486,15 @@ impl ShellComponent for FrontendSurfaceComponent {
         else {
             return 0;
         };
-        root.computed_style
-            .transitions
-            .iter()
-            .filter(|transition| transition.properties.all || transition.properties.opacity)
-            .map(|transition| u64::from(transition.duration_ms))
-            .max()
-            .unwrap_or(0)
+        opacity_transition_ms(&root.computed_style)
     }
 
     fn set_surface_exiting(&mut self, exiting: bool) {
-        if !exiting {
-            // A hidden surface keeps its component instance alive. Restart CSS
-            // keyframes when it is shown again so one-shot entrance animations
-            // do not remain stuck at their completed timestamp.
-            self.transitions.clear();
-            self.keyframe_animations.clear();
-            self.keyframe_rules.clear();
-            self.keyframe_animation_slots.clear();
-            self.keyframe_animation_lifecycles.clear();
+        // Ending an exit keeps its transitions: a surface shown again while it
+        // leaves turns back from the pose on screen. One that finished leaving
+        // drops them when the shell reports it hidden.
+        if !exiting && !self.surface_exiting {
+            self.reset_style_animations();
             self.surface_entering = true;
         }
         if self.surface_exiting == exiting {
@@ -2526,17 +2545,65 @@ impl ShellComponent for FrontendSurfaceComponent {
     }
 
     fn pointer_pressed_on_other_surface(&mut self) -> Result<Vec<CoreRequest>, ComponentError> {
-        if !self.disclosures.has_entries() {
+        if !self.disclosures.has_entries() && self.light_dismissals.is_empty() {
             return Ok(Vec::new());
         }
         let Some(tree) = self.last_tree.take() else {
             return Ok(Vec::new());
         };
         let held = self.begin_held_tree_dispatch();
-        let result = self.disclosure_pressed_elsewhere(&tree);
+        let result = self.disclosure_pressed_elsewhere(&tree).and_then(|mut requests| {
+            requests.extend(self.light_dismiss_pressed_elsewhere(&tree)?);
+            Ok(requests)
+        });
         self.last_tree = Some(tree);
         self.end_held_tree_dispatch(held);
         result.map(|requests| self.record_frontend_host_effects(requests))
+    }
+
+    fn awaits_outside_interaction(&self) -> bool {
+        !self.light_dismissals.is_empty()
+    }
+
+    fn interacted_outside_shell(
+        &mut self,
+        focus_left: bool,
+    ) -> Result<Vec<CoreRequest>, ComponentError> {
+        let Some(tree) = self.last_tree.take() else {
+            return Ok(Vec::new());
+        };
+        let held = self.begin_held_tree_dispatch();
+        let result = self.light_dismiss_outside_shell(&tree, focus_left);
+        self.last_tree = Some(tree);
+        self.end_held_tree_dispatch(held);
+        result.map(|requests| self.record_frontend_host_effects(requests))
+    }
+
+    fn set_child_popup_placement(
+        &mut self,
+        node_key: &str,
+        placement: Option<mesh_core_elements::PlacedPopup>,
+    ) -> bool {
+        let previous = self.popup_placements.get(node_key).copied().flatten();
+        if previous == placement {
+            return false;
+        }
+        self.popup_placements.insert(node_key.to_owned(), placement);
+        // A closed popup shows nothing; the frame that opens it again clears
+        // the old placement from its node.
+        if placement.is_none() {
+            return false;
+        }
+        self.invalidate_interaction_restyle();
+        self.last_tree
+            .as_ref()
+            .and_then(|tree| find_node_by_key(tree, node_key))
+            .is_some_and(|node| {
+                let mut placed = node.clone();
+                placed.set_placed_popup(placement);
+                mesh_core_elements::local_transform(&placed)
+                    != mesh_core_elements::local_transform(node)
+            })
     }
 
     fn set_closing_child_keys_from_slice(&mut self, keys: &[&str]) {
@@ -3033,6 +3100,7 @@ impl FrontendSurfaceComponent {
         if structure_rebuilt || disclosure_change {
             self.refresh_disclosures(&tree);
         }
+        self.refresh_combobox(&tree);
         #[cfg(test)]
         {
             self.style_animation_passes += u64::from(run_style_animation_pass);
@@ -3706,6 +3774,18 @@ impl FrontendSurfaceComponent {
 
         Ok(())
     }
+}
+
+/// How long the opacity transitions of `style` can run, delays included.
+fn opacity_transition_ms(style: &mesh_core_elements::ComputedStyle) -> u64 {
+    style
+        .transitions
+        .iter()
+        .filter(|transition| transition.properties.all || transition.properties.opacity)
+        .filter(|transition| transition.duration_ms > 0)
+        .map(|transition| u64::from(transition.duration_ms) + u64::from(transition.delay_ms))
+        .max()
+        .unwrap_or(0)
 }
 
 /// Extra paints allowed to settle windowed lists before presenting.

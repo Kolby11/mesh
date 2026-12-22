@@ -12,6 +12,13 @@ const AUDIO_SCRIPT: &str = "function start(self)
 end";
 
 #[test]
+fn test_shells_present_into_memory_instead_of_a_compositor() {
+    let shell = Shell::new();
+
+    assert!(shell.presentation_engine.is_testing_backend());
+}
+
+#[test]
 fn kept_backends_receive_the_committed_ambient_context_without_restarting() {
     let runtime = Runtime::new().unwrap();
     let mut shell = Shell::new();

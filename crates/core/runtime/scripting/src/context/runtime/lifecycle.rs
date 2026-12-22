@@ -189,6 +189,21 @@ impl ScriptContext {
 
     /// Call a named event handler.
     pub fn call_handler(&mut self, name: &str, args: &[Value]) -> Result<(), ScriptError> {
+        self.call_named_function(name, args).map(|_| ())
+    }
+
+    /// Call the handler of a declared module action. Returns `false` when the
+    /// handler returned `false`, which declines the keyboard for its surface.
+    pub fn call_action_handler(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Result<bool, ScriptError> {
+        self.call_named_function(name, args)
+            .map(|returned| !matches!(returned, LuaValue::Boolean(false)))
+    }
+
+    fn call_named_function(&mut self, name: &str, args: &[Value]) -> Result<LuaValue, ScriptError> {
         let result = (|| {
             self.ensure_initialized()?;
             let guard = self.begin_callback();
@@ -197,33 +212,33 @@ impl ScriptContext {
                 .get::<Function>(name)
                 .map_err(|_| ScriptError::HandlerNotFound(name.to_string()))?;
             tracing::debug!("calling handler {name}() for {}", self.module_id);
-            if is_lifecycle_handler(name) {
+            let returned = if is_lifecycle_handler(name) {
                 let mut lifecycle_args = mlua::MultiValue::new();
                 lifecycle_args.push_back(LuaValue::Table(self.current_self_table()?));
                 for arg in args {
                     lifecycle_args.push_back(self.lua().to_value(arg).map_err(lua_err)?);
                 }
-                handler.call::<()>(lifecycle_args).map_err(map_lua_error)?;
+                handler.call(lifecycle_args).map_err(map_lua_error)?
             } else {
                 match args.len() {
-                    0 => handler.call::<()>(()).map_err(map_lua_error)?,
+                    0 => handler.call(()).map_err(map_lua_error)?,
                     1 => {
                         let arg = self.lua().to_value(&args[0]).map_err(lua_err)?;
-                        handler.call::<()>(arg).map_err(map_lua_error)?;
+                        handler.call(arg).map_err(map_lua_error)?
                     }
                     _ => {
                         let mut multi_args = mlua::MultiValue::new();
                         for arg in args {
                             multi_args.push_back(self.lua().to_value(arg).map_err(lua_err)?);
                         }
-                        handler.call::<()>(multi_args).map_err(map_lua_error)?;
+                        handler.call(multi_args).map_err(map_lua_error)?
                     }
                 }
-            }
+            };
             guard.finish().map_err(ScriptError::ResourceLimit)?;
             self.sync_state_from_lua();
             self.sync_side_channels();
-            Ok(())
+            Ok(returned)
         })();
         if name == "unmount" {
             self.callback_scope = std::sync::Arc::new(());

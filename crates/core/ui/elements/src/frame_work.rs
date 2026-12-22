@@ -16,6 +16,7 @@ passes! {
     BindingPatch => "binding_patch",
     KeyedItemCompare => "keyed_item_compare",
     KeyedKeyValidation => "keyed_key_validation",
+    RowBuild => "row_build",
     StyleResolve => "style_resolve",
     RestyleScan => "restyle_scan",
     LayoutBuild => "layout_build",

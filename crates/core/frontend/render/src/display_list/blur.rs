@@ -1,7 +1,7 @@
 use super::sequence::PaintSequence;
 use mesh_core_elements::style::{BackgroundPaint, Corners};
 use mesh_core_elements::{
-    AffineClip, AffineTransform, LayoutRect, WidgetNode, paint_child_transform, paint_node_layout_bounds,
+    AffineClip, AffineTransform, LayoutRect, WidgetNode, node_clips_children, paint_child_transform, paint_node_layout_bounds,
     paint_node_transform, root_transform,
 };
 
@@ -11,6 +11,10 @@ use super::signature::*;
 use super::types::*;
 use crate::shape_geometry::{clipped_outline_bands, is_translation, normalize_corners};
 use crate::{DeviceRect, FractionalScale, RenderObjectDirtySummary};
+
+/// A compositor blurs a region fully or not at all, so an element's glass
+/// comes and goes halfway through its fade.
+const MIN_BLURRED_OPACITY: f32 = 0.5;
 
 /// Compositor blur regions read off the widget tree, not `paint_commands`: a
 /// scoped update rebuilds only the dirty subtree, so deriving from commands
@@ -36,6 +40,7 @@ pub fn backdrop_blur_regions_from_tree(
         refraction_source,
         &[],
         false,
+        1.0,
         &mut regions,
     );
     regions
@@ -49,9 +54,11 @@ fn collect_backdrop_blur_regions_with_transform(
     refraction_source: bool,
     ancestors: &[AffineClip],
     masked: bool,
+    group_opacity: f32,
     regions: &mut Vec<DamageRect>,
 ) {
-    if node_is_explicitly_hidden(node) {
+    let opacity = group_opacity * node.computed_style.opacity;
+    if node_is_explicitly_hidden(node) || opacity < MIN_BLURRED_OPACITY {
         return;
     }
     let world_transform = paint_node_transform(parent_transform, node);
@@ -77,7 +84,7 @@ fn collect_backdrop_blur_regions_with_transform(
         }
     }
 
-    let clips_contents = node_clips_contents(node);
+    let clips_contents = node_clips_children(node);
     let child_clip = if clips_contents {
         intersect_display_clip(clip, layout_to_display_clip(layout))
     } else {
@@ -114,6 +121,7 @@ fn collect_backdrop_blur_regions_with_transform(
             refraction_source,
             ancestors,
             masked,
+            opacity,
             regions,
         );
     }

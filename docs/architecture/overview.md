@@ -264,7 +264,8 @@ is dropped and heap reclaim is scheduled. Reduced motion, a size change and
 profile switches skip it.
 A hiding surface stays mapped while its `mesh-surface-exiting` styles animate
 and unmaps once it has painted them with no transition or keyframe animation
-still running; its root's opacity transition duration bounds the wait.
+still running; its root's opacity transition, delay included, bounds the wait.
+Showing it before then cancels the exit without restarting its animations.
 Unmapping destroys the layer or window role rather than committing a null
 buffer, and showing recreates it: a configure already in flight when wlroots
 unmaps a layer would otherwise be acked after the compositor discarded it.

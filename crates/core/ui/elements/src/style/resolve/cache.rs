@@ -186,6 +186,7 @@ pub(super) struct ParentInheritedStyle {
     pub(super) text_shadows: Arc<[TextShadow]>,
     pub(super) text_transform: TextTransform,
     pub(super) font_feature_settings: Arc<str>,
+    pub(super) font_size_adjust: Option<f32>,
 }
 
 impl From<&ComputedStyle> for ParentInheritedStyle {
@@ -206,6 +207,7 @@ impl From<&ComputedStyle> for ParentInheritedStyle {
             text_shadows: s.text_shadows.clone(),
             text_transform: s.text_transform,
             font_feature_settings: s.font_feature_settings.clone(),
+            font_size_adjust: s.font_size_adjust,
         }
     }
 }

@@ -138,18 +138,24 @@ impl FrontendSurfaceComponent {
                 self.layout_animator
                     .snap(snapped.iter().map(|change| change.id));
                 if !animated.is_empty() {
-                    let timing = self.layout_timing(tree, theme, &animated);
-                    let mut animated = self.pin_promoted_popover_origins(tree, animated);
-                    let (ox, oy) = self.layout_animation_origin_offset;
-                    if ox != 0.0 || oy != 0.0 {
-                        for change in &mut animated {
-                            change.before.x -= ox;
-                            change.before.y -= oy;
-                            change.after.x -= ox;
-                            change.after.y -= oy;
+                    match self.layout_timing(tree, theme, &animated) {
+                        Some(timing) => {
+                            let mut animated = self.pin_promoted_popover_origins(tree, animated);
+                            let (ox, oy) = self.layout_animation_origin_offset;
+                            if ox != 0.0 || oy != 0.0 {
+                                for change in &mut animated {
+                                    change.before.x -= ox;
+                                    change.before.y -= oy;
+                                    change.after.x -= ox;
+                                    change.after.y -= oy;
+                                }
+                            }
+                            self.layout_animator.start(&animated, timing, now);
                         }
+                        None => self
+                            .layout_animator
+                            .snap(animated.iter().map(|change| change.id)),
                     }
-                    self.layout_animator.start(&animated, timing, now);
                 }
             }
         }
@@ -240,8 +246,12 @@ impl FrontendSurfaceComponent {
             }
         }
         if !resized.is_empty() {
-            let timing = self.layout_timing(tree, theme, &resized);
-            self.layout_animator.start(&resized, timing, now);
+            match self.layout_timing(tree, theme, &resized) {
+                Some(timing) => self.layout_animator.start(&resized, timing, now),
+                None => self
+                    .layout_animator
+                    .snap(resized.iter().map(|change| change.id)),
+            }
         }
     }
 
@@ -291,8 +301,15 @@ impl FrontendSurfaceComponent {
     /// One timing for the whole change: the box-geometry `transition` entry
     /// of the topmost changed node, or the theme's medium standard motion.
     /// A slider's value glide falls back to its lead's entry (the thumb's
-    /// `margin` glide) and then to the theme's short motion.
-    fn layout_timing(&self, tree: &WidgetNode, theme: &Theme, changes: &[LayoutChange]) -> LayoutTiming {
+    /// `margin` glide) and then to the theme's short motion. An authored
+    /// `transition: none` on the topmost node returns `None`: the change lands
+    /// at once.
+    fn layout_timing(
+        &self,
+        tree: &WidgetNode,
+        theme: &Theme,
+        changes: &[LayoutChange],
+    ) -> Option<LayoutTiming> {
         let depth = |id: NodeId| {
             self.last_frame_snapshot
                 .as_ref()
@@ -313,6 +330,13 @@ impl FrontendSurfaceComponent {
                 .find(|entry| !entry.properties.intersection(geometry).is_empty())
                 .copied()
         };
+        let explicit_none = |node: &WidgetNode| {
+            node.computed_style
+                .transition_longhands
+                .as_ref()
+                .and_then(|longhands| longhands.properties.as_ref())
+                .is_some_and(|properties| properties.iter().all(|entry| entry.is_empty()))
+        };
         let slider = topmost.is_some_and(|node| is_slider_part(node.control_part()));
         let authored = topmost.and_then(geometry_entry).or_else(|| {
             slider
@@ -325,15 +349,16 @@ impl FrontendSurfaceComponent {
                 })
                 .flatten()
         });
-        match authored {
+        Some(match authored {
             Some(entry) => LayoutTiming {
                 duration: Duration::from_millis(u64::from(entry.duration_ms)),
                 delay: Duration::from_millis(u64::from(entry.delay_ms)),
                 easing: entry.easing.into(),
             },
+            None if topmost.is_some_and(explicit_none) => return None,
             None if slider => theme_layout_timing(theme, "var(--animation-duration-short)"),
             None => theme_layout_timing(theme, "var(--animation-duration-medium)"),
-        }
+        })
     }
 }
 

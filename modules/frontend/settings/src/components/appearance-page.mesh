@@ -356,6 +356,33 @@ local function preview_palette(option)
     }
 end
 
+-- Themes the package graph provides. The graph lists every installed module, so
+-- walking it takes most of a callback's time budget; its own effect keeps that
+-- cost out of theme changes and card clicks.
+graph_themes = {}
+effect(function()
+    local rows = {}
+    local graph = packages and packages.modules
+    if type(graph) ~= "table" then graph = {} end
+    for _, entry in ipairs(graph) do
+        if entry.enabled ~= false then
+            local provided = (entry.provides or {}).themes
+            if type(provided) == "table" then
+                for _, candidate in ipairs(provided) do
+                    -- The graph lists a module's theme ids unqualified; the
+                    -- theme service names them `<module>:<id>`.
+                    local id = type(candidate) == "table" and tostring(candidate.id or "") or tostring(candidate)
+                    if id ~= "" and not string.find(id, ":", 1, true) and entry.id ~= nil then
+                        id = tostring(entry.id) .. ":" .. id
+                    end
+                    rows[#rows + 1] = { id = id, label = type(candidate) == "table" and candidate.label or nil }
+                end
+            end
+        end
+    end
+    graph_themes = rows
+end)
+
 local function installed_themes()
     local rows = {}
     local seen = {}
@@ -420,23 +447,8 @@ local function installed_themes()
 
     -- The package graph can enrich a provider snapshot that has only
     -- published its active theme so far.
-    local graph = packages and packages.modules
-    if type(graph) ~= "table" then graph = {} end
-    for _, entry in ipairs(graph) do
-        if entry.enabled ~= false then
-            local provided = (entry.provides or {}).themes
-            if type(provided) == "table" then
-                for _, candidate in ipairs(provided) do
-                    -- The graph lists a module's theme ids unqualified; the
-                    -- theme service names them `<module>:<id>`.
-                    local id = type(candidate) == "table" and tostring(candidate.id or "") or tostring(candidate)
-                    if id ~= "" and not string.find(id, ":", 1, true) and entry.id ~= nil then
-                        id = tostring(entry.id) .. ":" .. id
-                    end
-                    add_theme({ id = id, label = type(candidate) == "table" and candidate.label or nil })
-                end
-            end
-        end
+    for _, candidate in ipairs(graph_themes) do
+        add_theme(candidate)
     end
 
     return rows, seen
@@ -693,8 +705,8 @@ end)
 function onThemeSelect(theme_id)
     local selected = tostring(theme_id or "")
     if selected == "" then return end
-    sync_theme(selected)
     theme.set_theme(selected)
+    sync_theme(selected)
 end
 
 function onShellSwitch()

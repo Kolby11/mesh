@@ -3339,7 +3339,7 @@ impl Shell {
     /// mode asks the compositor for on map: routing moves now, and an
     /// `on_demand` surface asks the compositor for focus as a press would.
     /// Hiding it later returns the keyboard to `opener`.
-    fn give_user_opened_surface_the_keyboard(
+    pub(in crate::shell) fn give_user_opened_surface_the_keyboard(
         &mut self,
         surface_id: &str,
         opener: Option<SurfaceId>,
@@ -3478,10 +3478,13 @@ impl Shell {
             if let Some(state) = self.core.surfaces.get_mut(&surface_id) {
                 state.closing_until = None;
             }
-            if let Some(runtime) = self
-                .components
-                .iter_mut()
-                .find(|runtime| runtime.surface_id == surface_id.as_str())
+            // Cancelling a deferred hide shows a surface that never left:
+            // restarting it would replay its entrance under the pointer.
+            if (already_closing || !current_visible)
+                && let Some(runtime) = self
+                    .components
+                    .iter_mut()
+                    .find(|runtime| runtime.surface_id == surface_id.as_str())
             {
                 runtime.component.set_surface_exiting(false);
             }
@@ -3642,13 +3645,7 @@ impl Shell {
                 surface_id.clone(),
                 std::time::Instant::now() + POPOVER_HOVER_BRIDGE_DELAY,
             );
-            if let Some(state) = self.core.surfaces.get_mut(&surface_id) {
-                state.visible = true;
-                state.closing_until = None;
-            }
-            if let Some(index) = self.component_index_for_surface(&surface_id) {
-                self.components[index].component.set_surface_exiting(false);
-            }
+            self.interrupt_surface_exit(&surface_id);
             return Ok(VecDeque::new());
         }
 
@@ -3656,20 +3653,29 @@ impl Shell {
         self.set_surface_visibility(surface_id, false)
     }
 
+    /// Keep a surface shown, turning it back if it was playing its exit. A
+    /// surface that is not leaving is left alone: telling its component would
+    /// replay the entrance.
+    fn interrupt_surface_exit(&mut self, surface_id: &str) {
+        let Some(state) = self.core.surfaces.get_mut(surface_id) else {
+            return;
+        };
+        let was_visible = std::mem::replace(&mut state.visible, true);
+        let was_closing = state.closing_until.take().is_some();
+        // In-tree child surfaces have no ComponentRuntime of their own, so
+        // restoring their parent would disturb its animation state.
+        if (was_closing || !was_visible)
+            && let Some((index, crate::shell::types::TargetRef::Parent)) =
+                self.component_target_for_surface(surface_id)
+        {
+            self.components[index].component.set_surface_exiting(false);
+        }
+    }
+
     pub(in crate::shell) fn cancel_pending_popover_hide(&mut self, surface_id: &str) -> bool {
         let cancelled = self.pending_popover_hides.remove(surface_id).is_some();
         if cancelled {
-            if let Some(state) = self.core.surfaces.get_mut(surface_id) {
-                state.closing_until = None;
-                state.visible = true;
-            }
-            // Only clear surface_exiting on top-level promoted surfaces; in-tree child
-            // surfaces don't have their own ComponentRuntime so calling set_surface_exiting
-            // on the parent would incorrectly affect the parent surface's animation state.
-            let target = self.component_target_for_surface(surface_id);
-            if let Some((index, crate::shell::types::TargetRef::Parent)) = target {
-                self.components[index].component.set_surface_exiting(false);
-            }
+            self.interrupt_surface_exit(surface_id);
         }
         cancelled
     }

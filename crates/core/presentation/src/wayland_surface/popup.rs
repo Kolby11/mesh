@@ -94,9 +94,77 @@ pub struct PopupPlacement {
     pub offset: (i32, i32),
     /// Logical pixels of the padding reserve that stay inside the window
     /// geometry, so constraint adjustment keeps the content this far from the
-    /// output edge. Capped by the padding on each side. The positioner's
-    /// anchor rectangle must account for it: offsets are not flipped.
+    /// output edge. Capped by the padding on each side. The anchor rectangle
+    /// must account for it.
     pub constraint_margin: u32,
+}
+
+impl PopupPlacement {
+    /// The same placement with the offset from an edge of the anchor rectangle
+    /// moved into the rectangle. Compositors flip the edge but not the offset,
+    /// which would put a popup flipped above its trigger over the trigger.
+    fn with_mirrored_offset(mut self) -> Self {
+        use PopupAnchor as A;
+        let edge_x = match self.anchor {
+            A::Left | A::TopLeft | A::BottomLeft => -1,
+            A::Right | A::TopRight | A::BottomRight => 1,
+            A::Center | A::Top | A::Bottom => 0,
+        };
+        let edge_y = match self.anchor {
+            A::Top | A::TopLeft | A::TopRight => -1,
+            A::Bottom | A::BottomLeft | A::BottomRight => 1,
+            A::Center | A::Left | A::Right => 0,
+        };
+        let fold = |start: &mut i32, extent: &mut i32, offset: &mut i32, edge: i32| {
+            let gap = edge * *offset;
+            let widened = (*extent).max(1) + 2 * gap;
+            if edge != 0 && widened >= 1 {
+                *start -= gap;
+                *extent = widened;
+                *offset = 0;
+            }
+        };
+        let (x, y, width, height) = &mut self.anchor_rect;
+        if self.constraint.flip_x {
+            fold(x, width, &mut self.offset.0, edge_x);
+        }
+        if self.constraint.flip_y {
+            fold(y, height, &mut self.offset.1, edge_y);
+        }
+        self
+    }
+
+    /// Position of a `size` window geometry before constraint adjustment, by
+    /// the `xdg_positioner` rules.
+    fn unconstrained_position(&self, size: (i32, i32)) -> (i32, i32) {
+        use {PopupAnchor as A, PopupGravity as G};
+        let (x, y, width, height) = self.anchor_rect;
+        let (width, height) = (width.max(1), height.max(1));
+        let anchor_x = match self.anchor {
+            A::Left | A::TopLeft | A::BottomLeft => x,
+            A::Right | A::TopRight | A::BottomRight => x + width,
+            A::Center | A::Top | A::Bottom => x + width / 2,
+        };
+        let anchor_y = match self.anchor {
+            A::Top | A::TopLeft | A::TopRight => y,
+            A::Bottom | A::BottomLeft | A::BottomRight => y + height,
+            A::Center | A::Left | A::Right => y + height / 2,
+        };
+        let grow_x = match self.gravity {
+            G::Left | G::TopLeft | G::BottomLeft => size.0,
+            G::Right | G::TopRight | G::BottomRight => 0,
+            G::Center | G::Top | G::Bottom => size.0 / 2,
+        };
+        let grow_y = match self.gravity {
+            G::Top | G::TopLeft | G::TopRight => size.1,
+            G::Bottom | G::BottomLeft | G::BottomRight => 0,
+            G::Center | G::Left | G::Right => size.1 / 2,
+        };
+        (
+            anchor_x - grow_x + self.offset.0,
+            anchor_y - grow_y + self.offset.1,
+        )
+    }
 }
 
 impl Default for PopupPlacement {
@@ -144,7 +212,43 @@ pub struct PopupConfig {
     pub grab_identity: Option<PointerButtonIdentity>,
 }
 
+/// Where a popup's content is on its parent surface, in logical pixels.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PlacedPopup {
+    /// Top-left corner of the content, without the paint reserve, in the
+    /// coordinates [`PopupPlacement::anchor_rect`] is given in.
+    pub position: (i32, i32),
+    /// How far constraint adjustment moved the content from where its anchor,
+    /// gravity and offset put it.
+    pub displacement: (i32, i32),
+}
+
 impl PopupConfig {
+    /// Where the content is, given the window-geometry position the compositor
+    /// configured, or by the anchor, gravity and offset alone.
+    pub(crate) fn placed(&self, configured: Option<(i32, i32)>) -> PlacedPopup {
+        let geometry = self.window_geometry();
+        let requested = self
+            .placement
+            .unconstrained_position((geometry.width as i32, geometry.height as i32));
+        let configured = configured.unwrap_or(requested);
+        // Compositors round the halves of a centred placement differently.
+        let moved = |configured: i32, requested: i32| match configured - requested {
+            -1..=1 => 0,
+            moved => moved,
+        };
+        PlacedPopup {
+            position: (
+                configured.0 + self.padding.left as i32 - geometry.x as i32,
+                configured.1 + self.padding.top as i32 - geometry.y as i32,
+            ),
+            displacement: (
+                moved(configured.0, requested.0),
+                moved(configured.1, requested.1),
+            ),
+        }
+    }
+
     /// Window geometry in buffer-local logical coordinates: the content plus
     /// `constraint_margin` of the reserve. The rest of the shadow/filter
     /// reserve paints outside it and does not constrain placement.
@@ -171,7 +275,7 @@ impl PopupConfig {
         let geometry = self.window_geometry();
         PopupPlacement {
             size: (geometry.width, geometry.height),
-            ..self.placement
+            ..self.placement.with_mirrored_offset()
         }
     }
 }
@@ -268,8 +372,10 @@ mod tests {
             };
             let positioner = config.positioner_placement();
             assert_eq!(positioner.size, (396, 459));
-            assert_eq!(positioner.offset, (0, 12));
-            assert_eq!(positioner.anchor_rect, config.placement.anchor_rect);
+            assert_eq!(
+                positioner.unconstrained_position((396, 459)),
+                config.placement.unconstrained_position((396, 459))
+            );
             assert_eq!(positioner.gravity, gravity);
             let geometry = config.window_geometry();
             assert_eq!((geometry.x, geometry.y), (188, 170));
@@ -299,6 +405,83 @@ mod tests {
         assert_eq!((geometry.x, geometry.y), (14, 14));
         assert_eq!((geometry.width, geometry.height), (150 - 28, 70 - 14 - 0));
         assert_eq!(config.positioner_placement().size, (122, 56));
+    }
+
+    #[test]
+    fn a_gap_from_the_trigger_is_kept_on_the_side_the_popup_flips_to() {
+        let positioner = |anchor, offset| {
+            PopupConfig {
+                parent_surface_id: "bar".into(),
+                placement: PopupPlacement {
+                    anchor_rect: (100, 50, 60, 30),
+                    size: (200, 120),
+                    anchor,
+                    offset,
+                    ..Default::default()
+                },
+                padding: super::super::SurfacePadding::default(),
+                input_passthrough: false,
+                grab: false,
+                grab_identity: None,
+            }
+            .positioner_placement()
+        };
+        let below = positioner(PopupAnchor::Bottom, (0, 8));
+        assert_eq!(below.anchor_rect, (100, 42, 60, 46));
+        assert_eq!(below.offset, (0, 0));
+        let left = positioner(PopupAnchor::Left, (-8, 3));
+        assert_eq!(left.anchor_rect, (92, 50, 76, 30));
+        assert_eq!(left.offset, (0, 3), "no edge to mirror the offset about");
+        let inset = positioner(PopupAnchor::BottomLeft, (5, -4));
+        assert_eq!(inset.anchor_rect, (105, 54, 50, 22));
+        assert_eq!(inset.offset, (0, 0));
+        // Nothing of the trigger would be left to anchor to.
+        let overlap = positioner(PopupAnchor::Bottom, (0, -20));
+        assert_eq!(overlap.anchor_rect, (100, 50, 60, 30));
+        assert_eq!(overlap.offset, (0, -20));
+    }
+
+    #[test]
+    fn a_placed_popup_reports_its_content_and_what_the_compositor_moved() {
+        let config = PopupConfig {
+            parent_surface_id: "bar".into(),
+            placement: PopupPlacement {
+                anchor_rect: (900, 6, 40, 30),
+                size: (240, 140),
+                offset: (0, 8),
+                ..Default::default()
+            },
+            padding: super::super::SurfacePadding {
+                left: 20,
+                top: 10,
+                right: 20,
+                bottom: 30,
+            },
+            input_passthrough: false,
+            grab: false,
+            grab_identity: None,
+        };
+        // 200x100 content centred below the trigger.
+        assert_eq!(
+            config.placed(None),
+            PlacedPopup {
+                position: (820, 44),
+                displacement: (0, 0),
+            }
+        );
+        assert_eq!(config.placed(Some((821, 44))).displacement, (0, 0));
+        // Slid left and flipped above the trigger.
+        assert_eq!(
+            config.placed(Some((760, -102))),
+            PlacedPopup {
+                position: (760, -102),
+                displacement: (-60, -146),
+            }
+        );
+        // A margin kept in the window geometry is not content.
+        let mut margin = config.clone();
+        margin.placement.constraint_margin = 8;
+        assert_eq!(margin.placed(Some((752, 30))).position, (760, 38));
     }
 
     /// An opening animation grows only the transparent envelope; the positioner

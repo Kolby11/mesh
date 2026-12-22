@@ -11,7 +11,7 @@
             </button>
         </row>
         <scroll class="notes-list">
-            {#for note in note_items(notes) key={note.key}}
+            {#for note in items key={note.key}}
                 <row class="notes-item">
                     <text class="notes-text">{note.text}</text>
                     <button class="notes-remove" onclick={onRemoveNote(note.index)} aria-label={t("notes.remove", { note = note.text })} title={t("notes.remove", { note = note.text })}>
@@ -20,7 +20,7 @@
                 </row>
             {/for}
         </scroll>
-        <text class="notes-empty" hidden={note_count(notes) > 0}>{t("notes.empty")}</text>
+        <text class="notes-empty" hidden={#items > 0}>{t("notes.empty")}</text>
     </column>
 </template>
 
@@ -45,18 +45,13 @@ local function strings(value)
     return list
 end
 
--- Read from the template rather than an effect: the board writes `notes`
--- from outside, and template bindings are what re-evaluate on that write.
-function note_items(value)
+items = computed(function()
     local list = {}
-    for index, text in strings(value) do
+    for index, text in strings(notes) do
         list[index] = { key = tostring(index) .. ":" .. text, index = index, text = text }
     end
     return list
-end
-function note_count(value)
-    return #strings(value)
-end
+end)
 
 function onDraft(value)
     draft = tostring(type(value) == "table" and value.value or value or "")

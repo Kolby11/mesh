@@ -66,6 +66,15 @@ pub(super) struct ComponentMemoEntry {
     node: WidgetNode,
 }
 
+/// Rows kept by [`mesh_core_frontend::FrontendCompositionResolver`], with the
+/// theme and locale they were built in and the script their handlers call.
+pub(super) struct KeptRows {
+    callback_scope: std::sync::Weak<()>,
+    theme_ptr: usize,
+    locale: String,
+    rows: mesh_core_frontend::BuiltRows,
+}
+
 /// What an instance's projected content was built from. The content belongs
 /// to the host's template, so it is current only while nothing in the host's
 /// runtime subtree has changed and the host itself has not been rebuilt
@@ -347,7 +356,76 @@ impl FrontendSurfaceComponent {
         visit(tree, &mut self.component_memo.borrow_mut());
     }
 
+    fn callback_scope(&self, instance_key: &str) -> Option<std::sync::Weak<()>> {
+        let runtimes = self.runtimes.lock().unwrap();
+        Some(runtimes.get(instance_key)?.script_ctx.callback_scope())
+    }
+
+    pub(super) fn take_kept_rows(
+        &self,
+        instance_key: &str,
+        loop_start: usize,
+    ) -> Option<mesh_core_frontend::BuiltRows> {
+        #[cfg(test)]
+        if self.force_full_template_build {
+            return None;
+        }
+        let instance = self.instance_keys.borrow_mut().intern(instance_key);
+        if self
+            .rows_kept_this_build
+            .borrow()
+            .contains(&(instance, loop_start))
+        {
+            return None;
+        }
+        self.built_rows
+            .borrow_mut()
+            .get_mut(instance_key)?
+            .remove(&loop_start)
+            .filter(|kept| {
+                self.callback_scope(instance_key)
+                    .is_some_and(|scope| scope.ptr_eq(&kept.callback_scope))
+                    && kept.theme_ptr == Arc::as_ptr(&self.active_theme.borrow()) as usize
+                    && kept.locale == self.locale.current()
+            })
+            .map(|kept| kept.rows)
+    }
+
+    pub(super) fn keep_rows(
+        &self,
+        instance_key: &str,
+        loop_start: usize,
+        rows: mesh_core_frontend::BuiltRows,
+    ) {
+        // A failing expression must run again to report its recovery.
+        if self
+            .template_expression_failures_this_pass
+            .borrow()
+            .iter()
+            .any(|(instance, _)| instance == instance_key)
+        {
+            return;
+        }
+        let Some(callback_scope) = self.callback_scope(instance_key) else {
+            return;
+        };
+        let instance = self.instance_keys.borrow_mut().intern(instance_key);
+        self.rows_kept_this_build
+            .borrow_mut()
+            .insert((instance.clone(), loop_start));
+        self.built_rows.borrow_mut().entry(instance).or_default().insert(
+            loop_start,
+            KeptRows {
+                callback_scope,
+                theme_ptr: Arc::as_ptr(&self.active_theme.borrow()) as usize,
+                locale: self.locale.current().to_string(),
+                rows,
+            },
+        );
+    }
+
     pub(super) fn clear_component_memo(&self) {
+        self.built_rows.borrow_mut().clear();
         self.component_memo.borrow_mut().clear();
         self.projection_epochs.borrow_mut().clear();
         self.projected_memo_entries_this_build.borrow_mut().clear();

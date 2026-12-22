@@ -105,6 +105,7 @@ generated = generate_config({{
     extra_binds = {{
         ["SUPER + O"] = "surface toggle @mesh/glass-widgets",
         ["SUPER + X"] = "surface toggle x; rm -rf ~",
+        ["SUPER + C"] = "action @mesh/dynamic-island clock",
     }},
     __shell = {{ theme = "liquid-glass", theme_color_scheme = "dark" }},
 }}, {TOKENS})
@@ -151,6 +152,7 @@ assert(binds["SUPER + SHIFT + I"].command == "exec:mesh-shell surface toggle ins
 assert(binds["SUPER + F1"].command == "exec:mesh-shell keys help")
 assert(binds["CTRL + SUPER + P"].command == "exec:mesh-shell profile next")
 assert(binds["SUPER + O"].command == "exec:mesh-shell surface toggle @mesh/glass-widgets")
+assert(binds["SUPER + C"].command == "exec:mesh-shell action @mesh/dynamic-island clock")
 assert(binds["SUPER + X"] == nil, "shell metacharacters never reach an exec bind")
 
 assert(#configs == 1)
@@ -229,6 +231,7 @@ writes, evals, installs, plugin_calls, glass_loaded = {}, {}, 0, {}, false
 mesh.exec = function(program, args)
     if program == "hyprctl" then
         if args[1] == "eval" then
+            assert(args[2]:sub(1, 1) ~= "-", "hyprctl would read the code as a flag")
             table.insert(evals, args[2])
             return { success = true, stdout = "ok", stderr = "" }
         elseif args[1] == "-j" then

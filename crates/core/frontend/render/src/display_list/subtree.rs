@@ -22,6 +22,8 @@ pub(super) struct RetainedPaintSubtree {
     pub(super) scroll_viewport: Option<DamageRect>,
     /// The owner's scroll offset when `scroll_viewport` is set.
     pub(super) scroll_offset: (f32, f32),
+    /// Whether the owner clips its children to its box.
+    pub(super) clips_children: bool,
 }
 
 impl Default for RetainedPaintSubtree {
@@ -37,6 +39,7 @@ impl Default for RetainedPaintSubtree {
             spans: Arc::new(PaintSpanSequence::default()),
             scroll_viewport: None,
             scroll_offset: (0.0, 0.0),
+            clips_children: false,
         }
     }
 }
@@ -300,6 +303,7 @@ impl PaintSubtreeBuilder {
             spans: Arc::new(PaintSpanSequence::compose_links(spans, children, trailing)),
             scroll_viewport: None,
             scroll_offset: (0.0, 0.0),
+            clips_children: false,
         }
     }
 }

@@ -91,6 +91,7 @@ pub(super) fn minimal_manifest(id: &str) -> Manifest {
         entrypoints: EntrypointsSection::default(),
         accessibility: None,
         keybinds: mesh_core_module::KeybindsSection::default(),
+        actions: Default::default(),
         i18n: None,
         theme: None,
         service: None,
@@ -751,6 +752,8 @@ pub(super) struct FocusRecordingState {
     pub(super) applied_roles: Vec<mesh_core_wayland::SurfaceRole>,
     /// Primary presses the shell reported on other components' surfaces.
     pub(super) presses_elsewhere: usize,
+    pub(super) awaits_outside_interaction: bool,
+    pub(super) outside_interactions: Vec<bool>,
 }
 
 pub(super) struct FocusRecordingComponent {
@@ -916,6 +919,18 @@ impl super::types::ShellComponent for FocusRecordingComponent {
         Ok(Vec::new())
     }
 
+    fn awaits_outside_interaction(&self) -> bool {
+        self.state.lock().unwrap().awaits_outside_interaction
+    }
+
+    fn interacted_outside_shell(
+        &mut self,
+        focus_left: bool,
+    ) -> Result<Vec<super::types::CoreRequest>, super::types::ComponentError> {
+        self.state.lock().unwrap().outside_interactions.push(focus_left);
+        Ok(Vec::new())
+    }
+
     fn register_popover_trigger(&mut self, trigger_key: String, popover_surface: String) {
         self.state
             .lock()
@@ -977,7 +992,11 @@ pub(super) struct PopoverHarnessState {
     pub(super) placement: mesh_core_elements::PopoverPlacement,
     pub(super) popover_trigger: Option<super::types::PopoverTriggerReference>,
     pub(super) painted_nodes: Vec<String>,
+    /// Font aliases in effect during each child paint.
+    pub(super) child_text_revisions: Vec<mesh_core_elements::TextMeasureRevisions>,
     pub(super) animation_child_only: bool,
+    /// The component has nothing of its own to render.
+    pub(super) idle: bool,
     pub(super) render_calls: usize,
     pub(super) exiting_paints: Vec<bool>,
     /// The closing child keys the shell last handed the component.
@@ -1004,7 +1023,9 @@ impl Default for PopoverHarnessState {
             placement: mesh_core_elements::PopoverPlacement::default(),
             popover_trigger: None,
             painted_nodes: Vec::new(),
+            child_text_revisions: Vec::new(),
             animation_child_only: false,
+            idle: false,
             render_calls: 0,
             exiting_paints: Vec::new(),
             closing_keys: Vec::new(),
@@ -1072,7 +1093,7 @@ impl super::types::ShellComponent for PopoverHarnessComponent {
     }
 
     fn wants_render(&self) -> bool {
-        true
+        !self.state.lock().unwrap().idle
     }
 
     fn animation_child_render_targets(&self, _: &[&str]) -> Option<Vec<String>> {
@@ -1170,6 +1191,11 @@ impl super::types::ShellComponent for PopoverHarnessComponent {
         let mut state = self.state.lock().unwrap();
         state.painted_nodes.push(node_key.to_string());
         state.exiting_paints.push(exiting);
+        state
+            .child_text_revisions
+            .push(mesh_core_elements::TextMeasurer::revisions(
+                &mesh_core_render::SharedTextMeasurer,
+            ));
         buffer
             .as_raster_mut()
             .expect("test canvases are CPU buffers")

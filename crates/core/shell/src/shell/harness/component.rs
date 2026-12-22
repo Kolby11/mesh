@@ -535,9 +535,10 @@ impl ComponentHarness {
                 let mut tree = runtime
                     .component
                     .child_surface_debug_tree(&child.node_key, padding)?;
-                // The parent's copy is projected as hidden (names empty,
-                // everything invisible); the child surface exists because it
-                // is shown, so project the subtree again as its own root.
+                // The parent's copy of a window, or of a popover playing its
+                // exit, is projected as hidden (names empty, everything
+                // invisible); the child surface exists because it is shown,
+                // so project the subtree again as its own root.
                 mesh_core_elements::normalize_accessibility_with_validated_structure(&mut tree);
                 Some((child.target.surface_id.to_string(), child.node_key.clone(), tree))
             })
@@ -545,8 +546,7 @@ impl ComponentHarness {
     }
 
     /// The mounted tree with each child surface's subtree standing in for
-    /// the parent's copy of it (which is projected hidden), so document
-    /// order is the authored one. Returns the tree and each child's
+    /// the parent's copy of it, so document order is the authored one. Returns the tree and each child's
     /// `(surface id, node key)`; a child's elements keep its own coordinates.
     fn composed_tree(&self) -> Option<(mesh_core_elements::WidgetNode, Vec<(String, String)>)> {
         let mut tree = self.component().component.last_widget_tree()?.clone();
@@ -922,9 +922,9 @@ fn replace_in(
     for child in node.children.iter_mut() {
         replace_in(child, key, replacement);
     }
-    // A popover's wrapper in the parent is projected hidden while its
-    // content paints in the child surface; with the content in place, the
-    // path to it is not hidden.
+    // The wrapper of a popover playing its exit is projected hidden while the
+    // child surface still shows it; with the content in place, the path to it
+    // is not hidden.
     if replacement.is_none() {
         node.accessibility.hidden = false;
         node.accessibility.visible = true;

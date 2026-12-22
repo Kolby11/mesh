@@ -230,6 +230,22 @@ fn repeated_visibility_requests_do_not_restart_or_short_circuit_surface_lifecycl
             .is_some_and(|surface| surface.visible && surface.closing_until.is_some()),
         "the surface must remain visible until its close transition expires"
     );
+
+    shell
+        .apply_request(CoreRequest::ShowSurface {
+            surface_id: "@test/idempotent-visibility".into(),
+        })
+        .unwrap();
+    assert_eq!(
+        state.lock().unwrap().exiting.as_slice(),
+        [true, false],
+        "showing a leaving surface interrupts its exit"
+    );
+    assert!(
+        shell.core.surfaces["@test/idempotent-visibility"]
+            .closing_until
+            .is_none()
+    );
 }
 
 /// Reopening a surface has to survive the unmap that hiding it performs.

@@ -525,8 +525,6 @@ end
         transform: scale(var(--animation-scale-press));
     }
 
-    /* Animation durations are literal: a unitless theme duration token in
-    the `animation` shorthand parses as an iteration count. */
     @keyframes toast-in {
         0% { opacity: 0; transform: translateY(-64px) scale(0.96); }
         100% { opacity: 1; transform: translateY(0px) scale(1); }

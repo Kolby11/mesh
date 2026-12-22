@@ -46,6 +46,7 @@ pub use hit_test::{
     source_element_tag,
 };
 pub use mesh_core_elements::node_can_receive_target;
+pub(crate) use mesh_core_elements::node_clips_children;
 pub use scroll::{
     RetainedOverflow, ScrollableHit, ScrollbarAxis, ScrollbarHit, annotate_overflow_node,
     annotate_overflow_tree, find_scrollable_at, find_scrollable_at_with_limits, find_scrollbar_at,
@@ -166,12 +167,11 @@ pub(crate) fn push_node_clip(
     }
 }
 
-pub(crate) fn node_clips_children(node: &WidgetNode) -> bool {
-    node.computed_style.overflow_x.clips_contents()
-        || node.computed_style.overflow_y.clips_contents()
-        || mesh_core_elements::ShapeGeometry::clips_children(node)
-}
-
 pub(crate) fn node_allows(node: &WidgetNode, target: InteractionTarget) -> bool {
     node_eligibility(node).allows(target)
+}
+
+/// Whether a search for `target` goes on into `node`.
+pub(crate) fn node_admits(node: &WidgetNode, target: InteractionTarget) -> bool {
+    node_eligibility(node).admits(target)
 }

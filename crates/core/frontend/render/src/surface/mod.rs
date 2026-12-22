@@ -63,7 +63,7 @@ pub use resource_broker::{
     ResourcePaintConsumer, ResourcePaintScope, resource_completion_waker_installed,
     set_resource_completion_waker,
 };
-pub use text::{SharedTextMeasurer, TextCacheMetrics, TextRenderer};
+pub use text::{SharedTextMeasurer, TextCacheMetrics, TextRenderer, install_font_metrics};
 
 /// Return whether work prepared against `generation` still belongs to the
 /// active resource snapshot. Render workers use this as a cooperative

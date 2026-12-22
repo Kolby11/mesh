@@ -1,5 +1,5 @@
 use super::WakeHandle;
-use super::types::{CoreRequest, IpcLockResponse, IpcProfileSwitchResponse, ShellMessage};
+use super::types::{CoreRequest, IpcActionResponse, IpcLockResponse, IpcProfileSwitchResponse, ShellMessage};
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::PathBuf;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -226,6 +226,25 @@ async fn handle_ipc_client(
                 .await?;
             continue;
         }
+        if let Some((surface, action)) = parse_action_command(command) {
+            let (response, answered) = oneshot::channel();
+            tx.send(ShellMessage::IpcAction {
+                surface: surface.to_string(),
+                action: action.to_string(),
+                response,
+            })
+            .map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::BrokenPipe, "shell is not running")
+            })?;
+            wake.wake();
+            let response = answered
+                .await
+                .map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "shell closed"))?;
+            writer
+                .write_all(action_response_line(&response).as_bytes())
+                .await?;
+            continue;
+        }
         if command == "shell:render_path" {
             let (response, answered) = oneshot::channel();
             tx.send(ShellMessage::IpcRenderPath { response }).map_err(|_| {
@@ -318,6 +337,21 @@ fn lock_response_line(response: &IpcLockResponse) -> String {
     value.to_string() + "\n"
 }
 
+fn action_response_line(response: &IpcActionResponse) -> String {
+    let value = match response {
+        IpcActionResponse::Invoked { surface, action } => serde_json::json!({
+            "ok": true,
+            "status": "invoked",
+            "surface": surface,
+            "action": action,
+        }),
+        IpcActionResponse::Refused { reason } => {
+            serde_json::json!({ "ok": false, "status": "refused", "reason": reason })
+        }
+    };
+    value.to_string() + "\n"
+}
+
 fn render_path_response_line(report: &mesh_core_presentation::RenderPathReport) -> String {
     serde_json::json!({
         "ok": true,
@@ -366,6 +400,13 @@ async fn read_ipc_command<R: tokio::io::AsyncRead + Unpin>(
             return Ok(Some(Some(String::from_utf8_lossy(&line).into_owned())));
         }
     }
+}
+
+/// Split `shell:action:<surface>:<action>`. Action ids never contain ':', so
+/// the last one separates them whatever the surface is named.
+fn parse_action_command(command: &str) -> Option<(&str, &str)> {
+    let (surface, action) = command.strip_prefix("shell:action:")?.rsplit_once(':')?;
+    (!surface.is_empty() && !action.is_empty()).then_some((surface, action))
 }
 
 pub(super) fn parse_ipc_command(command: &str) -> Option<CoreRequest> {
@@ -687,6 +728,71 @@ mod tests {
                 let Some(ShellMessage::IpcLock { response }) = rx.recv().await else {
                     panic!("expected a lock IPC message");
                 };
+                response.send(outcome).unwrap();
+
+                let mut line = String::new();
+                client.read_to_string(&mut line).await.unwrap();
+                task.await.unwrap().unwrap();
+                assert_eq!(
+                    serde_json::from_str::<serde_json::Value>(line.trim()).unwrap(),
+                    expected
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn action_ipc_names_a_surface_and_an_action_and_reports_the_outcome() {
+        assert_eq!(
+            parse_action_command("shell:action:@mesh/dynamic-island#default:launcher"),
+            Some(("@mesh/dynamic-island#default", "launcher"))
+        );
+        for incomplete in ["shell:action:launcher", "shell:action::x", "shell:action:x:"] {
+            assert_eq!(parse_action_command(incomplete), None, "{incomplete}");
+            assert!(parse_ipc_command(incomplete).is_none(), "{incomplete}");
+        }
+
+        let runtime = Runtime::new().unwrap();
+        runtime.block_on(async {
+            for (outcome, expected) in [
+                (
+                    IpcActionResponse::Invoked {
+                        surface: "@mesh/dynamic-island#default".into(),
+                        action: "launcher".into(),
+                    },
+                    serde_json::json!({
+                        "ok": true,
+                        "status": "invoked",
+                        "surface": "@mesh/dynamic-island#default",
+                        "action": "launcher",
+                    }),
+                ),
+                (
+                    IpcActionResponse::Refused {
+                        reason: "the session is locked".into(),
+                    },
+                    serde_json::json!({
+                        "ok": false,
+                        "status": "refused",
+                        "reason": "the session is locked",
+                    }),
+                ),
+            ] {
+                let (mut client, server) = tokio::net::UnixStream::pair().unwrap();
+                let (tx, mut rx) = mpsc::unbounded_channel();
+                let task = tokio::spawn(handle_ipc_client(server, tx, test_wake_handle()));
+
+                client.write_all(b"shell:action:bar:launcher\n").await.unwrap();
+                client.shutdown().await.unwrap();
+                let Some(ShellMessage::IpcAction {
+                    surface,
+                    action,
+                    response,
+                }) = rx.recv().await
+                else {
+                    panic!("expected an action IPC message");
+                };
+                assert_eq!((surface.as_str(), action.as_str()), ("bar", "launcher"));
                 response.send(outcome).unwrap();
 
                 let mut line = String::new();

@@ -8,9 +8,11 @@ pub mod frame;
 mod coverage;
 mod font;
 mod frozen_font;
+mod icon_fallback;
 mod shared_bytes;
 
 pub use frozen_font::{FrozenFontDatabase, FrozenFontError};
+pub use icon_fallback::{fallback_stage, semantic_fallback_names};
 pub use shared_bytes::SharedBytes;
 
 pub use coverage::{
@@ -612,6 +614,55 @@ pub struct ResourceExplanationDiagnostic {
     pub module_id: Option<String>,
     pub pack_id: Option<String>,
     pub message: String,
+}
+
+impl ResourceMappingExplanation {
+    const VOCABULARY_STAGE: &str = "vocabulary-chain";
+
+    /// A mapping every consumer of the icon pack `pack_module` can use.
+    pub fn shared_icon(
+        pack_module: impl Into<String>,
+        semantic_name: impl Into<String>,
+        target: impl Into<String>,
+        multicolor: bool,
+    ) -> Self {
+        Self {
+            semantic_name: semantic_name.into(),
+            target: target.into(),
+            multicolor,
+            owner_module: pack_module.into(),
+            fallback_stage: "pack-chain".into(),
+        }
+    }
+
+    /// A mapping only the module `consumer` can use, recorded as
+    /// `consumer:name`.
+    pub fn scoped_icon(
+        pack_module: impl Into<String>,
+        consumer: &str,
+        semantic_name: &str,
+        target: impl Into<String>,
+        multicolor: bool,
+    ) -> Self {
+        Self {
+            semantic_name: format!("{consumer}:{semantic_name}"),
+            target: target.into(),
+            multicolor,
+            owner_module: pack_module.into(),
+            fallback_stage: Self::VOCABULARY_STAGE.into(),
+        }
+    }
+
+    /// Whether this icon mapping serves `name` for the module `consumer`.
+    pub fn serves_icon(&self, consumer: &str, name: &str) -> bool {
+        if self.fallback_stage != Self::VOCABULARY_STAGE {
+            return self.semantic_name == name;
+        }
+        self.semantic_name
+            .strip_prefix(consumer)
+            .and_then(|rest| rest.strip_prefix(':'))
+            == Some(name)
+    }
 }
 
 impl ResourceExplanationSnapshot {

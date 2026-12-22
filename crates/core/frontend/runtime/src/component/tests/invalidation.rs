@@ -6,4 +6,5 @@ mod basic;
 mod narrow_script;
 mod profiling;
 mod service_fanout;
+pub(super) mod row_reuse;
 mod sparse_geometry;

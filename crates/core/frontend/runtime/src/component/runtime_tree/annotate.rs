@@ -155,6 +155,7 @@ pub(in crate::component) struct RuntimeAnnotationContext<'a> {
     pub(super) slider_script_values: &'a mut HashMap<NodeId, f32>,
     pub(super) checked_values: &'a HashMap<NodeId, bool>,
     pub(super) expanded_triggers: Option<&'a HashSet<NodeId>>,
+    pub(super) active_option_id: Option<NodeId>,
     pub(super) scroll_offsets: &'a mut HashMap<NodeId, ScrollOffsetState>,
     pub(super) window: WindowSurfaceState,
     pub(super) promoted_windows: Option<&'a HashSet<String>>,
@@ -205,6 +206,7 @@ impl<'a> RuntimeAnnotationContext<'a> {
             slider_script_values,
             checked_values,
             expanded_triggers: None,
+            active_option_id: None,
             scroll_offsets,
             window: WindowSurfaceState::default(),
             shortcuts: None,
@@ -230,6 +232,11 @@ impl<'a> RuntimeAnnotationContext<'a> {
         ids: &'a HashSet<NodeId>,
     ) -> Self {
         self.expanded_triggers = Some(ids);
+        self
+    }
+
+    pub(in crate::component) fn with_active_option(mut self, id: Option<NodeId>) -> Self {
+        self.active_option_id = id;
         self
     }
 
@@ -397,6 +404,7 @@ fn needs_projection(
         || node.state.contains(NodeState::FOCUSED) != (context.focused_id == Some(node_id))
         || node.state.contains(NodeState::FOCUS_VISIBLE)
             != (context.focus_visible_id == Some(node_id)
+                || context.active_option_id == Some(node_id)
                 || (context.focus_visible_id.is_none()
                     && context.focused_id == Some(node_id)
                     && node.tag == "input"))
@@ -469,6 +477,7 @@ fn project_runtime_node(
     state.set(
         NodeState::FOCUS_VISIBLE,
         context.focus_visible_id == Some(node_id)
+            || context.active_option_id == Some(node_id)
             || (context.focus_visible_id.is_none()
                 && context.focused_id == Some(node_id)
                 && is_input),
@@ -644,6 +653,7 @@ pub(in crate::component) struct RuntimeAnnotationInputs {
     pub(in crate::component) input_preedits: HashMap<NodeId, TextPreeditState>,
     pub(in crate::component) checked_values: HashMap<NodeId, bool>,
     pub(in crate::component) expanded_triggers: HashSet<NodeId>,
+    pub(in crate::component) active_option_id: Option<NodeId>,
     pub(in crate::component) slider_values: HashMap<NodeId, f32>,
     pub(in crate::component) slider_script_values: HashMap<NodeId, f32>,
     pub(in crate::component) shortcuts_generation: Option<u64>,

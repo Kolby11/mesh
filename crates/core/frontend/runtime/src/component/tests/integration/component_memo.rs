@@ -2257,3 +2257,370 @@ end
     );
     assert!(node_with_content(tree, "prompt-hidden").is_none());
 }
+
+/// Children whose effects derive a label from public fields the parent's
+/// markup sets: a table global, a scalar global and a list in a keyed loop.
+const FIELD_CHILD: &str = r#"<template><column><text>{label}</text><text>{caption}</text></column></template>
+<script lang="luau">
+notes = {}
+name = "default"
+label = "unset"
+caption = "unset"
+runs = 0
+effect(function()
+    runs += 1
+    local texts = {}
+    for _, note in notes do texts[#texts + 1] = note end
+    label = "notes:" .. table.concat(texts, ",")
+end)
+effect(function() caption = "name:" .. name end)
+</script>"#;
+
+#[test]
+fn child_effects_see_public_fields_set_by_the_parents_markup() {
+    for looped in [false, true] {
+        let child = r#"<Child notes={items} name={name} />"#;
+        let body = if looped {
+            r#"{#for row in rows key={row.id}}<box><Child notes={row.notes} name={row.name} /></box>{/for}"#
+        } else {
+            child
+        };
+        let mut component = memo_surface(
+            &format!(
+                r#"<template><column>{body}</column></template>
+<script lang="luau">
+local Child = require("./components/child.mesh")
+items = {{ "a" }}
+name = "one"
+rows = {{ {{ id = "r", notes = items, name = name }} }}
+local function publish(list, title)
+    items = list
+    name = title
+    rows = {{ {{ id = "r", notes = list, name = title }} }}
+end
+function replace() publish({{ "b", "c" }}, "two") end
+function append() publish({{ "b", "c", "d" }}, "three") end
+</script>"#
+            ),
+            &[("Child", FIELD_CHILD)],
+        );
+        rebuild(&mut component, 200, 120);
+        let shows =
+            |component: &FrontendSurfaceComponent, label: &str, caption: &str, step: &str| {
+                let tree = component.last_tree.as_ref().unwrap();
+                assert!(
+                    node_with_content(tree, label).is_some()
+                        && node_with_content(tree, caption).is_some(),
+                    "looped={looped}, {step}: expected {label} and {caption}"
+                );
+            };
+        shows(&component, "notes:a", "name:one", "first frame");
+        let mut buffer = PixelBuffer::new(200, 120);
+        for (handler, label, caption) in [
+            ("replace", "notes:b,c", "name:two"),
+            ("append", "notes:b,c,d", "name:three"),
+        ] {
+            component.call_namespaced_handler(handler, &[]).unwrap();
+            component
+                .paint_raster(
+                    &default_theme(),
+                    SurfaceExtent::unpadded(200, 120),
+                    &mut buffer,
+                    1.0,
+                )
+                .unwrap();
+            shows(&component, label, caption, handler);
+        }
+    }
+}
+
+#[test]
+fn namespaced_handlers_rerun_effects_reading_the_tables_they_write() {
+    let mut component = memo_surface(
+        r#"<template><column><text>{summary}</text></column></template>
+<script lang="luau">
+local function restore() return { { id = "a" } } end
+widgets = {}
+placed = {}
+summary = ""
+local function refresh()
+    local list = {}
+    for _, widget in widgets do list[#list + 1] = { id = widget.id } end
+    placed = list
+end
+function init() widgets = restore() end
+effect(refresh)
+effect(function()
+    local ids = {}
+    for _, item in placed do ids[#ids + 1] = item.id end
+    summary = "ids:" .. table.concat(ids, ",")
+end)
+function add()
+    local list = table.clone(widgets)
+    list[#list + 1] = { id = "b" }
+    widgets = list
+end
+function rename()
+    local list = table.clone(widgets)
+    list[1] = table.clone(list[1])
+    list[1].id = "z"
+    widgets = list
+end
+function edit() widgets[2].id = "y" end
+</script>"#,
+        &[],
+    );
+    rebuild(&mut component, 200, 80);
+    assert_eq!(
+        runtime_value(&component, PARENT_ID, "summary"),
+        Some(serde_json::json!("ids:a"))
+    );
+    for (handler, expected) in [
+        ("add".to_string(), "ids:a,b"),
+        (format!("__mesh_embed__::{PARENT_ID}::rename"), "ids:z,b"),
+        ("edit".to_string(), "ids:z,y"),
+    ] {
+        component.call_namespaced_handler(&handler, &[]).unwrap();
+        assert_eq!(
+            runtime_value(&component, PARENT_ID, "summary"),
+            Some(serde_json::json!(expected)),
+            "{handler} settles before it returns"
+        );
+        rebuild(&mut component, 200, 80);
+        assert!(node_with_content(component.last_tree.as_ref().unwrap(), expected).is_some());
+    }
+}
+
+/// Everything a frame shows of `node`, one line per node.
+fn describe(node: &WidgetNode, out: &mut Vec<String>) {
+    // Callback handles are numbered per script context as they are bound.
+    let handlers: Vec<_> = node.event_handlers.iter().map(|(event, _)| event).collect();
+    out.push(format!(
+        "{} {:?} {:?} {:?} {:?} {:?} {:?}",
+        node.id,
+        node.tag,
+        node.layout,
+        node.attributes,
+        handlers,
+        node.source_file(),
+        node.computed_style
+    ));
+    for child in &node.children {
+        describe(child, out);
+    }
+}
+
+/// A nested keyed list inside a child component builds only the item whose
+/// inner keys changed, as a build of the whole surface would, and a later
+/// surface build does not bring the old rows back.
+#[test]
+fn child_inner_key_changes_build_one_item_like_a_full_build() {
+    let parent = r#"<template><column class="page"><Child title={caption} /></column></template>
+<script lang="luau">
+local Child = require("./components/child.mesh")
+caption = "one"
+function retitle() caption = "two" end
+</script>
+<style>.page { padding: 4px; } .action { color: #ff0000; }</style>"#;
+    let child = r#"<template><column><text>{title}</text>{#for card in cards key={card.id}}<row class="card">{#for action in card.actions key={action.key}}<button class="action" onclick={pick(action.label)}><text>{card.id .. action.label}</text></button>{/for}</row>{/for}</column></template>
+<script lang="luau">
+title = ""
+picked = ""
+cards = {}
+for i = 1, 3 do
+    cards[i] = { id = i, actions = { { key = "a", label = "A" }, { key = "b", label = "B" } } }
+end
+function pick(label) picked = label end
+function grow() table.insert(cards[2].actions, 2, { key = "c", label = "C" }) end
+function clear() cards[1].actions = {} end
+</script>
+<style>.card { gap: 6px; } .action { background-color: #00ff00; padding: 2px; }</style>"#;
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
+    let extent = SurfaceExtent::unpadded(320, 200);
+    let theme = default_theme();
+    let mut pixels = PixelBuffer::new(320, 200);
+    let mut patched = memo_surface(parent, &[("Child", child)]);
+    let mut rebuilt = memo_surface(parent, &[("Child", child)]);
+    rebuilt.force_full_template_build = true;
+    for component in [&mut patched, &mut rebuilt] {
+        rebuild(component, 320, 200);
+        rebuild(component, 320, 200);
+    }
+    patched.set_profiling_enabled(true);
+    let child_key = format!("{PARENT_ID}/local:Child");
+    for (handler, key) in [
+        ("grow", child_key.as_str()),
+        ("clear", child_key.as_str()),
+        ("retitle", PARENT_ID),
+    ] {
+        let _ = patched.take_profiling_records();
+        let handler = format!("__mesh_embed__::{key}::{handler}");
+        patched.call_namespaced_handler(&handler, &[]).unwrap();
+        rebuilt.call_namespaced_handler(&handler, &[]).unwrap();
+        if key == PARENT_ID {
+            patched.invalidate_script_state();
+        }
+        rebuilt.invalidate_script_state();
+        for component in [&mut patched, &mut rebuilt] {
+            component
+                .paint_raster(&theme, extent, &mut pixels, 1.0)
+                .unwrap();
+        }
+        if key != PARENT_ID {
+            let builds: Vec<_> = patched
+                .take_profiling_records()
+                .into_iter()
+                .filter(|record| record.stage == mesh_core_debug::ProfilingStage::TreeBuild)
+                .filter_map(|record| record.trigger_kind)
+                .collect();
+            assert_eq!(builds, ["keyed_item"], "{handler}");
+        }
+        let (mut actual, mut expected) = (Vec::new(), Vec::new());
+        describe(patched.last_tree.as_ref().unwrap(), &mut actual);
+        describe(rebuilt.last_tree.as_ref().unwrap(), &mut expected);
+        assert_eq!(actual, expected, "{handler}");
+    }
+
+    let tree = patched.last_tree.as_ref().unwrap();
+    fn button_of<'a>(node: &'a WidgetNode, label: &str) -> Option<&'a WidgetNode> {
+        if node.children.iter().any(|text| {
+            text.attributes
+                .get(Prop::Content)
+                .is_some_and(|content| content == label)
+        }) {
+            return Some(node);
+        }
+        node.children
+            .iter()
+            .find_map(|child| button_of(child, label))
+    }
+    let target = button_of(tree, "2C")
+        .unwrap()
+        .event_handlers
+        .get("click")
+        .unwrap()
+        .clone();
+    patched.call_handler_target(&target, &[]).unwrap();
+    assert_eq!(
+        runtime_value(&patched, &child_key, "picked"),
+        Some(serde_json::json!("C"))
+    );
+}
+
+/// Inner loops over a call or a script member patch in place while their keys
+/// hold and build only the items whose keys changed, as a full build would.
+#[test]
+fn inner_loops_that_read_state_patch_like_a_full_build() {
+    let source = r#"<template><column class="page"><text>{note}</text>{#for card in cards key={card.id}}<row class="card"><text>{card.title}</text>{#for line in lines(card) key={line.key}}<column class="line" onclick={pick(line.label)}><text>{card.title .. line.label}</text>{#for tag in tags key={tag.id}}<text class="tag">{line.key .. tag.name}</text>{/for}</column>{/for}</row>{/for}</column></template>
+<script lang="luau">
+note = "-"
+suffix = "!"
+picked = ""
+open = {}
+tags = { { id = 1, name = "x" }, { id = 2, name = "y" } }
+cards = {}
+for i = 1, 4 do cards[i] = { id = i, title = "card" .. i, count = i % 3 } end
+function lines(card)
+    local rows = {}
+    for i = 1, card.count + (open[tostring(card.id)] and 2 or 0) do
+        rows[i] = { key = "k" .. i, label = card.id .. ":" .. i .. suffix }
+    end
+    return rows
+end
+function pick(label) picked = label end
+function remark() note = "read by no loop" end
+function relabel() suffix = "?" end
+function expand() open = { ["2"] = true, ["3"] = true } end
+function retitle() cards[1].title = "renamed" end
+function collapse() open = {} end
+function rename_tag() tags = { { id = 1, name = "z" }, { id = 2, name = "y" } } end
+function add_tag() tags = { { id = 3, name = "new" }, { id = 1, name = "z" }, { id = 2, name = "y" } } end
+function clear_tags() tags = {} end
+function relabel_again() suffix = "." end
+</script>
+<style>.page { padding: 4px; } .card { gap: 6px; } .line { background-color: #00ff00; padding: 2px; }</style>"#;
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
+    let extent = SurfaceExtent::unpadded(640, 480);
+    let theme = default_theme();
+    let mut pixels = PixelBuffer::new(640, 480);
+    let mut patched = memo_surface(source, &[]);
+    let mut rebuilt = memo_surface(source, &[]);
+    rebuilt.force_full_template_build = true;
+    for component in [&mut patched, &mut rebuilt] {
+        rebuild(component, 640, 480);
+        rebuild(component, 640, 480);
+    }
+    patched.set_profiling_enabled(true);
+    for (handler, builds) in [
+        ("remark", &[][..]),
+        ("relabel", &[]),
+        ("expand", &["keyed_item"]),
+        ("retitle", &[]),
+        ("collapse", &["keyed_item"]),
+        ("rename_tag", &[]),
+        ("add_tag", &["keyed_item"]),
+        ("clear_tags", &["keyed_item"]),
+        ("relabel_again", &[]),
+    ] {
+        let _ = patched.take_profiling_records();
+        patched.call_namespaced_handler(handler, &[]).unwrap();
+        rebuilt.call_namespaced_handler(handler, &[]).unwrap();
+        rebuilt.invalidate_script_state();
+        for component in [&mut patched, &mut rebuilt] {
+            component
+                .paint_raster(&theme, extent, &mut pixels, 1.0)
+                .unwrap();
+        }
+        let built: Vec<_> = patched
+            .take_profiling_records()
+            .into_iter()
+            .filter(|record| record.stage == mesh_core_debug::ProfilingStage::TreeBuild)
+            .filter_map(|record| record.trigger_kind)
+            .collect();
+        assert_eq!(built, builds, "{handler}");
+        let (mut actual, mut expected) = (Vec::new(), Vec::new());
+        describe(patched.last_tree.as_ref().unwrap(), &mut actual);
+        describe(rebuilt.last_tree.as_ref().unwrap(), &mut expected);
+        assert_eq!(actual, expected, "{handler}");
+    }
+    let line = first_node_by_class(patched.last_tree.as_ref().unwrap(), "line").unwrap();
+    let target = line.event_handlers.get("click").unwrap().clone();
+    patched.call_handler_target(&target, &[]).unwrap();
+    assert_eq!(
+        runtime_value(&patched, PARENT_ID, "picked"),
+        Some(serde_json::json!("1:1."))
+    );
+}
+
+/// A call that fails on a write empties its loop and is reported by the full
+/// build; the loop comes back when the call works again.
+#[test]
+fn an_inner_loop_whose_call_fails_falls_back_to_a_full_build() {
+    let source = r#"<template><column>{#for card in cards key={card}}<row class="card"><text>{card}</text>{#for line in lines(card) key={line}}<text class="line">{line}</text>{/for}</row>{/for}</column></template>
+<script lang="luau">
+broken = false
+cards = { "a", "b" }
+function lines(card)
+    if broken then error("no lines") end
+    return { card .. "1", card .. "2" }
+end
+function fail() broken = true end
+function recover() broken = false end
+</script>"#;
+    let mut component = memo_surface(source, &[]);
+    rebuild(&mut component, 200, 120);
+    rebuild(&mut component, 200, 120);
+    let lines = |component: &FrontendSurfaceComponent| {
+        fn count(node: &WidgetNode) -> usize {
+            usize::from(node.class_tokens().iter().any(|class| class == "line"))
+                + node.children.iter().map(count).sum::<usize>()
+        }
+        count(component.last_tree.as_ref().unwrap())
+    };
+    assert_eq!(lines(&component), 4);
+    for (handler, expected) in [("fail", 0), ("recover", 4)] {
+        component.call_namespaced_handler(handler, &[]).unwrap();
+        rebuild(&mut component, 200, 120);
+        assert_eq!(lines(&component), expected, "{handler}");
+    }
+}

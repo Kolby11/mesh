@@ -4,6 +4,16 @@ use minifb::{InputCallback, Key, KeyRepeat, MouseButton, MouseMode, Window, Wind
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+/// How the user turned away from the shell's surfaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutsideInteraction {
+    /// A pointer press landed outside every MESH surface.
+    Press,
+    /// Keyboard focus moved to something that is not a MESH surface. Reported
+    /// by compositors that cannot tell the shell about outside presses.
+    FocusLeft,
+}
+
 #[derive(Debug, Clone)]
 pub enum DevWindowEvent {
     PointerMove {
@@ -17,6 +27,13 @@ pub enum DevWindowEvent {
     /// The compositor gave this surface keyboard focus (`wl_keyboard.enter`).
     KeyboardEnter {
         surface_id: Arc<str>,
+    },
+    /// The user interacted outside every MESH surface while `surface_id`
+    /// waited for it; see
+    /// [`crate::PresentationEngine::set_outside_dismissal_surfaces`].
+    OutsideInteraction {
+        surface_id: Arc<str>,
+        interaction: OutsideInteraction,
     },
     PointerButton {
         surface_id: Arc<str>,

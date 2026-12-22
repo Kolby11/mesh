@@ -4,6 +4,7 @@ use super::*;
 use rustix::event::EventfdFlags;
 use std::os::unix::io::AsFd;
 
+mod action;
 mod debug;
 mod hover_bridge;
 pub(in crate::shell) use hover_bridge::HoverBridge;
@@ -376,7 +377,9 @@ impl Shell {
         }
         for runtime in &self.components {
             if runtime.quarantined
-                || (!runtime.component.wants_render() && !runtime.targets().any(|target| target.resource_paints.is_ready()))
+                || (!runtime.component.wants_render()
+                    && !runtime.children.iter().any(|child| child.paint_deferred)
+                    && !runtime.targets().any(|target| target.resource_paints.is_ready()))
             {
                 continue;
             }
@@ -478,6 +481,12 @@ impl Shell {
             && self.presentation_engine.surface_ready_to_present(id)
     }
 
+    fn deferred_child_paint_ready(&self, runtime: &types::ComponentRuntime) -> bool {
+        runtime.children.iter().any(|child| {
+            child.paint_deferred && self.surface_has_present_slot(child.target.surface_id.as_str())
+        })
+    }
+
     fn animation_children_ready(&self, runtime: &types::ComponentRuntime) -> Option<bool> {
         let keys: Vec<_> = runtime
             .children
@@ -506,6 +515,9 @@ impl Shell {
     pub(in crate::shell) fn components_have_ready_render_work(&self) -> bool {
         let resource_revision = mesh_core_resources::resource_revision();
         self.components.iter().any(|runtime| {
+            if !runtime.quarantined && self.deferred_child_paint_ready(runtime) {
+                return true;
+            }
             let resource_revision_changed = runtime.targets().any(|target| {
                 self.surface_is_effectively_visible(target.surface_id.as_str())
                     && target
@@ -742,6 +754,8 @@ impl Shell {
                 }
                 self.flush_throttled_commands();
                 self.render_components_inner()?;
+                self.yield_overflow_copies();
+                self.sync_outside_dismissal_surfaces();
                 self.presentation_engine
                     .finish_frame()
                     .map_err(ShellRunError::Presentation)?;
@@ -986,6 +1000,10 @@ impl Shell {
                 let _ = response.send(IpcLockResponse::Refused {
                     reason: format!("shell is shutting down ({:?})", self.shutdown_phase),
                 });
+            } else if let ShellMessage::IpcAction { response, .. } = message {
+                let _ = response.send(super::types::IpcActionResponse::Refused {
+                    reason: format!("shell is shutting down ({:?})", self.shutdown_phase),
+                });
             }
             return Ok(());
         }
@@ -1007,6 +1025,7 @@ impl Shell {
             ShellMessage::Ipc(_) => "ipc",
             ShellMessage::IpcProfileSwitch { .. } => "ipc_profile_switch",
             ShellMessage::IpcLock { .. } => "ipc_lock",
+            ShellMessage::IpcAction { .. } => "ipc_action",
             ShellMessage::IpcRenderPath { .. } => "ipc_render_path",
             ShellMessage::ThemePreparationFinished { .. } => "theme_preparation_finished",
             ShellMessage::ControlPlaneSettingsCommitFinished { .. } => {
@@ -1316,6 +1335,15 @@ impl Shell {
             },
             ShellMessage::IpcLock { response } => {
                 pending.extend(self.apply_ipc_lock(response)?);
+            }
+            ShellMessage::IpcAction {
+                surface,
+                action,
+                response,
+            } => {
+                let (outcome, requests) = self.apply_ipc_action(&surface, &action)?;
+                pending.extend(requests);
+                let _ = response.send(outcome);
             }
             ShellMessage::IpcRenderPath { response } => {
                 let _ = response.send(self.presentation_engine.render_path_report());

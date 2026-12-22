@@ -64,7 +64,15 @@
         "@mesh/hyprland-config": {
           "enabled": true,
           "keybinds": false,
-          "glass": true
+          "glass": true,
+          "bind_launcher": "",
+          "bind_control_center": "",
+          "bind_notifications": "",
+          "extra_binds": {
+            "SUPER + D": "action @mesh/dynamic-island launcher",
+            "SUPER + A": "action @mesh/dynamic-island controls",
+            "SUPER + SHIFT + N": "action @mesh/dynamic-island notifications"
+          }
         }
       },
       "providers": {

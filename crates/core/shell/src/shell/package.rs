@@ -26,6 +26,7 @@ impl Shell {
             tracing::warn!("failed to list installed profiles: {error}");
             Vec::new()
         });
+        let profile_details = self.profile_details(&paths, &profiles);
         let kinds = self
             .installed_module_graph
             .iter()
@@ -44,6 +45,7 @@ impl Shell {
             .collect::<std::collections::BTreeMap<_, _>>();
         let payload = serde_json::json!({
             "profiles": profiles,
+            "profile_details": profile_details,
             "active_profile": self.active_profile_id.as_deref().unwrap_or_default(),
             "modules": modules,
             "providers": providers,
@@ -66,8 +68,46 @@ impl Shell {
         self.sync_packages_service_state()
     }
 
-    fn packages_state_inputs(&self) -> (u64, u64) {
-        (self.graph_epoch, self.locale.revision())
+    fn packages_state_inputs(&self) -> PackagesStateInputs {
+        PackagesStateInputs {
+            graph_epoch: self.graph_epoch,
+            locale_revision: self.locale.revision(),
+            theme: self.settings.theme.active.clone(),
+            layout: self.settings.layout.clone(),
+        }
+    }
+
+    /// What each installed profile would show if it were active: its theme
+    /// and the edge every root surface sits on. A profile that does not
+    /// resolve is left out; activating it reports why.
+    fn profile_details(
+        &self,
+        paths: &mesh_core_module::package::ProfilePaths,
+        profiles: &[String],
+    ) -> Vec<serde_json::Value> {
+        let Some(graph) = &self.installed_module_graph else {
+            return Vec::new();
+        };
+        let shared = match SettingsStore::load_from(&self.settings_watch.path) {
+            Ok(shared) => shared,
+            Err(error) => {
+                tracing::warn!("profile details need the shared settings: {error}");
+                return Vec::new();
+            }
+        };
+        profiles
+            .iter()
+            .filter_map(|id| {
+                let stored = paths.load(id).ok()?;
+                let profile = super::discovery::resolve_profile(&stored, graph).ok()?;
+                let settings =
+                    super::discovery::effective_profile_settings(shared.clone(), Some(&profile))
+                        .ok()?;
+                Some(profile_details_json(
+                    id, &stored, &profile, &settings, graph,
+                ))
+            })
+            .collect()
     }
 
     pub(in crate::shell) fn apply_install_module(
@@ -355,6 +395,65 @@ impl Shell {
 
 fn package_error(message: impl Into<String>) -> ShellRunError {
     ShellRunError::Package(message.into())
+}
+
+/// What the published package state was built from.
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::shell) struct PackagesStateInputs {
+    graph_epoch: u64,
+    locale_revision: u64,
+    theme: String,
+    layout: mesh_core_config::LayoutSettings,
+}
+
+fn profile_details_json(
+    id: &str,
+    stored: &mesh_core_module::package::ShellProfile,
+    profile: &mesh_core_module::package::ShellProfile,
+    settings: &SettingsStore,
+    graph: &InstalledModuleGraph,
+) -> serde_json::Value {
+    let theme = &settings.shell().theme.active;
+    let surfaces = profile
+        .roots
+        .iter()
+        .filter(|(_, root)| root.is_active())
+        .filter_map(|(instance, root)| {
+            let declared = graph
+                .module(&root.module)
+                .and_then(|module| {
+                    let mesh = &module.manifest.mesh;
+                    mesh.surface_layout.clone().or_else(|| mesh.surface.clone())
+                })
+                .and_then(|surface| serde_json::to_value(surface).ok())
+                .unwrap_or_default();
+            let chosen = settings.namespace(instance);
+            let field = |name: &str| {
+                [&chosen["surface"][name], &declared[name]]
+                    .into_iter()
+                    .find(|value| !value.is_null())
+                    .cloned()
+            };
+            let role = field("role").unwrap_or_else(|| "layer".into());
+            // Windows and lock surfaces are placed by the compositor.
+            (role == "layer").then(|| {
+                serde_json::json!({
+                    "id": instance,
+                    "module": root.module,
+                    "anchor": field("anchor").unwrap_or_else(|| "top".into()),
+                    "layer": field("layer").unwrap_or_else(|| "top".into()),
+                    "visible": field("visible_on_start").unwrap_or_else(|| false.into()),
+                })
+            })
+        })
+        .collect::<Vec<_>>();
+    serde_json::json!({
+        "id": id,
+        "composition": stored.from.as_ref().map(|from| from.module.as_str()),
+        "theme": graph.theme_catalog().get(theme).map_or(theme.as_str(), |found| found.id.as_str()),
+        "theme_pinned": mesh_core_module::package::profile_pins_theme(profile),
+        "surfaces": surfaces,
+    })
 }
 
 /// One `mesh.packages.modules` entry. Prop values are not repeated here:

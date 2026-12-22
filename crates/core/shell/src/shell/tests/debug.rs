@@ -296,6 +296,108 @@ fn packages_service_carries_module_details_without_the_debug_overlay() {
 }
 
 #[test]
+fn packages_service_describes_each_profile_as_it_would_look() {
+    let _lock = settings_env_lock();
+    let mut shell = Shell::new();
+    let graph = shell.load_installed_module_graph_candidate().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let settings_path = dir.path().join("settings.json");
+    let graph_path = dir.path().join("module.json");
+    fs::write(
+        &settings_path,
+        r#"{"shell":{"theme":{"active":"@mesh/nocturne:nocturne"},"layout":{"dock_side":"right"}}}"#,
+    )
+    .unwrap();
+    fs::write(&graph_path, "{}").unwrap();
+    let _settings_path = EnvGuard::set("MESH_SETTINGS_PATH", &settings_path);
+    let _graph_path = EnvGuard::set("MESH_MODULE_GRAPH_PATH", &graph_path);
+    let paths = mesh_core_module::package::ProfilePaths::from_root_graph(&graph_path).unwrap();
+    for (id, document) in [
+        (
+            "following",
+            r#"{"schemaVersion":3,"from":{"module":"@mesh/glass"}}"#,
+        ),
+        (
+            "pinned",
+            r#"{"schemaVersion":3,"from":{"module":"@mesh/kiln-desktop"},
+                "roots":{"@mesh/kiln-workspace#shelf":{"surface":{"anchor":"left"}}},
+                "settings":{"shell":{"theme":{"active":"@mesh/kiln"}}}}"#,
+        ),
+        (
+            "broken",
+            r#"{"schemaVersion":3,"from":{"module":"@mesh/absent"}}"#,
+        ),
+    ] {
+        let profile = mesh_core_module::package::ShellProfile::from_json_str(document).unwrap();
+        paths.save(id, &profile).unwrap();
+    }
+    let mut shell = Shell::new();
+    shell.installed_module_graph = Some(graph);
+    shell.sync_packages_service_state().unwrap();
+
+    let state = shell.latest_service_state["mesh.packages"].state.clone();
+    assert_eq!(
+        state["profiles"],
+        serde_json::json!(["broken", "following", "pinned"])
+    );
+    let details = state["profile_details"].as_array().unwrap();
+    assert_eq!(
+        details.len(),
+        2,
+        "a profile that cannot resolve has no preview"
+    );
+    let (following, pinned) = (&details[0], &details[1]);
+    let surface = |details: &serde_json::Value, id: &str| {
+        let found = details["surfaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["id"] == id);
+        found.unwrap_or_else(|| panic!("{id} in {details}")).clone()
+    };
+
+    assert_eq!(following["composition"], "@mesh/glass");
+    assert_eq!(following["theme"], "@mesh/nocturne:nocturne");
+    assert_eq!(following["theme_pinned"], false);
+    let bar = surface(following, "@mesh/glass-bar#default");
+    assert_eq!(
+        (&bar["anchor"], &bar["layer"], &bar["visible"]),
+        (&"top".into(), &"top".into(), &true.into())
+    );
+    assert_eq!(
+        surface(following, "@mesh/glass-dock#default")["anchor"],
+        "bottom"
+    );
+    assert_eq!(
+        surface(following, "@mesh/launchpad#default")["visible"],
+        false
+    );
+    let ids = following["surfaces"].to_string();
+    assert!(
+        !ids.contains("@mesh/lock-screen"),
+        "a lock surface has no edge"
+    );
+
+    assert_eq!(pinned["theme"], "@mesh/kiln:kiln");
+    assert_eq!(pinned["theme_pinned"], true);
+    assert_eq!(
+        surface(pinned, "@mesh/kiln-workspace#shelf")["anchor"],
+        "left",
+        "the profile's own placement wins over its composition"
+    );
+
+    shell.latest_service_state.remove("mesh.packages");
+    shell.refresh_packages_service_state().unwrap();
+    assert!(!shell.latest_service_state.contains_key("mesh.packages"));
+    shell.settings.theme.active = "@mesh/kiln:kiln".into();
+    shell.refresh_packages_service_state().unwrap();
+    assert!(
+        shell.latest_service_state.contains_key("mesh.packages"),
+        "a theme change re-resolves the shells that follow it"
+    );
+}
+
+#[test]
 fn debug_snapshot_resolves_module_graph_layout_label_with_active_locale() {
     let graph = graph_from_json(
         r#"{

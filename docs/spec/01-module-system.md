@@ -103,7 +103,8 @@ Rules:
   icon requirements.
 - `mesh.provides` holds general graph contributions such as layout entries,
   extension points, libraries, and fonts. The shared typed envelope
-  for theme packs, icon packs, i18n catalogs, and keybind actions is
+  for theme packs, icon packs, i18n catalogs, keybind actions, and externally
+  callable actions ([11 §4.4](11-automation-ipc.md#44-module-actions)) is
   `mesh.contributes`; each bucket keeps its domain-specific payload.
 - **Shipped — named component exports.** `mesh.provides.components` maps an
   export name to the `.mesh` file that roots it, beside the default `entry`:
@@ -145,7 +146,7 @@ generations in `model.rs`) are deleted outright.
 
 | Kind | Purpose | Kind-scoped sections |
 | ---- | ------- | -------------------- |
-| `ui` | `.mesh` component: a shell surface, a widget or an embeddable component | optional `mesh.surface` (default placement), `mesh.accessibility`, `mesh.contributes.keybinds`, `mesh.theme`, `mesh.fonts` |
+| `ui` | `.mesh` component: a shell surface, a widget or an embeddable component | optional `mesh.surface` (default placement), `mesh.accessibility`, `mesh.contributes.keybinds`, `mesh.contributes.actions`, `mesh.theme`, `mesh.fonts` |
 | `backend` | Provider implementing interfaces (Luau `main.luau`) | `mesh.implements`, `mesh.uses.binaries`, in-script `props {}` |
 | `interface` | Data-only contract package | `mesh.interface` |
 | `composition` | An installable shell composition: roots, provider bindings, resources, extension point arrangement | `mesh.compose`, `mesh.extends` |
@@ -376,7 +377,8 @@ a fit or fixed width is requested as measured, and the compositor centres it
 along that edge. Before the compositor has configured a spanning root's width,
 it is laid out at the surface's last width, else its output's width, less its
 horizontal margins, so the height it requests holds its text wrapped at that
-width. A docked left or right root (positive exclusive zone) whose
+width. A `fit-content` root nobody has measured yet is laid out in the output's
+size less its margins, so its first request is its natural size. A docked left or right root (positive exclusive zone) whose
 height is `auto` or `100%` spans the output height and lays out into the
 configured height; a fit or fixed height is requested as measured. Top-anchored desktop surfaces on the `bottom` layer with a
 measured height reserve buffer space down to the lowest visible effect across
@@ -392,7 +394,8 @@ same amount). A floating window gets room on every side and sets its
 `xdg_surface` window geometry to the content; a maximized, fullscreen or tiled
 window gets none. The content keeps its place and its input region in either
 role. The show/hide
-transition is a CSS `transition` on the root. There are no manifest sizing
+transition is a CSS `transition` on the root; showing a surface that is still
+leaving reverses it ([04 §10](04-styling.md)). There are no manifest sizing
 fields and no compatibility aliases. See [03 — Components](03-components.md).
 
 The two roles size in **opposite directions**, which is the one thing a
@@ -1142,10 +1145,12 @@ Rules:
   art-directed shell: its own bars and desktop take surfaces *and* the ink on
   them from module tokens, so they keep their design under any theme, while
   the user's theme styles Settings, menus, popups and other shared surfaces.
-  **Shipped:** the declaration, `extends` inheritance and the theme state's
-  `binding`, which Settings › Appearance uses to say which applies.
-  **Target:** profiles created from a `paired` composition start with its
-  theme pinned, replacing the hand-written pins in `config/profiles`.
+  **Shipped:** the declaration, `extends` inheritance, the theme state's
+  `binding`, which Settings › Appearance uses to say which applies, and the
+  pin: a profile that `mesh install` or `mesh profile create` starts from a
+  `paired` composition pins its theme, unless the profile already pins one.
+  Moving that profile to another composition removes the pin again; a theme the
+  user picked stays, and updating the composition never adds one back.
 - `slots.<point>.replace` gives the replaced module's position to the target
   module's own contribution at that point — its id, entry and props — and folds
   in the target's separate entry so it renders once. A target that contributes
@@ -1346,7 +1351,12 @@ the authoritative settings engine or transaction machinery. See
 
 At startup and after a profile switch commits, `mesh.packages.profiles` lists
 the installed profile IDs and `mesh.packages.active_profile` identifies the
-running profile. Shell pickers use these fields to display the available shells
+running profile. `profile_details` (since 1.2) says what each profile would
+look like if it were active: its `composition`, its resolved `theme`,
+`theme_pinned` (whether the profile chose it rather than the user), and
+`surfaces`, each layer-shell root with its `anchor`, `layer` and whether it is
+`visible` at start. Settings › Shell Layout draws its cards from it. A profile
+that does not resolve is listed in `profiles` only. Shell pickers use these fields to display the available shells
 and mark the current selection. A newly mounted frontend can read the latest
 state of its declared services even if its first read occurs on a page opened
 after activation and the provider has published no changes.
@@ -1358,8 +1368,8 @@ keybind actions, native binaries with availability, required and optional
 capabilities); `provides` (interfaces and themes with localized labels,
 settings namespaces, the localized generated prop schema, live root instances
 and any settings page); and graph `diagnostics` and `health`. The shell
-rebuilds it when the graph, profile, packages or locale change, independent of
-the debug overlay. Prop values are not repeated there: they are read from
+rebuilds it when the graph, profile, packages, locale, theme choice or layout
+preferences change, independent of the debug overlay. Prop values are not repeated there: they are read from
 `mesh.settings.namespaces`, which republishes on every write.
 
 The fifth core interface, mesh.composition, publishes the active profile
@@ -1731,7 +1741,10 @@ Discovered → Resolved → Loaded → Initialized → Running ⇄ Suspended →
   the underlying error's first line without runtime wrappers or absolute
   paths, clipped to three lines, and a pointer to Settings → Diagnostics. Its
   inline styles use theme tokens with fallbacks, so it reads the same under any
-  theme, and the shell re-applies its size bounds after every restyle. The full
+  theme, and the shell re-applies its size bounds after every restyle. Where the
+  laid-out card would be clipped by or overflow a host, a 30px bar slot for
+  example, it shows only the title, on one line within the height that host
+  leaves it; the choice follows the host as it resizes. The full
   message stays in the diagnostic record and the log.
 - UI modules are compiled at startup; dev hot-reload watches sources and
   settings.

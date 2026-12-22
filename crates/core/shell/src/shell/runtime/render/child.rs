@@ -9,7 +9,23 @@ impl Shell {
         parent_surface_id: &str,
         parent_scale: f32,
     ) -> Result<bool, ShellRunError> {
-        let requests = self.components[index].component.child_surface_requests();
+        let mut requests = self.components[index].component.child_surface_requests();
+        if requests
+            .iter()
+            .any(|request| request.kind == ChildSurfaceKind::Overflow)
+            && self.popup_open_elsewhere(index)
+        {
+            self.components[index].overflow_yielded = true;
+            requests.retain(|request| {
+                let keep = request.kind != ChildSurfaceKind::Overflow;
+                if !keep {
+                    self.components[index]
+                        .component
+                        .discard_child_surface_paint(&request.node_key);
+                }
+                keep
+            });
+        }
         if requests.is_empty() && self.components[index].children.is_empty() {
             // Common no-popup frame: avoid allocating key sets and running
             // reconciliation bookkeeping. A dismissed popover only suppresses
@@ -27,6 +43,7 @@ impl Shell {
                 .set_closing_child_keys_from_slice(&[]);
             return Ok(false);
         }
+        self.use_component_font_aliases(index);
         let requested_keys: SmallVec<[(ChildSurfaceKind, &str); 4]> = requests
             .iter()
             .map(|request| (request.kind, request.node_key.as_str()))
@@ -205,6 +222,7 @@ impl Shell {
                     last_paint_content_offset: None,
                     pending_present_damage: Vec::new(),
                     present_deferred: false,
+                    paint_deferred: false,
                 });
                 self.invalidate_debug_snapshot_cache();
                 self.rebuild_component_surface_index();
@@ -241,8 +259,10 @@ impl Shell {
                     .presentation_engine
                     .surface_waiting_for_buffer_release(&child_surface_id)
             {
+                self.components[index].children[child_index].paint_deferred = true;
                 continue;
             }
+            self.components[index].children[child_index].paint_deferred = false;
 
             let is_window = request.kind == ChildSurfaceKind::Window;
             // Popovers and overflow surfaces reserve a shadow/filter ring. A
@@ -454,6 +474,7 @@ impl Shell {
                         .target
                         .popup_config = Some(accepted_popup_config);
                 }
+                self.report_popup_placement(index, child_index);
                 padded_size
             };
             let presented = self.paint_and_present_child_surface(
@@ -511,6 +532,105 @@ impl Shell {
         }
 
         Ok(any_presented)
+    }
+
+    /// Tell the component where the compositor shows its popover. Returns
+    /// whether the popup's painted pixels no longer fit the placement.
+    fn report_popup_placement(&mut self, index: usize, child_index: usize) -> bool {
+        let runtime = &mut self.components[index];
+        let child = &runtime.children[child_index];
+        if child.kind != ChildSurfaceKind::Popover {
+            return false;
+        }
+        self.presentation_engine
+            .placed_popup(&child.target.surface_id)
+            .is_some_and(|placed| {
+                runtime.component.set_child_popup_placement(
+                    &child.node_key,
+                    Some(mesh_core_elements::PlacedPopup {
+                        position: placed.position,
+                        displacement: placed.displacement,
+                    }),
+                )
+            })
+    }
+
+    /// Pass on popup placements the compositor configured since the last
+    /// frame. A frame painted for another placement and still waiting to be
+    /// presented is dropped; the report made the component want the render
+    /// that paints it again in this same pass.
+    pub(super) fn observe_popup_placements(&mut self) {
+        for index in 0..self.components.len() {
+            for child_index in 0..self.components[index].children.len() {
+                if self.report_popup_placement(index, child_index) {
+                    let child = &mut self.components[index].children[child_index];
+                    child.present_deferred = false;
+                    child.last_paint_generation = None;
+                    child.target.force_full_present = true;
+                }
+            }
+        }
+    }
+
+    /// Take down the overflow copies of every component while another
+    /// component shows a popup on the same output, and have them drawn again
+    /// afterwards. Popups of different parents stack in an order the client
+    /// cannot set, so a copy could cover an open menu.
+    pub(in crate::shell) fn yield_overflow_copies(&mut self) {
+        for index in 0..self.components.len() {
+            let has_copies = self.components[index]
+                .children
+                .iter()
+                .any(|child| child.kind == ChildSurfaceKind::Overflow);
+            if !has_copies && !self.components[index].overflow_yielded {
+                continue;
+            }
+            let yielding = self.popup_open_elsewhere(index);
+            if yielding && has_copies {
+                self.components[index].overflow_yielded = true;
+                while let Some(child_index) = self.components[index]
+                    .children
+                    .iter()
+                    .position(|child| child.kind == ChildSurfaceKind::Overflow)
+                {
+                    self.destroy_child_surface_at(index, child_index);
+                }
+            } else if !yielding && self.components[index].overflow_yielded {
+                self.components[index].overflow_yielded = false;
+                self.components[index].component.request_paint();
+            }
+        }
+    }
+
+    /// Whether a component other than `index` has a popover mapped from its own
+    /// or a third surface, including one playing its exit, on an output `index` may share.
+    fn popup_open_elsewhere(&self, index: usize) -> bool {
+        let output = |surface_id: &str| self.presentation_engine.active_output_id(surface_id);
+        let own_output = output(&self.components[index].surface_id);
+        self.components
+            .iter()
+            .enumerate()
+            .filter(|(other, _)| *other != index)
+            .filter_map(|(_, runtime)| {
+                let child = runtime
+                    .children
+                    .iter()
+                    .any(|child| child.kind == ChildSurfaceKind::Popover);
+                match runtime.parent.popup_parent_surface.as_deref() {
+                    Some(parent) => {
+                        let shown = child || self.surface_is_effectively_visible(&runtime.surface_id);
+                        // A menu opened from the component's own surface, or
+                        // from the copy itself, must not take the copy down.
+                        let own = self.components[index].target_ref_for_surface(parent).is_some();
+                        (shown && !own).then_some(parent)
+                    }
+                    None => child.then_some(runtime.surface_id.as_str()),
+                }
+            })
+            .any(|parent| match (own_output, output(parent)) {
+                (Some(own), Some(other)) => own == other,
+                _ => true,
+            })
     }
 
     /// Shared paint+present tail for a child popup surface, used both for
@@ -752,6 +872,18 @@ pub(super) fn child_surface_id(parent_surface_id: &str, node_key: &str) -> Strin
         let _ = write!(&mut encoded, "{byte:02x}");
     }
     format!("{parent_surface_id}::child::{encoded}")
+}
+
+/// The root surface and node key a [`child_surface_id`] was built from,
+/// including a child nested under another child.
+pub(in crate::shell::runtime) fn retired_child_owner(surface_id: &str) -> Option<(&str, String)> {
+    let (_, encoded) = surface_id.rsplit_once("::child::")?;
+    let (root, _) = surface_id.split_once("::child::")?;
+    let bytes = (0..encoded.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(encoded.get(at..at + 2)?, 16).ok())
+        .collect::<Option<Vec<_>>>()?;
+    Some((root, String::from_utf8(bytes).ok()?))
 }
 
 fn child_kind_supported(

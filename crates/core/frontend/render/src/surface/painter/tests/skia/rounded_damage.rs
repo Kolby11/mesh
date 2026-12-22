@@ -565,6 +565,7 @@ fn oversized_effect(case: usize, clip: ClipRect) -> PainterCommand {
                         position: 0.02,
                     },
                 ],
+                interpolation: None,
             },
         }
     }

@@ -1042,6 +1042,7 @@ mod tests {
             entrypoints: Default::default(),
             accessibility: None,
             keybinds: Default::default(),
+            actions: Default::default(),
             i18n: None,
             theme: None,
             service: None,

@@ -101,7 +101,7 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
     },
     CssProp {
         name: "letter-spacing",
-        description: "Letter spacing in px.",
+        description: "Extra space after each character: px, or em, ch or ex of the font.",
         values: &[],
     },
     CssProp {
@@ -113,6 +113,11 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
         name: "font-feature-settings",
         description: "OpenType features such as \"tnum\" or \"tnum\", \"zero\"; inherited. The font-features attribute wins when both are set.",
         values: &["normal", "\"tnum\"", "\"zero\"", "\"liga\" 0"],
+    },
+    CssProp {
+        name: "font-size-adjust",
+        description: "Draw text at the size whose x-height is this share of font-size, whatever the font; inherited.",
+        values: &["none", "0.5"],
     },
     CssProp {
         name: "text-shadow",
@@ -512,6 +517,19 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
         values: &[],
     },
     // Transition
+    CssProp {
+        name: "color-interpolation-method",
+        description: "Color space transitions and keyframes on this element mix colors in.",
+        values: &[
+            "auto",
+            "in srgb",
+            "in oklab",
+            "in oklch",
+            "in oklch longer hue",
+            "in oklch increasing hue",
+            "in oklch decreasing hue",
+        ],
+    },
     CssProp {
         name: "transition",
         description: "Shorthand for all transition properties.",

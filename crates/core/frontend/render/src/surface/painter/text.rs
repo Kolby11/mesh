@@ -2,7 +2,7 @@ use crate::display_list::{DisplayPaintNode, DisplayPaintStyle, DisplayTextPaint}
 use mesh_core_elements::Edges;
 use mesh_core_elements::lru::ByteLruCache;
 use mesh_core_elements::style::{FontStyle, WhiteSpace};
-use mesh_core_resources::resource_revision;
+use mesh_core_elements::{TextMeasureRevisions, TextMeasurer};
 use skia_safe::Canvas;
 use std::hash::{Hash, Hasher};
 use std::sync::{Mutex, OnceLock};
@@ -24,6 +24,19 @@ fn ellipsis_cache() -> &'static Mutex<ByteLruCache<u64, EllipsisCacheEntry>> {
     })
 }
 
+/// The device pixels text wraps and truncates at in a content box `width`
+/// wide. Layout measures at the logical size and paint shapes at the device
+/// size, so text that fills its box exactly can come out a rounding error
+/// wider; without this slack it would wrap or lose its end.
+pub(in crate::surface) fn text_room(width: f32) -> f32 {
+    const ROUNDING_SLACK: f32 = 0.05;
+    if width > 0.0 {
+        width + ROUNDING_SLACK
+    } else {
+        0.0
+    }
+}
+
 pub(super) fn display_text_style(style: &DisplayPaintStyle, scale: f32) -> TextPaintStyle<'_> {
     TextPaintStyle {
         font_family: &style.font_family,
@@ -40,6 +53,9 @@ pub(super) fn display_text_style(style: &DisplayPaintStyle, scale: f32) -> TextP
 }
 
 pub(super) trait TextRenderCache {
+    /// Changes with the fonts and aliases text is shaped with.
+    fn font_revisions(&self) -> TextMeasureRevisions;
+
     fn measure_styled(
         &self,
         text: &str,
@@ -348,6 +364,10 @@ pub(super) trait TextRenderCache {
 }
 
 impl TextRenderCache for TextRenderer {
+    fn font_revisions(&self) -> TextMeasureRevisions {
+        self.revisions()
+    }
+
     fn measure_styled(
         &self,
         text: &str,
@@ -682,6 +702,10 @@ impl TextRenderCache for TextRenderer {
 }
 
 impl TextRenderCache for SharedTextMeasurer {
+    fn font_revisions(&self) -> TextMeasureRevisions {
+        self.revisions()
+    }
+
     fn measure_styled(
         &self,
         text: &str,
@@ -1019,7 +1043,7 @@ impl TextRenderCache for SharedTextMeasurer {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct EllipsisCacheEntry {
-    resource_revision: u64,
+    revisions: TextMeasureRevisions,
     text: String,
     font_family: String,
     font_size: u32,
@@ -1038,7 +1062,7 @@ struct EllipsisCacheEntry {
 impl EllipsisCacheEntry {
     fn matches(
         &self,
-        resource_revision: u64,
+        revisions: TextMeasureRevisions,
         text: &str,
         font_family: &str,
         font_size: u32,
@@ -1052,7 +1076,7 @@ impl EllipsisCacheEntry {
         shaping_features: &str,
         max_width: u32,
     ) -> bool {
-        self.resource_revision == resource_revision
+        self.revisions == revisions
             && self.text == text
             && self.font_family == font_family
             && self.font_size == font_size
@@ -1102,7 +1126,7 @@ fn ellipsis_cache_key(
     text: &str,
     style: TextPaintStyle<'_>,
     max_width: u32,
-    resource_revision: u64,
+    revisions: TextMeasureRevisions,
 ) -> u64 {
     let mut state = EllipsisHasher::default();
     text.hash(&mut state);
@@ -1117,7 +1141,7 @@ fn ellipsis_cache_key(
     style.language.hash(&mut state);
     style.shaping_features.hash(&mut state);
     max_width.hash(&mut state);
-    resource_revision.hash(&mut state);
+    revisions.hash(&mut state);
     state.finish()
 }
 
@@ -1126,7 +1150,7 @@ fn insert_ellipsis_cache_entry(
     text: &str,
     style: TextPaintStyle<'_>,
     max_width_bits: u32,
-    resource_revision: u64,
+    revisions: TextMeasureRevisions,
     value: String,
 ) {
     if text.len() > MAX_ELLIPSIS_TEXT_BYTES
@@ -1139,7 +1163,7 @@ fn insert_ellipsis_cache_entry(
     }
 
     let entry = EllipsisCacheEntry {
-        resource_revision,
+        revisions,
         text: text.to_string(),
         font_family: style.font_family.to_string(),
         font_size: style.font_size.to_bits(),
@@ -1182,7 +1206,7 @@ impl FrontendRenderEngine {
 
         let inset = style.padding.plus(style.border_width);
         let tx = (x + (inset.left * scale) as i32).max(0) as u32;
-        let inner_width = ((node.paint_width() - inset.horizontal()) * scale).max(0.0);
+        let inner_width = text_room((node.paint_width() - inset.horizontal()) * scale);
         let text_style = display_text_style(style, scale);
         let effective_align =
             if style.text_direction == TextDirection::Rtl && style.text_align == TextAlign::Left {
@@ -2012,13 +2036,13 @@ fn truncate_with_ellipsis_with_text_style(
 ) -> String {
     let font_size_bits = style.font_size.to_bits();
     let max_width_bits = max_width.to_bits();
-    let resource_revision = resource_revision();
-    let cache_key = ellipsis_cache_key(text, style, max_width_bits, resource_revision);
+    let revisions = renderer.font_revisions();
+    let cache_key = ellipsis_cache_key(text, style, max_width_bits, revisions);
     let cache = ellipsis_cache();
     if let Ok(mut guard) = cache.lock()
         && let Some(cached) = guard.get(&cache_key)
         && cached.matches(
-            resource_revision,
+            revisions,
             text,
             style.font_family,
             font_size_bits,
@@ -2053,7 +2077,7 @@ fn truncate_with_ellipsis_with_text_style(
             text,
             style,
             max_width_bits,
-            resource_revision,
+            revisions,
             output.clone(),
         );
         return output;
@@ -2085,7 +2109,7 @@ fn truncate_with_ellipsis_with_text_style(
         text,
         style,
         max_width_bits,
-        resource_revision,
+        revisions,
         output.clone(),
     );
     output
@@ -2152,6 +2176,32 @@ mod tests {
             white_space: WhiteSpace::Normal,
             language: "",
             shaping_features: "",
+        }
+    }
+
+    #[test]
+    fn an_ellipsis_is_cut_again_when_the_family_means_another_font() {
+        let renderer = TextRenderer::new();
+        let text = "iiiiiiii WWWWWWWW iiiiiiii WWWWWWWW";
+        let style = TextPaintStyle {
+            font_family: "interface",
+            ..plain_style()
+        };
+        let mut cuts = Vec::new();
+        for family in ["DejaVu Sans", "DejaVu Sans Mono"] {
+            renderer.set_font_aliases([("interface".to_string(), family.to_string())].into());
+            let shaped = renderer
+                .truncate_with_ellipsis_shaped_with_text_style(text, style, 120.0)
+                .expect("the text is far wider than 120px");
+            assert_eq!(
+                truncate_with_ellipsis_with_text_style(&renderer, text, style, 120.0),
+                shaped,
+                "{family}"
+            );
+            cuts.push(shaped);
+        }
+        if cuts[0] == cuts[1] {
+            eprintln!("skipped: the DejaVu fonts are not installed");
         }
     }
 

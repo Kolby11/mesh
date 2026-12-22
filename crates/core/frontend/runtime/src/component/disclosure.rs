@@ -32,6 +32,10 @@ pub(super) enum DisclosureReason {
     Focus,
     /// The compositor dismissed the popup surface.
     Dismiss,
+    /// Text typed into the combobox that controls the popup.
+    Input,
+    /// An option of the popup's listbox was chosen.
+    Select,
 }
 
 impl DisclosureReason {
@@ -45,6 +49,8 @@ impl DisclosureReason {
             Self::Outside => "outside",
             Self::Focus => "focus",
             Self::Dismiss => "dismiss",
+            Self::Input => "input",
+            Self::Select => "select",
         }
     }
 }
@@ -107,6 +113,8 @@ impl DisclosureRegistry {
             || source_element_tag(before) != source_element_tag(after)
             || before.mesh_key() != after.mesh_key()
             || before.bind_this() != after.bind_this()
+            || light_dismiss::is_light_dismissible(before)
+                != light_dismiss::is_light_dismissible(after)
             || [Prop::Ref, Prop::Id, Prop::Role]
                 .iter()
                 .any(|&name| before.attributes.get(name) != after.attributes.get(name));
@@ -263,7 +271,11 @@ fn subtree_contains_key(node: &WidgetNode, key: &str) -> bool {
             .any(|child| subtree_contains_key(child, key))
 }
 
-fn collect_popovers<'a>(node: &'a WidgetNode, out: &mut Vec<&'a WidgetNode>) {
+fn collect_popovers<'a>(
+    node: &'a WidgetNode,
+    out: &mut Vec<&'a WidgetNode>,
+    light_dismissible: &mut Vec<&'a WidgetNode>,
+) {
     mesh_core_elements::frame_work::visit(mesh_core_elements::frame_work::Pass::DisclosureRefresh);
     let hover_menu = source_element_tag(node) == "menu"
         && node
@@ -274,17 +286,22 @@ fn collect_popovers<'a>(node: &'a WidgetNode, out: &mut Vec<&'a WidgetNode>) {
     if (source_element_tag(node) == "popover" || hover_menu) && node.mesh_key().is_some() {
         out.push(node);
     }
+    if light_dismiss::is_light_dismissible(node) {
+        light_dismissible.push(node);
+    }
     for child in &node.children {
-        collect_popovers(child, out);
+        collect_popovers(child, out, light_dismissible);
     }
 }
 
 impl FrontendSurfaceComponent {
-    /// Re-read popovers, their triggers, and their open state from a freshly
-    /// built or patched tree. Pointer and deadline state carries over.
+    /// Re-read popovers, their triggers, their open state, and light-dismiss
+    /// elements from a freshly built or patched tree. Pointer and deadline state carries over.
     pub(super) fn refresh_disclosures(&mut self, tree: &WidgetNode) {
         let mut popovers = Vec::new();
-        collect_popovers(tree, &mut popovers);
+        let mut light_dismissible = Vec::new();
+        collect_popovers(tree, &mut popovers, &mut light_dismissible);
+        self.light_dismissals.refresh(&light_dismissible, &popovers);
         let mut previous = std::mem::take(&mut self.disclosures.entries);
         let mut newly_open_triggers = Vec::new();
         for popover in popovers {
@@ -484,7 +501,10 @@ impl FrontendSurfaceComponent {
             if in_popup {
                 captured = Some(key.clone());
             } else if on_trigger {
-                if disclosure.open_on == PopoverOpenOn::Click {
+                // Pressing in an open field places the caret, no more.
+                if disclosure.open_on == PopoverOpenOn::Click
+                    && !(disclosure.open && is_input_key(tree, &disclosure.trigger_key))
+                {
                     changes.push((key.clone(), !disclosure.open, DisclosureReason::Trigger));
                 }
             } else if disclosure.open {
@@ -743,7 +763,14 @@ impl FrontendSurfaceComponent {
                 DisclosureReason::Keyboard => Some(true),
                 _ => None,
             };
-            if let Some(visible) = visible {
+            let trigger = self
+                .disclosures
+                .entries
+                .get(popover_key)
+                .map(|disclosure| disclosure.trigger_key.as_str());
+            if let Some(visible) = visible
+                && !self.combobox_keeps_focus(tree, popover_key, trigger)
+            {
                 self.pending_embedded_popover_focus = Some(super::PendingPopoverFocus {
                     visible,
                     popover_key: Some(popover_key.to_owned()),

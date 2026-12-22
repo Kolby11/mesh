@@ -13667,3 +13667,75 @@ rebuilds), 3 runs:
 - `finalized_memo_speedup`: **2.20×–2.33×** (memo **41.18–42.46 ms** vs full **93.46–96.41 ms**;
   gate `>= 1.50×`).
 - `mesh-core-elements --release --lib style::`: 220 passed, 0 failed.
+
+## 2026-12-22 — Ed25519 verification in process
+
+Graph loading ran one `openssl pkeyutl` process and wrote three temporary files
+per signed module, one module after another. `ring`, already linked for TLS,
+now verifies in process. Every signature is still checked on every load and
+nothing is cached. The trusted key must be a PEM Ed25519 public key; malleated
+signatures, wrong keys and changed payloads are rejected.
+
+Workload: 100 verifications of one valid provenance record, debug build of
+`mesh-core-module`, 3 runs each on a machine running other builds:
+
+| | 100 modules |
+| --- | --- |
+| `openssl` process | 394–408 ms |
+| in process (`signature_verification_cost`, ignored test) | 23.4–25.4 ms |
+
+A shell with no signed modules spends nothing here in either version.
+
+## 2026-12-22 — Cost of whole-subtree fade damage
+
+A fading group now damages its subtree's painted bounds, shadow included, where
+it used to damage its own box and leave the rest stale. Workload:
+`fading_popup_profile` (ignored; `mesh-core-frontend-runtime`, release without
+LTO, CPU raster, 200 frames of an opacity animation on a 320×360 card with six
+rows and a 24 px shadow). Five alternating runs of one binary with a temporary
+switch, load average 11–13; ranges of the per-run p50:
+
+| Surface | own box | subtree | damaged pixels per frame |
+| --- | --- | --- | --- |
+| popup, 400×440 | 1.00–1.07 ms | 1.21–1.30 ms | 115,200 → 176,000 (whole surface) |
+| card in 1280×800 | 1.02–1.07 ms | 1.36–1.44 ms | 115,200 → 203,904 |
+| the same card skewed 12° | 1.54–1.58 ms | 2.17–2.34 ms | 115,200 → 228,448 |
+
+The added 0.2–0.8 ms per frame paints the pixels that were stale before. The
+popup reaches the whole surface through the existing two-thirds damage policy.
+No gate; GPU raster was not measured.
+
+## 2026-12-22 — Keyed lists reuse surviving rows
+
+A structural change to a keyed `{#for}` rebuilt every row. The compiler now keeps
+the nodes it built per key, with the item, the members and handlers the body
+reads, and the style they resolved in, and clones them while those are equal.
+Release without LTO, CPU raster, alternating runs of one binary (rebuilding every
+row against reusing), load average 7–14.
+
+`keyed_row_reuse_profile` (ignored; 90 rows, one item removed or added per frame,
+200 frames), 11 runs, ranges of the per-run p50:
+
+| | rebuilt | reused |
+| --- | --- | --- |
+| rows built in 200 frames | 17,900 | 100 |
+| `tree_build` | 4.03–5.11 ms | 1.64–1.92 ms |
+| frame | 9.58–11.07 ms | 7.06–8.59 ms |
+
+`launcher_typing_profile` (`MESH_TYPING_QUERY="n 2"`, 20 rounds, 5 runs), the
+keystroke that narrows the list, dock rows included:
+
+| Installed apps | rows built | median keystroke |
+| --- | --- | --- |
+| 60 | 17 → 6 | 6.3–7.4 → 6.0–7.1 ms |
+| 90 | 17 → 6 | 6.7–7.3 → 6.4–6.9 ms |
+| 300 (windowed) | 26 → 25 | 8.4–10.8 → 8.6–9.0 ms |
+
+The launcher gains little: the ranges overlap, and at 300 apps the results that
+appear were not in the previous window. Lists that gain or lose single items gain
+most. Reused rows are still restyled, laid out and diffed.
+Gates: `filtered_launcher_reuses_the_rows_that_stay` and
+`reused_rows_match_rebuilt_rows` count built rows.
+
+Comparing the container's size made every row miss in a list that grows with its
+rows; it is compared only when a rule has a container query.

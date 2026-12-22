@@ -49,19 +49,19 @@ impl ComputedStyle {
             row: row.em(),
             column: column.em(),
         };
-        self.resolve_em_gaps();
+        self.resolve_font_lengths();
     }
 
     pub(super) fn set_row_gap(&mut self, value: GapLength) {
         self.row_gap = value.px();
         self.gap_em.row = value.em();
-        self.resolve_em_gaps();
+        self.resolve_font_lengths();
     }
 
     pub(super) fn set_column_gap(&mut self, value: GapLength) {
         self.column_gap = value.px();
         self.gap_em.column = value.em();
-        self.resolve_em_gaps();
+        self.resolve_font_lengths();
     }
 }
 
@@ -1173,7 +1173,8 @@ fn parse_linear_gradient(value: &str) -> Option<(BackgroundPaint, u64)> {
         .strip_prefix("linear-gradient(")
         .and_then(|rest| rest.strip_suffix(')'))?;
     let parts = split_paint_list(inner)?;
-    let parts = parts.iter().map(|part| part.trim()).collect::<Vec<_>>();
+    let mut parts = parts.iter().map(|part| part.trim()).collect::<Vec<_>>();
+    let method = take_gradient_interpolation(&mut parts)?;
     let (angle_degrees, stop_parts, plain_vertical) = match parts.first() {
         Some(first) => match parse_linear_direction(first) {
             Some(GradientDirection::ToBottom) => (180.0, &parts[1..], true),
@@ -1186,7 +1187,10 @@ fn parse_linear_gradient(value: &str) -> Option<(BackgroundPaint, u64)> {
         return None;
     }
     let (colors, authored, current) = parse_gradient_stops(stop_parts)?;
-    if plain_vertical && authored.iter().all(Option::is_none) {
+    if plain_vertical
+        && method == ColorInterpolation::Auto
+        && authored.iter().all(Option::is_none)
+    {
         let paint = if colors.len() == 2 {
             BackgroundPaint::LinearGradient(StyleLinearGradient {
                 from: colors[0],
@@ -1197,10 +1201,11 @@ fn parse_linear_gradient(value: &str) -> Option<(BackgroundPaint, u64)> {
         };
         return Some((paint, current));
     }
-    let paint = BackgroundPaint::Gradient(StyleGradient {
-        geometry: GradientGeometry::Linear { angle_degrees },
-        stops: resolve_gradient_stops(colors, authored),
-    });
+    let paint = BackgroundPaint::Gradient(StyleGradient::new(
+        GradientGeometry::Linear { angle_degrees },
+        resolve_gradient_stops(colors, authored),
+        method,
+    ));
     Some((paint, current))
 }
 
@@ -1319,7 +1324,8 @@ fn parse_radial_gradient(value: &str) -> Option<(BackgroundPaint, u64)> {
         .strip_prefix("radial-gradient(")
         .and_then(|rest| rest.strip_suffix(')'))?;
     let parts = split_paint_list(inner)?;
-    let parts = parts.iter().map(|part| part.trim()).collect::<Vec<_>>();
+    let mut parts = parts.iter().map(|part| part.trim()).collect::<Vec<_>>();
+    let method = take_gradient_interpolation(&mut parts)?;
     let (shape, extent, center, stop_parts) = match parts.first() {
         Some(first) => match parse_radial_prelude(first) {
             Some(prelude) => (
@@ -1341,11 +1347,49 @@ fn parse_radial_gradient(value: &str) -> Option<(BackgroundPaint, u64)> {
         return None;
     }
     let (colors, authored, current) = parse_gradient_stops(stop_parts)?;
-    let paint = BackgroundPaint::Gradient(StyleGradient {
-        geometry: GradientGeometry::Radial { shape, extent, center },
-        stops: resolve_gradient_stops(colors, authored),
-    });
+    let paint = BackgroundPaint::Gradient(StyleGradient::new(
+        GradientGeometry::Radial { shape, extent, center },
+        resolve_gradient_stops(colors, authored),
+        method,
+    ));
     Some((paint, current))
+}
+
+/// Remove `in <space> [<hue> hue]` from a gradient's first part, where CSS
+/// allows it before or after the direction or shape. `None` when the method
+/// is malformed; `Auto` when there is none.
+fn take_gradient_interpolation(parts: &mut Vec<&str>) -> Option<ColorInterpolation> {
+    let Some(first) = parts.first().copied() else {
+        return Some(ColorInterpolation::Auto);
+    };
+    let start = if first.starts_with("in ") {
+        0
+    } else if let Some(index) = first.find(" in ") {
+        index + 1
+    } else {
+        return Some(ColorInterpolation::Auto);
+    };
+    let (before, clause) = (first[..start].trim(), &first[start..]);
+    let tokens = clause.split_whitespace().collect::<Vec<_>>();
+    let length = if tokens.get(3) == Some(&"hue") { 4 } else { 2 };
+    let method = ColorInterpolation::from_css(&tokens.get(..length)?.join(" "))?;
+    if tokens.len() == length {
+        if before.is_empty() {
+            parts.remove(0);
+        } else {
+            parts[0] = before;
+        }
+        return Some(method);
+    }
+    if !before.is_empty() {
+        return None;
+    }
+    let mut rest = clause;
+    for token in &tokens[..length] {
+        rest = rest.trim_start().strip_prefix(token)?;
+    }
+    parts[0] = rest.trim();
+    Some(method)
 }
 
 enum GradientDirection {
@@ -1777,6 +1821,79 @@ pub(super) fn parse_size_constraint(s: &str) -> Dimension {
     match s.trim() {
         "none" => Dimension::Auto,
         other => parse_dimension(other),
+    }
+}
+
+/// A box size as authored: resolved, or relative to the node's font.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum BoxSize {
+    Dimension(Dimension),
+    Font(FontLength),
+}
+
+pub(super) fn parse_box_size(value: &str) -> BoxSize {
+    match FontLength::parse(value) {
+        Some(length) => BoxSize::Font(length),
+        None => BoxSize::Dimension(parse_dimension(value)),
+    }
+}
+
+pub(super) fn parse_box_size_constraint(value: &str) -> BoxSize {
+    match FontLength::parse(value) {
+        Some(length) => BoxSize::Font(length),
+        None => BoxSize::Dimension(parse_size_constraint(value)),
+    }
+}
+
+/// `letter-spacing`: `normal` and unknown values are zero.
+pub(super) fn parse_letter_spacing(value: &str) -> BoxSize {
+    match FontLength::parse(value) {
+        Some(length) => BoxSize::Font(length),
+        None => BoxSize::Dimension(Dimension::Px(parse_px(value))),
+    }
+}
+
+/// `font-size-adjust`: a positive x-height ratio; anything else is `none`.
+pub(super) fn parse_font_size_adjust(value: &str) -> Option<f32> {
+    value
+        .trim()
+        .parse::<f32>()
+        .ok()
+        .filter(|ratio| ratio.is_finite() && *ratio > 0.0)
+}
+
+impl ComputedStyle {
+    pub(super) fn set_box_size(&mut self, slot: FontLengthSlot, size: BoxSize) {
+        match size {
+            BoxSize::Dimension(value) => {
+                self.set_font_length(slot, None);
+                match slot {
+                    FontLengthSlot::Width => self.width = value,
+                    FontLengthSlot::Height => self.height = value,
+                    FontLengthSlot::MinWidth => self.min_width = value,
+                    FontLengthSlot::MaxWidth => self.max_width = value,
+                    FontLengthSlot::MinHeight => self.min_height = value,
+                    FontLengthSlot::MaxHeight => self.max_height = value,
+                    FontLengthSlot::LetterSpacing => {}
+                }
+            }
+            BoxSize::Font(length) => self.set_font_length(slot, Some(length)),
+        }
+    }
+
+    pub(super) fn set_letter_spacing(&mut self, value: BoxSize) {
+        match value {
+            BoxSize::Font(length) => {
+                self.set_font_length(FontLengthSlot::LetterSpacing, Some(length));
+            }
+            BoxSize::Dimension(value) => {
+                self.set_font_length(FontLengthSlot::LetterSpacing, None);
+                self.letter_spacing = match value {
+                    Dimension::Px(px) => px,
+                    _ => 0.0,
+                };
+            }
+        }
     }
 }
 

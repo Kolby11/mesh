@@ -106,6 +106,22 @@ impl FrontendSurfaceComponent {
         )
     }
 
+    /// The file-backed component, local or a named export, that `recipe`
+    /// instantiates, with the module that compiled it.
+    pub(super) fn file_component(
+        &self,
+        recipe: &ComponentPropRecipe,
+    ) -> Option<(
+        &mesh_core_frontend::CompiledFrontendModule,
+        mesh_core_frontend::ResolvedLocalComponent,
+    )> {
+        self.local_component(&recipe.host, recipe.owner.as_deref(), &recipe.alias)
+            .or_else(|| {
+                self.exported_component(&recipe.host, recipe.owner.as_deref(), &recipe.alias)
+                    .and_then(Result::ok)
+            })
+    }
+
     /// Push `recipe`'s current prop values into the existing runtime of the
     /// local or named-export child `instance_key`, as a rebuild of that child
     /// would, without building it. `false` when the child is not a live
@@ -118,13 +134,7 @@ impl FrontendSurfaceComponent {
         if !self.runtimes.lock().unwrap().contains_key(instance_key) {
             return false;
         }
-        let Some((compiled, resolved)) = self
-            .local_component(&recipe.host, recipe.owner.as_deref(), &recipe.alias)
-            .or_else(|| {
-                self.exported_component(&recipe.host, recipe.owner.as_deref(), &recipe.alias)
-                    .and_then(Result::ok)
-            })
-        else {
+        let Some((compiled, resolved)) = self.file_component(recipe) else {
             return false;
         };
         let props_json = normalized_runtime_props_json(&recipe.props, &resolved.component);
@@ -326,6 +336,23 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                 None
             }
         }
+    }
+
+    fn take_built_rows(
+        &self,
+        instance_key: &str,
+        loop_start: usize,
+    ) -> Option<mesh_core_frontend::BuiltRows> {
+        self.take_kept_rows(instance_key, loop_start)
+    }
+
+    fn keep_built_rows(
+        &self,
+        instance_key: &str,
+        loop_start: usize,
+        rows: mesh_core_frontend::BuiltRows,
+    ) {
+        self.keep_rows(instance_key, loop_start, rows);
     }
 
     fn render_import(

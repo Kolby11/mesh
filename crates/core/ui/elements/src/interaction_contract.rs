@@ -359,17 +359,22 @@ pub enum InteractionTarget {
 
 /// The shared eligibility snapshot for one node during a tree walk.
 ///
-/// `child` carries ancestor state into descendants. Geometry is propagated for
-/// interactive targets because a zero-sized ancestor cannot provide a painted
-/// hit region, while semantic exposure intentionally does not depend on box
-/// size so structural wrappers remain available to accessibility consumers.
+/// `child` carries ancestor state into descendants. A zero-sized box is no
+/// target itself, but its overflow still paints and takes input unless it
+/// clips it. Semantic exposure intentionally does not depend on box size so
+/// structural wrappers remain available to accessibility consumers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NodeEligibility {
     visual_visible: bool,
     semantic_visible: bool,
     has_geometry: bool,
+    /// No zero-sized box on the path, this node's included, clips its contents.
+    shows_contents: bool,
     disabled: bool,
     inert: bool,
+    /// The node is the wrapper of a promoted popover, whose children are
+    /// presented on surfaces of their own.
+    popup_wrapper: bool,
 }
 
 impl NodeEligibility {
@@ -378,8 +383,10 @@ impl NodeEligibility {
         visual_visible: true,
         semantic_visible: true,
         has_geometry: true,
+        shows_contents: true,
         disabled: false,
         inert: false,
+        popup_wrapper: false,
     };
 
     /// Resolve the local state of a node without ancestor state.
@@ -390,18 +397,35 @@ impl NodeEligibility {
             && !attributes.hidden
             && !node.is_render_target()
             && !node.is_closed_container();
+        // The wrapper of a promoted popover is hidden from its parent surface's
+        // paint and input only: a popup shows its open popover.
+        let popup_wrapper = node.is_promoted_popover();
+        let presented = if popup_wrapper {
+            node.computed_style.display != Display::None
+                && matches!(node.computed_style.visibility, Visibility::Visible)
+                && !node.is_render_target()
+                && node.children.iter().any(WidgetNode::is_presented_popover)
+        } else {
+            visual_visible
+        };
+        let has_geometry = node_has_geometry(node);
         Self {
             visual_visible,
             // A control's parts draw its value; the host carries the semantics.
-            semantic_visible: visual_visible
+            semantic_visible: presented
                 && !attributes.aria_hidden
                 && !attributes.inert
                 && node.control_part().is_none(),
-            has_geometry: node_has_geometry(node),
+            has_geometry,
+            shows_contents: has_geometry
+                || (node.layout.width.is_finite()
+                    && node.layout.height.is_finite()
+                    && !node_clips_children(node)),
             disabled: node.state.contains(NodeState::DISABLED)
                 || attributes.disabled
                 || attributes.aria_disabled,
             inert: attributes.inert,
+            popup_wrapper,
         }
     }
 
@@ -410,10 +434,14 @@ impl NodeEligibility {
         let local = Self::local(node);
         Self {
             visual_visible: parent.visual_visible && local.visual_visible,
-            semantic_visible: parent.semantic_visible && local.semantic_visible,
-            has_geometry: parent.has_geometry && local.has_geometry,
+            semantic_visible: parent.semantic_visible
+                && local.semantic_visible
+                && (!parent.popup_wrapper || node.is_presented_popover()),
+            has_geometry: parent.shows_contents && local.has_geometry,
+            shows_contents: parent.shows_contents && local.shows_contents,
             disabled: parent.disabled || local.disabled,
             inert: parent.inert || local.inert,
+            popup_wrapper: local.popup_wrapper,
         }
     }
 
@@ -444,7 +472,7 @@ impl NodeEligibility {
 
     pub const fn allows(self, target: InteractionTarget) -> bool {
         match target {
-            InteractionTarget::Paint => self.visual_visible && self.has_geometry,
+            InteractionTarget::Paint => self.visual_visible && self.shows_contents,
             InteractionTarget::Semantics => self.semantic_visible,
             InteractionTarget::Pointer
             | InteractionTarget::Focus
@@ -457,6 +485,16 @@ impl NodeEligibility {
             // reached through the geometry-gated pointer walk.
             InteractionTarget::Tooltip => self.visual_visible && !self.disabled && !self.inert,
         }
+    }
+
+    /// Whether the node or anything beneath it can be `target`: a tree walk
+    /// looking for one goes on into nodes that admit it.
+    pub const fn admits(self, target: InteractionTarget) -> bool {
+        Self {
+            has_geometry: self.shows_contents,
+            ..self
+        }
+        .allows(target)
     }
 
     /// Whether this node can be used as a geometry-backed interactive target.
@@ -488,12 +526,14 @@ impl NodeEligibility {
                 && visual_visible
                 && !attributes.aria_hidden
                 && !attributes.inert,
-            has_geometry: parent.has_geometry,
+            has_geometry: parent.shows_contents,
+            shows_contents: parent.shows_contents,
             disabled: parent.disabled
                 || node.state.contains(NodeState::DISABLED)
                 || attributes.disabled
                 || attributes.aria_disabled,
             inert: parent.inert || attributes.inert,
+            popup_wrapper: false,
         }
     }
 }
@@ -535,7 +575,7 @@ pub fn node_can_receive_target(
         if node.id == target {
             return policy.allows(interaction);
         }
-        if !policy.allows(interaction) {
+        if !policy.admits(interaction) {
             return false;
         }
         node.children
@@ -569,11 +609,38 @@ fn local_transform_for(node: &WidgetNode, rect: LayoutRect) -> AffineTransform {
     AffineTransform::translation(rect.x, rect.y).then(node_transform_effect(node, rect))
 }
 
+/// The point `node` transforms about, in its own box. Popovers author it for
+/// the placement they ask for; when the compositor flips or slides the popup,
+/// the point stays where it was over the parent, which is at the trigger, as
+/// far as the moved box reaches. The default centre belongs to the box, not to
+/// the trigger, and does not move.
+pub fn used_transform_origin(node: &WidgetNode, width: f32, height: f32) -> (f32, f32) {
+    let origin = node.computed_style.transform_origin;
+    let authored = (origin.x.resolve(width), origin.y.resolve(height));
+    let displacement = match node.placed_popup() {
+        Some(placement) if origin != crate::style::TransformOrigin::default() => {
+            placement.displacement
+        }
+        _ => return authored,
+    };
+    let follow = |authored: f32, displacement: i32, size: f32| {
+        // An origin outside the box keeps its distance on the other side.
+        let overshoot = (-authored).max(authored - size).max(0.0);
+        if displacement == 0 {
+            authored
+        } else {
+            (authored - displacement as f32).clamp(-overshoot, size.max(0.0) + overshoot)
+        }
+    };
+    (
+        follow(authored.0, displacement.0, width),
+        follow(authored.1, displacement.1, height),
+    )
+}
+
 fn node_transform_effect(node: &WidgetNode, rect: LayoutRect) -> AffineTransform {
     let transform = node.computed_style.transform;
-    let origin = node.computed_style.transform_origin;
-    let origin_x = origin.x.resolve(rect.width);
-    let origin_y = origin.y.resolve(rect.height);
+    let (origin_x, origin_y) = used_transform_origin(node, rect.width, rect.height);
     let geometric = AffineTransform::translation(origin_x, origin_y)
         .then(AffineTransform::rotation(transform.rotation))
         .then(AffineTransform::skew(transform.skew_x, transform.skew_y))
@@ -761,6 +828,13 @@ impl LocalStateAttributes {
         }
         attributes
     }
+}
+
+/// Whether nothing beneath `node` shows outside its box.
+pub fn node_clips_children(node: &WidgetNode) -> bool {
+    node.computed_style.overflow_x.clips_contents()
+        || node.computed_style.overflow_y.clips_contents()
+        || crate::ShapeGeometry::clips_children(node)
 }
 
 fn node_has_geometry(node: &WidgetNode) -> bool {
@@ -1025,7 +1099,31 @@ mod tests {
     }
 
     #[test]
-    fn hidden_style_and_zero_geometry_do_not_paint_or_target() {
+    fn a_zero_sized_box_shows_its_contents_unless_it_clips_them() {
+        let mut holder = WidgetNode::new("box");
+        holder.layout.height = 40.0;
+        let mut child = WidgetNode::new("button");
+        child.layout.width = 10.0;
+        child.layout.height = 10.0;
+        holder.children.push(child);
+
+        let policy = node_eligibility(&holder);
+        let child = policy.child(&holder.children[0]);
+        assert!(!policy.can_target());
+        assert!(policy.allows(InteractionTarget::Paint));
+        assert!(policy.admits(InteractionTarget::Pointer));
+        assert!(child.can_target() && child.allows(InteractionTarget::Paint));
+
+        holder.computed_style.overflow_y = crate::style::Overflow::Hidden;
+        let policy = node_eligibility(&holder);
+        let child = policy.child(&holder.children[0]);
+        assert!(!policy.allows(InteractionTarget::Paint));
+        assert!(!policy.admits(InteractionTarget::Focus));
+        assert!(!child.can_target() && !child.allows(InteractionTarget::Paint));
+    }
+
+    #[test]
+    fn hidden_style_and_zero_geometry_do_not_target() {
         let mut node = WidgetNode::new("button");
         node.layout.width = 10.0;
         node.layout.height = 10.0;
@@ -1037,7 +1135,6 @@ mod tests {
         node.computed_style.display = Display::Flex;
         node.layout.width = 0.0;
         assert!(!node_eligibility(&node).can_target());
-        assert!(!node_eligibility(&node).allows(InteractionTarget::Paint));
     }
 
     #[test]
@@ -1075,5 +1172,33 @@ mod tests {
             child_id,
             InteractionTarget::Pointer
         ));
+    }
+
+    #[test]
+    fn transform_origin_follows_the_trigger_of_a_moved_popup() {
+        use crate::style::TransformOriginValue::{Percent, Px};
+        let origin = |x, y, displacement| {
+            let mut node = WidgetNode::new("box");
+            node.computed_style.transform_origin = crate::style::TransformOrigin { x, y };
+            node.set_placed_popup(Some(crate::PlacedPopup {
+                position: (0, 0),
+                displacement,
+            }));
+            used_transform_origin(&node, 200.0, 100.0)
+        };
+        assert_eq!(origin(Percent(50.0), Percent(0.0), (0, 0)), (100.0, 0.0));
+        // Flipped from below a 30px trigger to above it.
+        assert_eq!(
+            origin(Percent(50.0), Percent(0.0), (0, -140)),
+            (100.0, 100.0)
+        );
+        // Slid left, away from the output's edge.
+        assert_eq!(origin(Percent(50.0), Percent(0.0), (-60, 0)), (160.0, 0.0));
+        assert_eq!(origin(Percent(50.0), Percent(0.0), (-900, 0)), (200.0, 0.0));
+        assert_eq!(origin(Px(20.0), Px(-8.0), (0, -140)), (20.0, 108.0));
+        assert_eq!(
+            origin(Percent(50.0), Percent(50.0), (-60, -140)),
+            (100.0, 50.0)
+        );
     }
 }

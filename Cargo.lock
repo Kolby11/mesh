@@ -2478,6 +2478,7 @@ dependencies = [
  "mesh-core-surface-policy",
  "mesh-core-theme",
  "rayon",
+ "ring",
  "serde",
  "serde_json",
  "sha2",

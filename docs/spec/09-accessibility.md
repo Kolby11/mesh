@@ -26,7 +26,8 @@ Each `WidgetNode` contributes a semantic node with:
 | **focus metadata** | focusable, tab position, keyboard shortcut metadata from resolved keybinds |
 | **set size / position** | `aria-setsize` / `aria-posinset` (positive integers); a windowed `{#for}` list sets both on every built item so the unbuilt items still count |
 | **tab sets** | `tabs` is role `tab-list` (AccessKit `TabList`) and `tab` is role `tab`. A tab list publishes `aria-orientation` (`horizontal` or `vertical`; horizontal when absent or invalid), exposed as the AccessKit orientation, so a vertical list such as the Settings sidebar announces up/down arrows. Each visible tab, at any depth under its list and outside nested tab lists, gets `position_in_set` and `set_size` automatically; an authored `aria-posinset` / `aria-setsize` wins and hidden tabs are not counted |
-| **relationships** | parent/child order, tooltip ownership, popover trigger ↔ surface |
+| **listboxes** | `role="combobox"`, `role="listbox"` and `role="option"` map to AccessKit `EditableComboBox`, `ListBox` and `ListBoxOption`; options are numbered like tabs |
+| **relationships** | parent/child order, tooltip ownership, popover trigger ↔ surface, and the active option of a focused [combobox](../frontend/elements.md#combobox) as its active descendant |
 
 Core elements come with correct default semantics — a `button` is focusable
 with role `button` without author work. Authors add meaning, not plumbing.
@@ -64,8 +65,13 @@ Rules:
   reactively like any attribute.
 - A `<popover>` trigger (its `anchor-ref` target) exposes `expanded=true`
   when any anchored popover is open and `expanded=false` when all are closed.
-  This overrides authored `aria-expanded` and includes popovers hidden from
-  the semantic tree, such as those promoted to a child surface.
+  This overrides authored `aria-expanded`.
+- An open popover promoted to a child surface is published once, in its parent
+  surface's tree below the element it is authored in, with bounds where the
+  compositor placed the popup. A closed one, or one playing its exit, is not
+  published. Its text does not name the elements around it. References from
+  inside it look for a name there first, then around it; references from
+  outside find a popup's names only when nothing nearer has them.
 - All author-facing text is localizable ([07](07-i18n.md)) — accessible
   names go through the same catalogs as visible strings.
 - Surface roots declare `mesh.accessibility: { role, label }` in the
@@ -78,9 +84,10 @@ Rules:
 
 The compiler/render pipeline maps semantic nodes to AccessKit: roles, names,
 values, states, set size and position, and keyboard shortcut metadata flow into the platform
-accessibility tree per surface, including promoted child surfaces (popovers)
-— focus and semantics cross the surface boundary with the component tree,
-so a popover reads as part of its logical parent.
+accessibility tree per surface, including promoted popovers — focus and
+semantics cross the surface boundary with the component tree, so a popover
+reads as part of its logical parent. The content of a widget promoted to a
+window of its own is not published yet (**target**).
 
 ## 4. Keyboard access
 

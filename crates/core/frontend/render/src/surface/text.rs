@@ -9,7 +9,9 @@ use cosmic_text::{
 };
 use mesh_core_elements::Color;
 use mesh_core_elements::lru::ByteLruCache;
-use mesh_core_elements::style::{FontStyle, TextAlign, TextDirection, WhiteSpace};
+use mesh_core_elements::style::{
+    FontMetrics, FontMetricsQuery, FontStyle, TextAlign, TextDirection, WhiteSpace,
+};
 use mesh_core_elements::{TextMeasureContext, TextMeasureRevisions};
 use mesh_core_resources::resource_revision;
 use skia_safe::{
@@ -119,7 +121,13 @@ struct TextEngine {
     measurer_base: u64,
     measurer_revision: u64,
     metrics: TextCacheMetrics,
+    /// Face metrics read for the current [`Self::measurer_revision`].
+    font_metrics: HashMap<FontMetricsKey, FontMetrics>,
+    font_metrics_revision: u64,
 }
+
+/// Family, weight and whether the face is italic.
+type FontMetricsKey = (String, u16, bool);
 
 /// File-backed faces the text engine keeps loaded across an idle release.
 /// A surface's own text uses a handful; a fallback scan loads every face.
@@ -130,6 +138,14 @@ const MAX_ALIAS_SETS: u64 = 64;
 
 thread_local! {
     static RENDERER: RefCell<TextRenderer> = RefCell::new(TextRenderer::new());
+}
+
+/// Let style resolution size `ch`, `ex` and `font-size-adjust` from the fonts
+/// text is drawn with.
+pub fn install_font_metrics() {
+    mesh_core_elements::style::set_font_metrics_source(|query| {
+        RENDERER.with(|renderer| renderer.borrow().font_metrics(query))
+    });
 }
 
 pub struct SharedTextMeasurer;
@@ -509,8 +525,17 @@ impl TextRenderer {
                     glyph_cache_active: true,
                     ..Default::default()
                 },
+                font_metrics: HashMap::new(),
+                font_metrics_revision: 0,
             }),
         }
+    }
+
+    /// Metrics of the face `query` draws Latin text with.
+    pub fn font_metrics(&self, query: &FontMetricsQuery<'_>) -> FontMetrics {
+        let mut engine = self.engine.borrow_mut();
+        engine.ensure_font_system();
+        engine.font_metrics(query)
     }
 
     pub fn cache_metrics(&self) -> TextCacheMetrics {
@@ -1125,7 +1150,19 @@ impl TextRenderer {
         anchor: (f32, f32),
         focus: (f32, f32),
     ) -> Option<TextSelectionGeometry> {
-        let context = style.context(text, max_width);
+        self.selection_geometry_in_context(&style.context(text, max_width), align, anchor, focus)
+    }
+
+    /// The selection between two points in the layout that measuring and
+    /// painting `context` use.
+    pub fn selection_geometry_in_context(
+        &self,
+        context: &TextMeasureContext<'_>,
+        align: TextAlign,
+        anchor: (f32, f32),
+        focus: (f32, f32),
+    ) -> Option<TextSelectionGeometry> {
+        let text = context.text;
         let mut engine = self.engine.borrow_mut();
         engine.ensure_font_system();
         let (_, metrics, width, text_align) = text_config(
@@ -1140,7 +1177,7 @@ impl TextRenderer {
             align,
         );
         let params = TextLayoutParams::from_context(
-            &context,
+            context,
             align,
             engine.resource_revision,
             engine.measurer_revision,
@@ -1422,6 +1459,23 @@ fn glyph_pages_accept(entry: &GlyphAtlasEntry) -> bool {
     entry.image.width() as u32 <= MAX_PAGED_GLYPH && entry.image.height() as u32 <= MAX_PAGED_GLYPH
 }
 
+/// How far a glyph's outline rises above the baseline, for fonts whose tables
+/// carry no x-height.
+fn glyph_height(font_system: &mut FontSystem, key: CacheKey) -> Option<f32> {
+    use swash::zeno::Command;
+    SwashCache::new()
+        .get_outline_commands_uncached(font_system, key)?
+        .iter()
+        .filter_map(|command| match command {
+            Command::MoveTo(point)
+            | Command::LineTo(point)
+            | Command::CurveTo(_, _, point)
+            | Command::QuadTo(_, point) => Some(point.y),
+            Command::Close => None,
+        })
+        .reduce(f32::max)
+}
+
 // Swash 0.2 retains variation coordinates between scaler builds. After a
 // variable weight, static faces can miss the hinting cache on every glyph.
 #[derive(Default)]
@@ -1610,6 +1664,73 @@ impl TextEngine {
         }
     }
 
+    fn font_metrics(&mut self, query: &FontMetricsQuery<'_>) -> FontMetrics {
+        if self.font_metrics_revision != self.measurer_revision {
+            self.font_metrics.clear();
+            self.font_metrics_revision = self.measurer_revision;
+        }
+        let key = (
+            query.font_family.to_owned(),
+            query.font_weight,
+            query.font_style == FontStyle::Italic,
+        );
+        if let Some(metrics) = self.font_metrics.get(&key) {
+            return *metrics;
+        }
+        let metrics = self.read_font_metrics(query);
+        self.font_metrics.insert(key, metrics);
+        metrics
+    }
+
+    fn read_font_metrics(&mut self, query: &FontMetricsQuery<'_>) -> FontMetrics {
+        const SIZE: f32 = 1000.0;
+        let attrs = text_attrs(
+            &self.font_system,
+            &self.font_aliases,
+            query.font_family,
+            SIZE,
+            query.font_weight,
+            query.font_style,
+            0.0,
+            "",
+        );
+        let mut buffer = Buffer::new(&mut self.font_system, Metrics::new(SIZE, SIZE));
+        buffer.borrow_with(&mut self.font_system).set_text(
+            "0x",
+            &attrs.as_attrs(),
+            Shaping::Advanced,
+            None,
+        );
+        buffer.shape_until_scroll(&mut self.font_system, false);
+        let glyph = |index: usize| {
+            buffer
+                .layout_runs()
+                .flat_map(|run| run.glyphs)
+                .find(|glyph| glyph.start == index)
+        };
+        let fallback = FontMetrics::default();
+        let positive = |value: &f32| value.is_finite() && *value > 0.0;
+        let zero_advance = glyph(0).map(|glyph| glyph.w / SIZE);
+        let x_glyph = glyph(1).map(|glyph| glyph.physical((0.0, 0.0), 1.0).cache_key);
+        FontMetrics {
+            zero_advance: zero_advance
+                .filter(positive)
+                .unwrap_or(fallback.zero_advance),
+            x_height: x_glyph
+                .and_then(|key| {
+                    let font = self.font_system.get_font(key.font_id, key.font_weight)?;
+                    let metrics = font.metrics();
+                    metrics
+                        .x_height
+                        .map(|height| height / f32::from(metrics.units_per_em))
+                        .filter(positive)
+                        .or_else(|| Some(glyph_height(&mut self.font_system, key)? / SIZE))
+                })
+                .filter(positive)
+                .unwrap_or(fallback.x_height),
+        }
+    }
+
     fn revisions(&mut self) -> TextMeasureRevisions {
         self.ensure_font_system();
         TextMeasureRevisions {
@@ -1760,6 +1881,20 @@ impl mesh_core_elements::TextMeasurer for SharedTextMeasurer {
 }
 
 impl SharedTextMeasurer {
+    pub fn selection_geometry_in_context(
+        &self,
+        context: &TextMeasureContext<'_>,
+        align: TextAlign,
+        anchor: (f32, f32),
+        focus: (f32, f32),
+    ) -> Option<TextSelectionGeometry> {
+        RENDERER.with(|renderer| {
+            renderer
+                .borrow()
+                .selection_geometry_in_context(context, align, anchor, focus)
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn render_on_path(
         &self,
@@ -2471,6 +2606,269 @@ mod tests {
         assert!(full_height > 2.5 * line);
         assert!((height - 2.0 * line).abs() < 1.0, "height {height}");
         assert!(width <= 80.0);
+    }
+
+    fn typeset(family: &'static str, size: f32) -> TextPaintStyle<'static> {
+        TextPaintStyle {
+            font_family: family,
+            font_size: size,
+            font_weight: 400,
+            font_style: FontStyle::Normal,
+            letter_spacing: 0.0,
+            line_height: 1.4,
+            text_direction: TextDirection::Ltr,
+            white_space: WhiteSpace::Normal,
+            language: "",
+            shaping_features: "",
+        }
+    }
+
+    /// The first of `families` installed here for which `usable` holds.
+    fn installed_family(
+        renderer: &TextRenderer,
+        families: &[&'static str],
+        usable: impl Fn(&'static str) -> bool,
+    ) -> Option<&'static str> {
+        renderer.measure("load", "sans-serif", 14.0, None);
+        let found = families.iter().copied().find(|family| {
+            named_family_is_available(&renderer.engine.borrow().font_system, family)
+                && usable(family)
+        });
+        if found.is_none() {
+            eprintln!("skipped: none of {families:?} is installed");
+        }
+        found
+    }
+
+    /// Ink bounds of `text` painted at (20, 20), as `(left, right, top, bottom)`.
+    fn ink(
+        renderer: &TextRenderer,
+        text: &str,
+        style: TextPaintStyle<'_>,
+        wrap: Option<f32>,
+    ) -> (u32, u32, u32, u32) {
+        let (width, height) = (900, 400);
+        let mut buffer = PixelBuffer::new(width, height);
+        let mut session = PixelCanvasSession::new(&mut buffer);
+        session.with_canvas(|canvas| {
+            renderer.render_clipped_on_canvas_with_text_style(
+                text,
+                style,
+                TextAlign::Left,
+                Color::BLACK,
+                canvas,
+                20,
+                20,
+                (0, 0, width, height),
+                wrap,
+            );
+        });
+        drop(session);
+        let mut bounds = (u32::MAX, 0, u32::MAX, 0);
+        for (index, pixel) in buffer.data().chunks_exact(4).enumerate() {
+            if pixel[3] > 40 {
+                let (x, y) = (index as u32 % width, index as u32 / width);
+                bounds = (
+                    bounds.0.min(x),
+                    bounds.1.max(x),
+                    bounds.2.min(y),
+                    bounds.3.max(y),
+                );
+            }
+        }
+        assert!(bounds.0 != u32::MAX, "{text:?} painted nothing");
+        bounds
+    }
+
+    #[test]
+    fn kerning_narrows_measured_and_painted_text_alike() {
+        let renderer = TextRenderer::new();
+        let text = "AVAVAVAVAV";
+        let measure = |style| renderer.measure_text_style(text, style, None).0;
+        let without = |family| TextPaintStyle {
+            shaping_features: "kern=0",
+            ..typeset(family, 40.0)
+        };
+        let Some(family) = installed_family(
+            &renderer,
+            &["DejaVu Sans", "Liberation Sans", "Noto Sans", "Rubik"],
+            |family| measure(typeset(family, 40.0)) < measure(without(family)) - 2.0,
+        ) else {
+            return;
+        };
+        let measured = measure(without(family)) - measure(typeset(family, 40.0));
+        let painted = ink(&renderer, text, without(family), None).1 as f32
+            - ink(&renderer, text, typeset(family, 40.0), None).1 as f32;
+        assert!(
+            (measured - painted).abs() <= 1.5,
+            "{family}: kerning takes {measured}px measured and {painted}px painted"
+        );
+    }
+
+    #[test]
+    fn tabular_numbers_give_every_digit_one_advance() {
+        let renderer = TextRenderer::new();
+        let width = |family, digit: char, features| {
+            let style = TextPaintStyle {
+                shaping_features: features,
+                ..typeset(family, 40.0)
+            };
+            let text = digit.to_string().repeat(8);
+            renderer.measure_text_style(&text, style, None).0
+        };
+        let Some(family) = installed_family(
+            &renderer,
+            &[
+                "Inter",
+                "Rubik",
+                "Gabarito",
+                "TeX Gyre Heros",
+                "TeX Gyre Pagella",
+            ],
+            |family| {
+                (width(family, '1', "pnum") - width(family, '0', "pnum")).abs() > 2.0
+                    && (width(family, '1', "tnum") - width(family, '0', "tnum")).abs() < 0.01
+            },
+        ) else {
+            return;
+        };
+        for digit in '1'..='9' {
+            assert!(
+                (width(family, digit, "tnum") - width(family, '0', "tnum")).abs() < 0.01,
+                "{family}: {digit} differs from 0"
+            );
+        }
+        // A digit pushed along by eight others lands on the same pixel.
+        let style = TextPaintStyle {
+            shaping_features: "tnum",
+            ..typeset(family, 40.0)
+        };
+        let ones = ink(&renderer, "111111110", style, None).1;
+        let zeros = ink(&renderer, "000000000", style, None).1;
+        assert!(ones.abs_diff(zeros) <= 1, "{family}: {ones} and {zeros}");
+    }
+
+    #[test]
+    fn tracking_moves_painted_glyphs_as_far_as_it_widens_the_measure() {
+        let renderer = TextRenderer::new();
+        let plain = typeset("sans-serif", 24.0);
+        for spacing in [-1.0, 2.0, 5.0] {
+            let tracked = TextPaintStyle {
+                letter_spacing: spacing,
+                ..plain
+            };
+            let widened = renderer.measure_text_style("HHHHHHHH", tracked, None).0
+                - renderer.measure_text_style("HHHHHHHH", plain, None).0;
+            assert!(
+                (widened - 8.0 * spacing).abs() < 0.1,
+                "{spacing}: {widened}"
+            );
+            let moved = ink(&renderer, "HHHHHHHH", tracked, None).1 as f32
+                - ink(&renderer, "HHHHHHHH", plain, None).1 as f32;
+            assert!((moved - 7.0 * spacing).abs() <= 1.0, "{spacing}: {moved}");
+        }
+    }
+
+    #[test]
+    fn leading_spaces_measured_and_painted_lines_alike() {
+        let renderer = TextRenderer::new();
+        for line_height in [1.0, 1.4, 2.0] {
+            let style = TextPaintStyle {
+                line_height,
+                ..typeset("sans-serif", 20.0)
+            };
+            let (_, height) = renderer.measure_text_style("H\nH\nH\nH", style, None);
+            assert!(
+                (height - 4.0 * 20.0 * line_height).abs() < 0.1,
+                "{line_height}: {height}"
+            );
+            let one = ink(&renderer, "H", style, None).3;
+            let four = ink(&renderer, "H\nH\nH\nH", style, None).3;
+            let expected = 3.0 * 20.0 * line_height;
+            assert!(
+                ((four - one) as f32 - expected).abs() <= 1.0,
+                "{line_height}: last line {} below the first, not {expected}",
+                four - one
+            );
+        }
+    }
+
+    #[test]
+    fn font_metrics_describe_the_glyphs_text_is_drawn_with() {
+        let renderer = TextRenderer::new();
+        let Some(family) = installed_family(
+            &renderer,
+            &["DejaVu Sans", "Liberation Sans", "Noto Sans"],
+            |_| true,
+        ) else {
+            return;
+        };
+        let query = |font_family| FontMetricsQuery {
+            font_family,
+            font_weight: 400,
+            font_style: FontStyle::Normal,
+        };
+        let metrics = renderer.font_metrics(&query(family));
+        let zeros = renderer
+            .measure("0".repeat(60).as_str(), family, 15.0, None)
+            .0;
+        assert!((metrics.zero_advance * 15.0 * 60.0 - zeros).abs() < 0.5);
+        let (_, _, top, bottom) = ink(&renderer, "x", typeset(family, 200.0), None);
+        assert!(
+            (metrics.x_height * 200.0 - (bottom - top + 1) as f32).abs() <= 2.0,
+            "x-height {} for {} painted rows",
+            metrics.x_height * 200.0,
+            bottom - top + 1
+        );
+
+        renderer.set_font_aliases(HashMap::from([(
+            String::from("Body"),
+            String::from("DejaVu Sans Mono"),
+        )]));
+        let body = renderer.font_metrics(&query("Body"));
+        let mono = renderer.font_metrics(&query("DejaVu Sans Mono"));
+        assert_eq!(body, mono, "an alias has the metrics of its face");
+    }
+
+    #[test]
+    fn text_fits_the_box_it_was_measured_for_at_every_output_scale() {
+        let renderer = TextRenderer::new();
+        let mut broken = Vec::new();
+        for family in [
+            "DejaVu Sans Mono",
+            "JetBrainsMono Nerd Font",
+            "DejaVu Sans",
+            "Fira Code",
+        ] {
+            for size in 8..=32 {
+                for scale in [1.0, 1.2, 1.25, 1.5, 1.6, 1.75, 2.0] {
+                    let logical = typeset(family, size as f32);
+                    let device = TextPaintStyle {
+                        font_size: size as f32 * scale,
+                        ..logical
+                    };
+                    for text in ["Applications", "ten chars!", "one two three four five"] {
+                        let width = renderer.measure_text_style(text, logical, None).0.ceil();
+                        let painted = renderer.measure_text_style(text, device, None).0;
+                        let room = super::super::painter::text_room(width * scale);
+                        if painted > room {
+                            broken.push((family, size, scale, painted - room));
+                        }
+                        let lines = renderer.measure_text_style(text, device, Some(room)).1;
+                        assert!(
+                            lines < 2.0 * device.font_size * device.line_height,
+                            "{family} {size}px at {scale} wraps {text:?}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(
+            broken.is_empty(),
+            "{} cases, first {:?}",
+            broken.len(),
+            &broken[..broken.len().min(6)]
+        );
     }
 
     #[test]

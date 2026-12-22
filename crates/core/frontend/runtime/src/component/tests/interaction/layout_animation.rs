@@ -99,6 +99,12 @@ fn layout_change_paints_from_the_previous_rect_toward_the_final_layout() {
         "the painted width grows monotonically: {widths:?}"
     );
     assert_eq!(*widths.last().unwrap(), 300.0);
+    // The last fraction of a pixel snaps onto the final box while the track
+    // still has a moment to run.
+    if let Some(ends_at) = component.layout_animator.next_deadline() {
+        std::thread::sleep(ends_at.saturating_duration_since(Instant::now()));
+        paint(&mut component);
+    }
     assert!(component.layout_animator.is_idle());
     // The label keeps its own final rect: content never re-wraps.
     assert_eq!(node(&component, "label").paint_geometry, None);
@@ -140,6 +146,23 @@ fn css_geometry_transition_supplies_timing_but_never_interpolates_layout() {
     );
     let painted = painted_widths(&mut component);
     assert_eq!(*painted.last().unwrap(), 300.0);
+}
+
+#[test]
+fn explicit_transition_none_lands_box_moves_at_once() {
+    let source = SOURCE.replace(
+        "transition: width 200ms linear, background-color 200ms linear;",
+        "transition: none;",
+    );
+    let mut component = test_frontend_component(&source);
+    paint(&mut component);
+    paint(&mut component);
+    toggle(&mut component);
+    paint(&mut component);
+    let card = node(&component, "card");
+    assert_eq!(card.layout.width, 300.0);
+    assert_eq!(card.paint_geometry, None);
+    assert!(component.layout_animator.is_idle());
 }
 
 #[test]

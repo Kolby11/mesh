@@ -167,6 +167,7 @@ props! {
     Label = "label": Text, LAYOUT | PAINT | A11Y;
     Lang = "lang": Text, LAYOUT | PAINT | A11Y;
     Layer = "layer": Number, PAINT;
+    LightDismiss = "light-dismiss": Bool, STRUCTURE;
     Masked = "masked": Bool, PAINT;
     Material = "material": Text, PAINT;
     MaterialSource = "material-source": Text, PAINT;

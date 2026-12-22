@@ -478,14 +478,23 @@ pub struct KeyedTemplateList {
     pub valid_keys: bool,
     /// Its items contain keyed loops, so a changed item may change shape.
     pub nested: bool,
-    /// The keyed loops inside an item, outermost first, when each one's
-    /// iterable and key read only loop variables. A changed item whose inner
-    /// loops keep their keys is then patched in place; without them it is
-    /// rebuilt.
+    /// The keyed loops inside an item, outermost first, when each one's key
+    /// reads only loop variables. A changed item whose inner loops keep their
+    /// keys is then patched in place; without them it is rebuilt.
     pub inner_loops: Option<Arc<[InnerKeyedLoop]>>,
     /// Static item-field dependency of a plain key reference, excluding the item name.
     pub key_path: Option<Arc<[String]>>,
     pub keys: Arc<[serde_json::Value]>,
+}
+
+impl KeyedTemplateList {
+    /// The inner loops whose iterable may change without the item changing.
+    pub fn state_reading_loops(&self) -> impl Iterator<Item = &InnerKeyedLoop> {
+        self.inner_loops
+            .iter()
+            .flat_map(|loops| loops.iter())
+            .filter(|inner| inner.reads_state)
+    }
 }
 
 /// A keyed `{#for}` nested in the items of a [`KeyedTemplateList`].
@@ -498,14 +507,25 @@ pub struct InnerKeyedLoop {
     pub parent: Option<usize>,
     pub item_name: String,
     pub iterable: String,
+    /// The iterable reads something besides loop variables, or calls a
+    /// function, so what it iterates can change while the item does not.
+    pub reads_state: bool,
     pub key: String,
 }
+
+/// The arrays an item's inner loops iterated when its nodes were built, one
+/// per loop entered, in build order. Written only while the item is built:
+/// retained copies of its nodes share it.
+pub type InnerIterations = Arc<std::sync::Mutex<Vec<serde_json::Value>>>;
 
 #[derive(Debug, Clone)]
 #[doc(hidden)]
 pub struct KeyedTemplateItem {
     pub list: Arc<KeyedTemplateList>,
     pub index: usize,
+    /// Present when an inner loop reads state: without it a changed iterable
+    /// could not be compared with the one on screen.
+    pub inner_iterations: Option<InnerIterations>,
 }
 
 /// Typed metadata added while component trees are composed.
@@ -518,6 +538,19 @@ pub struct WidgetCompositionMetadata {
     /// Synthetic node that holds one embedded component instance. Layout
     /// treats a sole authored root below it as the parent's flex item.
     pub component_wrapper: bool,
+    /// Where the compositor shows this node's popup.
+    pub placed_popup: Option<PlacedPopup>,
+}
+
+/// Where the popup of a promoted popover is on its parent surface, in layout
+/// units and without the popup's paint reserve.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PlacedPopup {
+    /// Top-left corner of the popover's box in the parent surface.
+    pub position: (i32, i32),
+    /// How far the compositor moved the box from its authored placement to
+    /// keep it on the output, by a flip, a slide or both.
+    pub displacement: (i32, i32),
 }
 
 /// A node produced by evaluating a template against script state.
@@ -704,8 +737,10 @@ impl WidgetNode {
             .get(Prop::DataMeshElement)
             .map(String::as_str)
             .unwrap_or(self.tag.as_str());
-        matches!(source, "dialog" | "sheet" | "menu")
-            && self.attributes.get(Prop::Open).is_some_and(|value| {
+        matches!(
+            source,
+            "dialog" | "sheet" | "menu" | "details" | "accordion"
+        ) && self.attributes.get(Prop::Open).is_some_and(|value| {
                 let value = value.trim();
                 value.is_empty()
                     || value == "0"
@@ -937,6 +972,25 @@ impl WidgetNode {
 
     pub fn is_promoted_popover(&self) -> bool {
         self.composition.promoted_popover
+    }
+
+    pub fn placed_popup(&self) -> Option<PlacedPopup> {
+        self.composition.placed_popup
+    }
+
+    pub fn set_placed_popup(&mut self, placement: Option<PlacedPopup>) {
+        self.composition.placed_popup = placement;
+    }
+
+    /// Whether `self` is a popover directly inside its promoted wrapper that a
+    /// popup shows. Nothing else in the wrapper is on any surface.
+    pub(crate) fn is_presented_popover(&self) -> bool {
+        self.attributes
+            .get(Prop::DataMeshElement)
+            .map(String::as_str)
+            .unwrap_or(self.tag.as_str())
+            == "popover"
+            && self.is_popover_open()
     }
 
     pub fn mark_promoted_window(&mut self) {

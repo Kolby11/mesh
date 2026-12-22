@@ -1841,6 +1841,19 @@ pub struct SurfaceOutputHint<'a> {
     pub output: &'a str,
 }
 
+/// What a module action's handler did.
+#[derive(Debug)]
+pub enum ModuleActionOutcome {
+    Ran {
+        requests: Vec<CoreRequest>,
+        /// The surface should be shown and given the keyboard.
+        focus: bool,
+    },
+    /// The handler raised an error, does not exist, or its component never
+    /// started. No request it made is issued.
+    Failed,
+}
+
 pub trait ShellComponent: Send {
     fn set_paint_context(&mut self, _context: mesh_core_render::PaintContext) {}
     fn id(&self) -> &str;
@@ -2255,6 +2268,20 @@ pub trait ShellComponent: Send {
     ) -> Option<Result<Vec<CoreRequest>, ComponentError>> {
         None
     }
+    /// Ids of the actions the module declares in `mesh.contributes.actions`.
+    fn module_actions(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// Run the handler of a declared module action with the arguments its
+    /// manifest gives it. `None` when the module declares no such action.
+    /// Script failures are recorded by the component and reported as
+    /// [`ModuleActionOutcome::Failed`].
+    fn invoke_module_action(
+        &mut self,
+        _action: &str,
+    ) -> Option<Result<ModuleActionOutcome, ComponentError>> {
+        None
+    }
     /// Return a child-surface subtree normalized to child-local coordinates,
     /// for debug layout overlays on promoted popups. `content_offset` must be
     /// the same `(pad_left, pad_top)` passed to `paint_child_surface` for
@@ -2318,6 +2345,31 @@ pub trait ShellComponent: Send {
     /// own client, and keyboard focus has moved to the pressed surface.
     fn pointer_pressed_on_other_surface(&mut self) -> Result<Vec<CoreRequest>, ComponentError> {
         Ok(Vec::new())
+    }
+    /// Whether the component shows something an interaction elsewhere should
+    /// dismiss, so the compositor must report presses outside the shell.
+    /// Polled every shell turn; keep it a field read.
+    fn awaits_outside_interaction(&self) -> bool {
+        false
+    }
+    /// The user interacted outside every shell surface: a press landed
+    /// elsewhere, or (`focus_left`) the keyboard moved to another client on a
+    /// compositor that does not report such presses.
+    fn interacted_outside_shell(
+        &mut self,
+        _focus_left: bool,
+    ) -> Result<Vec<CoreRequest>, ComponentError> {
+        Ok(Vec::new())
+    }
+    /// Tell the component where the popup of the child popover `node_key` is.
+    /// `None` when the popup is gone. Returns whether pixels already painted
+    /// for the popup are wrong there, so they must not be presented.
+    fn set_child_popup_placement(
+        &mut self,
+        _node_key: &str,
+        _placement: Option<mesh_core_elements::PlacedPopup>,
+    ) -> bool {
+        false
     }
     /// Borrowed variant for hot reconciliation paths. Implementations can
     /// compare against their existing state before allocating an owned set.

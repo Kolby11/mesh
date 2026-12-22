@@ -42,14 +42,20 @@ pub(super) fn annotate_runtime_tree(
 
 mod activation;
 mod animation;
+mod animation_lifecycle;
+mod combobox;
+mod details;
 mod diagnostics;
 mod disclosure;
+mod error_cards;
 mod gestures;
 mod key_scopes;
 mod layout_animation;
 mod keybinds;
+mod light_dismiss;
 mod navigation;
 mod policy;
 mod primitives;
 mod pseudo;
 mod reflow;
+mod stagger;

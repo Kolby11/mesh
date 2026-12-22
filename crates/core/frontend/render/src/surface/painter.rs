@@ -6,6 +6,8 @@ mod material;
 pub(crate) use material::NamedRenderPicture;
 mod rounded;
 mod text;
+#[cfg(test)]
+pub(in crate::surface) use text::text_room;
 pub use text::{KeyHint, KeyHintCorner};
 mod tree;
 mod widgets;

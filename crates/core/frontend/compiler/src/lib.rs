@@ -30,12 +30,13 @@ pub use compile::{
     compile_frontend_module_revision, is_frontend_module, validate_component_import_props,
 };
 pub use render::{
+    BuiltRows,
     PreparedComponentStyleRules, TemplateBindingPatch, build_embedded_widget_tree_from_component,
     build_embedded_widget_tree_from_component_with_prepared_styles,
     build_embedded_widget_tree_from_component_with_prepared_styles_and_owner,
-    NestedItemLocals, build_widget_tree_from_component, keyed_template_list_member,
-    patch_template_bindings, rebind_nested_keyed_item,
-    props_settings_schema, refresh_keyed_template_items, refresh_keyed_template_list,
+    build_keyed_template_item, build_widget_tree_from_component, keyed_template_list_member,
+    patch_template_bindings, props_settings_schema, rebind_nested_keyed_item,
+    NestedItemRebind, refresh_keyed_template_items, refresh_keyed_template_list, replaceable_keyed_item_len,
     resolve_css_props,
 };
 pub use tags::UiTag;
@@ -163,6 +164,15 @@ pub trait FrontendCompositionResolver {
             failed: false,
         })
     }
+
+    /// The rows of the `{#for}` at `loop_start` that the last build passed to
+    /// [`Self::keep_built_rows`], unless this build already kept newer ones or
+    /// the theme or locale changed.
+    fn take_built_rows(&self, _instance_key: &str, _loop_start: usize) -> Option<BuiltRows> {
+        None
+    }
+
+    fn keep_built_rows(&self, _instance_key: &str, _loop_start: usize, _rows: BuiltRows) {}
 
     /// Build an imported component. A resolver that only evaluates
     /// expressions, such as a preview evaluator, renders none.
@@ -352,19 +362,20 @@ fn keyed_loop_has_nested_loops(repetition: &mesh_core_component::template::ForNo
 }
 
 /// The keyed loops inside a nested keyed loop's items, outermost first, when
-/// every one's iterable and key read only loop variables. Their key sequences
-/// are then a function of the outer item alone.
+/// every one's key reads only loop variables. Their key sequences are then a
+/// function of the outer item and the arrays the loops iterate.
 fn nested_keyed_loops(
     repetition: &mesh_core_component::template::ForNode,
 ) -> Option<Arc<[mesh_core_elements::InnerKeyedLoop]>> {
     use mesh_core_component::template::{ForNode, TemplateNode};
-    fn reads_only(source: &str, names: &[&str]) -> bool {
-        mesh_core_expression::compile_expression(source).is_ok_and(|expression| {
+    fn reads_only(source: &str, names: &[&str]) -> Option<bool> {
+        let expression = mesh_core_expression::compile_expression(source).ok()?;
+        Some(
             expression
                 .referenced_identifiers()
                 .iter()
-                .all(|name| names.contains(&name.as_str()))
-        })
+                .all(|name| names.contains(&name.as_str())),
+        )
     }
     fn visit<'a>(
         nodes: &'a [TemplateNode],
@@ -384,11 +395,9 @@ fn nested_keyed_loops(
                     span,
                     ..
                 }) => {
-                    if !reads_only(iterable, names) {
-                        return None;
-                    }
+                    let reads_state = !reads_only(iterable, names)?;
                     names.push(item_name.as_str());
-                    if !reads_only(key, names) {
+                    if !reads_only(key, names)? {
                         return None;
                     }
                     let index = out.len();
@@ -397,6 +406,7 @@ fn nested_keyed_loops(
                         parent,
                         item_name: item_name.clone(),
                         iterable: iterable.trim().to_owned(),
+                        reads_state,
                         key: key.clone(),
                     });
                     visit(children, Some(index), names, out)?;
@@ -476,7 +486,9 @@ pub fn collect_unpatchable_template_expressions(component: &ComponentFile) -> Ha
             }
         }
     }
-    fn visit(nodes: &[TemplateNode], unkeyed: bool, out: &mut HashSet<String>) {
+    // Items of a windowed loop are not indexed as patchable, so a loop inside
+    // one cannot be found again from its iterable.
+    fn visit(nodes: &[TemplateNode], unkeyed: bool, windowed: bool, out: &mut HashSet<String>) {
         for node in nodes {
             match node {
                 TemplateNode::Element(element) => {
@@ -484,7 +496,7 @@ pub fn collect_unpatchable_template_expressions(component: &ComponentFile) -> Ha
                     if let Ok(Some(lowered)) = bindings::lower_value_bindings(element) {
                         attributes(&lowered.attributes, unkeyed, out);
                     }
-                    visit(&element.children, unkeyed, out);
+                    visit(&element.children, unkeyed, windowed, out);
                 }
                 TemplateNode::Component(component) => {
                     attributes(&component.props, unkeyed || component.repeated_by_loop, out);
@@ -493,21 +505,22 @@ pub fn collect_unpatchable_template_expressions(component: &ComponentFile) -> Ha
                             out.insert(source.trim().to_owned());
                         }
                     }
-                    visit(&component.children, unkeyed, out);
+                    visit(&component.children, unkeyed, windowed, out);
                 }
                 TemplateNode::If(condition) => {
                     out.insert(condition.condition.trim().to_owned());
-                    visit(&condition.then_children, unkeyed, out);
-                    visit(&condition.else_children, unkeyed, out);
+                    visit(&condition.then_children, unkeyed, windowed, out);
+                    visit(&condition.else_children, unkeyed, windowed, out);
                 }
                 TemplateNode::For(repetition) => {
-                    if unkeyed || !patchable_keyed_loop(repetition) {
+                    if unkeyed || windowed || !patchable_keyed_loop(repetition) {
                         out.insert(repetition.iterable.trim().to_owned());
                     }
                     out.extend(repetition.key.iter().map(|source| source.trim().to_owned()));
                     visit(
                         &repetition.children,
                         unkeyed || !patchable_keyed_loop(repetition),
+                        windowed || repetition.window.is_some(),
                         out,
                     );
                 }
@@ -520,7 +533,7 @@ pub fn collect_unpatchable_template_expressions(component: &ComponentFile) -> Ha
     }
     let mut out = HashSet::new();
     if let Some(template) = &component.template {
-        visit(&template.root, false, &mut out);
+        visit(&template.root, false, false, &mut out);
     }
     out
 }
@@ -1534,6 +1547,7 @@ mod tests {
             entrypoints: Default::default(),
             accessibility: None,
             keybinds: Default::default(),
+            actions: Default::default(),
             i18n: None,
             theme: None,
             service: None,
@@ -1649,6 +1663,67 @@ mod tests {
         assert_eq!(row.children.capacity(), 0);
     }
 
+    fn row_identities(source: &str, items: serde_json::Value) -> Vec<Option<String>> {
+        let compiled = make_test_module(source);
+        let store = MapStore(HashMap::from([("items".into(), items)]));
+        let tree = compiled.build_preview_tree_with_state(
+            &mesh_core_theme::default_theme(),
+            400,
+            300,
+            &store,
+            &test_support::LuauExpressions(&store),
+        );
+        let row = find_first_by_tag(&tree, "row").unwrap();
+        row.children
+            .iter()
+            .map(|child| child.loop_identity().map(str::to_owned))
+            .collect()
+    }
+
+    fn assert_unique_identities(identities: &[Option<String>], expected: usize) {
+        let present: Vec<_> = identities.iter().flatten().collect();
+        assert_eq!(present.len(), expected, "{identities:?}");
+        let unique: std::collections::HashSet<_> = present.iter().collect();
+        assert_eq!(unique.len(), expected, "{identities:?}");
+    }
+
+    #[test]
+    fn conditional_in_an_unkeyed_loop_body_gets_an_identity_per_item() {
+        let identities = row_identities(
+            r#"<template><row>
+                {#for item in items}
+                    {#if item.visible}<text>{item.id}</text>{/if}
+                {/for}
+                </row></template>"#,
+            serde_json::json!([
+                {"id": "a", "visible": true},
+                {"id": "b", "visible": true},
+                {"id": "c", "visible": true}
+            ]),
+        );
+
+        assert_unique_identities(&identities, 3);
+    }
+
+    #[test]
+    fn conditional_in_a_keyed_loop_with_a_duplicate_key_keeps_identities_unique() {
+        let identities = row_identities(
+            r#"<template><row>
+                {#for item in items key={item.id}}
+                    {#if item.visible}<text>{item.id}</text>{/if}
+                {/for}
+                </row></template>"#,
+            serde_json::json!([
+                {"id": "a", "visible": true},
+                {"id": "a", "visible": true},
+                {"id": "a", "visible": true},
+                {"id": "b", "visible": true}
+            ]),
+        );
+
+        assert_unique_identities(&identities, 4);
+    }
+
     #[test]
     fn loop_fragments_annotate_only_their_own_children() {
         let compiled = make_test_module(
@@ -1723,6 +1798,7 @@ mod tests {
             entrypoints: Default::default(),
             accessibility: None,
             keybinds: Default::default(),
+            actions: Default::default(),
             i18n: None,
             theme: None,
             service: None,
@@ -1860,6 +1936,7 @@ mod tests {
             entrypoints: Default::default(),
             accessibility: None,
             keybinds: Default::default(),
+            actions: Default::default(),
             i18n: None,
             theme: None,
             service: None,
@@ -2496,6 +2573,7 @@ mod tests {
             entrypoints: Default::default(),
             accessibility: None,
             keybinds: Default::default(),
+            actions: Default::default(),
             i18n: None,
             theme: None,
             service: None,

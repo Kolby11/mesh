@@ -19,6 +19,7 @@ mesh-core-theme = { workspace = true }
 
 serde = { workspace = true }
 sha2 = { workspace = true }
+ring = { workspace = true }
 serde_json = { workspace = true }
 rayon = { workspace = true }
 full_moon = { workspace = true }

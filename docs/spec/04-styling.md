@@ -1177,6 +1177,11 @@ when its descendants use ordinary compositing. The renderer interpolates the
 completed group with the original premultiplied pixels, so opacity applies
 once to the blur, the element and any children extending beyond its box.
 
+A compositor blurs a region fully or not at all, so compositor blur cannot fade
+with its element. An element's region is exported while its opacity, multiplied
+by that of its ancestors, is at least 0.5. A closing surface or popup withdraws
+its regions at once.
+
 *Target:* parent-backdrop sampling for blend groups, foreground filters, and
 opacity groups containing descendants that also read or blend with a backdrop.
 
@@ -1204,6 +1209,10 @@ wheel offsets land on device pixels; the unrounded position carries between
 events, and a scroll that ends at an edge or a wheel target keeps its exact
 offset.
 
+A box without width or height paints nothing of its own and takes no pointer or
+focus. Descendants outside it still paint and take input, unless its `overflow`
+clips them.
+
 Rounded overflow clips constrain descendant painting and point hit testing,
 including retained scrolling content. Promoted popup buffer bounds apply these
 clips before measuring descendant effects, so offscreen scroll rows do not
@@ -1219,6 +1228,30 @@ measurements of their source and target styles; between two percentages they
 interpolate the percentage, which layout resolves on every frame. Reversing an interrupted
 transition shortens its duration by its eased progress, including repeated
 reversals; the authored target is restored when the transition completes.
+A change undone during a transition's delay never moves. While a keyframe
+animation is in effect (running, or filling before or after) it overrides
+transitions on its properties; during an unfilled delay, after it ends without
+`forwards`, or once it is removed, the element shows its own style again and a
+transition may animate that change from the value on screen.
+
+**Stagger — shipped.** An animation reads its delay when it starts. Changing
+`animation-delay` later neither moves nor restarts it, so a delay computed from
+an item's position in a keyed list survives insertion, removal and reordering;
+every other timing change starts the animation again. Reduced motion drops
+delays with durations, so items appear together at once. Pattern in the
+[syntax guide](../frontend/mesh-syntax.md#staggered-lists).
+
+**Show and hide — shipped.** Hiding a surface or popover applies its exit
+styles while it stays mapped. Showing it again before it unmaps cancels the
+exit: transitions reverse from the pose on screen, and entrance keyframes do
+not replay, however quickly the two alternate. They replay only when the
+surface opens after it was hidden completely, which also discards every
+unfinished animation, so it opens at rest. The root's opacity transition,
+delay included, is the longest a hiding surface stays mapped; it unmaps
+earlier once nothing is moving. An entrance animation still in effect
+overrides the exit transition, so set `animation: none` in the exit style to
+fade from its current value.
+
 Animations are sampled before layout, so a layout-affecting value (font size,
 border width, keyframes, …) is laid out in the frame that samples it, and a transition that
 starts in a frame shows its start value in that frame. Layout positions remain
@@ -1235,7 +1268,9 @@ interpolated size; text, inputs, icons and images keep their final size at the
 painted origin, so nothing re-wraps mid-flight. Hit testing, focus, semantics
 and input regions use the final layout. One timing covers each change: the
 box-geometry `transition` entry of the topmost changed node, otherwise
-`--animation-duration-medium` with `--animation-curves-bezier-standard`.
+`--animation-duration-medium` with `--animation-curves-bezier-standard`. An
+authored `transition: none` (or `transition-property: none`) on the topmost
+changed node lands the change at once.
 Nodes that first appear or become shown, frames whose style animation already
 moves layout, resets, surface entering and exiting, surface resizes, reduced
 motion, windowed list range changes, and geometry a drag moves land at once; a dragged control
@@ -1251,6 +1286,20 @@ it out from under a resting pointer (a lift or a shrink) cannot toggle hover
 every frame. Entering hover still uses the transformed box. Browsers have no
 such rule; there a stationary wrapper's `:hover` drives the moving child
 (`.wrap:hover .card`), which MESH also accepts.
+
+#### Transform origin of a moved popup
+
+**Status: shipped.** A promoted popover's authored `transform-origin` is for the
+placement its `anchor`, `gravity` and offsets ask for. When the compositor
+flips or slides the popup by a distance, the used origin moves the opposite way
+by the same distance on that axis, but no further out of the box than the
+authored origin was (not past an edge when it was inside). It stays where the
+trigger is: `50% 0%` below a trigger becomes `50% 100%` when the popup flips
+above it. The default origin, `50% 50%`, names no side and stays. Paint, hit
+testing and the paint reserve use the same origin. The placement is known before
+the popup's first frame is presented, so the entrance starts from the right
+side. Content already painted for another placement is painted again first,
+which can wait for the parent surface's next frame.
 
 ## 11. Liquid glass (`backdrop-filter: refract()`)
 
@@ -1431,7 +1480,9 @@ Linear gradients default to `to bottom`; an explicit direction is one of
 lowering. Radial gradients accept `[circle|ellipse]` and one extent keyword
 (`closest-side`, `closest-corner`, `farthest-side`, `farthest-corner` — the
 default), and an optional `at` position from `center`, the edge keywords,
-or percentage coordinates. Still outside this profile: repeating gradients,
+or percentage coordinates. A color interpolation method (`in oklch longer
+hue`) may precede or follow the direction or shape
+([§12.5](#125-color-interpolation-color-interpolation-method)). Still outside this profile: repeating gradients,
 `conic-gradient`, length stop positions, explicit radial radii, and multiple
 background layers.
 
@@ -1629,7 +1680,8 @@ phase = 0
 
 Fragment bodies are limited to 2 KiB and loop-free SkSL with scalar/vector
 expressions, local assignments, conditionals, and returns. Layer depth and
-output size are bounded. Invalid or over-budget
+output size are bounded. The size limit counts the visible part of the box and
+allows one 8K output (7680×4320 device pixels). Invalid or over-budget
 materials paint their subtree normally and report a painter diagnostic.
 The default input is the node's own layer. Sampling uses transparent pixels beyond
 that layer, and output is clipped to its painted bounds. Foreign surface
@@ -1732,6 +1784,44 @@ only the partial bands, provided its mask is a `scroll-fade`, an axis-aligned
 viewport. Axis-aligned masks sample one alpha per device row or column, so a
 repainted band matches a full paint exactly. Both properties are paint-only
 and do not animate. The CPU and GPU painters apply them identically.
+
+## 12.5 Color interpolation (`color-interpolation-method`)
+
+**Status: shipped.** A color between two others depends on the space they are
+mixed in. The method is one of:
+
+| Method | Mixes |
+| --- | --- |
+| `auto` (initial) | sRGB channels and alpha separately, without premultiplying |
+| `in srgb` | sRGB, premultiplied |
+| `in oklab` | OKLab, premultiplied: even perceived steps, straight line |
+| `in oklch [shorter\|longer\|increasing\|decreasing hue]` | OKLCH, lightness and chroma premultiplied: keeps chroma while the hue turns; `shorter hue` is the default |
+
+- **Gradients** take the method in their own syntax:
+  `linear-gradient(in oklch longer hue, red, blue)`,
+  `linear-gradient(to right in oklab, …)`, `radial-gradient(circle in oklab, …)`.
+- **Transitions and keyframes** take it from the
+  `color-interpolation-method` property of the animating element's target
+  style. It applies to background, border, text, first box-shadow and first
+  text-shadow colors. It does not inherit, does not animate, and is not
+  allowed inside a keyframe stop. An interrupted transition chooses its hue
+  direction again, from the color on screen.
+
+Rules, following CSS Color 4:
+
+- **Alpha.** Every explicit method premultiplies, so a fade to `transparent`
+  keeps its color. With `auto` it darkens toward the transparent end's own
+  channels, as before.
+- **Hue.** A gray end (equal sRGB channels, which includes `transparent`) has
+  no hue of its own and takes the other end's. `longer hue` between two equal hues makes
+  a full turn; a gray end makes none.
+- **Gamut.** The result is always an 8-bit sRGB color. A mix outside sRGB
+  keeps its lightness and hue and loses chroma until clipping the rest is not
+  noticeable (0.02 in OKLab). No method gives wide-gamut output.
+
+A gradient with an explicit method is painted as at least 16 sRGB segments per
+stop interval, and one per 10° of hue; the painters are unaware of it.
+`mask-image` gradients take no method.
 
 ## 13. Tooltips
 

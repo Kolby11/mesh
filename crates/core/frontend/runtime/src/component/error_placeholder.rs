@@ -5,8 +5,15 @@
 //! service lists the full record. The technical message stays in the
 //! diagnostic record and the log; the card never shows instance keys or
 //! containment policy.
+//!
+//! Where the host has less room than the card needs, a bar slot for example,
+//! the card shows its title on one line. The room is known only after layout,
+//! so [`super::rendering`] lays the full card out first and [`ErrorCards`]
+//! collapses the ones that did not fit before a second pass.
 
-use mesh_core_elements::{Prop, WidgetNode};
+use mesh_core_elements::style::{AlignItems, Display, Edges, Overflow, Position};
+use mesh_core_elements::{Dimension, NodeId, Prop, WidgetNode};
+use std::collections::{HashMap, HashSet};
 
 /// Widest the card may grow; it shrinks with its host below this.
 pub(super) const ERROR_PLACEHOLDER_MAX_WIDTH: f32 = 420.0;
@@ -174,5 +181,207 @@ pub(super) fn placeholder_part(node: &WidgetNode) -> PlaceholderPart {
         Some(CLASS_TITLE | CLASS_HINT) => PlaceholderPart::SingleLine,
         Some(CLASS_CAUSE) => PlaceholderPart::Cause,
         _ => PlaceholderPart::Other,
+    }
+}
+
+/// Cards of one surface that show only their title line.
+#[derive(Debug, Default)]
+pub(super) struct ErrorCards {
+    /// Height each collapsed card may use, by card root.
+    rooms: HashMap<NodeId, f32>,
+    /// Root styles collapsing replaced. Kept after a card expands: a memoized
+    /// component subtree can bring its collapsed node back in a later build.
+    full_styles: HashMap<NodeId, (Edges, AlignItems)>,
+}
+
+impl ErrorCards {
+    /// Show every card in full, so layout can tell what it needs. Returns the
+    /// nodes whose style changed.
+    pub(super) fn expand(&self, tree: &mut WidgetNode) -> HashSet<NodeId> {
+        let mut changed = HashSet::new();
+        for_each_card(tree, &mut |card| {
+            if !is_collapsed(card) {
+                return;
+            }
+            if let Some((padding, align_items)) = self.full_styles.get(&card.id) {
+                card.computed_style.padding = *padding;
+                card.computed_style.align_items = *align_items;
+            }
+            card.computed_style.max_height = Dimension::Px(ERROR_PLACEHOLDER_MAX_HEIGHT);
+            for_each_detail(card, &mut |detail| detail.computed_style.display = Display::Flex);
+            collect_ids(card, &mut changed);
+        });
+        changed
+    }
+
+    /// Collapse the cards the last [`Self::fit`] found short of room, after a
+    /// restyle that keeps the layout. Returns the nodes whose style changed.
+    pub(super) fn collapse(&mut self, tree: &mut WidgetNode) -> HashSet<NodeId> {
+        let mut changed = HashSet::new();
+        if self.rooms.is_empty() {
+            return changed;
+        }
+        let Self { rooms, full_styles } = self;
+        for_each_card(tree, &mut |card| {
+            let Some(&room) = rooms.get(&card.id) else {
+                return;
+            };
+            if is_collapsed(card) {
+                return;
+            }
+            let style = &mut card.computed_style;
+            full_styles.insert(card.id, (style.padding, style.align_items));
+            let border = style.border_width.top + style.border_width.bottom;
+            let spare = ((room - border - line_height(card)) / 2.0).max(0.0);
+            let style = &mut card.computed_style;
+            style.padding.top = style.padding.top.min(spare);
+            style.padding.bottom = style.padding.bottom.min(spare);
+            style.align_items = AlignItems::Center;
+            style.max_height = Dimension::Px(room.min(ERROR_PLACEHOLDER_MAX_HEIGHT));
+            for_each_detail(card, &mut |detail| detail.computed_style.display = Display::None);
+            collect_ids(card, &mut changed);
+        });
+        changed
+    }
+
+    /// Find the cards that, laid out in full, are clipped or overflow a host.
+    /// `surface_height` bounds the tree root; `None` while the surface takes
+    /// its height from its content.
+    pub(super) fn fit(&mut self, tree: &WidgetNode, surface_height: Option<f32>) {
+        self.rooms.clear();
+        let surface = surface_height.map_or(Span::UNBOUNDED, |height| Span {
+            top: 0.0,
+            bottom: height,
+        });
+        measure_rooms(tree, surface, &mut self.rooms);
+    }
+}
+
+/// Vertical extent available to a node.
+#[derive(Debug, Clone, Copy)]
+struct Span {
+    top: f32,
+    bottom: f32,
+}
+
+impl Span {
+    const UNBOUNDED: Self = Self {
+        top: f32::NEG_INFINITY,
+        bottom: f32::INFINITY,
+    };
+
+    fn clipped_to(self, node: &WidgetNode) -> Self {
+        Self {
+            top: self.top.max(node.layout.y),
+            bottom: self.bottom.min(node.layout.y + node.layout.height),
+        }
+    }
+}
+
+fn measure_rooms(node: &WidgetNode, host: Span, rooms: &mut HashMap<NodeId, f32>) {
+    // Promoted wrappers are zero-size placeholders of another surface, and an
+    // out-of-flow box is not confined to its parent.
+    if node.is_promoted_popover() || node.is_promoted_window() {
+        for child in &node.children {
+            measure_rooms(child, Span::UNBOUNDED, rooms);
+        }
+        return;
+    }
+    let host = match node.computed_style.position {
+        Position::Absolute | Position::Fixed => Span::UNBOUNDED,
+        Position::Static | Position::Relative => host,
+    };
+    if is_card(node) {
+        let own = host.clipped_to(node);
+        let room = (own.bottom - own.top).max(0.0);
+        let content_bottom = node
+            .children
+            .iter()
+            .map(|child| child.layout.y + child.layout.height)
+            .fold(node.layout.y, f32::max);
+        let style = &node.computed_style;
+        let needed = content_bottom - node.layout.y + style.padding.bottom + style.border_width.bottom;
+        if needed > room + 0.5 {
+            rooms.insert(node.id, room);
+        }
+        return;
+    }
+    let inner = match node.computed_style.overflow_y {
+        Overflow::Auto | Overflow::Scroll => Span::UNBOUNDED,
+        Overflow::Visible | Overflow::Hidden => host.clipped_to(node),
+    };
+    for child in &node.children {
+        measure_rooms(child, inner, rooms);
+    }
+}
+
+fn is_card(node: &WidgetNode) -> bool {
+    node.is_error_placeholder() && placeholder_part(node) == PlaceholderPart::Root
+}
+
+fn is_detail(node: &WidgetNode) -> bool {
+    matches!(
+        node.attributes.get(Prop::Class).map(String::as_str),
+        Some(CLASS_CAUSE | CLASS_HINT)
+    )
+}
+
+fn is_collapsed(card: &WidgetNode) -> bool {
+    card.children
+        .iter()
+        .flat_map(|part| &part.children)
+        .any(|node| is_detail(node) && node.computed_style.display == Display::None)
+}
+
+/// Height of the badge and title, the parts a collapsed card keeps.
+fn line_height(card: &WidgetNode) -> f32 {
+    card.children
+        .iter()
+        .flat_map(|part| match placeholder_part(part) {
+            PlaceholderPart::Badge => std::slice::from_ref(part).iter(),
+            _ => part.children.iter(),
+        })
+        .filter(|node| !is_detail(node))
+        .map(|node| node.layout.height)
+        .fold(0.0, f32::max)
+}
+
+fn contains_card(node: &WidgetNode) -> bool {
+    is_card(node) || node.children.iter().any(contains_card)
+}
+
+/// Visits cards only through ancestors that hold one, so shared subtrees
+/// without a card are not copied.
+fn for_each_card(node: &mut WidgetNode, visit: &mut impl FnMut(&mut WidgetNode)) {
+    if is_card(node) {
+        visit(node);
+        return;
+    }
+    let holders: Vec<usize> = node
+        .children
+        .iter()
+        .enumerate()
+        .filter(|(_, child)| contains_card(child))
+        .map(|(index, _)| index)
+        .collect();
+    for index in holders {
+        for_each_card(&mut node.children[index], visit);
+    }
+}
+
+fn for_each_detail(card: &mut WidgetNode, visit: &mut impl FnMut(&mut WidgetNode)) {
+    for part in &mut card.children {
+        for node in &mut part.children {
+            if is_detail(node) {
+                visit(node);
+            }
+        }
+    }
+}
+
+fn collect_ids(node: &WidgetNode, out: &mut HashSet<NodeId>) {
+    out.insert(node.id);
+    for child in &node.children {
+        collect_ids(child, out);
     }
 }

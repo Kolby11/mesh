@@ -291,6 +291,65 @@ fn animation_shorthand_parses_steps_with_inner_space() {
 }
 
 #[test]
+fn animation_shorthand_reads_unitless_duration_tokens_as_times() {
+    let mut theme = mesh_core_theme::default_theme();
+    theme.tokens_mut().insert(
+        "animation.duration.extra-long".into(),
+        mesh_core_theme::TokenValue::Number(500.0),
+    );
+    let resolver = StyleResolver::new(&theme);
+    let resolve = |declarations: &[(&str, &str)]| {
+        let rules = [StyleRule {
+            selector: Selector::Class("panel".to_string()),
+            declarations: declarations
+                .iter()
+                .map(|(property, value)| declaration(property, value))
+                .collect(),
+            container_query: None,
+            context: None,
+        }];
+        let style = resolver.resolve_node_style(
+            &rules,
+            "box",
+            &["panel".to_string()],
+            None,
+            StyleContext::default(),
+            NodeState::default(),
+        );
+        let animation = &style.animations[0];
+        (
+            animation.duration_ms,
+            animation.delay_ms,
+            animation.iteration_count,
+        )
+    };
+    let once = AnimationIterationCount::Number(1);
+    let token = "var(--animation-duration-extra-long)";
+    assert_eq!(
+        resolve(&[("animation", &format!("pulse {token} ease-out 40ms both"))]),
+        (500, 40, once)
+    );
+    assert_eq!(
+        resolve(&[("--enter", token), ("animation", "pulse var(--enter) both")]),
+        (500, 0, once),
+        "through another variable"
+    );
+    assert_eq!(
+        resolve(&[
+            ("--animation-duration-extra-long", "80"),
+            ("animation", &format!("pulse {token} both")),
+        ]),
+        (80, 0, once),
+        "overridden on the node"
+    );
+    assert_eq!(
+        resolve(&[("--pulses", "3"), ("animation", "pulse 1s var(--pulses)")]),
+        (1000, 0, AnimationIterationCount::Number(3)),
+        "other numbers stay iteration counts"
+    );
+}
+
+#[test]
 fn transition_property_supports_phase_8_visual_properties() {
     let properties = parse_transition_properties(
         "all, opacity, background, background-color, color, border-color, border-radius",

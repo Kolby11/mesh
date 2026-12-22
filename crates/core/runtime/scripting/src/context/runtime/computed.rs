@@ -220,7 +220,11 @@ impl ScriptContext {
                 }
             };
             if self.state.mutation_generation() != generation {
-                record_changed_public_member(&mut self.changed_public_members, &name);
+                record_changed_public_member(
+                    &mut self.changed_public_members,
+                    &self.template_expression_cache,
+                    &name,
+                );
                 record_changed_items(&mut self.changed_list_items, &name, delta);
             }
         }

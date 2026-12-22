@@ -100,13 +100,18 @@ fn accesskit_node(node: &AccessibilityTreeNode) -> (AccessKitNodeId, Node) {
     }
     if matches!(
         node.info.role,
-        AccessibilityRole::Button | AccessibilityRole::Switch | AccessibilityRole::Checkbox
+        AccessibilityRole::Button
+            | AccessibilityRole::Switch
+            | AccessibilityRole::Checkbox
+            | AccessibilityRole::Option
     ) {
         accesskit_node.add_action(Action::Click);
     }
     if matches!(
         node.info.role,
-        AccessibilityRole::Slider | AccessibilityRole::TextInput
+        AccessibilityRole::Slider
+            | AccessibilityRole::TextInput
+            | AccessibilityRole::Combobox
     ) {
         accesskit_node.add_action(Action::SetValue);
     }
@@ -149,6 +154,9 @@ fn accesskit_node(node: &AccessibilityTreeNode) -> (AccessKitNodeId, Node) {
     if let Some(error_message) = node.relationships.error_message.first() {
         accesskit_node.set_error_message(accesskit_node_id(*error_message));
     }
+    if let Some(option) = node.relationships.active_descendant {
+        accesskit_node.set_active_descendant(accesskit_node_id(option));
+    }
     if let Some(popover_trigger) = node.relationships.popover_trigger {
         accesskit_node.set_popup_for(accesskit_node_id(popover_trigger));
     }
@@ -184,6 +192,9 @@ fn role_for(role: &AccessibilityRole) -> Role {
         AccessibilityRole::TabPanel => Role::TabPanel,
         AccessibilityRole::Separator => Role::Splitter,
         AccessibilityRole::Heading => Role::Heading,
+        AccessibilityRole::Combobox => Role::EditableComboBox,
+        AccessibilityRole::Listbox => Role::ListBox,
+        AccessibilityRole::Option => Role::ListBoxOption,
         AccessibilityRole::Custom(_) => Role::GenericContainer,
     }
 }
@@ -206,6 +217,67 @@ mod tests {
         node.computed_style.width = Dimension::Px(30.0);
         node.computed_style.height = Dimension::Px(12.0);
         node
+    }
+
+    #[test]
+    fn an_open_popup_is_published_below_its_wrapper_and_a_closed_one_is_not() {
+        for open in [true, false] {
+            let mut trigger = node("button", 71);
+            trigger.accessibility.role = AccessibilityRole::Button;
+            trigger.attributes.insert(Prop::Ref, "trigger".into());
+            let mut item = node("button", 74);
+            item.attributes.insert(Prop::Role, "menu-item".into());
+            item.attributes.insert(Prop::AriaLabel, "Mute".into());
+            item.state.set(NodeState::FOCUSED, true);
+            let mut popover = node("box", 73);
+            popover
+                .attributes
+                .insert(Prop::DataMeshElement, "popover".into());
+            popover.attributes.insert(Prop::Role, "menu".into());
+            popover.attributes.insert(Prop::AnchorRef, "trigger".into());
+            popover.attributes.insert(Prop::Open, open.to_string());
+            popover.set_placed_popup(Some(mesh_core_elements::PlacedPopup {
+                position: (10, 40),
+                displacement: (0, 0),
+            }));
+            popover.children.push(item);
+            let mut wrapper = node("box", 72);
+            wrapper.mark_promoted_popover();
+            wrapper.attributes.insert(Prop::Hidden, "true".into());
+            wrapper.children.push(popover);
+            let mut root = node("box", 70);
+            root.children.push(trigger);
+            root.children.push(wrapper);
+
+            let update = build_accesskit_runtime_update(&root);
+            let find = |id| {
+                update
+                    .nodes
+                    .iter()
+                    .find(|(node_id, _)| *node_id == AccessKitNodeId(id))
+                    .map(|(_, node)| node)
+            };
+            assert_eq!(find(71).unwrap().is_expanded(), Some(open));
+            if !open {
+                assert_eq!(update.nodes.len(), 2);
+                assert_eq!(update.focus, AccessKitNodeId(70));
+                continue;
+            }
+            assert_eq!(update.nodes.len(), 5);
+            assert_eq!(update.focus, AccessKitNodeId(74));
+            let menu = find(73).unwrap();
+            assert_eq!(menu.role(), Role::Menu);
+            assert_eq!(menu.popup_for(), Some(AccessKitNodeId(71)));
+            assert_eq!(menu.children(), &[AccessKitNodeId(74)]);
+            let item = find(74).unwrap();
+            assert_eq!(item.role(), Role::MenuItem);
+            assert_eq!(item.label(), Some("Mute"));
+            // One pixel right of the popover's box, as laid out.
+            assert_eq!(
+                item.bounds().map(|bounds| (bounds.x0, bounds.y0)),
+                Some((11.0, 40.0))
+            );
+        }
     }
 
     #[test]
@@ -270,6 +342,48 @@ mod tests {
         assert_eq!(find(33).role(), Role::Tab);
         assert_eq!(find(33).position_in_set(), Some(2));
         assert_eq!(find(33).size_of_set(), Some(2));
+    }
+
+    #[test]
+    fn accesskit_update_points_a_combobox_at_its_active_option() {
+        let mut root = node("box", 40);
+        let mut field = node("input", 41);
+        field.attributes.insert(Prop::Role, "combobox".into());
+        field.attributes.insert(Prop::AriaControls, "results".into());
+        field.state.set(NodeState::FOCUSED, true);
+        let mut list = node("list", 42);
+        list.attributes.insert(Prop::Role, "listbox".into());
+        list.attributes.insert(Prop::Id, "results".into());
+        for id in 43..45 {
+            let mut option = node("list-item", id);
+            option.attributes.insert(Prop::Role, "option".into());
+            option.state.set(NodeState::FOCUS_VISIBLE, id == 44);
+            list.children.push(option);
+        }
+        root.children.push(field);
+        root.children.push(list);
+
+        let update = build_accesskit_runtime_update(&root);
+        let find = |id| {
+            update
+                .nodes
+                .iter()
+                .find(|(node_id, _)| *node_id == AccessKitNodeId(id))
+                .map(|(_, node)| node)
+                .expect("node")
+        };
+        assert_eq!(update.focus, AccessKitNodeId(41));
+        assert_eq!(find(41).role(), Role::EditableComboBox);
+        assert_eq!(find(41).controls(), &[AccessKitNodeId(42)]);
+        assert_eq!(find(41).active_descendant(), Some(AccessKitNodeId(44)));
+        assert_eq!(find(42).role(), Role::ListBox);
+        assert_eq!(find(44).role(), Role::ListBoxOption);
+        assert_eq!(find(44).position_in_set(), Some(2));
+
+        root.children[0].state.set(NodeState::FOCUSED, false);
+        let update = build_accesskit_runtime_update(&root);
+        let field = &update.nodes.iter().find(|(id, _)| id.0 == 41).unwrap().1;
+        assert_eq!(field.active_descendant(), None);
     }
 
     #[test]

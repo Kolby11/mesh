@@ -21,6 +21,7 @@ mod service_state;
 mod session_lock;
 mod surface_layout;
 mod theme;
+mod theme_repaint;
 mod window_role;
 mod zenith;
 

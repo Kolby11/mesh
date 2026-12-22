@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 
 mod elements;
 mod expr_eval;
+mod rows;
 mod style_context;
 
 #[cfg(test)]
@@ -64,6 +65,8 @@ impl Drop for ComponentSourcePathGuard {
 
 use elements::*;
 use expr_eval::*;
+use rows::RowReuse;
+pub use rows::BuiltRows;
 use style_context::*;
 
 /// Build a WidgetNode subtree from a parsed local ComponentFile.
@@ -243,9 +246,9 @@ fn build_widget_tree_from_component_inner(
         .with_handler_namespacing(namespace_handlers)
         .with_projection(projection);
         let mut children = Vec::with_capacity(fixed_child_count(&template.root));
-        for node in &template.root {
+        append_template_children(&mut children, &template.root, |output, _, node| {
             append_widget_nodes(
-                &mut children,
+                output,
                 node,
                 host_manifest,
                 &build_style,
@@ -256,7 +259,7 @@ fn build_widget_tree_from_component_inner(
                 composition,
                 None,
             );
-        }
+        });
         for child in &mut children {
             unwrap_root_popover(child);
         }
@@ -323,6 +326,40 @@ pub(crate) fn fixed_child_count(nodes: &[TemplateNode]) -> usize {
         .count()
 }
 
+/// Gives every node in `nodes` that has no identity one derived from where it
+/// was authored, so a conditional block that changes how many siblings it
+/// emits does not renumber the nodes after it.
+fn assign_missing_identities(nodes: &mut [WidgetNode], identity: impl Fn(usize) -> String) {
+    for (ordinal, node) in nodes.iter_mut().enumerate() {
+        if node.loop_identity().is_none() {
+            node.set_loop_identity(identity(ordinal));
+        }
+    }
+}
+
+/// Appends `template_children` to `output`. When one of them is an `{#if}`, the
+/// rest are tagged with their authored position: node keys are otherwise
+/// positional, and an `{#if}` that switches branch would move every later
+/// sibling (an `<input>` after it) onto a different key and drop its focus.
+pub(crate) fn append_template_children(
+    output: &mut Vec<WidgetNode>,
+    template_children: &[TemplateNode],
+    mut append: impl FnMut(&mut Vec<WidgetNode>, usize, &TemplateNode),
+) {
+    let has_conditional = template_children
+        .iter()
+        .any(|child| matches!(child, TemplateNode::If(_)));
+    for (index, child) in template_children.iter().enumerate() {
+        let start = output.len();
+        append(output, index, child);
+        if has_conditional {
+            assign_missing_identities(&mut output[start..], |ordinal| {
+                format!("@child{index}/{ordinal}")
+            });
+        }
+    }
+}
+
 /// Build a template node as zero or more layout children. Control-flow nodes
 /// are fragments: their active children join the surrounding parent instead of
 /// introducing an author-invisible flex container.
@@ -357,6 +394,7 @@ pub(crate) fn append_widget_nodes(
             } else {
                 &if_node.else_children
             };
+            let start = output.len();
             for child in children {
                 append_widget_nodes(
                     output,
@@ -371,10 +409,26 @@ pub(crate) fn append_widget_nodes(
                     None,
                 );
             }
+            let branch = if show_then { "then" } else { "else" };
+            assign_missing_identities(&mut output[start..], |ordinal| {
+                format!("@if{}:{branch}/{ordinal}", if_node.span.start)
+            });
         }
         TemplateNode::For(for_node) => {
             let Some(store) = state else { return };
+            let iterations = store
+                .keyed_template_item()
+                .and_then(|item| item.inner_iterations);
+            let record = |items: &[serde_json::Value]| {
+                if let Some(iterations) = &iterations {
+                    iterations
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .push(items.into());
+                }
+            };
             let mut append = |items: &[serde_json::Value]| {
+                record(items);
                 append_for_children(
                     output,
                     items,
@@ -397,11 +451,15 @@ pub(crate) fn append_widget_nodes(
                 );
                 if let Some(serde_json::Value::Array(items)) = iterable.as_deref() {
                     append(items);
+                } else {
+                    record(&[]);
                 }
             } else if let Some(serde_json::Value::Array(items)) = store.get_ref(&for_node.iterable) {
                 append(items);
             } else if let Some(serde_json::Value::Array(items)) = store.get(&for_node.iterable) {
                 append(&items);
+            } else {
+                record(&[]);
             }
         }
         TemplateNode::Slot(slot) if slot.customizable => {
@@ -836,96 +894,283 @@ fn append_for_children(
                 }),
         })
     });
+    let mut reuse = RowReuse::begin(
+        for_node,
+        build_style,
+        parent_style,
+        child_context,
+        store,
+        instance_key,
+        composition,
+    );
     for (item_ordinal, item_val) in items.iter().enumerate().skip(first).take(last - first) {
-        let mut item_store = LayeredStore {
-            base: store,
-            item_name: &for_node.item_name,
-            item_value: item_val,
-            locals: Default::default(),
-            loop_identity: store.loop_identity().map(str::to_owned),
-            // A nested loop's nodes belong to the enclosing keyed item, so a
-            // patch of that item reaches them too.
-            keyed_item: match &keyed_list {
-                Some(list) => Some(KeyedTemplateItem {
-                    list: Arc::clone(list),
-                    index: item_ordinal,
-                }),
-                None => store.keyed_template_item(),
-            },
-            origin: Some(mesh_core_elements::LoopOrigin {
-                loop_start: for_node.span.start,
-                ordinal: item_ordinal,
-            }),
-        };
-        item_store.loop_identity = for_node
-            .key
-            .as_ref()
-            .map(|key| {
-                let evaluated;
-                let key_value = if let Some(list) = &keyed_list {
-                    &list.keys[item_ordinal]
-                } else {
-                    evaluated = evaluate_template_expression(
-                        key,
-                        Some(&item_store),
-                        instance_key,
-                        composition,
-                    );
-                    &evaluated
-                };
-                let key =
-                    serde_json::to_string(key_value).unwrap_or_else(|_| item_ordinal.to_string());
-                match store.loop_identity() {
-                    Some(parent) => format!("{parent}/{key}"),
-                    None => key,
-                }
-            })
-            // A window moves, so an unkeyed item is identified by its ordinal
-            // rather than by its position among the built siblings.
-            .or_else(|| windowing.map(|_| format!("@{item_ordinal}")))
-            .or_else(|| store.loop_identity().map(str::to_owned));
-        for (child_index, child) in for_node.children.iter().enumerate() {
-            let start = children.len();
-            append_widget_nodes(
-                children,
-                child,
-                manifest,
-                build_style,
-                parent_style,
-                child_context,
-                Some(&item_store as &dyn VariableStore),
-                instance_key,
-                composition,
-                None,
-            );
-            for (fragment_index, child) in children[start..].iter_mut().enumerate() {
-                if windowing.is_some() {
-                    // The set is larger than what is built; tell assistive
-                    // technology where this item sits in all of it.
-                    child
-                        .attributes
-                        .insert(Prop::AriaPosinset, (item_ordinal + 1).to_string());
-                    child.attributes.insert(Prop::AriaSetsize, total.to_string());
-                }
-                if let Some(identity) = item_store.loop_identity() {
-                    // Sibling loops under one parent may yield equal keys; the
-                    // block's source offset keeps their node identities apart.
-                    let identity = format!(
-                        "{}:{identity}/{child_index}/{fragment_index}",
-                        for_node.span.start
-                    );
-                    if seen_keyed_identities.insert(identity.clone()) {
-                        child.set_loop_identity(identity);
-                    } else {
-                        tracing::warn!(key = %for_node.key.as_deref().unwrap_or_default(), identity, "duplicate keyed loop value; retaining positional identity for this occurrence");
-                    }
-                }
-            }
-        }
+        append_for_item(
+            children,
+            for_node,
+            item_ordinal,
+            item_val,
+            keyed_list.as_ref(),
+            windowing.map(|_| total),
+            &mut seen_keyed_identities,
+            reuse.as_mut(),
+            manifest,
+            build_style,
+            parent_style,
+            child_context,
+            store,
+            instance_key,
+            composition,
+        );
+    }
+    if let Some(reuse) = reuse {
+        reuse.finish();
     }
     if last < total {
         children.push(spacer(total - last, false));
     }
+}
+
+/// Build one iteration of `for_node`. `keyed_list` is set when the loop itself
+/// is patchable, and `windowed_total` holds the list's length when only a
+/// window of it is built.
+#[allow(clippy::too_many_arguments)]
+fn append_for_item(
+    children: &mut Vec<WidgetNode>,
+    for_node: &ForNode,
+    item_ordinal: usize,
+    item_val: &serde_json::Value,
+    keyed_list: Option<&Arc<KeyedTemplateList>>,
+    windowed_total: Option<usize>,
+    seen_keyed_identities: &mut HashSet<String>,
+    mut reuse: Option<&mut RowReuse<'_>>,
+    manifest: &Manifest,
+    build_style: &BuildStyleContext<'_, '_>,
+    parent_style: Option<&ComputedStyle>,
+    child_context: StyleContext,
+    store: &dyn VariableStore,
+    instance_key: &str,
+    composition: Option<&dyn FrontendCompositionResolver>,
+) {
+    let mut item_store = LayeredStore {
+        base: store,
+        item_name: &for_node.item_name,
+        item_value: item_val,
+        locals: Default::default(),
+        loop_identity: store.loop_identity().map(str::to_owned),
+        // A nested loop's nodes belong to the enclosing keyed item, so a
+        // patch of that item reaches them too.
+        keyed_item: match keyed_list {
+            Some(list) => Some(KeyedTemplateItem {
+                list: Arc::clone(list),
+                index: item_ordinal,
+                inner_iterations: list
+                    .state_reading_loops()
+                    .next()
+                    .is_some()
+                    .then(Default::default),
+            }),
+            None => store.keyed_template_item(),
+        },
+        origin: Some(mesh_core_elements::LoopOrigin {
+            loop_start: for_node.span.start,
+            ordinal: item_ordinal,
+        }),
+    };
+    item_store.loop_identity = for_node
+        .key
+        .as_ref()
+        .map(|key| {
+            let evaluated;
+            let key_value = if let Some(list) = keyed_list {
+                &list.keys[item_ordinal]
+            } else {
+                evaluated =
+                    evaluate_template_expression(key, Some(&item_store), instance_key, composition);
+                &evaluated
+            };
+            let key = serde_json::to_string(key_value).unwrap_or_else(|_| item_ordinal.to_string());
+            match store.loop_identity() {
+                Some(parent) => format!("{parent}/{key}"),
+                None => key,
+            }
+        })
+        // A window moves, so an unkeyed item is identified by its ordinal
+        // rather than by its position among the built siblings.
+        .or_else(|| windowed_total.map(|_| format!("@{item_ordinal}")))
+        .or_else(|| store.loop_identity().map(str::to_owned));
+    let kept = reuse.as_mut().and_then(|reuse| {
+        reuse.row(
+            item_store.loop_identity()?,
+            item_val,
+            item_ordinal,
+            &item_store,
+        )
+    });
+    let body = kept.unwrap_or_else(|| {
+        mesh_core_elements::frame_work::visit(mesh_core_elements::frame_work::Pass::RowBuild);
+        let row_store = TrackingVariableStore::new(&item_store);
+        let body: Vec<_> = for_node
+            .children
+            .iter()
+            .map(|child| {
+                let mut nodes = Vec::new();
+                append_widget_nodes(
+                    &mut nodes,
+                    child,
+                    manifest,
+                    build_style,
+                    parent_style,
+                    child_context,
+                    Some(&row_store as &dyn VariableStore),
+                    instance_key,
+                    composition,
+                    None,
+                );
+                nodes
+            })
+            .collect();
+        if let Some(reuse) = reuse
+            && let Some(key) = item_store.loop_identity()
+            && row_store.into_reads().is_empty()
+        {
+            reuse.keep(key, item_val, item_ordinal, &body);
+        }
+        body
+    });
+    for (child_index, nodes) in body.into_iter().enumerate() {
+        let start = children.len();
+        children.extend(nodes);
+        for (fragment_index, child) in children[start..].iter_mut().enumerate() {
+            if let Some(total) = windowed_total {
+                // The set is larger than what is built; tell assistive
+                // technology where this item sits in all of it.
+                child
+                    .attributes
+                    .insert(Prop::AriaPosinset, (item_ordinal + 1).to_string());
+                child
+                    .attributes
+                    .insert(Prop::AriaSetsize, total.to_string());
+            }
+            if let Some(identity) = item_store.loop_identity() {
+                // Sibling loops under one parent may yield equal keys; the
+                // block's source offset keeps their node identities apart.
+                let identity = format!(
+                    "{}:{identity}/{child_index}/{fragment_index}",
+                    for_node.span.start
+                );
+                if seen_keyed_identities.insert(identity.clone()) {
+                    child.set_loop_identity(identity);
+                } else {
+                    tracing::warn!(key = %for_node.key.as_deref().unwrap_or_default(), identity, "duplicate keyed loop value; retaining positional identity for this occurrence");
+                    if child.loop_identity().is_some() {
+                        child.set_loop_identity(format!("{identity}#{item_ordinal}"));
+                    }
+                }
+            } else if let Some(existing) = child.loop_identity() {
+                // Identities from a block inside the body are the same for
+                // every iteration; the ordinal keeps them apart.
+                let unique = format!("{existing}#{item_ordinal}");
+                child.set_loop_identity(unique);
+            }
+        }
+    }
+}
+
+/// The `{#for}` block starting at source offset `loop_start`, with the number
+/// of sibling nodes each of its items builds, when every item builds the same
+/// number and holds no popover. Such an item can be replaced on its own.
+fn replaceable_keyed_loop(
+    component: &mesh_core_component::ComponentFile,
+    loop_start: usize,
+) -> Option<(&ForNode, usize)> {
+    fn find(nodes: &[TemplateNode], loop_start: usize) -> Option<&ForNode> {
+        nodes.iter().find_map(|node| match node {
+            TemplateNode::For(for_node) if for_node.span.start == loop_start => Some(for_node),
+            TemplateNode::For(for_node) => find(&for_node.children, loop_start),
+            TemplateNode::Element(element) => find(&element.children, loop_start),
+            TemplateNode::Component(component) => find(&component.children, loop_start),
+            TemplateNode::If(branch) => find(&branch.then_children, loop_start)
+                .or_else(|| find(&branch.else_children, loop_start)),
+            TemplateNode::Slot(slot) => find(&slot.children, loop_start),
+            TemplateNode::Text(_) | TemplateNode::Expr(_) => None,
+        })
+    }
+    fn has_popover(nodes: &[TemplateNode]) -> bool {
+        nodes.iter().any(|node| match node {
+            TemplateNode::Element(element) => {
+                element.tag == "popover" || has_popover(&element.children)
+            }
+            TemplateNode::For(for_node) => has_popover(&for_node.children),
+            _ => false,
+        })
+    }
+    let for_node = find(&component.template.as_ref()?.root, loop_start)?;
+    let fixed = crate::patchable_keyed_loop(for_node)
+        && for_node
+            .children
+            .iter()
+            .all(|node| matches!(node, TemplateNode::Element(_) | TemplateNode::Expr(_)));
+    (fixed && !has_popover(&for_node.children)).then_some((for_node, for_node.children.len()))
+}
+
+/// How many sibling nodes an item of the keyed loop at `loop_start` builds,
+/// when [`build_keyed_template_item`] can replace one.
+pub fn replaceable_keyed_item_len(
+    component: &mesh_core_component::ComponentFile,
+    loop_start: usize,
+) -> Option<usize> {
+    replaceable_keyed_loop(component, loop_start).map(|(_, len)| len)
+}
+
+/// Build item `index` of the keyed loop at `loop_start` as a build of the
+/// whole template would, for a host that restyles and lays out the result.
+/// The nodes keep `list`, so they patch together with their siblings.
+#[allow(clippy::too_many_arguments)]
+pub fn build_keyed_template_item(
+    component: &mesh_core_component::ComponentFile,
+    manifest: &Manifest,
+    theme: &Theme,
+    container: (f32, f32),
+    list: &Arc<KeyedTemplateList>,
+    loop_start: usize,
+    index: usize,
+    item: &serde_json::Value,
+    state: &dyn VariableStore,
+    instance_key: &str,
+    composition: &dyn FrontendCompositionResolver,
+    namespace_handlers: bool,
+) -> Option<Vec<WidgetNode>> {
+    let (for_node, len) = replaceable_keyed_loop(component, loop_start)?;
+    let resolver = StyleResolver::new(theme)
+        .with_props(resolve_css_props(component.props.as_ref(), Some(state)));
+    let rules = component
+        .style
+        .as_ref()
+        .map_or(&[][..], |style| style.rules.as_slice());
+    let build_style =
+        BuildStyleContext::new(rules, &resolver).with_handler_namespacing(namespace_handlers);
+    let mut nodes = Vec::with_capacity(len);
+    append_for_item(
+        &mut nodes,
+        for_node,
+        index,
+        item,
+        Some(list),
+        None,
+        &mut HashSet::new(),
+        None,
+        manifest,
+        &build_style,
+        None,
+        StyleContext {
+            container_width: container.0,
+            container_height: container.1,
+        },
+        state,
+        instance_key,
+        Some(composition),
+    );
+    (nodes.len() == len).then_some(nodes)
 }
 
 /// Items built before any host measurement exists, so the first frame has
@@ -1234,14 +1479,17 @@ fn build_unwrapped_element_node(
             None
         }
     });
-    let open_binding = matches!(source_tag, "popover" | "dialog" | "sheet" | "menu")
-        .then(|| {
-            open_binding(
-                &element.attributes,
-                build_style.namespace_handlers.then_some(instance_key),
-            )
-        })
-        .flatten();
+    let open_binding = matches!(
+        source_tag,
+        "popover" | "dialog" | "sheet" | "menu" | "details" | "accordion"
+    )
+    .then(|| {
+        open_binding(
+            &element.attributes,
+            build_style.namespace_handlers.then_some(instance_key),
+        )
+    })
+    .flatten();
     attributes
         .entry(Prop::DataMeshElement)
         .or_insert_with(|| source_tag.to_string());
@@ -1321,6 +1569,7 @@ fn build_unwrapped_element_node(
             text_transform: inherited_mask.text_transform || explicit.text_transform,
             font_feature_settings: inherited_mask.font_feature_settings
                 || explicit.font_feature_settings,
+            font_size_adjust: inherited_mask.font_size_adjust || explicit.font_size_adjust,
         };
         inherit_text_style(&mut node.computed_style, parent_style, mask);
     }
@@ -1372,10 +1621,10 @@ fn build_unwrapped_element_node(
     });
     let children = &mut *node.children;
     children.reserve(fixed_child_count(&element.children));
-    for (index, child) in element.children.iter().enumerate() {
+    append_template_children(children, &element.children, |output, index, child| {
         let previous = selective.map(|(parent, ids)| (&parent.children[index], ids));
         append_widget_nodes(
-            children,
+            output,
             child,
             manifest,
             build_style,
@@ -1386,7 +1635,7 @@ fn build_unwrapped_element_node(
             composition,
             previous,
         );
-    }
+    });
     children.extend(mesh_core_elements::control_part_nodes(tag));
 
     node
@@ -1633,11 +1882,22 @@ fn keyed_item_keeps_key(
 pub type NestedItemLocals =
     std::collections::HashMap<Vec<mesh_core_elements::LoopOrigin>, Arc<TemplateLocals>>;
 
-/// Bind a changed item of a nested keyed list and every iteration of its
-/// inner loops from `item`. Returns `None` when an inner loop of `item`
-/// repeats a different key sequence than in `previous`, or the list's inner
-/// loops are not a function of the item alone: only a rebuild can produce
-/// that shape.
+/// What [`rebind_nested_keyed_item`] found.
+pub enum NestedItemRebind {
+    /// The item and everything its inner loops iterate are as built.
+    Unchanged,
+    /// The shape held; these are the new locals, and the arrays the inner
+    /// loops iterated to produce them.
+    Rebound(NestedItemLocals, Option<mesh_core_elements::InnerIterations>),
+}
+
+/// Bind an item of a nested keyed list and every iteration of its inner loops
+/// from `item` and the current state. `built` holds what the inner loops
+/// iterated when the item's nodes were built from `previous`; it is required
+/// when one of them reads state. Returns `None` when an inner loop repeats a
+/// different key sequence than it did then, or the list's inner loops cannot
+/// be followed: only a rebuild can produce that shape.
+#[allow(clippy::too_many_arguments)]
 pub fn rebind_nested_keyed_item(
     list: &KeyedTemplateList,
     state: &dyn VariableStore,
@@ -1645,18 +1905,52 @@ pub fn rebind_nested_keyed_item(
     composition: Option<&dyn FrontendCompositionResolver>,
     origin: mesh_core_elements::LoopOrigin,
     previous: &serde_json::Value,
+    built: Option<&mesh_core_elements::InnerIterations>,
     item: &serde_json::Value,
-) -> Option<NestedItemLocals> {
+) -> Option<NestedItemRebind> {
     struct Expansion<'a> {
         loops: &'a [mesh_core_elements::InnerKeyedLoop],
         state: &'a dyn VariableStore,
         instance_key: &'a str,
         composition: Option<&'a dyn FrontendCompositionResolver>,
+        /// Arrays to iterate instead of evaluating the loops' iterables.
+        replay: Option<std::vec::IntoIter<serde_json::Value>>,
+        /// The replay ended before the loops did.
+        short_replay: bool,
         path: Vec<mesh_core_elements::LoopOrigin>,
         /// Each inner loop instance's length and keys, in build order.
         shape: Vec<serde_json::Value>,
+        iterations: Option<Vec<serde_json::Value>>,
     }
     impl Expansion<'_> {
+        fn items(
+            &mut self,
+            iterable: &str,
+            locals: &Arc<TemplateLocals>,
+        ) -> Vec<serde_json::Value> {
+            let array = |value: &serde_json::Value| match value {
+                serde_json::Value::Array(items) => Some(items.clone()),
+                _ => None,
+            };
+            if let Some(replay) = &mut self.replay {
+                let next = replay.next();
+                self.short_replay |= next.is_none();
+                return next.as_ref().and_then(array).unwrap_or_default();
+            }
+            let store = BoundTemplateStore {
+                base: self.state,
+                locals: Some(locals),
+            };
+            match self.composition {
+                Some(composition) => {
+                    evaluate_template_iterable(iterable, &store, self.instance_key, composition)
+                        .and_then(|items| array(&items))
+                }
+                None => store.get(iterable).as_ref().and_then(array),
+            }
+            .unwrap_or_default()
+        }
+
         fn expand(
             &mut self,
             parent: Option<usize>,
@@ -1667,28 +1961,11 @@ pub fn rebind_nested_keyed_item(
                 if inner.parent != parent {
                     continue;
                 }
-                let store = BoundTemplateStore {
-                    base: self.state,
-                    locals: Some(locals),
-                };
-                let items = match self.composition {
-                    Some(composition) => evaluate_template_iterable(
-                        &inner.iterable,
-                        &store,
-                        self.instance_key,
-                        composition,
-                    )
-                    .and_then(|items| match &*items {
-                        serde_json::Value::Array(items) => Some(items.clone()),
-                        _ => None,
-                    }),
-                    None => match store.get(&inner.iterable) {
-                        Some(serde_json::Value::Array(items)) => Some(items),
-                        _ => None,
-                    },
-                }
-                .unwrap_or_default();
+                let items = self.items(&inner.iterable, locals);
                 self.shape.push(items.len().into());
+                if let Some(iterations) = &mut self.iterations {
+                    iterations.push(items.as_slice().into());
+                }
                 for (ordinal, value) in items.into_iter().enumerate() {
                     let origin = mesh_core_elements::LoopOrigin {
                         loop_start: inner.loop_start,
@@ -1721,13 +1998,16 @@ pub fn rebind_nested_keyed_item(
         }
     }
     let loops = list.inner_loops.as_deref()?;
-    let mut expansion = Expansion {
-        loops,
-        state,
-        instance_key,
-        composition,
-        path: Vec::new(),
-        shape: Vec::new(),
+    let records = list.state_reading_loops().next().is_some();
+    let built = match built.filter(|_| records) {
+        Some(built) => Some(
+            built
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone(),
+        ),
+        None if records => return None,
+        None => None,
     };
     let bind = |value: &serde_json::Value| {
         Arc::new(TemplateLocals::bind_at(
@@ -1737,17 +2017,48 @@ pub fn rebind_nested_keyed_item(
             origin,
         ))
     };
-    expansion.expand(None, &bind(previous), &mut None);
-    let previous_shape = std::mem::take(&mut expansion.shape);
+    let mut current = Expansion {
+        loops,
+        state,
+        instance_key,
+        composition,
+        replay: None,
+        short_replay: false,
+        path: Vec::new(),
+        shape: Vec::new(),
+        iterations: records.then(Vec::new),
+    };
     let outer = bind(item);
     let mut out = Some(NestedItemLocals::new());
-    expansion.expand(None, &outer, &mut out);
-    if expansion.shape != previous_shape {
+    current.expand(None, &outer, &mut out);
+    if previous == item && current.iterations == built {
+        return Some(NestedItemRebind::Unchanged);
+    }
+    let mut before = Expansion {
+        loops,
+        state,
+        instance_key,
+        composition,
+        replay: built.map(Vec::into_iter),
+        short_replay: false,
+        path: Vec::new(),
+        shape: Vec::new(),
+        iterations: None,
+    };
+    before.expand(None, &bind(previous), &mut None);
+    let replayed = !before.short_replay
+        && before.replay.is_none_or(|mut replay| replay.next().is_none());
+    if !replayed || current.shape != before.shape {
         return None;
     }
     let mut out = out.expect("collected above");
     out.insert(Vec::new(), outer);
-    Some(out)
+    Some(NestedItemRebind::Rebound(
+        out,
+        current
+            .iterations
+            .map(|iterations| Arc::new(std::sync::Mutex::new(iterations))),
+    ))
 }
 
 /// What [`patch_template_bindings`] changed on a node.

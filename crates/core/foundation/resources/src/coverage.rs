@@ -166,9 +166,17 @@ impl<'a> ResourceCoverageAdvisor<'a> {
             let resolution = self.snapshot.icons.resolutions.iter().find(|resolution| {
                 resolution.module_id == need.module_id && resolution.semantic_name == need.name
             });
-            let metadata_covered = current_chain.iter().any(|chain_id| {
-                pack_for_chain_id(&icon_packs, chain_id)
-                    .is_some_and(|pack| semantic_pack_covers(pack, &need.name))
+            let qualified = qualified_name(&need.name).is_some();
+            let candidates = icon_packs
+                .iter()
+                .copied()
+                .filter(|pack| semantic_pack_covers(pack, &need.module_id, &need.name))
+                .collect::<Vec<_>>();
+            let metadata_covered = candidates.iter().any(|pack| {
+                qualified
+                    || current_chain
+                        .iter()
+                        .any(|id| id == &pack.module_id || id == &pack.pack_id)
             });
             if resolution.is_some_and(|resolution| resolution.status == "found")
                 || (resolution.is_none() && metadata_covered)
@@ -176,9 +184,8 @@ impl<'a> ResourceCoverageAdvisor<'a> {
                 continue;
             }
 
-            let candidate_packs = icon_packs
+            let candidate_packs = candidates
                 .iter()
-                .filter(|pack| semantic_pack_covers(pack, &need.name))
                 .map(|pack| chain_identifier(pack, &current_chain, ResourceCoverageKind::Icons))
                 .collect::<Vec<_>>();
             advice.semantic_gaps.push(ResourceSemanticGap {
@@ -195,6 +202,9 @@ impl<'a> ResourceCoverageAdvisor<'a> {
                 candidate_packs: candidate_packs.clone(),
             });
 
+            if qualified {
+                continue;
+            }
             let mut suggested_chain = current_chain.clone();
             let mut added_packs = Vec::new();
             for candidate in &candidate_packs {
@@ -438,25 +448,28 @@ fn chain_identifier(
     }
 }
 
-fn semantic_pack_covers(pack: &ResourcePackExplanation, name: &str) -> bool {
-    semantic_fallback_names(name).iter().any(|candidate| {
-        pack.mappings
-            .iter()
-            .any(|mapping| mapping.semantic_name == *candidate)
-    })
+/// Whether the pack has a mapping the live resolver would use for `name` in
+/// `module_id`: its exact name, a canonical alias or a shorter dash parent.
+fn semantic_pack_covers(pack: &ResourcePackExplanation, module_id: &str, name: &str) -> bool {
+    if let Some((pack_id, inner)) = qualified_name(name) {
+        return pack.pack_id == pack_id && pack_serves(pack, module_id, inner);
+    }
+    crate::semantic_fallback_names(name)
+        .iter()
+        .any(|candidate| pack_serves(pack, module_id, candidate))
 }
 
-fn semantic_fallback_names(name: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    let mut candidate = name;
-    loop {
-        names.push(candidate.to_owned());
-        let Some((prefix, _)) = candidate.rsplit_once('-') else {
-            break;
-        };
-        candidate = prefix;
-    }
-    names
+fn pack_serves(pack: &ResourcePackExplanation, module_id: &str, name: &str) -> bool {
+    pack.mappings
+        .iter()
+        .any(|mapping| mapping.serves_icon(module_id, name))
+}
+
+/// The pack and name of a `<pack-id>/<name>` reference, which bypasses the
+/// chain and its fallbacks.
+fn qualified_name(name: &str) -> Option<(&str, &str)> {
+    name.split_once('/')
+        .filter(|(pack_id, inner)| !pack_id.is_empty() && !inner.is_empty())
 }
 
 fn pack_covers_script(pack: &ResourcePackExplanation, script: &str) -> bool {

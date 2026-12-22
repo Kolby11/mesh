@@ -1123,7 +1123,7 @@ pub(in crate::component) struct KeyHintState {
 
 /// Whether `focused` is `ancestor` itself or lies beneath it; node keys are
 /// slash-separated tree paths.
-fn focus_is_within(focused: &str, ancestor: &str) -> bool {
+pub(in crate::component) fn focus_is_within(focused: &str, ancestor: &str) -> bool {
     focused == ancestor
         || focused
             .strip_prefix(ancestor)

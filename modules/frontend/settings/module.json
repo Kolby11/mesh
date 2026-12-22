@@ -11,7 +11,7 @@
         "mesh.locale": ">=1.0",
         "mesh.audio": ">=1.0",
         "mesh.settings": ">=1.0",
-        "mesh.packages": ">=1.1",
+        "mesh.packages": ">=1.2",
         "mesh.keybinds": ">=1.0"
       },
       "optionalInterfaces": {

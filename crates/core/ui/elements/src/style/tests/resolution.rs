@@ -686,6 +686,7 @@ fn retained_restyle_preserves_explicit_transparent_and_default_inherited_values(
             text_shadow: true,
             text_transform: true,
             font_feature_settings: true,
+            font_size_adjust: true,
             ..StylePropertyMask::default()
         }
     );
@@ -717,6 +718,7 @@ fn retained_restyle_preserves_explicit_transparent_and_default_inherited_values(
             text_shadow: true,
             text_transform: true,
             font_feature_settings: true,
+            font_size_adjust: true,
             ..StylePropertyMask::default()
         }
     );
@@ -1781,6 +1783,7 @@ fn positioned_angled_and_radial_gradients_lower_to_the_gradient_paint() {
             BackgroundPaint::Gradient(StyleGradient {
                 geometry: GradientGeometry::Linear { angle_degrees: angle },
                 stops: stops(&[(red, 0.0), (blue, 1.0)]),
+                interpolation: None,
             }),
             "{value}"
         );
@@ -1797,6 +1800,7 @@ fn positioned_angled_and_radial_gradients_lower_to_the_gradient_paint() {
                 (Color::from_css("#0000ff").unwrap(), 0.6),
                 (Color::from_css("#00ff00").unwrap(), 0.9),
             ]),
+            interpolation: None,
         })
     );
     // Functional colors with inner spaces and commas split on the top-level
@@ -1806,6 +1810,7 @@ fn positioned_angled_and_radial_gradients_lower_to_the_gradient_paint() {
         BackgroundPaint::Gradient(StyleGradient {
             geometry: GradientGeometry::Linear { angle_degrees: 180.0 },
             stops: stops(&[(red, 0.5), (blue, 1.0)]),
+            interpolation: None,
         })
     );
     // Equal and descending positions clamp ascending: the CSS hard band.
@@ -1814,6 +1819,7 @@ fn positioned_angled_and_radial_gradients_lower_to_the_gradient_paint() {
         BackgroundPaint::Gradient(StyleGradient {
             geometry: GradientGeometry::Linear { angle_degrees: 180.0 },
             stops: stops(&[(red, 0.6), (blue, 0.6), (white, 1.0)]),
+            interpolation: None,
         })
     );
     // `to bottom` without authored positions keeps the legacy variants.
@@ -1836,6 +1842,7 @@ fn positioned_angled_and_radial_gradients_lower_to_the_gradient_paint() {
                 center: (0.5, 0.5),
             },
             stops: stops(&[(red, 0.0), (blue, 1.0)]),
+            interpolation: None,
         })
     );
     for (value, center) in [

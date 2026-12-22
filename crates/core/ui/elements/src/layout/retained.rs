@@ -77,6 +77,7 @@ pub(super) fn compute_structural_retained_layout(
     state: &mut PerSurfaceLayoutState,
     available_width: f32,
     available_height: f32,
+    measurement_changed: bool,
     intrinsic_cache: &mut IntrinsicLayoutCache,
     measurer: Option<&dyn TextMeasurer>,
 ) {
@@ -129,6 +130,17 @@ pub(super) fn compute_structural_retained_layout(
                 .text_nodes
                 .retain(|node_id, _| state.node_map.contains_key(node_id));
 
+            if measurement_changed && let Err(error) = dirty_measured_text(state) {
+                tracing::warn!(
+                    target: "mesh::layout",
+                    error = %error,
+                    "failed to mark retained text for remeasuring"
+                );
+                state.valid = false;
+                log_taffy_report(&report);
+                return;
+            }
+
             let available_space = taffy_available_space(available_width, available_height);
             let (tree, text_nodes) = (&mut state.tree, &state.text_nodes);
             if let Err(error) = tree.compute_layout_with_measure(
@@ -172,6 +184,17 @@ pub(super) fn compute_structural_retained_layout(
     }
 
     log_taffy_report(&report);
+}
+
+/// Taffy keeps intrinsic sizes measured with the previous fonts or aliases
+/// until the text node is dirtied, even when its content and style are equal.
+fn dirty_measured_text(state: &mut PerSurfaceLayoutState) -> Result<(), taffy::TaffyError> {
+    for node_id in state.text_nodes.keys() {
+        if let Some(taffy_id) = state.node_map.get(node_id) {
+            state.tree.mark_dirty(*taffy_id)?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn reconcile_retained_taffy_node(
@@ -287,14 +310,15 @@ fn has_component_wrapper_parent(state: &PerSurfaceLayoutState, taffy_id: TaffyNo
         .is_some_and(|parent| state.component_wrappers.contains_key(&parent))
 }
 
-/// Re-hoist the wrappers above a component root whose item style changed,
-/// from their remembered own styles; the snapshots carry no ancestors.
-fn rehoist_component_wrappers(
-    state: &mut PerSurfaceLayoutState,
+/// The styles of the wrappers above a component root laid out as `item`,
+/// innermost first, from their remembered own styles; the snapshots carry no
+/// ancestors.
+fn hoisted_wrapper_styles(
+    state: &PerSurfaceLayoutState,
     mut child: TaffyNodeId,
     mut item: taffy_style::Style,
-    mark_dirty: bool,
-) -> Result<(), taffy::TaffyError> {
+) -> Vec<(TaffyNodeId, taffy_style::Style)> {
+    let mut styles = Vec::new();
     while let Some(wrapper) = state.tree.parent(child)
         && let Some(own) = state.component_wrappers.get(&wrapper)
     {
@@ -304,14 +328,27 @@ fn rehoist_component_wrappers(
         if has_component_wrapper_parent(state, wrapper) {
             fill_component_wrapper(&mut style);
         }
+        styles.push((wrapper, style));
+        item = wrapper_item;
+        child = wrapper;
+    }
+    styles
+}
+
+/// Re-hoist the wrappers above a component root whose item style changed.
+fn rehoist_component_wrappers(
+    state: &mut PerSurfaceLayoutState,
+    child: TaffyNodeId,
+    item: taffy_style::Style,
+    mark_dirty: bool,
+) -> Result<(), taffy::TaffyError> {
+    for (wrapper, style) in hoisted_wrapper_styles(state, child, item) {
         if state.tree.style(wrapper)? != &style {
             state.tree.set_style(wrapper, style)?;
             if mark_dirty {
                 state.tree.mark_dirty(wrapper)?;
             }
         }
-        item = wrapper_item;
-        child = wrapper;
     }
     Ok(())
 }
@@ -380,11 +417,11 @@ pub(super) fn update_text_context(
         let unchanged = text_nodes.get(&node.id).is_some_and(|existing| {
             existing.content.as_ref() == content
                 && existing.font_family == node.computed_style.font_family
-                && existing.font_size == node.computed_style.font_size
+                && existing.font_size == node.computed_style.used_font_size()
                 && existing.font_weight == node.computed_style.font_weight
                 && existing.font_style == node.computed_style.font_style
                 && existing.letter_spacing == node.computed_style.letter_spacing
-                && existing.line_height == node.computed_style.line_height
+                && existing.line_height == node.computed_style.used_line_height()
                 && existing.text_direction == node.computed_style.text_direction
                 && existing.white_space == node.computed_style.white_space
                 && existing.max_lines == node.computed_style.text_line_limit()
@@ -403,11 +440,11 @@ pub(super) fn update_text_context(
                     probes: std::cell::RefCell::new(Some(Vec::new())),
                     content: Arc::from(content),
                     font_family: node.computed_style.font_family.clone(),
-                    font_size: node.computed_style.font_size,
+                    font_size: node.computed_style.used_font_size(),
                     font_weight: node.computed_style.font_weight,
                     font_style: node.computed_style.font_style,
                     letter_spacing: node.computed_style.letter_spacing,
-                    line_height: node.computed_style.line_height,
+                    line_height: node.computed_style.used_line_height(),
                     text_direction: node.computed_style.text_direction,
                     white_space: node.computed_style.white_space,
                     max_lines: node.computed_style.text_line_limit(),
@@ -450,6 +487,15 @@ pub(super) fn preserve_text_patch_geometry(
         let mut report = TaffyLayoutReport::default();
         let in_wrapper = has_component_wrapper_parent(state, id);
         if state.tree.style(id).ok() != Some(&taffy_style_for_node(node, in_wrapper, &mut report)) {
+            return false;
+        }
+        // A component root fills its wrapper, so a change to its size, margin
+        // or insets shows only in the wrapper's style.
+        if in_wrapper
+            && hoisted_wrapper_styles(state, id, item_taffy_style(node, &mut report))
+                .iter()
+                .any(|(wrapper, style)| state.tree.style(*wrapper).ok() != Some(style))
+        {
             return false;
         }
         // Only text leaves are measured, so an element whose Taffy style is

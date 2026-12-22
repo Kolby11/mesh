@@ -251,6 +251,7 @@ pub struct FrameSemanticRelationships {
     pub error_message: Box<[StableNodeIdentity]>,
     pub tooltip_for: Option<StableNodeIdentity>,
     pub popover_trigger: Option<StableNodeIdentity>,
+    pub active_descendant: Option<StableNodeIdentity>,
 }
 
 /// One immutable node record in a [`FrameSnapshot`].
@@ -264,6 +265,7 @@ pub struct FrameNode {
     runtime_tag: Option<&'static str>,
     attributes: AttributeMap,
     bind_this: Option<Arc<str>>,
+    placed_popup: Option<crate::tree::PlacedPopup>,
     style: Arc<ComputedStyle>,
     layout: LayoutRect,
     state: NodeState,
@@ -558,6 +560,8 @@ struct FrameSnapshotData {
     /// Trigger index to the popovers anchored to it; see
     /// `apply_frame_popover_expansion`.
     popover_triggers: Arc<HashMap<usize, Vec<usize>>>,
+    /// Popovers whose popup the compositor has placed, in preorder.
+    placed_popups: Arc<[usize]>,
     semantic_diff: SemanticDiff,
 }
 
@@ -646,6 +650,11 @@ impl FrameSnapshot {
             dependents.entry(popover).or_default().push(trigger);
             popover_triggers.entry(trigger).or_default().push(popover);
         }
+        let placed_popups = nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(index, node)| node.placed_popup.map(|_| index))
+            .collect();
         let mut snapshot = Self(Arc::new(FrameSnapshotData {
             revision,
             phases,
@@ -655,6 +664,7 @@ impl FrameSnapshot {
             paths: Arc::new(paths),
             dependents: Arc::new(dependents),
             popover_triggers: Arc::new(popover_triggers),
+            placed_popups,
             semantic_diff: SemanticDiff::default(),
         }));
         let semantic_diff = SemanticDiff::between(previous, &snapshot);
@@ -834,7 +844,7 @@ impl FrameSnapshot {
             let semantic = old.semantic.as_ref().map(|old_semantic| {
                 let mut semantic = (**old_semantic).clone();
                 semantic.info = (*node.local_info).clone();
-                semantic.bounds = node.layout;
+                semantic.bounds = previous.semantic_bounds(&nodes, index);
                 apply_frame_reference_text(&mut semantic, &nodes, &previous.0.index);
                 apply_frame_popover_expansion(
                     &mut semantic,
@@ -867,6 +877,7 @@ impl FrameSnapshot {
             paths: previous.0.paths.clone(),
             dependents: previous.0.dependents.clone(),
             popover_triggers: previous.0.popover_triggers.clone(),
+            placed_popups: previous.0.placed_popups.clone(),
             semantic_diff: SemanticDiff {
                 changes: changes.into_boxed_slice(),
             },
@@ -968,6 +979,23 @@ impl FrameSnapshot {
                 .map(|index| self.0.nodes.get(index).id)
                 .collect(),
         )
+    }
+
+    /// `nodes[index]`'s layout, moved with the popup that shows it.
+    fn semantic_bounds(&self, nodes: &FrameRecords, index: usize) -> LayoutRect {
+        let path = &self.0.paths[index];
+        let offset = self
+            .0
+            .placed_popups
+            .iter()
+            .rev()
+            .find(|&&popup| path.starts_with(&self.0.paths[popup]))
+            .and_then(|&popup| {
+                let popup = nodes.get(popup);
+                crate::accessibility::popup_offset(popup.placed_popup, popup.layout)
+            })
+            .unwrap_or_default();
+        crate::accessibility::offset_bounds(nodes.get(index).layout, offset)
     }
 
     fn live_node_at<'a>(&self, root: &'a WidgetNode, index: usize) -> Option<&'a WidgetNode> {
@@ -1163,6 +1191,10 @@ fn same_structure_and_references(live: &WidgetNode, old: &FrameNode) -> bool {
         .iter()
         .all(|name| live.attributes.get(*name) == old.attributes.get(*name))
         && live.bind_this() == old.bind_this.as_deref()
+        && live.placed_popup() == old.placed_popup
+        // The combobox pointing at an option refers to it.
+        && crate::accessibility::is_active_option(&live.attributes, live.state)
+            == crate::accessibility::is_active_option(&old.attributes, old.state)
 }
 
 fn apply_frame_reference_text(
@@ -1270,6 +1302,7 @@ impl FrameCapture {
             runtime_tag: element_runtime_tag_for_tag(&node.tag),
             attributes: node.attributes.clone(),
             bind_this: node.bind_this().map(Arc::from),
+            placed_popup: node.placed_popup(),
             style: Arc::new(node.computed_style.clone()),
             layout: node.layout,
             state: node.state,
@@ -1360,6 +1393,10 @@ fn frame_semantic_node(
             tooltip_for: relationships.tooltip_for.map(identity_for).transpose()?,
             popover_trigger: relationships
                 .popover_trigger
+                .map(identity_for)
+                .transpose()?,
+            active_descendant: relationships
+                .active_descendant
                 .map(identity_for)
                 .transpose()?,
         },
@@ -1788,7 +1825,7 @@ mod tests {
     }
 
     #[test]
-    fn hidden_popovers_update_trigger_expansion_in_full_and_dirty_frames() {
+    fn promoted_popovers_publish_only_while_open_in_full_and_dirty_frames() {
         let mut root = WidgetNode::new("box");
         let mut trigger = WidgetNode::new("button");
         trigger.attributes.insert(Prop::Ref, "trigger".into());
@@ -1845,7 +1882,10 @@ mod tests {
             )
             .unwrap();
             let full = FrameSnapshot::complete(&root, revision, Some(&previous)).unwrap();
-            assert!(dirty.node_by_id(popover_id).unwrap().semantic().is_none());
+            assert_eq!(
+                dirty.node_by_id(popover_id).unwrap().semantic().is_some(),
+                open
+            );
             assert_eq!(expanded(&dirty), Some(expected));
             assert_eq!(expanded(&dirty), expanded(&full));
             assert_eq!(
@@ -1854,6 +1894,81 @@ mod tests {
             );
             previous = dirty;
         }
+    }
+
+    #[test]
+    fn popup_content_is_published_where_the_popup_is_in_full_and_dirty_frames() {
+        let mut item = WidgetNode::new("button");
+        item.layout = LayoutRect {
+            x: 410.0,
+            y: 36.0,
+            width: 80.0,
+            height: 20.0,
+        };
+        let item_id = item.id;
+        let mut popover = WidgetNode::new("box");
+        popover
+            .attributes
+            .insert(Prop::DataMeshElement, "popover".into());
+        popover.attributes.insert(Prop::Open, "true".into());
+        popover.layout = LayoutRect {
+            x: 400.0,
+            y: 30.0,
+            width: 100.0,
+            height: 60.0,
+        };
+        popover.set_placed_popup(Some(crate::PlacedPopup {
+            position: (350, -72),
+            displacement: (0, -138),
+        }));
+        popover.children.push(item);
+        let mut wrapper = WidgetNode::new("box");
+        wrapper.mark_promoted_popover();
+        wrapper.attributes.insert(Prop::Hidden, "true".into());
+        wrapper.children.push(popover);
+        let mut root = WidgetNode::new("box");
+        root.children.push(wrapper);
+
+        let origin = |frame: &FrameSnapshot| {
+            let bounds = frame
+                .node_by_id(item_id)
+                .unwrap()
+                .semantic()
+                .unwrap()
+                .bounds;
+            (bounds.x, bounds.y, bounds.width, bounds.height)
+        };
+        let first = FrameSnapshot::complete(&root, 1, None).unwrap();
+        assert_eq!(origin(&first), (360.0, -66.0, 80.0, 20.0));
+
+        // The item moves in the popup, then the compositor moves the popup.
+        root.children[0].children[0].children[0].layout.y += 10.0;
+        let moved = FrameSnapshot::capture_dirty_split(
+            &root,
+            2,
+            FramePhaseStamps::complete(2),
+            &first,
+            &HashSet::from([item_id]),
+            &HashSet::from([item_id]),
+        )
+        .unwrap();
+        assert_eq!(origin(&moved), (360.0, -56.0, 80.0, 20.0));
+
+        let popover = &mut root.children[0].children[0];
+        popover.set_placed_popup(Some(crate::PlacedPopup {
+            position: (350, 66),
+            displacement: (0, 0),
+        }));
+        let popover_id = popover.id;
+        let placed = FrameSnapshot::capture_dirty(
+            &root,
+            3,
+            FramePhaseStamps::complete(3),
+            &moved,
+            &HashSet::from([popover_id]),
+        )
+        .unwrap();
+        assert_eq!(origin(&placed), (360.0, 82.0, 80.0, 20.0));
     }
 
     /// `capture_dirty` shares clean records and reprojects only the dirty ones,

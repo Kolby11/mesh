@@ -3,7 +3,9 @@ use crate::Prop;
 use crate::attributes::ResolvedAttributeValueRef;
 use crate::interaction_contract::{InteractionTarget, NodeEligibility};
 use crate::layout::LayoutRect;
-use crate::tree::{NodeId, NodeState, WidgetNode, WidgetTreeValidationError, validate_widget_tree};
+use crate::tree::{
+    NodeId, NodeState, PlacedPopup, WidgetNode, WidgetTreeValidationError, validate_widget_tree,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -33,6 +35,9 @@ pub enum AccessibilityRole {
     Separator,
     TabList,
     Heading,
+    Combobox,
+    Listbox,
+    Option,
     #[serde(untagged)]
     Custom(String),
 }
@@ -72,6 +77,9 @@ impl AccessibilityRole {
             Self::Separator => "separator",
             Self::TabList => "tab-list",
             Self::Heading => "heading",
+            Self::Combobox => "combobox",
+            Self::Listbox => "listbox",
+            Self::Option => "option",
             Self::Custom(custom) => custom.as_str(),
         }
     }
@@ -102,6 +110,9 @@ impl AccessibilityRole {
             "tab-panel" | "tabpanel" | "tab_panel" => Self::TabPanel,
             "separator" => Self::Separator,
             "heading" => Self::Heading,
+            "combobox" => Self::Combobox,
+            "listbox" => Self::Listbox,
+            "option" => Self::Option,
             custom => Self::Custom(custom.to_string()),
         }
     }
@@ -207,6 +218,8 @@ pub struct AccessibilityTreeNode {
     pub parent: Option<NodeId>,
     pub children: Vec<NodeId>,
     pub info: AccessibilityInfo,
+    /// The box on the published surface. Content of a popup is where the
+    /// compositor placed the popup.
     pub bounds: LayoutRect,
     pub relationships: AccessibilityRelationships,
 }
@@ -222,6 +235,8 @@ pub struct AccessibilityRelationships {
     pub error_message: Vec<NodeId>,
     pub tooltip_for: Option<NodeId>,
     pub popover_trigger: Option<NodeId>,
+    /// On a focused combobox, the option its keys act on.
+    pub active_descendant: Option<NodeId>,
 }
 
 /// Flat accessibility tree extracted from a widget tree.
@@ -257,21 +272,30 @@ impl AccessibilityTree {
     /// dependencies, including popovers omitted from the semantic tree.
     pub(crate) fn from_validated_widget_tree(root: &WidgetNode) -> (Self, Vec<(NodeId, NodeId)>) {
         let mut popovers = Vec::new();
-        let Some(mut root) = build_snapshot_node(root, NodeEligibility::ROOT, &mut popovers) else {
+        let mut index = ReferenceIndex::default();
+        let Some(mut root) =
+            build_snapshot_node(root, SnapshotContext::default(), &mut popovers, &mut index)
+        else {
             return (Self { nodes: Vec::new() }, Vec::new());
         };
-        let mut index = std::collections::HashMap::new();
         collect_reference_index(&root, &mut index);
         let mut reference_text = std::collections::HashMap::new();
         collect_reference_text(&root, &mut reference_text);
         apply_reference_text(&mut root, &index, &reference_text);
-        number_tab_sets(&mut root);
+        number_sets(&mut root);
         let mut nodes = Vec::new();
         flatten_snapshot_node(&root, None, &index, &mut nodes);
+        if let Some(option) = find_active_option(&root)
+            && let Some(combobox) = nodes
+                .iter_mut()
+                .find(|node| node.info.role == AccessibilityRole::Combobox && node.info.focused)
+        {
+            combobox.relationships.active_descendant = Some(option);
+        }
         let mut expanded = HashMap::<NodeId, bool>::new();
         let mut anchors = Vec::new();
-        for (popover, reference, open) in popovers {
-            if let Some(&trigger) = index.get(reference) {
+        for (popover, scope, reference, open) in popovers {
+            if let Some(trigger) = index.resolve(scope, reference) {
                 anchors.push((popover, trigger));
                 *expanded.entry(trigger).or_default() |= open;
             }
@@ -367,15 +391,76 @@ impl Default for RawRelationships {
     }
 }
 
+/// What a snapshot node inherits from its ancestors.
+#[derive(Clone, Copy)]
+struct SnapshotContext {
+    policy: NodeEligibility,
+    /// From layout coordinates to the published ones.
+    offset: (f32, f32),
+    /// See [`ReferenceIndex`].
+    scope: usize,
+}
+
+impl Default for SnapshotContext {
+    fn default() -> Self {
+        Self {
+            policy: NodeEligibility::ROOT,
+            offset: (0.0, 0.0),
+            scope: 0,
+        }
+    }
+}
+
+/// The nodes authored references resolve to. Scope 0 is the surface and each
+/// popup adds one, so opening a popup whose content repeats a name used
+/// elsewhere changes no reference outside it.
+struct ReferenceIndex {
+    /// Each scope's names and the scope around it.
+    scopes: Vec<(Option<usize>, HashMap<String, NodeId>)>,
+}
+
+impl Default for ReferenceIndex {
+    fn default() -> Self {
+        Self {
+            scopes: vec![(None, HashMap::new())],
+        }
+    }
+}
+
+impl ReferenceIndex {
+    fn open_scope(&mut self, parent: usize) -> usize {
+        self.scopes.push((Some(parent), HashMap::new()));
+        self.scopes.len() - 1
+    }
+
+    fn enclosing(&self, scope: usize) -> usize {
+        self.scopes[scope].0.unwrap_or(scope)
+    }
+
+    /// The node `name` refers to from `scope`: in it, else around it, else in
+    /// the first popup that has the name.
+    fn resolve(&self, scope: usize, name: &str) -> Option<NodeId> {
+        std::iter::successors(Some(scope), |&scope| self.scopes[scope].0)
+            .chain(0..self.scopes.len())
+            .find_map(|scope| self.scopes[scope].1.get(name).copied())
+    }
+}
+
+/// A popover, the scope its trigger reference resolves from, that reference,
+/// and whether the popover is open.
+type PopoverReference<'a> = (NodeId, usize, &'a str, bool);
+
 #[derive(Debug, Clone)]
 struct SnapshotNode {
     id: NodeId,
+    scope: usize,
     info: AccessibilityInfo,
     bounds: LayoutRect,
     relations: RawRelationships,
     reference_names: Vec<String>,
     children: Vec<SnapshotNode>,
     visible_text: String,
+    active_option: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -487,34 +572,41 @@ fn normalize_node(
     let child_text = child_text.join(" ");
     let mut info = normalized_info(node, hidden, &child_text, &authored);
     info.state.disabled |= policy.is_disabled();
-    let name_text = semantic_text(
-        &info,
-        visible_text(node, &child_text, info.hidden),
-        info.hidden,
-    );
+    let name_text = semantic_text(node, &info, visible_text(node, &child_text, hidden), hidden);
     node.accessibility = info;
     name_text
 }
 
 fn build_snapshot_node<'a>(
     node: &'a WidgetNode,
-    parent_policy: NodeEligibility,
-    popovers: &mut Vec<(NodeId, &'a str, bool)>,
+    parent: SnapshotContext,
+    popovers: &mut Vec<PopoverReference<'a>>,
+    index: &mut ReferenceIndex,
 ) -> Option<SnapshotNode> {
     crate::frame_work::visit(crate::frame_work::Pass::AccessibilityProject);
-    let policy = parent_policy.child(node);
+    let policy = parent.policy.child(node);
     if !policy.allows(InteractionTarget::Semantics) {
-        collect_hidden_popovers(node, popovers);
+        collect_hidden_popovers(node, parent.scope, popovers);
         return None;
     }
+    let context = SnapshotContext {
+        policy,
+        offset: popup_offset(node.placed_popup(), node.layout).unwrap_or(parent.offset),
+        scope: if node.is_promoted_popover() {
+            index.open_scope(parent.scope)
+        } else {
+            parent.scope
+        },
+    };
     let anchor = node.popover_anchor_reference();
     if let Some(anchor) = anchor {
-        popovers.push((node.id, anchor, node.is_popover_open()));
+        let scope = index.enclosing(context.scope);
+        popovers.push((node.id, scope, anchor, node.is_popover_open()));
     }
     let children: Vec<_> = node
         .children
         .iter()
-        .filter_map(|child| build_snapshot_node(child, policy, popovers))
+        .filter_map(|child| build_snapshot_node(child, context, popovers, index))
         .collect();
     let child_text = children
         .iter()
@@ -528,27 +620,55 @@ fn build_snapshot_node<'a>(
         .unwrap_or_else(|| node.accessibility.clone());
     let mut info = normalized_info(node, false, &child_text, &authored);
     info.state.disabled |= policy.is_disabled();
-    let visible_text = semantic_text(&info, visible_text(node, &child_text, false), false);
+    let visible_text = semantic_text(node, &info, visible_text(node, &child_text, false), false);
     Some(SnapshotNode {
         id: node.id,
+        scope: context.scope,
         info,
-        bounds: node.layout,
+        bounds: offset_bounds(node.layout, context.offset),
         relations: raw_relationships(node, anchor),
         reference_names: authored_reference_names(node),
         children,
         visible_text,
+        active_option: is_active_option(&node.attributes, node.state),
     })
 }
 
-fn collect_hidden_popovers<'a>(node: &'a WidgetNode, popovers: &mut Vec<(NodeId, &'a str, bool)>) {
+/// From the layout of a popup's subtree to where the popup shows it on the
+/// parent surface. `None` leaves the enclosing popup's offset in force.
+pub(crate) fn popup_offset(
+    placement: Option<PlacedPopup>,
+    layout: LayoutRect,
+) -> Option<(f32, f32)> {
+    placement.map(|placement| {
+        (
+            placement.position.0 as f32 - layout.x,
+            placement.position.1 as f32 - layout.y,
+        )
+    })
+}
+
+pub(crate) fn offset_bounds(layout: LayoutRect, offset: (f32, f32)) -> LayoutRect {
+    LayoutRect {
+        x: layout.x + offset.0,
+        y: layout.y + offset.1,
+        ..layout
+    }
+}
+
+fn collect_hidden_popovers<'a>(
+    node: &'a WidgetNode,
+    scope: usize,
+    popovers: &mut Vec<PopoverReference<'a>>,
+) {
     if node.is_render_target() {
         return;
     }
     if let Some(anchor) = node.popover_anchor_reference() {
-        popovers.push((node.id, anchor, node.is_popover_open()));
+        popovers.push((node.id, scope, anchor, node.is_popover_open()));
     }
     for child in &node.children {
-        collect_hidden_popovers(child, popovers);
+        collect_hidden_popovers(child, scope, popovers);
     }
 }
 
@@ -564,7 +684,7 @@ pub(crate) fn frame_local_info(
     let hidden = !policy.allows(InteractionTarget::Semantics);
     let mut info = normalized_info(node, hidden, child_text, authored);
     info.state.disabled |= policy.is_disabled();
-    let text = semantic_text(&info, visible_text(node, child_text, hidden), hidden);
+    let text = semantic_text(node, &info, visible_text(node, child_text, hidden), hidden);
     (info, text)
 }
 
@@ -871,8 +991,15 @@ fn visible_text(node: &WidgetNode, child_text: &str, hidden: bool) -> String {
     }
 }
 
-fn semantic_text(info: &AccessibilityInfo, visible_text: String, hidden: bool) -> String {
-    if hidden {
+/// The text `node` adds to its ancestors' names. A popup's content names the
+/// popup, not the control or region its popover is authored in.
+fn semantic_text(
+    node: &WidgetNode,
+    info: &AccessibilityInfo,
+    visible_text: String,
+    hidden: bool,
+) -> String {
+    if hidden || node.is_promoted_popover() {
         String::new()
     } else if !visible_text.is_empty() {
         visible_text
@@ -938,13 +1065,13 @@ fn collect_reference_text(
 
 fn apply_reference_text(
     node: &mut SnapshotNode,
-    index: &std::collections::HashMap<String, NodeId>,
+    index: &ReferenceIndex,
     text: &std::collections::HashMap<NodeId, SnapshotReferenceText>,
 ) {
     let resolve = |names: &[String], description: bool| {
         names
             .iter()
-            .filter_map(|name| index.get(name).and_then(|id| text.get(id)))
+            .filter_map(|name| index.resolve(node.scope, name).and_then(|id| text.get(&id)))
             .filter_map(|reference| reference_text_value(reference, description))
             .collect::<Vec<_>>()
     };
@@ -983,49 +1110,74 @@ fn reference_text_value(reference: &SnapshotReferenceText, description: bool) ->
     value.filter(|value| !value.trim().is_empty())
 }
 
-fn collect_reference_index(
-    node: &SnapshotNode,
-    index: &mut std::collections::HashMap<String, NodeId>,
-) {
+fn collect_reference_index(node: &SnapshotNode, index: &mut ReferenceIndex) {
+    let names = &mut index.scopes[node.scope].1;
     for name in &node.reference_names {
-        index.insert(name.clone(), node.id);
+        names.insert(name.clone(), node.id);
     }
-    index.insert(node.id.to_string(), node.id);
+    names.insert(node.id.to_string(), node.id);
     for child in &node.children {
         collect_reference_index(child, index);
     }
 }
 
-/// Numbers the visible tabs of each tab list that did not author
-/// `aria-posinset`/`aria-setsize`, so a tab group exposes "3 of 9" without
-/// every author counting. Tabs may sit in wrapper boxes; a nested tab list
-/// owns its own tabs.
-fn number_tab_sets(node: &mut SnapshotNode) {
-    if node.info.role == AccessibilityRole::TabList {
-        let mut tabs = Vec::new();
-        collect_set_tabs(node, &mut tabs);
-        let size = tabs.len() as u32;
-        let mut position = 0;
-        for tab in tabs {
-            position += 1;
-            tab.info.set_size.get_or_insert(size);
-            tab.info.position_in_set.get_or_insert(position);
+/// Whether a node is the option a focused combobox points at. The runtime
+/// shows that with `:focus-visible`, as the focus itself stays in the input.
+pub(crate) fn is_active_option(attributes: &crate::AttributeMap, state: NodeState) -> bool {
+    state.contains(NodeState::FOCUS_VISIBLE)
+        && !state.contains(NodeState::FOCUSED)
+        && attributes
+            .get(Prop::AriaRole)
+            .or_else(|| attributes.get(Prop::Role))
+            .is_some_and(|role| AccessibilityRole::from_name(role) == AccessibilityRole::Option)
+}
+
+fn find_active_option(node: &SnapshotNode) -> Option<NodeId> {
+    if node.active_option {
+        return Some(node.id);
+    }
+    node.children.iter().find_map(find_active_option)
+}
+
+/// Numbers the visible tabs of each tab list and options of each listbox that
+/// did not author `aria-posinset`/`aria-setsize`, so a group exposes "3 of 9"
+/// without every author counting. Items may sit in wrapper boxes; a nested
+/// group owns its own items.
+fn number_sets(node: &mut SnapshotNode) {
+    let item = match node.info.role {
+        AccessibilityRole::TabList => Some(AccessibilityRole::Tab),
+        AccessibilityRole::Listbox => Some(AccessibilityRole::Option),
+        _ => None,
+    };
+    if let Some(item) = item {
+        let group = node.info.role.clone();
+        let mut items = Vec::new();
+        collect_set_items(node, &group, &item, &mut items);
+        let size = items.len() as u32;
+        for (position, item) in (1..).zip(items) {
+            item.info.set_size.get_or_insert(size);
+            item.info.position_in_set.get_or_insert(position);
         }
     }
     for child in &mut node.children {
-        number_tab_sets(child);
+        number_sets(child);
     }
 }
 
-fn collect_set_tabs<'a>(node: &'a mut SnapshotNode, out: &mut Vec<&'a mut SnapshotNode>) {
+fn collect_set_items<'a>(
+    node: &'a mut SnapshotNode,
+    group: &AccessibilityRole,
+    item: &AccessibilityRole,
+    out: &mut Vec<&'a mut SnapshotNode>,
+) {
     for child in &mut node.children {
-        if child.info.role == AccessibilityRole::TabList {
+        if child.info.role == *group {
             continue;
         }
-        if child.info.role == AccessibilityRole::Tab {
+        if child.info.role == *item {
             out.push(child);
         } else {
-            collect_set_tabs(child, out);
+            collect_set_items(child, group, item, out);
         }
     }
 }
@@ -1033,7 +1185,7 @@ fn collect_set_tabs<'a>(node: &'a mut SnapshotNode, out: &mut Vec<&'a mut Snapsh
 fn flatten_snapshot_node(
     node: &SnapshotNode,
     parent: Option<NodeId>,
-    index: &std::collections::HashMap<String, NodeId>,
+    index: &ReferenceIndex,
     out: &mut Vec<AccessibilityTreeNode>,
 ) {
     let child_ids = node.children.iter().map(|child| child.id).collect();
@@ -1043,7 +1195,7 @@ fn flatten_snapshot_node(
         children: child_ids,
         info: node.info.clone(),
         bounds: node.bounds,
-        relationships: resolve_relationships(&node.relations, index),
+        relationships: resolve_relationships(&node.relations, node.scope, index),
     });
     for child in &node.children {
         flatten_snapshot_node(child, Some(node.id), index, out);
@@ -1052,12 +1204,13 @@ fn flatten_snapshot_node(
 
 fn resolve_relationships(
     raw: &RawRelationships,
-    index: &std::collections::HashMap<String, NodeId>,
+    scope: usize,
+    index: &ReferenceIndex,
 ) -> AccessibilityRelationships {
     let resolve = |values: &[String]| {
         values
             .iter()
-            .filter_map(|value| index.get(value).copied())
+            .filter_map(|value| index.resolve(scope, value))
             .collect()
     };
     AccessibilityRelationships {
@@ -1070,11 +1223,12 @@ fn resolve_relationships(
         tooltip_for: raw
             .tooltip_for
             .as_ref()
-            .and_then(|value| index.get(value).copied()),
+            .and_then(|value| index.resolve(scope, value)),
         popover_trigger: raw
             .popover_trigger
             .as_ref()
-            .and_then(|value| index.get(value).copied()),
+            .and_then(|value| index.resolve(index.enclosing(scope), value)),
+        active_descendant: None,
     }
 }
 
@@ -1086,6 +1240,168 @@ mod tests {
     fn attr(node: &mut WidgetNode, name: &str, value: &str) {
         node.attributes
             .insert(crate::AttrKey::from(name), value.into());
+    }
+
+    fn popover(open: bool) -> WidgetNode {
+        let mut option = WidgetNode::new("text");
+        attr(&mut option, "content", "Oslo");
+        attr(&mut option, "role", "option");
+        option.state.set(NodeState::FOCUS_VISIBLE, true);
+        let mut popover = WidgetNode::new("box");
+        attr(&mut popover, "data-mesh-element", "popover");
+        attr(&mut popover, "role", "listbox");
+        attr(&mut popover, "id", "cities");
+        attr(&mut popover, "anchor-ref", "field");
+        attr(&mut popover, "open", if open { "true" } else { "false" });
+        popover.children.push(option);
+        popover
+    }
+
+    fn promoted(children: Vec<WidgetNode>) -> WidgetNode {
+        let mut wrapper = WidgetNode::new("box");
+        wrapper.mark_promoted_popover();
+        attr(&mut wrapper, "hidden", "true");
+        wrapper.children = children.into();
+        wrapper
+    }
+
+    #[test]
+    fn an_open_promoted_popover_is_published_with_its_relationships() {
+        for open in [true, false] {
+            let mut field = WidgetNode::new("input");
+            attr(&mut field, "ref", "field");
+            attr(&mut field, "role", "combobox");
+            attr(&mut field, "aria-controls", "cities");
+            attr(&mut field, "aria-label", "City");
+            field.state.set(NodeState::FOCUSED, true);
+            let field_id = field.id;
+            let popover = popover(open);
+            let (popover_id, option_id) = (popover.id, popover.children[0].id);
+            let mut root = WidgetNode::new("box");
+            root.children.push(field);
+            root.children.push(promoted(vec![popover]));
+
+            let tree = AccessibilityTree::publish(&root);
+            let node = |id| tree.nodes.iter().find(|node| node.id == id);
+            assert_eq!(tree.nodes.len(), if open { 5 } else { 2 });
+            assert_eq!(node(popover_id).is_some(), open);
+            assert_eq!(node(option_id).is_some(), open);
+            let field = node(field_id).unwrap();
+            assert_eq!(field.info.state.expanded, Some(open));
+            assert_eq!(
+                field.relationships.active_descendant,
+                open.then_some(option_id)
+            );
+            assert_eq!(
+                field.relationships.controls.first(),
+                open.then_some(&popover_id)
+            );
+            if let Some(popover) = node(popover_id) {
+                assert_eq!(popover.info.role, AccessibilityRole::Listbox);
+                assert_eq!(popover.relationships.popover_trigger, Some(field_id));
+                assert_eq!(node(option_id).unwrap().info.set_size, Some(1));
+            }
+        }
+    }
+
+    #[test]
+    fn only_what_a_popup_shows_is_published() {
+        let shown = popover(true);
+        let shown_id = shown.id;
+        let mut hidden = popover(true);
+        attr(&mut hidden, "aria-hidden", "true");
+        let mut stray = WidgetNode::new("text");
+        attr(&mut stray, "content", "beside the popover");
+        let mut closed_outer = popover(false);
+        closed_outer.children.push(promoted(vec![popover(true)]));
+        let mut offscreen = WidgetNode::new("box");
+        attr(&mut offscreen, "render-target", "copy");
+        offscreen.children.push(promoted(vec![popover(true)]));
+
+        let mut root = WidgetNode::new("box");
+        root.children
+            .push(promoted(vec![shown, popover(false), stray]));
+        root.children.push(promoted(vec![hidden]));
+        root.children.push(promoted(vec![closed_outer]));
+        root.children.push(offscreen);
+
+        let tree = AccessibilityTree::publish(&root);
+        let listboxes: Vec<_> = tree
+            .nodes
+            .iter()
+            .filter(|node| node.info.role == AccessibilityRole::Listbox)
+            .map(|node| node.id)
+            .collect();
+        assert_eq!(listboxes, [shown_id]);
+        assert!(
+            !tree
+                .nodes
+                .iter()
+                .any(|node| node.info.label.as_deref() == Some("beside the popover"))
+        );
+    }
+
+    #[test]
+    fn names_repeated_in_a_popup_keep_references_apart() {
+        let titled = |name: &str, content: &str| {
+            let mut title = WidgetNode::new("text");
+            attr(&mut title, "id", "title");
+            attr(&mut title, "content", content);
+            let mut region = WidgetNode::new("box");
+            attr(&mut region, "id", name);
+            attr(&mut region, "aria-labelledby", "title");
+            region.children.push(title);
+            region
+        };
+        let mut popover = popover(true);
+        attr(&mut popover, "anchor-ref", "title");
+        popover.children.push(titled("inner", "Popup"));
+        let mut root = WidgetNode::new("box");
+        root.children.push(titled("outer", "Surface"));
+        root.children.push(promoted(vec![popover]));
+        let id = |region: &WidgetNode| (region.id, region.children[0].id);
+        let (outer, outer_title) = id(&root.children[0]);
+        let popover = &root.children[1].children[0];
+        let (inner, inner_title) = id(&popover.children[1]);
+
+        let tree = AccessibilityTree::publish(&root);
+        let relations = |id| {
+            &tree
+                .nodes
+                .iter()
+                .find(|node| node.id == id)
+                .unwrap()
+                .relationships
+        };
+        assert_eq!(relations(outer).labelled_by, [outer_title]);
+        assert_eq!(relations(inner).labelled_by, [inner_title]);
+        assert_eq!(relations(popover.id).popover_trigger, Some(outer_title));
+    }
+
+    #[test]
+    fn popup_content_does_not_name_the_control_it_is_authored_in() {
+        let mut label = WidgetNode::new("text");
+        attr(&mut label, "content", "Volume");
+        let mut button = WidgetNode::new("button");
+        button.children.push(label);
+        button.children.push(promoted(vec![popover(true)]));
+        let button_id = button.id;
+        let mut root = WidgetNode::new("box");
+        root.children.push(button);
+
+        normalize_accessibility(&mut root);
+        assert_eq!(
+            root.children[0].accessibility.label.as_deref(),
+            Some("Volume")
+        );
+        assert!(
+            !root.children[0].children[1].children[0]
+                .accessibility
+                .hidden
+        );
+        let tree = AccessibilityTree::publish(&root);
+        let button = tree.nodes.iter().find(|node| node.id == button_id).unwrap();
+        assert_eq!(button.info.label.as_deref(), Some("Volume"));
     }
 
     #[test]

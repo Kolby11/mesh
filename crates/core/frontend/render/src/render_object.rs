@@ -6,7 +6,9 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use mesh_core_elements::style::{Transform2D, TransformOrigin, TransformOriginValue};
-use mesh_core_elements::{AccessibilityRole, NodeId, WidgetNode, live_accessibility_focus};
+use mesh_core_elements::{
+    AccessibilityRole, NodeId, PlacedPopup, WidgetNode, live_accessibility_focus,
+};
 
 use crate::paint_input::{PaintInput, retained_arc_str};
 
@@ -355,7 +357,20 @@ struct RenderObjectPaintData {
     fingerprint: RenderObjectFingerprint,
 }
 
-type TransformSlot = (u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32);
+type TransformSlot = (
+    u32,
+    u32,
+    u32,
+    u32,
+    u32,
+    u32,
+    u32,
+    u32,
+    u32,
+    u32,
+    u32,
+    (i32, i32),
+);
 type GeometrySlot = (u32, u32, u32, u32, u32, u32, u32, u32, u32, u32);
 type ClipSlot = (bool, u32, u32, u32, u32, [u32; 4]);
 type AccessibilitySlot = (AccessibilityRoleSlot, Option<Arc<str>>, bool, bool, Option<u8>);
@@ -523,6 +538,7 @@ fn render_object_fingerprint(
         transform: transform_slot(
             node.computed_style.transform,
             node.computed_style.transform_origin,
+            node.placed_popup(),
         ),
         clip: clip_slot(node, geometry),
         geometry,
@@ -559,7 +575,11 @@ fn refill_child_id_slot(node: &WidgetNode, mut child_ids: Vec<NodeId>) -> Vec<No
     child_ids
 }
 
-fn transform_slot(transform: Transform2D, origin: TransformOrigin) -> TransformSlot {
+fn transform_slot(
+    transform: Transform2D,
+    origin: TransformOrigin,
+    popup: Option<PlacedPopup>,
+) -> TransformSlot {
     let (origin_x_kind, origin_x_value) = origin_value_slot(origin.x);
     let (origin_y_kind, origin_y_value) = origin_value_slot(origin.y);
     (
@@ -574,6 +594,7 @@ fn transform_slot(transform: Transform2D, origin: TransformOrigin) -> TransformS
         origin_x_value,
         origin_y_kind,
         origin_y_value,
+        popup.map(|popup| popup.displacement).unwrap_or_default(),
     )
 }
 
@@ -663,6 +684,9 @@ fn accessibility_role_slot(
         AccessibilityRole::Separator => 19,
         AccessibilityRole::TabList => 20,
         AccessibilityRole::Heading => 21,
+        AccessibilityRole::Combobox => 22,
+        AccessibilityRole::Listbox => 23,
+        AccessibilityRole::Option => 24,
         AccessibilityRole::Custom(value) => {
             let previous = match previous {
                 Some(AccessibilityRoleSlot::Custom(value)) => Some(value),

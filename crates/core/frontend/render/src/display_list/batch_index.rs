@@ -131,6 +131,8 @@ struct NodeLocation {
     start: usize,
     /// Whether the node and all its ancestors were visible at the last rebuild.
     visible: bool,
+    /// Whether the node itself was hidden at the last rebuild.
+    hidden: bool,
     viewport: Option<DamageRect>,
     retains_content: bool,
     border_bounds: mesh_core_elements::LayoutRect,
@@ -210,7 +212,8 @@ impl BatchIndex {
         visible: bool,
         viewport: Option<DamageRect>,
     ) {
-        let visible = visible && !node_is_explicitly_hidden(node);
+        let hidden = node_is_explicitly_hidden(node);
+        let visible = visible && !hidden;
         let world = paint_node_transform(parent_transform, node);
         let retained = viewport.is_none() && super::scroll::can_retain_scroll_content(node, world);
         let start = self.nodes.len() * SLOTS.len();
@@ -221,6 +224,7 @@ impl BatchIndex {
                 parent_transform,
                 start,
                 visible,
+                hidden,
                 viewport,
                 retains_content: retained,
                 border_bounds: mesh_core_elements::paint_node_layout_bounds(node, world),
@@ -355,6 +359,17 @@ impl BatchIndex {
                                 || size_independent_transform(node.computed_style.transform))
                     })
                 })
+    }
+
+    /// Whether no node in `dirty` was hidden or shown together with clean
+    /// descendants, whose entries come and go with it.
+    pub(super) fn keeps_visibility(&self, root: &WidgetNode, dirty: &HashSet<NodeId>) -> bool {
+        self.live_locations(root, dirty, || {}, |_| {})
+            .is_some_and(|located| {
+                located.iter().all(|(location, node, _)| {
+                    node.children.is_empty() || location.hidden == node_is_explicitly_hidden(node)
+                })
+            })
     }
 
     /// Re-collect display entries for `dirty` alone, descending to each node by

@@ -317,6 +317,24 @@ fn lock_is_refused_when_it_could_not_be_unlocked() {
 }
 
 #[test]
+fn module_actions_are_refused_while_the_session_is_locked() {
+    use crate::shell::types::IpcActionResponse;
+    let refusal = |shell: &mut Shell| match shell.apply_ipc_action("@mesh/bar", "open") {
+        Ok((IpcActionResponse::Refused { reason }, requests)) => {
+            assert!(requests.is_empty());
+            reason
+        }
+        other => panic!("expected a refusal, got {:?}", other.map(|(outcome, _)| outcome)),
+    };
+    let mut shell = test_shell("pw");
+    let (bar, _) = recording("@mesh/bar", mesh_core_wayland::SurfaceRole::Layer);
+    shell.register_component(bar);
+    assert!(refusal(&mut shell).contains("declares no actions"));
+    lock(&mut shell);
+    assert_eq!(refusal(&mut shell), "the session is locked");
+}
+
+#[test]
 fn ipc_lock_answers_with_the_compositor_outcome() {
     use crate::shell::types::IpcLockResponse;
     use tokio::sync::oneshot::{self, error::TryRecvError};

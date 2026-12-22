@@ -808,7 +808,7 @@ pub struct Shell {
     /// The `(graph epoch, locale revision)` the latest `mesh.packages`
     /// snapshot was built from; its module details resolve labels and prop
     /// schemas against both.
-    packages_state_inputs: Option<(u64, u64)>,
+    packages_state_inputs: Option<package::PackagesStateInputs>,
     diagnostics_service: diagnostics_service::DiagnosticsServiceState,
     /// The surface each held key's press went to. Its repeats and release
     /// follow it there even if key routing moves while it is held.

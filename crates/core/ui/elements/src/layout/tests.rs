@@ -290,6 +290,50 @@ fn retained_layout_remeasures_when_measurer_revision_changes() {
     assert!(root.children[0].layout.width > first_width);
 }
 
+/// Fonts can become available in the same frame that adds or removes nodes.
+#[test]
+fn a_structural_frame_remeasures_retained_text_when_the_fonts_change() {
+    let mut root = keyed_node("root", "row", Dimension::Content, Dimension::Auto);
+    let mut text = keyed_node("root/title", "text", Dimension::Auto, Dimension::Auto);
+    text.attributes.insert(Prop::Content, "Applications".into());
+    root.children.push(text);
+
+    let revisions = |revision| TextMeasureRevisions {
+        resource_revision: revision,
+        measurer_revision: revision,
+    };
+    let measurer = RevisionedMeasurer {
+        revisions: Cell::new(revisions(1)),
+        calls: Cell::new(0),
+    };
+    let mut state = PerSurfaceLayoutState::default();
+    let mut cache = IntrinsicLayoutCache::default();
+    let mut layout = |root: &mut WidgetNode| {
+        LayoutEngine::compute_incremental(
+            root,
+            &mut state,
+            300.0,
+            40.0,
+            true,
+            true,
+            &mut cache,
+            Some(&measurer),
+        );
+    };
+    layout(&mut root);
+    assert_eq!(root.children[0].layout.width, 97.0);
+
+    measurer.revisions.set(revisions(9));
+    root.children.push(keyed_node(
+        "root/count",
+        "box",
+        Dimension::Px(10.0),
+        Dimension::Px(10.0),
+    ));
+    layout(&mut root);
+    assert_eq!(root.children[0].layout.width, 105.0);
+}
+
 #[test]
 fn retained_layout_does_not_reuse_an_older_measurement_generation() {
     let mut root = make_node("row", Dimension::Content, Dimension::Auto);
@@ -3043,6 +3087,110 @@ fn component_wrapper_with_several_roots_keeps_its_own_style() {
     LayoutEngine::compute(&mut row, 300.0, 50.0);
 
     assert_eq!(row.children[0].layout.width, 40.0);
+}
+
+/// A padded 300x200 column: a 40px bar, then a component whose root is a
+/// 60x30 box at `position` with the given left/top insets, then another bar.
+fn column_with_positioned_component(position: Position, left: f32, top: f32) -> WidgetNode {
+    let bar = |key| keyed_node(key, "box", Dimension::Percent(100.0), Dimension::Px(40.0));
+    let mut column = keyed_node("column", "column", Dimension::Px(300.0), Dimension::Px(200.0));
+    column.computed_style.direction = FlexDirection::Column;
+    column.computed_style.gap = 8.0;
+    column.computed_style.padding = Edges::all(10.0);
+    let mut wrapper = keyed_node("column/wrapper", "box", Dimension::Auto, Dimension::Auto);
+    wrapper.mark_component_wrapper();
+    let mut root = keyed_node("column/wrapper/root", "box", Dimension::Px(60.0), Dimension::Px(30.0));
+    root.computed_style.position = position;
+    root.computed_style.inset_left = Some(left);
+    root.computed_style.inset_top = Some(top);
+    wrapper.children = vec![root].into();
+    column.children = vec![bar("column/a"), wrapper, bar("column/b")].into();
+    column
+}
+
+fn rect(node: &WidgetNode) -> (f32, f32, f32, f32) {
+    (node.layout.x, node.layout.y, node.layout.width, node.layout.height)
+}
+
+#[test]
+fn an_out_of_flow_component_root_is_placed_in_the_parent_and_takes_no_flow_space() {
+    for position in [Position::Absolute, Position::Fixed] {
+        let mut column = column_with_positioned_component(position, 5.0, 7.0);
+        LayoutEngine::compute(&mut column, 300.0, 200.0);
+
+        assert_eq!(rect(&column.children[1].children[0]), (5.0, 7.0, 60.0, 30.0));
+        // One 8px gap between the bars, not two.
+        assert_eq!(column.children[2].layout.y, 58.0);
+    }
+}
+
+#[test]
+fn an_absolute_component_root_stretches_between_insets_and_sizes_in_percent_of_the_parent() {
+    let mut column = column_with_positioned_component(Position::Absolute, 20.0, 0.0);
+    let root = &mut column.children[1].children[0];
+    root.computed_style.inset_right = Some(30.0);
+    root.computed_style.inset_top = None;
+    root.computed_style.inset_bottom = Some(0.0);
+    root.computed_style.width = Dimension::Auto;
+    root.computed_style.height = Dimension::Percent(50.0);
+    root.computed_style.margin.bottom = 4.0;
+    LayoutEngine::compute(&mut column, 300.0, 200.0);
+
+    assert_eq!(rect(&column.children[1].children[0]), (20.0, 96.0, 250.0, 100.0));
+}
+
+#[test]
+fn an_absolute_root_is_placed_through_nested_component_wrappers() {
+    let mut column = column_with_positioned_component(Position::Absolute, 5.0, 7.0);
+    let inner = column.children[1].clone();
+    let mut outer = keyed_node("column/outer", "box", Dimension::Auto, Dimension::Auto);
+    outer.mark_component_wrapper();
+    outer.children = vec![inner].into();
+    column.children[1] = outer;
+    LayoutEngine::compute(&mut column, 300.0, 200.0);
+
+    let root = &column.children[1].children[0].children[0];
+    assert_eq!(rect(root), (5.0, 7.0, 60.0, 30.0));
+}
+
+#[test]
+fn retained_layout_moves_an_absolute_component_root_changed_alone() {
+    // Static to absolute, a new offset, then back into flow.
+    let steps = [
+        (Position::Absolute, 5.0, 7.0),
+        (Position::Absolute, 90.0, 70.0),
+        (Position::Static, 90.0, 70.0),
+    ];
+    for snapshots in [true, false] {
+        let mut retained = column_with_positioned_component(Position::Static, 5.0, 7.0);
+        let mut state = PerSurfaceLayoutState::default();
+        let mut cache = IntrinsicLayoutCache::default();
+        LayoutEngine::compute_incremental(
+            &mut retained, &mut state, 300.0, 200.0, false, false, &mut cache, None,
+        );
+        for (position, left, top) in steps {
+            let root = &mut retained.children[1].children[0];
+            root.computed_style.position = position;
+            root.computed_style.inset_left = Some(left);
+            root.computed_style.inset_top = Some(top);
+            let changed = vec![root.clone()];
+            let ids = HashSet::from([root.id]);
+            if snapshots {
+                LayoutEngine::compute_incremental_with_dirty_node_snapshots(
+                    &mut retained, &mut state, 300.0, 200.0, true, false, Some(&changed),
+                    &mut cache, None,
+                );
+            } else {
+                LayoutEngine::compute_incremental_with_dirty_nodes(
+                    &mut retained, &mut state, 300.0, 200.0, true, false, Some(&ids), &mut cache,
+                    None,
+                );
+            }
+            let mut fresh = column_with_positioned_component(position, left, top);
+            LayoutEngine::compute(&mut fresh, 300.0, 200.0);
+            assert_layout_maps_eq(&keyed_layouts(&retained), &keyed_layouts(&fresh));
+        }
+    }
 }
 
 #[test]

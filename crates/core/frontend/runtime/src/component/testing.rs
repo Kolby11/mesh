@@ -692,6 +692,7 @@ pub fn minimal_test_manifest(id: &str) -> Manifest {
         },
         accessibility: None,
         keybinds: mesh_core_module::KeybindsSection::default(),
+        actions: Default::default(),
         i18n: None,
         theme: None,
         service: None,
@@ -709,6 +710,20 @@ pub fn minimal_test_manifest(id: &str) -> Manifest {
         translations: HashMap::new(),
         surface_layout: None,
     }
+}
+
+/// Declare `id` in the component's manifest as an action that calls `handler`.
+pub fn declare_action(component: &mut FrontendSurfaceComponent, id: &str, handler: &str) {
+    component.compiled.manifest.actions.insert(
+        id.into(),
+        mesh_core_module::ActionContribution {
+            label: mesh_core_module::LocalizedText::Literal(id.into()),
+            description: None,
+            handler: handler.into(),
+            args: Vec::new(),
+            focus: true,
+        },
+    );
 }
 
 pub fn test_frontend_component(source: &str) -> FrontendSurfaceComponent {

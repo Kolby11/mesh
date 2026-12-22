@@ -751,7 +751,9 @@ end
 
 local function eval(code)
     if code == "" then return true end
-    local result = mesh.exec("hyprctl", { "eval", code })
+    -- hyprctl reads an argument that starts with "-" as a flag, and the code
+    -- starts with a comment.
+    local result = mesh.exec("hyprctl", { "eval", "\n" .. code })
     if not result.success or not (result.stdout or ""):find("ok", 1, true) then
         return false, (result.stderr ~= "" and result.stderr) or result.stdout or "hyprctl eval failed"
     end

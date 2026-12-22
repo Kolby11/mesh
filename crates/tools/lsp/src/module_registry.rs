@@ -556,13 +556,12 @@ fn resource_icon_mappings(
         .into_iter()
         .take(mesh_core_icon::MAX_ICON_PACK_MAPPINGS)
     {
-        mappings.push(ResourceMappingExplanation {
-            semantic_name: name.clone(),
-            target: mapping.target.clone(),
-            multicolor: mapping.multicolor,
-            owner_module: module_id.into(),
-            fallback_stage: "pack-chain".into(),
-        });
+        mappings.push(ResourceMappingExplanation::shared_icon(
+            module_id,
+            name,
+            &mapping.target,
+            mapping.multicolor,
+        ));
     }
     let mut remaining = mesh_core_icon::MAX_ICON_PACK_MAPPINGS.saturating_sub(mappings.len());
     let mut vocabulary_owners = section.vocabularies.iter().collect::<Vec<_>>();
@@ -577,13 +576,13 @@ fn resource_icon_mappings(
         let mut entries = vocabulary.iter().collect::<Vec<_>>();
         entries.sort_by(|left, right| left.0.cmp(right.0));
         for (name, mapping) in entries.into_iter().take(remaining) {
-            mappings.push(ResourceMappingExplanation {
-                semantic_name: format!("{owner}:{name}"),
-                target: mapping.target.clone(),
-                multicolor: mapping.multicolor,
-                owner_module: module_id.into(),
-                fallback_stage: "vocabulary-chain".into(),
-            });
+            mappings.push(ResourceMappingExplanation::scoped_icon(
+                module_id,
+                owner,
+                name,
+                &mapping.target,
+                mapping.multicolor,
+            ));
             remaining = remaining.saturating_sub(1);
         }
     }

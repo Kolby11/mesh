@@ -62,6 +62,15 @@ impl<'a, 'b> ContextualStyleResolver<'a, 'b> {
             .unwrap_or_default()
     }
 
+    fn resolve_animation_shorthand(
+        &mut self,
+        value: &StyleValue,
+        variables: &HashMap<String, StyleValue>,
+    ) -> String {
+        self.resolver
+            .resolve_animation_shorthand(value, variables, self.context)
+    }
+
     fn with_resolved_str<R>(
         &mut self,
         value: &StyleValue,
@@ -184,12 +193,25 @@ macro_rules! css_property_table {
     };
 }
 
-/// The diagnostic for a resolved `background-image` or `mask-image` value
-/// the painter cannot draw; `None` when it is supported.
-pub(super) fn unsupported_image_message(property: &str, resolved: &str) -> Option<String> {
+/// Whether [`unsupported_value_message`] checks this property's value.
+pub(super) fn has_value_check(property: &str) -> bool {
+    matches!(
+        property,
+        "background-image" | "mask-image" | "color-interpolation-method"
+    )
+}
+
+/// The diagnostic for a resolved value that cannot be applied; the
+/// declaration is then ignored. `None` when the value is supported.
+pub(super) fn unsupported_value_message(property: &str, resolved: &str) -> Option<String> {
     match property {
         "background-image" if !is_supported_background_image(resolved) => {
             Some(format!("unsupported background-image '{resolved}'"))
+        }
+        "color-interpolation-method" if ColorInterpolation::from_css(resolved).is_none() => {
+            Some(format!(
+                "unsupported color-interpolation-method '{resolved}'; use auto, in srgb, in oklab or in oklch [shorter|longer|increasing|decreasing hue]"
+            ))
         }
         "mask-image" if parse_mask_image(resolved).is_none() => Some(format!(
             "unsupported mask-image '{resolved}'; use none or one linear-gradient()"
@@ -440,7 +462,7 @@ impl<'a> StyleResolver<'a> {
             IndexedProperty::Lowered {
                 name,
                 strict_animation,
-                validates_image,
+                checks_value,
                 literal_property,
             } => {
                 let mut context = ResolutionContext::default();
@@ -488,7 +510,7 @@ impl<'a> StyleResolver<'a> {
                     );
                     return;
                 }
-                if *validates_image {
+                if *checks_value {
                     let resolved = self
                         .resolve_value_with_variables_mode_context(
                             &decl.value,
@@ -497,7 +519,7 @@ impl<'a> StyleResolver<'a> {
                             &mut context,
                         )
                         .unwrap_or_default();
-                    if let Some(message) = unsupported_image_message(name, &resolved) {
+                    if let Some(message) = unsupported_value_message(name, &resolved) {
                         push_indexed_cycle_diagnostics(&mut diagnostics, name, &mut context);
                         push_indexed_style_diagnostic(&mut diagnostics, name.clone(), message);
                         return;
@@ -553,11 +575,11 @@ impl<'a> StyleResolver<'a> {
         {
             return;
         }
-        if matches!(property, "background-image" | "mask-image") {
+        if has_value_check(property) {
             let resolved = self
                 .resolve_value_with_variables_mode_context(value, variables, false, &mut context)
                 .unwrap_or_default();
-            if unsupported_image_message(property, &resolved).is_some() {
+            if unsupported_value_message(property, &resolved).is_some() {
                 return;
             }
         }
@@ -679,7 +701,7 @@ impl<'a> StyleResolver<'a> {
             });
             return;
         }
-        if matches!(decl.property.as_str(), "background-image" | "mask-image") {
+        if has_value_check(&decl.property) {
             let resolved = self
                 .resolve_value_with_variables_mode_context(
                     &decl.value,
@@ -688,7 +710,7 @@ impl<'a> StyleResolver<'a> {
                     &mut context,
                 )
                 .unwrap_or_default();
-            if let Some(message) = unsupported_image_message(&decl.property, &resolved) {
+            if let Some(message) = unsupported_value_message(&decl.property, &resolved) {
                 push_cycle_diagnostics(
                     diagnostics,
                     &decl.property,
@@ -873,8 +895,13 @@ fn apply_declaration_with_context(
                 _ => FontStyle::Normal,
             });
         }
-        "letter-spacing" => {
-            style.letter_spacing = resolver.resolve_number_with_variables(value, variables)
+        "letter-spacing" => style.set_letter_spacing(
+            resolver.with_resolved_str(value, variables, parse_letter_spacing),
+        ),
+        "font-size-adjust" => {
+            style.font_size_adjust =
+                resolver.with_resolved_str(value, variables, parse_font_size_adjust);
+            style.resolve_font_lengths();
         }
         "text-transform" => {
             style.text_transform =
@@ -1115,6 +1142,13 @@ fn apply_declaration_with_context(
                 }
             });
         }
+        "color-interpolation-method" => {
+            if let Some(method) =
+                resolver.with_resolved_str(value, variables, ColorInterpolation::from_css)
+            {
+                style.color_interpolation = method;
+            }
+        }
         "transition-duration" => {
             resolver.with_resolved_str(value, variables, |resolved| {
                 apply_transition_duration_longhand(style, resolved)
@@ -1185,7 +1219,7 @@ fn apply_declaration_with_context(
         }
         "animation" => {
             style.animations =
-                parse_animation_shorthand(&resolver.resolve_value_with_variables(value, variables))
+                parse_animation_shorthand(&resolver.resolve_animation_shorthand(value, variables))
                     .into()
         }
         "transform-origin" => {
@@ -1207,30 +1241,30 @@ fn apply_declaration_with_context(
             style.overflow_y =
                 resolver.with_resolved_str(value, variables, |resolved| parse_overflow(resolved))
         }
-        "width" => {
-            style.width =
-                resolver.with_resolved_str(value, variables, |resolved| parse_dimension(resolved))
-        }
-        "height" => {
-            style.height =
-                resolver.with_resolved_str(value, variables, |resolved| parse_dimension(resolved))
-        }
-        "min-width" => {
-            style.min_width = resolver
-                .with_resolved_str(value, variables, |resolved| parse_size_constraint(resolved))
-        }
-        "max-width" => {
-            style.max_width = resolver
-                .with_resolved_str(value, variables, |resolved| parse_size_constraint(resolved))
-        }
-        "min-height" => {
-            style.min_height = resolver
-                .with_resolved_str(value, variables, |resolved| parse_size_constraint(resolved))
-        }
-        "max-height" => {
-            style.max_height = resolver
-                .with_resolved_str(value, variables, |resolved| parse_size_constraint(resolved))
-        }
+        "width" => style.set_box_size(
+            FontLengthSlot::Width,
+            resolver.with_resolved_str(value, variables, parse_box_size),
+        ),
+        "height" => style.set_box_size(
+            FontLengthSlot::Height,
+            resolver.with_resolved_str(value, variables, parse_box_size),
+        ),
+        "min-width" => style.set_box_size(
+            FontLengthSlot::MinWidth,
+            resolver.with_resolved_str(value, variables, parse_box_size_constraint),
+        ),
+        "max-width" => style.set_box_size(
+            FontLengthSlot::MaxWidth,
+            resolver.with_resolved_str(value, variables, parse_box_size_constraint),
+        ),
+        "min-height" => style.set_box_size(
+            FontLengthSlot::MinHeight,
+            resolver.with_resolved_str(value, variables, parse_box_size_constraint),
+        ),
+        "max-height" => style.set_box_size(
+            FontLengthSlot::MaxHeight,
+            resolver.with_resolved_str(value, variables, parse_box_size_constraint),
+        ),
         "aspect-ratio" => {
             style.aspect_ratio =
                 resolver.with_resolved_str(value, variables, |resolved| parse_aspect_ratio(resolved))

@@ -45,6 +45,7 @@ fn component_runtime_resolves_parent_and_child_surface_targets() {
             last_paint_content_offset: None,
             pending_present_damage: Vec::new(),
             present_deferred: false,
+            paint_deferred: false,
         });
 
     // Both surface ids now map to the same component, each tagged with its
@@ -371,6 +372,142 @@ fn overflow_child_surface_tears_down_without_popover_exit_transition() {
             .iter()
             .all(|exiting| !exiting),
         "geometry-owned overflow must not retain a detached exit surface"
+    );
+}
+
+#[test]
+fn an_overflow_child_torn_down_under_the_pointer_still_leaves_its_node() {
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    let state = Arc::new(Mutex::new(PopoverHarnessState {
+        kind: super::types::ChildSurfaceKind::Overflow,
+        ..PopoverHarnessState::default()
+    }));
+    shell.register_component(Box::new(PopoverHarnessComponent::new(state.clone())));
+    render_components_until_child_popup(&mut shell);
+    let child_id = shell.components[0].children[0].target.surface_id.clone();
+    let node_key = shell.components[0].children[0].node_key.clone();
+    state.lock().unwrap().open = false;
+    shell.render_components().unwrap();
+    assert!(shell.components[0].children.is_empty());
+    state.lock().unwrap().child_inputs.clear();
+
+    for surface_id in [child_id, "@test/popover-host::child::zz".into()] {
+        shell.presentation_engine.testing_push_event(
+            mesh_core_presentation::WindowEvent::PointerLeave {
+                surface_id: surface_id.into(),
+            },
+        );
+    }
+    shell.dispatch_wayland().unwrap();
+
+    let state = state.lock().unwrap();
+    assert_eq!(state.child_inputs.len(), 1, "{:?}", state.child_inputs);
+    assert_eq!(state.child_inputs[0].0, node_key);
+    assert!(matches!(state.child_inputs[0].1, ComponentInput::PointerLeave));
+}
+
+/// Children paint after every parent has, so the last parent's font aliases
+/// must not carry over to another component's popup.
+#[test]
+fn a_popup_paints_with_the_font_aliases_of_its_own_component() {
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    let ids = ["@test/board", "@test/bar"];
+    let states = ids.map(|surface_id| {
+        let state = Arc::new(Mutex::new(PopoverHarnessState {
+            open: true,
+            ..PopoverHarnessState::default()
+        }));
+        let mut component = PopoverHarnessComponent::new(state.clone());
+        component.surface_id = surface_id.into();
+        shell.register_component(Box::new(component));
+        state
+    });
+    shell
+        .font_registry
+        .set_frontend_bindings(vec![(
+            ids[0].into(),
+            mesh_core_resources::FontFrontendBindings {
+                user_overrides: std::collections::BTreeMap::from([(
+                    "brand".into(),
+                    "Inter".into(),
+                )]),
+                ..Default::default()
+            },
+        )])
+        .unwrap();
+    render_components_until_child_popup(&mut shell);
+
+    let revisions = [0, 1].map(|index| {
+        shell.use_component_font_aliases(index);
+        mesh_core_elements::TextMeasurer::revisions(&mesh_core_render::SharedTextMeasurer)
+    });
+    assert_ne!(revisions[0], revisions[1]);
+    for (state, revision) in states.iter().zip(revisions) {
+        let state = state.lock().unwrap();
+        assert!(!state.child_text_revisions.is_empty());
+        assert!(
+            state
+                .child_text_revisions
+                .iter()
+                .all(|seen| *seen == revision)
+        );
+    }
+}
+
+#[test]
+fn an_overflow_copy_yields_to_a_popup_another_surface_opens() {
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    let mut host = |surface_id: &str, open, kind| {
+        let state = Arc::new(Mutex::new(PopoverHarnessState {
+            open,
+            kind,
+            hide_transition_ms: 120,
+            ..PopoverHarnessState::default()
+        }));
+        let mut component = PopoverHarnessComponent::new(state.clone());
+        component.surface_id = surface_id.into();
+        shell.register_component(Box::new(component));
+        state
+    };
+    let _board = host("@test/board", true, super::types::ChildSurfaceKind::Overflow);
+    let bar = host("@test/bar", false, super::types::ChildSurfaceKind::Popover);
+    let children = |shell: &Shell| [0, 1].map(|index| shell.components[index].children.len());
+    render_components_until_child_popup(&mut shell);
+    assert_eq!(children(&shell), [1, 0]);
+
+    bar.lock().unwrap().open = true;
+    render_components_until_child_popup(&mut shell);
+    assert_eq!(children(&shell), [0, 1], "the copy goes as the menu maps");
+    render_components_until_child_popup(&mut shell);
+    assert_eq!(children(&shell), [0, 1], "no copy maps over an open menu");
+
+    bar.lock().unwrap().open = false;
+    shell.render_components().unwrap();
+    assert!(shell.components[1].children[0].closing_until.is_some());
+    assert_eq!(children(&shell), [0, 1], "the menu's exit stays uncovered");
+    shell.components[1].children[0].closing_until = Some(Instant::now());
+    for _ in 0..3 {
+        shell.render_components().unwrap();
+    }
+    assert_eq!(children(&shell), [1, 0], "the copy returns");
+
+    for (surface_id, output) in [("@test/board", 1), ("@test/bar", 2)] {
+        shell
+            .presentation_engine
+            .testing_set_surface_output(surface_id, output, true);
+    }
+    bar.lock().unwrap().open = true;
+    render_components_until_child_popup(&mut shell);
+    assert_eq!(
+        children(&shell),
+        [1, 1],
+        "a menu on another output cannot be covered"
     );
 }
 
@@ -1266,6 +1403,49 @@ fn popup_frame_painted_before_its_configure_presents_without_repainting() {
         paints,
         "the popup is not painted again"
     );
+}
+
+#[test]
+fn a_change_made_while_a_popup_waits_for_its_frame_is_painted_afterwards() {
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    let state = Arc::new(Mutex::new(PopoverHarnessState {
+        paint_generation: Some(1),
+        ..PopoverHarnessState::default()
+    }));
+    shell.register_component(Box::new(PopoverHarnessComponent::new(state.clone())));
+    render_components_until_child_popup(&mut shell);
+    let child_id = shell.components[0].children[0].target.surface_id.clone();
+    let paints = || state.lock().unwrap().painted_nodes.len();
+
+    for (generation, buffer_blocked) in [(2, false), (3, true)] {
+        let engine = &mut shell.presentation_engine;
+        engine.testing_set_surface_frame_pending(&child_id, !buffer_blocked);
+        engine.testing_set_surface_buffer_backpressured(&child_id, buffer_blocked);
+        let before = paints();
+        {
+            // One keystroke: a single parent render, then nothing to do.
+            let mut state = state.lock().unwrap();
+            state.paint_generation = Some(generation);
+            state.idle = false;
+        }
+        shell.render_components().unwrap();
+        state.lock().unwrap().idle = true;
+        let renders = state.lock().unwrap().render_calls;
+        shell.render_components().unwrap();
+        assert_eq!(paints(), before, "the popup still owns its last frame");
+        assert!(!shell.components_have_ready_render_work());
+
+        let engine = &mut shell.presentation_engine;
+        engine.testing_set_surface_frame_pending(&child_id, false);
+        engine.testing_set_surface_buffer_backpressured(&child_id, false);
+        assert!(shell.components_have_ready_render_work());
+        shell.render_components().unwrap();
+        assert_eq!(paints(), before + 1, "no further input is needed");
+        assert_eq!(state.lock().unwrap().render_calls, renders);
+        assert!(!shell.components_have_ready_render_work());
+    }
 }
 
 #[test]

@@ -145,6 +145,169 @@
           "path": "config/i18n/sk.json"
         }
       ],
+      "actions": {
+        "launcher": {
+          "label": {
+            "t": "panel.launcher",
+            "fallback": "Apps"
+          },
+          "handler": "togglePanel",
+          "args": [
+            "launcher"
+          ],
+          "focus": true
+        },
+        "search": {
+          "label": {
+            "t": "panel.search",
+            "fallback": "Search"
+          },
+          "handler": "togglePanel",
+          "args": [
+            "search"
+          ],
+          "focus": true
+        },
+        "clock": {
+          "label": {
+            "t": "panel.clock",
+            "fallback": "Clock"
+          },
+          "handler": "togglePanel",
+          "args": [
+            "clock"
+          ],
+          "focus": true
+        },
+        "home": {
+          "label": {
+            "t": "panel.home",
+            "fallback": "Home"
+          },
+          "handler": "togglePanel",
+          "args": [
+            "home"
+          ],
+          "focus": true
+        },
+        "media": {
+          "label": {
+            "t": "panel.media",
+            "fallback": "Media"
+          },
+          "handler": "togglePanel",
+          "args": [
+            "media"
+          ],
+          "focus": true
+        },
+        "notifications": {
+          "label": {
+            "t": "panel.notifications",
+            "fallback": "Notifications"
+          },
+          "handler": "togglePanel",
+          "args": [
+            "notifications"
+          ],
+          "focus": true
+        },
+        "controls": {
+          "label": {
+            "t": "panel.controls",
+            "fallback": "Controls"
+          },
+          "handler": "togglePanel",
+          "args": [
+            "controls"
+          ],
+          "focus": true
+        },
+        "calendar": {
+          "label": {
+            "t": "panel.calendar",
+            "fallback": "Calendar"
+          },
+          "handler": "togglePanel",
+          "args": [
+            "calendar"
+          ],
+          "focus": true
+        },
+        "weather": {
+          "label": {
+            "t": "panel.weather",
+            "fallback": "Weather"
+          },
+          "handler": "togglePanel",
+          "args": [
+            "weather"
+          ],
+          "focus": true
+        },
+        "resources": {
+          "label": {
+            "t": "panel.resources",
+            "fallback": "Resources"
+          },
+          "handler": "togglePanel",
+          "args": [
+            "resources"
+          ],
+          "focus": true
+        },
+        "workspaces": {
+          "label": {
+            "t": "panel.workspaces",
+            "fallback": "Workspaces"
+          },
+          "handler": "togglePanel",
+          "args": [
+            "workspaces"
+          ],
+          "focus": true
+        },
+        "wallpaper": {
+          "label": {
+            "t": "panel.wallpaper",
+            "fallback": "Wallpaper"
+          },
+          "handler": "togglePanel",
+          "args": [
+            "wallpaper"
+          ],
+          "focus": true
+        },
+        "capture": {
+          "label": {
+            "t": "panel.capture",
+            "fallback": "Recording"
+          },
+          "handler": "togglePanel",
+          "args": [
+            "capture"
+          ],
+          "focus": true
+        },
+        "system": {
+          "label": {
+            "t": "panel.system",
+            "fallback": "Power"
+          },
+          "handler": "togglePanel",
+          "args": [
+            "system"
+          ],
+          "focus": true
+        },
+        "close": {
+          "label": {
+            "t": "keybind.close",
+            "fallback": "Close the panel"
+          },
+          "handler": "closePanel"
+        }
+      },
       "keybinds": {
         "close": {
           "label": {

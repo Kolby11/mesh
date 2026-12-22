@@ -5,7 +5,7 @@ mod focus;
 pub(in crate::component) use deferred_focus::DeferredScriptFocus;
 pub(in crate::component) use focus::FocusReveal;
 mod keyboard;
-pub(in crate::component) use keyboard::KeyHintState;
+pub(in crate::component) use keyboard::{KeyHintState, focus_is_within};
 mod widgets;
 #[cfg(test)]
 mod behavior_tests;
@@ -40,6 +40,14 @@ fn hover_path_suffixes<'a>(
     (
         &previous_path[shared_prefix_len..],
         &new_path[shared_prefix_len..],
+    )
+}
+
+fn is_primary_press(input: &ComponentInput) -> bool {
+    matches!(
+        input,
+        ComponentInput::PointerButton { button, pressed: true, .. }
+            if *button == mesh_core_wayland::PRIMARY_POINTER_BUTTON
     )
 }
 
@@ -290,7 +298,21 @@ impl FrontendSurfaceComponent {
         let held = self.begin_held_tree_dispatch();
         self.child_input_offset = Some(offset);
         let left = matches!(input, ComponentInput::PointerLeave);
-        let result = self.handle_component_input_with_tree(root, input);
+        let primary_press = is_primary_press(&input);
+        let mut result = self.handle_component_input_with_tree(root, input);
+        if primary_press
+            && let Some(tree) = &tree
+            && let Ok(requests) = &mut result
+        {
+            let observed = self.press_within(tree).and_then(|mut observed| {
+                observed.extend(self.light_dismiss_pressed(tree)?);
+                Ok(observed)
+            });
+            match observed {
+                Ok(observed) => requests.extend(observed),
+                Err(error) => result = Err(error),
+            }
+        }
         self.child_hover_interactive = Some(
             !left && self.pointer_event_target_key(root, self.hovered_pos.0, self.hovered_pos.1)
                 .is_some(),
@@ -342,9 +364,33 @@ impl FrontendSurfaceComponent {
             requests.extend(primitive);
             return Ok(requests);
         }
+        if self.child_input_offset.is_none() && is_primary_press(&input) {
+            requests.extend(self.press_within(tree)?);
+            requests.extend(self.light_dismiss_pressed(tree)?);
+        }
+        let moves_focus = match &input {
+            ComponentInput::KeyPressed { key, modifiers }
+                if key == "Tab" && !modifiers.ctrl && !modifiers.alt =>
+            {
+                Some(disclosure::DisclosureReason::Focus)
+            }
+            _ => is_primary_press(&input).then_some(disclosure::DisclosureReason::Outside),
+        };
+        requests.extend(self.dispatch_input_around_disclosures(tree, input)?);
+        if let Some(reason) = moves_focus {
+            requests.extend(self.combobox_left(tree, reason)?);
+        }
+        Ok(requests)
+    }
+
+    fn dispatch_input_around_disclosures(
+        &mut self,
+        tree: &WidgetNode,
+        input: ComponentInput,
+    ) -> Result<Vec<CoreRequest>, ComponentError> {
+        let mut requests = Vec::new();
         if !self.disclosures.has_entries() {
-            requests.extend(self.dispatch_component_input_with_tree(tree, input)?);
-            return Ok(requests);
+            return self.dispatch_component_input_with_tree(tree, input);
         }
         let primary = mesh_core_wayland::PRIMARY_POINTER_BUTTON;
         let mut moved_focus = false;
@@ -366,10 +412,12 @@ impl FrontendSurfaceComponent {
                 } else if key == "Tab" {
                     moved_focus = true;
                 } else if let Some(focused_key) = self.normalized_focused_key(tree) {
-                    let activation = Self::key_matches_any_binding(
-                        key,
-                        &self.current_keyboard_settings().button_activation_keys,
-                    );
+                    // Enter and Space are text entry in a field.
+                    let activation = !is_input_key(tree, &focused_key)
+                        && Self::key_matches_any_binding(
+                            key,
+                            &self.current_keyboard_settings().button_activation_keys,
+                        );
                     if let Some(toggled) =
                         self.disclosure_trigger_key(tree, &focused_key, key, activation)?
                     {
@@ -391,7 +439,10 @@ impl FrontendSurfaceComponent {
             {
                 // Like buttons, a trigger activates on release only when its
                 // press was not already handled.
-                if let Some(focused_key) = self.normalized_focused_key(tree) {
+                if let Some(focused_key) = self
+                    .normalized_focused_key(tree)
+                    .filter(|key| !is_input_key(tree, key))
+                {
                     if self.disclosures.take_key_press(&focused_key, key) {
                         return Ok(Vec::new());
                     }
@@ -547,7 +598,12 @@ impl FrontendSurfaceComponent {
                     );
                     if let Some(target) = press_hit.target {
                         let node_key = target.key.to_owned();
-                        let focusable_key = press_hit.focusable.map(|hit| hit.key.to_owned());
+                        let keeps_combobox_focus = self.combobox_owns_press(&node_key);
+                        let focusable_key = if keeps_combobox_focus {
+                            self.focused_key.clone()
+                        } else {
+                            press_hit.focusable.map(|hit| hit.key.to_owned())
+                        };
                         self.pointer_down_id = Some(target.node.id);
                         self.pointer_down_bounds = Some(target.bounds);
                         self.pointer_down_target = Some(self.pressed_target_snapshot(
@@ -555,12 +611,11 @@ impl FrontendSurfaceComponent {
                             target.node,
                             target.bounds,
                         ));
-                        let focus_id = focusable_key
-                            .as_deref()
-                            .and_then(|key| find_node_by_key(tree, key).map(|node| node.id));
-                        let focus_visible = focusable_key
-                            .as_deref()
-                            .is_some_and(|key| self.pointer_focus_visible_for_key(tree, key));
+                        let focus_id = focusable_key.as_deref().map(runtime_node_id_for_key);
+                        let focus_visible = keeps_combobox_focus
+                            || focusable_key
+                                .as_deref()
+                                .is_some_and(|key| self.pointer_focus_visible_for_key(tree, key));
                         self.stage_pointer_press(target.node.id, button, focus_id, focus_visible);
                         let mut requests = self.apply_focus_target_after_transaction(
                             tree,
@@ -681,6 +736,7 @@ impl FrontendSurfaceComponent {
 
                     let captured_click_key = self.captured_release_key(tree, x, y);
                     if let Some(node_key) = captured_click_key {
+                        let clicked = node_key.clone();
                         if let Some(pressed_target) = self
                             .pointer_down_target
                             .clone()
@@ -736,6 +792,7 @@ impl FrontendSurfaceComponent {
                                 )?);
                             }
                         }
+                        requests.extend(self.combobox_clicked(tree, &clicked)?);
                     }
                     self.pointer_down_id = None;
                     self.pointer_down_bounds = None;

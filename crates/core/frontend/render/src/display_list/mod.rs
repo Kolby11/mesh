@@ -635,6 +635,40 @@ impl RetainedDisplayList {
             }
         }
 
+        // Entries hold each node's own bounds, but some changes to a node reach
+        // every pixel of its descendants.
+        let mut scroll_content_changed = false;
+        let mut damage_changed_subtree = |id: &NodeId| {
+            let (Some(old), Some(new)) = (self.subtrees.get(id), subtrees.get(id)) else {
+                return;
+            };
+            if Arc::ptr_eq(old, new) || !descendants_repaint(*id, old, new) {
+                return;
+            }
+            let first = old.commands.first().or(new.commands.first());
+            if first.is_some_and(|command| command.node.in_scroll_content) {
+                scroll_content_changed = true;
+                return;
+            }
+            for span in [old.command_span, new.command_span].into_iter().flatten() {
+                damage = union_damage(damage, span.bounds);
+                push_sparse_damage_rect(&mut damage_rects, span.bounds, surface);
+            }
+        };
+        if has_authoritative_dirty_summary && !generations_skipped {
+            dirty_node_ids.iter().for_each(&mut damage_changed_subtree);
+        } else {
+            subtrees.keys().for_each(&mut damage_changed_subtree);
+        }
+        // Scroll content has bounds in another space; its owner's viewport
+        // covers it.
+        if scroll_content_changed {
+            for viewport in changed_scroll_viewports(&self.subtrees, &subtrees, &[]) {
+                damage = union_damage(damage, viewport);
+                push_sparse_damage_rect(&mut damage_rects, viewport, surface);
+            }
+        }
+
         // A text change can share a frame with a visibility annotation the
         // summary does not classify as primitive; the command count catches
         // that topology change before blur regions are preserved.
@@ -1711,6 +1745,7 @@ impl RetainedDisplayList {
             && dirty_summary.reordered == 0
             && dirty_summary.transform == 0
             && dirty_summary.opacity == 0
+            && self.batch_index.keeps_visibility(root, dirty_node_ids)
             && (dirty_summary.geometry == 0 && dirty_summary.clip == 0
                 || self
                     .batch_index
@@ -1911,6 +1946,46 @@ fn retired_subtree_ids(
         index += 1;
     }
     retired
+}
+
+/// Whether an update to `owner` repaints descendants whose own display entries
+/// did not change: it started or stopped clipping them, or applies another
+/// opacity, blend mode, mask, filter or material to the group.
+fn descendants_repaint(
+    owner: NodeId,
+    old: &RetainedPaintSubtree,
+    new: &RetainedPaintSubtree,
+) -> bool {
+    if old.clips_children != new.clips_children {
+        return true;
+    }
+    let group = |subtree: &RetainedPaintSubtree| {
+        subtree
+            .commands
+            .first()
+            .filter(|command| {
+                // A node that paints nothing itself starts with its child's.
+                command.node.id == owner
+                    && matches!(
+                        command.kind,
+                        DisplayPaintCommandKind::PushCompositingLayer
+                            | DisplayPaintCommandKind::PushFilterLayer
+                    )
+            })
+            .map(|command| Arc::clone(&command.node))
+    };
+    match (group(old), group(new)) {
+        (None, None) => false,
+        (Some(old), Some(new)) => {
+            old.style.opacity != new.style.opacity
+                || old.style.mix_blend_mode != new.style.mix_blend_mode
+                || old.style.mask_image != new.style.mask_image
+                || old.has_mask() != new.has_mask()
+                || old.style.filter != new.style.filter
+                || old.style.material != new.style.material
+        }
+        _ => true,
+    }
 }
 
 /// The previous and next viewports of every retained scroll owner whose

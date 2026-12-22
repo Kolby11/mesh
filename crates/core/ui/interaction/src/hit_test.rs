@@ -241,11 +241,11 @@ fn find_node_with_parent_transform<'a>(
     key: &str,
     parent_transform: AffineTransform,
 ) -> Option<(&'a WidgetNode, AffineTransform)> {
-    if !node_allows(node, InteractionTarget::Pointer) {
+    if !node_admits(node, InteractionTarget::Pointer) {
         return None;
     }
     if node.mesh_key().is_some_and(|value| value == key) {
-        return Some((node, parent_transform));
+        return node_allows(node, InteractionTarget::Pointer).then_some((node, parent_transform));
     }
     let child_world = child_world_transform(node_world_transform(parent_transform, node), node);
     node.children
@@ -394,12 +394,12 @@ pub fn find_node_bounds_by_path(
     let mut clips = AffineClipStack::default();
     for index in 0..=path.len() {
         visit();
-        if !node_allows(node, InteractionTarget::Pointer) {
+        if !node_admits(node, InteractionTarget::Pointer) {
             return None;
         }
         let world = node_world_transform(parent, node);
         if index == path.len() {
-            return (node.id == id)
+            return (node.id == id && node_allows(node, InteractionTarget::Pointer))
                 .then(|| clipped_node_bounds(node, world, &clips))
                 .flatten();
         }
@@ -465,12 +465,12 @@ fn find_focus_node_with_bounds_by_key_affine<'a>(
 ) -> Option<(&'a WidgetNode, ContentBounds)> {
     let promoted_wrapper = node.is_promoted_popover();
     let promoted = promoted_ancestor || promoted_wrapper;
-    if !promoted_wrapper && !node_allows(node, InteractionTarget::Focus) {
+    if !promoted_wrapper && !node_admits(node, InteractionTarget::Focus) {
         return None;
     }
     let world = node_world_transform(parent_transform, node);
     if node.mesh_key().is_some_and(|value| value == key) {
-        return promoted
+        return (promoted && (promoted_wrapper || node_allows(node, InteractionTarget::Focus)))
             .then(|| clipped_node_bounds(node, world, clips))
             .flatten()
             .map(|bounds| (node, bounds));
@@ -547,12 +547,12 @@ fn collect_pointer_input_bounds(
     inherited_pointer: bool,
     bounds: &mut Option<ContentBounds>,
 ) {
-    if !node_allows(node, InteractionTarget::Pointer) {
+    if !node_admits(node, InteractionTarget::Pointer) {
         return;
     }
     let world = node_world_transform(parent_transform, node);
     let pointer = receives_pointer(node, inherited_pointer);
-    if pointer {
+    if pointer && node_allows(node, InteractionTarget::Pointer) {
         let rect = node_rect_with_transform(node, world);
         *bounds = Some(union_bounds(*bounds, rect));
         // A clipping target already covers every point its children can be hit at.
@@ -585,7 +585,7 @@ fn pointer_cursor_affine(
     inherited_pointer: bool,
     inherited_cursor: Option<Cursor>,
 ) -> Option<Option<Cursor>> {
-    if !node_allows(node, InteractionTarget::Pointer) || !clips.contains(x, y) {
+    if !node_admits(node, InteractionTarget::Pointer) || !clips.contains(x, y) {
         return None;
     }
     let world = node_world_transform(parent_transform, node);
@@ -848,7 +848,7 @@ fn pointer_event_handler_hit_affine<'a>(
     prune: Option<Prune<'_>>,
     inherited_pointer: bool,
 ) -> Option<PointerEventHandlerHit<'a>> {
-    if !node_allows(node, InteractionTarget::Pointer) || !clips.contains(x, y) {
+    if !node_admits(node, InteractionTarget::Pointer) || !clips.contains(x, y) {
         return None;
     }
     let world = node_world_transform(parent_transform, node);
@@ -896,7 +896,7 @@ fn pointer_press_hit_affine<'a>(
     prune: Option<Prune<'_>>,
     inherited_pointer: bool,
 ) -> Option<PointerPressHit<'a>> {
-    if !node_allows(node, InteractionTarget::Pointer) || !clips.contains(x, y) {
+    if !node_admits(node, InteractionTarget::Pointer) || !clips.contains(x, y) {
         return None;
     }
     let world = node_world_transform(parent_transform, node);
@@ -949,7 +949,7 @@ fn pointer_hit_test_reversed_affine<'a>(
     prune: Option<Prune<'_>>,
     inherited_pointer: bool,
 ) -> Option<PointerHit> {
-    if !node_allows(node, InteractionTarget::Pointer) || !clips.contains(x, y) {
+    if !node_admits(node, InteractionTarget::Pointer) || !clips.contains(x, y) {
         return None;
     }
     let world = node_world_transform(parent_transform, node);
@@ -1013,12 +1013,13 @@ fn collect_nodes_by_keys_affine<'a>(
     clips: &AffineClipStack,
     found: &mut std::collections::HashMap<&'a str, (&'a WidgetNode, ContentBounds)>,
 ) {
-    if found.len() == keys.len() || !node_allows(node, InteractionTarget::Pointer) {
+    if found.len() == keys.len() || !node_admits(node, InteractionTarget::Pointer) {
         return;
     }
     let world = node_world_transform(parent_transform, node);
     if let Some(key) = node.mesh_key()
         && keys.contains(key)
+        && node_allows(node, InteractionTarget::Pointer)
         && let Some(bounds) = clipped_node_bounds(node, world, clips)
     {
         found.insert(key, (node, bounds));
@@ -1039,12 +1040,14 @@ fn find_node_bounds_by_key_affine<'a>(
     parent_transform: AffineTransform,
     clips: &AffineClipStack,
 ) -> Option<ContentBounds> {
-    if !node_allows(node, InteractionTarget::Pointer) {
+    if !node_admits(node, InteractionTarget::Pointer) {
         return None;
     }
     let world = node_world_transform(parent_transform, node);
     if node.mesh_key().is_some_and(|value| value == key) {
-        return clipped_node_bounds(node, world, clips);
+        return node_allows(node, InteractionTarget::Pointer)
+            .then(|| clipped_node_bounds(node, world, clips))
+            .flatten();
     }
     let child_world = child_world_transform(world, node);
     let child_clips = push_node_clip(clips, node, world);
@@ -1059,12 +1062,15 @@ fn find_node_with_bounds_by_key_affine<'a>(
     parent_transform: AffineTransform,
     clips: &AffineClipStack,
 ) -> Option<(&'a WidgetNode, ContentBounds)> {
-    if !node_allows(node, InteractionTarget::Pointer) {
+    if !node_admits(node, InteractionTarget::Pointer) {
         return None;
     }
     let world = node_world_transform(parent_transform, node);
     if node.mesh_key().is_some_and(|value| value == key) {
-        return clipped_node_bounds(node, world, clips).map(|bounds| (node, bounds));
+        return node_allows(node, InteractionTarget::Pointer)
+            .then(|| clipped_node_bounds(node, world, clips))
+            .flatten()
+            .map(|bounds| (node, bounds));
     }
     let child_world = child_world_transform(world, node);
     let child_clips = push_node_clip(clips, node, world);
@@ -1081,7 +1087,7 @@ fn find_node_path_reversed_affine(
     clips: &AffineClipStack,
     inherited_pointer: bool,
 ) -> Option<Vec<String>> {
-    if !node_allows(node, InteractionTarget::Pointer) || !clips.contains(x, y) {
+    if !node_admits(node, InteractionTarget::Pointer) || !clips.contains(x, y) {
         return None;
     }
     let world = node_world_transform(parent_transform, node);
@@ -1177,6 +1183,38 @@ fn find_tooltip_target_by_key_affine<'a>(
 mod tests {
     use super::*;
     use mesh_core_elements::{EventHandlerCall, LayoutRect, WidgetNode};
+
+    #[test]
+    fn a_zero_width_box_passes_input_to_children_it_does_not_clip() {
+        let button = |key: &str| {
+            let mut node = WidgetNode::new("button");
+            node.set_mesh_key(key);
+            node
+        };
+        let mut root = WidgetNode::new("box");
+        root.layout.width = 100.0;
+        root.layout.height = 40.0;
+        let mut strip = button("strip");
+        strip.layout.height = 40.0;
+        let mut card = button("card");
+        card.layout = LayoutRect {
+            x: 10.0,
+            y: 5.0,
+            width: 30.0,
+            height: 20.0,
+        };
+        strip.children.push(card);
+        root.children.push(strip);
+
+        let hit = |root: &WidgetNode| pointer_press_hit(root, 20.0, 10.0).target.map(|t| t.key.to_owned());
+        assert_eq!(hit(&root).as_deref(), Some("card"));
+        assert_eq!(crate::collect_focus_traversal(&root), ["card"]);
+        assert!(find_node_bounds_by_key(&root, "strip", 0.0, 0.0).is_none());
+
+        root.children[0].computed_style.overflow_x = mesh_core_elements::style::Overflow::Hidden;
+        assert_eq!(hit(&root), None);
+        assert!(crate::collect_focus_traversal(&root).is_empty());
+    }
 
     #[test]
     fn a_shape_without_drawable_geometry_has_no_hit_area() {

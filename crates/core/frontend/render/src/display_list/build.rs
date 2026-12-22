@@ -5,7 +5,7 @@ use std::sync::Arc;
 use mesh_core_elements::style::{BlendMode, Position};
 use mesh_core_elements::{
     AffineClipStack, AffineTransform, BoxShadow, InteractionTarget, LayoutRect, NodeId, TextShadow,
-    WidgetNode,
+    WidgetNode, node_clips_children,
     paint_child_transform, node_eligibility, paint_node_transform, root_transform,
 };
 
@@ -258,6 +258,7 @@ pub(super) fn collect_node_entries(
             DisplayListEntry {
                 bounds,
                 signature: primitive_signature_for_paint(paint.expect("selected node paint"), slot)
+                    ^ geometry_salt(node, world_transform)
                     ^ content_size_salt(node)
                     ^ scrollbar_salt(node),
                 batch_signature,
@@ -265,6 +266,20 @@ pub(super) fn collect_node_entries(
             },
         );
     });
+}
+
+/// Different boxes can share one pixel-aligned bounding box: a card tilted to
+/// the left and to the right, or a slanted edge moved by a fraction.
+fn geometry_salt(node: &WidgetNode, world: AffineTransform) -> u64 {
+    let painted = node.paint_layout();
+    let mut hasher = DisplaySignatureHasher::default();
+    for value in [
+        world.m11, world.m12, world.m21, world.m22, world.tx, world.ty,
+        painted.width, painted.height,
+    ] {
+        hasher.write_u32(value.to_bits());
+    }
+    hasher.finish()
 }
 
 /// Content lays out at the final size while an animated box paints at
@@ -571,7 +586,10 @@ fn build_paint_subtree_with_transform(
     let bounds = node_clip_for(&paint_node);
     let visual_bounds = visual_clip_for(&paint_node);
     let node_clip = intersect_display_clip(clip, visual_bounds);
-    let paint_self = node_clip.width > 0 && node_clip.height > 0;
+    let paint_self = node_clip.width > 0
+        && node_clip.height > 0
+        && node.paint_layout().width > 0.0
+        && node.paint_layout().height > 0.0;
     let child_mask_changed = paint_node.content.geometry_changes_child_clip(
         previous_paint_node.map(|previous| &previous.content),
     );
@@ -683,7 +701,7 @@ fn build_paint_subtree_with_transform(
         if retain_content { 0.0 } else { scroll_x },
         if retain_content { 0.0 } else { scroll_y },
     );
-    let clips_contents = node_clips_contents(node);
+    let clips_contents = node_clips_children(node);
     let child_clip = if retain_content {
         CONTENT_CLIP
     } else if clips_contents {
@@ -811,6 +829,7 @@ fn build_paint_subtree_with_transform(
         compositing_layer || filter_layer || retain_content,
         node.id,
     );
+    retained.clips_children = clips_contents;
     if retain_content {
         retained.scroll_viewport = Some(DamageRect {
             x: scroll_viewport_clip.x.max(0) as u32,
@@ -1007,12 +1026,6 @@ pub(super) fn child_paint_space<C>(
     }
 }
 
-pub(super) fn node_clips_contents(node: &WidgetNode) -> bool {
-    node.computed_style.overflow_x.clips_contents()
-        || node.computed_style.overflow_y.clips_contents()
-        || mesh_core_elements::ShapeGeometry::clips_children(node)
-}
-
 pub(super) fn node_is_explicitly_hidden(node: &WidgetNode) -> bool {
     !node_eligibility(node).allows(InteractionTarget::Paint)
 }
@@ -1137,7 +1150,7 @@ fn subtree_bounds_at_with_transform(
     let mut bounds = node_visual_bounds_at_with_transform(node, world_transform)
         .map(|bounds| ancestor_clip.map_or(bounds, |clip| bounds.intersection(clip)))
         .filter(|bounds| bounds.right > bounds.left && bounds.bottom > bounds.top);
-    let child_clip = if node_clips_contents(node) {
+    let child_clip = if node_clips_children(node) {
         let rect = world_transform.transform_rect(LayoutRect {
             x: 0.0,
             y: 0.0,

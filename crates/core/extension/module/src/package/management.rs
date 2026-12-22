@@ -9,6 +9,80 @@ pub struct InstallPlan {
     pub activate_composition: bool,
 }
 
+impl ShellProfile {
+    /// Make this profile an instance of `composition`. A profile that starts
+    /// from a paired composition pins the theme it was drawn with, unless it
+    /// already pins one of its own; the pin a former paired composition left
+    /// goes with it.
+    pub fn start_from(
+        &mut self,
+        composition: &ModuleManifest,
+        manifests: &[ModuleManifest],
+    ) -> Result<(), ModuleManifestError> {
+        let started =
+            self.from.as_ref().map(|from| from.module.as_str()) != Some(composition.name.as_str());
+        let theme_pin = |shell: &serde_json::Value| shell["theme"].clone();
+        let former = match &self.from {
+            Some(from) if started && manifests.iter().any(|known| known.name == from.module) => {
+                paired_theme_settings(self, manifests)?
+            }
+            _ => None,
+        };
+        self.from = Some(CompositionRef {
+            module: composition.name.clone(),
+            version: Some(composition.version.clone()),
+        });
+        if !started {
+            return Ok(());
+        }
+        let shell_settings = self.settings.get_mut(mesh_core_config::SHELL_NAMESPACE);
+        if let Some(shell) = shell_settings
+            && former.is_some_and(|former| theme_pin(shell) == theme_pin(&former))
+            && let Some(shell) = shell.as_object_mut()
+        {
+            shell.remove("theme");
+        }
+        if !profile_pins_theme(self)
+            && let Some(pinned) = paired_theme_settings(self, manifests)?
+        {
+            let shell = self
+                .settings
+                .entry(mesh_core_config::SHELL_NAMESPACE.into())
+                .or_insert_with(|| serde_json::json!({}));
+            mesh_core_config::merge_json(shell, &pinned);
+        }
+        Ok(())
+    }
+}
+
+/// The shell settings that pin the theme `profile`'s composition is paired
+/// with; `None` when the composition follows the user's theme.
+fn paired_theme_settings(
+    profile: &ShellProfile,
+    manifests: &[ModuleManifest],
+) -> Result<Option<serde_json::Value>, ModuleManifestError> {
+    let mut plain = ShellProfile::new();
+    // The installed version decides; an outdated version pin is not an error here.
+    plain.from = profile.from.as_ref().map(|from| CompositionRef {
+        module: from.module.clone(),
+        version: None,
+    });
+    let resources = resolve_composition(&plain, manifests)?.spec.resources;
+    let (Some(ThemeBinding::Paired), Some(module)) = (resources.theme_binding, resources.theme)
+    else {
+        return Ok(None);
+    };
+    let themes = manifests
+        .iter()
+        .find(|manifest| manifest.name == module)
+        .map(|manifest| manifest.mesh.contributes.themes.as_slice());
+    let active = match themes {
+        Some([theme]) => format!("{module}:{}", theme.id),
+        _ => module,
+    };
+    Ok(Some(serde_json::json!({ "theme": { "active": active } })))
+}
+
 impl InstallPlan {
     pub fn prepare_inventory(
         mut root: RootModuleGraphManifest,
@@ -75,10 +149,7 @@ impl InstallPlan {
         if let Some(id) = selected {
             let mut profile = paths.load_or_default(&id)?;
             if plan.activate_composition {
-                profile.from = Some(CompositionRef {
-                    module: manifest.name.clone(),
-                    version: Some(manifest.version.clone()),
-                });
+                profile.start_from(manifest, manifests)?;
             } else {
                 profile.add_root(manifest)?;
             }
@@ -391,6 +462,72 @@ mod tests {
             make_writable(&self.0);
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn a_profile_started_from_a_paired_composition_pins_its_theme() {
+        let fixture = Fixture::new();
+        fixture.module(
+            "ink",
+            serde_json::json!({"kind":"theme","contributes":{"themes":[
+                {"id":"ink","modes":{"dark":"theme.css"},"default_mode":"dark"}]}}),
+        );
+        let composition = |name: &str, compose: serde_json::Value| {
+            fixture.module(
+                name,
+                serde_json::json!({"kind":"composition","compose":{"resources":compose}}),
+            )
+        };
+        let paper = composition(
+            "paper",
+            serde_json::json!({"theme":"@me/ink","themeBinding":"paired"}),
+        );
+        let standard = composition("standard", serde_json::json!({"theme":"@me/ink"}));
+        let manifests = fixture
+            .graph()
+            .modules()
+            .into_iter()
+            .map(|node| (*node.manifest).clone())
+            .collect::<Vec<_>>();
+        let start = |mut profile: ShellProfile, composition: &ModuleManifest| {
+            profile.start_from(composition, &manifests).unwrap();
+            profile
+        };
+        let theme = |profile: &ShellProfile| {
+            profile
+                .settings
+                .get("shell")
+                .map_or(serde_json::Value::Null, |shell| shell["theme"].clone())
+        };
+        let ink = serde_json::json!({"active":"@me/ink:ink"});
+
+        let paired = start(ShellProfile::new(), &paper);
+        assert_eq!(theme(&paired), ink);
+        assert_eq!(paired.from.as_ref().unwrap().module, "@me/paper");
+        assert!(!profile_pins_theme(&start(ShellProfile::new(), &standard)));
+
+        // Leaving the paired shell follows the user's theme again.
+        assert!(!profile_pins_theme(&start(paired.clone(), &standard)));
+
+        // A theme the user chose survives both directions.
+        let mut chosen = paired.clone();
+        chosen.settings.insert(
+            "shell".into(),
+            serde_json::json!({"theme":{"active":"mine"}}),
+        );
+        let chosen = start(chosen, &standard);
+        assert_eq!(theme(&chosen)["active"], "mine");
+        assert_eq!(theme(&start(chosen, &paper))["active"], "mine");
+
+        // Updating a shell does not pin a theme the user released.
+        let mut released = paired;
+        released.settings.clear();
+        assert!(!profile_pins_theme(&start(released, &paper)));
+
+        let root = RootModuleGraphManifest::from_path(&fixture.0.join("module.json")).unwrap();
+        let plan =
+            InstallPlan::prepare(root, &fixture.paths(), &paper, &manifests, None, false).unwrap();
+        assert_eq!(theme(&plan.profile.unwrap().1), ink);
     }
 
     #[test]

@@ -1565,6 +1565,117 @@ mod tests {
     }
 
     #[test]
+    fn coverage_advice_agrees_with_live_resolution() {
+        let td = tempdir().unwrap();
+        let mut registry = registry_with_theme(td.path(), "files", &["glyph"]);
+        let mappings = |names: &[&str]| {
+            names
+                .iter()
+                .map(|name| ((*name).to_string(), IconMapping::from("files/glyph")))
+                .collect::<HashMap<_, _>>()
+        };
+        let pack = |id: &str, shared: &[&str], scoped: &[(&str, &[&str])]| IconPackBindings {
+            pack_id: id.into(),
+            module_id: format!("@mesh/icons-{id}"),
+            mappings: mappings(shared),
+            vocabularies: scoped
+                .iter()
+                .map(|(consumer, names)| ((*consumer).to_string(), mappings(names)))
+                .collect(),
+            axes: SupportedAxes::default(),
+            font_aliases: HashMap::new(),
+        };
+        let packs = vec![
+            pack("base", &["settings", "network-wireless"], &[]),
+            pack(
+                "extra",
+                &["battery"],
+                &[("@me/sky", &["moon-phase"]), ("@me/tide", &["wave"])],
+            ),
+            pack("spare", &["rocket"], &[]),
+        ];
+        let chain = ["@mesh/icons-base", "@mesh/icons-extra"].map(String::from);
+        let frontends = ["@me/sky", "@me/tide"].map(|id| {
+            let bindings = FrontendIconBindings {
+                declared_pack_chain: chain.to_vec(),
+                ..Default::default()
+            };
+            (id.to_string(), bindings)
+        });
+        let mut snapshot = mesh_core_resources::ResourceExplanationSnapshot::default();
+        snapshot.icons.chain = packs
+            .iter()
+            .enumerate()
+            .map(
+                |(chain_position, pack)| mesh_core_resources::ResourcePackExplanation {
+                    module_id: pack.module_id.clone(),
+                    pack_id: pack.pack_id.clone(),
+                    chain_position,
+                    mappings: pack.mapping_explanations(),
+                    ..Default::default()
+                },
+            )
+            .collect();
+        snapshot.frontends = frontends
+            .iter()
+            .map(|(id, _)| mesh_core_resources::ResourceFrontendExplanation {
+                module_id: id.clone(),
+                icon_chain: chain.to_vec(),
+                ..Default::default()
+            })
+            .collect();
+        registry
+            .replace_bindings(packs, frontends.to_vec(), None)
+            .unwrap();
+
+        for (name, resolves) in [
+            ("settings", [true, true]),
+            // Canonical alias of the mapped `network-wireless`.
+            ("wifi", [true, true]),
+            ("network-wireless-signal-weak", [true, true]),
+            ("battery-full-charging", [true, true]),
+            ("moon-phase", [true, false]),
+            ("moon-phase-waxing", [true, false]),
+            ("wave", [false, true]),
+            // Consumer-scoped names are not addressable as `consumer:name`.
+            ("@me/sky:moon-phase", [false, false]),
+            ("spare/rocket", [true, true]),
+            ("spare/rocket-small", [false, false]),
+            ("rocket", [false, false]),
+            ("unknown", [false, false]),
+        ] {
+            for (module_id, resolves) in ["@me/sky", "@me/tide"].into_iter().zip(resolves) {
+                let live = registry.resolve_for_module(module_id, name, 16);
+                assert_eq!(live.target().is_some(), resolves, "live {module_id} {name}");
+                let advice =
+                    snapshot.advise_coverage(&mesh_core_resources::ResourceCoverageRequest {
+                        semantic_names: vec![mesh_core_resources::ResourceSemanticNeed {
+                            module_id: module_id.into(),
+                            name: name.into(),
+                            required: true,
+                        }],
+                        ..Default::default()
+                    });
+                assert_eq!(
+                    advice.semantic_gaps.is_empty(),
+                    resolves,
+                    "advice {module_id} {name}: {advice:?}"
+                );
+                let suggested = advice
+                    .suggestions
+                    .iter()
+                    .flat_map(|suggestion| &suggestion.added_packs)
+                    .collect::<Vec<_>>();
+                if name == "rocket" {
+                    assert_eq!(suggested, ["@mesh/icons-spare"]);
+                } else {
+                    assert!(suggested.is_empty(), "{name}: {suggested:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn replacing_a_module_pack_removes_its_superseded_pack_identity() {
         let mut registry = registry();
         registry.set_icon_pack(IconPackBindings {

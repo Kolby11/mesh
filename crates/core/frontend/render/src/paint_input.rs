@@ -81,7 +81,7 @@ fn hash_material(style: &ComputedStyle) -> u64 {
         hash_material(part).hash(&mut hasher);
         hash_color(part.color, &mut hasher);
         if let mesh_core_elements::Dimension::Px(width) = part.width { width.to_bits().hash(&mut hasher); }
-        part.font_size.to_bits().hash(&mut hasher);
+        part.used_font_size().to_bits().hash(&mut hasher);
         part.font_style.hash(&mut hasher);
         part.opacity.to_bits().hash(&mut hasher);
         part.font_family.hash(&mut hasher);
@@ -216,9 +216,15 @@ fn text_input(node: &WidgetNode, previous: Option<&TextPaintInput>) -> TextPaint
     node.computed_style.font_feature_settings.hash(&mut hasher);
     hash_color(node.computed_style.color, &mut hasher);
     node.computed_style.font_family.hash(&mut hasher);
-    node.computed_style.font_size.to_bits().hash(&mut hasher);
+    node.computed_style
+        .used_font_size()
+        .to_bits()
+        .hash(&mut hasher);
     node.computed_style.font_weight.hash(&mut hasher);
-    node.computed_style.line_height.to_bits().hash(&mut hasher);
+    node.computed_style
+        .used_line_height()
+        .to_bits()
+        .hash(&mut hasher);
     node.computed_style.font_style.hash(&mut hasher);
     node.computed_style.text_align.hash(&mut hasher);
     node.computed_style.text_overflow.hash(&mut hasher);
@@ -248,7 +254,10 @@ fn hash_icon(node: &WidgetNode) -> u64 {
     }
     hash_color(node.computed_style.color, &mut hasher);
     node.computed_style.font_family.hash(&mut hasher);
-    node.computed_style.font_size.to_bits().hash(&mut hasher);
+    node.computed_style
+        .used_font_size()
+        .to_bits()
+        .hash(&mut hasher);
     node.computed_style.font_weight.hash(&mut hasher);
     node.computed_style.font_style.hash(&mut hasher);
     node.computed_style

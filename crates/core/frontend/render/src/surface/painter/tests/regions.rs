@@ -812,3 +812,316 @@ fn gpu_image_leaf_opacity_cost() {
         }
     }
 }
+
+/// A 96x64 surface repainted only where the display list reports damage.
+struct RepaintCheck {
+    engine: FrontendRenderEngine,
+    objects: crate::RenderObjectTree,
+    list: RetainedDisplayList,
+    pixels: PixelBuffer,
+}
+
+impl RepaintCheck {
+    const EVERYTHING: DamageRect = DamageRect {
+        x: 0,
+        y: 0,
+        width: 96,
+        height: 64,
+    };
+
+    fn new(root: &mesh_core_elements::WidgetNode) -> Self {
+        let engine = FrontendRenderEngine::new();
+        let mut objects = crate::RenderObjectTree::default();
+        objects.update(root);
+        let mut list = RetainedDisplayList::default();
+        list.update(root, 96, 64, true, true);
+        let mut pixels = PixelBuffer::new(96, 64);
+        Self::paint(&engine, &list, &mut pixels, &[Self::EVERYTHING]);
+        Self {
+            engine,
+            objects,
+            list,
+            pixels,
+        }
+    }
+
+    fn paint(
+        engine: &FrontendRenderEngine,
+        list: &RetainedDisplayList,
+        buffer: &mut PixelBuffer,
+        damage: &[DamageRect],
+    ) {
+        for rect in damage {
+            buffer.clear_rect(rect.x, rect.y, rect.width, rect.height, Color::TRANSPARENT);
+            let selected =
+                list.select_paint_commands(Some(*rect), DisplayListRepaintPolicy::MinimalDamage);
+            engine.render_selected_display_list_for_module(
+                &selected,
+                buffer,
+                1.0,
+                Some((rect.x, rect.y, rect.width, rect.height)),
+                None,
+                None,
+            );
+        }
+    }
+
+    /// Repaints the damage `root` causes, continues from a full paint, and
+    /// returns how many pixels differed from it outside and inside the damage.
+    fn repaint(&mut self, root: &mesh_core_elements::WidgetNode) -> (usize, usize) {
+        let dirty = self.objects.update(root);
+        self.list.update_with_dirty_nodes(
+            root,
+            dirty,
+            self.objects.dirty_node_ids(),
+            96,
+            64,
+            false,
+            true,
+        );
+        let damage = self.list.damage_rects().to_vec();
+        Self::paint(&self.engine, &self.list, &mut self.pixels, &damage);
+        let mut fresh = RetainedDisplayList::default();
+        fresh.update(root, 96, 64, true, true);
+        let mut full = PixelBuffer::new(96, 64);
+        Self::paint(&self.engine, &fresh, &mut full, &[Self::EVERYTHING]);
+        let (mut outside, mut inside) = (0, 0);
+        for (index, (left, right)) in self
+            .pixels
+            .data()
+            .chunks_exact(4)
+            .zip(full.data().chunks_exact(4))
+            .enumerate()
+        {
+            if left != right {
+                let pixel = DamageRect {
+                    x: index as u32 % 96,
+                    y: index as u32 / 96,
+                    width: 1,
+                    height: 1,
+                };
+                if damage.iter().any(|rect| rect.intersects(pixel)) {
+                    inside += 1;
+                } else {
+                    outside += 1;
+                }
+            }
+        }
+        self.pixels = full;
+        (outside, inside)
+    }
+}
+
+/// Every damaged repaint of a fading group matches a full paint, including
+/// where a descendant reaches outside the group's box.
+#[test]
+fn a_fading_group_repaints_descendants_outside_its_box() {
+    let layout = |x, y, width, height| LayoutRect {
+        x,
+        y,
+        width,
+        height,
+    };
+    let mut scene = node(
+        "box",
+        layout(0.0, 0.0, 96.0, 64.0),
+        Color::from_hex("#204060").unwrap(),
+    );
+    scene.id = 1;
+    let mut group = node("box", layout(30.0, 20.0, 30.0, 20.0), Color::TRANSPARENT);
+    group.id = 2;
+    let mut card = node(
+        "box",
+        layout(0.0, 0.0, 30.0, 20.0),
+        Color::from_hex("#ee6040").unwrap(),
+    );
+    card.id = 3;
+    group.children.push(card);
+    scene.children.push(group);
+
+    for case in ["skewed", "translated", "shadowed", "offset"] {
+        let mut root = scene.clone();
+        let card = &mut root.children[0].children[0];
+        match case {
+            "skewed" => card.computed_style.transform.skew_x = 0.6,
+            "translated" => card.computed_style.transform.translate_x = 25.0,
+            "shadowed" => {
+                card.computed_style.box_shadow = mesh_core_elements::BoxShadow {
+                    offset_x: 0.0,
+                    offset_y: 12.0,
+                    blur_radius: 0.0,
+                    spread_radius: 4.0,
+                    color: Color::BLACK,
+                    inset: false,
+                }
+            }
+            _ => card.layout.y = -15.0,
+        }
+        let mut check = RepaintCheck::new(&root);
+        for (opacity, blur) in [
+            (1.0, 0.0),
+            (0.6, 0.0),
+            (0.2, 0.0),
+            (0.0, 0.0),
+            (0.5, 0.0),
+            (1.0, 2.0),
+            (1.0, 0.0),
+        ] {
+            let style = &mut root.children[0].computed_style;
+            style.opacity = opacity;
+            style.filter = mesh_core_elements::VisualFilter::blur(blur);
+            assert_eq!(check.repaint(&root), (0, 0), "{case} at opacity {opacity}");
+        }
+    }
+}
+
+/// Damaged repaints match full paints while random nodes change, over trees
+/// whose children leave their parents' boxes and whose boxes may have no width.
+#[test]
+fn random_changes_repaint_like_a_full_paint() {
+    use mesh_core_elements::WidgetNode;
+    use mesh_core_elements::style::{Corners, Overflow, Visibility};
+
+    struct Rng(u64);
+    impl Rng {
+        fn below(&mut self, bound: u64) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0 % bound
+        }
+        fn one_in(&mut self, odds: u64) -> bool {
+            self.below(odds) == 0
+        }
+        fn between(&mut self, low: i32, high: i32) -> f32 {
+            (low + self.below((high - low) as u64) as i32) as f32
+        }
+    }
+    fn grow(rng: &mut Rng, next_id: &mut u64, depth: u32) -> WidgetNode {
+        let color = Color {
+            r: rng.below(256) as u8,
+            g: rng.below(256) as u8,
+            b: rng.below(256) as u8,
+            a: [0, 120, 255][rng.below(3) as usize],
+        };
+        let layout = LayoutRect {
+            x: rng.between(-20, 40),
+            y: rng.between(-15, 25),
+            width: if rng.one_in(3) { 0.0 } else { rng.between(6, 46) },
+            height: rng.between(6, 36),
+        };
+        let mut item = node("box", layout, color);
+        item.id = *next_id;
+        *next_id += 1;
+        if rng.one_in(6) {
+            item.computed_style.overflow_x = Overflow::Hidden;
+        }
+        if rng.one_in(5) {
+            item.computed_style.transform.skew_x = 0.3;
+        }
+        if rng.one_in(5) {
+            item.computed_style.opacity = 0.6;
+        }
+        if depth > 0 {
+            for _ in 0..rng.below(4) {
+                item.children.push(grow(rng, next_id, depth - 1));
+            }
+        }
+        item
+    }
+    fn find(node: &mut WidgetNode, id: u64) -> Option<&mut WidgetNode> {
+        if node.id == id {
+            return Some(node);
+        }
+        node.children.iter_mut().find_map(|child| find(child, id))
+    }
+
+    for seed in 1..400u64 {
+        let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let mut root = node(
+            "box",
+            LayoutRect {
+                x: 0.0,
+                y: 0.0,
+                width: 96.0,
+                height: 64.0,
+            },
+            Color::from_hex("#204060").unwrap(),
+        );
+        root.id = 1;
+        let mut next_id = 2;
+        for _ in 0..3 {
+            root.children.push(grow(&mut rng, &mut next_id, 3));
+        }
+        let mut check = RepaintCheck::new(&root);
+        for step in 0..12 {
+            let id = 2 + rng.below(next_id - 2);
+            let target = find(&mut root, id).unwrap();
+            let style = &mut target.computed_style;
+            let change = match rng.below(9) {
+                0 => {
+                    style.transform.translate_x = rng.between(-40, 40);
+                    "translateX"
+                }
+                1 => {
+                    style.transform.translate_y = rng.between(-30, 30);
+                    "translateY"
+                }
+                2 => {
+                    style.transform.scale_x = [0.0, 0.5, 1.0, 1.4][rng.below(4) as usize];
+                    "scale"
+                }
+                3 => {
+                    style.transform.rotation = rng.between(-90, 90).to_radians();
+                    "rotation"
+                }
+                4 => {
+                    style.opacity = [0.0, 0.4, 1.0][rng.below(3) as usize];
+                    "opacity"
+                }
+                5 => {
+                    style.overflow_x = [Overflow::Hidden, Overflow::Visible][rng.below(2) as usize];
+                    "overflow"
+                }
+                6 => {
+                    style.border_radius = Corners::all(rng.between(0, 12));
+                    "radius"
+                }
+                7 => {
+                    style.visibility =
+                        [Visibility::Hidden, Visibility::Visible][rng.below(2) as usize];
+                    "visibility"
+                }
+                _ => {
+                    target.layout.width = rng.between(0, 40);
+                    "width"
+                }
+            };
+            let (outside, inside) = check.repaint(&root);
+            let case = format!("seed {seed} step {step} {change} of {id}");
+            assert_eq!(outside, 0, "stale pixels, {case}");
+            // Skia's coverage along slanted edges depends on the clip.
+            assert!(inside <= 40, "{inside} wrong pixels, {case}");
+        }
+    }
+}
+
+/// A card tilted the other way fills the same bounding box.
+#[test]
+fn a_mirrored_transform_repaints_the_whole_box() {
+    let layout = LayoutRect {
+        x: 28.0,
+        y: 12.0,
+        width: 40.0,
+        height: 40.0,
+    };
+    let mut root = node("box", layout, Color::WHITE);
+    root.id = 1;
+    let mut card = node("box", layout, Color::BLACK);
+    card.id = 2;
+    card.computed_style.transform.rotation = 0.3;
+    root.children.push(card);
+    let mut check = RepaintCheck::new(&root);
+    root.children[0].computed_style.transform.rotation = -0.3;
+    assert_eq!(check.repaint(&root), (0, 0));
+}

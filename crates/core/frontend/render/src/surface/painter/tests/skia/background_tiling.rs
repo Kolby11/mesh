@@ -15,6 +15,7 @@ fn split_gradient() -> StyleGradient {
             .into_iter()
             .map(|(color, position)| GradientStop { color, position })
             .collect(),
+        interpolation: None,
     }
 }
 
@@ -25,6 +26,7 @@ fn solid_gradient() -> StyleGradient {
             GradientStop { color: RED, position: 0.0 },
             GradientStop { color: RED, position: 1.0 },
         ],
+        interpolation: None,
     }
 }
 

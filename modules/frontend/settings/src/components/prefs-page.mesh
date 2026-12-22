@@ -61,7 +61,11 @@
                                             <box class="profile-preview-line" style:background={row.preview.outline_variant} />
                                             <box class="profile-preview-panel" style:background={row.preview.surface_container_high} />
                                         </column>
-                                        <box class="profile-preview-accent" style:background={row.preview.primary} />
+                                        {#for bar in row.preview.edges key={bar.edge}}
+                                            <box class="profile-preview-bar" class:profile-preview-bar-top={bar.edge == "top"} class:profile-preview-bar-bottom={bar.edge == "bottom"}
+                                                class:profile-preview-bar-left={bar.edge == "left"} class:profile-preview-bar-right={bar.edge == "right"}
+                                                style:background={row.preview.surface_container_high} style:border-color={row.preview.outline_variant} />
+                                        {/for}
                                     </box>
                                     <text class="profile-choice-title">{row.title}</text>
                                     <text class="profile-choice-meta" hidden={row.theme_text == ""}>{row.theme_text}</text>
@@ -449,41 +453,38 @@ local function theme_short_name(id)
     return string.match(tostring(id or ""), ":([^:]+)$") or tostring(id or "")
 end
 
--- `mesh.packages` publishes only profile ids, so a card is coloured by the
--- theme designed for that shell: the theme of the same short name, else one
--- whose `recommends.composition` names it (`@mesh/glass`,
--- `@mesh/paper-desktop`). The active card uses the same lookup rather than
--- the live theme, so a card describes its shell, not the user's current
--- choice. Service fields are converted on every read, so the theme list is
--- indexed once.
-local function profile_theme_index()
-    local themes = theme and theme.themes
-    local index = { by_name = {}, by_composition = {} }
-    if type(themes) ~= "table" then return index end
-    for _, candidate in ipairs(themes) do
-        if type(candidate) == "table" and candidate.id ~= nil then
-            local id = tostring(candidate.id)
-            index.by_name[theme_short_name(id)] = index.by_name[theme_short_name(id)] or candidate
-            local recommends = type(candidate.recommends) == "table" and candidate.recommends or {}
-            local composition = string.match(tostring(recommends.composition or ""), "^@[%w%-_]+/([%w%-_]+)$")
-            if composition then
-                composition = string.gsub(composition, "%-desktop$", "")
-                index.by_composition[composition] = index.by_composition[composition] or candidate
-            end
-        end
-    end
+-- Service fields are converted on every read, so both lists are indexed once
+-- per page build.
+local function profile_index()
+    local index = { details = {}, themes = {} }
+    for _, detail in ipairs(packages and packages.profile_details or {}) do index.details[tostring(detail.id)] = detail end
+    for _, candidate in ipairs(theme and theme.themes or {}) do index.themes[tostring(candidate.id)] = candidate end
     return index
 end
 
+-- The screen edges a profile's panels take: its visible top-layer surfaces.
+local EDGES = { "top", "bottom", "left", "right" }
+local function profile_edges(details)
+    local taken, edges = {}, {}
+    for _, surface in ipairs(details and details.surfaces or {}) do
+        if surface.visible and surface.layer == "top" then taken[surface.anchor] = true end
+    end
+    for _, edge in ipairs(EDGES) do
+        if taken[edge] then edges[#edges + 1] = { edge = edge } end
+    end
+    return edges
+end
+
 local function profile_preview(index, profile_id)
-    local source = index.by_name[profile_id] or index.by_composition[profile_id]
-    local palette = source and type(source.palette) == "table" and source.palette or {}
-    local preview = {}
+    local details = index.details[profile_id]
+    local source = details and index.themes[tostring(details.theme)]
+    local palette = source and source.palette or {}
+    local preview = { edges = profile_edges(details) }
     for key, fallback in pairs(NEUTRAL_PREVIEW) do
         local value = palette[key]
         preview[key] = (type(value) == "string" and value ~= "" and value ~= "transparent" and value ~= "currentcolor") and value or fallback
     end
-    if source == nil then return preview, t("pref.profile_theme_yours") end
+    if source == nil or not details.theme_pinned then return preview, t("pref.profile_theme_yours") end
     return preview, t("pref.profile_theme", { theme = tostring(source.label or theme_short_name(source.id)) })
 end
 
@@ -1944,7 +1945,7 @@ local function build_view(page)
         for _, section in ipairs(PAGES[page] or {}) do source[#source + 1] = section end
         for _, section in ipairs(dynamic_sections(page)) do source[#source + 1] = section end
     end
-    local profile_themes
+    local profiles_index
     local embedded = EMBEDDED[page] == true
     local function row_model(def)
         row_index[def.id] = def
@@ -1959,8 +1960,8 @@ local function build_view(page)
         row.title = row.label_text ~= "" and row.label_text or t(row.label)
         if def.description then row.copy_text = def.description end
         if def.profile_id then
-            profile_themes = profile_themes or profile_theme_index()
-            row.preview, row.theme_text = profile_preview(profile_themes, def.profile_id)
+            profiles_index = profiles_index or profile_index()
+            row.preview, row.theme_text = profile_preview(profiles_index, def.profile_id)
         end
         if def.kind == "stepper" then
             row.value_text = format_value(def, value)
@@ -2092,7 +2093,7 @@ effect(function()
     local _ = {
         notifications.status().dnd, bat.available, bat.present, bat.percent, bat.charging, bat.minutes, bat.watts, bat.health,
         backlight.available, backlight.percent,
-        apps and apps.installed, packages and packages.active_profile, settings and settings.namespaces, settings and settings.layout,
+        apps and apps.installed, packages and packages.active_profile, packages and packages.profile_details, settings and settings.namespaces, settings and settings.layout,
         display and display.outputs, display and display.night_light, display and display.night_light_kelvin, display and display.adaptive_sync,
         input and input.pointer_speed, input and input.natural_scroll, input and input.tap_to_click, input and input.disable_while_typing,
         input and input.left_handed, input and input.cursor_size, profile and profile.profile,
@@ -2334,7 +2335,7 @@ end
         width: 100%;
         height: 64px;
         flex-shrink: 0;
-        padding: 8px 10px 0;
+        padding: 16px 20px 0;
         overflow: hidden;
         border: 1px solid var(--glass-settings-rim);
         border-radius: var(--radius-sm);
@@ -2351,14 +2352,11 @@ end
     .profile-preview-heading { width: 46%; height: 6px; border-radius: var(--radius-full); }
     .profile-preview-line { width: 70%; height: 4px; border-radius: var(--radius-full); }
     .profile-preview-panel { width: 100%; flex-grow: 1; border-radius: var(--glass-radius-preview-panel); }
-    .profile-preview-accent {
-        position: absolute;
-        right: 8px;
-        bottom: 8px;
-        width: 14px;
-        height: 14px;
-        border-radius: var(--radius-full);
-    }
+    .profile-preview-bar { position: absolute; border: 1px solid transparent; border-radius: var(--radius-full); }
+    .profile-preview-bar-top { top: 4px; left: 10%; width: 80%; height: 7px; }
+    .profile-preview-bar-bottom { bottom: 4px; left: 10%; width: 80%; height: 7px; }
+    .profile-preview-bar-left { left: 5px; top: 15%; width: 7px; height: 70%; }
+    .profile-preview-bar-right { right: 5px; top: 15%; width: 7px; height: 70%; }
     .pref-notice {
         width: 100%;
         height: auto;

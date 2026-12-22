@@ -1,9 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::path::Path;
 
 /// The detached signature file carried by a module source tree.
 pub const MODULE_SIGNATURE_FILE: &str = "module.sig";
@@ -307,60 +305,28 @@ fn verify_ed25519(public_key: &str, payload: &[u8], signature: &str) -> Result<(
             signature.len()
         ));
     }
-
-    let directory = verification_directory()?;
-    let result = (|| {
-        let key_path = directory.join("key.pem");
-        let payload_path = directory.join("payload");
-        let signature_path = directory.join("signature");
-        fs::write(&key_path, public_key).map_err(|error| {
-            format!("failed to stage trusted public key for verification: {error}")
-        })?;
-        fs::write(&payload_path, payload)
-            .map_err(|error| format!("failed to stage provenance payload: {error}"))?;
-        fs::write(&signature_path, signature)
-            .map_err(|error| format!("failed to stage provenance signature: {error}"))?;
-
-        let output = Command::new("openssl")
-            .args(["pkeyutl", "-verify", "-pubin", "-rawin", "-inkey"])
-            .arg(&key_path)
-            .args(["-in"])
-            .arg(&payload_path)
-            .args(["-sigfile"])
-            .arg(&signature_path)
-            .output()
-            .map_err(|error| format!("cannot run openssl for ed25519 verification: {error}"))?;
-        if output.status.success() {
-            Ok(())
-        } else {
-            let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            Err(if detail.is_empty() {
-                "ed25519 signature verification failed".into()
-            } else {
-                format!("ed25519 signature verification failed: {detail}")
-            })
-        }
-    })();
-    let _ = fs::remove_dir_all(&directory);
-    result
+    let key = ed25519_key_from_pem(public_key)?;
+    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key)
+        .verify(payload, &signature)
+        .map_err(|_| "ed25519 signature verification failed".into())
 }
 
-fn verification_directory() -> Result<PathBuf, String> {
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|error| format!("system clock is before Unix epoch: {error}"))?
-        .as_nanos();
-    // Graph loading verifies modules in parallel; the sequence keeps their
-    // workspaces apart when two read the same clock tick.
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let sequence = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let directory = std::env::temp_dir().join(format!(
-        "mesh-provenance-{}-{nonce}-{sequence}",
-        std::process::id()
-    ));
-    fs::create_dir(&directory)
-        .map_err(|error| format!("failed to create signature verification workspace: {error}"))?;
-    Ok(directory)
+/// DER header of an Ed25519 `SubjectPublicKeyInfo` (RFC 8410); the 32 key
+/// bytes follow it.
+const ED25519_SPKI_HEADER: [u8; 12] = [
+    0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+];
+
+fn ed25519_key_from_pem(pem: &str) -> Result<[u8; 32], String> {
+    let body = pem
+        .split_once("-----BEGIN PUBLIC KEY-----")
+        .and_then(|(_, rest)| rest.split_once("-----END PUBLIC KEY-----"))
+        .map(|(body, _)| body.split_ascii_whitespace().collect::<String>())
+        .ok_or("trusted key is not a PEM encoded public key")?;
+    decode_base64(&body)?
+        .strip_prefix(&ED25519_SPKI_HEADER)
+        .and_then(|key| key.try_into().ok())
+        .ok_or_else(|| "trusted key is not an Ed25519 public key".into())
 }
 
 fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
@@ -461,34 +427,107 @@ mod tests {
         );
     }
 
-    #[test]
-    fn configured_ed25519_key_accepts_the_matching_provenance_payload() {
-        let mut keys = BTreeMap::new();
-        keys.insert(
-            "release".into(),
-            TrustedKey {
-                algorithm: "ed25519".into(),
-                public_key: "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAEYEaRXq7W+vyZLw5SxnhZylZ349Kig7suzbL+cg5Lv4=\n-----END PUBLIC KEY-----\n".into(),
-            },
-        );
+    const RELEASE_KEY: &str = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAEYEaRXq7W+vyZLw5SxnhZylZ349Kig7suzbL+cg5Lv4=\n-----END PUBLIC KEY-----\n";
+    const OTHER_KEY: &str = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n-----END PUBLIC KEY-----\n";
+    const RELEASE_SIGNATURE: &str = "4cmj4x5zOntkuyqeN+mocm4BAGpTSIfTa++tK7YFPAlMiHPM+/DrW2QOfQ5OmXArNLT9chbK36LjG885e5f9Cg==";
+
+    fn assess_release(public_key: &str, signature: &str, version: &str) -> TrustAssessment {
         let policy = TrustPolicy {
             minimum: TrustTier::Verified,
-            keys,
+            keys: BTreeMap::from([(
+                "release".into(),
+                TrustedKey {
+                    algorithm: "ed25519".into(),
+                    public_key: public_key.into(),
+                },
+            )]),
         };
         let signature = SignedProvenance {
             key_id: "release".into(),
             algorithm: "ed25519".into(),
-            signature: "4cmj4x5zOntkuyqeN+mocm4BAGpTSIfTa++tK7YFPAlMiHPM+/DrW2QOfQ5OmXArNLT9chbK36LjG885e5f9Cg==".into(),
+            signature: signature.into(),
         };
-
-        let assessment = policy.assess(
+        policy.assess(
             "@me/example",
-            "1.0.0",
+            version,
             "sha256:abc",
             TrustTier::Verified,
             Some(&signature),
+        )
+    }
+
+    #[test]
+    fn configured_ed25519_key_accepts_the_matching_provenance_payload() {
+        assert_eq!(
+            assess_release(RELEASE_KEY, RELEASE_SIGNATURE, "1.0.0"),
+            TrustAssessment::accepted(TrustTier::Verified)
         );
-        assert_eq!(assessment, TrustAssessment::accepted(TrustTier::Verified));
+    }
+
+    #[test]
+    fn ed25519_verification_rejects_every_mismatch() {
+        // The same signature with the group order added to its scalar: the
+        // curve equation still holds, so only a strict verifier refuses it.
+        let mut malleated = decode_base64(RELEASE_SIGNATURE).unwrap();
+        let order: [u8; 32] = [
+            0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9,
+            0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10,
+        ];
+        let mut carry = 0u16;
+        for (byte, add) in malleated[32..].iter_mut().zip(order) {
+            carry += u16::from(*byte) + u16::from(add);
+            *byte = carry as u8;
+            carry >>= 8;
+        }
+        let malleated = encode_base64(&malleated);
+        let flipped = RELEASE_SIGNATURE.replacen('4', "5", 1);
+        let truncated_key = RELEASE_KEY.replace("Lv4=", "");
+        let x25519_key = RELEASE_KEY.replace("MCowBQYDK2Vw", "MCowBQYDK2Vu");
+        for (case, key, signature, version) in [
+            ("other version", RELEASE_KEY, RELEASE_SIGNATURE, "1.0.1"),
+            ("other key", OTHER_KEY, RELEASE_SIGNATURE, "1.0.0"),
+            ("altered signature", RELEASE_KEY, &flipped, "1.0.0"),
+            ("malleated signature", RELEASE_KEY, &malleated, "1.0.0"),
+            ("short signature", RELEASE_KEY, "4cmj", "1.0.0"),
+            ("truncated key", &truncated_key, RELEASE_SIGNATURE, "1.0.0"),
+            ("non-Ed25519 key", &x25519_key, RELEASE_SIGNATURE, "1.0.0"),
+            ("bare base64 key", "MCowBQYDK2Vw", RELEASE_SIGNATURE, "1.0.0"),
+        ] {
+            let assessment = assess_release(key, signature, version);
+            assert!(!assessment.signature_valid, "{case}");
+            assert!(assessment.error.is_some(), "{case}");
+        }
+    }
+
+    fn encode_base64(bytes: &[u8]) -> String {
+        const DIGITS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        bytes
+            .chunks(3)
+            .flat_map(|chunk| {
+                let word = (0..3).fold(0u32, |word, at| {
+                    word << 8 | u32::from(chunk.get(at).copied().unwrap_or(0))
+                });
+                (0..4).map(move |at| {
+                    if at > chunk.len() {
+                        '='
+                    } else {
+                        char::from(DIGITS[(word >> (18 - 6 * at)) as usize & 63])
+                    }
+                })
+            })
+            .collect()
+    }
+
+    #[test]
+    #[ignore = "timing workload"]
+    fn signature_verification_cost() {
+        for _ in 0..3 {
+            let start = std::time::Instant::now();
+            for _ in 0..100 {
+                assert!(assess_release(RELEASE_KEY, RELEASE_SIGNATURE, "1.0.0").signature_valid);
+            }
+            eprintln!("100 signed modules: {:?}", start.elapsed());
+        }
     }
 
     #[test]
@@ -504,7 +543,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn module_signature_rejects_symlink_before_reading_provenance() {
-        let root = verification_directory().unwrap();
+        let root = std::env::temp_dir().join(format!("mesh-provenance-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
         let outside = root
             .parent()
             .unwrap()
