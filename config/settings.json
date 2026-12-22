@@ -1,5 +1,5 @@
 {
-  "revision": 207,
+  "revision": 208,
   "schemaVersion": 1,
   "shell": {
     "fonts": {
@@ -15,6 +15,9 @@
     },
     "layout": {
       "dock_side": "left"
+    },
+    "outputs": {
+      "primary": "DP-1"
     },
     "render": {
       "blur": {
