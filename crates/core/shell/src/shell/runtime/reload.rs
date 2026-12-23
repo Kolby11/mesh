@@ -32,6 +32,7 @@ impl Shell {
             let reload_result = self.components[component_index].component.reload_source();
             match reload_result {
                 Ok(reloaded) => {
+                    self.resolve_component_reload_error(component_index);
                     let runtime = &mut self.components[component_index];
                     runtime.source_paths = runtime
                         .component
@@ -52,23 +53,47 @@ impl Shell {
                         self.sync_frontend_catalog_components();
                     }
                 }
-                Err(error) => {
-                    let trigger_mtime = watched_source_mtime(
-                        &self.components[component_index].source_paths[trigger_index].0,
-                    );
-                    self.contain_component_failure(component_index, "reload", &error);
-                    // A quarantined component waits for a new source edit or
-                    // activation replacement instead of retrying the same
-                    // broken source on every polling interval.
-                    if self.component_is_quarantined(component_index) {
-                        self.components[component_index].source_paths[trigger_index].1 =
-                            trigger_mtime;
-                    }
-                }
+                Err(error) => self.reject_component_reload(component_index, &error.to_string()),
             }
         }
 
         Ok(())
+    }
+
+    /// The component rolled back to its last good source, so an edit that does
+    /// not compile is reported without counting towards quarantine. The watched
+    /// times stay as they were: the edit may be missing a file nothing watches
+    /// yet, so each reload check tries again.
+    fn reject_component_reload(&mut self, index: usize, error: &str) {
+        let runtime = &mut self.components[index];
+        if runtime.reload_error.as_deref() == Some(error) {
+            return;
+        }
+        runtime.reload_error = Some(error.to_string());
+        let module_id = runtime.component.id().to_string();
+        let instance_id = runtime.surface_id.clone();
+        tracing::warn!(
+            component_id = %module_id,
+            "keeping the last good source after a failed reload: {error}"
+        );
+        self.diagnostics
+            .record_component_runtime_error(module_id, instance_id, "reload", error);
+        self.invalidate_debug_snapshot_cache();
+    }
+
+    fn resolve_component_reload_error(&mut self, index: usize) {
+        let runtime = &mut self.components[index];
+        if runtime.reload_error.take().is_none() {
+            return;
+        }
+        let module_id = runtime.component.id();
+        let instance_id = &runtime.surface_id;
+        self.diagnostics.resolve_instance_issue(
+            module_id,
+            instance_id,
+            &format!("component-runtime:{module_id}:{instance_id}:reload"),
+        );
+        self.invalidate_debug_snapshot_cache();
     }
 
     pub(in crate::shell) fn tick_components(

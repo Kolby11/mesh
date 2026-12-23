@@ -1434,6 +1434,48 @@ fn a_quarantined_component_recovers_its_root_surface_styles_on_reload() {
 }
 
 #[test]
+fn source_that_does_not_compile_leaves_the_running_component_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    let main = dir.path().join("modules/first/main.mesh");
+    fs::write(&main, "<template><text>good</text></template>").unwrap();
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    let surface_id = show_first_root(&mut shell);
+    let reload_errors = |shell: &Shell| {
+        shell
+            .diagnostics
+            .active_issues()
+            .iter()
+            .filter(|issue| issue.issue_code.ends_with(":reload"))
+            .count()
+    };
+
+    std::thread::sleep(Duration::from_millis(20));
+    fs::write(&main, "<template><Missing /></template>").unwrap();
+    for _ in 0..crate::shell::types::COMPONENT_FAILURES_BEFORE_QUARANTINE + 1 {
+        shell.next_frontend_reload_check = Instant::now();
+        shell.reload_frontend_components_if_changed().unwrap();
+    }
+    assert!(!shell.component_is_quarantined(0));
+    assert_eq!(shell.components[0].failure_count, 0);
+    assert_eq!(reload_errors(&shell), 1);
+    settle_frames(&mut shell, &surface_id);
+
+    fs::write(&main, "<template><text>fixed</text></template>").unwrap();
+    shell.next_frontend_reload_check = Instant::now();
+    shell.reload_frontend_components_if_changed().unwrap();
+    assert_eq!(reload_errors(&shell), 0);
+}
+
+#[test]
 fn a_multi_slot_edit_with_one_invalid_slot_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let _settings = isolated_settings_file(dir.path());

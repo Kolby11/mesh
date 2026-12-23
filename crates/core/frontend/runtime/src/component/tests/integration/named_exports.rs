@@ -306,3 +306,27 @@ end
         .unwrap();
     assert_eq!(patched_pixels, fresh_buffer.data());
 }
+
+#[test]
+fn one_edit_can_add_a_prop_to_an_import_and_pass_it() {
+    let root = workspace(
+        r#"<template><Kit /></template>
+<script lang="luau">local Kit = require("@mesh/test-kit")</script>"#,
+    );
+    let catalog = FrontendCatalog::from_modules(&modules(root.path()), None).unwrap();
+    let mut component = mount(catalog);
+
+    write(
+        root.path(),
+        "kit/src/main.mesh",
+        r#"<props>{ word = { type = "string", default = "" } }</props>
+<template><text>{props.word}</text></template>"#,
+    );
+    write(
+        root.path(),
+        "host/src/main.mesh",
+        r#"<template><Kit word="added" /></template>
+<script lang="luau">local Kit = require("@mesh/test-kit")</script>"#,
+    );
+    assert!(component.reload_source().unwrap());
+}

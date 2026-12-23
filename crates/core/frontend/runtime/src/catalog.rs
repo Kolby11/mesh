@@ -731,7 +731,6 @@ impl FrontendCatalog {
             next.validate_component_module_import(&primary.compiled.manifest, target_module_id)
                 .map_err(|message| FrontendCatalogError::FrontendComposition { message })?;
         }
-        next.validate_imported_component_props(module_id, &primary.compiled)?;
         for component_tag in primary.compiled.referenced_component_tags() {
             if primary.compiled.has_local_component(None, &component_tag) {
                 continue;
@@ -753,7 +752,12 @@ impl FrontendCatalog {
             next.validate_interface_imports(module_id, &primary.compiled, graph)
                 .map_err(|message| FrontendCatalogError::FrontendComposition { message })?;
         }
+        let primary_compiled = primary.compiled.clone();
         next.modules.insert(module_id.to_string(), primary);
+        // Ahead of the prop checks: one edit can add a prop to an imported
+        // component and pass it here.
+        let mut recompiled_imports = next.recompile_changed_imports(module_id)?;
+        next.validate_imported_component_props(module_id, &primary_compiled)?;
 
         // A mounted host owns the reload transaction for every contribution
         // it renders, even when those roots belong to another module. Also
@@ -799,7 +803,7 @@ impl FrontendCatalog {
         }
         let mut contribution_keys = contribution_keys.into_iter().collect::<Vec<_>>();
         contribution_keys.sort();
-        for key in contribution_keys {
+        for key in &contribution_keys {
             let (source_module_id, contribution_id) = key
                 .split_once('\u{1}')
                 .ok_or_else(|| FrontendCatalogError::FrontendComposition {
@@ -839,17 +843,26 @@ impl FrontendCatalog {
                 next.validate_interface_imports(source_module_id, &compiled, graph)
                     .map_err(|message| FrontendCatalogError::FrontendComposition { message })?;
             }
-            next.validate_imported_component_props(source_module_id, &compiled)?;
             validate_contribution_props(
                 &format!("{source_module_id}:{contribution_id}"),
                 &contribution.props,
                 &compiled,
             )
             .map_err(|message| FrontendCatalogError::FrontendComposition { message })?;
-            next.extension_point_entries.insert(key, compiled);
+            next.extension_point_entries.insert(key.clone(), compiled);
         }
 
-        let recompiled_imports = next.recompile_changed_imports(module_id)?;
+        recompiled_imports.extend(next.recompile_changed_imports(module_id)?);
+        recompiled_imports.sort();
+        recompiled_imports.dedup();
+        for key in &contribution_keys {
+            if let Some((source_module_id, _)) = key.split_once('\u{1}') {
+                next.validate_imported_component_props(
+                    source_module_id,
+                    &next.extension_point_entries[key],
+                )?;
+            }
+        }
         next.validate_node_slot_placements()?;
         Ok((next, recompiled_imports))
     }

@@ -184,6 +184,8 @@ pub(super) struct ComponentRuntime {
     /// Three repeated failures quarantine the component until a source reload
     /// or explicit activation replacement succeeds.
     pub(super) failure_count: u32,
+    /// Why the source on disk was rejected, while the last good one runs.
+    pub(super) reload_error: Option<String>,
     pub(super) quarantined: bool,
     /// Whether idle preparation has been attempted for this hidden surface.
     pub(super) prewarmed: bool,
@@ -508,6 +510,7 @@ impl ComponentRuntime {
             source_paths,
             mounted: false,
             failure_count: 0,
+            reload_error: None,
             quarantined: false,
             prewarmed: false,
             painted: false,
