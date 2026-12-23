@@ -4,7 +4,7 @@ use mesh_core_elements::VariableStore;
 use mlua::{LuaSerdeExt, Value as LuaValue};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::Ordering;
+use std::sync::{Arc, atomic::Ordering};
 
 /// Record a changed public member for the template-dependency gate.
 ///
@@ -135,6 +135,39 @@ fn resized_records(
         }
     }
     Some((rows, moves))
+}
+
+/// `value` as data, reusing the rows it shares with `previous`, the data of
+/// the value it replaces. Returns `previous` itself when nothing differs.
+pub(super) fn table_data_from_previous(
+    lua: &mlua::Lua,
+    value: &LuaValue,
+    previous: Option<&Arc<Value>>,
+) -> Option<Arc<Value>> {
+    if let Some(table) = value.as_table()
+        && let Some(data) = previous
+        && let Some(rows) = data.as_array()
+    {
+        if let Some(changes) = sparse_record_changes(lua, table, rows) {
+            if changes.is_empty() {
+                return Some(Arc::clone(data));
+            }
+            let mut rows = rows.clone();
+            for (index, row) in changes {
+                rows[index] = row;
+            }
+            return Some(Arc::new(Value::Array(rows)));
+        }
+        if let Some((mut resized, moves)) = resized_records(lua, table, rows) {
+            for (old, new) in moves {
+                resized[new] = rows[old].clone();
+            }
+            return Some(Arc::new(Value::Array(resized)));
+        }
+    }
+    record_model(lua, value)
+        .or_else(|| lua.from_value(value.clone()).ok())
+        .map(Arc::new)
 }
 
 fn sparse_record_changes(

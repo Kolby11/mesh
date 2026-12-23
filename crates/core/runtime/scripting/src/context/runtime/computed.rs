@@ -10,13 +10,15 @@
 
 use super::super::lookup::{lua_err, map_lua_error};
 use super::super::state::{ServiceContextState, reactive_values_equal};
-use super::sync::{array_item_delta, record_changed_items, record_changed_public_member};
+use super::sync::{
+    array_item_delta, record_changed_items, record_changed_public_member, table_data_from_previous,
+};
 use super::*;
 use crate::ScriptError;
 use mesh_core_elements::VariableStore;
 use crate::policy::ResourceBudget;
 use mlua::{
-    Function, Lua, LuaSerdeExt, MetaMethod, RegistryKey, Table, UserData, UserDataMethods,
+    Function, Lua, MetaMethod, RegistryKey, Table, UserData, UserDataMethods,
     Value as LuaValue,
 };
 use serde_json::Value;
@@ -49,7 +51,7 @@ struct ComputedNode {
     label: String,
     value: Option<RegistryKey>,
     /// The value as data, when it converts; equality and publication use it.
-    data: Option<Value>,
+    data: Option<Arc<Value>>,
     dirty: bool,
     version: u64,
     error: Option<ScriptError>,
@@ -201,8 +203,7 @@ impl ScriptContext {
                         .and_then(|previous| array_item_delta(previous, &value));
                     match &delta {
                         Some(indices) if indices.is_empty() => {}
-                        Some(_) => self.state.set_changed(name.clone(), value),
-                        None => self.state.set(name.clone(), value),
+                        _ => self.state.set_shared(name.clone(), value),
                     }
                     delta
                 }
@@ -551,7 +552,7 @@ impl Computeds {
     }
 
     fn recompute(&self, lua: &Lua, id: u64) -> Result<(), ScriptError> {
-        let (callback, label) = {
+        let (callback, label, previous_data) = {
             let mut graph = self.graph.lock().unwrap();
             if graph.computing.contains(&id) {
                 return Err(self.cycle_error(&graph, id));
@@ -563,9 +564,10 @@ impl Computeds {
                 .registry_value::<Function>(&node.callback)
                 .map_err(lua_err)?;
             let label = node.label.clone();
+            let previous_data = node.data.clone();
             graph.computing.push(id);
             graph.frames.push(HashMap::new());
-            (callback, label)
+            (callback, label, previous_data)
         };
         let revision = self.revision.load(Ordering::Acquire);
         let outer_reads = self.member_reads.lock().unwrap().replace(HashSet::new());
@@ -609,7 +611,7 @@ impl Computeds {
         self.tracking_storage.store(outer_storage, Ordering::Release);
 
         let value_data = match &result {
-            Ok(value) => lua.from_value::<Value>(value.clone()).ok(),
+            Ok(value) => table_data_from_previous(lua, value, previous_data.as_ref()),
             Err(_) => None,
         };
         let services = {
@@ -642,7 +644,9 @@ impl Computeds {
                 let unchanged = node.error.is_none()
                     && node.value.as_ref().is_some_and(|key| {
                         match (&node.data, &value_data) {
-                            (Some(previous), Some(next)) => reactive_values_equal(previous, next),
+                            (Some(previous), Some(next)) => {
+                                Arc::ptr_eq(previous, next) || reactive_values_equal(previous, next)
+                            }
                             _ => lua
                                 .registry_value::<LuaValue>(key)
                                 .is_ok_and(|previous| previous == value),

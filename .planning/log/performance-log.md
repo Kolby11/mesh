@@ -13763,3 +13763,36 @@ nodes that declare variables.
 since the Desk bar gained a fifth; it now asserts that popovers open. Current
 release baseline, CPU raster, 25 cycles × 5 triggers: step p50 0.399 ms, p90
 0.501 ms (one run).
+
+## 2026-12-23 — Recomputed lists reuse the rows they keep
+
+**What dominated.** `perf` (DWARF stacks) of `launcher_typing_profile`, 300 apps,
+`MESH_TYPING_QUERY="n 2"`, 60 rounds: 49% of keystroke samples were in
+`Computeds::recompute`, of which 57% converted the filtered list from Luau to
+JSON through serde, 17% dropped and compared the result, and 23% ran the
+module's Luau. Building the `{#for}` rows was 5.5% of all samples, and style
+resolution under a tenth of that, so the backlog's row memo for structural
+changes is not worth its handler and state tracking; the item is removed.
+
+**Change.** A recomputed list is matched against its previous data in place.
+An equal list converts nothing, a filtered or widened one clones the surviving
+rows and converts the rest, and other flat record lists use the bulk reader
+that plain globals already used. Published values share storage with the state
+instead of being copied into it. `a_recomputed_list_publishes_what_a_first_evaluation_would`
+compares each path with a fresh evaluation.
+
+**Measurement.** Release test binary, CPU raster, 300 apps, 20 rounds, six
+alternating runs per build, 2-core quota on a laptop in use, last-round
+keystroke median [range], ms:
+
+| Query | Keystroke | Before | After |
+| --- | --- | --- | --- |
+| `n 2` | `n` | 4.27 [3.55–4.45] | 2.85 [2.65–3.26] |
+| `n 2` | space | 3.98 [3.22–4.71] | 3.23 [2.26–3.66] |
+| `n 2` | `2` | 10.23 [9.57–11.92] | 9.79 [8.28–11.23] |
+| `applic 21` | first six | 3.63–4.05 | 2.66–3.20 |
+| `applic 21` | last three | 2.11–6.66 | 2.48–6.56 |
+
+User instructions for the whole `n 2` run: 11.05G → 9.46G (−14%, spread under
+0.3%). The last three `applic 21` keystrokes leave the list empty or nearly so
+and do not improve; its instruction counts varied too much to compare.

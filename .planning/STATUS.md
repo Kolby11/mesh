@@ -5,11 +5,10 @@
 Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurements live in [`log/`](log/README.md).
 
 ## Now
-- **Branch `work/2026-12-23-backlog` (not on `main`):** backlog fixes, slot-content patching, `@mesh/volume-mixer` and `@mesh/focus-timer` in the Glass shell, `@mesh/load-runner`, hot reloads that keep the last good source. See `log/2026-12.md`.
-- **Performance:** popover lifecycle frames landed on that branch. The full `./tools/check-performance` run is still outstanding; it needs a long idle, plugged-in session.
+- **Backlog sweep of 2026-12-23** is on `main`; see `log/2026-12.md` and `log/performance-log.md`.
+- **Performance:** the full `./tools/check-performance` run is still outstanding; it needs a long idle, plugged-in session.
 
 ## Next
-- Merge the branch into `main`; the running shell hot-reloads modules from that checkout.
 - Try the volume mixer against real PipeWire streams; only fake streams have been used.
 - Live Hyprland verification of landed features: Display arrangement/orientation/profiles (`mesh.display` 1.4), `mesh-shell lock` (multi-output), `@mesh/hyprland-config` & `hyprglass` load/unload, Dynamic Island, and headless sway 1024×720 re-check for Settings.
 - Layout Animation Stage 4 remainder (parent-relative painted rects + partial damage) after quiet-machine baseline confirmation.

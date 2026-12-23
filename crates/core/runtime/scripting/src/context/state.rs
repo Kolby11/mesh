@@ -292,9 +292,24 @@ impl ScriptState {
         self.insert_changed(name, value);
     }
 
+    /// [`Self::set`] for a value its owner keeps, stored without a copy.
+    pub(super) fn set_shared(&mut self, name: String, value: Arc<Value>) {
+        if self.proxies.contains_key(&name) {
+            self.set(name, Arc::unwrap_or_clone(value));
+        } else if self.variables.get(&name).is_none_or(|previous| {
+            !Arc::ptr_eq(previous, &value) && !reactive_values_equal(previous, &value)
+        }) {
+            self.insert_shared(name, value);
+        }
+    }
+
     fn insert_changed(&mut self, name: String, value: Value) {
+        self.insert_shared(name, Arc::new(value));
+    }
+
+    fn insert_shared(&mut self, name: String, value: Arc<Value>) {
         self.host_value_fingerprints.remove(&name);
-        self.variables.insert(name, Arc::new(value));
+        self.variables.insert(name, value);
         self.invalidate_snapshot();
     }
 

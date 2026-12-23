@@ -290,3 +290,59 @@ filtered = computed(function() return { 1, 2 } end)
     );
     assert_eq!(ctx.state().get("filtered"), Some(json!([1, 2])));
 }
+
+#[test]
+fn a_recomputed_list_publishes_what_a_first_evaluation_would() {
+    // Each step replaces rows, order or shape; the fresh context has no
+    // earlier rows to reuse.
+    let source = |needle: &str, renamed: u32, reversed: bool, nested: bool| {
+        format!(
+            r#"
+needle, renamed, reversed, nested = "{needle}", {renamed}, {reversed}, {nested}
+local rows = {{}}
+for index = 1, 40 do
+    rows[index] = {{ id = index, name = "app " .. index, running = index % 3 == 0, load = index / 8 }}
+end
+filtered = computed(function()
+    local list = {{}}
+    for index, row in rows do
+        if needle == "" or string.find(row.name, needle, 1, true) then
+            if index <= renamed then
+                row = {{ id = row.id, name = "renamed " .. index, running = row.running, load = row.load }}
+            end
+            if nested then row = {{ id = row.id, tags = {{ "a", row.name }} }} end
+            table.insert(list, reversed and 1 or #list + 1, row)
+        end
+    end
+    return list
+end)
+function apply(n, r, back, deep) needle, renamed, reversed, nested = n, r, back, deep end
+"#
+        )
+    };
+    let mut ctx = context("@test/computed-list", &source("", 0, false, false));
+    let mut previous = ctx.state().get("filtered").unwrap();
+    for (needle, renamed, reversed, nested) in [
+        ("1", 0, false, false),
+        ("", 0, false, false),
+        ("", 2, false, false),
+        ("", 30, false, false),
+        ("app 3", 0, false, false),
+        ("", 0, true, false),
+        ("no such app", 0, false, false),
+        ("", 1, false, true),
+        ("", 0, false, false),
+    ] {
+        ctx.call_handler("apply", &[json!(needle), json!(renamed), json!(reversed), json!(nested)])
+            .unwrap();
+        let published = ctx.state().get("filtered").unwrap();
+        let fresh = context("@test/computed-list-fresh", &source(needle, renamed, reversed, nested));
+        assert_eq!(
+            Some(&published),
+            fresh.state().get("filtered").as_ref(),
+            "{needle:?} renamed {renamed} reversed {reversed} nested {nested}"
+        );
+        assert_ne!(published, previous);
+        previous = published;
+    }
+}
