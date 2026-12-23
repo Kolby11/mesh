@@ -1,0 +1,41 @@
+{
+  "name": "@mesh/wl-clipboard-history",
+  "version": "0.1.0",
+  "description": "Clipboard history over wl-clipboard: the last 25 text copies, kept in memory only. Copies a password manager marks as secret are skipped.",
+  "private": true,
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "backend",
+    "uses": {
+      "capabilities": [
+        "exec.argv:wl-paste:[\"--type\",\"text\",\"--watch\",\"sh\",\"-c\",\"case \\\"${CLIPBOARD_STATE:-data}\\\" in sensitive|clear|nil) exit 0 ;; esac\\nif wl-paste --list-types 2>/dev/null | grep -qx 'x-kde-passwordManagerHint'; then exit 0; fi\\nhead -c 2049 | od -An -v -tx1 | tr -d ' \\\\n'\\necho\"]",
+        "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$1\\\" | wl-copy --type text/plain >/dev/null 2>&1\",\"sh\",\"*\"]"
+      ],
+      "binaries": [
+        {
+          "name": "wl-paste",
+          "reason": "Watch the Wayland clipboard and copy an entry back.",
+          "packages": {
+            "arch": "wl-clipboard",
+            "debian": "wl-clipboard",
+            "fedora": "wl-clipboard",
+            "nixos": "wl-clipboard"
+          }
+        }
+      ],
+      "modules": {
+        "@mesh/clipboard-interface": "^1.0.0"
+      }
+    },
+    "entry": "src/main.luau",
+    "implements": [
+      {
+        "interface": "mesh.clipboard",
+        "version": "1.0",
+        "provider": "wl-clipboard",
+        "label": "wl-clipboard",
+        "priority": 100
+      }
+    ]
+  }
+}

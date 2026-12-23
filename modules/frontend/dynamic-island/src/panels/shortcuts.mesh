@@ -1,0 +1,200 @@
+<template>
+    <column class="sc-shortcuts">
+        <row class="sc-bar">
+            <icon class="sc-bar-glyph" name="system-search" size="20" />
+            <input class="sc-field" ref="shortcutSearch" value={query} oninput={onInput} placeholder={t("shortcuts.placeholder")} aria-label={t("shortcuts.search")} />
+            <button class="sc-edit" onclick={openHelp} title={t("shortcuts.edit_detail")}>
+                <text class="sc-edit-text">{t("shortcuts.edit")}</text>
+            </button>
+        </row>
+        {#if #groups == 0}
+            <column class="sc-empty">
+                <icon class="sc-empty-glyph" name="input-keyboard" size="40" />
+                <text class="sc-empty-title">{query == "" and t("shortcuts.none") or t("shortcuts.no_match")}</text>
+            </column>
+        {:else}
+            <scroll class="sc-list" style="scroll-fade: 20px" aria-label={t("panel.shortcuts")}>
+                {#for group in groups key={group.id}}
+                    <column class="sc-group">
+                        <text class="sc-group-title">{group.title}</text>
+                        {#for row in group.rows key={row.id}}
+                            <row class="sc-row">
+                                <text class="sc-label">{row.label}</text>
+                                <row class="sc-keys">
+                                    {#for cap in row.caps key={cap.id}}
+                                        <text class="sc-keycap">{cap.label}</text>
+                                    {/for}
+                                </row>
+                            </row>
+                        {/for}
+                    </column>
+                {/for}
+            </scroll>
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ok_wm, wm_binds = pcall(require, "mesh.wm-keybinds")
+
+local HELP_SURFACE = "@mesh/keybind-help"
+
+query = ""
+groups = {}
+
+-- The compositor's names for the keys that read badly as written.
+local LABELS = {
+    Slash = "/",
+    Period = ".",
+    Comma = ",",
+    Return = "Enter",
+    Escape = "Esc",
+    BackSpace = "⌫",
+    Delete = "Del",
+    Page_Up = "PgUp",
+    Page_Down = "PgDn",
+    ["mouse:272"] = "LMB",
+    ["mouse:273"] = "RMB",
+}
+
+local function key_label(name)
+    local known = LABELS[name]
+    if known then return known end
+    return #name == 1 and string.upper(name) or name
+end
+
+local function make_row(id, label, names)
+    local caps, parts = {}, {}
+    for index, name in names do
+        local text = key_label(name)
+        caps[index] = { id = id .. ":" .. index, label = text }
+        parts[index] = text
+    end
+    return { id = id, label = label, caps = caps, chord = table.concat(parts, "+") }
+end
+
+local function matches(needle, group, row)
+    if needle == "" then return true end
+    local haystack = string.lower(group .. " " .. row.label .. " " .. row.chord)
+    return string.find(haystack, needle, 1, true) ~= nil
+end
+
+effect(function()
+    local needle = string.lower(query)
+    local by_id, order = {}, {}
+    local function add(id, title, row)
+        if not matches(needle, title, row) then return end
+        if not by_id[id] then
+            by_id[id] = { id = id, title = title, rows = {} }
+            order[#order + 1] = id
+        end
+        table.insert(by_id[id].rows, row)
+    end
+
+    if ok_wm and wm_binds.available then
+        for index, section in wm_binds.sections or {} do
+            local id = "section-" .. index
+            for at, bind in section.binds or {} do
+                local names = {}
+                for _, mod in bind.mods or {} do names[#names + 1] = mod end
+                names[#names + 1] = bind.key
+                add(id, section.name ~= "" and section.name or t("shortcuts.compositor"),
+                    make_row(id .. ":" .. at, bind.comment, names))
+            end
+        end
+    end
+
+    local list = {}
+    for _, id in order do list[#list + 1] = by_id[id] end
+    groups = list
+end)
+
+function init(self)
+    task.delay(0, function()
+        if refs.shortcutSearch.present then refs.shortcutSearch:focus() end
+    end)
+end
+
+function onInput(value)
+    query = tostring(type(value) == "table" and value.value or value or "")
+end
+
+function openHelp()
+    mesh.shell.show_surface(HELP_SURFACE)
+end
+</script>
+
+<style>
+    .sc-shortcuts { width: 100%; height: 100%; gap: 10px; padding: 4px; }
+
+    .sc-bar {
+        height: 48px;
+        flex-shrink: 0;
+        gap: 10px;
+        align-items: center;
+        padding: 0 8px 0 14px;
+        border-radius: var(--island-tile-radius);
+        background: var(--island-tile);
+    }
+
+    .sc-bar-glyph { width: 20px; height: 20px; color: var(--island-text-muted); }
+
+    .sc-field {
+        flex-grow: 1;
+        height: 28px;
+        padding: 0;
+        border-width: 0px;
+        background: transparent;
+        font-size: 14px;
+        color: var(--island-text);
+    }
+
+    .sc-edit {
+        height: 32px;
+        flex-shrink: 0;
+        padding: 0 14px;
+        align-items: center;
+        border-radius: 16px;
+        background: var(--island-tile);
+        color: var(--island-text);
+        transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), color 140ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .sc-edit:hover { background: var(--island-accent); color: var(--island-on-accent); }
+    .sc-edit-text { font-size: 12px; font-weight: 600; color: inherit; }
+
+    .sc-empty { flex-grow: 1; gap: 6px; align-items: center; justify-content: center; }
+    .sc-empty-glyph { width: 40px; height: 40px; color: var(--island-text-muted); }
+    .sc-empty-title { font-size: 16px; font-weight: 600; color: var(--island-text); }
+
+    .sc-list { flex-grow: 1; gap: 14px; }
+    .sc-group { flex-shrink: 0; gap: 4px; }
+    .sc-group-title { padding: 0 10px 2px 10px; font-size: 12px; font-weight: 700; color: var(--island-accent); }
+
+    .sc-row {
+        min-height: 36px;
+        gap: 12px;
+        align-items: center;
+        justify-content: space-between;
+        padding: 4px 10px;
+        border-radius: 12px;
+        background: var(--island-tile);
+    }
+
+    .sc-label { flex-grow: 1; min-width: 0; font-size: 13px; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text); }
+    .sc-keys { flex-shrink: 0; gap: 4px; align-items: center; }
+
+    .sc-keycap {
+        height: 24px;
+        min-width: 24px;
+        padding: 0 7px;
+        border-radius: 7px;
+        border: 1px solid var(--island-border);
+        background: var(--island-fill);
+        font-size: 11px;
+        font-weight: 700;
+        text-align: center;
+        color: var(--island-text);
+    }
+</style>

@@ -58,6 +58,12 @@
                             <WallpaperPanel />
                         {:else if view.panel == "capture"}
                             <CapturePanel />
+                        {:else if view.panel == "notes"}
+                            <NotesPanel notes={notes} onadd={addNote} onsave={saveNote} ondelete={deleteNote} onpin={pinNote} />
+                        {:else if view.panel == "clipboard"}
+                            <ClipboardPanel />
+                        {:else if view.panel == "shortcuts"}
+                            <ShortcutsPanel />
                         {:else if view.panel == "system"}
                             <SystemPanel onopen={openPanel} />
                         {/if}
@@ -97,6 +103,9 @@ local ResourcesPanel = require("./panels/resources.mesh")
 local WorkspacesPanel = require("./panels/workspaces.mesh")
 local WallpaperPanel = require("./panels/wallpaper.mesh")
 local CapturePanel = require("./panels/capture.mesh")
+local NotesPanel = require("./panels/notes.mesh")
+local ClipboardPanel = require("./panels/clipboard.mesh")
+local ShortcutsPanel = require("./panels/shortcuts.mesh")
 local SystemPanel = require("./panels/system.mesh")
 
 COMPACT_W = 610
@@ -117,6 +126,9 @@ local PANELS = {
     resources = { w = 760, h = 600 },
     wallpaper = { w = 920, h = 518 },
     capture = { w = 560, h = 390 },
+    notes = { w = 620, h = 520 },
+    clipboard = { w = 620, h = 540 },
+    shortcuts = { w = 720, h = 560 },
     search = { w = 610, h = 48 },
     launcher = { w = 654, h = 316 },
     system = { w = 690, h = 310 },
@@ -124,7 +136,8 @@ local PANELS = {
 -- Tab order: switching to a panel later in it slides the new content in
 -- from the right, an earlier one from the left.
 local ORDER = { "home", "workspaces", "media", "notifications", "controls", "calendar", "clock",
-    "weather", "resources", "wallpaper", "capture", "search", "system", "launcher", "settings" }
+    "weather", "resources", "wallpaper", "capture", "notes", "clipboard", "shortcuts", "search", "system",
+    "launcher", "settings" }
 local FACES = { "status", "media", "notifications", "clock" }
 local FACE_PANEL = { status = "home", media = "media", notifications = "notifications", clock = "clock" }
 -- Timings from the reference island; the CSS holds the matching curves.
@@ -137,7 +150,8 @@ local EDGE_OPEN_MS = 650
 local WHEEL_GAP_MS = 260
 
 quick_tabs = { "home", "workspaces", "media", "notifications", "controls", "calendar", "clock",
-    "weather", "resources", "wallpaper", "capture", "search", "launcher", "system" }
+    "weather", "resources", "wallpaper", "capture", "notes", "clipboard", "shortcuts", "search", "launcher",
+    "system" }
 
 expanded = false
 panel = ""
@@ -395,6 +409,8 @@ local aliasPanels = {
     ["@mesh/settings"] = "settings",
     session = "system",
     wallpapers = "wallpaper",
+    notes = "notes",
+    clipboard = "clipboard",
 }
 
 function onSurfaceAlias(event)
@@ -563,6 +579,98 @@ function startTimer(seconds)
     local total = math.max(1, math.floor(tonumber(seconds) or 300))
     update_tools({ tab = "timer", timer_total = total, timer_left = total, timer_running = true })
     ensure_ticking()
+end
+
+-- Notes belong to the island, not to their panel, so they outlive it and
+-- persist in the component's storage. Pinned notes sort first, then newest.
+local NOTE_LIMIT = 50
+local NOTE_LENGTH = 500
+notes = {}
+local note_store = nil
+local note_serial = 0
+
+local function note_text(value)
+    local text = string.gsub(tostring(value or ""), "%s+", " ")
+    text = string.gsub(string.gsub(text, "^ ", ""), " $", "")
+    if #text > NOTE_LENGTH then
+        text = string.sub(text, 1, NOTE_LENGTH)
+        for _ = 1, 3 do
+            if utf8.len(text) then break end
+            text = string.sub(text, 1, -2)
+        end
+    end
+    return text
+end
+
+local function publish_notes(list)
+    table.sort(list, function(a, b)
+        if a.pinned ~= b.pinned then return a.pinned end
+        return a.order > b.order
+    end)
+    notes = list
+    if note_store then note_store.notes = list end
+end
+
+local function copy_notes(except)
+    local list = {}
+    for _, note in notes do
+        if note.id ~= except then
+            table.insert(list, { id = note.id, text = note.text, pinned = note.pinned, order = note.order })
+        end
+    end
+    return list
+end
+
+function addNote(value)
+    local text = note_text(value)
+    if text == "" then return end
+    local list = copy_notes()
+    -- At the limit the oldest unpinned note makes room; the sort keeps it last.
+    if #list >= NOTE_LIMIT then table.remove(list) end
+    note_serial += 1
+    table.insert(list, { id = tostring(note_serial), text = text, pinned = false, order = note_serial })
+    publish_notes(list)
+end
+
+function saveNote(id, value)
+    local text = note_text(value)
+    if text == "" then
+        deleteNote(id)
+        return
+    end
+    local list = copy_notes()
+    for _, note in list do
+        if note.id == id then note.text = text end
+    end
+    publish_notes(list)
+end
+
+function deleteNote(id)
+    publish_notes(copy_notes(id))
+end
+
+function pinNote(id)
+    local list = copy_notes()
+    for _, note in list do
+        if note.id == id then note.pinned = not note.pinned end
+    end
+    publish_notes(list)
+end
+
+function init(self)
+    note_store = self.storage
+    local saved = note_store.notes
+    local list = {}
+    if type(saved) == "table" then
+        for _, note in saved do
+            if type(note) == "table" and type(note.text) == "string" and #list < NOTE_LIMIT then
+                local order = tonumber(note.order) or (#list + 1)
+                note_serial = math.max(note_serial, order)
+                table.insert(list, { id = tostring(order), text = note.text, pinned = note.pinned == true, order = order })
+            end
+        end
+    end
+    publish_notes(list)
 end
 
 -- Live activities from the services. The first reading of each is the

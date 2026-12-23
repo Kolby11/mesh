@@ -77,7 +77,9 @@
         "mesh.bluetooth": "@mesh/bluetoothctl-bluetooth",
         "mesh.display": "@mesh/hyprland-display",
         "mesh.audio-devices": "@mesh/wpctl-audio-devices",
-        "mesh.power-profile": "@mesh/power-profiles-daemon"
+        "mesh.power-profile": "@mesh/power-profiles-daemon",
+        "mesh.clipboard": "@mesh/wl-clipboard-history",
+        "mesh.wm-keybinds": "@mesh/hyprland-keybinds"
       },
       "resources": {
         "theme": "@mesh/onyx",
