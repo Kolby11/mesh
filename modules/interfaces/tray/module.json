@@ -16,12 +16,12 @@
           "items": { "type": "Item[]", "default": [] }
         },
         "methods": {
-          "activate": "(id: string, x: int, y: int) -> Result",
-          "secondary_activate": "(id: string, x: int, y: int) -> Result",
-          "context_menu": "(id: string, x: int, y: int) -> Result",
+          "activate": "(id: string, x: int, y: int) -> OperationResult",
+          "secondary_activate": "(id: string, x: int, y: int) -> OperationResult",
+          "context_menu": "(id: string, x: int, y: int) -> OperationResult",
           "menu_layout": "(id: string, parent: int) -> MenuLayout",
-          "menu_click": "(id: string, action: int) -> Result",
-          "scroll": "(id: string, delta: int, orientation: string) -> Result"
+          "menu_click": "(id: string, action: int) -> OperationResult",
+          "scroll": "(id: string, delta: int, orientation: string) -> OperationResult"
         },
         "events": {},
         "types": {
@@ -50,7 +50,7 @@
             "submenu": "boolean",
             "checked": "boolean"
           },
-          "Result": { "ok": "boolean", "error": "string" }
+          "OperationResult": { "ok": "boolean", "error": "string" }
         },
         "capabilities": {
           "read": ["service.tray.read"],

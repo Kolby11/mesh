@@ -173,7 +173,6 @@ end
     .search-bar { position: relative; width: 400px; height: 52px; }
     .magnifier { position: absolute; left: 18px; top: 15px; width: 22px; height: 22px; pointer-events: none; }
     .search { width: 100%; height: 100%; padding: 0 20px 0 52px; font-size: 17px; color: #ffffff; }
-    .search:focus-visible { outline: none; border: 2px solid rgba(146,195,255,0.9); }
     .grid { gap: 0; flex-wrap: wrap; align-content: start; justify-content: center; }
     .tile { flex-direction: column; width: 174px; height: 158px; padding: 12px 4px; gap: 8px; align-items: center; justify-content: center; border-radius: 24px; background: transparent; }
     .tile:hover, .tile:focus-visible, .arrow:hover { background: rgba(255,255,255,0.15); }
