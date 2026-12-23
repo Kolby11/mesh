@@ -53,6 +53,12 @@
           "entrypoint": "src/main.mesh",
           "label": "Material desktop"
         }
+      ],
+      "libraries": [
+        {
+          "namespace": "@mesh/material-workspace",
+          "path": "lib"
+        }
       ]
     },
     "i18n": {
@@ -64,6 +70,11 @@
           "id": "en",
           "locale": "en",
           "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
         }
       ],
       "keybinds": {
