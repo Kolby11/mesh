@@ -930,7 +930,9 @@ impl TooltipAnchor {
 /// A node's CSS custom properties: immutable, shared between a parent and
 /// every descendant that declares none of its own, and fingerprinted once.
 ///
-/// Cloning is a reference-count increment. Two values are equal when they
+/// Cloning is a reference-count increment. Values with the same entries built
+/// on one thread share storage while any of them is alive, so comparing them
+/// is a pointer check. Two values are equal when they
 /// hold the same entries; [`fingerprint`](Self::fingerprint) is independent of
 /// map iteration order.
 #[derive(Clone)]
@@ -944,7 +946,9 @@ struct CustomPropertiesInner {
 impl CustomProperties {
     pub fn new(map: HashMap<String, StyleValue>) -> Self {
         let fingerprint = custom_properties_fingerprint(&map);
-        Self(Arc::new(CustomPropertiesInner { map, fingerprint }))
+        // A node that declares variables rebuilds the same map on every
+        // restyle; sharing it spares each descendant a comparison by entry.
+        INTERNED_PROPERTIES.with_borrow_mut(|interned| interned.share(map, fingerprint))
     }
 
     /// A stable hash of the entries, computed when the value was built.
@@ -954,6 +958,41 @@ impl CustomProperties {
 
     pub fn ptr_eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+thread_local! {
+    static INTERNED_PROPERTIES: std::cell::RefCell<InternedProperties> =
+        std::cell::RefCell::default();
+}
+
+/// The live maps built on this thread, by fingerprint.
+#[derive(Default)]
+struct InternedProperties {
+    by_fingerprint: HashMap<u64, std::sync::Weak<CustomPropertiesInner>>,
+    /// Table size at which dead entries are next dropped.
+    sweep_at: usize,
+}
+
+impl InternedProperties {
+    fn share(&mut self, map: HashMap<String, StyleValue>, fingerprint: u64) -> CustomProperties {
+        if let Some(known) = self
+            .by_fingerprint
+            .get(&fingerprint)
+            .and_then(std::sync::Weak::upgrade)
+            && known.map == map
+        {
+            return CustomProperties(known);
+        }
+        if self.by_fingerprint.len() >= self.sweep_at {
+            self.by_fingerprint
+                .retain(|_, properties| properties.strong_count() > 0);
+            self.sweep_at = (self.by_fingerprint.len() * 2).max(64);
+        }
+        let properties = Arc::new(CustomPropertiesInner { map, fingerprint });
+        self.by_fingerprint
+            .insert(fingerprint, Arc::downgrade(&properties));
+        CustomProperties(properties)
     }
 }
 

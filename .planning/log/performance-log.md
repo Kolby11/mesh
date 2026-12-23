@@ -13733,3 +13733,33 @@ samples after 25 s, % of a core: no runner 0.42–1.17; asleep 0.33–1.50; walk
 frames a second, one per pose, with 3.3% on the shell thread and 1.8% on the
 scene thread. Asleep is free within noise; moving is not, so shipped bars do not
 host it and it stays opt-in.
+
+## 2026-12-23 — Equal custom-property maps share storage
+
+**What was seen.** `perf` (DWARF stacks) of the shell thread over five warm Desk
+launcher opens: 5.8% inclusive in `HashMap<String, StyleValue>` equality, from
+`ParentInheritedStyle` and `FinalizedStyle::same_environment`. A node that
+declares variables rebuilds an equal map on every restyle, so each descendant's
+pointer check missed and compared by entry; `FinalizedStyle` also deep-cloned
+the component's prop map for every node.
+
+**Change.** `CustomProperties::new` returns the live value with the same entries
+when this thread already holds one (weak table by fingerprint, contents
+verified). The resolver shares one `CustomProperties` of its props among the
+finalized styles it records.
+
+**Measurement.** Release, headless sway 1920×1080, GPU path, Desk, 54 apps,
+eight warm launcher open/close cycles per session, user instructions of the
+shell thread per cycle, six old/new session pairs, three in each order: 552–597M
+(median 565M) → 531–557M (median 547M), about −3%, lower in every pair. Thread
+CPU time was 219–307 ms → 193–263 ms per cycle, lower in five of six pairs but
+too noisy on a laptop in use to quote as a speedup. `d9_theme_switch`,
+`glass_bar_rebuild_profile`, `glass_first_open_profile` and
+`launcher_typing_profile` do not move beyond noise (within 0.4% of instructions
+for the three stable ones), so this matters only where deep trees restyle under
+nodes that declare variables.
+
+`navigation_hover_profile` asserted four popover triggers and had been panicking
+since the Desk bar gained a fifth; it now asserts that popovers open. Current
+release baseline, CPU raster, 25 cycles × 5 triggers: step p50 0.399 ms, p90
+0.501 ms (one run).

@@ -449,7 +449,7 @@ pub(crate) struct FinalizedStyle {
     parent: Option<ParentInheritedStyle>,
     theme_revision: u64,
     index_revision: u64,
-    props: HashMap<String, StyleValue>,
+    props: CustomProperties,
     container: super::index::ContainerKey,
 }
 
@@ -504,7 +504,7 @@ impl FinalizedStyle {
             parent: parent.cloned(),
             theme_revision: resolver.theme.revision(),
             index_revision: index.revision,
-            props: resolver.props.as_ref().clone(),
+            props: resolver.shared_props().clone(),
             container: container_key(index, resolver, context),
         }
     }
@@ -519,7 +519,7 @@ impl FinalizedStyle {
         self.theme_revision == resolver.theme.revision()
             && self.index_revision == index.revision
             && self.container == container_key(index, resolver, context)
-            && self.props == *resolver.props
+            && self.props == *resolver.shared_props()
             && self.parent.as_ref() == parent
     }
 

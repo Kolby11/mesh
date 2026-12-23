@@ -268,3 +268,29 @@ fn text_transform_and_font_features_inherit_and_change_the_shaped_text() {
         "It's About 5 O'clock"
     );
 }
+
+#[test]
+fn equal_custom_property_maps_share_storage_while_alive() {
+    let map = |value: &str| {
+        std::collections::HashMap::from([(
+            "--accent".to_owned(),
+            mesh_core_component::style::StyleValue::Literal(value.to_owned()),
+        )])
+    };
+    let first = crate::style::CustomProperties::new(map("red"));
+    let second = crate::style::CustomProperties::new(map("red"));
+    let other = crate::style::CustomProperties::new(map("blue"));
+    assert!(first.ptr_eq(&second));
+    assert!(first != other);
+    // Values built on another thread are equal without sharing storage.
+    let remote = std::thread::spawn(move || {
+        crate::style::CustomProperties::new(std::collections::HashMap::from([(
+            "--accent".to_owned(),
+            mesh_core_component::style::StyleValue::Literal("red".to_owned()),
+        )]))
+    })
+    .join()
+    .unwrap();
+    assert!(!first.ptr_eq(&remote));
+    assert_eq!(first, remote);
+}

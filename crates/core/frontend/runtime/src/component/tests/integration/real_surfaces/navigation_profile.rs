@@ -467,11 +467,7 @@ fn navigation_hover_profile() {
             (key, (left + right) / 2.0, (top + bottom) / 2.0)
         })
         .collect();
-    assert_eq!(
-        triggers.len(),
-        4,
-        "expected the volume, theme, language and settings triggers"
-    );
+    assert!(!triggers.is_empty(), "the bar has popover triggers");
     // A point on the bar that no trigger covers, between the start slot and
     // the right cluster.
     let gap = (WIDTH as f32 / 2.0, height as f32 / 2.0);
@@ -564,6 +560,7 @@ fn navigation_hover_profile() {
         }
     }
     let elapsed = started.elapsed();
+    assert!(opened > 0, "hovering the triggers opened no popover");
     let publishes = component.drained_script_events - events_before;
 
     // Let the pending bridges fire.

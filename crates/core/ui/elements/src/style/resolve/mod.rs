@@ -44,6 +44,9 @@ pub struct StyleResolver<'a> {
     /// per-node custom-variable scratch. Empty without a `<props>` block.
     pub(in crate::style::resolve) props: Cow<'a, HashMap<String, StyleValue>>,
     pub(in crate::style::resolve) props_fingerprint: u64,
+    /// `props` as a shared value, built the first time a node's style is
+    /// remembered.
+    shared_props: std::cell::OnceCell<CustomProperties>,
     pub(in crate::style::resolve) module_variable_cache:
         RefCell<HashMap<String, Vec<(String, StyleValue)>>>,
     /// Comparison-keyed front cache for the shared theme-default cache.
@@ -90,6 +93,7 @@ impl<'a> StyleResolver<'a> {
             theme_rule_indexes: RefCell::new(HashMap::new()),
             props: Cow::Owned(HashMap::new()),
             props_fingerprint: style_props_fingerprint(&HashMap::new()),
+            shared_props: std::cell::OnceCell::new(),
             module_variable_cache: RefCell::new(HashMap::new()),
             theme_default_recent: RefCell::new(Vec::new()),
             theme_default_diagnostic_cache: RefCell::new(HashMap::new()),
@@ -175,6 +179,7 @@ impl<'a> StyleResolver<'a> {
     pub fn with_props(mut self, props: HashMap<String, StyleValue>) -> Self {
         self.props_fingerprint = style_props_fingerprint(&props);
         self.props = Cow::Owned(props);
+        self.shared_props = std::cell::OnceCell::new();
         self
     }
 
@@ -184,7 +189,13 @@ impl<'a> StyleResolver<'a> {
     pub fn with_borrowed_props(mut self, props: &'a HashMap<String, StyleValue>) -> Self {
         self.props_fingerprint = style_props_fingerprint(props);
         self.props = Cow::Borrowed(props);
+        self.shared_props = std::cell::OnceCell::new();
         self
+    }
+
+    pub(in crate::style::resolve) fn shared_props(&self) -> &CustomProperties {
+        self.shared_props
+            .get_or_init(|| CustomProperties::new(self.props.as_ref().clone()))
     }
 
     /// Fingerprint of the attached component props; equal fingerprints

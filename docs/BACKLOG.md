@@ -468,8 +468,6 @@ or `gpu_frame_cost_workload` before landing. Roughly in order of payoff.
 - [ ] Service updates run Lua per message, not per frame.
 - [ ] Measure and remove remaining full passes on sparse frames during batch
       index rebuild, topology checks, backdrop-region and layer-scope collection.
-- [ ] Hit testing visits the whole tree without bounds culling (needs retained
-      subtree extents, since children may overflow); hover keys are re-parsed to `NodeId`s.
 
 ### Scroll and animation frames
 
