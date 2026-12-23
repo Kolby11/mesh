@@ -1,0 +1,10 @@
+{
+  "keybind.previous": "Predchádzajúca strana",
+  "keybind.next": "Nasledujúca strana",
+  "sheet.title": "Prehľad skratiek",
+  "sheet.tab": "Klávesové skratky",
+  "sheet.empty": "V konfigurácii Hyprlandu sa nenašli žiadne popísané skratky",
+  "keybind.close.label": "Zavrieť prehľad skratiek",
+  "keybind.close.description": "Skryje prehľad klávesových skratiek",
+  "keybind.category": "Prehľad skratiek"
+}

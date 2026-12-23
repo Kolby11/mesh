@@ -78,6 +78,13 @@ test("no keybinds explains itself, and empty sections are skipped", function(h)
     h.expect(ui:find({ class = "section-title" }).text).equals("Now")
 end)
 
+test("the Slovak locale names the sheet and its empty state", function(h)
+    local ui = h.mount({ settings = { shell = { i18n = { locale = "sk" } } } })
+    h.expect(ui:find({ class = "empty" }).text).equals("V konfigurácii Hyprlandu sa nenašli žiadne popísané skratky")
+    h.expect(ui:query({ role = "button", name = "Prehľad skratiek" })).exists()
+    h.expect(ui:find({ class = "tab-label" }).text).equals("Klávesové skratky")
+end)
+
 test("the scrim closes the sheet without joining the tab order", function(h)
     local ui = mount(h, { { name = "W", binds = { bind({ "Super" }, "q", "Close") } } })
     local scrim = ui:find({ role = "button", name = "Shortcut cheatsheet" })
