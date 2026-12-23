@@ -81,7 +81,8 @@
         "mesh.apps": "@mesh/hyprland-apps",
         "mesh.weather": "@mesh/open-meteo-weather",
         "mesh.system": "@mesh/proc-system",
-        "mesh.notifications": "@mesh/freedesktop-notifications"
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.insights": "@mesh/modern-insights"
       },
       "resources": {
         "icons": [

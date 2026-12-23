@@ -1,0 +1,95 @@
+<template>
+    <column class="market-card" aria-label={t("market.title")}>
+        <row class="market-heading">
+            <text class="market-label">{t("market.title")}</text>
+            <text class="market-pair" hidden={not quoted}>{t("market.pair")}</text>
+        </row>
+        <row class="market-body">
+            <column class="market-numbers">
+                <text class="market-value">{price}</text>
+                <text class="market-caption" class:market-up={quoted and not falling} class:market-down={quoted and falling}>{caption}</text>
+            </column>
+            <shape class="market-chart" class:market-chart-down={falling} type="polyline" points={points} hidden={not charted} role="img" aria-label={chart_label} />
+        </row>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local found, insights = pcall(require, "mesh.insights")
+
+price = "—"
+caption = t("market.off")
+quoted = false
+falling = false
+charted = false
+points = "0,50 100,50"
+chart_label = ""
+
+local function amount(value)
+    return string.format(value >= 100 and "%.0f" or "%.2f", value)
+end
+
+effect(function()
+    local available = found and insights.available == true
+    local decoded, payload = pcall(mesh.json.decode, available and insights.cards or "")
+    local info = decoded and type(payload) == "table" and payload or {}
+    quoted = type(info.price) == "string" and info.price ~= ""
+    if not quoted then
+        price = "—"
+        caption = available and t("market.empty") or t("market.off")
+        falling = false
+        charted = false
+        return
+    end
+    price = info.price
+    local change = type(info.change) == "string" and info.change or ""
+    falling = string.sub(change, 1, 1) == "-"
+    caption = change ~= "" and t("market.change", { change = change }) or t("market.window")
+
+    local values = {}
+    for _, value in type(info.values) == "table" and info.values or {} do
+        local number = tonumber(value)
+        if number ~= nil and number == number then
+            values[#values + 1] = number
+        end
+    end
+    charted = #values >= 2
+    if not charted then
+        return
+    end
+    local low, high = math.huge, -math.huge
+    for _, value in values do
+        low = math.min(low, value)
+        high = math.max(high, value)
+    end
+    local span = high - low
+    local plotted = {}
+    for index, value in values do
+        local x = (index - 1) / (#values - 1) * 100
+        local y = span > 0 and 96 - (value - low) / span * 92 or 50
+        plotted[index] = string.format("%.1f,%.1f", x, y)
+    end
+    points = table.concat(plotted, " ")
+    chart_label = t("market.chart", { price = price, low = amount(low), high = amount(high), change = change })
+end)
+</script>
+
+<style>
+.market-card { width: 100%; height: 200px; padding: 22px; border-radius: 23px; background: var(--color-surface); color: var(--color-on-surface); }
+.market-heading { width: 100%; justify-content: space-between; align-items: center; }
+.market-label { font-size: 12px; font-weight: 700; }
+.market-pair { font-size: 12px; font-weight: 700; color: var(--color-on-surface-variant); }
+.market-body { width: 100%; flex-grow: 1; min-height: 0; gap: 20px; align-items: flex-end; }
+.market-numbers { flex-grow: 1; flex-basis: 0; min-width: 0; gap: 2px; }
+.market-value { height: 46px; font-size: 32px; line-height: 1.2; font-weight: 700; }
+.market-caption { font-size: 12px; white-space: normal; color: var(--color-on-surface-variant); }
+.market-up { color: var(--color-primary); }
+.market-down { color: var(--color-error); }
+.market-chart { width: 46%; height: 96px; flex-shrink: 0; background: transparent; border: 2px solid var(--color-primary); transition: none; }
+.market-chart-down { border-color: var(--color-error); }
+@container (max-width: 1180px) {
+    .market-card { height: 136px; padding: 14px 18px; }
+    .market-chart { height: 64px; }
+}
+</style>
