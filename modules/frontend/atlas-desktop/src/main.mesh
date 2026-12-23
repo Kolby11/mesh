@@ -1,0 +1,246 @@
+<props>
+{ variant = { type = "enum", options = { "macshell", "pocket-dots", "anserin", "rammi", "blackbox", "cyberpunk", "bnsplit" }, default = "macshell" } }
+</props>
+<template>
+    <box class="canvas" class:paper={paper} class:signal={cyber} class:retro={retro}>
+        {#if props.variant == "bnsplit"}
+            <button class="corner" onclick={dashboard} title={t("dashboard")}>
+                <column><text class="big">{time}</text><text class="stamp">{date}</text></column>
+            </button>
+        {:else if props.variant == "pocket-dots"}
+            {#if revealing and wallpaper ~= ""}
+                <box class="curtain">
+                    <image class="ridge" src={wallpaper} material={outline} alt="" />
+                </box>
+            {/if}
+        {:else if cyber or retro}
+            {#if cyber}
+                <box class="pulse" />
+                <shape class="trace" type="path" view-box="0 0 1000 200" d={trace} path-fill="none" />
+                <shape type="bars" class="wave" values={visual.bars} min="0.012" />
+                <shape type="bars" class="wave mirror" values={visual.bars} min="0.012" />
+            {/if}
+            <column class="deck">
+                <text class="heading">{t("menu")}  /  MESH</text>
+                {#for cmd in commands key={cmd.id}}
+                    <button class="command" onclick={invoke(cmd.id)} title={cmd.label}>
+                        <text hidden={retro}>{cmd.index}</text><icon name={cmd.icon} size="16" /><text>{cmd.label}</text>
+                    </button>
+                {/for}
+                {#if retro}
+                    <button class="command" onclick={toggleCalc}><text>{t("calc")}</text></button>
+                {/if}
+            </column>
+            {#if retro and calculator}<box class="utility"><Calculator /></box>{/if}
+        {:else}
+            {#if paper}
+                <shape class="drawing" type="path" path-fill="none" view-box="0 0 640 340" d={drawing} />
+                <text class="caption">FIG. 01    /    M–24    ·    1 : 20</text>
+            {/if}
+            {#if orbit}
+                <row class="observatory">
+                    <column class="planet">
+                        <text class="sub">{date}</text>
+                        <box class="ring"><box class="eclipse" /><box class="belt" /></box>
+                        <text class="headline">{page == "network" and t("network") or t("player")}</text>
+                        <text class="track">{page == "network" and (net.connected and net.name or "—") or (song.has_track and song.title or t("idle"))}</text>
+                    </column>
+                    <column class="rail">
+                        <button onclick={selectPage("network")} title={t("network")} aria-label={t("network")} aria-pressed={page == "network"}><icon name="wifi" size="19" /></button>
+                        <button onclick={selectPage("player")} title={t("player")} aria-label={t("player")} aria-pressed={page == "player"}><icon name="audio-x-generic" size="19" /></button>
+                        <button onclick={launcher} title={t("search")} aria-label={t("search")}><icon name="system-search" size="19" /></button>
+                        <button onclick={dashboard} title={t("dashboard")} aria-label={t("dashboard")}><icon name="computer" size="19" /></button>
+                        <button onclick={walls} title={t("walls")} aria-label={t("walls")}><icon name="preferences-desktop-wallpaper" size="19" /></button>
+                    </column>
+                </row>
+            {/if}
+            <column class="stack" class:mountain={props.variant == "macshell"}>
+                {#if paper or orbit}
+                    <column class="card">
+                        <text class="clock">{time}</text>
+                        <text>{date}</text>
+                    </column>
+                    <column class="card">
+                        <text>CPU    {cpu.available and cpu.text or "—"}</text>
+                        <shape type="bars" class="plot" values={history} min="0.02" />
+                        <text>{t("memory")}   {mem.total > 0 and mem.used_text .. " / " .. mem.total_text or "—"}</text>
+                    </column>
+                    <row class="card">
+                        <icon name={wx.icon} size="30" />
+                        <column><text>{wx.available and wx.location or t("weather")}</text><text>{wx.available and wx.temperature_short or "—"}</text></column>
+                    </row>
+                {/if}
+                <column class="card player">
+                    <row class="metadata">
+                        {#if song.art ~= ""}<image class="album" src={song.art} alt="" />{:else}<icon name="audio-x-generic" size="32" />{/if}
+                        <column class="details">
+                            <text class="track">{song.has_track and song.title or t("idle")}</text>
+                            <text class="track sub">{song.has_track and song.artist or date}</text>
+                        </column>
+                    </row>
+                    <box class="progress"><box class="elapsed" style:width={tostring(song.progress*100).."%"} /></box>
+                    <row class="transport">
+                        <button onclick={prev} title={t("previous")} aria-label={t("previous")} disabled={not song.has_track}><icon name="media-skip-backward" size="19" /></button>
+                        <button onclick={play} title={t("play")} aria-label={t("play")} disabled={not song.has_track}><icon name={song.icon} size="23" /></button>
+                        <button onclick={nextSong} title={t("next")} aria-label={t("next")} disabled={not song.has_track}><icon name="media-skip-forward" size="19" /></button>
+                    </row>
+                </column>
+            </column>
+        {/if}
+    </box>
+</template>
+<script lang="luau">
+local t = import("mesh.i18n","t")
+local Calculator = require("./calculator.mesh")
+local media = require("@mesh/media/model")
+local system = require("@mesh/system/model")
+local weather = require("@mesh/weather/model")
+local network = require("@mesh/network/model")
+local theme = require("mesh.theme")
+visual = require("mesh.visualizer")
+paper = computed(function() return props.variant == "rammi" end)
+orbit = computed(function() return props.variant == "anserin" end)
+retro = computed(function() return props.variant == "blackbox" end)
+cyber = computed(function() return props.variant == "cyberpunk" end)
+page = "network"
+calculator = true
+function toggleCalc() calculator = not calculator end
+function selectPage(id) page = id end
+song = computed(media.now_playing)
+net = computed(network.status)
+cpu = computed(system.cpu)
+mem = computed(system.memory)
+wx = computed(weather.current)
+history = computed(function()
+    local values = {}
+    for i,n in cpu.history do values[i] = n / 100 end
+    return values
+end)
+time = ""
+date = ""
+local function tick()
+    time = mesh.locale.format_time(os.time())
+    date = mesh.locale.format_date(os.time(),"full")
+end
+tick()
+task.every(60000,tick,{align="minute"})
+revealing = false
+wallpaper = ""
+outline = [[
+    float2 dx = float2(1.5, 0.0);
+    float2 dy = float2(0.0, 1.5);
+    half3 x = source.eval(p+dx).rgb - source.eval(p-dx).rgb;
+    half3 y = source.eval(p+dy).rgb - source.eval(p-dy).rgb;
+    half ink = smoothstep(0.08,0.42,length(x)+length(y));
+    return half4(mix(half3(0.045,0.071,0.11),half3(1.0,0.86,0.58),ink),1.0);
+]]
+local timer, last
+effect(function()
+    if props.variant ~= "pocket-dots" then return end
+    local path = theme.backdrop_image or ""
+    if path == last then return end
+    last = path
+    wallpaper = path
+    if timer then task.cancel(timer) end
+    revealing = true
+    timer = task.delay(950,function() revealing = false end)
+end)
+commands = {}
+for i,item in {{"search","system-search","launchpad"},{"dashboard","computer","compact-controls"},{"walls","preferences-desktop-wallpaper","wallpaper-parallax"},{"settings","settings","settings"},{"power","system-shutdown","glass-power"}} do
+    table.insert(commands,{index=string.format("%02d",i),label=t(item[1]),icon=item[2],id=item[3]})
+end
+function invoke(id) mesh.shell.toggle_surface("@mesh/" .. id) end
+function launcher() invoke("launchpad") end
+function dashboard() invoke("compact-controls") end
+function walls() invoke("wallpaper-parallax") end
+function play() media.toggle() end
+function prev() media.previous() end
+function nextSong() media.next() end
+trace = computed(function()
+    if not cyber then return "" end
+    local lines = {}
+    for i=0,499 do
+        local h = (0.15+math.sin(i*0.057)^2) * math.sin(i*0.83)^4 * (10+65*math.sin(math.pi*i/500)^4)
+        table.insert(lines,string.format("M%d %.1f v%.1f",i*2,100-h,h*2))
+    end
+    return table.concat(lines," ")
+end)
+local paths = {
+    "M44 130 L164 68 279 47 380 78 451 122 571 161 597 185 589 219 480 280 90 181 Z",
+    "M44 130 L159 156 255 118 380 78 M159 156 L167 197 M167 189 L461 256 480 280",
+    "M165 157 L263 128 375 91 431 125 304 179 Z M304 179 L312 207 457 239 471 211 431 125",
+    "M263 128 L305 162 410 122 374 99 Z M318 181 L433 137 456 205 330 183 Z",
+    "M451 122 L478 195 577 166 M478 195 L480 245 593 190 M480 245 L461 256 M492 200 L582 172",
+    "M47 132 L98 163 156 176 M95 149 L139 158 143 166 100 157 Z M60 128 L151 148 246 115 165 80 Z",
+    "M158 76 L275 54 355 79 252 112 Z M73 123 L160 85 213 108 146 139 Z",
+    "M182 170 L298 190 301 209 188 183 Z M319 214 L457 246 M484 264 L586 210",
+    "M29 151 L508 300 M76 194 L433 284 M103 210 L490 314 M18 135 L201 47 M229 36 L611 170",
+    "M16 60 H116 M66 49 V71 M524 278 H624 M574 267 V289 M32 301 H155 M32 297 V305 M155 297 V305",
+}
+for i=0,30 do
+    local x = 119+i*10
+    table.insert(paths,string.format("M%d %d l65 24",x,201+i*2))
+end
+for i=0,16 do
+    table.insert(paths,string.format("M%d %d l-4 26",492+i*5,205-i*2))
+end
+drawing = table.concat(paths," ")
+</script>
+<style>
+    .canvas { width: 100%; height: 100%; exclusive-zone: ignore; color: #fff; font-size: 14px; }
+    button { color: inherit; background: transparent; padding: 5px; align-items: center; justify-content: center; border-radius: 9px; }
+    button:hover { background: #9295ae44; }
+    .corner { position: absolute; bottom: 35px; left: 45px; text-shadow: 0 2px 6px #000000aa; }
+    .big { font-size: 86px; font-weight: 850; line-height: 1.1; }
+    .stamp { font-weight: 600; padding-left: 6px; }
+    .stack { position: absolute; top: 12%; right: 3%; width: 278px; gap: 12px; }
+    .card, .observatory { width: 100%; background: #100e20df; border: 1px solid #e6b6ff59; border-radius: 20px; padding: 16px; gap: 9px; color: #f7ddff; }
+    .clock { height: 54px; line-height: 1.15; font-size: 44px; font-weight: 600; }
+    .plot { width: 100%; height: 66px; background: #ebb3fa; gap: 1px; }
+    .mountain { left: 20px; top: 371px; width: 350px; }
+    .mountain .card { background: #172335b5; border-color: #ffffff33; color: #fff; backdrop-filter: blur(26px); }
+    .metadata, .transport { width: 100%; gap: 15px; align-items: center; }
+    .album { width: 48px; height: 48px; border-radius: 8px; }
+    .details { flex-grow: 1; min-width: 0; }
+    .track { height: 21px; max-width: 190px; text-overflow: ellipsis; text-wrap: none; font-weight: 650; }
+    .sub { font-size: 12px; font-weight: 400; opacity: 0.75; }
+    .transport { justify-content: center; }
+    .progress { height: 3px; width: 100%; background: #a4a4b166; }
+    .elapsed { height: 100%; background: #eeefff; }
+    .observatory { position: absolute; left: 3%; top: 16%; width: 438px; padding: 12px; }
+    .rail { gap: 15px; padding: 6px; }
+    .rail button { width: 33px; height: 33px; border: 1px solid #f1afff66; border-radius: 17px; }
+    .rail button:checked { background: #8e4f9b; }
+    .planet { width: 356px; align-items: center; background: radial-gradient(circle at 50% 45%,#482a65,#15111e); padding: 25px; border-radius: 17px; border: 1px solid #a798db; }
+    .ring { margin: 37px 0; width: 163px; height: 163px; border-radius: 82px; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 50%, #feebc2 50%,#d181fa 59%,#7547a400 70%); }
+    .eclipse { width: 119px; height: 119px; border-radius: 60px; background: #0a0912; }
+    .belt { position: absolute; width: 286px; height: 34px; border-radius: 50%; border-bottom: 4px solid #ffeda3; transform: rotate(-12deg); }
+    .headline { height: 39px; line-height: 1.25; font-size: 27px; font-weight: 700; }
+    .paper { background: #f1eee4; color: #282724; }
+    .paper .card { color: #282724; border-color: #4a493f; border-radius: 2px; background: transparent; }
+    .paper .plot, .paper .elapsed { background: #4a493f; }
+    .drawing { position: absolute; top: 20%; left: 4%; width: 64%; height: 60%; border-width: 1.1px; border-color: #20211f; }
+    .caption { position: absolute; bottom: 13%; left: 28%; font-size: 11px; }
+    .signal { background: #0e0909; color: #3cebf5; }
+    .trace { position: absolute; width: 100%; height: 44%; top: 28%; border-width: 1px; border-color: #ef104f60; }
+    .pulse { position: absolute; width: 100%; height: 30%; top: 35%; background: radial-gradient(ellipse at 50% 50%,#fb1577 0%,#bd0c4744 24%,#42040600 70%); }
+    .wave { position: absolute; width: 100%; height: 20%; top: 30%; background: #ff205e; gap: 1px; }
+    .mirror { top: 50%; transform: scaleY(-1); opacity: 0.64; }
+    .deck { position: absolute; left: 4%; top: 20%; gap: 6px; width: 242px; }
+    .heading { padding: 7px; font-size: 18px; font-weight: 700; }
+    .command { width: 100%; justify-content: flex-start; gap: 14px; padding: 10px; background: #07161ce6; border: 1px solid #18757b; border-radius: 2px; }
+    .command:hover { background: #32e5ef; color: #140814; }
+    .retro { background: linear-gradient(125deg,#49566a,#253043); }
+    .utility { position: absolute; right: 12%; top: 25%; width: 206px; height: 190px; }
+    .retro .deck { border: 1px solid #0a1222; gap: 0; background: #ced3dc; color: #181e28; width: 200px; }
+    .retro .heading { font-size: 13px; color: white; background: linear-gradient(to bottom,#59769e,#283858); }
+    .retro .command { background: transparent; border: 0; padding: 6px; }
+    .retro .command:hover { background: #39537b; color: white; }
+    .curtain { width: 100%; height: 100%; background: #111824; animation: wipe 900ms ease-in-out both; }
+    .ridge { width: 100%; height: 100%; object-fit: cover; }
+    @keyframes wipe { 0% { opacity: 1; } 30% { opacity: 0.92; } 100% { opacity: 0; } }
+    @container (max-width: 860px) { .observatory { left: 1%; width: 330px; } .planet { width: 248px; } .stack { right: 1%; } .drawing { width: 46%; } }
+    @container (max-height: 660px) { .stack { top: 56px; gap: 6px; } .card { padding: 9px; } .mountain { top: 367px; } .clock { font-size: 29px; height: 36px; } .plot { height: 36px; } }
+    @container (max-height: 570px) { .mountain { left: 390px; top: 55px; } .ring { margin: 12px 0; } .stack { gap: 4px; } }
+    @container (max-width: 700px) { .observatory { width: 276px; padding: 6px; } .planet { width: 202px; } .belt { width: 182px; } .stack { width: 248px; } .mountain { width: 350px; } }
+</style>

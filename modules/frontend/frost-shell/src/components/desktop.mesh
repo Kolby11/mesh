@@ -1,10 +1,23 @@
+<props>
+{
+    edition = { type = "enum", options = { "frost", "aero", "wayhorn" }, default = "frost" },
+}
+</props>
 <template>
-    <box class="fr-desktop" aria-label={t("desktop.label")}>
-        <box class="fr-glow" aria-hidden="true" />
-        <shape class="fr-ribbon fr-ribbon-a" type="path" d="M0,78 C18,58 34,40 52,44 C70,48 82,30 100,8 L100,22 C84,44 72,62 54,58 C36,54 20,72 0,92 Z" aria-hidden="true" />
-        <shape class="fr-ribbon fr-ribbon-b" type="path" d="M0,52 C22,44 40,66 60,60 C78,54 90,36 100,30 L100,40 C90,48 80,66 62,72 C42,78 22,58 0,64 Z" aria-hidden="true" />
-        <shape class="fr-ribbon fr-ribbon-c" type="path" d="M0,96 C26,84 46,90 66,76 C82,65 92,58 100,56 L100,62 C92,66 84,74 68,84 C48,97 26,92 0,100 Z" aria-hidden="true" />
-
+    <box class="fr-desktop" class:meadow={props.edition == "aero"} class:aurora={props.edition == "wayhorn"} aria-label={t("desktop.label")}>
+        {#if has_wallpaper}
+            <box class="fr-wallpaper" aria-hidden="true" />
+        {/if}
+        {#if show_ribbons}
+            <box class="fr-glow" aria-hidden="true" />
+            <shape class="fr-ribbon fr-ribbon-a" type="path" d="M0,78 C18,58 34,40 52,44 C70,48 82,30 100,8 L100,22 C84,44 72,62 54,58 C36,54 20,72 0,92 Z" aria-hidden="true" />
+            <shape class="fr-ribbon fr-ribbon-b" type="path" d="M0,52 C22,44 40,66 60,60 C78,54 90,36 100,30 L100,40 C90,48 80,66 62,72 C42,78 22,58 0,64 Z" aria-hidden="true" />
+            <shape class="fr-ribbon fr-ribbon-c" type="path" d="M0,96 C26,84 46,90 66,76 C82,65 92,58 100,56 L100,62 C92,66 84,74 68,84 C48,97 26,92 0,100 Z" aria-hidden="true" />
+            {#if props.edition == "wayhorn"}
+                <shape type="path" class="fr-ribbon flare" d="M0 38 Q72 143 100 26 Q75 146 0 48 Z" />
+                <shape type="path" class="fr-ribbon flare" d="M0 62 Q80 137 100 45 Q79 140 0 65 Z" />
+            {/if}
+        {/if}
         <column class="fr-icons">
             <button class="fr-shortcut" onclick={onSettings} aria-label={t("desktop.settings")}>
                 <icon class="fr-shortcut-glyph" name="settings" size="48" />
@@ -23,10 +36,21 @@
         </column>
 
         <column class="fr-gadgets" aria-label={t("gadget.label")}>
+            {#if props.edition == "wayhorn"}
+                <box class="dial" aria-label={clock}>
+                    {#for mark in marks key={mark}}
+                        <box class="axis" style:transform={mark}><box class="minute" /></box>
+                    {/for}
+                    <box class="axis" style:transform={hourAngle}><box class="hand short" /></box>
+                    <box class="axis" style:transform={minuteAngle}><box class="hand" /></box>
+                    <box class="hub" />
+                </box>
+            {:else}
             <column class="fr-gadget" aria-label={t("gadget.clock")}>
                 <text class="fr-gadget-time" font-features="tnum">{clock}</text>
                 <text class="fr-gadget-date">{date_label}</text>
             </column>
+            {/if}
             <column class="fr-gadget fr-gadget-system" hidden={#meters == 0} aria-label={t("gadget.system")}>
                 {#for gauge in meters key={gauge.id}}
                     <column class="fr-meter">
@@ -44,6 +68,15 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
+
+local theme = require("mesh.theme")
+has_wallpaper = false
+show_ribbons = false
+effect(function()
+    local path = theme.backdrop_image
+    has_wallpaper = type(path) == "string" and path ~= ""
+    show_ribbons = not has_wallpaper and props.edition ~= "aero"
+end)
 
 local function optional(name)
     local ok, service = pcall(require, name)
@@ -93,10 +126,17 @@ meters = computed(function()
     return list
 end)
 
+marks = {}
+for i=0,11 do marks[i+1] = "rotate(" .. tostring(i*30) .. "deg)" end
+hourAngle = ""
+minuteAngle = ""
 clock = ""
 date_label = ""
 local function tick()
     local now = os.time()
+    local parts = os.date("*t",now)
+    hourAngle = string.format("rotate(%.1fdeg)",parts.hour*30+parts.min/2)
+    minuteAngle = string.format("rotate(%ddeg)",parts.min*6)
     clock = mesh.locale.format_time(now)
     date_label = mesh.locale.format_date(now, "full")
 end
@@ -226,4 +266,27 @@ end
     }
 
     .fr-meter-bar::fill { border-radius: 3px; background: var(--frost-meter-fill); }
+
+    .fr-desktop.meadow { background: #245edb; }
+    .fr-wallpaper {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+        backdrop-filter: refract(0px 0px);
+    }
+    .meadow .fr-gadget { background: linear-gradient(to bottom,#e8fbff8c,#38a2ff74 49%,#0765b7a3 51%,#126abb70); }
+    .fr-desktop.aurora { background: linear-gradient(112deg,#014949,#00b09e 45%,#087fac 83%,#062c60); }
+    .aurora .fr-glow { background: radial-gradient(ellipse at 9% 105%,#ffff98,#bdda24 16%,#24c76788 32%,#00adad00 54%); }
+    .aurora .fr-ribbon-a, .aurora .fr-ribbon-b, .aurora .fr-ribbon-c { opacity: 0.19; }
+    .flare { background: linear-gradient(to right,#a7ff5380,#fbffbdab,#a8ffed91,#40dafa20); }
+    .aurora .fr-gadgets { width: 168px; align-items: center; }
+    .aurora .fr-gadget { background: #101927be; border-radius: 5px; }
+    .dial { width: 136px; height: 136px; border: 6px solid #25313d; border-radius: 68px; background: radial-gradient(circle at 55% 40%,#fff,#fff9e4,#958d7a); box-shadow: 0 4px 12px #00253798; }
+    .axis { position: absolute; width: 124px; height: 124px; align-items: center; }
+    .minute { position: absolute; left: 61px; top: 5px; width: 2px; height: 10px; background: #242328; }
+    .hand { position: absolute; left: 61px; top: 12px; height: 54px; width: 2px; background: #1d232c; }
+    .short { left: 60px; top: 29px; width: 4px; height: 36px; }
+    .hub { position: absolute; left: 58px; top: 58px; width: 8px; height: 8px; border-radius: 4px; background: #b34332; }
 </style>

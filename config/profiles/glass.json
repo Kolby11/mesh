@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "revision": 481,
+  "revision": 494,
   "from": {
     "module": "@mesh/glass"
   },
@@ -31,7 +31,7 @@
       "fonts": {
         "base_size": 16,
         "shell_scale": 75,
-        "ui_family": "Google Sans Flex"
+        "ui_family": "Noto Sans"
       },
       "i18n": {
         "fallback_locale": "en",
@@ -54,7 +54,7 @@
       },
       "render": {
         "backdrop": {
-          "image": "/home/kolby/projects/mesh/modules/themes/prism/ribbon.jpg"
+          "image": "/home/kolby/Pictures/Wallpapers/Bliss.png"
         }
       },
       "theme": {

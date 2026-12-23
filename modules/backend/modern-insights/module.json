@@ -1,0 +1,46 @@
+{
+  "name": "@mesh/modern-insights",
+  "version": "0.1.0",
+  "description": "Private local app durations, workspace commits, response counts, public quotes and timed lyrics.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "backend",
+    "entry": "src/main.luau",
+    "implements": [
+      {
+        "demand": "consumers",
+        "interface": "mesh.insights",
+        "version": "1.0",
+        "provider": "modern",
+        "label": "Modern insights",
+        "priority": 100
+      }
+    ],
+    "uses": {
+      "modules": {
+        "@mesh/insights-interface": "^1.0.0"
+      },
+      "capabilities": [
+        "exec.argv:python3:[\"-I\",\"-u\",\"modules/backend/modern-insights/src/collect.py\",\"spotify\"]",
+        "exec.argv:python3:[\"-I\",\"-u\",\"modules/backend/modern-insights/src/collect.py\",\"offline\"]"
+      ]
+    },
+    "provides": {
+      "settings": {
+        "namespace": "@mesh/modern-insights",
+        "schema": {
+          "enabled": {
+            "type": "boolean",
+            "default": false,
+            "description": "Collect local application durations and dashboard metrics."
+          },
+          "spotify_lyrics": {
+            "type": "boolean",
+            "default": false,
+            "description": "Look up Spotify titles, artists and durations on LRCLIB."
+          }
+        }
+      }
+    }
+  }
+}

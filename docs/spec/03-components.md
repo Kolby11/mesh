@@ -165,6 +165,8 @@ use logical surface coordinates and retain the pressed target through release,
 including outside its bounds. Target removal ends capture. The
 [syntax guide](../frontend/mesh-syntax.md#keyboard-focus-and-traversal) describes
 focused keyboard input for the same controls.
+A text input following an `{#if}` or `{#for}` in the same container keeps
+its focus and edit state when that block changes the number of siblings.
 Slider `onchange` receives value changes during pointer interaction and keyboard
 steps. `onrelease` receives the final pointer value and each keyboard step's
 value, allowing a handler to commit without persisting every drag movement.
@@ -240,8 +242,9 @@ refusal, is delivered to it. Any entry that returns a Promise fails.
 **Status: shipped.** Surfaces are containers, not authoring units. An in-tree
 `<popover open>` is authored inline and *deterministically* promoted to a
 compositor `xdg_popup` child surface when shown (content-driven size,
-compositor anchoring, grab/hover-bridge dismiss owned by the core). Embedded
-popup wrappers stay out of layout flow whether open or closed; their geometry
+compositor anchoring, grab/hover-bridge dismiss owned by the core).
+Deferring or cancelling the close of a child popup preserves the parent’s
+animation timeline. Embedded popup wrappers stay out of layout flow whether open or closed; their geometry
 and parent flex gaps cannot displace visible trigger content. Popup anchor,
 gravity, offsets and edge constraints apply to the laid-out content rectangle.
 Transparent shadow/filter buffer reserves remain outside its `xdg_surface`

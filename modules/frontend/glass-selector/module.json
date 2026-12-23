@@ -1,0 +1,72 @@
+{
+  "name": "@mesh/glass-selector",
+  "version": "0.1.0",
+  "description": "Keyboard shell chooser",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.packages.read",
+        "service.packages.control"
+      ],
+      "modules": { "@mesh/presets": ">=0.1.0" },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "iconRequirements": {
+        "required": [
+          "view-dual",
+          "settings"
+        ]
+      },
+      "interfaces": {
+        "mesh.packages": ">=1.0"
+      }
+    },
+    "theme": {
+      "independent": true
+    },
+    "entry": "src/main.mesh",
+    "surface": {
+      "anchor": "top",
+      "layer": "bottom",
+      "keyboard_mode": "on_demand",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Keyboard shell chooser"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "group"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    }
+  }
+}

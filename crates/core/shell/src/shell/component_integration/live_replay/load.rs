@@ -13,7 +13,6 @@ const FINGER_EVENTS: u32 = 120;
 const FINGER_DELTA: f32 = 6.0;
 const WHEEL_NOTCHES: u32 = 14;
 const WHEEL_INTERVAL: Duration = Duration::from_millis(45);
-const WHEEL_DELTA: f32 = 15.0;
 const SCROLL_TAIL: Duration = Duration::from_millis(900);
 const RESIZE_STEPS: u32 = 150;
 
@@ -379,7 +378,7 @@ impl Load {
                             x,
                             y,
                             dx: 0.0,
-                            dy: sign * WHEEL_DELTA,
+                            dy: sign * mesh_core_wayland::WHEEL_AXIS_UNITS_PER_DETENT,
                         }
                     });
                     self.counter += 1;
@@ -586,7 +585,7 @@ fn live_scroll_resize_load() {
         return;
     }
     let _sandbox = Sandbox::new();
-    let mut shell = Shell::new();
+    let mut shell = new_live_shell();
     if !shell.presentation_engine.supports_blocking_dispatch() {
         eprintln!("skipping live load: the Wayland surface backend did not initialise");
         return;
@@ -695,7 +694,7 @@ fn live_idle_load() {
     if let Ok(profile) = std::env::var("MESH_IDLE_PROFILE") {
         std::fs::write(sandbox.0.join("config/active-profile"), profile).unwrap();
     }
-    let mut shell = Shell::new();
+    let mut shell = new_live_shell();
     if !shell.presentation_engine.supports_blocking_dispatch() {
         eprintln!("skipping live idle load: the Wayland surface backend did not initialise");
         return;
@@ -862,7 +861,7 @@ fn live_memory_churn() {
         .and_then(|value| value.parse().ok())
         .unwrap_or(20);
     let _sandbox = Sandbox::new();
-    let mut shell = Shell::new();
+    let mut shell = new_live_shell();
     if !shell.presentation_engine.supports_blocking_dispatch() {
         eprintln!("skipping live memory churn: the Wayland surface backend did not initialise");
         return;
@@ -958,7 +957,7 @@ fn live_profile_switch_memory() {
         crate::limit_allocator_arenas();
     }
     let _sandbox = Sandbox::new();
-    let mut shell = Shell::new();
+    let mut shell = new_live_shell();
     if !shell.presentation_engine.supports_blocking_dispatch() {
         eprintln!("skipping live profile switch memory: the Wayland surface backend did not initialise");
         return;
@@ -1089,7 +1088,7 @@ fn live_parallax_scroll_load() {
         })
         .collect();
     let _sandbox = Sandbox::new();
-    let mut shell = Shell::new();
+    let mut shell = new_live_shell();
     if !shell.presentation_engine.supports_blocking_dispatch() {
         eprintln!("skipping live parallax load: the Wayland surface backend did not initialise");
         return;
@@ -1243,7 +1242,7 @@ fn live_layer_first_open() {
     assert!(!cfg!(debug_assertions), "run with --release");
     assert!(compositor_reachable());
     let _sandbox = Sandbox::new();
-    let mut shell = Shell::new();
+    let mut shell = new_live_shell();
     assert!(shell.presentation_engine.supports_blocking_dispatch());
     shell
         .presentation_engine

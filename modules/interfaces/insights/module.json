@@ -1,0 +1,48 @@
+{
+  "name": "@mesh/insights-interface",
+  "version": "1.0.0",
+  "description": "Desktop activity summaries, chart samples and timed lyrics.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "interface",
+    "interface": {
+      "name": "mesh.insights",
+      "version": "1.0",
+      "domain": "insights",
+      "relationship": "base",
+      "contract": {
+        "state": {
+          "available": {
+            "type": "boolean",
+            "description": "The desktop sampler is active."
+          },
+          "usage": {
+            "type": "string",
+            "default": "",
+            "description": "Local activity totals by period."
+          },
+          "cards": {
+            "type": "string",
+            "default": "",
+            "description": "Market, contribution and assistant summaries."
+          },
+          "lyrics": {
+            "type": "string",
+            "default": "",
+            "description": "Timed lines and current song identity."
+          }
+        },
+        "methods": {},
+        "events": {},
+        "capabilities": {
+          "required": [
+            "service.insights.read"
+          ],
+          "permissions": {
+            "service.insights.read": "standard"
+          }
+        }
+      }
+    }
+  }
+}

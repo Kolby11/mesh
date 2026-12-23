@@ -176,7 +176,10 @@ constraints, or required element behavior.
 Themes provide inherited semantic tokens, with Material 3 inspiration rather
 than a fixed desktop appearance. Icon/font/language packs resolve logical names
 through ordered fallback chains; one active theme provides coherence. Modules
-can expose controlled style hooks and localized typed preferences.
+can expose controlled style hooks and localized typed preferences. Keep shared
+components and their interactions familiar across shells. Express visual
+changes through themes. Introduce a separate component when the layout or
+functionality calls for one.
 
 ## 7. Runtime and language direction
 

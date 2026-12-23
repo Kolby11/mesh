@@ -128,7 +128,8 @@
         "@mesh/glass-notifications": {
           "props": {
             "global": {
-              "side_inset": "12px"
+              "side_inset": "12px",
+              "flat": true
             }
           }
         },

@@ -1765,14 +1765,13 @@ impl Shell {
                 Ok(VecDeque::new())
             }
             CoreRequest::ToggleSurface { surface_id } => {
-                let targets = self.resolve_surface_targets(surface_id);
+                let (targets, mut requests) = self.route_visibility_command(surface_id, "toggle");
                 let visible = !targets.iter().any(|surface_id| {
                     self.core
                         .surfaces
                         .get(surface_id)
                         .is_some_and(|state| state.visible)
                 });
-                let mut requests = VecDeque::new();
                 if visible {
                     let peers = self.exclusive_group_peers(&targets);
                     requests.extend(self.set_surfaces_visibility(peers, false)?);
@@ -1784,9 +1783,9 @@ impl Shell {
                 if let Some(stand_ins) = self.service_stand_ins.as_mut() {
                     stand_ins.record_surface_request("show", surface_id.as_ref());
                 }
-                let targets = self.resolve_surface_targets(surface_id);
+                let (targets, mut requests) = self.route_visibility_command(surface_id, "show");
                 let peers = self.exclusive_group_peers(&targets);
-                let mut requests = self.set_surfaces_visibility(peers, false)?;
+                requests.extend(self.set_surfaces_visibility(peers, false)?);
                 requests.extend(self.set_surfaces_visibility(targets, true)?);
                 Ok(requests)
             }
@@ -1794,11 +1793,12 @@ impl Shell {
                 if let Some(stand_ins) = self.service_stand_ins.as_mut() {
                     stand_ins.record_surface_request("hide", surface_id.as_ref());
                 }
-                let targets = self.resolve_surface_targets(surface_id);
+                let (targets, mut requests) = self.route_visibility_command(surface_id, "hide");
                 for surface_id in &targets {
                     self.pending_popover_hides.remove(surface_id);
                 }
-                self.set_surfaces_visibility(targets, false)
+                requests.extend(self.set_surfaces_visibility(targets, false)?);
+                Ok(requests)
             }
             CoreRequest::FocusSurface { surface_id } => {
                 if let Some(surface_id) = self.resolve_surface_targets(surface_id).first() {
@@ -2697,7 +2697,15 @@ impl Shell {
                 result,
             )
         });
-        if !delivered {
+        // A successful profile change can unmount its own caller before settlement.
+        if !delivered && status == "applied" {
+            tracing::debug!(
+                call_id = call_id.raw(),
+                interface = %route.interface,
+                instance = %route.instance_id,
+                "applied service call has no remaining recipient"
+            );
+        } else if !delivered {
             self.diagnostics.record_lifecycle_error(
                 route.module_id,
                 "service_call_result_dropped",
@@ -3297,6 +3305,56 @@ impl Shell {
         }
     }
 
+    fn route_visibility_command(
+        &mut self,
+        name: SurfaceId,
+        action: &str,
+    ) -> (Vec<SurfaceId>, VecDeque<SourcedRequest>) {
+        let mut targets = self.resolve_surface_targets(name.clone());
+        let mut requests = VecDeque::new();
+        // Concrete ids, including a module's single root, always address the surface itself.
+        if targets.len() == 1 && targets[0] == self.resolve_root_surface_id(name.clone()) {
+            return (targets, requests);
+        }
+        targets.retain(|root| {
+            let Some(index) = self.component_index_for_surface(root) else {
+                return true;
+            };
+            if !self.dispatch_surface_alias(index, &name, action, &mut requests) {
+                return true;
+            }
+            for instance in self.output_instances_of(root) {
+                if let Some(index) = self.component_index_for_surface(&instance) {
+                    self.dispatch_surface_alias(index, &name, action, &mut requests);
+                }
+            }
+            false
+        });
+        (targets, requests)
+    }
+
+    fn dispatch_surface_alias(
+        &mut self,
+        index: usize,
+        name: &str,
+        action: &str,
+        requests: &mut VecDeque<SourcedRequest>,
+    ) -> bool {
+        if self.component_is_quarantined(index) {
+            return false;
+        }
+        let runtime = &mut self.components[index];
+        if runtime.component.surface_role() == mesh_core_wayland::SurfaceRole::Lock {
+            return false;
+        }
+        match runtime.component.handle_surface_alias(name, action) {
+            Ok(None) => return false,
+            Ok(Some(effects)) => requests.extend(runtime.effect_origin().attribute(effects)),
+            Err(error) => self.contain_component_failure(index, "surface alias", &error),
+        }
+        true
+    }
+
     fn set_surfaces_visibility(
         &mut self,
         targets: Vec<SurfaceId>,
@@ -3642,13 +3700,7 @@ impl Shell {
                 surface_id.clone(),
                 std::time::Instant::now() + POPOVER_HOVER_BRIDGE_DELAY,
             );
-            if let Some(state) = self.core.surfaces.get_mut(&surface_id) {
-                state.visible = true;
-                state.closing_until = None;
-            }
-            if let Some(index) = self.component_index_for_surface(&surface_id) {
-                self.components[index].component.set_surface_exiting(false);
-            }
+            self.keep_popover_visible(&surface_id);
             return Ok(VecDeque::new());
         }
 
@@ -3656,20 +3708,24 @@ impl Shell {
         self.set_surface_visibility(surface_id, false)
     }
 
+    fn keep_popover_visible(&mut self, surface_id: &str) {
+        if let Some(state) = self.core.surfaces.get_mut(surface_id) {
+            state.closing_until = None;
+            state.visible = true;
+        }
+        // A child shares its parent's runtime. Re-entering that runtime would
+        // restart unrelated animations across the entire parent surface.
+        if let Some((index, crate::shell::types::TargetRef::Parent)) =
+            self.component_target_for_surface(surface_id)
+        {
+            self.components[index].component.set_surface_exiting(false);
+        }
+    }
+
     pub(in crate::shell) fn cancel_pending_popover_hide(&mut self, surface_id: &str) -> bool {
         let cancelled = self.pending_popover_hides.remove(surface_id).is_some();
         if cancelled {
-            if let Some(state) = self.core.surfaces.get_mut(surface_id) {
-                state.closing_until = None;
-                state.visible = true;
-            }
-            // Only clear surface_exiting on top-level promoted surfaces; in-tree child
-            // surfaces don't have their own ComponentRuntime so calling set_surface_exiting
-            // on the parent would incorrectly affect the parent surface's animation state.
-            let target = self.component_target_for_surface(surface_id);
-            if let Some((index, crate::shell::types::TargetRef::Parent)) = target {
-                self.components[index].component.set_surface_exiting(false);
-            }
+            self.keep_popover_visible(surface_id);
         }
         cancelled
     }

@@ -10,6 +10,7 @@
         "mesh.media": ">=1.0",
         "mesh.wm": ">=1.0",
         "mesh.network": ">=1.0",
+        "mesh.notifications": ">=1.0",
         "mesh.power": ">=1.0"
       },
       "resources": {

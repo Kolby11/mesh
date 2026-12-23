@@ -1,0 +1,17 @@
+{
+  "light": "Jas",
+  "power": "Napájanie",
+  "battery": "Batéria",
+  "profile": "Profil napájania",
+  "remaining": "Zostáva",
+  "charging": "Nabíja sa",
+  "state": "Stav",
+  "energy": "Energia",
+  "rate": "Príkon",
+  "mains": "Sieťové napájanie",
+  "discharging": "Vybíja sa",
+  "full": "Nabité",
+  "saver": "Úsporný",
+  "balanced": "Vyvážený",
+  "performance": "Výkonný"
+}

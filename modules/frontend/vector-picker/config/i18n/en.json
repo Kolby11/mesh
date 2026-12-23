@@ -1,0 +1,6 @@
+{
+  "files": "FILES", "terminal": "TERMINAL", "browser": "BROWSER", "chat": "DISCORD", "games": "STEAM", "library": "HEROIC", "music": "MUSIC",
+  "files.detail": "FILE SYSTEM", "terminal.detail": "COMMAND INTERFACE", "browser.detail": "NETWORK ACCESS", "chat.detail": "COMMUNICATION",
+  "games.detail": "GAME LIBRARY", "library.detail": "EXTERNAL LIBRARY", "music.detail": "AUDIO SYSTEM",
+  "missing": "NOT INSTALLED"
+}

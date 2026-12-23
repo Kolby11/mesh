@@ -1218,7 +1218,14 @@ fn cancel_pointer_input_state_for_seat(
     gesture_kind: &mut Option<GestureKind>,
     events: &mut Vec<QueuedInputEvent>,
 ) {
-    events.retain(|queued| !(queued_for_seat(queued, seat_id) && is_pointer_event(&queued.event)));
+    // Focus can already be on the next surface while the previous one's
+    // leave is still queued. Only the current owner gets a fresh leave below.
+    events.retain(|queued| {
+        !queued_for_seat(queued, seat_id)
+            || !is_pointer_event(&queued.event)
+            || matches!(&queued.event, DevWindowEvent::PointerLeave { surface_id }
+                if pointer_focus.as_ref() != Some(surface_id))
+    });
     if let Some(surface_id) = pointer_focus.take() {
         push_queued_event(seat_id, events, DevWindowEvent::PointerLeave { surface_id });
     }
@@ -1854,6 +1861,29 @@ mod input_capability_tests {
                     }
                 )
         }));
+    }
+
+    #[test]
+    fn pointer_cancellation_preserves_leave_from_previous_surface() {
+        let mut focus = Some(Arc::from("popup"));
+        let mut events = vec![
+            DevWindowEvent::PointerLeave {
+                surface_id: Arc::from("bar"),
+            },
+            DevWindowEvent::PointerMove {
+                surface_id: Arc::from("popup"),
+                x: 5.0,
+                y: 7.0,
+            },
+        ];
+        cancel_pointer_input_state(&mut focus, &mut None, &mut None, &mut events);
+        assert!(matches!(
+            events.as_slice(),
+            [
+                DevWindowEvent::PointerLeave { surface_id: old },
+                DevWindowEvent::PointerLeave { surface_id: new }
+            ] if &**old == "bar" && &**new == "popup"
+        ));
     }
 
     #[test]

@@ -349,6 +349,7 @@ pub struct InstalledModuleGraph {
 
 #[derive(Debug)]
 struct InstalledInventory {
+    capability_approvals: BTreeMap<String, Vec<String>>,
     dependency_forks: std::collections::BTreeMap<String, String>,
     modules: HashMap<String, InstalledModuleNode>,
     trust_policy: TrustPolicy,
@@ -1286,12 +1287,18 @@ impl InstalledModuleGraph {
             &frontend_requirements,
             &diagnostics,
         );
-        let revision = graph_revision(&graph_modules, &diagnostics, &composition.dependency_forks);
+        let revision = graph_revision(
+            &graph_modules,
+            &diagnostics,
+            &composition.dependency_forks,
+            &root.capability_approvals,
+        );
 
         Ok(Self {
             revision,
             diagnostics: Arc::new(diagnostics),
             inventory: Arc::new(InstalledInventory {
+                capability_approvals: root.capability_approvals,
                 dependency_forks: composition.dependency_forks,
                 modules: graph_modules,
                 trust_policy,
@@ -1441,6 +1448,7 @@ impl InstalledModuleGraph {
             &self.inventory.modules,
             &self.diagnostics,
             &self.inventory.dependency_forks,
+            &self.inventory.capability_approvals,
         );
         self
     }
@@ -2102,6 +2110,13 @@ impl InstalledModuleGraph {
         &self.inventory.interface_contracts
     }
 
+    /// Resolve against the approvals read with this graph's module inventory.
+    pub fn capability_policy(&self) -> mesh_core_capability::CapabilityPolicy {
+        mesh_core_capability::CapabilityPolicy::from_approvals(
+            self.inventory.capability_approvals.clone(),
+        )
+    }
+
     /// Capability catalog for this graph: the closed host catalog plus every
     /// valid interface-declared service permission.
     pub fn capability_catalog(&self) -> &mesh_core_capability::CapabilityCatalog {
@@ -2152,8 +2167,10 @@ fn graph_revision(
     modules: &HashMap<String, InstalledModuleNode>,
     diagnostics: &[ModuleGraphDiagnostic],
     dependency_forks: &std::collections::BTreeMap<String, String>,
+    approvals: &BTreeMap<String, Vec<String>>,
 ) -> u64 {
     let mut hasher = Sha256::new();
+    hasher.update(serde_json::to_vec(approvals).expect("capability approvals serialize"));
     hasher.update(serde_json::to_vec(dependency_forks).expect("fork mappings serialize"));
     let mut module_ids = modules.keys().collect::<Vec<_>>();
     module_ids.sort();

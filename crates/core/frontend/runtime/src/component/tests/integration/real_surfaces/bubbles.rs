@@ -50,9 +50,9 @@ fn shipped_theme_controls_show_coverage_and_write_explicit_pin_scope() {
                 "{module}: {text:?}"
             );
             let expected = if scope == "profile" {
-                "This shell keeps its own theme"
+                "This preset has its own theme"
             } else {
-                "This theme is shared by all your shells"
+                "Presets without a pinned theme share this theme"
             };
             assert!(
                 text.iter().any(|value| value == expected),
@@ -78,7 +78,7 @@ fn shipped_theme_controls_show_coverage_and_write_explicit_pin_scope() {
         assert!(
             !rendered_text(&component)
                 .iter()
-                .any(|value| value == "Keep for this shell only"),
+                .any(|value| value == "Keep for this preset"),
             "{module} must not offer a pin without an active profile"
         );
     }

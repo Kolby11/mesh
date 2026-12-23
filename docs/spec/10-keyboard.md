@@ -42,6 +42,8 @@ surface** (`keyboard_mode` + runtime focus transfers, shell-owned).
   same traversal works across promoted popover surfaces
   ([03 §1.1](03-components.md)). Tab and Shift+Tab follow the open popup's
   own visual order even when its host clips the popup's layout rectangle.
+  Focused controls in a promoted popup receive keyboard events within the
+  popup’s own clipping boundaries, independent of the host’s clip.
   Managed popups with `grab="click"` wrap keyboard traversal at either end
   until dismissed. Other managed popups resume normal surface traversal.
 - In a managed popup, Down from a search field followed by a menu focuses
@@ -331,7 +333,10 @@ shell's IPC socket:
 | `mesh-shell focus <surface>` | Give a visible surface the keyboard |
 
 Binding an alias (`mesh-shell surface toggle launcher`) rather than a module
-id keeps a bind working across profiles.
+id keeps a bind working across profiles. For example, `mesh-shell surface
+toggle settings` opens Settings within Island and toggles the Settings
+window in profiles with a standalone Settings root. Repeating the command
+on Island collapses the panel while the compact bar stays visible.
 
 **Shipped — managed Hyprland binds.** The opt-in `@mesh/hyprland-config`
 backend writes these binds, and theme-derived appearance, into a MESH-owned

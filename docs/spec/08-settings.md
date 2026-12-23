@@ -287,7 +287,7 @@ placement reads the anchor after `shell.layout` (§1.2) has mirrored it.
 the active profile (`scope: "profile"`); a `null` value, or an empty
 `primary`, removes that layer's entry. Settings › Display writes `primary` to
 the shared document, since monitors are hardware rather than layout; Settings ›
-Shell layout writes `mode` at either scope. The
+Desktop presets writes `mode` at either scope. The
 `mesh.settings` state publishes `outputs` as `{ mode, primary, connected }`:
 `mode` and `primary` carry `{ value, source, global, profile, has_profile }`
 like layout preferences (`source` is `default`, `global` or `profile`, and
@@ -436,8 +436,10 @@ mesh-shell config reset <namespace>      # drop a namespace's overrides
 ```
 
 With an active profile, every `config` read and diagnostic includes resolved
-composition defaults and profile overrides over shared preferences. `eject`
-and `reset` write only the active profile's sparse `settings` map; reset
+composition defaults and profile overrides over shared preferences.
+`config doctor` checks backend fields against the provider’s declared settings
+schema and checks shared module fields against their platform definitions.
+`eject` and `reset` write only the active profile's sparse `settings` map; reset
 removes the selected layer's override and reveals inherited values. Without
 an active profile, writes use the shared settings document. Writes check the
 active pointer, shared revision, and profile revision under core-owned locks.

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 3,
+  "from": {
+    "module": "@mesh/anserin"
+  },
+  "settings": {
+    "shell": {
+      "theme": {
+        "active": "@mesh/nocturne:nocturne"
+      },
+      "render": {
+        "backdrop": {
+          "image": "/home/kolby/Pictures/Wallpapers/space_panels.png"
+        }
+      }
+    }
+  }
+}

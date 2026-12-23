@@ -16,7 +16,7 @@
   "prompt.apps_key": "APPS",
   "prompt.setup": "Settings",
   "prompt.setup_key": "SETUP",
-  "prompt.shell": "Switch shell profile",
+  "prompt.shell": "Switch preset",
   "prompt.power": "Power",
   "prompt.power_key": "POWER",
   "prompt.brand": "MESH·80",
@@ -63,6 +63,6 @@
   "prompt.power_unavailable": "SESSION SERVICE OFFLINE",
   "prompt.position": "  ·  {index}/{count}",
   "prompt.shell_key": "SHELL",
-  "keybind.shell.label": "Shell",
-  "keybind.shell.description": "Switch the shell profile"
+  "keybind.shell.label": "Desktop presets",
+  "keybind.shell.description": "Switch the desktop preset"
 }

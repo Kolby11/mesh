@@ -1,0 +1,179 @@
+{
+  "name": "@mesh/anserin",
+  "version": "0.1.0",
+  "description": "Twin orbital panels and a floating player",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "composition",
+    "uses": {
+      "modules": {
+        "@mesh/settings": ">=0.1.0",
+        "@mesh/monitor-identify": ">=0.1.0",
+        "@mesh/debug-inspector": {
+          "version": ">=0.1.0",
+          "optional": true
+        },
+        "@mesh/liquid-glass": ">=0.1.0",
+        "@mesh/glass-wallpaper": ">=0.1.0",
+        "@mesh/glass-material": ">=0.1.0",
+        "@mesh/glass-notifications": ">=0.1.0",
+        "@mesh/launchpad": ">=0.1.0",
+        "@mesh/radial-launcher": ">=0.1.0",
+        "@mesh/wallpaper-parallax": ">=0.1.0",
+        "@mesh/keybind-help": ">=0.1.0",
+        "@mesh/cheatsheet": ">=0.1.0",
+        "@mesh/glass-power": ">=0.1.0",
+        "@mesh/lock-screen": ">=0.1.0",
+        "@mesh/hyprland-config": ">=0.1.0",
+        "@mesh/compact-controls": ">=0.1.0",
+        "@mesh/atlas-bar": ">=0.1.0",
+        "@mesh/atlas-desktop": ">=0.1.0",
+        "@mesh/nocturne": ">=0.1.0"
+      }
+    },
+    "compose": {
+      "roots": {
+        "@mesh/glass-wallpaper#default": {
+          "module": "@mesh/glass-wallpaper",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/settings#default": {
+          "module": "@mesh/settings",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/monitor-identify#default": {
+          "module": "@mesh/monitor-identify"
+        },
+        "@mesh/debug-inspector#default": {
+          "module": "@mesh/debug-inspector",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/glass-notifications#default": {
+          "module": "@mesh/glass-notifications",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/launchpad#default": {
+          "module": "@mesh/launchpad",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/radial-launcher#default": {
+          "module": "@mesh/radial-launcher",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/wallpaper-parallax#default": {
+          "module": "@mesh/wallpaper-parallax",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/keybind-help#default": {
+          "module": "@mesh/keybind-help",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/cheatsheet#default": {
+          "module": "@mesh/cheatsheet",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/glass-power#default": {
+          "module": "@mesh/glass-power",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/lock-screen#default": {
+          "module": "@mesh/lock-screen",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/compact-controls#default": {
+          "module": "@mesh/compact-controls",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/atlas-bar#default": {
+          "module": "@mesh/atlas-bar",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/atlas-desktop#default": {
+          "module": "@mesh/atlas-desktop",
+          "entrypoint": "main",
+          "active": true
+        }
+      },
+      "settings": {
+        "@mesh/glass-notifications": {
+          "props": {
+            "global": {
+              "compact": true
+            }
+          }
+        },
+        "@mesh/hyprland-config": {
+          "enabled": true,
+          "glass": false
+        },
+        "@mesh/compact-controls": {
+          "props": {
+            "global": {
+              "variant": "minimal"
+            }
+          }
+        },
+        "@mesh/atlas-bar": {
+          "props": {
+            "global": {
+              "variant": "anserin"
+            }
+          }
+        },
+        "@mesh/atlas-desktop": {
+          "props": {
+            "global": {
+              "variant": "anserin"
+            }
+          }
+        }
+      },
+      "providers": {
+        "mesh.device": "@mesh/device-info",
+        "mesh.audio": "@mesh/pipewire-audio",
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.weather": "@mesh/open-meteo-weather",
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.tray": "@mesh/status-notifier-tray",
+        "mesh.recorder": "@mesh/wf-recorder",
+        "mesh.system": "@mesh/proc-system",
+        "mesh.visualizer": "@mesh/cava-visualizer"
+      },
+      "resources": {
+        "theme": "@mesh/nocturne",
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ],
+        "themeBinding": "paired"
+      },
+      "backgroundServices": [
+        "@mesh/hyprland-display",
+        "@mesh/hyprland-surface-geometry",
+        "@mesh/hyprland-input",
+        "@mesh/power-profiles-daemon",
+        "@mesh/timedatectl-time",
+        "@mesh/bluetoothctl-bluetooth",
+        "@mesh/hypridle-idle",
+        "@mesh/status-notifier-tray",
+        "@mesh/nmcli-network-details",
+        "@mesh/sysfs-hardware",
+        "@mesh/wpctl-audio-devices",
+        "@mesh/hyprland-config"
+      ]
+    }
+  }
+}

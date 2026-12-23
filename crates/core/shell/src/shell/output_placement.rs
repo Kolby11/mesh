@@ -308,6 +308,26 @@ impl Shell {
         }
         for surface_id in moved {
             if let Some(index) = self.component_index_for_surface(&surface_id) {
+                // A layer is bound to its output at creation. Its old output may
+                // withhold frame callbacks indefinitely (e.g. behind fullscreen).
+                // Release it before another instance claims the same connector.
+                if self.components[index]
+                    .parent
+                    .last_surface_config
+                    .as_ref()
+                    .is_some_and(|cfg| {
+                        cfg.role == mesh_core_wayland::SurfaceRole::Layer
+                            && cfg.output != self.components[index].output
+                    })
+                {
+                    self.destroy_all_child_surfaces(index);
+                    self.presentation_engine.destroy_surface(&surface_id);
+                    let target = &mut self.components[index].parent;
+                    target.last_surface_config = None;
+                    target.known_surface_size = None;
+                    target.last_region_state = None;
+                    target.force_full_present = true;
+                }
                 self.components[index].component.request_paint();
             }
         }

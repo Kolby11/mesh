@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 3,
+  "from": {
+    "module": "@mesh/eidos"
+  },
+  "settings": {
+    "shell": {
+      "theme": {
+        "active": "@mesh/vitrum:vitrum"
+      },
+      "render": {
+        "backdrop": {
+          "image": "/home/kolby/Pictures/Wallpapers/rocket-launch-clouds.jpeg"
+        }
+      }
+    }
+  }
+}

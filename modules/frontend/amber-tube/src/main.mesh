@@ -6,8 +6,8 @@
                     <text class="crt-banner">{t("tube.banner")}</text>
                     <text class="crt-ready">{t("tube.ready")}</text>
                     <box class="crt-clock" aria-label={clock_label}>
-                        <text class="crt-clock-glow" aria-hidden="true">{clock}</text>
-                        <text class="crt-clock-face" font-features="tnum">{clock}</text>
+                        <text class="crt-clock-glow" class:long-time={utf8.len(clock) > 5} aria-hidden="true">{clock}</text>
+                        <text class="crt-clock-face" class:long-time={utf8.len(clock) > 5} font-features="tnum">{clock}</text>
                     </box>
                     <text class="crt-date">{date_line}</text>
 
@@ -376,6 +376,7 @@ function onClear() notifications.clear() end
     }
 
     .crt-clock-face { color: var(--crt-phosphor-bright); }
+    .crt-clock-face.long-time, .crt-clock-glow.long-time { font-size: 116px; }
 
     .crt-clock-glow {
         position: absolute;

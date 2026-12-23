@@ -1,0 +1,10 @@
+local test = require("mesh.test")
+
+test("Neon Signal retains searchable Settings navigation",function(h)
+    local ui = h.mount({theme="@mesh/neon-signal",width=1100,output={width=1280,height=800}})
+    h.advance(350)
+    ui:find({class="sidebar-search"}):type("Desktop presets")
+    h.advance(350)
+    h.expect(ui:text()).contains("ACTIVE")
+    h.expect(ui:diagnostics()).count(0)
+end)

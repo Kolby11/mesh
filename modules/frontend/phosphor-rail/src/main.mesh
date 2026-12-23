@@ -560,4 +560,15 @@ end
         .pr-dial-value { font-size: 17px; height: 21px; }
         .pr-clock { font-size: 17px; height: 21px; }
     }
+
+    @container (max-height: 820px) {
+        .pr-rail { padding: 8px 0; gap: 4px; }
+        .pr-channels { gap: 1px; }
+        .pr-channel { height: 18px; }
+    }
+    @container (max-height: 760px) {
+        .pr-dial { width: 62px; height: 62px; }
+        .pr-dial-clock { width: 80px; height: 80px; }
+        .pr-arc-inner { left: 7px; top: 7px; width: 48px; height: 48px; }
+    }
 </style>

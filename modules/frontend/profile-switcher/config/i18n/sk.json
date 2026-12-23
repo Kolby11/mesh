@@ -1,6 +1,6 @@
 {
-  "shell": "Prostredie",
-  "active": "Prostredie: {name}",
-  "switch": "Prepnúť prostredie",
-  "switch-current": "Prepnúť prostredie, aktuálne: {name}"
+  "shell": "Predvoľba",
+  "active": "Predvoľba: {name}",
+  "switch": "Prepnúť predvoľbu",
+  "switch-current": "Prepnúť predvoľbu, aktuálne: {name}"
 }

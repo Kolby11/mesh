@@ -12,7 +12,7 @@ end)
 function switchWorkspace(id) workspaces.focus(id) end
 </script>
 <style>
-.strip { margin-top: 6px; padding: 4px; gap: 4px; border-radius: 999px; background: var(--color-surface); }
+.strip { pointer-events: auto; margin-top: 6px; padding: 4px; gap: 4px; border-radius: 999px; background: var(--color-surface); }
 .slot { width: 32px; height: 32px; padding: 0; align-items: center; justify-content: center; border-radius: 999px; background: transparent; color: var(--color-on-surface-variant); }
 .active { background: var(--color-primary); color: var(--color-on-primary); }
 .number { font-size: 13px; color: inherit; }

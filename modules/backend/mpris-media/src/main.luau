@@ -11,6 +11,7 @@ local IDLE_POLL_MS = 10000
 -- players, so an idle sample is only a safety net.
 local STREAMED_IDLE_POLL_MS = 60000
 local live_streams = 0
+local prefer_spotify = false
 
 local function idle_poll_ms()
     return live_streams >= 2 and STREAMED_IDLE_POLL_MS or IDLE_POLL_MS
@@ -150,7 +151,8 @@ end
 
 local function sample(self)
     local args = { "metadata", "--format", FORMAT }
-    local result = mesh.exec("playerctl", player_args(args))
+    local selected = prefer_spotify and { "--player", "spotify,%any", "metadata", "--format", FORMAT } or player_args(args)
+    local result = mesh.exec("playerctl", selected)
     if not result.success and state.player ~= "" then
         result = mesh.exec("playerctl", args)
     end
@@ -160,6 +162,7 @@ local function sample(self)
 end
 
 function start(self)
+    prefer_spotify = (mesh.config() or {}).prefer_spotify == true
     set_poll(POSITION_POLL_MS)
     if mesh.exec_stream("playerctl", { "--follow", "metadata", "--format", FORMAT }) then
         live_streams += 1
@@ -177,7 +180,7 @@ end
 function on_stream_batch(self, program, lines)
     if program ~= "playerctl" or #lines == 0 then return end
     local line = lines[#lines]
-    if line == "" or line == "Playing" or line == "Paused" or line == "Stopped" then
+    if prefer_spotify or line == "" or line == "Playing" or line == "Paused" or line == "Stopped" then
         sample(self)
     else
         local parsed, url = parse(line)

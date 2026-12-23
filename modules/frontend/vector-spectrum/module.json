@@ -1,0 +1,21 @@
+{
+  "name": "@mesh/vector-spectrum",
+  "version": "0.1.0",
+  "description": "Slim audio spectrum with a silent baseline.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "capabilities": [
+        "service.visualizer.read"
+      ],
+      "optionalInterfaces": {
+        "mesh.visualizer": ">=1.0"
+      }
+    },
+    "entry": "src/main.mesh",
+    "theme": {
+      "independent": true
+    }
+  }
+}

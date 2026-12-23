@@ -609,6 +609,22 @@ function toggle() open = not open end
 }
 
 #[test]
+fn leaving_a_surface_clears_visible_and_pending_tooltips() {
+    let mut bar = host(&disclosure_popover("click"));
+    for visible in [false, true] {
+        hover(&mut bar, "trigger");
+        assert!(bar.hovered_tooltip.is_some());
+        bar.tooltip_visible = visible;
+        input(&mut bar, ComponentInput::PointerLeave);
+        assert!(bar.hovered_key.is_none());
+        assert!(bar.hovered_path.is_empty());
+        assert!(!bar.tooltip_visible);
+        assert!(bar.hovered_tooltip.is_none());
+        assert!(bar.hover_start.is_none());
+    }
+}
+
+#[test]
 fn pressing_a_tooltip_owner_dismisses_its_tooltip() {
     let mut component = test_frontend_component(
         r#"

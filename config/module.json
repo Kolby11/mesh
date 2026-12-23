@@ -16,6 +16,9 @@
       "mesh.brightness": "@mesh/backlight-brightness"
     },
     "capabilityApprovals": {
+      "@mesh/glass-selector": ["shell.surface", "theme.read", "locale.read", "service.packages.read", "service.packages.control"],
+      "@mesh/atlas-desktop": ["shell.surface", "theme.read", "locale.read", "service.media.read", "service.media.control", "service.system.read", "service.weather.read", "service.visualizer.read", "service.network.read"],
+      "@mesh/atlas-bar": ["shell.surface", "theme.read", "locale.read", "service.wm.read", "service.wm.control", "service.media.read", "service.media.control", "service.notifications.read", "service.audio.read", "service.audio.control", "service.visualizer.read"],
       "@mesh/frost-shell": ["shell.surface", "theme.read", "locale.read", "service.apps.read", "service.apps.launch", "service.wm.read", "service.wm.control", "service.audio.read", "service.audio.control", "service.power.read", "service.network.read", "service.system.read", "service.notifications.read", "service.notifications.control", "service.session.read", "service.session.control", "service.session-lock.read", "service.session-lock.control", "service.packages.read", "service.packages.control"],
       "@mesh/meadow-shell": ["shell.surface", "theme.read", "locale.read", "service.apps.read", "service.apps.launch", "service.wm.read", "service.wm.control", "service.audio.read", "service.audio.control", "service.power.read", "service.network.read", "service.notifications.read", "service.notifications.control", "service.session.read", "service.session.control", "service.session-lock.read", "service.session-lock.control", "service.packages.read", "service.packages.control"],
       "@mesh/prompt-shell": ["shell.surface", "theme.read", "locale.read", "service.apps.read", "service.apps.launch", "service.wm.read", "service.wm.control", "service.audio.read", "service.audio.control", "service.power.read", "service.network.read", "service.system.read", "service.notifications.read", "service.session.read", "service.session.control", "service.session-lock.read", "service.session-lock.control"],
@@ -654,7 +657,8 @@
         "service.brightness.read"
       ],
       "@mesh/cava-visualizer": [
-        "exec.argv:sh:[\"-c\",\"c=\\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-cava.conf\\\"; printf '[general]\\\\nbars = 24\\\\nframerate = 30\\\\nsleep_timer = 1\\\\n[output]\\\\nmethod = raw\\\\nraw_target = /dev/stdout\\\\ndata_format = ascii\\\\nascii_max_range = 1000\\\\nbar_delimiter = 59\\\\nframe_delimiter = 10\\\\n[smoothing]\\\\nnoise_reduction = 77\\\\n' > \\\"$c\\\" && exec cava -p \\\"$c\\\"\"]"
+        "exec.argv:sh:[\"-c\",\"c=\\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-cava.conf\\\"; printf '[general]\\\\nbars = 24\\\\nframerate = 30\\\\nsleep_timer = 1\\\\n[output]\\\\nmethod = raw\\\\nraw_target = /dev/stdout\\\\ndata_format = ascii\\\\nascii_max_range = 1000\\\\nbar_delimiter = 59\\\\nframe_delimiter = 10\\\\n[smoothing]\\\\nnoise_reduction = 77\\\\n' > \\\"$c\\\" && exec cava -p \\\"$c\\\"\"]",
+        "exec.argv:sh:[\"-c\",\"c=\\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-cava.conf\\\"; printf '[general]\\\\nbars = 138\\\\nframerate = 30\\\\nsleep_timer = 1\\\\n[output]\\\\nmethod = raw\\\\nraw_target = /dev/stdout\\\\ndata_format = ascii\\\\nascii_max_range = 1000\\\\nbar_delimiter = 59\\\\nframe_delimiter = 10\\\\n[smoothing]\\\\nnoise_reduction = 77\\\\n' > \\\"$c\\\" && exec cava -p \\\"$c\\\"\"]"
       ],
       "@mesh/clock-widget": [
         "locale.read"
@@ -704,6 +708,10 @@
         "dbus.subscribe:session:*:org.freedesktop.StatusNotifierItem",
         "dbus.subscribe:session:*:org.freedesktop.DBus.Properties"
       ],
+      "@mesh/power-flyout": ["locale.read", "service.power.read", "service.power-profile.read", "service.power-profile.control", "service.brightness.read", "service.brightness.control"],
+      "@mesh/compact-bar": ["shell.surface", "theme.read", "locale.read", "service.audio.read", "service.audio.control", "service.media.read", "service.media.control", "service.wm.read", "service.wm.control", "service.tray.read", "service.tray.control", "service.power.read", "service.power-profile.read", "service.power-profile.control", "service.brightness.read", "service.brightness.control", "service.notifications.read", "service.notifications.control", "service.visualizer.read", "service.device.read", "service.network.read", "service.bluetooth.read", "service.recorder.read"],
+      "@mesh/compact-controls": ["shell.surface", "theme.read", "locale.read", "service.audio.read", "service.audio.control", "service.brightness.read", "service.brightness.control", "service.power.read", "service.network.read", "service.network.control", "service.bluetooth.read", "service.bluetooth.control", "service.idle.read", "service.idle.control", "service.notifications.read", "service.notifications.control", "service.wallpapers.read", "service.theme.control", "service.wm.read", "service.wm.control", "service.media.read", "service.media.control", "service.visualizer.read", "service.system.read", "service.power-profile.read", "service.power-profile.control"],
+      "@mesh/lickintosh-widgets": ["shell.surface", "theme.read", "locale.read", "service.weather.read"],
       "@mesh/glass-bar": [
         "locale.read",
         "service.audio-devices.control",
@@ -731,7 +739,14 @@
         "shell.surface",
         "theme.read"
       ],
+      "@mesh/modern-insights": ["exec.argv:python3:[\"-I\",\"-u\",\"modules/backend/modern-insights/src/collect.py\",\"spotify\"]", "exec.argv:python3:[\"-I\",\"-u\",\"modules/backend/modern-insights/src/collect.py\",\"offline\"]"],
+      "@mesh/modern-reserve": ["shell.surface"],
+      "@mesh/modern-bar": ["shell.surface", "theme.read", "locale.read", "service.media.read", "service.media.control", "service.wm.read", "service.wm.control", "service.insights.read"],
+      "@mesh/modern-widgets": ["shell.surface", "theme.read", "locale.read", "service.insights.read"],
       "@mesh/lock-screen": [
+        "service.insights.read",
+        "service.system.read",
+        "service.power.read",
         "locale.read",
         "service.media.control",
         "service.media.read",
@@ -786,6 +801,10 @@
         "shell.surface",
         "theme.read"
       ],
+      "@mesh/vector-picker": ["locale.read", "service.apps.read", "service.apps.launch"],
+      "@mesh/vector-clock": ["locale.read"],
+      "@mesh/vector-spectrum": ["service.visualizer.read"],
+      "@mesh/vector-desktop": ["locale.read", "service.apps.read", "service.apps.launch", "service.visualizer.read", "shell.surface", "theme.read", "service.settings.read"],
       "@mesh/glass-widgets": [
         "locale.read",
         "service.media.control",
@@ -1079,6 +1098,7 @@
         "service.settings.read"
       ],
       "@mesh/zenith-bar": [
+        "service.settings.read",
         "shell.surface",
         "theme.read",
         "locale.read",

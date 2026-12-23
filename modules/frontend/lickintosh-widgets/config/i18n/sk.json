@@ -1,0 +1,15 @@
+{
+  "weather": "Počasie",
+  "waiting": "Čaká sa na predpoveď",
+  "calendar": "Kalendár",
+  "weather.title": "Počasie",
+  "weather.waiting": "Čaká sa na predpoveď",
+  "weather.clear": "Jasno",
+  "weather.partly-cloudy": "Polooblačno",
+  "weather.cloudy": "Oblačno",
+  "weather.fog": "Hmla",
+  "weather.drizzle": "Mrholenie",
+  "weather.rain": "Dážď",
+  "weather.snow": "Sneženie",
+  "weather.storm": "Búrka"
+}

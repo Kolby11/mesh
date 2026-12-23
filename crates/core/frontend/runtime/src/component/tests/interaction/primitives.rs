@@ -417,6 +417,32 @@ fn input_value(component: &FrontendSurfaceComponent, reference: &str) -> String 
 }
 
 #[test]
+fn typing_survives_a_sibling_branch_changing_length() {
+    let mut component = host(
+        r#"{#if draft == ""}
+    <text>Start</text><text>Recent</text>
+{:else}
+    <text>Results</text>
+{/if}
+<input ref="query" class="item" aria-label="Search" value={draft} oninput={change}/>
+<input ref="other" class="item" aria-label="Other"/>"#,
+        r#"draft = ""
+function change(value) draft = value end"#,
+    );
+    focus(&mut component, "query");
+    for ch in ["a", "b"] {
+        input(&mut component, ComponentInput::TextInput { text: ch.into() });
+        assert_focus(&component, "query");
+    }
+    assert_eq!(input_value(&component, "query"), "ab");
+    assert_eq!(input_value(&component, "other"), "");
+    key(&mut component, "Backspace", false);
+    key(&mut component, "Backspace", false);
+    assert_focus(&component, "query");
+    assert_eq!(input_value(&component, "query"), "");
+}
+
+#[test]
 fn a_keydown_handler_can_clear_its_own_input() {
     let mut component = host(
         r#"<input ref="bound" class="item" aria-label="Bound" value={draft}

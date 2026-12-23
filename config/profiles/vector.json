@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 3,
+  "revision": 1,
+  "from": {
+    "module": "@mesh/vector"
+  },
+  "roots": {},
+  "backgroundServices": [],
+  "providers": {},
+  "resources": {},
+  "nodeSlots": {},
+  "settings": {
+    "shell": {
+      "fonts": {
+        "base_size": 16,
+        "shell_scale": 75,
+        "ui_family": "DejaVu Sans"
+      },
+      "i18n": {
+        "fallback_locale": "en",
+        "hour_cycle": "h23",
+        "locale": "en",
+        "policy": "manual"
+      },
+      "icons": {
+        "default_pack": "Papirus"
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 3,
+  "from": {
+    "module": "@mesh/wayhorn"
+  },
+  "settings": {
+    "shell": {
+      "theme": {
+        "active": "@mesh/frost:frost"
+      }
+    }
+  }
+}

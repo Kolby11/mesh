@@ -1,0 +1,48 @@
+{
+  "name": "@mesh/forest-night",
+  "version": "0.1.0",
+  "description": "Olive-black surfaces, lichen highlights and monospaced controls.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "theme",
+    "uses": {
+      "modules": {
+        "@mesh/material": ">=0.1.0"
+      }
+    },
+    "contributes": {
+      "themes": [
+        {
+          "id": "forest-night",
+          "label": "Forest Night",
+          "modes": {
+            "dark": "theme.css"
+          },
+          "default_mode": "dark",
+          "mode_metadata": {
+            "dark": {
+              "color_scheme": "dark",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.2",
+          "extends": "@mesh/material:material",
+          "recommends": {
+            "fonts": [
+              "JetBrainsMono NF",
+              "JetBrainsMono Nerd Font",
+              "JetBrains Mono",
+              "Hack",
+              "Noto Sans"
+            ],
+            "icons": [
+              "Gruvbox-Plus-Dark",
+              "Papirus-Dark"
+            ],
+            "compositor_glass": false
+          }
+        }
+      ]
+    }
+  }
+}

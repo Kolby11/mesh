@@ -1,5 +1,7 @@
 {
   "launcher.title": "Aplikácie",
+  "launcher.settings": "Nastavenia",
+  "launcher.switch": "Prepnúť predvoľbu",
   "launcher.grid": "Mriežka aplikácií",
   "keybind.grid.label": "Mriežka aplikácií",
   "keybind.grid.description": "Prepnúť mriežku aplikácií",

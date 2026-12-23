@@ -171,7 +171,7 @@ impl GlassCatalog {
                 "mesh.packages",
                 "1.0",
                 &serde_json::json!({
-                    "state": { "profiles": "string[]", "active_profile": "string" },
+                    "state": { "profiles": "string[]", "active_profile": "string", "profile_details": "object" },
                     "methods": { "switch_profile": "(profile_id: string)" }
                 }),
             )

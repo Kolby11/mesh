@@ -1,5 +1,5 @@
 {
-  "revision": 208,
+  "revision": 233,
   "schemaVersion": 1,
   "shell": {
     "fonts": {
@@ -14,9 +14,10 @@
       "default_pack": "Breeze_Light"
     },
     "layout": {
-      "dock_side": "left"
+      "dock_side": "right"
     },
     "outputs": {
+      "mode": "primary",
       "primary": "DP-1"
     },
     "render": {
@@ -26,7 +27,7 @@
       }
     },
     "theme": {
-      "active": "@mesh/liquid-glass:liquid-glass"
+      "active": "@mesh/meadow:meadow"
     }
   }
 }

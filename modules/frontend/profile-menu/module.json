@@ -1,11 +1,12 @@
 {
   "name": "@mesh/profile-menu",
   "version": "0.1.0",
-  "description": "Popover listing the installed shell profiles; selecting one switches to it live.",
+  "description": "Searchable desktop preset menu with layout and theme details.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
     "uses": {
+      "modules": { "@mesh/presets": ">=0.1.0" },
       "interfaces": {
         "mesh.packages": ">=1.0"
       },

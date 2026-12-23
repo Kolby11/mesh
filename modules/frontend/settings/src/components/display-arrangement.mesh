@@ -110,14 +110,7 @@ confirm_text = ""
 -- Seconds an orientation change stays revertible before it reverts itself: a
 -- mis-rotated screen is hard to use, so the change must be confirmed.
 local REVERT_SECONDS = 15
-local ORIENTATIONS = {
-    { transform = 0, key = "pref.orient.landscape" },
-    { transform = 1, key = "pref.orient.portrait" },
-    { transform = 2, key = "pref.orient.landscape_flipped" },
-    { transform = 3, key = "pref.orient.portrait_flipped" },
-}
-local ORIENTATION_KEYS = {}
-for _, entry in ipairs(ORIENTATIONS) do ORIENTATION_KEYS[entry.transform] = entry.key end
+local ORIENTATION_KEYS = require("@mesh/settings/orientations")
 
 local MAP_WIDTH, MAP_HEIGHT = 560, 220
 local PAD = 0.25
@@ -222,8 +215,11 @@ local function rebuild()
     can_move = moves
     local current = find(list, sel)
     local choices = {}
-    for _, entry in ipairs(ORIENTATIONS) do
-        choices[#choices + 1] = { id = "o:" .. entry.transform, transform = entry.transform, value = entry.transform, label = t(entry.key), active = current ~= nil and current.transform == entry.transform }
+    for transform = 0, #ORIENTATION_KEYS do
+        choices[#choices + 1] = {
+            id = "o:" .. transform, value = transform, label = t(ORIENTATION_KEYS[transform]),
+            active = current ~= nil and current.transform == transform,
+        }
     end
     orientation_choices = choices
     orientation_title = t("pref.orient.title", { name = sel })

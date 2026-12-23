@@ -166,28 +166,28 @@ end
 <style>
     .overlay { position: relative; exclusive-zone: ignore; width: 100%; height: 100%; justify-content: center; align-items: center; background: transparent; }
     /* Keep a full blur region when a tooltip adds its own smaller region. */
-    .scrim { position: absolute; top: 0; left: 0; width: 100%; height: 100%; padding: 0; border-radius: 0; background: rgba(8,13,26,0.82); backdrop-filter: blur(1px); }
-    .panel { align-items: center; gap: 24px; color: #ffffff; transition: transform 180ms ease-out, opacity 180ms ease-out; }
+    .scrim { position: absolute; top: 0; left: 0; width: 100%; height: 100%; padding: 0; border-radius: 0; background: var(--launcher-scrim); backdrop-filter: blur(1px); }
+    .panel { align-items: center; gap: 24px; color: var(--launcher-accent); transition: transform 180ms ease-out, opacity 180ms ease-out; }
     .panel.mesh-surface-entering { opacity: 0; transform: scale(0.96); }
-    .search, .pager { align-items: center; justify-content: center; border-radius: 28px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); }
+    .search, .pager { align-items: center; justify-content: center; border-radius: var(--launcher-radius); background: var(--launcher-field); border: 1px solid var(--launcher-rim); }
     .search-bar { position: relative; width: 400px; height: 52px; }
     .magnifier { position: absolute; left: 18px; top: 15px; width: 22px; height: 22px; pointer-events: none; }
-    .search { width: 100%; height: 100%; padding: 0 20px 0 52px; font-size: 17px; color: #ffffff; }
+    .search { width: 100%; height: 100%; padding: 0 20px 0 52px; font-size: 17px; color: var(--launcher-ink); }
     .grid { gap: 0; flex-wrap: wrap; align-content: start; justify-content: center; }
-    .tile { flex-direction: column; width: 174px; height: 158px; padding: 12px 4px; gap: 8px; align-items: center; justify-content: center; border-radius: 24px; background: transparent; }
-    .tile:hover, .tile:focus-visible, .arrow:hover { background: rgba(255,255,255,0.15); }
+    .tile { flex-direction: column; width: 174px; height: 158px; padding: 12px 4px; gap: 8px; align-items: center; justify-content: center; border-radius: var(--launcher-tile-radius); background: var(--launcher-tile-fill); box-shadow: var(--launcher-tile-shadow); }
+    .tile:hover, .tile:focus-visible, .arrow:hover { background: var(--launcher-hover); box-shadow: var(--launcher-hover-shadow); }
     .tile:active { transform: scale(0.94); }
-    .art { width: 88px; height: 88px; color: #ffffff; }
-    .name, .empty { height: 22px; color: #ffffff; text-align: center; font-size: 15px; font-weight: 500; text-overflow: ellipsis; }
+    .art { width: 88px; height: 88px; color: var(--launcher-accent); }
+    .name, .empty { height: 22px; color: var(--launcher-ink); text-align: center; font-size: 15px; font-weight: 500; text-overflow: ellipsis; }
     .name { width: 164px; }
     .empty { width: 100%; }
     .dot, .indicator { width: 6px; height: 6px; border-radius: 8px; background: transparent; }
-    .running, .selected { background: #ffffff; }
+    .running, .selected { background: var(--launcher-dot); }
     .pager { padding: 4px; gap: 2px; }
-    .step, .arrow { background: transparent; border-radius: 18px; padding: 0; justify-content: center; align-items: center; }
+    .step, .arrow { background: transparent; border-radius: var(--launcher-pager-radius); padding: 0; justify-content: center; align-items: center; }
     .step { width: 20px; height: 30px; }
     .arrow { width: 34px; height: 34px; }
-    .chevron { width: 20px; height: 20px; color: #ffffff; pointer-events: none; }
+    .chevron { width: 20px; height: 20px; color: var(--launcher-accent); pointer-events: none; }
     .indicator { background: rgba(255,255,255,0.35); width: 9px; height: 9px; }
-    .indicator.selected { background: #ffffff; }
+    .indicator.selected { background: var(--launcher-dot); }
 </style>

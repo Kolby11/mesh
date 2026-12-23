@@ -1,5 +1,6 @@
 <props>
 {
+    modern = { type = "bool", default = false },
     page = { type = "string", default = "notifications" },
 }
 </props>
@@ -49,6 +50,26 @@
                     <AudioPage />
                 {:else if section.kind == "profile_grid"}
                     <SettingsGroup title={section.title_text} description={section.copy_text} first={section.first}>
+                        {#if props.modern}
+                            <column class="profiles">
+                                {#for row in section.rows key={row.id}}
+                                    <row class="profile-line">
+                                        <box class="swatch" style:background={row.preview.surface}>
+                                            <box class="sample" style:background={row.preview.primary} />
+                                        </box>
+                                        <column class="summary">
+                                            <text class="profile-choice-title">{row.title}</text>
+                                            <text class="profile-choice-meta" hidden={row.layout_text == ""}>{row.layout_text}</text>
+                                        <text class="profile-choice-meta" hidden={row.theme_text == ""}>{row.theme_text}</text>
+                                        </column>
+                                        <button class="select-profile" class:using={row.disabled} disabled={row.disabled} aria-label={row.title} onclick={onAction(row.id)}>
+                                            <icon name={row.disabled and "object-select" or "go-next"} size="14" />
+                                            <text>{row.disabled and t("common.active") or t("pref.switch")}</text>
+                                        </button>
+                                    </row>
+                                {/for}
+                            </column>
+                        {:else}
                         <row class="profile-grid">
                             {#for row in section.rows key={row.id}}
                                 <button class="profile-choice" class:profile-choice-active={row.disabled} disabled={row.disabled} aria-label={row.title} onclick={onAction(row.id)}>
@@ -64,11 +85,13 @@
                                         <box class="profile-preview-accent" style:background={row.preview.primary} />
                                     </box>
                                     <text class="profile-choice-title">{row.title}</text>
-                                    <text class="profile-choice-meta" hidden={row.theme_text == ""}>{row.theme_text}</text>
+                                    <text class="profile-choice-meta" hidden={row.layout_text == ""}>{row.layout_text}</text>
+                                        <text class="profile-choice-meta" hidden={row.theme_text == ""}>{row.theme_text}</text>
                                     <text class="profile-choice-meta profile-choice-state" hidden={not row.disabled}>{t('common.active')}</text>
                                 </button>
                             {/for}
                         </row>
+                        {/if}
                     </SettingsGroup>
                 {:else if section.kind == "objects"}
                     <SettingsGroup title={section.title_text} description={section.copy_text} first={section.first}>
@@ -426,15 +449,7 @@ local function info(id, get)
     return { id = id, kind = "info", label = "pref." .. id, copy = "", get = get }
 end
 
--- Profiles publish only their ids; "gruvbox-folio" reads as "Gruvbox Folio".
-local ACRONYMS = { crt = "CRT", ui = "UI", os = "OS" }
-local function profile_name(id)
-    local words = {}
-    for word in string.gmatch(tostring(id), "[^-_%s]+") do
-        words[#words + 1] = ACRONYMS[word] or (string.upper(string.sub(word, 1, 1)) .. string.sub(word, 2))
-    end
-    return #words > 0 and table.concat(words, " ") or tostring(id)
-end
+local presets = require("@mesh/presets/model")
 
 local NEUTRAL_PREVIEW = {
     surface = "var(--glass-settings-inset)",
@@ -445,46 +460,26 @@ local NEUTRAL_PREVIEW = {
     on_surface = "var(--glass-settings-text-muted)",
 }
 
-local function theme_short_name(id)
-    return string.match(tostring(id or ""), ":([^:]+)$") or tostring(id or "")
-end
-
--- `mesh.packages` publishes only profile ids, so a card is coloured by the
--- theme designed for that shell: the theme of the same short name, else one
--- whose `recommends.composition` names it (`@mesh/glass`,
--- `@mesh/paper-desktop`). The active card uses the same lookup rather than
--- the live theme, so a card describes its shell, not the user's current
--- choice. Service fields are converted on every read, so the theme list is
--- indexed once.
 local function profile_theme_index()
-    local themes = theme and theme.themes
-    local index = { by_name = {}, by_composition = {} }
-    if type(themes) ~= "table" then return index end
-    for _, candidate in ipairs(themes) do
-        if type(candidate) == "table" and candidate.id ~= nil then
-            local id = tostring(candidate.id)
-            index.by_name[theme_short_name(id)] = index.by_name[theme_short_name(id)] or candidate
-            local recommends = type(candidate.recommends) == "table" and candidate.recommends or {}
-            local composition = string.match(tostring(recommends.composition or ""), "^@[%w%-_]+/([%w%-_]+)$")
-            if composition then
-                composition = string.gsub(composition, "%-desktop$", "")
-                index.by_composition[composition] = index.by_composition[composition] or candidate
-            end
-        end
+    local index = { details = packages and packages.profile_details or {}, themes = {} }
+    for _, candidate in ipairs(theme and theme.themes or {}) do
+        if type(candidate.id) == "string" then index.themes[candidate.id] = candidate end
     end
     return index
 end
 
 local function profile_preview(index, profile_id)
-    local source = index.by_name[profile_id] or index.by_composition[profile_id]
+    local detail = index.details[profile_id]
+    local layout, name = presets.describe(detail)
+    local source = detail and index.themes[detail.theme]
     local palette = source and type(source.palette) == "table" and source.palette or {}
     local preview = {}
     for key, fallback in pairs(NEUTRAL_PREVIEW) do
         local value = palette[key]
         preview[key] = (type(value) == "string" and value ~= "" and value ~= "transparent" and value ~= "currentcolor") and value or fallback
     end
-    if source == nil then return preview, t("pref.profile_theme_yours") end
-    return preview, t("pref.profile_theme", { theme = tostring(source.label or theme_short_name(source.id)) })
+    if source and type(source.label) == "string" then name = source.label end
+    return preview, layout, name ~= "" and t("pref.profile_theme", {theme = name}) or ""
 end
 
 local function action(id, action_label, run, extra)
@@ -1639,9 +1634,7 @@ DETAIL.audio = function(id)
     return sections
 end
 
-local ORIENTATION_NAMES = {
-    [0] = "pref.orient.landscape", "pref.orient.portrait", "pref.orient.landscape_flipped", "pref.orient.portrait_flipped",
-}
+local ORIENTATION_NAMES = require("@mesh/settings/orientations")
 
 DETAIL.display = function(id)
     local sections = {}
@@ -1818,7 +1811,7 @@ local function dynamic_sections(page)
             local is_active = id == active
             list[#list + 1] = action("profile:" .. id, is_active and "common.active" or "pref.switch", function()
                 if packages and not is_active then packages.switch_profile(id) end
-            end, { label_text = profile_name(id), copy = "", disabled = is_active, profile_id = id })
+            end, { label_text = presets.name(id), copy = "", disabled = is_active, profile_id = id })
         end
         if #list == 0 then list[1] = info("profiles_empty", function() return t("pref.unavailable") end) end
         local function dock_side() return settings and type(settings.layout) == "table" and settings.layout.dock_side or {} end
@@ -1960,7 +1953,7 @@ local function build_view(page)
         if def.description then row.copy_text = def.description end
         if def.profile_id then
             profile_themes = profile_themes or profile_theme_index()
-            row.preview, row.theme_text = profile_preview(profile_themes, def.profile_id)
+            row.preview, row.layout_text, row.theme_text = profile_preview(profile_themes, def.profile_id)
         end
         if def.kind == "stepper" then
             row.value_text = format_value(def, value)
@@ -2300,8 +2293,8 @@ end
 
     .profile-grid { width: 100%; gap: 14px; flex-wrap: wrap; padding: 6px var(--glass-settings-group-inset) 12px; }
     .profile-choice {
-        min-width: 124px;
-        flex-basis: 20%;
+        min-width: 175px;
+        flex-basis: 29%;
         flex-grow: 0;
         flex-direction: column;
         min-height: 76px;
@@ -2433,4 +2426,12 @@ end
     .pref-meter { width: 100%; height: 6px; border-radius: var(--glass-radius-round); background: var(--color-surface-container-highest); }
     .pref-meter::fill { background: var(--color-primary); border-radius: var(--glass-radius-round); }
     .pref-meter-text { text-align: right; }
+    .profiles { width: 100%; background: #222222; border-radius: 14px; padding: 0px 14px; }
+    .profile-line { width: 100%; height: 66px; align-items: center; gap: 14px; border-bottom: 1px solid #313131; }
+    .swatch { width: 66px; height: 42px; border-radius: 8px; align-items: center; justify-content: center; }
+    .sample { width: 40px; height: 22px; border-radius: 5px; }
+    .summary { flex: 1; gap: 3px; }
+    .select-profile { border: 1px solid #414141; border-radius: 18px; padding: 6px 12px; gap: 6px; align-items: center; color: #ededed; background: transparent; }
+    .select-profile:hover { background: #343434; }
+    .using { border-color: #227bcb; color: #51aaff; }
 </style>

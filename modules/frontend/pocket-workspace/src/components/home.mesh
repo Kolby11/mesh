@@ -213,4 +213,11 @@ end)
     .pocket-app-more-chip:hover { background: var(--pocket-card-raised); }
     .pocket-app-more-count { height: 22px; font-size: 18px; font-weight: 600; color: var(--pocket-dim); }
     .pocket-app-dot { position: absolute; left: 28px; top: 66px; width: 6px; height: 6px; border-radius: 3px; background: var(--pocket-lime); }
+
+    @container (max-height: 880px) {
+        .pocket-lock { top: 38px; }
+        .pocket-lock-hours, .pocket-lock-minutes { height: 176px; font-size: 192px; }
+        .pocket-glance { padding-top: 16px; }
+        .pocket-dock-area { margin-top: 24px; }
+    }
 </style>

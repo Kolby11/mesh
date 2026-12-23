@@ -1,0 +1,133 @@
+<props>
+{ mountain = { type = "bool", default = false } }
+</props>
+<template>
+    <column class="canvas" class:mountain={props.mountain}>
+        <row class="tile" aria-label={t("weather")}>
+            <column class="left">
+                <text class="city">{wx.available and wx.location or t("weather")}</text>
+                <text class="degrees">{wx.available and wx.temperature_short or "—"}</text>
+                <icon name={wx.icon} size="25" />
+                <text class="description">{wx.available and condition or t("waiting")}</text>
+                <text class="description" hidden={not wx.available}>{bounds}</text>
+            </column>
+            <row class="hours">
+                {#for entry in hours key={entry.index}}
+                    <column class="hour">
+                        <text>{entry.label}</text>
+                        <icon name={entry.icon} size="24" />
+                        <text>{entry.temp}</text>
+                    </column>
+                {/for}
+            </row>
+        </row>
+        <row class="tile calendar" aria-label={t("calendar")}>
+            <column class="left">
+                {#if props.mountain}
+                    <text class="stamp">{stamp}</text>
+                {:else}
+                    <text class="weekday">{weekday}</text>
+                    <text class="number">{day}</text>
+                    <box class="space" />
+                    <text class="month">{month}</text>
+                {/if}
+            </column>
+            <column class="grid">
+                {#for week in weeks key={week.id}}
+                    <row class="week">
+                        {#for cell in week.cells key={cell.index}}
+                            <box class="cell" class:today={cell.today}>
+                                <text class="digit" class:caption={week.id == 0}>{cell.value}</text>
+                            </box>
+                        {/for}
+                    </row>
+                {/for}
+            </column>
+        </row>
+    </column>
+</template>
+<script lang="luau">
+local t = import("mesh.i18n","t")
+local weather = require("@mesh/weather/model")
+local clock = require("@mesh/clock/model")
+wx = {}
+condition = ""
+bounds = ""
+hours = {}
+stamp = ""
+day = ""
+weekday = ""
+month = ""
+weeks = {}
+effect(function()
+    wx = weather.current()
+    local key = "weather." .. wx.condition
+    local label = t(key)
+    condition = label ~= key and label or wx.condition
+    bounds = "↑ " .. wx.high_text .. "   ↓ " .. wx.low_text
+    local nextHours = {}
+    for i,entry in weather.hourly(4) do
+        table.insert(nextHours,{index=i,label=os.date("%H",entry.time).."h",icon=entry.icon,temp=entry.temperature_short})
+    end
+    hours = nextHours
+end)
+local function calendar()
+    local c = clock.parts()
+    stamp = c.hh .. ":" .. c.mm
+    day = tostring(c.day)
+    weekday = mesh.locale.upper(c.weekday_name)
+    month = c.month_name .. " " .. tostring(c.year)
+    local first = (c.weekday-2-(c.day-1))%7
+    local last = os.date("*t",os.time({year=c.year,month=c.month+1,day=0,hour=12})).day
+    local result = {}
+    for row=0,math.ceil((first+last)/7) do
+        local cells = {}
+        for col=1,7 do
+            local num = (row-1)*7+col-first
+            local text = ""
+            if row == 0 then
+                local label = mesh.locale.format_weekday(os.time({year=2024,month=1,day=col,hour=12}),"short")
+                text = label:sub(1,(utf8.offset(label,2) or 2)-1)
+            elseif num >= 1 and num <= last then text = tostring(num) end
+            cells[col] = {index=col,value=text,today=num==c.day}
+        end
+        table.insert(result,{id=row,cells=cells})
+    end
+    weeks = result
+end
+calendar()
+task.every(60000,calendar,{align="minute"})
+</script>
+<style>
+    .canvas { width: 100%; padding: 20px; gap: 20px; exclusive-zone: none; color: #ffffff; }
+    .tile { width: 450px; height: 214px; background: rgba(99,111,144,0.54); backdrop-filter: blur(26px); border: 1px solid rgba(255,255,255,0.18); border-radius: 30px; padding: 18px 22px; align-items: center; }
+    .left { width: 198px; height: 176px; border-right: 1px solid rgba(255,255,255,0.25); }
+    .city { font-size: 20px; font-weight: 650; height: 27px; max-width: 185px; text-overflow: ellipsis; text-wrap: none; }
+    .left icon { flex-shrink: 0; }
+    .degrees { height: 67px; line-height: 1.05; font-size: 62px; font-weight: 300; }
+    .description { font-size: 16px; height: 22px; }
+    .hours { padding-left: 9px; gap: 4px; }
+    .hour { width: 45px; font-size: 16px; font-weight: 600; align-items: center; gap: 10px; }
+    .space { flex-grow: 1; }
+    .weekday { font-weight: 750; color: #ff9a8d; font-size: 16px; }
+    .number { height: 90px; font-size: 76px; line-height: 1.1; font-weight: 300; }
+    .month { font-size: 17px; }
+    .grid { padding-left: 13px; }
+    .week { gap: 3px; }
+    .cell { width: 25px; height: 25px; align-items: center; justify-content: center; }
+    .digit { font-size: 14px; font-weight: 600; }
+    .today { border-radius: 13px; background: #fa685c; }
+    .caption { color: #d3dbef; }
+    .mountain { gap: 12px; padding-top: 178px; }
+    .mountain .tile { width: 350px; height: 146px; padding: 9px 14px; background: #172335aa; border-radius: 21px; }
+    .mountain .calendar { position: absolute; top: 20px; left: 20px; }
+    .mountain .left { width: 153px; height: 125px; justify-content: center; }
+    .mountain .city { height: 22px; font-size: 16px; }
+    .mountain .degrees { height: 39px; font-size: 35px; }
+    .mountain .week { height: 18px; }
+    .mountain .description { font-size: 12px; height: 16px; }
+    .mountain .hour { width: 35px; font-size: 12px; }
+    .mountain .cell { width: 17px; height: 18px; }
+    .mountain .digit { font-size: 11px; }
+    .stamp { font-size: 46px; font-weight: 650; }
+</style>

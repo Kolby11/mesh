@@ -271,6 +271,28 @@ fn answered_failed_calls(shell: &Shell) -> usize {
         .count()
 }
 
+#[test]
+fn applied_profile_switch_can_retire_its_caller_without_a_lifecycle_error() {
+    let mut shell = Shell::new();
+    for (call_id, module_id, instance_id) in [
+        (1, "@mesh/profile-menu", "@mesh/atlas-bar#default/import:ProfileMenu"),
+        (2, "@mesh/settings", "@mesh/settings#default"),
+    ] {
+        shell.pending_service_call_routes.insert(
+            call_id,
+            crate::shell::types::ServiceCallRoute {
+                interface: "mesh.packages".to_string(),
+                module_id: module_id.to_string(),
+                instance_id: instance_id.to_string(),
+                generation: 0,
+            },
+        );
+        shell.settle_core_service_call(call_id, Ok(()));
+        assert!(!shell.pending_service_call_routes.contains_key(&call_id));
+        assert!(!shell.diagnostics.snapshot().iter().any(|entry| entry.module_id == module_id));
+    }
+}
+
 /// A `switch_profile` call is answered with the transaction's outcome, so a
 /// rejected switch reaches the caller at once instead of reading as applied.
 #[test]

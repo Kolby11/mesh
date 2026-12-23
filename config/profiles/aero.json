@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 3,
+  "from": {
+    "module": "@mesh/aero"
+  },
+  "settings": {
+    "shell": {
+      "theme": {
+        "active": "@mesh/frutiger-aero:frutiger-aero"
+      },
+      "render": {
+        "backdrop": {
+          "image": "/home/kolby/Pictures/Wallpapers/Bliss.png"
+        }
+      }
+    }
+  }
+}

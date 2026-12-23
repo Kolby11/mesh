@@ -581,7 +581,7 @@ end
 local function rule_lines(out)
     -- MESH animates its own surfaces; a compositor layer animation would play
     -- on top. Surfaces that opt into blur carry a `:blur` namespace suffix.
-    out[#out + 1] = "hl.layer_rule({ match = { namespace = \"^@mesh/\" }, no_anim = true })"
+    out[#out + 1] = "hl.layer_rule({ match = { namespace = \"^@mesh/.*$\" }, no_anim = true })"
     out[#out + 1] = "hl.layer_rule({ match = { namespace = \"^@mesh/.*:blur$\" }, blur = true, ignore_alpha = 0 })"
 end
 
@@ -720,6 +720,8 @@ function generate_config(config, tokens, plugin)
     local rules = {}
     if parts.rendering then
         rule_lines(rules)
+    elseif parts.glass then
+        rules[#rules + 1] = 'hl.layer_rule({ match = { namespace = "^@mesh/compact-controls#.*$" }, no_anim = true })'
     end
     local live = table.concat(body, "\n")
     local file = table.concat(header, "\n") .. "\n"
@@ -751,7 +753,9 @@ end
 
 local function eval(code)
     if code == "" then return true end
-    local result = mesh.exec("hyprctl", { "eval", code })
+    -- hyprctl reads an argument that starts with "-" as a flag, and the code
+    -- starts with a comment.
+    local result = mesh.exec("hyprctl", { "eval", "\n" .. code })
     if not result.success or not (result.stdout or ""):find("ok", 1, true) then
         return false, (result.stderr ~= "" and result.stderr) or result.stdout or "hyprctl eval failed"
     end
@@ -885,6 +889,12 @@ local function sync(self, force)
             end
         elseif storage.glass_was_on == true then
             release_plugin(storage)
+        elseif state.enabled then
+            -- A profile switch can replace the provider while Hyprland keeps
+            -- the previous Lua globals. Retire only Mesh's active layer rules.
+            -- We have no ownership record here, so leave the plugin loaded.
+            live = "if MESH_GLASS and MESH_GLASS.on and MESH_GLASS_APPLY then\n"
+                .. GLASS_OFF .. "\nend\n" .. live
         end
         local ok, err = eval(live)
         if not ok then

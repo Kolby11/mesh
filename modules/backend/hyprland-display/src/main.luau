@@ -332,7 +332,7 @@ local function monitor_code(output, scale, hdr, mode, x, y, transform)
 end
 
 local function monitor_disabled_code(name)
-    return string.format('hl.monitor({ output = "%s", disable = true })', name)
+    return string.format('hl.monitor({ output = "%s", disabled = true })', name)
 end
 
 -- Odd transforms are quarter turns: the logical box swaps axes.

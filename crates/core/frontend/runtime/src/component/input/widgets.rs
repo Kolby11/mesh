@@ -1,5 +1,6 @@
 use super::super::*;
 use mesh_core_elements::Prop;
+use mesh_core_wayland::WHEEL_AXIS_UNITS_PER_DETENT;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::component) struct PressedTargetSnapshot {
@@ -112,9 +113,6 @@ pub(in crate::component) const LONG_PRESS_DELAY: Duration = Duration::from_milli
 const TAP_MAX_DURATION: Duration = LONG_PRESS_DELAY;
 const DOUBLE_TAP_DELAY: Duration = Duration::from_millis(350);
 const TOUCH_SLOP: f32 = 12.0;
-/// The continuous axis value libinput reports for one wheel detent, so a
-/// touchpad step and a wheel click reach `onscroll` with the same delta.
-const FINGER_SCROLL_NOTCH: f32 = 15.0;
 
 fn touch_target_key(tree: &WidgetNode, x: f32, y: f32) -> Option<String> {
     const TOUCH_EVENTS: [&str; 9] = [
@@ -916,7 +914,7 @@ impl FrontendSurfaceComponent {
     ///
     /// Finger deltas arrive as a stream of fractional pixels; a handler that
     /// steps a value per event would race through its range. The motion is
-    /// collected and sent as one wheel notch per [`FINGER_SCROLL_NOTCH`].
+    /// collected and sent as one wheel notch per [`WHEEL_AXIS_UNITS_PER_DETENT`].
     /// `Some` means an `onscroll` element owns the motion, even before it
     /// adds up to a step, so an enclosing scroll region does not also move.
     pub(super) fn dispatch_finger_scroll_steps(
@@ -937,10 +935,10 @@ impl FrontendSurfaceComponent {
         };
         total_x += dx;
         total_y += dy;
-        let notches = |total: f32| (total / FINGER_SCROLL_NOTCH).trunc();
+        let notches = |total: f32| (total / WHEEL_AXIS_UNITS_PER_DETENT).trunc();
         let (step_x, step_y) = (notches(total_x), notches(total_y));
-        total_x -= step_x * FINGER_SCROLL_NOTCH;
-        total_y -= step_y * FINGER_SCROLL_NOTCH;
+        total_x -= step_x * WHEEL_AXIS_UNITS_PER_DETENT;
+        total_y -= step_y * WHEEL_AXIS_UNITS_PER_DETENT;
         self.finger_scroll_steps = Some((hit.key.to_string(), total_x, total_y));
         if step_x == 0.0 && step_y == 0.0 {
             return Ok(Some(Vec::new()));
@@ -949,8 +947,8 @@ impl FrontendSurfaceComponent {
             tree,
             x,
             y,
-            step_x * FINGER_SCROLL_NOTCH,
-            step_y * FINGER_SCROLL_NOTCH,
+            step_x * WHEEL_AXIS_UNITS_PER_DETENT,
+            step_y * WHEEL_AXIS_UNITS_PER_DETENT,
         )
         .map(|requests| Some(requests.unwrap_or_default()))
     }

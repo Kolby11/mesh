@@ -2,7 +2,7 @@
   --scrollbar-thickness: 8px;
   --scrollbar-radius: 4px;
   --scrollbar-track-color: transparent;
-  --scrollbar-thumb-color: color-mix(in srgb, var(--color-outline) 55%, transparent);
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-on-surface) 60%, transparent);
   --color-selection-background: var(--color-primary-container);
   --color-selection-foreground: var(--color-on-primary-container);
   --icon-size-sm: 16px;

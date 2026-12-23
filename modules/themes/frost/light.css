@@ -2,7 +2,7 @@
   --scrollbar-thickness: 10px;
   --scrollbar-radius: 5px;
   --scrollbar-track-color: color-mix(in srgb, var(--color-on-surface) 8%, transparent);
-  --scrollbar-thumb-color: color-mix(in srgb, var(--color-primary) 45%, transparent);
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-primary) 95%, transparent);
   --color-selection-background: #1f6fc0;
   --color-selection-foreground: #ffffff;
   --effect-backdrop-blur-surface-radius: 0px;
@@ -40,7 +40,7 @@
   --color-on-surface-variant: #465564;
   --color-outline: #8fa9c4;
   --color-outline-variant: #c5d0db;
-  --color-primary: #2b7fd0;
+  --color-primary: #2478c6;
   --color-on-primary: #ffffff;
   --color-primary-container: #d2e6f8;
   --color-on-primary-container: #0f3a66;

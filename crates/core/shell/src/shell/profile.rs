@@ -811,13 +811,13 @@ pub(super) fn interface_catalog_for_graph(
 /// every consumer of the grant map already fails that module closed. One
 /// bad module never withholds grants from the rest.
 pub(super) fn candidate_capabilities(
-    policy: &CapabilityPolicy,
     graph: &InstalledModuleGraph,
     modules: &HashMap<String, ModuleInstance>,
 ) -> (
     Arc<HashMap<String, EffectiveCapabilities>>,
     Vec<(String, mesh_core_capability::CapabilityPolicyError)>,
 ) {
+    let policy = graph.capability_policy();
     let mut effective = HashMap::with_capacity(modules.len());
     let mut failures = Vec::new();
     for (module_id, module) in modules {
@@ -1519,7 +1519,7 @@ impl Shell {
         // edit must reach grants and backend launches.
         let candidate_modules = super::discovery::graph_module_instances(graph, &self.modules);
         let (effective_capabilities, capability_failures) =
-            candidate_capabilities(&self.capability_policy, graph, &candidate_modules);
+            candidate_capabilities(graph, &candidate_modules);
         let (mut candidates, statuses) = backend_launch_candidates_from_graph_with_capabilities(
             graph,
             &candidate_modules,
@@ -2548,6 +2548,12 @@ impl Shell {
             .filter(|(_, root)| root.is_active())
             .map(|(instance_id, root)| (instance_id.clone(), root.module.clone()))
             .collect::<HashMap<_, _>>();
+        if let Some((_, error)) = capability_failures
+            .iter()
+            .find(|(id, _)| root_modules.values().any(|root| root == id))
+        {
+            reject_candidate!(error.to_string());
+        }
         let existing_surface_modules = self
             .components
             .iter()

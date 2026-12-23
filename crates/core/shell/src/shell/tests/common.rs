@@ -981,6 +981,7 @@ pub(super) struct PopoverHarnessState {
     /// The component has no dirty state of its own.
     pub(super) clean: bool,
     pub(super) render_calls: usize,
+    pub(super) surface_exits: Vec<bool>,
     pub(super) exiting_paints: Vec<bool>,
     /// The closing child keys the shell last handed the component.
     pub(super) closing_keys: Vec<String>,
@@ -1009,6 +1010,7 @@ impl Default for PopoverHarnessState {
             animation_child_only: false,
             clean: false,
             render_calls: 0,
+            surface_exits: Vec::new(),
             exiting_paints: Vec::new(),
             closing_keys: Vec::new(),
             child_inputs: Vec::new(),
@@ -1037,6 +1039,10 @@ impl PopoverHarnessComponent {
 }
 
 impl super::types::ShellComponent for PopoverHarnessComponent {
+    fn set_surface_exiting(&mut self, exiting: bool) {
+        self.state.lock().unwrap().surface_exits.push(exiting);
+    }
+
     fn id(&self) -> &str {
         &self.surface_id
     }

@@ -1,7 +1,8 @@
 <props>
 {
-    side = { type = "enum", options = { "bottom", "top", "right", "bottom-end", "top-end" }, default = "bottom" },
-    surface = { type = "color", default = "var(--effect-backdrop-blur-popup-background)", label = "Menu background" },
+    flat = { type = "bool", default = true },
+    side = { type = "enum", options = { "bottom", "top", "right", "left", "bottom-end", "top-end" }, default = "bottom" },
+    surface = { type = "color", default = "var(--color-surface)", label = "Menu background" },
     outline = { type = "color", default = "var(--color-outline-variant)", label = "Menu border" },
     radius = { type = "size", default = "var(--radius-lg)", label = "Menu corner radius" },
     ink = { type = "color", default = "var(--color-on-surface)", label = "Row text" },
@@ -21,12 +22,12 @@
         anchor-ref="profileButton"
         anchor={anchor_for(props.side)}
         gravity={gravity_for(props.side)}
-        offset-x={props.side == "right" and 8 or 0}
+        offset-x={props.side == "right" and 8 or props.side == "left" and -8 or 0}
         offset-y={props.side:find("^bottom") and 8 or props.side:find("^top") and -8 or 0}
         open-on="click"
     >
         <column
-            class="menu"
+            class="menu" class:flat={props.flat}
         >
             <row class="menu-heading">
                 <text class="menu-title">{t("title")}</text>
@@ -36,7 +37,7 @@
             </row>
             {#if searchable}<input ref="profileFilter" class="filter" value={query} oninput={onFilter} onkeydown={onFilterKey} aria-label={t("filter")} placeholder={t("filter")} />{/if}
             {#if status_text ~= ""}<text class="status" class:status-error={status_error} role="status">{status_text}</text>{/if}
-            <scroll-area class="results" style={list_style} aria-label={t("profiles")}>
+            <scroll-area class="profile-results" style={list_style} aria-label={t("profiles")}>
                 {#if empty}<text class="empty" role="status">{t("empty")}</text>{/if}
                 <column class="rows" role="menu" aria-label={t("profiles")}>
                     {#for profile in profiles key={profile.id}}
@@ -51,7 +52,10 @@
                             aria-label={profile.display}
                             aria-checked={profile.active}
                         >
-                            <text class="row-label">{profile.display}</text>
+                            <column class="preset-copy">
+                                <text class="row-label">{profile.display}</text>
+                                <text class="preset-detail" hidden={profile.summary == ""}>{profile.summary}</text>
+                            </column>
                             <icon class="row-check" name="object-select" size="16" hidden={not profile.active} />
                         </button>
                     {/for}
@@ -68,8 +72,8 @@ local packages = require("mesh.packages")
 -- The "-end" sides grow toward the start edge from the trigger's end edge, so
 -- a trigger beside the screen's end edge keeps its menu inside the output
 -- instead of leaving the compositor to slide it flush against that edge.
-local ANCHORS = { bottom = "bottom", top = "top", right = "top-right", ["bottom-end"] = "bottom-right", ["top-end"] = "top-right" }
-local GRAVITIES = { bottom = "bottom", top = "top", right = "bottom-right", ["bottom-end"] = "bottom-left", ["top-end"] = "top-left" }
+local ANCHORS = { bottom = "bottom", top = "top", right = "top-right", left = "top-left", ["bottom-end"] = "bottom-right", ["top-end"] = "top-right" }
+local GRAVITIES = { bottom = "bottom", top = "top", right = "bottom-right", left = "bottom-left", ["bottom-end"] = "bottom-left", ["top-end"] = "top-left" }
 function anchor_for(side) return ANCHORS[side] or "bottom" end
 function gravity_for(side) return GRAVITIES[side] or "bottom" end
 
@@ -93,15 +97,8 @@ local switch_token = nil
 -- machine; past this the request is reported as not taken.
 local SWITCH_TIMEOUT_MS = 30000
 
--- Matches the Settings Shell Layout cards, so a profile reads the same in both.
-local ACRONYMS = { crt = "CRT", ui = "UI", os = "OS" }
-local function label(id)
-    local words = {}
-    for word in string.gmatch(id, "[^-_%s]+") do
-        words[#words + 1] = ACRONYMS[word] or (string.upper(string.sub(word, 1, 1)) .. string.sub(word, 2))
-    end
-    return #words > 0 and table.concat(words, " ") or id
-end
+local presets = require("@mesh/presets/model")
+local label = presets.name
 
 local function searchWords(text)
     local words = {}
@@ -140,15 +137,18 @@ effect(function()
     local installed = packages.profiles or {}
     searchable = #installed > 6
     local words = searchWords(searchable and query or "")
+    local details = packages.profile_details or {}
     local labelCounts = {}
     for _, id in installed do
         local name = label(id)
-        if not matches(string.lower(name), words) then continue end
+        local summary = presets.summary(details[id])
+        if not matches(string.lower(name .. " " .. summary), words) then continue end
         local key = string.lower(name)
         labelCounts[key] = (labelCounts[key] or 0) + 1
         list[#list + 1] = {
             id = id,
             label = name,
+            summary = summary,
             row_ref = "profile_" .. id,
             active = id == active,
             pending = id == requested,
@@ -162,7 +162,7 @@ effect(function()
     -- A searchable list keeps the height it opened with while filtering: a
     -- shrinking popup would be repositioned by the compositor, often off-screen.
     local visible_rows = searchable and 6 or math.max(1, #list)
-    list_style = string.format("height: %dpx;", visible_rows * 40)
+    list_style = string.format("height: %dpx;", visible_rows * 54)
 end)
 
 function onFilter(value)
@@ -278,7 +278,7 @@ end
     }
 
     .menu {
-        width: 240px;
+        width: 338px;
         gap: 4px;
         padding: 10px;
         border-radius: prop(radius);
@@ -289,8 +289,8 @@ end
         animation: menu-in 220 cubic-bezier(0.05, 0.7, 0.1, 1) both;
     }
 
-    .results, .filter, .rows { width: 100%; }
-    .rows { gap: 4px; }
+    .profile-results, .filter, .rows { width: 100%; }
+    .rows { gap: 4px; padding-right: 20px; }
     .empty {
         height: 20px;
         margin: 8px 10px;
@@ -325,6 +325,8 @@ end
         color: var(--color-on-error-container);
     }
 
+    .menu.flat { backdrop-filter: none; box-shadow: none; }
+
     .menu-heading { width: 100%; height: 24px; justify-content: space-between; align-items: center; }
 
     .clear {
@@ -353,7 +355,7 @@ end
 
     .row {
         width: 100%;
-        height: 36px;
+        height: 50px;
         padding: 0 10px;
         justify-content: space-between;
         align-items: center;
@@ -375,6 +377,8 @@ end
         background: prop(row_hover);
     }
 
+    .row:focus-visible { outline-offset: -2px; }
+
     .row:active {
         transform: scale(var(--animation-scale-press));
         transition-duration: var(--animation-duration-fast);
@@ -389,6 +393,10 @@ end
     .row-pending {
         opacity: 0.6;
     }
+
+    .preset-copy { flex-grow: 1; flex-shrink: 1; min-width: 0; gap: 1px; color: inherit; }
+    .preset-detail { height: 17px; font-size: var(--typography-size-xs); color: prop(muted_ink); text-overflow: ellipsis; }
+    .row-active .preset-detail { color: prop(on_accent); }
 
     .row-label {
         flex-shrink: 1;

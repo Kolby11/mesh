@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 3,
+  "from": {
+    "module": "@mesh/rammi"
+  },
+  "settings": {
+    "shell": {
+      "theme": {
+        "active": "@mesh/graphite:graphite"
+      },
+      "fonts": {
+        "ui_family": "JetBrainsMono Nerd Font"
+      }
+    }
+  }
+}

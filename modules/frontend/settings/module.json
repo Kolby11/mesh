@@ -98,6 +98,7 @@
         "service.diagnostics.control"
       ],
       "modules": {
+        "@mesh/presets": ">=0.1.0",
         "@mesh/sounds-interface": "^1.0.0",
         "@mesh/notifications-interface": ">=1.0.0",
         "@mesh/apps-interface": ">=1.0.0",
@@ -129,6 +130,7 @@
     },
     "entry": "src/main.mesh",
     "provides": {
+      "components": { "panel": { "entry": "src/main.mesh" } },
       "libraries": [
         {
           "namespace": "@mesh/settings",

@@ -6,13 +6,14 @@ local test = require("mesh.test")
 
 test("the active profile is a checked, labelled row", function(h)
     local ui = h.mount()
-    h.expect(ui:text()).contains("Switch shell")
+    h.expect(ui:text()).contains("Switch preset")
     local row = ui:find({ role = "menuitemradio" })
-    h.expect(row.name).equals("Test")
+    h.expect(row.attrs["aria-label"]).equals("Test")
+    h.expect(ui:find({ class = "row-label" }).text).equals("Test")
     h.expect(row.attrs["aria-checked"]).equals("true")
     h.expect(row.classes).contains("row-active")
     h.expect(ui:find({ class = "row-check" }).visible).truthy()
-    h.expect(ui:find({ class = "rows" }).attrs["aria-label"]).equals("Profiles")
+    h.expect(ui:find({ class = "rows" }).attrs["aria-label"]).equals("Presets")
     -- Fewer than seven profiles need no filter.
     h.expect(ui:query({ ref = "profileFilter" })).missing()
     h.expect(ui:query({ class = "empty" })).missing()
@@ -20,7 +21,10 @@ end)
 
 test("the list is as tall as its rows", function(h)
     local ui = h.mount()
-    h.expect(ui:find({ class = "results" }).rect.height).equals(40)
+    local viewport = ui:find({ class = "profile-results" }).rect
+    local row = ui:find({ role = "menuitemradio" }).rect
+    h.expect(viewport.height).equals(54)
+    h.expect(viewport.x + viewport.width - row.x - row.width).above(14)
 end)
 
 test("choosing the active profile starts no switch", function(h)
@@ -37,6 +41,6 @@ end)
 
 test("labels follow the shell's language", function(h)
     local ui = h.mount({ settings = { shell = { i18n = { locale = "sk" } } } })
-    h.expect(ui:text()).contains("Prepnúť prostredie").lacks("Switch shell")
-    h.expect(ui:find({ role = "menuitemradio" }).name).equals("Test")
+    h.expect(ui:text()).contains("Prepnúť predvoľbu").lacks("Switch preset")
+    h.expect(ui:find({ role = "menuitemradio" }).attrs["aria-label"]).equals("Test")
 end)

@@ -17,7 +17,7 @@
         <box class="folio-rule-thin" />
 
         <row class="folio-masthead">
-            <text class="folio-clock" aria-label={t("masthead.time", { time = clock_label })}>{clock_label}</text>
+            <text class="folio-clock" class:long-time={utf8.len(clock_label) > 5} aria-label={t("masthead.time", { time = clock_label })}>{clock_label}</text>
             <column class="folio-masthead-side">
                 <text class="folio-weekday">{weekday_label}</text>
                 <text class="folio-date">{date_label}</text>
@@ -387,9 +387,9 @@ end
 
     .folio-pages { width: 100%; flex-grow: 1; min-height: 0; gap: 0; padding-top: 34px; }
 
-    .folio-page { flex-grow: 1; flex-basis: 0; min-width: 0; gap: 8px; }
+    .folio-page { height: 100%; overflow-y: auto; flex-grow: 1; flex-basis: 0; min-width: 0; gap: 8px; }
     .folio-page-left { padding-right: 28px; }
-    .folio-page-right { padding-left: 28px; }
+    .folio-page-right { padding: 0 16px 0 28px; }
 
     /* The binding fold: a soft shadow on both sides of a hairline. */
     .folio-gutter {
@@ -669,5 +669,43 @@ end
         font-size: 11px;
         letter-spacing: 2px;
         color: var(--folio-aqua);
+    }
+
+    @container (max-width: 2050px) {
+        .folio-clock.long-time { font-size: 190px; }
+    }
+
+    @container (max-width: 1800px) {
+        .folio { padding: 0 42px 64px 42px; }
+        .folio-masthead { height: 184px; gap: 26px; }
+        .folio-clock { height: 184px; font-size: 166px; }
+        .folio-clock.long-time { font-size: 136px; }
+        .folio-weekday { height: 52px; font-size: 44px; }
+        .folio-date { height: 28px; font-size: 22px; }
+        .folio-weather { width: 390px; padding-left: 18px; }
+        .folio-weather-temp { height: 92px; font-size: 80px; }
+        .folio-weather-condition { height: 34px; font-size: 24px; }
+        .folio-gutter { width: 72px; }
+        .folio-story { gap: 20px; }
+        .folio-art-frame { width: 170px; }
+        .folio-art { width: 170px; height: 170px; }
+        .folio-quote { font-size: 42px; }
+    }
+
+    @container (max-width: 1450px) {
+        .folio-masthead { height: 156px; gap: 20px; }
+        .folio-clock { height: 156px; font-size: 140px; }
+        .folio-clock.long-time { font-size: 108px; }
+        .folio-weather { width: 360px; }
+    }
+
+    @container (max-height: 920px) {
+        .folio-pages { padding-top: 20px; }
+        .folio-quote-mark { height: 88px; font-size: 132px; }
+        .folio-quote { font-size: 36px; }
+        .folio-attribution { font-size: 18px; }
+        .folio-entry { height: 32px; }
+        .folio-entry-name { height: 28px; font-size: 20px; }
+        .folio-kicker-gap { margin-top: 12px; }
     }
 </style>

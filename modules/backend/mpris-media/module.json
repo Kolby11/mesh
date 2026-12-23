@@ -49,6 +49,18 @@
         "label": "MPRIS (playerctl)",
         "priority": 100
       }
-    ]
+    ],
+    "provides": {
+      "settings": {
+        "namespace": "@mesh/mpris-media",
+        "schema": {
+          "prefer_spotify": {
+            "type": "boolean",
+            "default": false,
+            "description": "Prefer Spotify when multiple players are present."
+          }
+        }
+      }
+    }
   }
 }

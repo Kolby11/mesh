@@ -1,0 +1,8 @@
+local test = require("mesh.test")
+test("forecast and current month",function(h)
+    local ui = h.mount({width=1280,services={["mesh.weather"]={available=true,location="Bratislava",temperature=26,condition="clear",high=29,low=18,unit="C",is_day=true,hourly={{time=h.now(),condition="clear",temperature=26},{time=h.now()+3600,condition="cloudy",temperature=27},{time=h.now()+7200,condition="clear",temperature=28},{time=h.now()+10800,condition="clear",temperature=25}}}}})
+    h.advance(350)
+    h.expect(ui:diagnostics()).count(0)
+    h.expect(ui:text()).contains("Bratislava")
+    h.expect(ui:all({class="today"})).count(1)
+end)

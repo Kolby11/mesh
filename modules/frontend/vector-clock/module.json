@@ -1,0 +1,21 @@
+{
+  "name": "@mesh/vector-clock",
+  "version": "0.1.0",
+  "description": "Angular weekday badge, local time and date.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "capabilities": [
+        "locale.read"
+      ],
+      "modules": {
+        "@mesh/clock": ">=0.1.0"
+      }
+    },
+    "entry": "src/main.mesh",
+    "theme": {
+      "independent": true
+    }
+  }
+}

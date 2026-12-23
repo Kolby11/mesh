@@ -47,10 +47,7 @@
           },
           "volume_up": "()",
           "volume_down": "()",
-          "toggle_mute": {
-            "signature": "()",
-            "stateBinding": { "field": "muted", "toggle": true }
-          },
+          "toggle_mute": "()",
           "play_sound": "(path: string) -> Result"
         },
         "events": { "VolumeChanged": { "device_id": "string", "level": "float" } },

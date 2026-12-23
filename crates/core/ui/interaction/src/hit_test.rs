@@ -476,7 +476,13 @@ fn find_focus_node_with_bounds_by_key_affine<'a>(
             .map(|bounds| (node, bounds));
     }
     let child_world = child_world_transform(world, node);
-    let child_clips = push_node_clip(clips, node, world);
+    // A promoted popup owns a separate surface. The source bar's clip and
+    // collapsed wrapper must not hide keyboard targets on that surface.
+    let child_clips = if promoted_wrapper {
+        AffineClipStack::default()
+    } else {
+        push_node_clip(clips, node, world)
+    };
     node.children.iter().find_map(|child| {
         find_focus_node_with_bounds_by_key_affine(child, key, child_world, &child_clips, promoted)
     })
@@ -1801,6 +1807,31 @@ mod tests {
             hit.bounds,
             find_node_bounds_by_key(&root, "scroll-owner", 0.0, 0.0).unwrap()
         );
+    }
+
+    #[test]
+    fn promoted_keyboard_targets_escape_the_bar_clip_but_keep_inner_clips() {
+        use mesh_core_elements::style::Overflow;
+
+        let mut bar = indexed_tree(2, 1);
+        bar.children[0].children.clear();
+        bar.layout.height = 10.0;
+        bar.computed_style.overflow_y = Overflow::Hidden;
+        assert!(find_node_with_bounds_by_key(&bar, "cell-1-0").is_none());
+        let popup = &mut bar.children[1];
+        popup.mark_promoted_popover();
+        popup.layout.height = 0.0;
+        popup.computed_style.overflow_y = Overflow::Hidden;
+        assert!(find_focus_node_with_bounds_by_key(&bar, "cell-1-0").is_some());
+        assert!(find_node_with_bounds_by_key(&bar, "cell-1-0").is_none());
+
+        let mut list = indexed_tree(2, 1);
+        list.layout.height = 10.0;
+        list.computed_style.overflow_y = Overflow::Hidden;
+        bar.children[1].children.clear();
+        bar.children[1].children.push(list);
+        assert!(find_focus_node_with_bounds_by_key(&bar, "cell-0-0").is_some());
+        assert!(find_focus_node_with_bounds_by_key(&bar, "cell-1-0").is_none());
     }
 
     #[test]

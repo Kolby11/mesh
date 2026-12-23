@@ -1,5 +1,6 @@
 <props>
 {
+    edition = { type = "enum", options = { "frost", "aero", "wayhorn" }, default = "frost" },
     view = { type = "enum", options = { "taskbar", "desktop" }, default = "taskbar", label = t("var.view", "Surface") },
 }
 </props>
@@ -7,11 +8,11 @@
 <template>
     {#if props.view == "desktop"}
         <box class="fr-root-desktop">
-            <Desktop />
+            <Desktop edition={props.edition} />
         </box>
     {:else}
         <column class="fr-root-taskbar">
-            <Taskbar />
+            <Taskbar edition={props.edition} />
         </column>
     {/if}
 </template>

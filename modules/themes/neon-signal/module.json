@@ -1,0 +1,48 @@
+{
+  "name": "@mesh/neon-signal",
+  "version": "0.1.0",
+  "description": "Near-black panels, cyan traces and signal red highlights.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "theme",
+    "uses": {
+      "modules": {
+        "@mesh/material": ">=0.1.0"
+      }
+    },
+    "contributes": {
+      "themes": [
+        {
+          "id": "neon-signal",
+          "label": "Neon Signal",
+          "modes": {
+            "dark": "theme.css"
+          },
+          "default_mode": "dark",
+          "mode_metadata": {
+            "dark": {
+              "color_scheme": "dark",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.2",
+          "extends": "@mesh/material:material",
+          "recommends": {
+            "fonts": [
+              "JetBrainsMono NF",
+              "JetBrainsMono Nerd Font",
+              "JetBrains Mono",
+              "Hack",
+              "Noto Sans"
+            ],
+            "icons": [
+              "Papirus-Dark"
+            ],
+            "compositor_glass": false,
+            "composition": "@mesh/cyberpunk"
+          }
+        }
+      ]
+    }
+  }
+}

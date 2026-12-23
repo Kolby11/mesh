@@ -1,8 +1,8 @@
 {
-  "theme.pinned": "This shell keeps its own theme",
-  "theme.shared": "This theme is shared by all your shells",
-  "theme.pin": "Keep for this shell only",
-  "theme.unpin": "Use in all shells",
+  "theme.pinned": "This preset has its own theme",
+  "theme.shared": "Presets without a pinned theme share this theme",
+  "theme.pin": "Keep for this preset",
+  "theme.unpin": "Make this the shared theme",
   "theme.current": "Theme: {name}",
   "coverage.summary": "Restyles {tuned} parts of this shell. {defaults} others use the standard look.",
   "coverage.independent": "Parts with their own look: {count}.",

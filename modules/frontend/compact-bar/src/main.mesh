@@ -1,0 +1,166 @@
+<props>
+{ variant = { type = "enum", options = { "minimal", "lickintosh", "forest" }, default = "minimal" } }
+</props>
+<template>
+    <row class="bar" class:forest={props.variant == "forest"} class:mac={props.variant == "lickintosh"}>
+        {#if props.variant == "minimal"}
+            <button class="capsule" title={t("dashboard")} onclick={dashboard} aria-label={recording and t("recording").." "..elapsed or t("dashboard")}>
+                <box class="dot" class:recording={recording} />
+                <text>{recording and elapsed or time}</text>
+                <icon name="settings" size="15" />
+            </button>
+        {:else}
+            <row class="side">
+                {#if props.variant == "forest"}
+                    <row class="island">
+                        {#for desk in desks key={desk.id}}
+                            <button class="slot" class:active={desk.active} aria-label={t("workspace") .. " " .. tostring(desk.id)} onclick={focus(desk.id)} aria-pressed={desk.active}>
+                                <box class="dot" class:bright={desk.active} />
+                            </button>
+                        {/for}
+                        <button onclick={previous} disabled={not song.has_track} aria-label={t("previous")}><icon name="media-skip-backward" size="17" /></button>
+                        <button onclick={play} disabled={not song.has_track} aria-label={t("play")}><icon name={song.icon} size="19" /></button>
+                        <button onclick={nextSong} disabled={not song.has_track} aria-label={t("next")}><icon name="media-skip-forward" size="17" /></button>
+                        <button class="title" onclick={launcher}><text class="song">{song.has_track and song.title or t("search")}</text></button>
+                    </row>
+                {:else}
+                    <button class="brand" onclick={launcher}><icon name="computer" size="20" /><text>{device.os_name ~= "" and device.os_name or "Linux"}</text></button>
+                {/if}
+            </row>
+            {#if props.variant == "forest"}
+                <button class="island stamp" ref="clock" onclick={dashboard} aria-label={t("dashboard")}><text>{date}</text></button>
+            {:else}
+                <button class="notch" ref="clock" onclick={dashboard} aria-label={t("dashboard")}>
+                    <icon name={song.has_track and song.icon or volume.icon} size="16" />
+                    <text class="song">{song.has_track and song.title or time}</text>
+                </button>
+            {/if}
+            <row class="side right">
+                <row class="island">
+                    {#if props.variant == "forest"}
+                        <shape type="bars" class="spectrum" values={visual.bars} min="0.13" aria-hidden="true" />
+                        {#for item in items key={item.id}}
+                            <button onclick={activate(item.id)} aria-label={item.name}><icon name={item.icon} src={item.src} size="15" /></button>
+                        {/for}
+                    {:else}
+                        <button aria-label="Bluetooth" onclick={dashboard}><icon name="bluetooth" size="18" /></button>
+                        <button aria-label="Wi-Fi" onclick={dashboard}><icon name="wifi" size="18" /></button>
+                        <button onclick={launcher} aria-label={t("search")}><icon name="system-search" size="19" /></button>
+                    {/if}
+                    <button ref="outputMute" onclick={mute} disabled={not volume.available} aria-pressed={volume.muted} title={t(volume.muted and "unmute" or "mute")} aria-label={t(volume.muted and "unmute" or "mute")}><icon class="output-glyph" name={volume.icon} size="18" /><text>{volume.text}</text></button>
+                    <button aria-label={t("power")} ref="power" aria-haspopup="true">
+                        <icon name={battery.present and battery.icon or "power-profile"} size="19" />
+                        <text hidden={not battery.present}>{battery.text}</text>
+                        <Power />
+                    </button>
+                    <button ref="profileButton" aria-haspopup="true" aria-label={t("switch")} title={t("switch")}><icon name="view-dual" size="18" /></button>
+                    <ProfileMenu side="bottom-end" />
+                    <button onclick={settings} title={t("settings")} aria-label={t("settings")}><icon name="settings" size="18" /></button>
+                    <button onclick={dashboard} aria-label={t("notices")}>
+                        <text hidden={props.variant == "forest"}>{date}</text>
+                        <icon name={inbox.dnd and "notifications-disabled" or "notifications"} size="18" />
+                        <text>{tostring(inbox.count)}</text>
+                    </button>
+                    <button onclick={wallpaper} aria-label={t("walls")}><box class="led" class:recording={recording} /></button>
+                </row>
+            </row>
+        {/if}
+    </row>
+</template>
+<script lang="luau">
+local ProfileMenu = require("@mesh/profile-menu")
+local t = import("mesh.i18n","t")
+local Power = require("@mesh/power-flyout")
+local recorder = require("mesh.recorder")
+recording = false
+elapsed = ""
+local timer
+local function updateTimer()
+    if not recording or recorder.started_at <= 0 then return end
+    local sec = math.max(0, os.time() - recorder.started_at)
+    elapsed = string.format("%d:%02d", math.floor(sec/60), sec%60)
+    timer = task.delay(1000, updateTimer)
+end
+effect(function()
+    if timer then task.cancel(timer) timer = nil end
+    recording = recorder.available and recorder.recording
+    elapsed = t("recording")
+    if recording and props.variant == "minimal" then updateTimer() end
+end)
+local clock = require("@mesh/clock/model")
+local wm = require("@mesh/workspaces/model")
+local media = require("@mesh/media/model")
+local power = require("@mesh/power/model")
+local audio = require("@mesh/audio/model")
+local notices = require("@mesh/notifications/model")
+local tray = require("mesh.tray")
+visual = require("mesh.visualizer")
+device = require("mesh.device")
+time = ""
+date = ""
+desks = {}
+song = {}
+volume = {}
+battery = {}
+inbox = {}
+items = {}
+local function tick()
+    local c = clock.parts()
+    time = (props.variant == "minimal" and tostring((c.hour24 + 11) % 12 + 1) or c.hh) .. ":" .. c.mm
+    date = c.weekday_short .. " " .. c.dd .. " " .. c.month_short .. " " .. time
+    if props.variant == "forest" then date = mesh.locale.lower(date) end
+end
+tick()
+task.every(60000,tick,{align="minute"})
+effect(function()
+    desks = wm.list({min_slots=5,max_slots=5})
+    song,volume,battery,inbox = media.now_playing(),audio.volume(),power.battery(),notices.status()
+    local visible = {}
+    for _,app in tray.items or {} do
+        if app.status ~= "Passive" and #visible < 4 then
+            local name = app.icon_name or ""
+            local path = name:sub(1,1) == "/"
+            table.insert(visible,{id=app.id,name=app.title ~= "" and app.title or app.id,icon=path and "" or name,src=path and name or app.icon_pixmap or ""})
+        end
+    end
+    items = visible
+end)
+function activate(id) tray.activate(id,0,0) end
+function focus(id) wm.focus(id) end
+function dashboard() mesh.shell.toggle_surface("@mesh/compact-controls") end
+function launcher() mesh.shell.toggle_surface("@mesh/launchpad") end
+function wallpaper() mesh.shell.toggle_surface("@mesh/wallpaper-parallax") end
+function settings() mesh.shell.toggle_surface("@mesh/settings") end
+function mute() audio.toggle_mute() end
+function play() media.toggle() end
+function previous() media.previous() end
+function nextSong() media.next() end
+</script>
+<style>
+    .bar { width: 100%; height: 40px; padding: 0 8px; align-items: flex-start; justify-content: center; color: #fafafa; font-size: 15px; }
+    .forest { height: 34px; font-family: "JetBrainsMono Nerd Font"; color: #e4e3d6; }
+    .mac { height: 34px; background: rgba(15,20,36,0.24); backdrop-filter: blur(20px); }
+    button { padding: 0 4px; background: transparent; gap: 5px; height: 29px; align-items: center; justify-content: center; color: inherit; border-radius: 12px; }
+    button:hover { background: rgba(170,170,155,0.23); }
+    .side { flex-basis: 0; flex-grow: 1; min-width: 0; }
+    .right { justify-content: flex-end; }
+    .island { height: 30px; border-radius: 15px; padding-inline: 8px; align-items: center; }
+    .forest .island { background: rgba(21,21,12,0.91); border: 1px solid #545341; }
+    .forest icon { color: #d3cf79; }
+    .forest .stamp { background: rgba(21,21,12,0.91); }
+    .stamp { padding-inline: 14px; }
+    .dot, .led { width: 9px; height: 9px; border-radius: 6px; background: #e2e1d6; }
+    .led { width: 12px; height: 12px; background: #f4ada8; }
+    .active { border-bottom: 2px solid #cecb79; border-radius: 0; }
+    .recording { background: #fa4848; }
+    .bright { width: 12px; height: 12px; background: #cecb79; }
+    .slot { width: 29px; min-width: 0; }
+    .song { max-width: 205px; text-overflow: ellipsis; text-wrap: none; }
+    .spectrum { width: 68px; height: 14px; gap: 1px; background: #cecb79; }
+    .capsule, .notch { background: rgba(10,12,17,0.84); border-radius: 22px; gap: 11px; height: 34px; padding-inline: 13px; }
+    .capsule { margin-top: 6px; background: #1c2026; }
+    .notch { min-width: 170px; }
+    .notch .song { max-width: 160px; }
+    .brand { gap: 14px; padding-left: 15px; font-weight: 700; }
+    @container (max-width: 1150px) { .spectrum, .title { display: none; } .slot { width: 19px; } }
+</style>

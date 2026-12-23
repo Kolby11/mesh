@@ -332,13 +332,14 @@ function onActivate(id) apps.activate(id) end
         transform: scale(var(--animation-scale-press));
         transition-duration: var(--animation-duration-fast);
     }
-    .cluster { animation: island-in 420ms var(--animation-curves-bezier-emphasized-decelerate) both; }
-    .cluster-center { animation-delay: 65ms; }
-    .cluster-end { animation-delay: 120ms; }
-    @keyframes island-in {
-        from { opacity: 0; transform: translateY(-16px) scale(0.96); }
-        to { opacity: 1; transform: translateY(0px) scale(1); }
+    .cluster {
+        transition-property: opacity, transform;
+        transition-duration: 420ms;
+        transition-timing-function: var(--animation-curves-bezier-emphasized-decelerate);
     }
+    .cluster-center { transition-delay: 65ms; }
+    .cluster-end { transition-delay: 120ms; }
+    .cluster.mesh-surface-entering { opacity: 0; transform: translateY(-16px) scale(0.96); }
     @container (max-width: 1500px) {
         .bar { gap: 6px; margin: 8px 4px 0; }
         .cluster { gap: 5px; }

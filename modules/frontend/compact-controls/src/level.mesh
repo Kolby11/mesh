@@ -1,0 +1,63 @@
+<props>
+{ light = { type = "bool", default = false } }
+</props>
+<template>
+    <box class="lv-pillar" class:lv-focused={focused}>
+        <box class="lv-level" style:height={fill} />
+        <icon class="lv-symbol" class:lv-dark={value > 22} name={symbol} size="25" />
+        <slider class="lv-slide" ref="control" onfocus={gain} onblur={lose} min="0" max="100" value={value} onchange={change} disabled={not available} aria-label={t(props.light and "light" or "volume")} />
+        <box class="lv-touch" title={hint} onscroll={wheel} aria-hidden="true" onpointerdown={press} onpointermove={move} onpointerup={release} />
+    </box>
+</template>
+<script lang="luau">
+local t = import("mesh.i18n","t")
+local audio = require("@mesh/audio/model")
+local light = require("@mesh/brightness/model")
+focused = false
+hint = ""
+value = 0
+available = false
+symbol = "audio-volume-high"
+fill = "0%"
+effect(function()
+    local data = props.light and light.level() or audio.volume()
+    value = data.muted and 0 or data.percent
+    available = data.available
+    symbol = props.light and "display-brightness-high" or data.icon
+    fill = tostring(value) .. "%"
+    hint = t(props.light and "light" or "volume") .. " · " .. (available and fill or "—")
+end)
+function change(v)
+    if props.light then light.set(v) else audio.set(v) end
+end
+function gain() focused = true end
+function lose() focused = false end
+function wheel(event)
+    if not available then return end
+    local dy = event.delta.y
+    if props.light then light.step(dy, 5) else audio.step(dy, 5) end
+end
+local dragging = false
+local function adjust(event)
+    local bounds = event.current_target.bounds
+    change(math.clamp(math.round(100 * (bounds.bottom - event.pointer.y) / (bounds.bottom - bounds.top)), 0, 100))
+end
+function press(event)
+    dragging = available and event.pointer.button == 0x110
+    if dragging then refs.control:focus() adjust(event) end
+end
+function move(event)
+    if dragging and available then adjust(event) end
+end
+function release() dragging = false end
+</script>
+<style>
+    .lv-pillar { width: 89px; height: 190px; overflow: hidden; border-radius: 45px; background: var(--dial-track); }
+    .lv-level { position: absolute; left: 0; bottom: 0; width: 100%; background: var(--dial-active); }
+    .lv-symbol { position: absolute; left: 32px; bottom: 21px; color: var(--dial-ink); }
+    .lv-dark { color: var(--dial-active-ink); }
+    .lv-slide { position: absolute; width: 100%; height: 100%; opacity: 0.001; pointer-events: none; }
+    .lv-slide:focus-visible { outline: none; }
+    .lv-focused { outline: 2px solid var(--dial-focus); outline-offset: 3px; }
+    .lv-touch { position: absolute; width: 100%; height: 100%; }
+</style>

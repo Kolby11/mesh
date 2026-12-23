@@ -1,0 +1,90 @@
+<props>
+{
+    board_scale = { type = "number", default = 1, min = 0.1, max = 4 },
+}
+</props>
+
+<template>
+    <row class="chronograph" aria-label={label}>
+        <row class="weekday" aria-hidden="true">
+            {#for glyph in letters key={glyph.index}}
+                <shape class="letter" type="path" view-box="0 0 50 86" d={glyph.path} fill-rule="evenodd" />
+            {/for}
+        </row>
+        <shape class="slash" type="polygon" points="98,0 100,0 2,100 0,100" />
+        <shape class="plate" type="polygon" points="13,0 100,0 100,100 0,100" />
+        <row class="digits" aria-hidden="true">
+            {#for glyph in digits key={glyph.index}}
+                <shape class="digit" class:colon={glyph.index == 3} type="path" view-box="0 0 32 44" d={glyph.path} fill-rule="evenodd" />
+            {/for}
+        </row>
+        <text class="date" style:height={date_height} style:font-size={date_size} style:transform={text_transform}>{date}</text>
+    </row>
+</template>
+
+<script lang="luau">
+date_height = computed(function() return tostring(52 * props.board_scale) .. "px" end)
+date_size = computed(function() return tostring(28 * props.board_scale) .. "px" end)
+text_transform = computed(function() return string.format("scale(%.6f)", 1 / props.board_scale) end)
+
+local clock = require("@mesh/clock/model")
+local days = { "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT" }
+local alphabet = {
+    S = "M18 0H50V21H23L18 31H50V68L34 86H0V65H29V53H0V29Z",
+    A = "M0 0H34L50 26V86H31V56H19V86H0Z M19 20V38H30Z",
+    T = "M0 0H50V20H35V86L15 69V20H0Z",
+    U = "M0 0H19V65H31V0H50V68L34 86H0Z",
+    N = "M0 0H18L33 38V0H50V86H33L17 48V86H0Z",
+    M = "M0 0H17L25 24L33 0H50V86H34V42L25 62L16 42V86H0Z",
+    O = "M16 0H50V68L34 86H0V20Z M19 21V65H31V21Z",
+    E = "M0 0H50V20H19V33H43V51H19V66H50L35 86H0Z",
+    W = "M0 0H16V47L25 26L34 47V0H50V86H33L25 65L17 86H0Z",
+    D = "M0 0H34L50 21V65L34 86H0Z M19 21V65H30V21Z",
+    H = "M0 0H19V32H31V0H50V86H31V53H19V86H0Z",
+    F = "M0 0H50V21H19V34H42L34 54H19V86L0 68Z",
+    R = "M0 0H36L50 18V47L39 55L50 86H30L19 55V86H0Z M19 20V36H31V20Z",
+    I = "M0 0H50V19H35V67H50L34 86H0V67H15V19H0Z",
+    ["0"] = "M9 0H23Q32 0 32 9V35Q32 44 23 44H9Q0 44 0 35V9Q0 0 9 0Z M12 11H20V33H12Z",
+    ["1"] = "M3 0H22V32H30V44H2V32H10V12H3Z",
+    ["2"] = "M1 0H24Q32 0 32 8V20Q32 27 24 27H12V33H32V44H0V24Q0 17 8 17H20V11H1Z",
+    ["3"] = "M1 0H24Q32 0 32 8V16L27 22L32 27V36Q32 44 24 44H1V33H20V27H7V17H20V11H1Z",
+    ["4"] = "M0 0H12V21H18V0H30V21H32V32H30V44H18V32H0Z",
+    ["5"] = "M1 0H31V11H13V16H24Q32 16 32 24V36Q32 44 24 44H1V33H20V27H1Z",
+    ["6"] = "M9 0H30V11H12V16H24Q32 16 32 24V36Q32 44 24 44H8Q0 44 0 36V9Q0 0 9 0Z M12 26V34H20V26Z",
+    ["7"] = "M0 0H32V11L18 44H5L19 11H0Z",
+    ["8"] = "M8 0H24Q32 0 32 8V17L27 22L32 27V36Q32 44 24 44H8Q0 44 0 36V27L5 22L0 17V8Q0 0 8 0Z M12 10V17H20V10Z M12 27V34H20V27Z",
+    ["9"] = "M8 0H24Q32 0 32 8V36Q32 44 24 44H2V33H20V28H8Q0 28 0 20V8Q0 0 8 0Z M12 10V18H20V10Z",
+    [":"] = "M0 5H32V20H0Z M0 25H32V40H0Z",
+}
+
+local function glyphs(value)
+    local result = {}
+    for i = 1, #value do
+        result[i] = { index = i, path = alphabet[value:sub(i, i)] }
+    end
+    return result
+end
+
+letters, digits, date, label = {}, {}, "", ""
+local function tick()
+    local p = clock.parts()
+    letters = glyphs(days[p.weekday])
+    digits = glyphs(p.hh .. ":" .. p.mm)
+    date = string.upper(mesh.locale.format_date(p.now, "long"))
+    label = mesh.locale.format_date(p.now, "full") .. " " .. p.time
+end
+effect(tick)
+task.every(60000, tick, { align = "minute" })
+</script>
+
+<style>
+    .chronograph { width: 580px; height: 188px; }
+    .weekday { position: absolute; top: 52px; left: 0; gap: 2px; }
+    .letter { width: 50px; height: 88px; background: #597bad; }
+    .slash { position: absolute; left: 135px; top: 0; width: 88px; height: 188px; background: #597bad; }
+    .plate { position: absolute; left: 200px; top: 23px; width: 279px; height: 81px; background: #597bad; }
+    .digits { position: absolute; left: 255px; top: 41px; gap: 5px; }
+    .digit { width: 31px; height: 44px; background: #011538; }
+    .colon { width: 14px; }
+    .date { position: absolute; top: 104px; left: 198px; transform-origin: 0% 0%; line-height: 1.2; font-weight: 350; color: #6385b6; }
+</style>

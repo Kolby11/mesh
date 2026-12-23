@@ -1,0 +1,15 @@
+{
+  "weather": "Weather",
+  "waiting": "Waiting for forecast",
+  "calendar": "Calendar",
+  "weather.title": "Weather",
+  "weather.waiting": "Waiting for forecast",
+  "weather.clear": "Clear",
+  "weather.partly-cloudy": "Partly cloudy",
+  "weather.cloudy": "Cloudy",
+  "weather.fog": "Fog",
+  "weather.drizzle": "Drizzle",
+  "weather.rain": "Rain",
+  "weather.snow": "Snow",
+  "weather.storm": "Thunderstorm"
+}

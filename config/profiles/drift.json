@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 3,
+  "revision": 1,
+  "from": {
+    "module": "@mesh/drift"
+  },
+  "roots": {},
+  "backgroundServices": [],
+  "providers": {},
+  "resources": {},
+  "nodeSlots": {},
+  "settings": {
+    "shell": {
+      "keyboard": {
+        "assigned": {
+          "@mesh/glass-dock#default": {
+            "grid": "a"
+          }
+        }
+      },
+      "render": {
+        "backdrop": {
+          "image": "/home/kolby/Pictures/Wallpapers/forest.jpg"
+        }
+      },
+      "theme": {
+        "active": "@mesh/onyx:onyx"
+      }
+    }
+  }
+}

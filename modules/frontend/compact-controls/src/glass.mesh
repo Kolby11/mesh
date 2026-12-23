@@ -1,0 +1,119 @@
+<template>
+    <column class="li-center">
+        <row class="li-line">
+            <column class="li-stack">
+                <button class="li-btn li-tile li-link" onclick={wifiToggle} disabled={not wifi.available} aria-pressed={wifi.wifi_enabled} aria-label="Wi-Fi">
+                    <box class="li-badge" class:li-enabled={wifi.wifi_enabled}><icon name="wifi" size="27" /></box>
+                    <column><text class="li-name">Wi-Fi</text><text class="li-sub">{connection}</text></column>
+                </button>
+                <row class="li-line">
+                    <button class="li-btn li-tile li-round" onclick={screen} aria-label={t("display")}><icon name="video-display" size="32" /></button>
+                    <button class="li-btn li-tile li-round" class:li-enabled={blue.powered} disabled={not blue.available} aria-pressed={blue.powered} onclick={blueToggle} aria-label="Bluetooth"><icon name="bluetooth" size="35" /></button>
+                </row>
+            </column>
+            <column class="li-player li-tile">
+                {#if song.art ~= ""}
+                    <image class="li-album" src={song.art} alt="" />
+                {:else}
+                    <box class="li-album"><icon name="audio-x-generic" size="40" /></box>
+                {/if}
+                <text class="li-track">{song.has_track and song.title or t("silent")}</text>
+                <row class="li-transport">
+                    <button class="li-btn li-key" onclick={previous} disabled={not song.has_track} aria-label={t("previous")}><icon name="media-skip-backward" size="30" /></button>
+                    <button class="li-btn li-key" onclick={play} disabled={not song.has_track} aria-label={t("play")}><icon name={song.icon} size="34" /></button>
+                    <button class="li-btn li-key" onclick={nextSong} disabled={not song.has_track} aria-label={t("next")}><icon name="media-skip-forward" size="30" /></button>
+                </row>
+            </column>
+        </row>
+        <row class="li-line">
+            <button class="li-btn li-tile li-link" class:li-enabled={notices.dnd} aria-pressed={notices.dnd} onclick={dnd} aria-label={t("quiet")}><icon name="notifications-disabled" size="25" /><text class="li-name">{t("quiet")}</text></button>
+            <button class="li-btn li-tile li-round" class:li-enabled={idle.inhibited} disabled={not idle.available} onclick={awake} aria-label={t("awake")}><icon name="keep-awake" size="30" /></button>
+            <button class="li-btn li-tile li-round" onclick={wallpaper} aria-label={t("walls")}><icon name="preferences-desktop-wallpaper" size="30" /></button>
+        </row>
+        <row class="li-line">
+            <button class="li-btn li-tile li-link" onclick={screen} aria-label={t("theme")}><icon name="settings" size="28" /><column><text class="li-name">{t("theme")}</text><text class="li-sub">{themeName}</text></column></button>
+            <button class="li-btn li-tile li-round" onclick={search} aria-label={t("search")}><icon name="system-search" size="31" /></button>
+            <button class="li-btn li-tile li-round" onclick={mute} disabled={not volume.available} aria-label={t("mute")}><icon name={volume.icon} size="31" /></button>
+        </row>
+        <row class="li-tile li-strip">
+            <icon name="display-brightness-low" size="22" />
+            <slider class="li-slider" min="0" max="100" value={light.percent} onchange={setLight} disabled={not light.available} aria-label={t("light")} />
+            <icon name="display-brightness-high" size="26" />
+        </row>
+        <row class="li-tile li-strip">
+            <icon name="audio-volume-low" size="22" />
+            <slider class="li-slider" min="0" max="100" value={volume.percent} onchange={setVolume} disabled={not volume.available} aria-label={t("volume")} />
+            <icon name="audio-volume-high" size="26" />
+        </row>
+        <button class="li-btn li-tile li-edit" onclick={screen}><text>{t("settings")}</text></button>
+    </column>
+</template>
+<script lang="luau">
+local t = import("mesh.i18n","t")
+local media = require("@mesh/media/model")
+local sound = require("@mesh/audio/model")
+local backlight = require("@mesh/brightness/model")
+local network = require("@mesh/network/model")
+local bt = require("@mesh/bluetooth/model")
+local inbox = require("@mesh/notifications/model")
+local theme = require("mesh.theme")
+idle = require("mesh.idle")
+wifi = {}
+blue = {}
+notices = {}
+light = {}
+volume = {}
+song = {}
+connection = ""
+themeName = ""
+effect(function()
+    wifi,blue,notices = network.status(),bt.status(),inbox.status()
+    connection = wifi.ssid ~= "" and wifi.ssid or (wifi.kind == "ethernet" and "Ethernet" or t("offline"))
+    themeName = (theme.current or theme.theme_id or ""):gsub("^.*:", ""):gsub("%-", " ")
+    light,volume,song = backlight.level(),sound.volume(),media.now_playing()
+end)
+function wifiToggle() network.toggle_wifi() end
+function blueToggle() bt.toggle() end
+function dnd() inbox.toggle_dnd() end
+function awake() idle.set_inhibited(not idle.inhibited) end
+function setLight(v) backlight.set(v) end
+function setVolume(v) sound.set(v) end
+function mute() sound.toggle_mute() end
+function previous() media.previous() end
+function nextSong() media.next() end
+function play() media.toggle() end
+local function show(id)
+    mesh.shell.hide_surface("@mesh/compact-controls")
+    mesh.shell.show_surface(id)
+end
+function screen() show("@mesh/settings") end
+function wallpaper() show("@mesh/wallpaper-parallax") end
+function search() show("@mesh/launchpad") end
+</script>
+<style>
+    .li-center, .li-stack, .li-line { gap: 14px; align-items: center; }
+    .li-center { width: 410px; color: var(--tile-ink); }
+    .li-btn, .li-badge, .li-album { align-items: center; justify-content: center; padding: 0; color: var(--tile-ink); background: transparent; }
+    .li-tile { border-radius: 46px; background: var(--tile-panel); backdrop-filter: blur(30px); border: 1px solid var(--tile-rim); }
+    .li-link, .li-round { height: 92px; flex-shrink: 0; }
+    .li-link { width: 198px; gap: 12px; }
+    .li-round { width: 92px; }
+    .li-badge { width: 52px; height: 52px; border-radius: 26px; background: var(--tile-badge); }
+    .li-enabled { background: var(--tile-active); color: var(--tile-active-ink); }
+    .li-btn:hover { background: var(--tile-hover); }
+    .li-btn:disabled { opacity: 0.55; }
+    .li-name, .li-sub, .li-track { max-width: 140px; height: 24px; font-size: 16px; font-weight: 650; text-wrap: none; text-overflow: ellipsis; }
+    .li-sub { max-width: 106px; font-size: 13px; font-weight: 450; color: var(--tile-dim); }
+    .li-player { flex-shrink: 0; width: 198px; height: 198px; padding: 18px; gap: 7px; }
+    .li-album { width: 74px; height: 74px; border-radius: 14px; background: var(--tile-badge); object-fit: cover; }
+    .li-track { max-width: 158px; }
+    .li-transport { width: 100%; justify-content: space-between; }
+    .li-key { width: 44px; height: 44px; border-radius: 22px; }
+    .li-strip { width: 410px; height: 92px; padding-inline: 21px; gap: 16px; align-items: center; }
+    .li-slider { flex-grow: 1; height: 40px; }
+    .li-slider::track { height: 6px; border-radius: 3px; background: var(--tile-track); }
+    .li-slider::fill { height: 6px; border-radius: 3px; background: var(--tile-ink); }
+    .li-slider::thumb { width: 10px; height: 10px; background: var(--tile-ink); border-radius: 5px; }
+    .li-edit { padding: 8px 26px; height: 38px; }
+    @container (max-height: 740px) { .li-center { transform-origin: 100% 0%; transform: scale(0.82); } }
+</style>

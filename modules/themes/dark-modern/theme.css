@@ -1,0 +1,42 @@
+:root {
+    --color-background: #101010;
+    --color-surface: #111111;
+    --color-surface-container: #212121;
+    --color-surface-container-low: #191919;
+    --color-surface-container-high: #292929;
+    --color-surface-container-highest: #363636;
+    --color-surface-variant: #282828;
+    --color-primary: #1076cf;
+    --color-primary-container: #143859;
+    --color-on-primary: #ffffff;
+    --color-on-surface: #e8e9ed;
+    --color-on-surface-variant: #abb0ba;
+    --color-outline-variant: #353535;
+    --window-radius: 15px;
+    --window-border-width: 1px;
+    --window-border-active: #247bc2;
+    --window-border-inactive: #242424aa;
+    --window-gap-inner: 4px;
+    --window-gap-outer: 8px;
+    --window-shadow: 0 5px 18px #00000066;
+    --window-blur: 24px;
+}
+@module "@mesh/glass-material" {
+  :root {
+    --glass-settings-surface: linear-gradient(to bottom, #101010, #101010);
+    --glass-settings-backdrop: none;
+    --glass-settings-toolbar: #101010;
+    --glass-settings-solid: #101010;
+    --glass-settings-sidebar: #212121;
+    --glass-settings-rim: #363636;
+    --glass-settings-inset: #222222;
+    --glass-settings-text: #e8e9ed;
+    --glass-settings-text-muted: #a4a8b1;
+    --glass-settings-selected: linear-gradient(to bottom, #172b3b, #142634);
+    --glass-settings-selected-text: #72bcff;
+    --glass-settings-row-padding: 10px;
+    --glass-settings-heading-size: 19px;
+    --glass-radius-window: 20px;
+    --glass-radius-card: 14px;
+  }
+}

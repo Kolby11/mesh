@@ -8,7 +8,7 @@
 
         <column class="kiln-tile kiln-tile-cream kiln-clock-tile" aria-label={clock_label}>
             <text class="kiln-clock-day">{weekday}</text>
-            <text class="kiln-clock-time">{clock}</text>
+            <text class="kiln-clock-time" class:long-time={utf8.len(clock) > 5}>{clock}</text>
             <row class="kiln-clock-foot">
                 <text class="kiln-clock-date">{date_label}</text>
                 <box class="kiln-fill" />
@@ -204,6 +204,7 @@ function nextTrack() if media_ready then media.next() end end
     .kiln-clock-tile { left: 132px; top: 132px; width: 372px; height: 246px; justify-content: center; }
     .kiln-clock-day { height: 30px; font-size: 24px; font-style: italic; color: var(--kiln-glaze-copper-deep); }
     .kiln-clock-time { height: 112px; font-size: 104px; font-weight: 700; line-height: 1.05; color: var(--kiln-ink); font-features: "tnum"; }
+    .kiln-clock-time.long-time { font-size: 62px; }
     .kiln-clock-foot { width: 100%; align-items: center; }
     .kiln-clock-date { height: 22px; font-size: 16px; color: var(--kiln-ink); }
     .kiln-clock-mark { height: 22px; font-size: 13px; letter-spacing: 2px; color: var(--kiln-glaze-copper-deep); }

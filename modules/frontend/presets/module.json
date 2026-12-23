@@ -1,0 +1,14 @@
+{
+  "name": "@mesh/presets",
+  "version": "0.1.0",
+  "description": "Desktop preset names and layout descriptions for the switcher and Settings.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "library",
+    "provides": {
+      "libraries": [
+        { "namespace": "@mesh/presets", "path": "lib" }
+      ]
+    }
+  }
+}

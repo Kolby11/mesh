@@ -1,0 +1,194 @@
+{
+  "name": "@mesh/compact-controls",
+  "version": "0.1.0",
+  "description": "Compact control center",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.audio": ">=1.0",
+        "mesh.brightness": ">=1.0",
+        "mesh.power": ">=1.0",
+        "mesh.network": ">=1.0",
+        "mesh.bluetooth": ">=1.0",
+        "mesh.idle": ">=1.1",
+        "mesh.notifications": ">=1.0",
+        "mesh.wallpapers": ">=1.1",
+        "mesh.theme": ">=1.0",
+        "mesh.wm": ">=1.2",
+        "mesh.media": ">=1.0",
+        "mesh.visualizer": ">=1.0",
+        "mesh.system": ">=1.0",
+        "mesh.power-profile": ">=1.0"
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.audio.read",
+        "service.audio.control",
+        "service.brightness.read",
+        "service.brightness.control",
+        "service.power.read",
+        "service.network.read",
+        "service.network.control",
+        "service.bluetooth.read",
+        "service.bluetooth.control",
+        "service.idle.read",
+        "service.idle.control",
+        "service.notifications.read",
+        "service.notifications.control",
+        "service.wallpapers.read",
+        "service.theme.control",
+        "service.wm.read",
+        "service.wm.control",
+        "service.media.read",
+        "service.media.control",
+        "service.visualizer.read",
+        "service.system.read",
+        "service.power-profile.read",
+        "service.power-profile.control"
+      ],
+      "modules": {
+        "@mesh/audio": ">=0.1.0",
+        "@mesh/brightness": ">=0.1.0",
+        "@mesh/clock": ">=0.1.0",
+        "@mesh/power": ">=0.1.0",
+        "@mesh/network": ">=0.1.0",
+        "@mesh/bluetooth": ">=0.1.0",
+        "@mesh/notifications": ">=0.1.0",
+        "@mesh/workspaces": ">=0.1.0",
+        "@mesh/media": ">=0.1.0",
+        "@mesh/system": ">=0.1.0",
+        "@mesh/power-profile-interface": ">=0.1.0",
+        "@mesh/profile-menu": ">=0.1.0",
+        "@mesh/power-flyout": ">=0.1.0"
+      },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "iconRequirements": {
+        "required": [
+          "wifi",
+          "bluetooth",
+          "notifications-disabled",
+          "keep-awake",
+          "system-search",
+          "settings",
+          "media-skip-backward",
+          "media-skip-forward",
+          "audio-volume-high",
+          "display-brightness-high",
+          "preferences-desktop-wallpaper",
+          "computer",
+          "battery-full",
+          "notifications",
+          "window-close",
+          "power-profile",
+          "system-shutdown",
+          "video-display",
+          "audio-x-generic",
+          "clock"
+        ]
+      }
+    },
+    "theme": {
+      "independent": true,
+      "tokens": {
+        "console.panel": "var(--color-surface)",
+        "console.rim": "var(--color-outline-variant)",
+        "console.ink": "var(--color-on-surface)",
+        "console.rule": "var(--color-primary)",
+        "console.meter": "var(--color-surface-container-highest)",
+        "console.accent": "var(--color-primary)",
+        "console.art": "var(--color-surface-container)",
+        "console.hover": "var(--color-surface-container-high)",
+        "console.radius": "var(--radius-lg)",
+        "dial.panel": "var(--color-surface)",
+        "dial.ink": "var(--color-on-surface)",
+        "dial.dim": "var(--color-on-surface-variant)",
+        "dial.tick": "var(--color-outline)",
+        "dial.key": "var(--color-surface-container-high)",
+        "dial.active": "var(--color-primary)",
+        "dial.active.ink": "var(--color-on-primary)",
+        "dial.hover": "var(--color-surface-container-highest)",
+        "dial.active.hover": "var(--color-primary)",
+        "dial.focus": "var(--color-on-surface)",
+        "dial.track": "var(--color-surface)",
+        "tile.panel": "var(--color-surface)",
+        "tile.rim": "var(--color-outline-variant)",
+        "tile.ink": "var(--color-on-surface)",
+        "tile.badge": "var(--color-surface-container-high)",
+        "tile.active": "var(--color-primary)",
+        "tile.active.ink": "var(--color-on-primary)",
+        "tile.hover": "var(--color-surface-container-highest)",
+        "tile.dim": "var(--color-on-surface-variant)",
+        "tile.track": "var(--color-outline)"
+      }
+    },
+    "entry": "src/main.mesh",
+    "surface": {
+      "shell_role": "dashboard",
+      "exclusive_group": "overlay",
+      "aliases": [
+        "control-center"
+      ],
+      "anchor": "top",
+      "layer": "overlay",
+      "keyboard_mode": "exclusive",
+      "visible_on_start": false
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Compact control center"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "dialog"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ],
+      "keybinds": {
+        "close": {
+          "label": {
+            "t": "keybind.close.label",
+            "fallback": "Close dashboard"
+          },
+          "description": {
+            "t": "keybind.close.description",
+            "fallback": "Hide the dashboard"
+          },
+          "category": {
+            "t": "keybind.category",
+            "fallback": "Dashboard"
+          },
+          "trigger": {
+            "kind": "shortcut",
+            "key": "Escape"
+          }
+        }
+      }
+    }
+  }
+}

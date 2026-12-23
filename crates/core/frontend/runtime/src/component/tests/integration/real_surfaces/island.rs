@@ -5,7 +5,7 @@ use mesh_core_theme::{ThemeModule, ThemeModuleLayer};
 use std::collections::HashMap;
 
 const WIDTH: u32 = 1920;
-const HEIGHT: u32 = 684;
+const HEIGHT: u32 = 872;
 
 /// The Onyx pack with the island's own token layer, as the island profile
 /// composes it.
@@ -182,7 +182,7 @@ fn dynamic_island_morphs_between_compact_face_panels_and_live_activities() {
     click(&mut component, clock);
     let (class, width, height) = island(&component);
     assert!(class.contains("island-open"), "{class}");
-    assert_eq!((width, height), (680.0, 520.0), "the clock panel's size");
+    assert_eq!((width, height), (680.0, 558.0), "the clock panel's size");
     assert!(with_class(component.last_tree.as_ref().unwrap(), "ck-clock").is_some());
     assert!(
         with_class(component.last_tree.as_ref().unwrap(), "face-away").is_some(),
@@ -204,13 +204,16 @@ fn dynamic_island_morphs_between_compact_face_panels_and_live_activities() {
     assert_eq!(island(&component).1, 1000.0, "the next panel in tab order is Weather");
     assert!(with_class(component.last_tree.as_ref().unwrap(), "panel-swap-right").is_some());
 
-    send(
-        &mut component,
-        ComponentInput::KeyPressed {
-            key: "Escape".into(),
-            modifiers: KeyModifiers::default(),
-        },
-    );
+    for expected in [680.0, 632.0, 610.0] {
+        send(
+            &mut component,
+            ComponentInput::KeyPressed {
+                key: "Escape".into(),
+                modifiers: KeyModifiers::default(),
+            },
+        );
+        assert_eq!(island(&component).1, expected, "Back through Clock and Home");
+    }
     let (class, width, height) = island(&component);
     assert_eq!(class, "island");
     assert_eq!((width, height), (610.0, 48.0));
@@ -229,4 +232,29 @@ fn dynamic_island_morphs_between_compact_face_panels_and_live_activities() {
     assert!(text.contains(&"Volume".to_string()), "{text:?}");
     assert!(with_class(component.last_tree.as_ref().unwrap(), "ev-event").is_some());
     assert_island_contains_its_content(&component);
+}
+
+#[test]
+fn dynamic_island_aliases_target_panels_without_hiding_the_host() {
+    let catalog = GlassCatalog::with_extra_modules(&["dynamic-island"]);
+    let mut component = catalog.mount("dynamic-island");
+    paint(&mut component);
+    let mut command = |alias: &str, action: &str, panel: Option<&str>| {
+        let effects = component.handle_surface_alias(alias, action).unwrap().unwrap();
+        assert!(effects.is_empty(), "{action} {alias} should stay inline");
+        paint(&mut component);
+        let (class, _, _) = island(&component);
+        assert_eq!(class.contains("island-open"), panel.is_some(), "{action} {alias}");
+        if let Some(panel) = panel {
+            let tree = component.last_tree.as_ref().unwrap();
+            assert!(with_class(tree, panel).is_some(), "{action} {alias} should show {panel}");
+        }
+    };
+    command("launcher", "toggle", Some("ln-launcher"));
+    command("launcher", "show", Some("ln-launcher"));
+    command("notifications", "hide", Some("ln-launcher"));
+    command("notifications", "toggle", Some("nt-center"));
+    command("notifications", "toggle", None);
+    command("settings", "show", Some("settings-shell"));
+    command("settings", "hide", None);
 }

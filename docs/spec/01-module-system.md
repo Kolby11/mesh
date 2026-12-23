@@ -215,6 +215,15 @@ shipped vocabulary is `launcher`, `control-center`, `notifications`,
 `session`, `settings`, `keybinds`, `cheatsheet`, `wallpapers`, `bar`,
 `inspector` and `layout-editor`.
 
+A root script may implement `onSurfaceAlias(event)` to present several
+panels in one persistent surface. For a matching alias the callback receives
+`alias`, `action` (`show`, `hide` or `toggle`), the instance `id` and its
+current `visible` flag. Each output instance receives its own callback.
+The handler owns the command for that surface. A root without this callback
+retains ordinary visibility handling. Concrete module and instance IDs,
+focus requests and lock surfaces bypass the callback. Returned shell effects
+run with the receiving component's permissions.
+
 **Shipped — exclusive groups.** `exclusive_group` (both roles) names a set of
 mutually exclusive overlays. When a show or toggle request makes a root
 surface visible, the shell first hides every other visible root surface whose
@@ -273,6 +282,10 @@ while shown, in every mode; `output: "every"`, `"primary"` or a connector name
 override that. A root meant to appear on every monitor at once, such as a
 transient identification overlay, declares `output: "every"` and is shown and
 hidden like any root: its instances mirror the root's visibility.
+
+When a layer changes outputs, the shell releases the previous compositor
+surface before mounting another instance on that output. A pending frame
+callback on the old monitor cannot keep a second copy of the bar there.
 
 A script reads the connector its instance is placed on as `surface.output`, its
 instance id as `surface.id`, the logical edge insets reserved by visible
@@ -713,7 +726,11 @@ contract-less binding.
   A hidden observer can issue shell requests from an effect on an optimistic
   change or its rollback. The shell schedules these requests with the observer’s
   identity and generation, as it does for provider updates.
-  Use this only for values the provider can confirm exactly. A continuously
+  Use this only for values the provider can confirm exactly. For example,
+  `mesh.audio.toggle_mute` reads back the resulting mute state even with an
+  active monitor. Another client can toggle between observation and dispatch,
+  so the shell cannot predict the result. Explicit `set_muted` still binds
+  the requested value and reads it back after the write. A continuously
   advancing observation such as media playback position remains provider-owned;
   its control method does not declare a `stateBinding`. Consumers may preview
   a requested value locally while awaiting the provider's next observation.
@@ -1292,6 +1309,12 @@ reloads apply the same resolved composition. `resources.theme` remains a
 recommendation beneath the user's shared theme choice; profile theme settings
 explicitly pin a theme.
 
+Each activation resolves grants using the capability catalog and root
+`capabilityApprovals` from the same graph snapshot. An approval change
+changes the graph revision. If a candidate active root cannot obtain its
+required grants, the switch fails before commit and the current desktop
+remains available.
+
 Live profile switching is transactional: validate the candidate, diff it
 against the active graph, retain identical service instances, initialize new
 services and hidden surfaces, reveal the new roots, then remove orphaned
@@ -1346,10 +1369,20 @@ the authoritative settings engine or transaction machinery. See
 
 At startup and after a profile switch commits, `mesh.packages.profiles` lists
 the installed profile IDs and `mesh.packages.active_profile` identifies the
-running profile. Shell pickers use these fields to display the available shells
-and mark the current selection. A newly mounted frontend can read the latest
+running profile. Version 1.2 adds `profile_details`, an object keyed by profile
+ID. Each entry contains the source composition ID (`composition`), selected
+theme ID (`theme`) and catalog label (`theme_label`). Fields can be null.
+The active preset reports the running theme. Other presets prefer a saved
+theme over the shared selection and then the composition recommendation.
+An unreadable profile stays listed without details. Desktop preset pickers
+use these fields to label layouts and themes, keeping IDs stable for switching. A newly mounted frontend can read the latest
 state of its declared services even if its first read occurs on a page opened
 after activation and the provider has published no changes.
+
+A successful switch may remove the component that requested it. Once a
+service call is applied, the shell retires its reply if there is no remaining
+recipient. This does not create an active problem. Failed replies that cannot
+reach the caller remain visible in Diagnostics.
 
 `mesh.packages` 1.1 also describes each installed module in `modules`: `id`,
 `kind`, `enabled`, `root_layout` and `path`; `uses` (modules, required and

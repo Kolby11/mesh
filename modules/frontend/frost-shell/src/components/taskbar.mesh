@@ -1,5 +1,10 @@
+<props>
+{
+    edition = { type = "enum", options = { "frost", "aero", "wayhorn" }, default = "frost" },
+}
+</props>
 <template>
-    <row class="fr-bar" aria-label={t("bar.label")}>
+    <row class="fr-bar" class:meadow={props.edition == "aero"} class:aurora={props.edition == "wayhorn"} aria-label={t("bar.label")}>
         <button class="fr-orb" ref="frStart" aria-haspopup="true" title={t("bar.start_tip")} aria-label={t("bar.start_tip")}>
             <box class="fr-flake" aria-hidden="true">
                 <box class="fr-arm" />
@@ -172,7 +177,7 @@
                         <scroll-area class="fr-all">
                             <column class="fr-list" role="menu" aria-label={t("menu.shells")}>
                                 {#for shell in shells key={shell.id}}
-                                    <button class="fr-link fr-link-small" role="menuitemradio" aria-checked={shell.active} onclick={onPickShell(shell.id)} aria-label={shell.label}>
+                                    <button class="fr-link fr-link-small" role="menuitemradio" aria-checked={shell.active} onclick={onPickShell(shell.id)} aria-label={shell.label} title={shell.summary}>
                                         <text class="fr-link-name" class:fr-link-strong={shell.active}>{shell.name}</text>
                                         <icon class="fr-link-check" name="object-select" size="16" hidden={not shell.active} />
                                     </button>
@@ -365,22 +370,19 @@ desks = computed(function()
     return list
 end)
 
--- Matches the names the profile menu and Settings show.
-local ACRONYMS = { crt = "CRT", ui = "UI", os = "OS" }
+local presets = require("@mesh/presets/model")
 
 shells = computed(function()
     local list = {}
     if packages == nil then return list end
     local active = packages.active_profile or ""
+    local details = packages.profile_details or {}
     for _, id in packages.profiles or {} do
-        local words = {}
-        for word in string.gmatch(id, "[^-_%s]+") do
-            words[#words + 1] = ACRONYMS[word] or (string.upper(string.sub(word, 1, 1)) .. string.sub(word, 2))
-        end
-        local name = #words > 0 and table.concat(words, " ") or id
+        local name = presets.name(id)
         list[#list + 1] = {
             id = id,
             name = name,
+            summary = presets.summary(details[id]),
             active = id == active,
             label = id == active and t("menu.shell_current", { name = name }) or name,
         }
@@ -960,4 +962,10 @@ end
     .fr-power-lock:focus-visible { box-shadow: 0 0 6px var(--frost-orb-rim), inset 0 0 0 1px var(--frost-gloss); }
 
     .fr-power-glyph { width: 16px; height: 16px; color: var(--frost-ink); }
+
+    .fr-bar.meadow { background: linear-gradient(to bottom,#8bcfff,#3686e3 42%,#1755bc 51%,#247bef); border-top-color: #b6e8ff; }
+    .meadow .fr-orb { background: radial-gradient(circle at 50% 25%,#ebffbb,#7ac328 48%,#226b18); }
+    .fr-bar.aurora { background: linear-gradient(to bottom,#59616bc9,#373d41ee 48%,#111519ee 51%,#232930ec); border-top-color: #a6c1ca; }
+    .aurora .fr-orb { background: radial-gradient(circle at 50% 22%,#b4efff,#208ac6 40%,#11376e 64%,#67dcff); }
+    .aurora .fr-task { border-radius: 4px; }
 </style>

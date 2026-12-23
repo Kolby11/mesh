@@ -1,0 +1,50 @@
+{
+  "name": "@mesh/midnight",
+  "version": "0.1.0",
+  "description": "Midnight blue windows with cobalt edges, lavender text and a soft blue halo.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "theme",
+    "uses": {
+      "modules": {
+        "@mesh/liquid-glass": ">=0.1.0"
+      }
+    },
+    "contributes": {
+      "themes": [
+        {
+          "id": "midnight",
+          "label": "Midnight",
+          "modes": {
+            "dark": "theme.css"
+          },
+          "default_mode": "dark",
+          "mode_metadata": {
+            "dark": {
+              "color_scheme": "dark",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.2",
+          "extends": "@mesh/liquid-glass:liquid-glass",
+          "recommends": {
+            "composition": "@mesh/glass",
+            "fonts": [
+              "SF Pro Display",
+              "SF Pro Text",
+              "Inter",
+              "Google Sans Flex",
+              "Noto Sans"
+            ],
+            "icons": [
+              "WhiteSur-dark",
+              "WhiteSur",
+              "Papirus-Dark"
+            ],
+            "compositor_glass": true
+          }
+        }
+      ]
+    }
+  }
+}

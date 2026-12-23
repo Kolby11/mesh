@@ -1,0 +1,46 @@
+<props>
+{ variant = { type = "enum", options = { "minimal", "lickintosh", "forest" }, default = "minimal" } }
+</props>
+<template>
+    <box class="overlay" class:right={props.variant == "lickintosh"} class:top={props.variant == "forest"} keybind="close" onkeybind={close}>
+        <button class="scrim" tabindex="-1" onclick={close} aria-label={t("close")} />
+        {#if props.variant == "minimal"}
+            <Minimal />
+        {:else if props.variant == "lickintosh"}
+            <box class="drawer-clip">
+                <column class="drawer"><Glass /></column>
+            </box>
+        {:else}
+            <Forest />
+        {/if}
+    </box>
+</template>
+<script lang="luau">
+local Minimal = require("./minimal.mesh")
+local Forest = require("./forest.mesh")
+local Glass = require("./glass.mesh")
+local t = import("mesh.i18n", "t")
+function close() mesh.shell.hide_surface("@mesh/compact-controls") end
+</script>
+<style>
+    .overlay { position: relative; width: 100%; height: 100%; exclusive-zone: ignore; align-items: center; justify-content: center; }
+    .scrim { position: absolute; top: 0; left: 0; width: 100%; height: 100%; padding: 0; border-radius: 0; background: transparent; }
+    .right { align-items: flex-start; justify-content: flex-end; padding: 52px 30px 0 0; }
+    .drawer-clip { width: 410px; height: 676px; max-height: 100%; overflow: hidden; }
+    .drawer {
+        width: 100%;
+        animation: drawer-down 360ms cubic-bezier(0.22, 0.65, 0.32, 1) both;
+    }
+    .drawer.mesh-surface-exiting {
+        animation: drawer-up 240ms cubic-bezier(0.4, 0, 0.85, 0.4) both;
+    }
+    @keyframes drawer-down {
+        from { transform: translateY(-676px); }
+        to { transform: translateY(0px); }
+    }
+    @keyframes drawer-up {
+        from { transform: translateY(0px); }
+        to { transform: translateY(-676px); }
+    }
+    .top { align-items: flex-start; padding-top: 37px; }
+</style>

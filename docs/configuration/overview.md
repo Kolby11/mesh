@@ -102,7 +102,7 @@ that profile's `settings`:
 
 A shell whose dock sits on the top or bottom edge, or that tags no root as its
 dock, is unaffected. A root you placed yourself (a `surface` block in the
-profile) keeps its anchor. Settings › Shell Layout edits both layers and shows
+profile) keeps its anchor. Settings › Desktop presets edits both layers and shows
 which one is in effect. See
 [08 §1.2](../spec/08-settings.md#12-user-layout-preferences).
 
@@ -140,7 +140,9 @@ The running development shell resolves its installed graph from the repository
 under `config/profiles/`. The profile model and live switching are shipped.
 Profiles with `from` inherit composition roots, settings, resources and slots at
 startup and during live switches; keep only user deltas in the profile.
-Switch shells without restarting with `mesh-shell profile use desk`,
+Settings → Desktop presets shows each saved profile as a layout and theme.
+Use Appearance to change the theme while keeping the current layout.
+Switch presets without restarting with `mesh-shell profile use desk`,
 `mesh-shell profile use glass`, or `mesh-shell profile use orbit`. Orbit provides
 a floating media and clock island, workspace controls, and desktop cards; its
 market, activity, and usage cards await data sources. The running shell acknowledges the committed
@@ -293,3 +295,25 @@ styles and may use theme variables and pseudo-states, such as
 public parts in the owning module match. An empty stylesheet clears the profile's
 customization. LSP completes public parts; `mesh-shell config doctor` reports
 removed or missing targets. See [the styling contract](../spec/04-styling.md#44-public-style-parts-and-user-stylesheets).
+
+## Dark Modern
+
+Select **Dark Modern** in Settings → Desktop presets or run
+`mesh-shell profile use dark-modern`. Hover over the clock to expand the
+player, click the compact clock to pin it, and click the large clock to close.
+The gauge opens hourly, seven-day and thirty-day screen time. The profile
+uses the Ink theme and the local wallpaper named in its profile JSON.
+
+The player prefers Spotify and falls back to another MPRIS player. The
+`@mesh/modern-insights` setting `spotify_lyrics` enables LRCLIB searches
+with the current Spotify title and artist. Duration matching happens locally.
+The lock screen keeps playback controls when no timed lines match.
+
+While enabled, the collector samples foreground application classes every
+15 seconds and stores hourly totals for up to 30 days in
+`$XDG_STATE_HOME/mesh/dark-modern/hours.json` (normally under
+`~/.local/state`). The cards use public BTC/USD candles from Coinbase or
+Kraken, local Git commits under `~/projects`, and distinct assistant response
+IDs in local Claude Code logs over five hours. The last figure measures replies,
+not account limits. Set `enabled` to false for this provider to stop collection.
+The helper uses Python 3, curl, playerctl, git, loginctl and hyprctl.

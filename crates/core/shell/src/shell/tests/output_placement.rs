@@ -457,6 +457,41 @@ fn an_every_override_on_demand_root_has_one_instance_per_output() {
 }
 
 #[test]
+fn moving_an_every_output_dock_does_not_wait_for_the_old_outputs_frame() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    fixture(
+        dir.path(),
+        serde_json::json!({"shell": {"outputs": {"mode": "every"}}}),
+        serde_json::json!({}),
+    );
+    let mut shell = mounted_shell(owner_outputs());
+    render_until_configured(&mut shell);
+    let dock = "@test/dock#default";
+    assert_eq!(configured_output(&shell, dock).as_deref(), Some("eDP-2"));
+    shell
+        .presentation_engine
+        .testing_set_surface_frame_pending(dock, true);
+    let mut outputs = owner_outputs();
+    outputs[2] = OutputGeometry::new("eDP-2", 7108, -2173, 2880, 1800);
+    shell.presentation_engine.testing_set_outputs(outputs);
+    reconcile(&mut shell);
+    render_until_configured(&mut shell);
+    assert_eq!(configured_output(&shell, dock).as_deref(), Some("DP-1"));
+    assert_eq!(
+        configured_output(&shell, "@test/dock#default@eDP-2").as_deref(),
+        Some("eDP-2")
+    );
+    assert!(
+        !shell
+            .presentation_engine
+            .testing_surface_configs()
+            .iter()
+            .any(|(id, _)| id == "@test/dock#default@DP-1")
+    );
+}
+
+#[test]
 fn hotplug_and_rearrangement_move_and_mount_instances() {
     let dir = tempfile::tempdir().unwrap();
     let _settings = isolated_settings_file(dir.path());

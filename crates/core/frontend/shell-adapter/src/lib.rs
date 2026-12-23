@@ -1876,6 +1876,14 @@ pub trait ShellComponent: Send {
     fn unmount(&mut self) -> Result<Vec<CoreRequest>, ComponentError> {
         Ok(Vec::new())
     }
+    /// Handle a declared alias inside this surface. None keeps normal root visibility handling.
+    fn handle_surface_alias(
+        &mut self,
+        _alias: &str,
+        _action: &str,
+    ) -> Result<Option<Vec<CoreRequest>>, ComponentError> {
+        Ok(None)
+    }
     fn handle_core_event(&mut self, event: &CoreEvent) -> Result<Vec<CoreRequest>, ComponentError>;
     fn handle_service_event(
         &mut self,

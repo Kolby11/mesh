@@ -1,0 +1,10 @@
+local test = require("mesh.test")
+test("Dark Modern exposes profile switching and search", function(h)
+    local ui = h.mount({props={modern=true},theme="@mesh/ink",width=1200,output={width=1320,height=900},
+    })
+    h.advance(500)
+    h.expect(ui:diagnostics()).count(0)
+    h.expect(ui:find({class="sidebar-search"}).visible).equals(true)
+    h.expect(ui:all({class="profile-line"})).count(1)
+    h.expect(ui:text()).contains("ACTIVE")
+end)

@@ -1,5 +1,7 @@
 {
   "launcher.title": "Applications",
+  "launcher.settings": "Settings",
+  "launcher.switch": "Switch preset",
   "launcher.grid": "App grid",
   "keybind.grid.label": "App grid",
   "keybind.grid.description": "Toggle the app grid",

@@ -12,34 +12,32 @@ item lands, delete it from this file and write its record in
 Verify an older item against the source before starting it; later work
 sometimes lands without updating a checkbox.
 
+
 Section letters (A–V) refer to
 [`.planning/log/sections.md`](../.planning/log/sections.md); `→ vX.Y` markers
 are from the retired milestone scheme and are kept only as rough sequencing.
 
 ---
 
+- [ ] Detect module updates that require a newer runtime binary and show a restart prompt before activating incompatible code.
 - [ ] Settings → Display arrangement: unverified on live Hyprland (harness `ui:drag` tests and `shell.outputs` config/settings plumbing landed 2026-12-20).
-- [ ] Settings window sizing at 1024×720: `surface.work_area` sizing, reserve clamping, and clamped-config stabilization landed (2026-12-20); re-verify in headless sway at 1024×720 under Meridian and Liquid Glass.
-- [ ] Settings → Display orientation is unverified on live Hyprland (`hl.monitor` `transform` rule, restore after a session change, revert prompt); flipped transforms 4-7 are in the contract but not offered in the UI. See the 2026-12-18 log entry.
+- [ ] Settings → Display orientation needs hardware verification of session restoration and timed reversion on multiple physical displays.
 - [ ] Display profiles (`mesh.display` 1.4) are unverified on live Hyprland (apply in one eval, disabled-output `hl.monitor` rule, passive hotplug auto-apply, restore after a session change). See the 2026-12-18 and 2026-12-20 log entries.
 - [ ] Decide whether `mesh-shell start` should set `AMD_DEBUG=useaco` on radeonsi (before threads, beside the EGL vendor choice): it saved about 31–40 MB RSS in headless Glass by keeping LLVM's shader compiler out of the process (2026-12-14 performance log), but it is a Mesa debug flag and needs live checks on the owner's GPU.
 - [ ] `shell.fonts.ui_family` replaces every typography token, so a theme cannot keep a separate display face; decide whether the user's family should apply to body text only.
-- [ ] A pointer leaving a surface for another one can leave the first surface's tooltip and hover state behind; press-dismiss and hide-time leave are fixed (2026-12-14 log), the cross-surface case is unreproduced.
-- [ ] An `<input>` placed as a sibling after an `{#if}` chain stops receiving typed text after the first character when that chain changes branch (seen headless in the Frost start-menu search, 2026-12-16 log); `@mesh/frost-shell` wraps the chain in a container as a workaround.
 - [ ] Re-check after the 2026-12-16 overflow-copy placement fix (copies were drawn one box size up-left of their node); if these are gone, delete this item. Content-changing children of absolutely positioned boxes leave stale copies on screen (kiln shelf plank painted twice, switchyard station row, a sorbet bubble that grew past its box), sometimes outside the surface's own area; the damage apparently misses their old bounds. Not reproduced on 2026-12-14 (see that day's log): CPU parity tests and headless sway sessions (GPU, scale 1 and 1.5) show no stale pixels; reproduce on Hyprland before changing damage.
 - [ ] Full-screen background/bottom-layer surfaces sometimes take over 7 s to appear after a profile switch; the 1px-strip variant was fixed on 2026-12-15 (configure answered within the first frame), but the slow variant was not reproduced. Check on live Hyprland.
 - [ ] Material layers above 4 MP (`MAX_LAYER_PIXELS`) silently drop the effect at 2880×1800.
-- [ ] Under sway, a surface opened from another surface gets no keys until clicked when no MESH surface holds compositor focus (headless Orbit, first Settings open after start; a second open works). `request_keyboard_focus` needs `hyprland_focus_grab_v1` and otherwise falls back to xdg-activation, which sway ignores for layer surfaces; a temporary `exclusive` mode was tried and did not take focus on that first open (2026-12-14 log). Not caused by the session-lock routing, which is unchanged while unlocked.
 - [ ] On-demand layer surfaces get keyboard focus only from a click: at Desk start no MESH surface holds focus, so Tab and keybinds do nothing until the bar is clicked (sway and Hyprland both give layer focus on pointer press). Document a compositor bind to `mesh surface focus`, or decide whether a root may ask for focus once at start.
 - [ ] A widget-board overflow copy (an `xdg_popup` drawn for a card past the board's edge) stacks above the bar's own popups, so the board can cover an open bar menu; overflow copies need a stacking rule below popups that belong to other surfaces.
-- [ ] Provider settings cannot be written while their backend is outside the active graph (`apply_provider_setting`, `shell/profile.rs`); `mesh.packages` publishes no theme or used modules for compositions, so Shell Layout guesses each shell's theme and Settings hard-codes which modules draw a wallpaper.
+- [ ] Provider settings cannot be written while their backend is outside the active graph (`apply_provider_setting`, `shell/profile.rs`); `mesh.packages` does not list the modules used by each composition, so Settings hard-codes which modules draw a wallpaper.
 - [ ] Memory next: Luau per-VM size-class pages (~15 MB over 17 VMs at Desk) and mlua's default `require` in every VM (1.15 MB, needs an mlua option); mesh-shell `.text` 37.8 MiB private.
 - [ ] `wf-recorder` runs `pgrep -x wf-recorder` every 30 s to notice recordings started outside MESH. No host API observes processes or lists `/proc` (`mesh.read_file` needs a known path and `fs.watch` cannot see a process appear), so it stays a poll until one exists.
 - [ ] Graphite's promoted launcher popup does not repaint typed search text until the next key (same shared launcher repaints fine in other shells); the launcher title is sometimes measured before its font loads ("Applicatio…"). Neither reproduces in headless sway as of 2026-12-16 (see log); check on Hyprland before changing core.
 - [ ] Fit-content layer roots are still laid out at the 1px placeholder before the first configure, and text without a `max-width` in a content-sized container still measures unwrapped.
-- [ ] Shell Layout previews show only theme colours, guessed per profile (Glass shows "Glossy Glass", not its Liquid Glass; Desk shows "Frutiger Aero" while it pins Material): `mesh.packages` lists profile ids only. Publish each profile's composition, theme and roots with surface anchors so the cards can draw where bars and docks sit.
+- [ ] Desktop preset previews show the theme palette. Publish resolved roots and surface anchors in `mesh.packages.profile_details` to preview bar and dock positions too.
 - [ ] Overlay-layer surfaces (Settings, dashboard, launcher popups) cannot frost what lies beneath them: `backdrop_frame` (`shell/src/shell/runtime/render/backdrop.rs`) samples the wallpaper only for background layers and reserved bar extents, so without compositor blur (headless sway) a translucent fill shows other surfaces sharp. Liquid Glass fills are now 97–100% opaque; a translucent theme needs compositor blur. Lock surfaces could sample the wallpaper directly (nothing else is visible), which would let the lock screen drop its `<image>` copy.
-- [ ] In headless sway a surface opened from another surface (Settings from a bar button) and promoted popovers (launcher, profile menu) receive no keys until clicked, so Escape and typing do nothing; report 2's tester typed into Orbit's profile popover with an earlier binary. Check on Hyprland and against the earlier build. In the UX report 3 session no surface received injected keys at all, even after a click or `mesh-shell focus`, so amber-crt's F1 (shell help moved to Shift+F1 in that composition), F4 and F10 keys and the prompt refocus after Escape are unverified.
+- [ ] Verify first-open keyboard focus on live Hyprland for Settings, launcher and profile menu. Check Amber CRT’s Shift+F1, F4, F10 and prompt refocus after Escape with working keyboard input.
 - [ ] Host icons with no `-symbolic` variant keep the colours their theme tuned for one panel background (Papirus app-category icons in the Settings nav); let a theme name an icon theme per mode, or pick the light/dark variant of a host theme family by the active colour scheme.
 - [ ] Observatory Tab order (UX report 2b): the report's "jumps between unrelated controls" did not reproduce headless (instruments card walks tools, B/s, bit/s, Pause, minus, Today, plus; the shelf walks dots, status, Apps, Shell). Re-test with the Network transfer sample steps visible before closing.
 - [ ] Liquid Glass "placeholder bar for about 4 s after a profile switch" (UX report 2a) does not reproduce headless (desk to liquid-glass settles in about 1.3 s; see the 2026-12-18 log entry). It is probably a provider with a slow first snapshot (PipeWire, UPower, weather) adopted after the 250 ms wait and showing contract defaults; check on real hardware with `mesh_timeline` provider snapshot lines.
@@ -55,7 +53,6 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Continue the whole-codebase audit: sections 01–09 have review reports; sections 10–16 plus cross-section review and final inventory reconciliation remain.
       Resume the three review layers and file coverage in [the current inventory](../.planning/codebase/audits/2026-11-06-whole-codebase/00-coverage.md); [section 10](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/10-frontend-compiler-and-host.md) remains partial.
 - [ ] Measure per-module signature verification cost during graph loading; signed modules currently launch serial verifier processes. [Audit](../.planning/codebase/audits/2026-10-27-whole-codebase/INTERIM.md).
-- [ ] Shell crate tests that build a `Shell` without overriding its display backend connect to the real compositor whenever `WAYLAND_DISPLAY` is set, so a test run can flash surfaces on the owner's desktop. Default tests to the testing backend.
 - [ ] **Component test harness, remaining:** a width for a fit-content widget (`width` only affects surfaces that span; a bar mounts correctly); a screenshot that composes popups onto the parent; `mesh.packages` and other shell services cannot be given test state (one `test` profile). `tap()`/`click()` on Pocket's dock buttons reach no button (Enter works; the real pointer does), so pointer-activation tests there fall back to keys. Cause: a mount without `width` leaves a full-screen root at 1×1, so hit testing culls the dock; a fix that sizes a collapsed root to the output is on branch `worktree-agent-ae4ece9751e1dddbc` but its regression test still fails. Later mounts still spend ~200 ms (debug) on resource and theme preparation a run could share. [Design](../.planning/todos/pending/2026-12-17-component-test-harness.md).
 - [ ] **An inner key change in a nested keyed list rebuilds the surface**, as does a changed item whose inner loop iterates a call or a script member. Reconcile the inner loop's keyed children in place (insert, remove, move) instead. Deferred until a shipped surface does this per frame: the saving is about half a millisecond on rare events (2026-12-18 performance log).
 - [ ] Correlate input and service changes with `display_latency` (commit to presentation feedback is recorded); still missing is the link from the originating input or service event to that commit, and the compositor presentation timestamp. [Audit](../.planning/codebase/audits/2026-10-27-whole-codebase/INTERIM.md).
@@ -73,7 +70,6 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Implement `hyprland_global_shortcuts_v1` so compositor binds can use `hl.dsp.global("mesh:<action>")` instead of starting `mesh-shell` per press; today binds exec the CLI.
 - [ ] Let the generated Hyprland include drop chords MESH replaces from the `@mesh/hyprland-keybinds` cheatsheet; it lists both the original and the MESH bind for a chord.
 - [ ] Connect Orbit's market, activity and usage cards to real data sources and complete their reference visuals; those sources and graph/grid views are not implemented yet.
-- [ ] Verify Orbit's desktop-card appearance and component interactions on a clear Wayland desktop, including narrow outputs; live activation and profile switching work, but the cards were obscured by windows.
 
 
 - [ ] Investigate intermittent fractional retained-layout parity: the full shell matrix can disagree
@@ -128,9 +124,6 @@ October log.
 
 ## Dynamic island follow-ups (found 2026-12-16)
 
-- [ ] **Island panels from compositor binds:** `@mesh/dynamic-island` panels open only from the island
-      itself; Hyprland binds cannot name a panel because surface IPC toggles visibility, not a module
-      action. Add a generic module-action IPC entry point, then bind launcher/search/clock keys to it.
 - [ ] **Outside-click dismissal for layer surfaces:** an expanded island closes on Escape or its own
       controls, not on a click elsewhere; a layer-shell root has no outside-pointer signal. Needs a
       core focus-grab or outside-press event for top-level surfaces (popups already have one).

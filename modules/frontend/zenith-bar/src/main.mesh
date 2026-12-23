@@ -9,7 +9,7 @@
     <column class="bar" aria-label={t("bar.label")}>
         <button class="logo" ref="glassLauncher" title={t("bar.apps")} aria-label={t("bar.apps")} aria-haspopup="true">
             <icon class="logo-glyph" name="applications-all" size="22" />
-            <Launcher side="right" />
+            <Launcher side={panel_side} />
         </button>
 
         <column class="workspaces" aria-label={t("bar.workspaces")}>
@@ -35,7 +35,7 @@
             <text class="clock-hour">{hour}</text>
             <text class="clock-minute">{minute}</text>
         </button>
-        <ClockPanel />
+        <ClockPanel side={panel_side} />
 
         <column class="status">
             <icon class="status-glyph" name={network_glyph} size="18" title={network_label} aria-label={network_label} />
@@ -44,13 +44,13 @@
         </column>
 
         <column class="quick">
-            <box class="quick-slot"><VolumeControl side="right" surface="var(--color-surface-container)" /></box>
-            <box class="quick-slot"><BrightnessControl side="right" surface="var(--color-surface-container)" /></box>
-            <box class="quick-slot"><Notifications panel={true} side="right" /></box>
+            <box class="quick-slot"><VolumeControl side={panel_side} surface="var(--color-surface-container)" /></box>
+            <box class="quick-slot"><BrightnessControl side={panel_side} surface="var(--color-surface-container)" /></box>
+            <box class="quick-slot"><Notifications panel={true} side={panel_side} /></box>
         </column>
 
         <box class="switcher-slot">
-            <ProfileSwitcher side="right" trigger_hover="var(--color-surface-container-high)" trigger_color="var(--color-on-surface-variant)" menu_surface="var(--color-surface-container)" />
+            <ProfileSwitcher side={panel_side} trigger_hover="var(--color-surface-container-high)" trigger_color="var(--color-on-surface-variant)" menu_surface="var(--color-surface-container)" />
         </box>
 
         <button class="settings" onclick={onSettings} title={t("bar.settings")} aria-label={t("bar.settings")}>
@@ -76,6 +76,13 @@ local workspaces_model = require("@mesh/workspaces/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local bluetooth = require("@mesh/bluetooth/model")
+
+local has_settings, settings = pcall(require, "mesh.settings")
+panel_side = computed(function()
+    local layout = has_settings and settings.layout
+    local dock = layout and layout.dock_side
+    return dock and dock.value == "right" and "left" or "right"
+end)
 
 local SESSION = "@mesh/zenith-session"
 

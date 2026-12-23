@@ -13,6 +13,7 @@
         "mesh.power": ">=1.0"
       },
       "optionalInterfaces": {
+        "mesh.settings": ">=1.0",
         "mesh.apps": ">=1.0",
         "mesh.bluetooth": ">=1.0",
         "mesh.weather": ">=1.0"
@@ -36,6 +37,7 @@
           "@mesh/icons-material-symbols"
         ]
       },
+      "optionalCapabilities": ["service.settings.read"],
       "capabilities": [
         "shell.surface",
         "theme.read",

@@ -15,6 +15,7 @@ use focus::selectable_text_target_key;
 use widgets::pointer_event_target_with_focus;
 pub(in crate::component) use widgets::{LONG_PRESS_DELAY, PressedTargetSnapshot};
 
+const WHEEL_PX_PER_AXIS_UNIT: f32 = 28.0 / mesh_core_wayland::WHEEL_AXIS_UNITS_PER_DETENT;
 const MAX_TEXT_INPUT_SURROUNDING_BYTES: usize = 4000;
 
 #[cfg(test)]
@@ -977,8 +978,8 @@ impl FrontendSurfaceComponent {
                         .map(|animation| animation.target)
                         .unwrap_or(current);
                     let target = ScrollOffsetState {
-                        x: (base.x - dx * 28.0).clamp(0.0, scroll_hit.max_x),
-                        y: (base.y - dy * 28.0).clamp(0.0, scroll_hit.max_y),
+                        x: (base.x - dx * WHEEL_PX_PER_AXIS_UNIT).clamp(0.0, scroll_hit.max_x),
+                        y: (base.y - dy * WHEEL_PX_PER_AXIS_UNIT).clamp(0.0, scroll_hit.max_y),
                     };
                     if self.apply_scroll_target(
                         scroll_hit.node_id,

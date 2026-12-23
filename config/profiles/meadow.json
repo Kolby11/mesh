@@ -18,6 +18,11 @@
       },
       "fonts": {
         "ui_family": "DejaVu Sans"
+      },
+      "render": {
+        "backdrop": {
+          "image": "/home/kolby/Pictures/Wallpapers/Bliss.png"
+        }
       }
     }
   }

@@ -665,25 +665,27 @@ fn wheel_scroll_eases_instead_of_snapping() {
         .paint_raster(&theme, SurfaceExtent::unpadded(120, 120), &mut buffer, 1.0)
         .unwrap();
 
-    component
-        .handle_input(
-            &theme,
-            120,
-            120,
-            ComponentInput::Scroll {
-                x: 20.0,
-                y: 20.0,
-                dx: 0.0,
-                dy: -1.0,
-            },
-        )
-        .unwrap();
     let viewport_id = runtime_node_id_for_key("root/0");
-    let animation = component
-        .scroll_animations
-        .get(&viewport_id)
-        .expect("wheel input should create a short easing animation");
-    assert!((animation.target.y - 28.0).abs() < 0.1);
+    for (dy, expected) in [(-15.0, 28.0), (-7.5, 42.0), (-30.0, 98.0), (15.0, 70.0)] {
+        component
+            .handle_input(
+                &theme,
+                120,
+                120,
+                ComponentInput::Scroll {
+                    x: 20.0,
+                    y: 20.0,
+                    dx: 0.0,
+                    dy,
+                },
+            )
+            .unwrap();
+        let animation = component
+            .scroll_animations
+            .get(&viewport_id)
+            .expect("wheel input should create a short easing animation");
+        assert!((animation.target.y - expected).abs() < 0.1);
+    }
     assert!(
         component
             .scroll_offsets

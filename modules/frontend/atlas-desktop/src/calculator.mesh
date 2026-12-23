@@ -1,0 +1,47 @@
+<template>
+    <column class="calc">
+        <text class="output">{display}</text>
+        {#for row in rows key={row.id}}
+            <row>
+                {#for key in row.keys key={key}}<button onclick={input(key)}>{key}</button>{/for}
+            </row>
+        {/for}
+    </column>
+</template>
+<script lang="luau">
+rows = {{id=1,keys={"7","8","9","÷"}},{id=2,keys={"4","5","6","×"}},{id=3,keys={"1","2","3","−"}},{id=4,keys={"C","0","=","+"}}}
+display = "0"
+local value, op, fresh = 0, nil, true
+function input(key)
+    if key == "C" then
+        value,op,fresh = 0,nil,true
+        display = "0"
+    elseif tonumber(key) then
+        if fresh or display == "0" then display = key
+        elseif #display < 12 then display = display..key end
+        fresh = false
+    else
+        local n = tonumber(display)
+        if not n then return end
+        if op == "÷" and n == 0 then
+            display = "—"
+            value,op,fresh = 0,nil,true
+            return
+        end
+        if op == "+" then value += n
+        elseif op == "−" then value -= n
+        elseif op == "×" then value *= n
+        elseif op == "÷" then value /= n
+        else value = n end
+        display = string.format("%.10g",value)
+        op = key
+        fresh = true
+    end
+end
+</script>
+<style>
+    .calc { width: 206px; background: #cbd0d9; padding: 6px; border: 1px solid #1a243a; color: #192133; }
+    .output { width: 100%; text-align: right; background: #f0f3db; padding: 5px; margin-bottom: 5px; font-size: 17px; }
+    .calc button { width: 48px; height: 34px; border-radius: 0; border: 1px solid #858e9f; color: #161c2b; background: linear-gradient(to bottom,#f1f3fc,#b1b8c5); }
+    .calc button:hover { background: #fff; }
+</style>
