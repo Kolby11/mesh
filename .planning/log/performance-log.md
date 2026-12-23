@@ -13711,3 +13711,25 @@ Release, CPU raster, 2880×100, 2-core quota on a laptop in use, three runs: gat
 p50 0.88–0.97 ms, p90 1.19–1.32 ms (n = 60 each, limit 16.667 ms); profile p90
 0.89–1.73 ms over nine 60-tick runs. The 2026-12-14 live probe read about
 1.1–1.5 ms per changing tick.
+
+## 2026-12-23 — Desk launcher creation frame and load-runner cost, measured live
+
+Release build of `f5d892f40`, `tools/headless-shell` (sway headless, 1920×1080,
+scale 1, GPU path), 2-core quota on a laptop in use.
+
+**Desk launcher.** `MESH_INPUT_LATENCY=1`, 13 pointer opens, 54 applications.
+Warm (n = 12), ms, median [range]: creation frame 3.8 [3.2–7.1], of which
+restyle 1.3 and display list 0.5; popup paint 3.1 [2.6–4.8]; click to first
+commit 21.0 [19.2–31.4], to presented 26.0 [24.9–32.6]. Cold (one sample):
+creation frame 8.9, popup paint 24.0, commit 53.7. The
+[2026-12-16 entry](#2026-12-16--input-to-commit-latency-popups-present-on-configure-accessibility-walks-once)
+had about 41 ms for the warm creation frame. No build from before today's
+lifecycle change was run beside this one, so the difference is not attributed
+to it: other work and the machine's load changed in between.
+
+**`@mesh/load-runner` in a copy of the Glass bar.** Whole-process CPU, three 12 s
+samples after 25 s, % of a core: no runner 0.42–1.17; asleep 0.33–1.50; walk
+2.75–3.92; run 3.08–4.17; sprint 5.92–8.08. At a sprint the shell drew about 9
+frames a second, one per pose, with 3.3% on the shell thread and 1.8% on the
+scene thread. Asleep is free within noise; moving is not, so shipped bars do not
+host it and it stays opt-in.
