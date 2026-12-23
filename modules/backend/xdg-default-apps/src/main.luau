@@ -20,9 +20,10 @@ local CATEGORIES = {
     { id = "text", mimes = { "text/plain" } },
 }
 
--- One grep over every applications directory, in XDG precedence order, prints
--- `path:Key=value` for the keys a handler list needs.
-local INDEX_ENTRIES = "for d in \"${XDG_DATA_HOME:-$HOME/.local/share}\" \"$HOME/.nix-profile/share\" $(printf %s \"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\" | tr : \" \"); do [ -d \"$d/applications\" ] && grep -sHE '^(Name|Icon|MimeType|Categories|NoDisplay|Hidden|Type|Exec)=' \"$d/applications\"/*.desktop; done; exit 0"
+-- Every applications directory, in XDG precedence order, printed as
+-- `path:Key=value` for the keys a handler list needs. A grant for a shell may
+-- hold no `*`, so the files are found by `find -regex` rather than a glob.
+local INDEX_ENTRIES = "for d in \"${XDG_DATA_HOME:-$HOME/.local/share}\" \"$HOME/.nix-profile/share\" $(printf %s \"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\" | tr : \" \"); do [ -d \"$d/applications\" ] && find -L \"$d/applications\" -maxdepth 1 -type f -regex '.+\\.desktop' -exec grep -sHE '^(Name|Icon|MimeType|Categories|NoDisplay|Hidden|Type|Exec)=' {} +; done; exit 0"
 
 state = { available = false, categories = {} }
 

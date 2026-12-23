@@ -11,19 +11,21 @@
 
 -- Prints each file as a record: `\036<scope>\t<id>\n<contents>`, the user's
 -- directory first, then the system ones in precedence order.
-local LIST_ENTRIES = [==[emit() { for f in "$2"/*.desktop; do [ -f "$f" ] || continue; n=${f##*/}; printf '\036%s\t%s\n' "$1" "${n%.desktop}"; cat -- "$f"; printf '\n'; done; }
+local LIST_ENTRIES = [==[emit() { [ -d "$2" ] || return 0; find -L "$2" -maxdepth 1 -type f -regex '.+\.desktop' | sort | while IFS= read -r f; do printf '\036%s\t%s\n' "$1" "$(basename -- "$f" .desktop)"; cat -- "$f"; printf '\n'; done; }
 emit user "${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 old=$IFS; IFS=:; set -f; set -- ${XDG_CONFIG_DIRS:-/etc/xdg}; set +f; IFS=$old
 for d in "$@"; do emit system "$d/autostart"; done
 exit 0]==]
 
--- `sh <action> <id>` with action add, enable, disable or remove. The id is a
+-- `sh <action> <id>` with action add, enable, disable or remove. A grant for
+-- a shell may hold no `*`, so neither script uses a glob. The id is a
 -- file name without directories, so every write stays inside the user's
 -- autostart directory. A new or changed file is written beside its target
 -- and renamed over it.
 local CHANGE_ENTRY = [==[set -eu
 action="$1"; id="$2"
-case "$id" in ''|.*|*/*) exit 64 ;; esac
+[ -n "$id" ] || exit 64
+if printf '%s' "$id" | grep -qE '^\.|/'; then exit 64; fi
 u="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 f="$u/$id.desktop"
 find_in() {
@@ -34,13 +36,15 @@ find_in() {
     set +f; IFS=$old
 }
 src=''
+known=no
+for a in add enable disable remove; do [ "$a" = "$action" ] && known=yes; done
+[ "$known" = yes ] || exit 64
 case "$action" in
     remove) rm -f -- "$f"; exit 0 ;;
     enable|disable)
         if [ -f "$f" ]; then src="$f"; else src=$(find_in "${XDG_CONFIG_DIRS:-/etc/xdg}" autostart); fi ;;
     add)
         if [ -f "$f" ]; then src="$f"; else src=$(find_in "${XDG_DATA_HOME:-$HOME/.local/share}:$HOME/.nix-profile/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" applications); fi ;;
-    *) exit 64 ;;
 esac
 [ -n "$src" ] || exit 66
 on=true; hidden=false
@@ -55,7 +59,7 @@ awk -v hidden="$hidden" -v on="$on" '
         if (main) { print "Hidden=" hidden; print "X-GNOME-Autostart-enabled=" on }
         next
     }
-    main && /^(Hidden|X-GNOME-Autostart-enabled)[ \t]*=/ { next }
+    main && /^(Hidden|X-GNOME-Autostart-enabled)[ \t=]/ { next }
     { print }
 ' "$src" > "$tmp"
 chmod 644 -- "$tmp"

@@ -8,7 +8,7 @@
     "kind": "backend",
     "uses": {
       "capabilities": [
-        "exec.argv:sh:[\"-c\",\"for d in \\\"${XDG_DATA_HOME:-$HOME/.local/share}\\\" \\\"$HOME/.nix-profile/share\\\" $(printf %s \\\"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\\\" | tr : \\\" \\\"); do [ -d \\\"$d/applications\\\" ] && grep -sHE '^(Name|Icon|MimeType|Categories|NoDisplay|Hidden|Type|Exec)=' \\\"$d/applications\\\"/*.desktop; done; exit 0\"]",
+        "exec.argv:sh:[\"-c\",\"for d in \\\"${XDG_DATA_HOME:-$HOME/.local/share}\\\" \\\"$HOME/.nix-profile/share\\\" $(printf %s \\\"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\\\" | tr : \\\" \\\"); do [ -d \\\"$d/applications\\\" ] && find -L \\\"$d/applications\\\" -maxdepth 1 -type f -regex '.+\\\\.desktop' -exec grep -sHE '^(Name|Icon|MimeType|Categories|NoDisplay|Hidden|Type|Exec)=' {} +; done; exit 0\"]",
         "exec.argv:xdg-mime:[\"query\",\"default\",\"*\"]",
         "exec.argv:xdg-mime:[\"default\",\"*\",\"*\"]"
       ],
