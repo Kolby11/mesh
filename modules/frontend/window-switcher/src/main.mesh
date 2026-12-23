@@ -1,0 +1,148 @@
+<template>
+    <box class="overlay">
+        <button class="scrim" onclick={onClose} keybind="close" onkeybind={onClose} aria-label={t("switcher.close")} tabindex="-1" />
+        <column class="panel" aria-label={t("switcher.title")}>
+            <text class="title">{t("switcher.title")}</text>
+            <column class="rows" keybind="next" onkeybind={onNext}>
+                {#for row in rows key={row.id}}
+                    <button
+                        class="row"
+                        class:row-selected={row.index == selected}
+                        class:row-current={row.focused}
+                        ref={row.ref}
+                        autofocus={row.index == selected}
+                        aria-current={row.focused}
+                        onfocus={onSelect(row.index)}
+                        onclick={onActivate(row.id)}
+                    >
+                        <image class="app-icon" src={row.icon} alt="" hidden={not row.has_file} />
+                        <icon class="app-icon app-glyph" name="application-x-executable" size="40" hidden={row.has_file} />
+                        <column class="row-copy">
+                            <text class="row-name">{row.name}</text>
+                            <text class="row-detail">{row.detail}</text>
+                        </column>
+                        <text class="badge" hidden={not row.focused}>{row.badge}</text>
+                    </button>
+                {/for}
+                <text class="empty" hidden={#rows > 0}>{t("switcher.empty")}</text>
+            </column>
+            <text class="hint" keybind="previous" onkeybind={onPrevious} hidden={#rows == 0}>{t("switcher.hint")}</text>
+        </column>
+    </box>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local apps = require("mesh.apps")
+local wm = require("mesh.wm")
+
+local SURFACE = "@mesh/window-switcher"
+
+rows = {}
+selected = 1
+
+local function choose(index)
+    selected = index
+    local target = refs["row" .. index]
+    if target then target:focus() end
+end
+
+-- `mesh.apps` publishes no focus history, so the focused application leads
+-- and the rest keep the provider's order. The selection starts on the second
+-- row: opening and pressing Enter then leaves the current application.
+effect(function()
+    local running = {}
+    if apps.available then
+        for _, app in apps.apps do
+            if app.running or (app.windows or 0) > 0 then
+                running[#running + 1] = app
+            end
+        end
+    end
+    table.sort(running, function(a, b)
+        if a.focused ~= b.focused then return a.focused end
+        return false
+    end)
+
+    local active = wm.available and wm.active_window or nil
+    local active_title = active and active.title or ""
+    local workspace = ""
+    if wm.available then
+        for _, item in wm.workspaces or {} do
+            if item.id == wm.active_workspace then workspace = item.name or "" end
+        end
+    end
+
+    local list = {}
+    for index, app in running do
+        local name = app.name ~= "" and app.name or app.id
+        local detail = t("switcher.windows", { count = math.max(1, app.windows or 1) })
+        if app.focused and active_title ~= "" then detail = active_title end
+        local icon = app.icon or ""
+        list[index] = {
+            id = app.id,
+            index = index,
+            ref = "row" .. index,
+            name = name,
+            detail = detail,
+            icon = icon,
+            has_file = string.sub(icon, 1, 1) == "/",
+            focused = app.focused == true,
+            badge = workspace ~= "" and workspace or t("switcher.current"),
+        }
+    end
+    rows = list
+    local initial = #list > 1 and list[1].focused and 2 or 1
+    selected = initial
+    -- Enter activates the focused row, so focus has to follow the selection
+    -- when the list is replaced under it.
+    task.delay(0, function() choose(math.min(selected, math.max(1, #rows))) end)
+end)
+
+
+function onSelect(index) selected = index end
+function onNext()
+    if #rows > 0 then choose(selected % #rows + 1) end
+end
+function onPrevious()
+    if #rows > 0 then choose((selected - 2) % #rows + 1) end
+end
+function onClose() mesh.shell.hide_surface(SURFACE) end
+function onActivate(id)
+    apps.activate(id)
+    onClose()
+end
+</script>
+
+<style>
+    .overlay { position: relative; width: 100%; height: 100%; justify-content: center; align-items: center; exclusive-zone: ignore; background: transparent; }
+    .scrim { position: absolute; left: 0; top: 0; width: 100%; height: 100%; padding: 0; border-radius: 0; background: var(--color-scrim); opacity: 0.5; transition: opacity var(--animation-duration-short) var(--animation-curves-bezier-standard); }
+    .scrim.mesh-surface-entering { opacity: 0; }
+    .scrim.mesh-surface-exiting { opacity: 0; transition-duration: var(--animation-duration-fast); }
+
+    .panel { width: 520px; max-height: 80%; padding: 20px; gap: 12px; border-radius: var(--switcher-radius-panel); border: 1px solid var(--color-outline-variant); background: var(--color-surface); color: var(--color-on-surface); opacity: 1; transform: translateY(0px) scale(1); transition: transform var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate), opacity var(--animation-duration-short) var(--animation-curves-bezier-standard); }
+    .panel.mesh-surface-entering { opacity: 0; transform: translateY(12px) scale(0.97); }
+    .panel.mesh-surface-exiting { opacity: 0; transform: translateY(6px) scale(0.99); transition-duration: var(--animation-duration-fast); }
+
+    .title { height: 24px; font-size: 16px; font-weight: 600; color: var(--color-on-surface); }
+    .rows { width: 100%; gap: 4px; }
+    .row { width: 100%; padding: 8px 12px; gap: 12px; align-items: center; border-radius: var(--switcher-radius-row); border: 1px solid transparent; background: transparent; color: var(--color-on-surface); transition: background-color var(--animation-duration-fast) var(--animation-curves-bezier-standard); }
+    .row:hover { border: 1px solid var(--color-outline-variant); }
+    .row-selected { background: var(--color-primary-container); color: var(--color-on-primary-container); }
+    .app-icon { width: 40px; height: 40px; }
+    .app-glyph { color: var(--color-on-surface-variant); }
+    .row-copy { flex-grow: 1; min-width: 0; gap: 2px; }
+    .row-name { height: 20px; font-size: 14px; font-weight: 600; text-overflow: ellipsis; }
+    .row-detail { height: 16px; font-size: 12px; color: var(--color-on-surface-variant); text-overflow: ellipsis; }
+    .badge { height: 22px; padding: 2px 10px; font-size: 11px; font-weight: 700; border-radius: var(--switcher-radius-badge); border: 1px solid var(--color-outline-variant); color: var(--color-on-surface-variant); }
+    .empty { width: 100%; height: 40px; font-size: 13px; color: var(--color-on-surface-variant); }
+    .hint { width: 100%; height: 16px; font-size: 11px; color: var(--color-on-surface-variant); }
+
+    @context (motion: reduced) {
+        .scrim { transition: none; }
+        .panel { transition: none; transform: none; }
+        .panel.mesh-surface-entering { transform: none; }
+        .panel.mesh-surface-exiting { transform: none; }
+        .row { transition: none; }
+    }
+</style>
