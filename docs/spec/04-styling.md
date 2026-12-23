@@ -1219,6 +1219,10 @@ measurements of their source and target styles; between two percentages they
 interpolate the percentage, which layout resolves on every frame. Reversing an interrupted
 transition shortens its duration by its eased progress, including repeated
 reversals; the authored target is restored when the transition completes.
+In the `animation` shorthand, a bare number is the repeat count. When the value
+has no `ms` or `s` time, a bare number above 50, or one followed by another
+number, is the duration in milliseconds, so unitless duration tokens work.
+
 Animations are sampled before layout, so a layout-affecting value (font size,
 border width, keyframes, …) is laid out in the frame that samples it, and a transition that
 starts in a frame shows its start value in that frame. Layout positions remain
@@ -1235,7 +1239,8 @@ interpolated size; text, inputs, icons and images keep their final size at the
 painted origin, so nothing re-wraps mid-flight. Hit testing, focus, semantics
 and input regions use the final layout. One timing covers each change: the
 box-geometry `transition` entry of the topmost changed node, otherwise
-`--animation-duration-medium` with `--animation-curves-bezier-standard`.
+`--animation-duration-medium` with `--animation-curves-bezier-standard`. An
+authored `transition: none` on that node lands the change at once.
 Nodes that first appear or become shown, frames whose style animation already
 moves layout, resets, surface entering and exiting, surface resizes, reduced
 motion, windowed list range changes, and geometry a drag moves land at once; a dragged control

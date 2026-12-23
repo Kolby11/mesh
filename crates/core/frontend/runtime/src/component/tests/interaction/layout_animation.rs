@@ -143,6 +143,19 @@ fn css_geometry_transition_supplies_timing_but_never_interpolates_layout() {
 }
 
 #[test]
+fn transition_none_lands_layout_changes_at_once() {
+    let source = SOURCE.replace(
+        "transition: width 200ms linear, background-color 200ms linear;",
+        "transition: none;",
+    );
+    let mut component = test_frontend_component(&source);
+    paint(&mut component);
+    paint(&mut component);
+    toggle(&mut component);
+    assert_eq!(painted_widths(&mut component), [300.0]);
+}
+
+#[test]
 fn reduced_motion_snaps_layout_changes() {
     let mut component = settled();
     component.motion_policy.reduced_motion = true;

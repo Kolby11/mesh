@@ -2743,6 +2743,7 @@ impl Default for TransformOrigin {
 /// different `transition-property` list.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TransitionLonghands {
+    /// `Some` of an empty list is an authored `none`.
     pub properties: Option<Vec<TransitionProperties>>,
     pub durations_ms: Option<Vec<u32>>,
     pub delays_ms: Option<Vec<u32>>,
@@ -2750,6 +2751,10 @@ pub struct TransitionLonghands {
 }
 
 impl TransitionLonghands {
+    pub fn is_none(&self) -> bool {
+        self.properties.as_ref().is_some_and(Vec::is_empty)
+    }
+
     pub fn from_shorthand(entries: &[TransitionStyle]) -> Self {
         Self {
             properties: Some(entries.iter().map(|entry| entry.properties).collect()),

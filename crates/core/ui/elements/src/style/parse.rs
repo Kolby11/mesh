@@ -598,7 +598,11 @@ pub(super) fn parse_transition_properties(value: &str) -> TransitionProperties {
         })
 }
 
+/// An empty list is an authored `none`.
 pub(super) fn parse_transition_property_list(value: &str) -> Vec<TransitionProperties> {
+    if value.trim() == "none" {
+        return Vec::new();
+    }
     let properties = split_paren_aware(value, ',')
         .iter()
         .map(|item| parse_transition_properties(item.trim()))
@@ -763,7 +767,10 @@ fn parse_transition_shorthand(value: &str) -> TransitionShorthand {
             return parsed.clone();
         }
         let entries = parse_transition_shorthand_uncached(value);
-        let source = TransitionLonghands::from_shorthand(&entries);
+        let mut source = TransitionLonghands::from_shorthand(&entries);
+        if value.trim() == "none" {
+            source.properties = Some(Vec::new());
+        }
         // Each entry is retained both as a resolved transition and as its
         // four independent longhands for subsequent cascade overrides.
         let per_entry = size_of::<TransitionStyle>()
@@ -886,16 +893,35 @@ pub(super) fn parse_animation_play_state(value: &str) -> AnimationPlayState {
     }
 }
 
+/// Theme duration tokens are unitless millisecond counts, so a bare number is
+/// the duration when the item gives no explicit time and either exceeds any
+/// plausible repeat count or precedes another number. `spin 2` still repeats.
+fn unitless_duration_index(tokens: &[&str]) -> Option<usize> {
+    const LARGEST_REPEAT_COUNT: f32 = 50.0;
+    if tokens.iter().any(|token| looks_like_explicit_time(token)) {
+        return None;
+    }
+    let mut numbers = tokens
+        .iter()
+        .enumerate()
+        .filter_map(|(index, token)| Some((index, token.parse::<f32>().ok()?)));
+    let (index, first) = numbers.next()?;
+    (first > LARGEST_REPEAT_COUNT || numbers.next().is_some()).then_some(index)
+}
+
 fn parse_animation_item(item: &str) -> AnimationStyle {
     let mut animation = AnimationStyle::default();
     let mut time_count = 0;
-
-    for token in split_paren_aware(item, ' ')
+    let tokens = split_paren_aware(item, ' ');
+    let tokens: Vec<&str> = tokens
         .iter()
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
-    {
-        if looks_like_explicit_time(token) {
+        .collect();
+    let unitless_duration = unitless_duration_index(&tokens);
+
+    for (index, token) in tokens.into_iter().enumerate() {
+        if looks_like_explicit_time(token) || unitless_duration == Some(index) {
             let ms = parse_time_ms(token);
             if time_count == 0 {
                 animation.duration_ms = ms;

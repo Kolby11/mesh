@@ -291,7 +291,8 @@ impl FrontendSurfaceComponent {
     /// One timing for the whole change: the box-geometry `transition` entry
     /// of the topmost changed node, or the theme's medium standard motion.
     /// A slider's value glide falls back to its lead's entry (the thumb's
-    /// `margin` glide) and then to the theme's short motion.
+    /// `margin` glide) and then to the theme's short motion. An authored
+    /// `transition: none` on the topmost node lands the change at once.
     fn layout_timing(&self, tree: &WidgetNode, theme: &Theme, changes: &[LayoutChange]) -> LayoutTiming {
         let depth = |id: NodeId| {
             self.last_frame_snapshot
@@ -313,6 +314,16 @@ impl FrontendSurfaceComponent {
                 .find(|entry| !entry.properties.intersection(geometry).is_empty())
                 .copied()
         };
+        if topmost.is_some_and(|node| {
+            let source = node.computed_style.transition_longhands.as_ref();
+            source.is_some_and(|source| source.is_none())
+        }) {
+            return LayoutTiming {
+                duration: Duration::ZERO,
+                delay: Duration::ZERO,
+                easing: Easing::Linear,
+            };
+        }
         let slider = topmost.is_some_and(|node| is_slider_part(node.control_part()));
         let authored = topmost.and_then(geometry_entry).or_else(|| {
             slider

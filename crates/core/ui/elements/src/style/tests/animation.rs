@@ -291,6 +291,36 @@ fn animation_shorthand_parses_steps_with_inner_space() {
 }
 
 #[test]
+fn animation_shorthand_reads_a_unitless_duration_token() {
+    let count = |value| {
+        let animation = resolve_single_decl("animation", value).animations[0].clone();
+        (animation.duration_ms, animation.iteration_count)
+    };
+    assert_eq!(count("pulse 500 ease-out both"), (500, AnimationIterationCount::Number(1)));
+    assert_eq!(count("pulse 40 2"), (40, AnimationIterationCount::Number(2)));
+    assert_eq!(count("pulse 500 infinite"), (500, AnimationIterationCount::Infinite));
+    assert_eq!(count("pulse 250ms 100"), (250, AnimationIterationCount::Number(100)));
+    assert_eq!(count("pulse 3"), (0, AnimationIterationCount::Number(3)));
+}
+
+#[test]
+fn authored_transition_none_is_distinct_from_no_transition() {
+    let is_none = |style: &ComputedStyle| {
+        let source = style.transition_longhands.as_ref();
+        source.is_some_and(|source| source.is_none())
+    };
+    assert!(is_none(&resolve_single_decl("transition", "none")));
+    assert!(is_none(&resolve_single_decl("transition-property", "none")));
+    assert!(!is_none(&resolve_single_decl("transition", "opacity 100ms")));
+    assert!(!is_none(&ComputedStyle::default()));
+    let overridden = resolve_transition_declarations(vec![
+        declaration("transition", "none"),
+        declaration("transition", "opacity 100ms"),
+    ]);
+    assert!(!is_none(&overridden));
+}
+
+#[test]
 fn transition_property_supports_phase_8_visual_properties() {
     let properties = parse_transition_properties(
         "all, opacity, background, background-color, color, border-color, border-radius",
