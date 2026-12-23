@@ -32,14 +32,13 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local notifications = require("@mesh/notifications/model")
 notes_open = false
 
-effect(function()
-    local status = notifications.status()
-    notes_ready = status.available
-    dnd = status.dnd
+notes_ready = computed(function() return notifications.status().available end)
+dnd = computed(function() return notifications.status().dnd end)
+
+notes = computed(function()
     local list = {}
     for _, note in notifications.list() do
         list[#list + 1] = {
@@ -49,9 +48,10 @@ effect(function()
             body = note.body,
         }
     end
-    notes = list
-    note_count = #list
+    return list
 end)
+
+note_count = computed(function() return #notes end)
 
 function onNotesOpen() end
 function toggleDnd() notifications.toggle_dnd() end
