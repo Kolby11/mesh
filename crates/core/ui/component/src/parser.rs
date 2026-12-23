@@ -2334,6 +2334,24 @@ local BatteryWidget = require("./components/battery-widget.mesh")
     }
 
     #[test]
+    fn lowercase_module_requires_are_library_loads() {
+        let component = parse_component(
+            r#"<script lang="luau">
+local lib = require("@test/lib")
+local Card = require("@test/card")
+</script>
+<template><Card /></template>"#,
+        )
+        .unwrap();
+        let aliases: Vec<_> = component
+            .imports
+            .iter()
+            .map(|import| import.alias.as_str())
+            .collect();
+        assert_eq!(aliases, ["Card"]);
+    }
+
+    #[test]
     fn import_targets_use_the_decoded_luau_string() {
         let source = r#"
 <template>

@@ -248,9 +248,14 @@ impl Visitor for ScriptVisitor {
                 return;
             }
             // Only a PascalCase name can be written as a tag, so every other
-            // `@scope/name/path` require stays the plain library load it is.
+            // `@scope/name` or `@scope/name/path` require stays the plain
+            // library load it is.
             let target = classify_import_target(&source).filter(|target| {
-                !matches!(target, ComponentImportTarget::ModulePath { .. })
+                !matches!(
+                    target,
+                    ComponentImportTarget::ComponentModule(_)
+                        | ComponentImportTarget::ModulePath { .. }
+                )
                     || name_text.chars().next().is_some_and(char::is_uppercase)
             });
             if let Some(target) = target {
