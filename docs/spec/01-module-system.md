@@ -1464,7 +1464,8 @@ locks and unlocks through the core fallback.
   named component export). `@scope/name/x` is a component only when it is
   bound to a name the template uses as a tag; otherwise it loads the library
   file, so a component export takes precedence over a library file of the
-  same name.
+  same name. Likewise `@scope/name` bound to a PascalCase name is the module's
+  component even when the module also provides a library.
 - **Shipped — frontend Luau libraries.** `require("@scope/name/path")` loads
   `path.luau` under a `mesh.provides.libraries` root (`@scope/name` alone, bound
   to a name that is not PascalCase, loads `init.luau`) of a module the requiring module lists in `mesh.uses.modules`.

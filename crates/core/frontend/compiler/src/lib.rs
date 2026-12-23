@@ -667,14 +667,18 @@ pub fn split_component_import_target(target: &str) -> (&str, Option<&str>) {
     }
 }
 
-/// The `require` specifiers in `component` that name component exports of
-/// other modules: `@scope/name/export` bound to a name the template uses as a
-/// tag. Every other `@scope/name/path` require is a Luau library load.
-pub fn named_component_import_specifiers(component: &ComponentFile) -> Vec<String> {
+/// The `require` specifiers in `component` that name components of other
+/// modules: `@scope/name`, or `@scope/name/export` bound to a name the template
+/// uses as a tag. They win over a Luau library file the same module provides
+/// under that specifier.
+pub fn component_import_specifiers(component: &ComponentFile) -> Vec<String> {
     component
         .imports
         .iter()
         .filter_map(|import| match &import.target {
+            mesh_core_component::ComponentImportTarget::ComponentModule(module) => {
+                Some(module.clone())
+            }
             mesh_core_component::ComponentImportTarget::ModulePath { module, path }
                 if component_uses_tag(component, &import.alias) =>
             {
@@ -1267,6 +1271,24 @@ mod tests {
     use super::*;
     use mesh_core_component::template::{Attribute, AttributeValue};
     use std::collections::HashMap;
+
+    #[test]
+    fn component_specifiers_leave_out_library_requires() {
+        let component = mesh_core_component::parse_component(
+            r#"<template><column><Timer /><Mixer /></column></template>
+<script lang="luau">
+local Timer = require("@test/timer")
+local Mixer = require("@test/kit/mixer")
+local rules = require("@test/timer/rules")
+local Unused = require("@test/kit/unused")
+</script>"#,
+        )
+        .unwrap();
+        assert_eq!(
+            component_import_specifiers(&component),
+            ["@test/timer", "@test/kit/mixer"]
+        );
+    }
 
     struct MapStore(HashMap<String, serde_json::Value>);
 

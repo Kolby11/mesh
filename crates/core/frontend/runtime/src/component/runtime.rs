@@ -982,7 +982,7 @@ impl FrontendSurfaceComponent {
                 .map(|dep| dep.name.clone())
                 .collect(),
         );
-        let component_imports = mesh_core_frontend::named_component_import_specifiers(component);
+        let component_imports = mesh_core_frontend::component_import_specifiers(component);
         #[allow(unused_mut)]
         let mut libraries = self
             .frontend_validation_graph
