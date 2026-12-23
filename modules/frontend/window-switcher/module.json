@@ -1,0 +1,92 @@
+{
+  "name": "@mesh/window-switcher",
+  "version": "0.1.0",
+  "description": "Keyboard-driven overlay that lists open applications and switches to the chosen one.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "interfaces": {
+        "mesh.apps": ">=1.0"
+      },
+      "optionalInterfaces": {
+        "mesh.wm": ">=1.2"
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.apps.read",
+        "service.apps.launch",
+        "service.wm.read"
+      ],
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      }
+    },
+    "theme": {
+      "tokens": {
+        "switcher.radius.panel": "24px",
+        "switcher.radius.row": "14px",
+        "switcher.radius.badge": "999px"
+      }
+    },
+    "entry": "src/main.mesh",
+    "iconRequirements": {
+      "optional": [
+        "application-x-executable"
+      ]
+    },
+    "surface": {
+      "exclusive_group": "overlay",
+      "aliases": ["windows", "switcher"],
+      "anchor": "top",
+      "layer": "overlay",
+      "keyboard_mode": "exclusive",
+      "visible_on_start": false
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Window switcher"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "dialog"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+      ],
+      "keybinds": {
+        "close": {
+          "label": { "t": "keybind.close.label", "fallback": "Close switcher" },
+          "description": { "t": "keybind.close.description", "fallback": "Hide the window switcher without switching" },
+          "category": { "t": "keybind.category", "fallback": "Window switcher" },
+          "trigger": { "kind": "shortcut", "key": "Escape" }
+        },
+        "next": {
+          "label": { "t": "keybind.next.label", "fallback": "Next window" },
+          "description": { "t": "keybind.next.description", "fallback": "Select the next application in the list" },
+          "category": { "t": "keybind.category", "fallback": "Window switcher" },
+          "trigger": { "kind": "shortcut", "key": "ArrowDown" }
+        },
+        "previous": {
+          "label": { "t": "keybind.previous.label", "fallback": "Previous window" },
+          "description": { "t": "keybind.previous.description", "fallback": "Select the previous application in the list" },
+          "category": { "t": "keybind.category", "fallback": "Window switcher" },
+          "trigger": { "kind": "shortcut", "key": "ArrowUp" }
+        }
+      }
+    }
+  }
+}

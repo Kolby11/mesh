@@ -901,6 +901,7 @@
       ],
       "@mesh/halo-orb": ["locale.read", "shell.surface", "theme.read"],
       "@mesh/launchpad": ["locale.read", "service.apps.launch", "service.apps.read", "shell.surface", "theme.read"],
+      "@mesh/window-switcher": ["locale.read", "service.apps.launch", "service.apps.read", "service.wm.read", "shell.surface", "theme.read"],
       "@mesh/radial-launcher": [
         "locale.read",
         "service.apps.launch",

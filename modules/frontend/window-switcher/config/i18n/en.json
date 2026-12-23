@@ -1,0 +1,19 @@
+{
+  "switcher.title": "Switch window",
+  "switcher.close": "Close",
+  "switcher.empty": "No open windows",
+  "switcher.current": "Current",
+  "switcher.windows": {
+    "_plural": true,
+    "one": "{count} window",
+    "other": "{count} windows"
+  },
+  "switcher.hint": "Tab or arrows to choose, Enter to switch, Esc to close",
+  "keybind.close.label": "Close switcher",
+  "keybind.close.description": "Hide the window switcher without switching",
+  "keybind.next.label": "Next window",
+  "keybind.next.description": "Select the next application in the list",
+  "keybind.previous.label": "Previous window",
+  "keybind.previous.description": "Select the previous application in the list",
+  "keybind.category": "Window switcher"
+}

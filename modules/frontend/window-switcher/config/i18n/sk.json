@@ -1,0 +1,21 @@
+{
+  "switcher.title": "Prepnúť okno",
+  "switcher.close": "Zavrieť",
+  "switcher.empty": "Žiadne otvorené okná",
+  "switcher.current": "Aktuálne",
+  "switcher.windows": {
+    "_plural": true,
+    "one": "{count} okno",
+    "few": "{count} okná",
+    "many": "{count} okna",
+    "other": "{count} okien"
+  },
+  "switcher.hint": "Tab alebo šípky vyberajú, Enter prepne, Esc zavrie",
+  "keybind.close.label": "Zavrieť prepínač",
+  "keybind.close.description": "Skryť prepínač okien bez prepnutia",
+  "keybind.next.label": "Ďalšie okno",
+  "keybind.next.description": "Vybrať ďalšiu aplikáciu v zozname",
+  "keybind.previous.label": "Predchádzajúce okno",
+  "keybind.previous.description": "Vybrať predchádzajúcu aplikáciu v zozname",
+  "keybind.category": "Prepínač okien"
+}
