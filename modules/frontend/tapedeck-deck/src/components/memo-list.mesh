@@ -4,7 +4,7 @@
             <row class="deck-notes-head">
                 <text class="deck-notes-title">{t("notes.title")}</text>
                 <box class="deck-fill" />
-                <button class="deck-notes-clear" onclick={onClearNotes} disabled={note_count == 0} aria-label={t("notes.clear")}>
+                <button class="deck-notes-clear" onclick={onClearNotes} disabled={#notes == 0} aria-label={t("notes.clear")}>
                     <text class="deck-notes-clear-text">{t("notes.clear")}</text>
                 </button>
             </row>
@@ -22,7 +22,7 @@
                             </button>
                         </row>
                     {/for}
-                    <text class="deck-notes-empty" hidden={note_count > 0}>{t("notes.empty")}</text>
+                    <text class="deck-notes-empty" hidden={#notes > 0}>{t("notes.empty")}</text>
                 </column>
             </scroll>
         </column>
@@ -30,14 +30,11 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local notifications = require("@mesh/notifications/model")
 
 notes_open = false
-notes = {}
-note_count = 0
 
-effect(function()
+notes = computed(function()
     local list = {}
     for _, note in notifications.list() do
         list[#list + 1] = {
@@ -47,8 +44,7 @@ effect(function()
             body = note.body,
         }
     end
-    notes = list
-    note_count = #list
+    return list
 end)
 
 function onDismiss(id)
