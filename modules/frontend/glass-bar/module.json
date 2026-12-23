@@ -14,6 +14,7 @@
       },
       "optionalInterfaces": {
         "mesh.apps": ">=1.0",
+        "mesh.audio-devices": ">=1.0",
         "mesh.media": ">=1.0",
         "mesh.settings": ">=1.0",
         "mesh.weather": ">=1.0",
@@ -41,6 +42,8 @@
         "service.wm.control",
         "service.audio.read",
         "service.audio.control",
+        "service.audio-devices.read",
+        "service.audio-devices.control",
         "service.power.read",
         "service.media.read",
         "service.media.control",
@@ -58,6 +61,7 @@
       ],
       "modules": {
         "@mesh/tray-interface": "^2.1.0",
+        "@mesh/volume-mixer": ">=0.1.0",
         "@mesh/workspaces": ">=0.1.0",
         "@mesh/media": ">=0.1.0",
         "@mesh/network": ">=0.1.0",

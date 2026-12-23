@@ -1,0 +1,9 @@
+{
+  "mixer.applications": "Aplikácie",
+  "mixer.outputs": "Výstup",
+  "mixer.empty": "Nič sa neprehráva",
+  "mixer.unavailable": "Hlasitosť aplikácií vyžaduje PipeWire",
+  "mixer.volume": "Hlasitosť aplikácie {name}",
+  "mixer.mute": "Stlmiť {name}",
+  "mixer.unmute": "Zrušiť stlmenie {name}"
+}

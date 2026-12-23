@@ -1,0 +1,278 @@
+<props>
+{
+    show_outputs = { type = "bool", default = true, label = "Show output devices" },
+    max_level = { type = "int", default = 100, min = 100, max = 150, label = "Loudest level" },
+    accent = { type = "color", default = "var(--color-primary)", label = "Level and selection" },
+    ink = { type = "color", default = "var(--color-on-surface)", label = "Text and icons" },
+    quiet_ink = { type = "color", default = "var(--color-on-surface-variant)", label = "Secondary text" },
+    fill = { type = "color", default = "var(--color-surface-container-high)", label = "Buttons and selected output" },
+}
+</props>
+
+<template>
+    <column class="mixer">
+        <text class="note" hidden={available}>{t("mixer.unavailable")}</text>
+        <column class="section" role="group" aria-label={t("mixer.outputs")} hidden={not outputs_shown}>
+            <text class="heading">{t("mixer.outputs")}</text>
+            {#for output in outputs key={output.id}}
+                <button class="output" class:output-active={output.active} role="radio" aria-checked={output.active}
+                    onclick={onOutput(output.id)}>
+                    <icon class="output-glyph" name={output.active and "object-select" or "audio-volume-high"} size="16" />
+                    <text class="output-name">{output.name}</text>
+                </button>
+            {/for}
+        </column>
+        <column class="section" role="group" aria-label={t("mixer.applications")} hidden={not available}>
+            <text class="heading">{t("mixer.applications")}</text>
+            <text class="note" hidden={#applications > 0}>{t("mixer.empty")}</text>
+            {#for app in applications key={app.key}}
+                <row class="app" class:app-muted={app.muted}>
+                    <button class="mute" onclick={onMute(app.key)} aria-pressed={app.muted} aria-label={app.mute_label} title={app.mute_label}>
+                        <icon class="mute-glyph" name={app.icon} size="18" />
+                    </button>
+                    <column class="app-copy">
+                        <row class="app-head">
+                            <text class="app-name">{app.name}</text>
+                            <text class="app-level">{app.text}</text>
+                        </row>
+                        <slider class="app-slider" min="0" max={props.max_level} value={app.level}
+                            onchange={onLevel(app.key)} onrelease={onLevelCommit(app.key)} aria-label={app.volume_label} />
+                    </column>
+                </row>
+            {/for}
+        </column>
+    </column>
+</template>
+
+<script lang="luau">
+local mixer = require("@mesh/audio/mixer")
+local t = import("mesh.i18n", "t")
+
+-- A level write runs a command per stream, so a drag sends its newest value
+-- at this interval instead of one write per step.
+local SEND_MS = 90
+-- How long a written level stands in for one the service has not confirmed.
+local HOLD_MS = 1500
+
+available = false
+outputs = {}
+outputs_shown = false
+applications = {}
+-- Levels dragged or written here that the service has not published yet.
+held = {}
+
+effect(function()
+    available = mixer.available()
+    outputs = mixer.outputs()
+    outputs_shown = props.show_outputs and #outputs > 1
+    local rows = {}
+    for _, app in mixer.applications() do
+        local level = held[app.key] or app.level
+        table.insert(rows, {
+            key = app.key,
+            name = app.name,
+            level = math.min(level, props.max_level),
+            text = mesh.locale.format_percent(level),
+            muted = app.muted,
+            icon = app.icon,
+            volume_label = t("mixer.volume", { name = app.name }),
+            mute_label = t(app.muted and "mixer.unmute" or "mixer.mute", { name = app.name }),
+        })
+    end
+    applications = rows
+end)
+
+local queued, sending, release = {}, {}, {}
+
+local function hold(key, level)
+    local next_held = table.clone(held)
+    next_held[key] = level
+    held = next_held
+end
+
+local function release_later(key)
+    if release[key] then
+        task.cancel(release[key])
+    end
+    release[key] = task.delay(HOLD_MS, function()
+        release[key] = nil
+        hold(key, nil)
+    end)
+end
+
+local function send(key)
+    local level = queued[key]
+    queued[key] = nil
+    if level == nil then
+        sending[key] = nil
+        return
+    end
+    mixer.set_level(key, level)
+    release_later(key)
+    sending[key] = task.delay(SEND_MS, function()
+        send(key)
+    end)
+end
+
+function onLevel(key, value)
+    local level = math.floor((tonumber(value) or 0) + 0.5)
+    if held[key] == level then
+        return
+    end
+    hold(key, level)
+    queued[key] = level
+    if not sending[key] then
+        send(key)
+    end
+end
+
+function onLevelCommit(key, value)
+    onLevel(key, value)
+end
+
+function onMute(key)
+    mixer.toggle_mute(key)
+end
+
+function onOutput(id)
+    mixer.select_output(id)
+end
+</script>
+
+<style>
+    .mixer {
+        width: 100%;
+        height: auto;
+        gap: var(--spacing-md);
+    }
+
+    .section {
+        width: 100%;
+        height: auto;
+        gap: var(--spacing-xs);
+    }
+
+    .heading {
+        height: auto;
+        font-size: var(--typography-size-xs);
+        font-weight: 700;
+        color: prop(quiet_ink);
+    }
+
+    .note {
+        height: auto;
+        font-size: var(--typography-size-xs);
+        white-space: normal;
+        color: prop(quiet_ink);
+    }
+
+    .output {
+        width: 100%;
+        height: auto;
+        min-height: 32px;
+        padding: var(--spacing-xs) var(--spacing-sm);
+        gap: var(--spacing-sm);
+        align-items: center;
+        border-radius: var(--radius-md);
+        background: transparent;
+        color: prop(ink);
+    }
+
+    .output:hover {
+        background: prop(fill);
+    }
+
+    .output-active {
+        background: prop(fill);
+    }
+
+    .output-glyph {
+        flex-shrink: 0;
+        color: prop(quiet_ink);
+    }
+
+    .output-active .output-glyph {
+        color: prop(accent);
+    }
+
+    .output-name,
+    .app-name {
+        flex-grow: 1;
+        min-width: 0;
+        height: auto;
+        font-size: var(--typography-size-sm);
+        text-overflow: ellipsis;
+        color: prop(ink);
+    }
+
+    .app {
+        width: 100%;
+        height: auto;
+        gap: var(--spacing-sm);
+        align-items: center;
+    }
+
+    .mute {
+        width: 32px;
+        height: 32px;
+        flex-shrink: 0;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: var(--radius-full);
+        background: prop(fill);
+        color: prop(ink);
+    }
+
+    .app-copy {
+        flex-grow: 1;
+        min-width: 0;
+        height: auto;
+        gap: 2px;
+    }
+
+    .app-head {
+        width: 100%;
+        height: auto;
+        gap: var(--spacing-sm);
+        align-items: center;
+    }
+
+    .app-level {
+        flex-shrink: 0;
+        height: auto;
+        font-size: var(--typography-size-xs);
+        color: prop(quiet_ink);
+    }
+
+    .app-slider {
+        width: 100%;
+        height: 24px;
+        padding: 0;
+        color: prop(accent);
+    }
+
+    .app-slider::track {
+        height: 6px;
+        border-radius: 3px;
+        background-color: color-mix(in srgb, prop(ink) 24%, transparent);
+    }
+
+    .app-slider::fill {
+        height: 6px;
+        border-radius: 3px;
+        background-color: prop(accent);
+    }
+
+    .app-slider::thumb {
+        width: 14px;
+        height: 14px;
+        border-radius: var(--radius-full);
+        background-color: prop(accent);
+    }
+
+    .app-muted .app-name,
+    .app-muted .app-slider {
+        opacity: 0.55;
+    }
+</style>

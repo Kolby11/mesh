@@ -1,13 +1,14 @@
 {
   "name": "@mesh/audio",
   "version": "0.1.0",
-  "description": "Audio presentation model: the default output's level, mute state and icon, and its volume actions, for any audio frontend.",
+  "description": "Audio presentation model: the default output's level, mute state and icon, its volume actions, and the per-application mixer, for any audio frontend.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "library",
     "uses": {
       "optionalInterfaces": {
-        "mesh.audio": ">=1.0"
+        "mesh.audio": ">=1.0",
+        "mesh.audio-devices": ">=1.0"
       }
     },
     "provides": {

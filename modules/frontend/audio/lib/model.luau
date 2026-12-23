@@ -3,6 +3,7 @@
 -- holds no state of its own: every function reads the service when called.
 -- A view makes a reader reactive by assigning it to a global:
 --     vol = computed(audio.volume)
+local rules = require("@mesh/audio/level")
 local model = {}
 
 local found, audio = pcall(require, "mesh.audio@>=1.0")
@@ -14,27 +15,14 @@ local function ready()
     return audio ~= nil and audio.available == true
 end
 
--- A whole level in 0..100, rounded to nearest; non-numbers, NaN and
--- infinities read as 0.
+-- A whole level in 0..100; anything that is not a finite number reads as 0.
 function model.percent(value)
-    local number = tonumber(value)
-    if number == nil or number ~= number or number == math.huge or number == -math.huge then
-        return 0
-    end
-    return math.clamp(math.floor(number + 0.5), 0, 100)
+    return rules.whole(value)
 end
 
 -- The semantic icon for a level and mute state.
 function model.icon(percent, muted)
-    local level = model.percent(percent)
-    if muted or level == 0 then
-        return "audio-volume-muted"
-    elseif level < 34 then
-        return "audio-volume-low"
-    elseif level < 67 then
-        return "audio-volume-medium"
-    end
-    return "audio-volume-high"
+    return rules.icon(rules.whole(percent), muted)
 end
 
 -- The level this consumer last wrote, and the service level it wrote over.

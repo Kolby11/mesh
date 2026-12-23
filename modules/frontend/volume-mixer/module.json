@@ -1,0 +1,45 @@
+{
+  "name": "@mesh/volume-mixer",
+  "version": "0.1.0",
+  "description": "Per-application volume and mute rows with an output device choice, for embedding in any popover or panel.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "modules": {
+        "@mesh/audio": ">=0.1.0"
+      },
+      "optionalInterfaces": {
+        "mesh.audio-devices": ">=1.0"
+      },
+      "capabilities": [
+        "service.audio-devices.read",
+        "service.audio-devices.control",
+        "locale.read"
+      ]
+    },
+    "entry": "src/main.mesh",
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "group",
+      "label": "Volume mixer",
+      "description": "Volume and mute controls for each playing application"
+    }
+  }
+}

@@ -30,6 +30,7 @@
   "controls.toggle": "Tap to toggle",
   "controls.unavailable": "Unavailable",
   "controls.volume": "Volume",
+  "controls.mixer": "Per-application volume",
   "controls.brightness": "Brightness",
   "controls.power_unavailable": "Power unavailable",
   "controls.charging": "Charging",

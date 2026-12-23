@@ -624,6 +624,7 @@
         "exec.argv:hyprctl:[\"plugin\",\"load\",\"*\"]",
         "exec.argv:hyprctl:[\"plugin\",\"unload\",\"*\"]"
       ],
+      "@mesh/volume-mixer": ["locale.read", "service.audio-devices.control", "service.audio-devices.read"],
       "@mesh/audio-popover": [
         "locale.read",
         "service.audio.control",
@@ -703,6 +704,8 @@
       ],
       "@mesh/glass-bar": [
         "locale.read",
+        "service.audio-devices.control",
+        "service.audio-devices.read",
         "service.apps.launch",
         "service.apps.read",
         "service.audio.control",
