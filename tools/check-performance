@@ -5,6 +5,17 @@ readonly ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly BASELINE="${MESH_PERF_BASELINE:-$ROOT/config/performance-baseline.tsv}"
 readonly RESULTS="$(mktemp)"
 trap 'rm -f "$RESULTS"' EXIT
+FAILURES=()
+
+# Runs one check and keeps going when it fails, so a single run reports every
+# broken gate rather than hiding the ones after the first.
+check() {
+  local status=0
+  "$@" || status=$?
+  if ((status != 0)); then
+    FAILURES+=("$*")
+  fi
+}
 
 run_benchmark() {
   local package="$1"
@@ -18,10 +29,15 @@ run_benchmark() {
   fi
   if ! output="$(cargo test -p "$package" "${feature_args[@]}" --release -- "$test_name" --ignored --nocapture --test-threads=1 2>&1)"; then
     printf '%s\n' "$output"
+    printf '%s\n' "$output" | record_metrics
     return 1
   fi
   printf '%s\n' "$output"
-  printf '%s\n' "$output" | awk 'match($0, /MESH_PERF metric=/) { print substr($0, RSTART) }' >> "$RESULTS"
+  printf '%s\n' "$output" | record_metrics
+}
+
+record_metrics() {
+  awk 'match($0, /MESH_PERF metric=/) { print substr($0, RSTART) }' >> "$RESULTS"
 }
 
 test_binary() {
@@ -82,11 +98,10 @@ run_d9_workloads() {
       binary="$shell_binary"
     fi
     if ! output="$("$binary" "$test_name" --ignored --nocapture --test-threads=1 2>&1)"; then
-      printf '%s\n' "$output"
-      return 1
+      FAILURES+=("$test_name")
     fi
     printf '%s\n' "$output"
-    printf '%s\n' "$output" | awk 'match($0, /MESH_PERF metric=/) { print substr($0, RSTART) }' >> "$RESULTS"
+    printf '%s\n' "$output" | record_metrics
   done
 }
 
@@ -100,142 +115,146 @@ esac
 
 if ! "$workloads_only"; then
   python3 tools/test-profile-report.py
-  cargo test -p mesh-core-elements --release --lib frame_work
-  cargo test -p mesh-core-render --release --lib publishing_asset_pages_invalidates_standalone_scene_recordings
-  cargo test -p mesh-core-render --release --lib scene_thread
-  cargo test -p mesh-core-render --release --lib scene_preparation_records_only_changed_nodes
-  cargo test -p mesh-core-render --release --lib scene_cache_
-  cargo test -p mesh-core-render --release --lib scene_node_cache_bounds_shared_resources_and_rejects_inflight_results
-  cargo test -p mesh-core-resources --release --lib frozen_font
-  cargo test -p mesh-core-scripting --release --lib context::tests::effects
-  cargo test -p mesh-core-frontend-runtime --features test-support --release --lib legacy_render_is_not_automatically_scheduled
-  MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib animation_frame_visits_registered_nodes_and_full_diff_finds_no_omissions
-  MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib transition_and_lifecycle_frames_visit_only_changed_nodes
-  MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib child_surface_requests_visit_only_dirty_dependencies
-  MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib closed_child_surface_requests_skip_clean_descendants
-  cargo test -p mesh-core-frontend-runtime --features test-support --release --lib lifecycle_classes_restore_without_overwriting_binding_writes
-  cargo test -p mesh-core-render --release --lib display_ancestors_visit_only_retained_paths
-  cargo test -p mesh-core-render --release --lib text_command_patches_skip_siblings_and_preserve_effect_coverage
-  cargo test -p mesh-core-render --release --lib geometry_command_patches_skip_siblings_and_match_full_build
-  cargo test -p mesh-core-render --release --lib offset_span_branches_preserve_snapshots_and_bound_repairs
-  cargo test -p mesh-core-render --release --test production_icon
-  cargo test -p mesh-core-render --release --lib display_list_rebuilds_descendants_only_when_a_moved_parent_defines_their_space
-  cargo test -p mesh-core-render --release --lib plain_wallpaper_reuses_source_pixels_and_preserves_cover_fit
-  cargo test -p mesh-core-elements --release --lib write_back_rounding_matches_taffy_rounding
-  cargo test -p mesh-core-elements --release --lib live_paths_step_through_shared_prefixes_once
-  cargo test -p mesh-core-elements --release --lib retained_layout_validates_only_structure_changes
-  cargo test -p mesh-core-elements --release --lib stable_text_patches_preserve_geometry_only_for_equal_intrinsic_probes
-  cargo test -p mesh-core-elements --release --lib semantic_reindex_reuses_validated_structure
-  MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib hover_frame_visits_scale_with_the_hovered_item_not_the_tree
-  MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib keyed_list_hover_restyle_visits_scale_with_affected_items
-  MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib keyed_list_handler_write_during_input_patches_and_rebinds_item_handlers
-  MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib patched_frame_restyle_visits_scale_with_the_patch_not_the_tree
-  MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib patched_frame_layout_visits_scale_with_the_patch
-  MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib equal_size_service_text_patches_skip_layout_and_match_full_paint
-  MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib geometry_patch_frames_scale_with_the_change
-  cargo test -p mesh-core-frontend-runtime --features test-support --release --lib text_patch_interaction_reuse_rejects_eligibility_and_reference_changes
-  MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib retained_change_paths_cover_geometry_and_overlapping_subtrees
-  cargo test -p mesh-core-frontend-runtime --features test-support --release --lib retained_completeness_verifier_detects_an_omitted_layout_change
-  MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib animation_reports_clamped_radius_even_when_the_effective_sample_is_unchanged
-  cargo test -p mesh-core-frontend-runtime --features test-support --release --lib template_patching
-  cargo test -p mesh-core-frontend-runtime --features test-support --release --lib service_field_update_patches
-  cargo test -p mesh-core-frontend-runtime --features test-support --release --lib service_fields_patch_
-  cargo test -p mesh-core-frontend-runtime --features test-support --release --lib service_binding_failure
-  cargo test -p mesh-core-frontend-runtime --features test-support --release --lib keyed_list_
-  cargo test -p mesh-core-frontend-runtime --features test-support --release --lib typed_binding_setters_preserve_values_and_change_classes
-  cargo test -p mesh-core-frontend-runtime --features test-support --release --lib binding_patch_visits_no_target_discovery
-  cargo test -p mesh-core-frontend-runtime --features test-support --release --lib sibling_keyed_loops_with_overlapping_keys_get_distinct_node_ids
-  cargo test -p mesh-core-elements --release --lib nested_fit_extents_visit_once
-  cargo test -p mesh-core-frontend --release --lib compiler_normalizes_completed_tree_once
-  cargo test -p mesh-core-frontend-runtime --features test-support --release --lib keyed_loop_bindings_capture_locals
-  cargo test -p mesh-core-frontend-runtime --features test-support --release --lib template_function_call_patches
-  cargo test -p mesh-core-frontend-runtime --features test-support --release --lib shared_binding_and_structural_expression
-  cargo test -p mesh-core-shell --release --lib authoritative_theme_publication_builds_payload_once
-  cargo test -p mesh-core-shell --release --lib settings_file_notifications_skip_authoring_graph_loads
-  cargo test -p mesh-core-shell --release --lib profile_file_notification_waits_for_settings_commit_without_graph_load
-  run_benchmark mesh-core-shell narrow_handler_damage_beats_forced_full_repaint
-  run_benchmark mesh-core-shell watcher_idle_wait_profile
-  run_benchmark mesh-core-scripting native_subscription_idle_profile
-  run_benchmark mesh-core-scripting validated_state_publication_profile
-  run_benchmark mesh-core-scripting settings_translation_hit_workload
-  run_benchmark mesh-core-render resource_completion_fanout_profile
-  run_benchmark mesh-core-frontend-runtime glass_dock_cpu_raster_timing_profile test-support
-  run_benchmark mesh-core-render glass_raster_profile
-  run_benchmark mesh-core-render frame_plan_derivation_and_visual_damage_profile
-  run_benchmark mesh-core-render label_resize_scroll_viewport_damage_profile
-  run_benchmark mesh-core-render alternating_font_alias_surfaces_profile
-  run_benchmark mesh-core-shell effect_identity_single_pass_profile
-  run_benchmark mesh-core-frontend-runtime keyframe_animation_frame_profile test-support
-  run_benchmark mesh-core-expression cold_expression_compile_profile
-  run_benchmark mesh-core-locale cached_icu_formatter_profile
-  run_benchmark mesh-core-locale cached_date_time_formatter_workload
-  run_benchmark mesh-core-theme prepared_theme_details_workload
-  run_benchmark mesh-core-theme bounded_theme_projection_profile
-  run_benchmark mesh-core-elements finalized_memo_and_selector_dependency_profile
-  run_benchmark mesh-core-elements typed_keyword_declaration_profile
-  run_benchmark mesh-core-shell unbound_handler_write_eliminates_render_pipeline_benchmark
-  run_benchmark mesh-core-shell contract_validation_lookup_borrows_interface_name
-  run_benchmark mesh-core-shell direct_retained_update_beats_snapshot_map
-  run_benchmark mesh-core-shell scoped_retained_update_beats_full_fingerprinting
-  run_benchmark mesh-core-shell animation_retained_scope_beats_full_fingerprinting
-  run_benchmark mesh-core-frontend-runtime animation_scoped_retained_end_to_end_benchmark test-support
-  run_benchmark mesh-core-shell narrow_script_scope_beats_full_fingerprinting
-  run_benchmark mesh-core-shell narrow_script_scoped_end_to_end_benchmark
-  run_benchmark mesh-core-render direct_retained_render_object_refs_beat_tree_walk_benchmark
-  run_benchmark mesh-core-render stable_child_id_reuse_beats_rewriting_slots
-  run_benchmark mesh-core-render direct_diff_result_beats_summary_copy_comparison
-  run_benchmark mesh-core-render cached_blur_metadata_beats_text_update_rescans
-  run_benchmark mesh-core-render batched_damage_regions_beat_repeated_raster_sessions
-  run_benchmark mesh-core-shell direct_dirty_refs_beat_rewalking_for_render_sync
-  run_benchmark mesh-core-shell scroll_layout_scope_beats_full_fingerprinting
-  run_benchmark mesh-core-shell paint_only_scoped_retained_end_to_end_benchmark
-  run_benchmark mesh-core-shell child_display_list_lru_beats_flush_all
-  run_benchmark mesh-core-scripting unchanged_effect_inputs_skip_callback_work_benchmark
-  run_benchmark mesh-core-scripting template_dependency_rust_gate_beats_lua_table_lookup
-  run_benchmark mesh-core-scripting thread_vm_handle_beats_fresh_vm_creation
-  run_benchmark mesh-core-scripting lazy_element_metrics_beat_eager_snapshot_conversion
-  run_benchmark mesh-core-render performance_hud_native_paint_cost
-  run_benchmark mesh-core-interaction borrowed_find_nodes_keys_beat_owned_results
-  run_benchmark mesh-core-shell hover_prefix_diff_beats_pairwise_path_scans
-  run_benchmark mesh-core-shell borrowed_key_path_beats_owned_strings
-  run_benchmark mesh-core-debug allocation_counter_operation_overhead_is_bounded allocation-profiling
-  run_benchmark mesh-core-shell allocation_profiler_retained_render_overhead allocation-profiling
-  run_benchmark mesh-core-elements single_bucket_candidate_fast_path_beats_sort_dedup
-  run_benchmark mesh-core-frontend accessibility_empty_attribute_guard_beats_full_lookup_chain
-  run_benchmark mesh-core-interaction scrollable_gate_skips_offset_map_for_non_scrollable_nodes
-  run_benchmark mesh-core-interaction node_id_scroll_offsets_beat_string_key_paths
-  run_benchmark mesh-core-shell node_id_checked_state_beats_string_keys
-  run_benchmark mesh-core-shell node_id_input_values_beat_string_keys
-  run_benchmark mesh-core-shell node_id_slider_values_beat_string_keys
-  run_benchmark mesh-core-shell node_id_hover_path_beats_string_keys
-  run_benchmark mesh-core-shell node_id_focus_state_beats_string_keys
-  run_benchmark mesh-core-shell unmatched_prop_handler_calls_skip_presized_vec
-  run_benchmark mesh-core-elements element_contract_dispatch_beats_definition_scan
-  run_benchmark mesh-core-frontend inherited_mask_buckets_beat_full_candidate_scan
-  run_benchmark mesh-core-frontend accessibility_attribute_pass_beats_lookup_chain
-  run_benchmark mesh-core-frontend typed_attribute_storage_beats_stringify_then_parse
-  run_benchmark mesh-core-frontend shared_module_id_beats_per_node_string
-  run_benchmark mesh-core-frontend for_children_capacity_beats_growing
-  run_benchmark mesh-core-elements interned_attribute_map_beats_owned_btreemap
-  run_benchmark mesh-core-elements style_function_scan_beats_contains_pair
-  run_benchmark mesh-core-elements borrowed_style_props_beat_per_resolver_clone
-  run_benchmark mesh-core-elements shared_theme_defaults_beat_hashed_deep_clone
-  run_benchmark mesh-core-theme shared_theme_alias_resolution_beats_repeated_graph_walks
-  run_benchmark mesh-core-elements typed_theme_scalar_reads_beat_repeated_parsing
-  run_benchmark mesh-core-elements typed_literal_operations_beat_property_name_dispatch
-  run_benchmark mesh-core-elements structural_selector_buckets_beat_global_state_spill
-  run_benchmark mesh-core-elements shared_theme_revision_cache_beats_per_resolver_lowering
-  run_benchmark mesh-core-elements bounded_style_cache_p95_beats_flush_all
-  run_benchmark mesh-core-shell runtime_style_diagnostic_generation_gate_beats_full_tree_fingerprint
-  run_benchmark mesh-core-frontend-runtime affected_template_eval_beats_full_rebuild test-support
-  run_benchmark mesh-core-shell retained_single_fingerprint_pass_beats_separate_render_diff
+  check cargo test -p mesh-core-elements --release --lib frame_work
+  check cargo test -p mesh-core-render --release --lib publishing_asset_pages_invalidates_standalone_scene_recordings
+  check cargo test -p mesh-core-render --release --lib scene_thread
+  check cargo test -p mesh-core-render --release --lib scene_preparation_records_only_changed_nodes
+  check cargo test -p mesh-core-render --release --lib scene_cache_
+  check cargo test -p mesh-core-render --release --lib scene_node_cache_bounds_shared_resources_and_rejects_inflight_results
+  check cargo test -p mesh-core-resources --release --lib frozen_font
+  check cargo test -p mesh-core-scripting --release --lib context::tests::effects
+  check cargo test -p mesh-core-frontend-runtime --features test-support --release --lib legacy_render_is_not_automatically_scheduled
+  check env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib animation_frame_visits_registered_nodes_and_full_diff_finds_no_omissions
+  check env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib transition_and_lifecycle_frames_visit_only_changed_nodes
+  check env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib child_surface_requests_visit_only_dirty_dependencies
+  check env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib closed_child_surface_requests_skip_clean_descendants
+  check cargo test -p mesh-core-frontend-runtime --features test-support --release --lib lifecycle_classes_restore_without_overwriting_binding_writes
+  check cargo test -p mesh-core-render --release --lib display_ancestors_visit_only_retained_paths
+  check cargo test -p mesh-core-render --release --lib text_command_patches_skip_siblings_and_preserve_effect_coverage
+  check cargo test -p mesh-core-render --release --lib geometry_command_patches_skip_siblings_and_match_full_build
+  check cargo test -p mesh-core-render --release --lib offset_span_branches_preserve_snapshots_and_bound_repairs
+  check cargo test -p mesh-core-render --release --test production_icon
+  check cargo test -p mesh-core-render --release --lib display_list_rebuilds_descendants_only_when_a_moved_parent_defines_their_space
+  check cargo test -p mesh-core-render --release --lib plain_wallpaper_reuses_source_pixels_and_preserves_cover_fit
+  check cargo test -p mesh-core-elements --release --lib write_back_rounding_matches_taffy_rounding
+  check cargo test -p mesh-core-elements --release --lib live_paths_step_through_shared_prefixes_once
+  check cargo test -p mesh-core-elements --release --lib retained_layout_validates_only_structure_changes
+  check cargo test -p mesh-core-elements --release --lib stable_text_patches_preserve_geometry_only_for_equal_intrinsic_probes
+  check cargo test -p mesh-core-elements --release --lib semantic_reindex_reuses_validated_structure
+  check env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib hover_frame_visits_scale_with_the_hovered_item_not_the_tree
+  check env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib keyed_list_hover_restyle_visits_scale_with_affected_items
+  check env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib keyed_list_handler_write_during_input_patches_and_rebinds_item_handlers
+  check env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib patched_frame_restyle_visits_scale_with_the_patch_not_the_tree
+  check env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib patched_frame_layout_visits_scale_with_the_patch
+  check env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib equal_size_service_text_patches_skip_layout_and_match_full_paint
+  check env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib geometry_patch_frames_scale_with_the_change
+  check cargo test -p mesh-core-frontend-runtime --features test-support --release --lib text_patch_interaction_reuse_rejects_eligibility_and_reference_changes
+  check env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib retained_change_paths_cover_geometry_and_overlapping_subtrees
+  check cargo test -p mesh-core-frontend-runtime --features test-support --release --lib retained_completeness_verifier_detects_an_omitted_layout_change
+  check env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib animation_reports_clamped_radius_even_when_the_effective_sample_is_unchanged
+  check cargo test -p mesh-core-frontend-runtime --features test-support --release --lib template_patching
+  check cargo test -p mesh-core-frontend-runtime --features test-support --release --lib service_field_update_patches
+  check cargo test -p mesh-core-frontend-runtime --features test-support --release --lib service_fields_patch_
+  check cargo test -p mesh-core-frontend-runtime --features test-support --release --lib service_binding_failure
+  check cargo test -p mesh-core-frontend-runtime --features test-support --release --lib keyed_list_
+  check cargo test -p mesh-core-frontend-runtime --features test-support --release --lib typed_binding_setters_preserve_values_and_change_classes
+  check cargo test -p mesh-core-frontend-runtime --features test-support --release --lib binding_patch_visits_no_target_discovery
+  check cargo test -p mesh-core-frontend-runtime --features test-support --release --lib sibling_keyed_loops_with_overlapping_keys_get_distinct_node_ids
+  check cargo test -p mesh-core-elements --release --lib nested_fit_extents_visit_once
+  check cargo test -p mesh-core-frontend --release --lib compiler_normalizes_completed_tree_once
+  check cargo test -p mesh-core-frontend-runtime --features test-support --release --lib keyed_loop_bindings_capture_locals
+  check cargo test -p mesh-core-frontend-runtime --features test-support --release --lib template_function_call_patches
+  check cargo test -p mesh-core-frontend-runtime --features test-support --release --lib shared_binding_and_structural_expression
+  check cargo test -p mesh-core-shell --release --lib authoritative_theme_publication_builds_payload_once
+  check cargo test -p mesh-core-shell --release --lib settings_file_notifications_skip_authoring_graph_loads
+  check cargo test -p mesh-core-shell --release --lib profile_file_notification_waits_for_settings_commit_without_graph_load
+  check run_benchmark mesh-core-shell narrow_handler_damage_beats_forced_full_repaint
+  check run_benchmark mesh-core-shell watcher_idle_wait_profile
+  check run_benchmark mesh-core-scripting native_subscription_idle_profile
+  check run_benchmark mesh-core-scripting validated_state_publication_profile
+  check run_benchmark mesh-core-scripting settings_translation_hit_workload
+  check run_benchmark mesh-core-render resource_completion_fanout_profile
+  check run_benchmark mesh-core-frontend-runtime glass_dock_cpu_raster_timing_profile test-support
+  check run_benchmark mesh-core-render glass_raster_profile
+  check run_benchmark mesh-core-render frame_plan_derivation_and_visual_damage_profile
+  check run_benchmark mesh-core-render label_resize_scroll_viewport_damage_profile
+  check run_benchmark mesh-core-render alternating_font_alias_surfaces_profile
+  check run_benchmark mesh-core-shell effect_identity_single_pass_profile
+  check run_benchmark mesh-core-frontend-runtime keyframe_animation_frame_profile test-support
+  check run_benchmark mesh-core-expression cold_expression_compile_profile
+  check run_benchmark mesh-core-locale cached_icu_formatter_profile
+  check run_benchmark mesh-core-locale cached_date_time_formatter_workload
+  check run_benchmark mesh-core-theme prepared_theme_details_workload
+  check run_benchmark mesh-core-theme bounded_theme_projection_profile
+  check run_benchmark mesh-core-elements finalized_memo_and_selector_dependency_profile
+  check run_benchmark mesh-core-elements typed_keyword_declaration_profile
+  check run_benchmark mesh-core-shell unbound_handler_write_eliminates_render_pipeline_benchmark
+  check run_benchmark mesh-core-shell contract_validation_lookup_borrows_interface_name
+  check run_benchmark mesh-core-shell direct_retained_update_beats_snapshot_map
+  check run_benchmark mesh-core-shell scoped_retained_update_beats_full_fingerprinting
+  check run_benchmark mesh-core-shell animation_retained_scope_beats_full_fingerprinting
+  check run_benchmark mesh-core-frontend-runtime animation_scoped_retained_end_to_end_benchmark test-support
+  check run_benchmark mesh-core-shell narrow_script_scope_beats_full_fingerprinting
+  check run_benchmark mesh-core-shell narrow_script_scoped_end_to_end_benchmark
+  check run_benchmark mesh-core-render direct_retained_render_object_refs_beat_tree_walk_benchmark
+  check run_benchmark mesh-core-render stable_child_id_reuse_beats_rewriting_slots
+  check run_benchmark mesh-core-render direct_diff_result_beats_summary_copy_comparison
+  check run_benchmark mesh-core-render cached_blur_metadata_beats_text_update_rescans
+  check run_benchmark mesh-core-render batched_damage_regions_beat_repeated_raster_sessions
+  check run_benchmark mesh-core-shell direct_dirty_refs_beat_rewalking_for_render_sync
+  check run_benchmark mesh-core-shell scroll_layout_scope_beats_full_fingerprinting
+  check run_benchmark mesh-core-shell paint_only_scoped_retained_end_to_end_benchmark
+  check run_benchmark mesh-core-shell child_display_list_lru_beats_flush_all
+  check run_benchmark mesh-core-scripting unchanged_effect_inputs_skip_callback_work_benchmark
+  check run_benchmark mesh-core-scripting template_dependency_rust_gate_beats_lua_table_lookup
+  check run_benchmark mesh-core-scripting thread_vm_handle_beats_fresh_vm_creation
+  check run_benchmark mesh-core-scripting lazy_element_metrics_beat_eager_snapshot_conversion
+  check run_benchmark mesh-core-render performance_hud_native_paint_cost
+  check run_benchmark mesh-core-interaction borrowed_find_nodes_keys_beat_owned_results
+  check run_benchmark mesh-core-shell hover_prefix_diff_beats_pairwise_path_scans
+  check run_benchmark mesh-core-shell borrowed_key_path_beats_owned_strings
+  check run_benchmark mesh-core-debug allocation_counter_operation_overhead_is_bounded allocation-profiling
+  check run_benchmark mesh-core-shell allocation_profiler_retained_render_overhead allocation-profiling
+  check run_benchmark mesh-core-elements single_bucket_candidate_fast_path_beats_sort_dedup
+  check run_benchmark mesh-core-frontend accessibility_empty_attribute_guard_beats_full_lookup_chain
+  check run_benchmark mesh-core-interaction scrollable_gate_skips_offset_map_for_non_scrollable_nodes
+  check run_benchmark mesh-core-interaction node_id_scroll_offsets_beat_string_key_paths
+  check run_benchmark mesh-core-shell node_id_checked_state_beats_string_keys
+  check run_benchmark mesh-core-shell node_id_input_values_beat_string_keys
+  check run_benchmark mesh-core-shell node_id_slider_values_beat_string_keys
+  check run_benchmark mesh-core-shell node_id_hover_path_beats_string_keys
+  check run_benchmark mesh-core-shell node_id_focus_state_beats_string_keys
+  check run_benchmark mesh-core-shell unmatched_prop_handler_calls_skip_presized_vec
+  check run_benchmark mesh-core-elements element_contract_dispatch_beats_definition_scan
+  check run_benchmark mesh-core-frontend inherited_mask_buckets_beat_full_candidate_scan
+  check run_benchmark mesh-core-frontend accessibility_attribute_pass_beats_lookup_chain
+  check run_benchmark mesh-core-frontend typed_attribute_storage_beats_stringify_then_parse
+  check run_benchmark mesh-core-frontend shared_module_id_beats_per_node_string
+  check run_benchmark mesh-core-frontend for_children_capacity_beats_growing
+  check run_benchmark mesh-core-elements interned_attribute_map_beats_owned_btreemap
+  check run_benchmark mesh-core-elements style_function_scan_beats_contains_pair
+  check run_benchmark mesh-core-elements borrowed_style_props_beat_per_resolver_clone
+  check run_benchmark mesh-core-elements shared_theme_defaults_beat_hashed_deep_clone
+  check run_benchmark mesh-core-theme shared_theme_alias_resolution_beats_repeated_graph_walks
+  check run_benchmark mesh-core-elements typed_theme_scalar_reads_beat_repeated_parsing
+  check run_benchmark mesh-core-elements typed_literal_operations_beat_property_name_dispatch
+  check run_benchmark mesh-core-elements structural_selector_buckets_beat_global_state_spill
+  check run_benchmark mesh-core-elements shared_theme_revision_cache_beats_per_resolver_lowering
+  check run_benchmark mesh-core-elements bounded_style_cache_p95_beats_flush_all
+  check run_benchmark mesh-core-shell runtime_style_diagnostic_generation_gate_beats_full_tree_fingerprint
+  check run_benchmark mesh-core-frontend-runtime affected_template_eval_beats_full_rebuild test-support
+  check run_benchmark mesh-core-shell retained_single_fingerprint_pass_beats_separate_render_diff
 
 fi
 run_d9_workloads
 
-awk -v workloads_only="$workloads_only" '
+if ((${#FAILURES[@]} > 0)); then
+  printf 'performance gate: failed: %s\n' "${FAILURES[@]}" >&2
+fi
+
+awk -v check_failures="${#FAILURES[@]}" -v workloads_only="$workloads_only" '
   BEGIN {
-    failed = 0
+    failed = check_failures > 0
     split("d9_idle_wakeups_per_minute d9_hover_p90_ms d9_service_update_p90_ms d9_scroll_p90_ms d9_popover_open_p90_ms d9_theme_switch_p90_ms d9_glass_dashboard_open_p90_ms d9_glass_dock_frame_p90_ms d9_glass_clock_tick_p90_ms", required, " ")
     for (i in required) expected[required[i]] = 1
   }

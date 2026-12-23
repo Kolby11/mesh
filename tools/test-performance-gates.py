@@ -73,6 +73,10 @@ for argument in sys.argv:
         result = self.run_gate("harness-prefix")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_every_failing_workload_is_reported(self):
+        result = self.run_gate("test-failure")
+        self.assertEqual(result.stderr.count("performance gate: failed: d9_"), 8, result.stderr)
+
     def test_bad_measurements_fail(self):
         for case in ["missing", "duplicate", "invalid", "over-budget", "test-failure", "build-failure", "missing-artifact"]:
             with self.subTest(case=case):
