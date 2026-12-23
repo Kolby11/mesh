@@ -1,0 +1,80 @@
+{
+  "name": "@mesh/clipboard-interface",
+  "version": "1.0.0",
+  "description": "Clipboard history contract: recent text copies held in memory, newest first, with copy-back, removal and a pause switch.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "interface",
+    "interface": {
+      "name": "mesh.clipboard",
+      "version": "1.0",
+      "domain": "clipboard",
+      "relationship": "base",
+      "contract": {
+        "state": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether the provider is observing the clipboard"
+          },
+          "entries": {
+            "type": "Entry[]",
+            "default": [],
+            "description": "Recent text copies, newest first; the provider bounds their count and length"
+          },
+          "paused": {
+            "type": "boolean",
+            "default": false,
+            "description": "While set, new copies are not recorded"
+          }
+        },
+        "methods": {
+          "copy": "(id: string) -> Result",
+          "remove": "(id: string) -> Result",
+          "clear": "() -> Result",
+          "set_paused": {
+            "signature": "(paused: boolean) -> Result",
+            "stateBinding": {
+              "field": "paused",
+              "fromArg": "paused"
+            }
+          }
+        },
+        "events": {},
+        "types": {
+          "Entry": {
+            "id": "string",
+            "text": "string",
+            "time": "float",
+            "truncated": "boolean"
+          }
+        },
+        "capabilities": {
+          "required": [
+            "service.clipboard.read"
+          ],
+          "optional": [
+            "service.clipboard.control"
+          ],
+          "methods": {
+            "copy": [
+              "service.clipboard.control"
+            ],
+            "remove": [
+              "service.clipboard.control"
+            ],
+            "clear": [
+              "service.clipboard.control"
+            ],
+            "set_paused": [
+              "service.clipboard.control"
+            ]
+          },
+          "permissions": {
+            "service.clipboard.read": "elevated",
+            "service.clipboard.control": "elevated"
+          }
+        }
+      }
+    }
+  }
+}

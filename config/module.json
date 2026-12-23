@@ -56,7 +56,10 @@
         "service.wallpapers.read",
         "service.weather.read",
         "service.wm.read",
-        "service.wm.control"
+        "service.wm.control",
+        "service.clipboard.read",
+        "service.clipboard.control",
+        "service.wm-keybinds.read"
       ],
       "@mesh/spool-theater": [
         "shell.surface",
@@ -1073,6 +1076,10 @@
         "exec.argv:pkill:[\"-INT\",\"-x\",\"wf-recorder\"]",
         "exec.argv:sh:[\"-c\",\"d=\\\"${XDG_VIDEOS_DIR:-$HOME/Videos}/Recordings\\\"; mkdir -p -- \\\"$d\\\" && out=$(mktemp -d -- \\\"$d/recording-XXXXXXXX\\\") && printf '%s/recording.mp4' \\\"$out\\\"\"]",
         "exec.argv:wf-recorder:[\"-f\",\"*\"]"
+      ],
+      "@mesh/wl-clipboard-history": [
+        "exec.argv:wl-paste:[\"--type\",\"text\",\"--watch\",\"sh\",\"-c\",\"case \\\"${CLIPBOARD_STATE:-data}\\\" in sensitive|clear|nil) exit 0 ;; esac\\nif wl-paste --list-types 2>/dev/null | grep -qx 'x-kde-passwordManagerHint'; then exit 0; fi\\nhead -c 2049 | od -An -v -tx1 | tr -d ' \\\\n'\\necho\"]",
+        "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$1\\\" | wl-copy --type text/plain >/dev/null 2>&1\",\"sh\",\"*\"]"
       ],
       "@mesh/window-title-widget": [
         "service.wm.read"

@@ -1,7 +1,7 @@
 {
   "name": "@mesh/dynamic-island",
   "version": "0.1.0",
-  "description": "A dynamic island at the top of the screen: a black pill with a status face, faces for media and notifications, live activities for volume, brightness, workspaces, tracks, notifications and recording, and one surface that morphs into Home, media, notifications, controls, clock, calendar, weather, search, apps, resources, workspaces, wallpapers, recording, Settings and power panels.",
+  "description": "A dynamic island at the top of the screen: a black pill with a status face, faces for media and notifications, live activities for volume, brightness, workspaces, tracks, notifications and recording, and one surface that morphs into Home, media, notifications, controls, clock, calendar, weather, search, apps, resources, workspaces, wallpapers, recording, notes, clipboard history, shortcuts, Settings and power panels.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
@@ -13,6 +13,7 @@
         "mesh.audio-devices": ">=1.0",
         "mesh.bluetooth": ">=1.0",
         "mesh.brightness": ">=1.0",
+        "mesh.clipboard": ">=1.0",
         "mesh.display": ">=1.0",
         "mesh.media": ">=1.0",
         "mesh.network": ">=1.0",
@@ -25,7 +26,8 @@
         "mesh.theme": ">=1.0",
         "mesh.wallpapers": ">=1.0",
         "mesh.weather": ">=1.0",
-        "mesh.wm": ">=1.0"
+        "mesh.wm": ">=1.0",
+        "mesh.wm-keybinds": ">=1.0"
       },
       "modules": {
         "@mesh/workspaces": ">=0.1.0",
@@ -80,7 +82,10 @@
         "service.wallpapers.read",
         "service.weather.read",
         "service.wm.read",
-        "service.wm.control"
+        "service.wm.control",
+        "service.clipboard.read",
+        "service.clipboard.control",
+        "service.wm-keybinds.read"
       ]
     },
     "surface": {
@@ -95,7 +100,9 @@
         "settings",
         "@mesh/settings",
         "session",
-        "wallpapers"
+        "wallpapers",
+        "notes",
+        "clipboard"
       ],
       "anchor": "top",
       "layer": "top",
@@ -155,9 +162,21 @@
       ],
       "keybinds": {
         "back": {
-          "label": { "t": "controls.back", "fallback": "Back" },
-          "category": { "t": "keybind.category", "fallback": "Island" },
-          "trigger": { "kind": "shortcut", "key": "ArrowLeft", "modifiers": ["alt"] }
+          "label": {
+            "t": "controls.back",
+            "fallback": "Back"
+          },
+          "category": {
+            "t": "keybind.category",
+            "fallback": "Island"
+          },
+          "trigger": {
+            "kind": "shortcut",
+            "key": "ArrowLeft",
+            "modifiers": [
+              "alt"
+            ]
+          }
         },
         "close": {
           "label": {

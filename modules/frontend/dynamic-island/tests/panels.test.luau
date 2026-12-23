@@ -1,0 +1,175 @@
+local test = require("mesh.test")
+
+local function open(h, name, options)
+    options = options or {}
+    options.width = 1366
+    options.output = { width = 1366, height = 768 }
+    local ui = h.mount(options)
+    h.advance(600)
+    ui:find({ name = "Show all panels" }):click()
+    h.advance(500)
+    ui:find({ class = "st-tab", name = name }):click()
+    h.advance(700)
+    return ui
+end
+
+local function texts(elements)
+    local list = {}
+    for index, element in ipairs(elements) do list[index] = element.text end
+    return list
+end
+
+local function add_note(h, ui, text)
+    ui:find({ ref = "noteDraft" }):type(text)
+    ui:press("Enter")
+    h.advance(100)
+end
+
+test("the tab row holds every panel inside the island", function(h)
+    local ui = h.mount({ width = 1366, output = { width = 1366, height = 768 } })
+    h.advance(600)
+    ui:find({ name = "Show all panels" }):click()
+    h.advance(500)
+    local tabs = ui:all({ class = "st-tab" })
+    h.expect(tabs).count(17)
+    local island = ui:find({ class = "island" }).rect
+    h.expect(tabs[1].rect.x).above(island.x)
+    h.expect(tabs[17].rect.x + tabs[17].rect.width).below(island.x + island.width)
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("Notes adds, edits, pins and deletes notes", function(h)
+    local ui = open(h, "Notes")
+    h.expect(ui:text()).contains("No notes yet")
+    add_note(h, ui, "Buy milk")
+    add_note(h, ui, "Call Anna")
+    h.expect(texts(ui:all({ class = "nn-text-label" }))).equals({ "Call Anna", "Buy milk" })
+    h.expect(ui:find({ ref = "noteDraft" }).value).equals("")
+
+    ui:find({ name = "Pin note: Buy milk" }):click()
+    h.advance(100)
+    h.expect(texts(ui:all({ class = "nn-text-label" }))).equals({ "Buy milk", "Call Anna" })
+    h.expect(ui:find({ name = "Unpin note: Buy milk" }).pressed).equals(true)
+
+    ui:find({ class = "nn-text", name = "Call Anna" }):click()
+    h.advance(100)
+    ui:find({ ref = "noteEdit" }):type(" tomorrow")
+    ui:find({ name = "Save note" }):click()
+    h.advance(100)
+    h.expect(texts(ui:all({ class = "nn-text-label" }))).equals({ "Buy milk", "Call Anna tomorrow" })
+
+    ui:find({ name = "Delete note: Buy milk" }):click()
+    h.advance(100)
+    h.expect(texts(ui:all({ class = "nn-text-label" }))).equals({ "Call Anna tomorrow" })
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("notes outlive their panel", function(h)
+    local ui = open(h, "Notes")
+    add_note(h, ui, "Still here")
+    ui:find({ name = "Close the panel" }):click()
+    h.advance(700)
+    h.expect(ui:all({ class = "nn-notes" })).count(0)
+    ui:find({ name = "Show all panels" }):click()
+    h.advance(500)
+    ui:find({ class = "st-tab", name = "Notes" }):click()
+    h.advance(700)
+    h.expect(texts(ui:all({ class = "nn-text-label" }))).equals({ "Still here" })
+end)
+
+test("Clipboard lists history and copies, removes, pauses and clears", function(h)
+    local ui = open(h, "Clipboard", {
+        services = { ["mesh.clipboard"] = { available = true, paused = false, entries = {
+            { id = "2", text = "second\ncopy", time = h.now(), truncated = false },
+            { id = "1", text = "first copy", time = h.now() - 120, truncated = true },
+        } } },
+    })
+    h.expect(texts(ui:all({ class = "cb-entry-text" }))).equals({ "second copy", "first copy…" })
+    h.expect(ui:text()).contains("2 min ago")
+
+    ui:all({ class = "cb-entry" })[2]:click()
+    h.advance(50)
+    h.expect(ui:text()).contains("Copied")
+    ui:find({ name = "Remove from history: second copy" }):click()
+    h.advance(50)
+    ui:find({ role = "switch", name = "Pause history" }):tap()
+    h.advance(50)
+    h.expect(ui:find({ role = "switch", name = "Pause history" }).checked).equals(true)
+    ui:find({ name = "Clear history" }):click()
+    h.advance(50)
+    local calls = ui:calls("mesh.clipboard")
+    h.expect(calls).count(4)
+    h.expect(calls[1].method).equals("copy")
+    h.expect(calls[1].args.id).equals("1")
+    h.expect(calls[1].status).equals("completed")
+    h.expect(calls[2].method).equals("remove")
+    h.expect(calls[2].args.id).equals("2")
+    h.expect(calls[3].method).equals("set_paused")
+    h.expect(calls[3].args.paused).equals(true)
+    h.expect(calls[4].method).equals("clear")
+    h.advance(2000)
+    h.expect(ui:text()).lacks("Copied")
+
+    h.service("mesh.clipboard", { entries = {} })
+    h.advance(50)
+    h.expect(ui:text()).contains("History is paused; new copies are not kept")
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("Clipboard says when no provider is running", function(h)
+    local ui = open(h, "Clipboard")
+    h.expect(ui:text()).contains("Clipboard history is unavailable")
+    h.expect(ui:find({ name = "Clear history" }).disabled).equals(true)
+end)
+
+test("Shortcuts lists the compositor keybinds, filters them and opens keybind help", function(h)
+    local ui = open(h, "Shortcuts", {
+        services = { ["mesh.wm-keybinds"] = { available = true, sections = {
+            { name = "Windows", binds = {
+                { mods = { "Super" }, key = "q", comment = "Close window" },
+                { mods = { "Super", "Shift" }, key = "Return", comment = "Terminal" },
+            } },
+        } } },
+    })
+    h.expect(ui:find({ class = "sc-group-title" }).text).equals("Windows")
+    h.expect(texts(ui:all({ class = "sc-label" }))).equals({ "Close window", "Terminal" })
+
+    ui:find({ ref = "shortcutSearch" }):type("terminal")
+    h.advance(50)
+    h.expect(texts(ui:all({ class = "sc-label" }))).equals({ "Terminal" })
+    h.expect(texts(ui:all({ class = "sc-keycap" }))).equals({ "Super", "Shift", "Enter" })
+
+    ui:find({ ref = "shortcutSearch" }):type("zzzz")
+    h.advance(50)
+    h.expect(ui:all({ class = "sc-row" })).count(0)
+    h.expect(ui:text()).contains("No shortcut matches")
+
+    ui:find({ class = "sc-edit" }):click()
+    h.advance(50)
+    h.expect(ui:surface_requests("show")[1].surface).equals("@mesh/keybind-help")
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("the new panels are translated to Slovak", function(h)
+    local ui = h.mount({ width = 1366, output = { width = 1366, height = 768 },
+        settings = { shell = { i18n = { locale = "sk" } } } })
+    h.advance(600)
+    ui:find({ name = "Zobraziť všetky panely" }):click()
+    h.advance(500)
+    ui:find({ class = "st-tab", name = "Poznámky" }):click()
+    h.advance(700)
+    h.expect(ui:text()).contains("Zatiaľ žiadne poznámky")
+    ui:press("PageDown", { ctrl = true })
+    h.advance(700)
+    h.expect(ui:text()).contains("História schránky nie je dostupná")
+    ui:press("PageDown", { ctrl = true })
+    h.advance(700)
+    h.expect(ui:find({ ref = "shortcutSearch" }).attrs["aria-label"]).equals("Hľadať skratky")
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("Shortcuts says when the window manager reports none", function(h)
+    local ui = open(h, "Shortcuts")
+    h.expect(ui:text()).contains("No window manager shortcuts to show")
+    h.expect(ui:diagnostics()).count(0)
+end)

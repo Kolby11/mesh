@@ -1,0 +1,222 @@
+<template>
+    <column class="nn-notes">
+        <row class="nn-compose">
+            <icon class="nn-compose-glyph" name="document-edit" size="20" />
+            <input class="nn-field" ref="noteDraft" value={draft} oninput={onDraft} onkeydown={onDraftKey} placeholder={t("notes.placeholder")} aria-label={t("notes.new")} />
+            <button class="nn-key nn-add" onclick={onAdd} disabled={draft == ""} aria-label={t("notes.add")} title={t("notes.add")}>
+                <icon class="nn-key-glyph" name="list-add" size="18" />
+            </button>
+        </row>
+        {#if #items == 0}
+            <column class="nn-empty">
+                <icon class="nn-empty-glyph" name="document-edit" size="40" />
+                <text class="nn-empty-title">{t("notes.none")}</text>
+                <text class="nn-empty-detail">{t("notes.none_detail")}</text>
+            </column>
+        {:else}
+            <scroll class="nn-list" style="scroll-fade: 20px" aria-label={t("panel.notes")}>
+                {#for note in items key={note.id}}
+                    <row class={note.pinned and "nn-card nn-card-pinned" or "nn-card"}>
+                        {#if note.id == editing}
+                            <input class="nn-edit" ref="noteEdit" value={edit_text} oninput={onEdit} onkeydown={onEditKey} aria-label={t("notes.edit_field")} />
+                            <button class="nn-key nn-save" onclick={onSave} aria-label={t("notes.save")} title={t("notes.save")}>
+                                <icon class="nn-key-glyph" name="object-select" size="18" />
+                            </button>
+                        {:else}
+                            <button class="nn-text" onclick={edit(note.id)} title={t("notes.edit")}>
+                                <text class="nn-text-label">{note.text}</text>
+                            </button>
+                            <button class={note.pinned and "nn-key nn-pin nn-pin-on" or "nn-key nn-pin"} onclick={pin(note.id)} aria-pressed={note.pinned} aria-label={t(note.pinned and "notes.unpin" or "notes.pin", { text = note.text })} title={t(note.pinned and "notes.unpin_short" or "notes.pin_short")}>
+                                <icon class="nn-key-glyph" name="go-up" size="18" />
+                            </button>
+                        {/if}
+                        <button class="nn-key nn-delete" onclick={remove(note.id)} aria-label={t("notes.delete", { text = note.text })} title={t("notes.delete_short")}>
+                            <icon class="nn-key-glyph" name="window-close" size="16" />
+                        </button>
+                    </row>
+                {/for}
+            </scroll>
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+
+notes = {}
+onadd = nil
+onsave = nil
+ondelete = nil
+onpin = nil
+
+items = {}
+draft = ""
+editing = ""
+edit_text = ""
+
+effect(function()
+    local list = {}
+    local found = false
+    for _, note in notes do
+        if note.id == editing then found = true end
+        table.insert(list, { id = note.id, text = note.text, pinned = note.pinned == true })
+    end
+    items = list
+    if not found then editing = "" end
+end)
+
+local function value_of(event)
+    return tostring(type(event) == "table" and event.value or event or "")
+end
+
+local function focus_draft()
+    if refs.noteDraft.present then refs.noteDraft:focus() end
+end
+
+function init(self)
+    task.delay(0, focus_draft)
+end
+
+function onDraft(event)
+    draft = value_of(event)
+end
+
+function onAdd()
+    if not string.find(draft, "%S") then return end
+    if onadd then onadd(draft) end
+    draft = ""
+    -- The field applies its own key handling after this handler returns, so
+    -- clearing it waits for the next tick.
+    task.delay(0, function()
+        if refs.noteDraft.present then refs.noteDraft:set_value("") end
+    end)
+end
+
+function onDraftKey(event)
+    local key = event and event.key or ""
+    if key == "Enter" or key == "Return" then
+        onAdd()
+        return true
+    end
+    return false
+end
+
+function edit(id)
+    for _, note in items do
+        if note.id == id then
+            editing, edit_text = id, note.text
+            task.delay(0, function()
+                if refs.noteEdit.present then refs.noteEdit:focus() end
+            end)
+            return
+        end
+    end
+end
+
+function onEdit(event)
+    edit_text = value_of(event)
+end
+
+function onSave()
+    if editing == "" then return end
+    local id = editing
+    editing = ""
+    if onsave then onsave(id, edit_text) end
+end
+
+function onEditKey(event)
+    local key = event and event.key or ""
+    if key == "Enter" or key == "Return" then
+        onSave()
+        return true
+    end
+    return false
+end
+
+function pin(id)
+    if onpin then onpin(id) end
+end
+
+function remove(id)
+    if editing == id then editing = "" end
+    if ondelete then ondelete(id) end
+end
+</script>
+
+<style>
+    .nn-notes { width: 100%; height: 100%; gap: 10px; padding: 4px; }
+
+    .nn-compose {
+        height: 48px;
+        flex-shrink: 0;
+        gap: 10px;
+        align-items: center;
+        padding: 0 8px 0 14px;
+        border-radius: var(--island-tile-radius);
+        background: var(--island-tile);
+    }
+
+    .nn-compose-glyph { width: 20px; height: 20px; color: var(--island-text-muted); }
+
+    .nn-field, .nn-edit {
+        flex-grow: 1;
+        height: 28px;
+        padding: 0;
+        border-width: 0px;
+        background: transparent;
+        font-size: 14px;
+        color: var(--island-text);
+    }
+
+    .nn-key {
+        width: 32px;
+        height: 32px;
+        flex-shrink: 0;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: 16px;
+        background: transparent;
+        color: var(--island-text-muted);
+        transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), color 140ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .nn-key:hover { background: var(--island-tile-hover); color: var(--island-text); }
+    .nn-key-glyph { width: 18px; height: 18px; color: inherit; }
+    .nn-add, .nn-save { background: var(--island-accent); color: var(--island-on-accent); }
+    .nn-add:hover, .nn-save:hover { background: var(--island-accent); color: var(--island-on-accent); }
+    .nn-add:disabled { background: var(--island-tile); color: var(--island-text-muted); }
+    .nn-pin.nn-pin-on { color: var(--island-accent); }
+
+    .nn-empty { flex-grow: 1; gap: 6px; align-items: center; justify-content: center; }
+    .nn-empty-glyph { width: 40px; height: 40px; color: var(--island-text-muted); }
+    .nn-empty-title { font-size: 16px; font-weight: 600; color: var(--island-text); }
+    .nn-empty-detail { font-size: 13px; color: var(--island-text-muted); }
+    .nn-list { flex-grow: 1; gap: 8px; }
+
+    .nn-card {
+        flex-shrink: 0;
+        gap: 4px;
+        align-items: center;
+        padding: 8px 8px 8px 14px;
+        border-radius: var(--island-tile-radius);
+        border: 1px solid transparent;
+        background: var(--island-tile);
+    }
+
+    .nn-card.nn-card-pinned { border-color: var(--island-accent); }
+
+    .nn-text {
+        flex-grow: 1;
+        min-width: 0;
+        height: auto;
+        min-height: 32px;
+        padding: 0;
+        align-items: center;
+        justify-content: flex-start;
+        background: transparent;
+        color: var(--island-text);
+    }
+
+    .nn-text-label { height: auto; font-size: 14px; text-align: left; color: inherit; }
+</style>
