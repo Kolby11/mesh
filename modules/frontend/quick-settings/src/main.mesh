@@ -28,6 +28,14 @@
         <text class="qs-row-value">{volume_label}</text>
       </row>
 
+      <button class="qs-mixer-toggle" onclick={onMixer} aria-expanded={mixer_open}>
+        <text class="qs-mixer-label">{t('qs.mixer')}</text>
+        <icon class="qs-mixer-chevron" class:qs-mixer-chevron-open={mixer_open} name="go-next" size="14" />
+      </button>
+      {#if mixer_open}
+        <scroll class="qs-mixer"><VolumeMixer /></scroll>
+      {/if}
+
       <row class="qs-control-row">
         <icon class="qs-row-icon" name="weather-clear" size="18" />
         <slider
@@ -83,6 +91,13 @@ light_mode = nil
 locale_is_sk = false
 
 local audio      = require("@mesh/audio/model")
+local VolumeMixer = require("@mesh/volume-mixer")
+
+mixer_open = false
+
+function onMixer()
+    mixer_open = not mixer_open
+end
 local brightness = require("@mesh/brightness/model")
 local theme      = require("mesh.theme")
 
@@ -305,6 +320,44 @@ exit accelerates so it stays visible instead of vanishing in its first frame. */
     min-width: 32px;
     justify-content: end;
     align-items: center;
+}
+
+.qs-mixer-toggle {
+    width: 100%;
+    height: 28px;
+    padding-inline: var(--spacing-xs);
+    gap: var(--spacing-sm);
+    align-items: center;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--color-on-surface-variant);
+}
+
+.qs-mixer-toggle:hover {
+    background: var(--color-surface-container-high);
+}
+
+.qs-mixer-label {
+    flex-grow: 1;
+    font-size: var(--typography-size-xs);
+    font-weight: 600;
+    color: inherit;
+}
+
+.qs-mixer-chevron {
+    flex-shrink: 0;
+    transform: rotate(90deg);
+    color: inherit;
+}
+
+.qs-mixer-chevron-open {
+    transform: rotate(-90deg);
+}
+
+.qs-mixer {
+    width: 100%;
+    height: auto;
+    max-height: 280px;
 }
 
 .qs-sep {

@@ -29,5 +29,7 @@
   "memory": "Pamäť",
   "keybind.close.label": "Zavrieť panel",
   "keybind.close.description": "Skryť panel",
-  "keybind.category": "Panel"
+  "keybind.category": "Panel",
+  "mixer": "Hlasitosť aplikácií",
+  "apps": "Aplikácie"
 }

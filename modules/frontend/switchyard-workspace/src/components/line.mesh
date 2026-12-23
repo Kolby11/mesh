@@ -372,6 +372,7 @@ end
     .yard-slider::fill { height: 8px; border-radius: 4px; background: var(--yard-green); }
     .yard-slider::thumb { width: 14px; height: 30px; border-radius: 2px; background: var(--yard-station); border: 2px solid var(--yard-night-deep); }
     .yard-volume-panel { width: 280px; }
+    .yard-mixer { width: 100%; height: auto; max-height: 300px; }
     .yard-notes-panel { width: 380px; }
     .yard-notes-scroll { width: 100%; max-height: 320px; gap: 6px; }
     .yard-note { width: 100%; padding: 10px 12px; gap: 8px; align-items: flex-start; border-width: 0 0 0 4px; border-color: var(--yard-amber); background: var(--yard-night-deep); }

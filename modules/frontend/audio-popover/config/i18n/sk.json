@@ -16,5 +16,6 @@
   "var.track_width": "Šírka posúvača",
   "var.track_height": "Výška posúvača",
   "var.anim_ms": "Trvanie animácie",
-  "audio.unavailable.copy": "Nebeží žiadny zvukový server, takže nie je čo nastaviť."
+  "audio.unavailable.copy": "Nebeží žiadny zvukový server, takže nie je čo nastaviť.",
+  "audio.mixer": "Hlasitosť aplikácií"
 }

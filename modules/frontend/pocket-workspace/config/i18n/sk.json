@@ -59,5 +59,6 @@
   "launcher.placeholder": "Nájdi aplikáciu…",
   "launcher.close": "Zatvor zásuvku aplikácií",
   "launcher.empty": "Žiadne aplikácie",
-  "launcher.no_match": "Nič sa nezhoduje"
+  "launcher.no_match": "Nič sa nezhoduje",
+  "level.mixer": "Hlasitosť aplikácií"
 }

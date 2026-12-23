@@ -27,5 +27,6 @@
   "summary_cpu": "CPU {percent}",
   "summary_volume": "Hlasitosť {percent}",
   "summary": "Ovládacie centrum: {status}",
-  "network_activity": "Sieťová aktivita"
+  "network_activity": "Sieťová aktivita",
+  "mixer": "Hlasitosť aplikácií"
 }

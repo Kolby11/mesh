@@ -16,6 +16,14 @@
             <button class="fr-btn fr-end" onclick={mute} disabled={not volume.available}><text>{t(volume.muted and "unmute" or "mute")}</text></button>
         </row>
         <row class="fr-line">
+            <text class="fr-label">{t("apps")}</text>
+            <box class="fr-space" />
+            <button class="fr-btn" onclick={mixer} aria-expanded={mixer_open} aria-label={t("mixer")} title={t("mixer")}><icon class="fr-chevron" class:fr-chevron-open={mixer_open} name="go-next" size="18" /></button>
+        </row>
+        {#if mixer_open}
+            <scroll class="fr-mixer"><VolumeMixer accent="var(--console-accent)" ink="var(--console-ink)" quiet_ink="var(--console-ink)" fill="var(--console-hover)" /></scroll>
+        {/if}
+        <row class="fr-line">
             <text class="fr-label">{t("display")}</text>
             <slider class="fr-level" min="0" max="100" value={light.percent} onchange={setLight} disabled={not light.available} aria-label={t("light")} />
             <text class="fr-amount">{light.available and light.text or "—"}</text>
@@ -58,6 +66,9 @@ local t = import("mesh.i18n","t")
 local Power = require("@mesh/power-flyout")
 local system = require("@mesh/system/model")
 local sound = require("@mesh/audio/model")
+local VolumeMixer = require("@mesh/volume-mixer")
+mixer_open = false
+function mixer() mixer_open = not mixer_open end
 local backlight = require("@mesh/brightness/model")
 local media = require("@mesh/media/model")
 local inbox = require("@mesh/notifications/model")
@@ -128,6 +139,9 @@ function wallpaper() show("@mesh/wallpaper-parallax") end
     .fr-btn { background: transparent; padding: 3px 7px; min-width: 34px; min-height: 28px; justify-content: center; align-items: center; }
     .fr-btn:hover { background: var(--console-hover); }
     .fr-btn:disabled { opacity: 0.45; }
+    .fr-chevron { transform: rotate(90deg); }
+    .fr-chevron-open { transform: rotate(-90deg); }
+    .fr-mixer { width: 100%; height: auto; max-height: 220px; padding: 4px 0 8px 114px; }
     .fr-wave { width: 100%; height: 32px; }
     .fr-bands { width: 100%; height: 16px; gap: 3px; background: var(--console-accent); border-radius: 2px; }
     .fr-down { transform: scaleY(-1); }

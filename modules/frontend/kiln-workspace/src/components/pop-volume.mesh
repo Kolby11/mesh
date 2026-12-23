@@ -11,6 +11,7 @@
                 <icon name={muted and "audio-volume-muted" or "audio-volume-high"} size="16" />
                 <text>{not audio_ready and t("volume.none") or muted and t("volume.unmute") or t("volume.mute")}</text>
             </button>
+            <scroll class="kiln-mixer"><VolumeMixer accent="var(--kiln-glaze-tenmoku)" ink="var(--kiln-ink)" quiet_ink="var(--kiln-glaze-copper-deep)" fill="var(--kiln-glaze-cream)" /></scroll>
         </column>
     </popover>
 </template>
@@ -18,6 +19,7 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local audio = require("@mesh/audio/model")
+local VolumeMixer = require("@mesh/volume-mixer")
 volume_open = false
 
 effect(function()

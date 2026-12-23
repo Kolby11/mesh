@@ -7,5 +7,6 @@
   "qs.theme.light": "Light",
   "qs.language": "Language",
   "qs.language.english": "English",
-  "qs.language.slovak": "Slovak"
+  "qs.language.slovak": "Slovak",
+  "qs.mixer": "Per-application volume"
 }

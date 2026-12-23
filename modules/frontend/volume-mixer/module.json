@@ -13,6 +13,20 @@
       "optionalInterfaces": {
         "mesh.audio-devices": ">=1.0"
       },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "iconRequirements": {
+        "required": [
+          "object-select",
+          "audio-volume-muted",
+          "audio-volume-low",
+          "audio-volume-medium",
+          "audio-volume-high"
+        ]
+      },
       "capabilities": [
         "service.audio-devices.read",
         "service.audio-devices.control",

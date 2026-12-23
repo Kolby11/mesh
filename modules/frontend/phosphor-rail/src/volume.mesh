@@ -15,6 +15,7 @@
                 </button>
                 <text class="pp-meta">{ready and "" or t("volume.offline")}</text>
             </row>
+            <scroll class="pp-mixer"><VolumeMixer accent="var(--crt-phosphor)" ink="var(--crt-phosphor-bright)" quiet_ink="var(--crt-phosphor-muted)" fill="var(--crt-screen-glow)" /></scroll>
         </column>
     </popover>
 </template>
@@ -22,6 +23,7 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local audio = require("@mesh/audio/model")
+local VolumeMixer = require("@mesh/volume-mixer")
 
 open = false
 ready = false
@@ -48,6 +50,8 @@ end
 
 <style>
     .pp-volume { width: 300px; }
+
+    .pp-mixer { width: 100%; height: auto; max-height: 300px; }
 
     .pp-slider { width: 100%; height: 28px; padding: 0; }
     .pp-slider::track { height: 4px; border-radius: 9999px; background: var(--crt-bezel-edge); }

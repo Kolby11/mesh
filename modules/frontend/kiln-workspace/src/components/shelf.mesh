@@ -487,6 +487,7 @@ end
 
     .kiln-media-slab { width: 330px; }
     .kiln-volume-slab { width: 290px; }
+    .kiln-mixer { width: 100%; height: auto; max-height: 300px; }
     .kiln-slider { width: 100%; height: 34px; padding: 0; }
     .kiln-slider::track { height: 12px; border-radius: 6px; background: var(--kiln-glaze-celadon-deep); }
     .kiln-slider::fill { height: 12px; border-radius: 6px; background: var(--kiln-glaze-tenmoku); }
