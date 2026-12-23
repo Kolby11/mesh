@@ -104,8 +104,8 @@ refreshes conservatively rebuild finalized indexes. Content written between an i
 style rules, so its bindings, handlers and keyed lists stay the parent's and are
 patched by the same path wherever they sit. A component memo entry for an
 instance that holds such content is also keyed by the parent's runtime-subtree
-generation and by the parent's last rebuild, and that instance is rebuilt with
-its parent instead of refreshed alone. Binding writes stage only their target nodes, then commit parents before children
+generation and by the parent's last rebuild. A changed prop patches that instance in place;
+when a prop drives its structure, its parent is rebuilt with it. Binding writes stage only their target nodes, then commit parents before children
 after all expressions succeed; failure leaves the live tree untouched without
 sharing its whole child vectors for rollback. Style diagnostics reuse that exact
 set across intervening animation frames. Structural list changes retain the rebuild
@@ -198,6 +198,9 @@ A popover whose popup is still to be created renders its parent without waiting
 for the parent's frame callback. A new popup paints while its first configure is
 in flight; the shell presents that canvas as soon as the configure arrives,
 without painting the parent or the popup again.
+A popup skipped with stale pixels because the compositor still holds its last
+frame is repainted alone when that frame is released, even if the parent's
+render has cleared the component's dirty state.
 Child-surface requests
 retain dependencies on trigger geometry, ancestor policy and descendant paint
 extents, and refresh from the finalized dirty set. Identity/element validation

@@ -1466,8 +1466,8 @@ locks and unlocks through the core fallback.
   file, so a component export takes precedence over a library file of the
   same name.
 - **Shipped — frontend Luau libraries.** `require("@scope/name/path")` loads
-  `path.luau` under a `mesh.provides.libraries` root (`@scope/name` alone loads
-  `init.luau`) of a module the requiring module lists in `mesh.uses.modules`.
+  `path.luau` under a `mesh.provides.libraries` root (`@scope/name` alone, bound
+  to a name that is not PascalCase, loads `init.luau`) of a module the requiring module lists in `mesh.uses.modules`.
   Each component context evaluates a library once, in a private environment
   that reads through to the caller's, so library globals never become reactive
   members. Paths cannot leave the root; sources are limited to 1 MiB; a cycle

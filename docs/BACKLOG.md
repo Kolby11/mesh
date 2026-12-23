@@ -137,11 +137,6 @@ October log.
 - [ ] **Island feature gaps against the DynamicShell reference:** window-preview overview, clipboard
       history, screenshot/OCR and recording flows in Capture, the file shelf, notes, the shortcuts panel,
       a shader reveal on open, and one island per output. AI chat and translate were skipped by design.
-- [ ] **Clipping boxes scroll on the wheel:** `overflow: hidden` content that overflows by a pixel
-      becomes a wheel scroll container (`scroll/overflow_cache.rs`), unlike CSS, and eats the wheel
-      from an ancestor `onscroll`. The island keeps its faces inside the box (tested) to avoid it.
-- [ ] **Combined keybind strings:** a `contributes.keybinds` trigger written `"key": "ctrl+Tab"`
-      loads but never matches; only `"modifiers": ["ctrl"]` works. Reject or parse the combined form.
 
 ## Glass shell follow-ups (found 2026-10-20)
 
@@ -169,9 +164,8 @@ October log.
       `mesh.system` read and capability) into a running shell raised a "frontend runtime
       @mesh/glass-widgets#default" diagnostic on the live desktop; a fresh start loads it cleanly.
       Capture the diagnostic and reload the component's grants with its source.
-- [ ] **`transition: none` and layout animation:** an empty transition list falls back to the
-      theme's layout timing, so `transition: none` still animates box moves; modules use
-      `transition: width 0ms`. Make an explicit `none` land at once and update 04 §layout.
+- [ ] Replace the module workarounds `transition: width 0ms` and the literal `560ms` in `@mesh/glass-notifications` with `transition: none` and the duration token, once the installed release binary understands both.
+- [ ] Host `@mesh/volume-mixer` in the other compositions' sound popovers; only the Glass control centre embeds it.
 - [ ] **Initial queries on differing outputs:** before Wayland reports placement,
       a new surface has no unambiguous output-size hint. Resolve first-paint
       container queries without guessing an output or sizing content from a placeholder.
@@ -391,7 +385,6 @@ at the top of this file; prefer it over further single-pass scoping.
 - [ ] A window resize still costs ~17 ms of shell-thread time per frame on Settings (`live_scroll_resize_load`): after the relayout every pass walks the whole tree (frame snapshot capture, retained fingerprints, display-list rebuild, annotation). Scope them to the layout's changed set.
 - [ ] Settings scroll frames cost ~2 ms on the shell thread but present at most every vblank only while the GPU keeps up; display latency is 11–14 ms on the glass Settings surface. Measure GPU raster time per scene and what the glass backdrop costs while content scrolls.
 - [ ] Opening a promoted popover still restyles the parent's whole shared tree on its creation frame: Desk's launcher costs ~40 ms there, mostly `finalize_tree` (style restyle by path, accessibility, lifecycle classes) and the display-list update. Scope it to the entering subtree. See the 2026-12-16 input-latency entry in the performance log.
-- [ ] While a tooltip is visible, `TooltipPopup::paint_generation` formats its style with `Debug` on every `wants_render` check (~3% of shell-thread samples during dock opens). Hash the style instead.
 - [ ] The parallax wallpaper picker misses a 120 Hz vblank on about a quarter of its scroll frames (`live_parallax_scroll_load`) while the shell thread needs 3.6–3.9 ms; measure GPU raster of the skewed panoramas.
 - [ ] Profile round trips keep about 65 MB RssAnon after the first Glass visit (Desk 98 → 163 MiB, 2026-12-14 performance log). Live heap grows only ~21 MB once and does not leak per trip; the rest is glibc retention from Glass allocations interleaved with long-lived ones. Try building the replacement profile's components after the old ones are dropped, or a separate allocator region for the shared Luau realm.
 - [ ] `d9_glass_clock_tick_p90_ms` runs its 64 ticks back to back, so `os.time()` rarely changes and most samples time ticks that change no text. Sleep to each real deadline (as the 2026-12-14 clock probe did: ~1.1–1.5 ms per changing tick into a scene canvas) or fake the clock so every sample writes new digits.
@@ -447,8 +440,6 @@ at the top of this file; prefer it over further single-pass scoping.
       one left stale pixels where its overflowing children had been (found in `@mesh/wallpaper-parallax`).
 - [ ] `opacity` on a node does not reach a transformed descendant's area outside that node's box: a slot faded to 0
       still drew its skewed card's corners after the fade. Opacity layers should cover descendant paint extents.
-- [ ] A unitless duration token inside the `animation:` shorthand (`--animation-duration-extra-long: 500`) is read as the
-      iteration count, giving a zero-length animation; `@mesh/glass-notifications` uses a literal `560ms` meanwhile.
 - [ ] A node that declares `animation` no longer transitions `transform` or `opacity`; toasts split into a slot that
       slides and a card that animates. Decide the CSS-compatible composition of the two and fix it.
 - [ ] A fading node's `backdrop-filter` glass does not follow its opacity: toasts entering or leaving show full-strength,
