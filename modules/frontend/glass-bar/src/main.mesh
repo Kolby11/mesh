@@ -129,8 +129,7 @@ local ProfileSwitcher = require("@mesh/profile-switcher")
 local t = import("mesh.i18n", "t")
 local theme = require("mesh.theme")
 local workspaces = require("@mesh/workspaces/model")
-local settings_ok, settings_service = pcall(require, "mesh.settings")
-if not settings_ok then settings_service = nil end
+local settings_service = require("mesh.settings")
 
 -- Solid themes declare no compositor glass; the plugin draws behind these
 -- surfaces only when the active theme wants it. Reading `workspaces.status`
@@ -144,7 +143,7 @@ end)
 -- takes its strength from the provider rather than from the style tokens that
 -- Settings saves. A negative strength restores the compositor's own presets.
 local function saved_glass_strength()
-    local namespaces = settings_service and settings_service.namespaces
+    local namespaces = settings_service.namespaces
     local shell = type(namespaces) == "table" and namespaces.shell
     local themed = type(shell) == "table" and shell.theme
     local tokens = type(themed) == "table" and themed.tokens

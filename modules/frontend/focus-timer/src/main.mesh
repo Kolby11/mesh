@@ -57,10 +57,8 @@
 local session = require("@mesh/focus-timer/session")
 local t = import("mesh.i18n", "t")
 
-local has_notifications, notifications = pcall(require, "mesh.notifications")
-if not has_notifications then notifications = nil end
-local has_sounds, sounds = pcall(require, "mesh.sounds")
-if not has_sounds then sounds = nil end
+local notifications = require("mesh.notifications")
+local sounds = require("mesh.sounds")
 
 open = false
 state = { phase = "focus", round = 1, running = false, left = 0 }
@@ -76,7 +74,7 @@ end
 -- Do not disturb follows the focus phase, but only a mute this timer made is
 -- lifted again: one that was already on is the user's.
 local function update_silence()
-    if saved == nil or notifications == nil or notifications.available ~= true then
+    if saved == nil or not notifications.available then
         return
     end
     local wanted = props.silence and state.running and state.phase == "focus"
@@ -92,7 +90,7 @@ local function update_silence()
 end
 
 local function chime()
-    if sounds and sounds.available and type(sounds.cues) == "table" and table.find(sounds.cues, "confirm") then
+    if sounds.available and type(sounds.cues) == "table" and table.find(sounds.cues, "confirm") then
         sounds.play("confirm")
     end
 end
@@ -185,7 +183,7 @@ end)
 
 -- A daemon that starts after the timer still gets its mute.
 effect(function()
-    local _ = notifications and notifications.available
+    local _ = notifications.available
     update_silence()
 end)
 

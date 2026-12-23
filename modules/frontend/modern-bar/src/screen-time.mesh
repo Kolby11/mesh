@@ -34,7 +34,7 @@
 </template>
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local ok, source = pcall(require, "mesh.insights")
+local source = require("mesh.insights")
 onclose = nil
 period = 1
 tabs = {{id=1,name=t("usage.day_tab")},{id=2,name=t("usage.week_tab")},{id=3,name=t("usage.month_tab")}}
@@ -53,7 +53,7 @@ local function duration(n)
     return (n >= 3600 and tostring(n // 3600) .. " h " or "") .. tostring((n // 60) % 60) .. " min"
 end
 effect(function()
-    local success, payload = pcall(mesh.json.decode, ok and source.usage or "")
+    local success, payload = pcall(mesh.json.decode, source.usage or "")
     local data = success and payload[period] or {}
     local counts = data.bars or {}
     local high = 1
