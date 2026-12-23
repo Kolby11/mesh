@@ -1,0 +1,162 @@
+local test = require("mesh.test")
+
+local BUBBLEGUM = "@mesh/bubblegum"
+
+local function event(h, id, title, hours, extra)
+    local record = {
+        id = id, title = title, location = "", start = h.now() + hours * 3600,
+        finish = h.now() + hours * 3600 + 1800, all_day = false, calendar = "home",
+    }
+    for key, value in extra or {} do record[key] = value end
+    return record
+end
+
+local function task(id, title, done, due)
+    return { id = id, title = title, done = done == true, due = due or "", created = 0 }
+end
+
+local function index_in(list, needle)
+    for index, value in list do
+        if value == needle then return index end
+    end
+    return nil
+end
+
+test("events render in start order with the nearest three", function(h)
+    local ui = h.mount({
+        theme = BUBBLEGUM,
+        services = {
+            ["mesh.calendar"] = { upcoming = {
+                event(h, "c", "Dentist", 50),
+                event(h, "a", "Stand-up", 1, { location = "Room 4" }),
+                event(h, "d", "Far away", 90),
+                event(h, "b", "Lunch with Ema", 3),
+            } },
+            ["mesh.tasks"] = { tasks = {} },
+        },
+    })
+    h.expect(ui:diagnostics()).count(0)
+    local text = ui:text()
+    local first, second, third = index_in(text, "Stand-up"), index_in(text, "Lunch with Ema"), index_in(text, "Dentist")
+    h.expect(first).exists()
+    h.expect(second).above(first)
+    h.expect(third).above(second)
+    h.expect(text).lacks("Far away")
+    h.expect(text).contains("Room 4")
+    h.expect(text).lacks("nothing planned")
+    h.expect(ui:all({ class = "bc-event" })).count(3)
+    h.expect(ui:all({ class = "bc-day-today" })).count(1)
+    h.expect(#ui:all({ class = "bc-dot-on" })).above(0)
+end)
+
+test("an all-day event says so and a finished event is left out", function(h)
+    local ui = h.mount({
+        theme = BUBBLEGUM,
+        services = { ["mesh.calendar"] = { upcoming = {
+            event(h, "old", "Already over", -5),
+            event(h, "day", "Day off", 30, { all_day = true, finish = h.now() + 30 * 3600 + 86400 }),
+        } } },
+    })
+    h.expect(ui:text()).contains("Day off")
+    h.expect(ui:text()).contains("all day")
+    h.expect(ui:text()).lacks("Already over")
+end)
+
+test("no events and no tasks show both empty states", function(h)
+    local ui = h.mount({
+        theme = BUBBLEGUM,
+        services = { ["mesh.calendar"] = { upcoming = {} }, ["mesh.tasks"] = { tasks = {} } },
+    })
+    h.expect(ui:diagnostics()).count(0)
+    h.expect(ui:text()).contains("nothing planned")
+    h.expect(ui:text()).contains("nothing yet")
+    h.expect(ui:text()).contains("add your first task below")
+    h.expect(ui:all({ class = "bc-event" })).count(0)
+    h.expect(ui:all({ role = "checkbox" })).count(0)
+end)
+
+test("the month buttons browse and return", function(h)
+    local ui = h.mount({ theme = BUBBLEGUM })
+    local month = ui:find({ class = "bc-band-month" }).text
+    ui:find({ role = "button", name = "Next month" }):click()
+    h.expect(ui:find({ class = "bc-band-month" }).text).differs(month)
+    h.expect(ui:all({ class = "bc-day-today" })).count(0)
+    ui:find({ role = "button", name = "Back to this month" }):click()
+    h.expect(ui:find({ class = "bc-band-month" }).text).equals(month)
+end)
+
+test("toggling a task calls the service", function(h)
+    local ui = h.mount({
+        theme = BUBBLEGUM,
+        services = { ["mesh.tasks"] = { tasks = { task("1", "Water the plants"), task("2", "Send invoice", true) } } },
+    })
+    h.expect(ui:text()).contains("1 to do")
+    local box = ui:find({ role = "checkbox", name = "Water the plants" })
+    h.expect(box.checked).equals(false)
+    h.expect(ui:find({ role = "checkbox", name = "Send invoice" }).checked).equals(true)
+    box:click()
+    local calls = ui:calls("mesh.tasks")
+    h.expect(calls).count(1)
+    h.expect(calls[1].method).equals("toggle")
+    h.expect(calls[1].status).equals("completed")
+    h.expect(calls[1].args.id).equals("1")
+end)
+
+test("typing a task and pressing Enter adds it and clears the field", function(h)
+    local ui = h.mount({ theme = BUBBLEGUM, services = { ["mesh.tasks"] = { tasks = {} } } })
+    local input = ui:find({ ref = "taskInput" })
+    input:type("  Buy stamps ")
+    ui:press("Enter")
+    local calls = ui:calls("mesh.tasks")
+    h.expect(calls).count(1)
+    h.expect(calls[1].method).equals("add")
+    h.expect(calls[1].args.title).equals("Buy stamps")
+    h.expect(calls[1].args.due).equals("")
+    h.advance(50)
+    h.expect(ui:find({ ref = "taskInput" }).value).equals("")
+    ui:find({ ref = "addButton" }):click()
+    h.expect(ui:calls("mesh.tasks")).count(1)
+end)
+
+test("remove, rename, due date and clear call their methods", function(h)
+    local ui = h.mount({
+        theme = BUBBLEGUM,
+        services = { ["mesh.tasks"] = { tasks = { task("7", "Call Jana"), task("8", "Old", true) } } },
+    })
+    ui:find({ role = "button", name = "Due date of Call Jana: none. Change" }):click()
+    ui:find({ role = "button", name = "Rename Call Jana" }):click()
+    h.advance(50)
+    local field = ui:find({ ref = "renameInput" })
+    field:set_value("")
+    field:type("Call Jana back")
+    ui:press("Enter")
+    ui:find({ role = "button", name = "Remove Old" }):click()
+    ui:find({ role = "button", name = "Clear finished" }):click()
+    local calls = ui:calls("mesh.tasks")
+    h.expect(calls).count(4)
+    h.expect(calls[1].method).equals("set_due")
+    h.expect(calls[1].args.due).matches("^%d%d%d%d%-%d%d%-%d%d$")
+    h.expect(calls[2].method).equals("rename")
+    h.expect(calls[2].args.id).equals("7")
+    h.expect(calls[2].args.title).equals("Call Jana back")
+    h.expect(calls[3].method).equals("remove")
+    h.expect(calls[3].args.id).equals("8")
+    h.expect(calls[4].method).equals("clear_done")
+end)
+
+test("an overdue task is marked and Slovak strings are used", function(h)
+    local ui = h.mount({
+        theme = BUBBLEGUM,
+        settings = { shell = { i18n = { locale = "sk" } } },
+        services = {
+            ["mesh.calendar"] = { upcoming = {} },
+            ["mesh.tasks"] = { tasks = { task("1", "Daňové priznanie", false, "2001-01-01") } },
+        },
+    })
+    h.expect(ui:diagnostics()).count(0)
+    h.expect(ui:text()).contains("Úlohy")
+    h.expect(ui:text()).contains("nič v pláne")
+    h.expect(ui:text()).contains("zostáva 1")
+    h.expect(ui:all({ class = "bc-due-late" })).count(1)
+    h.expect(ui:find({ role = "button", name = "Odstrániť Daňové priznanie" })).exists()
+end)

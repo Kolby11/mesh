@@ -1,0 +1,25 @@
+{
+  "name": "@mesh/local-tasks",
+  "version": "0.1.0",
+  "description": "A task list kept in the provider's own storage: nothing leaves the machine.",
+  "private": true,
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "backend",
+    "uses": {
+      "modules": {
+        "@mesh/tasks-interface": "^1.0.0"
+      }
+    },
+    "entry": "src/main.luau",
+    "implements": [
+      {
+        "interface": "mesh.tasks",
+        "version": "1.0",
+        "provider": "local",
+        "label": "Local task list",
+        "priority": 100
+      }
+    ]
+  }
+}

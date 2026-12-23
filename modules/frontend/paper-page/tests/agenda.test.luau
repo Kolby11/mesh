@@ -1,0 +1,114 @@
+local test = require("mesh.test")
+
+local function event(h, id, title, hours, extra)
+    local record = {
+        id = id, title = title, location = "", start = h.now() + hours * 3600,
+        finish = h.now() + hours * 3600 + 1800, all_day = false, calendar = "home",
+    }
+    for key, value in extra or {} do record[key] = value end
+    return record
+end
+
+local function task(id, title, done, due)
+    return { id = id, title = title, done = done == true, due = due or "", created = 0 }
+end
+
+local function index_in(list, needle)
+    for index, value in list do
+        if value == needle then return index end
+    end
+    return nil
+end
+
+local OUTPUT = { width = 1920, height = 1080 }
+
+test("the agenda lists events in start order", function(h)
+    local ui = h.mount({
+        output = OUTPUT,
+        services = {
+            ["mesh.calendar"] = { upcoming = {
+                event(h, "b", "Proofs to the printer", 52, { location = "Kníhtlač" }),
+                event(h, "a", "Tea with Marta", 2),
+                event(h, "c", "Day of rest", 80, { all_day = true }),
+            } },
+            ["mesh.tasks"] = { tasks = {} },
+        },
+    })
+    h.expect(ui:diagnostics()).count(0)
+    local text = ui:text()
+    local first, second, third = index_in(text, "Tea with Marta"), index_in(text, "Proofs to the printer"), index_in(text, "Day of rest")
+    h.expect(first).exists()
+    h.expect(second).above(first)
+    h.expect(third).above(second)
+    h.expect(text).contains("Kníhtlač")
+    h.expect(text).contains("all day")
+    h.expect(text).lacks("Nothing in the calendar.")
+    h.expect(ui:all({ class = "pp-event" })).count(3)
+end)
+
+test("an empty calendar and an empty list say so", function(h)
+    local ui = h.mount({
+        output = OUTPUT,
+        services = { ["mesh.calendar"] = { upcoming = {} }, ["mesh.tasks"] = { tasks = {} } },
+    })
+    h.expect(ui:diagnostics()).count(0)
+    h.expect(ui:text()).contains("Nothing in the calendar.")
+    h.expect(ui:text()).contains("Nothing written down yet.")
+    h.expect(ui:all({ role = "checkbox" })).count(0)
+end)
+
+test("ticking an item toggles it through the task service", function(h)
+    local ui = h.mount({
+        output = OUTPUT,
+        services = { ["mesh.tasks"] = { tasks = { task("3", "Post the letter", false, "2001-01-01"), task("4", "Wind the clock", true) } } },
+    })
+    h.expect(ui:text()).contains("1 open")
+    h.expect(ui:all({ class = "pp-item-late" })).count(1)
+    h.expect(ui:find({ role = "checkbox", name = "Wind the clock" }).checked).equals(true)
+    ui:find({ role = "checkbox", name = "Post the letter" }):click()
+    local calls = ui:calls("mesh.tasks")
+    h.expect(calls).count(1)
+    h.expect(calls[1].method).equals("toggle")
+    h.expect(calls[1].status).equals("completed")
+    h.expect(calls[1].args.id).equals("3")
+end)
+
+test("writing, rewording, removing and clearing call the task service", function(h)
+    local ui = h.mount({
+        output = OUTPUT,
+        services = { ["mesh.tasks"] = { tasks = { task("3", "Post the letter"), task("4", "Wind the clock", true) } } },
+    })
+    ui:find({ ref = "agendaInput" }):type("Buy ink")
+    ui:press("Enter")
+    h.advance(50)
+    h.expect(ui:find({ ref = "agendaInput" }).value).equals("")
+    ui:find({ role = "button", name = "Rename Post the letter" }):click()
+    h.advance(50)
+    local field = ui:find({ ref = "renameInput" })
+    field:set_value("")
+    field:type("Post both letters")
+    ui:press("Enter")
+    ui:find({ role = "button", name = "Remove Wind the clock" }):click()
+    ui:find({ role = "button", name = "Clear finished items" }):click()
+    local calls = ui:calls("mesh.tasks")
+    h.expect(calls).count(4)
+    h.expect(calls[1].method).equals("add")
+    h.expect(calls[1].args.title).equals("Buy ink")
+    h.expect(calls[2].method).equals("rename")
+    h.expect(calls[2].args).equals({ id = "3", title = "Post both letters" })
+    h.expect(calls[3].method).equals("remove")
+    h.expect(calls[3].args.id).equals("4")
+    h.expect(calls[4].method).equals("clear_done")
+end)
+
+test("the agenda is translated to Slovak", function(h)
+    local ui = h.mount({
+        output = OUTPUT,
+        settings = { shell = { i18n = { locale = "sk" } } },
+        services = { ["mesh.calendar"] = { upcoming = {} }, ["mesh.tasks"] = { tasks = { task("1", "Kúpiť atrament") } } },
+    })
+    h.expect(ui:diagnostics()).count(0)
+    h.expect(ui:text()).contains("V kalendári nič nie je.")
+    h.expect(ui:text()).contains("ÚLOHY")
+    h.expect(ui:find({ role = "button", name = "Premenovať Kúpiť atrament" })).exists()
+end)

@@ -23,20 +23,45 @@
             </row>
             <box class="pp-hairline" />
 
-            <column class="pp-items" aria-label={t("agenda.title")}>
+            <column class="pp-events" aria-label={t("agenda.events")}>
+                {#for event in events key={event.id}}
+                    <row class="pp-event" aria-label={event.label}>
+                        <text class="pp-event-when">{event.when}</text>
+                        <column class="pp-event-what">
+                            <text class="pp-event-title">{event.title}</text>
+                            <text class="pp-event-place" hidden={event.location == ""}>{event.location}</text>
+                        </column>
+                    </row>
+                {/for}
+                <text class="pp-empty" hidden={has_events}>{t("agenda.no_events")}</text>
+            </column>
+
+            <text class="pp-section pp-section-near">{t("agenda.todo")}</text>
+            <box class="pp-hairline" />
+            <column class="pp-items" aria-label={t("agenda.todo")}>
                 {#for item in items key={item.id}}
                     <row class="pp-item">
                         <button class="pp-check" class:pp-check-done={item.done} onclick={onToggle(item.id)}
                             role="checkbox" aria-checked={item.done} aria-label={item.text} title={item.done and t("agenda.undo") or t("agenda.done")}>
                             <box class="pp-check-mark" class:pp-check-mark-on={item.done} />
                         </button>
-                        <text class="pp-item-text" class:pp-item-done={item.done}>{item.text}</text>
+                        {#if item.editing}
+                            <input class="pp-rename" ref="renameInput" value={rename_draft} oninput={onRenameDraft}
+                                onkeydown={onRenameKey(item.id)} onblur={onRenameDone}
+                                aria-label={t("agenda.rename_field", { text = item.text })} />
+                        {:else}
+                            <button class="pp-item-button" onclick={onRename(item.id, item.text)}
+                                aria-label={t("agenda.rename_aria", { text = item.text })} title={t("agenda.rename")}>
+                                <text aria-hidden="true" class="pp-item-text" class:pp-item-done={item.done}>{item.text}</text>
+                            </button>
+                        {/if}
+                        <text class="pp-item-due" class:pp-item-late={item.overdue} hidden={item.due_label == ""}>{item.due_label}</text>
                         <button class="pp-remove" onclick={onRemove(item.id)} title={t("agenda.remove")} aria-label={t("agenda.remove_aria", { text = item.text })}>
-                            <text class="pp-remove-text">{t("agenda.remove_mark")}</text>
+                            <text aria-hidden="true" class="pp-remove-text">{t("agenda.remove_mark")}</text>
                         </button>
                     </row>
                 {/for}
-                <text class="pp-empty" hidden={has_items}>{t("agenda.empty")}</text>
+                <text class="pp-empty" hidden={has_items}>{items_empty_label}</text>
             </column>
             <input class="pp-input" ref="agendaInput" value={draft} oninput={onDraft} onkeydown={onDraftKey}
                 placeholder={t("agenda.placeholder")} aria-label={t("agenda.placeholder")} />
@@ -70,56 +95,84 @@ local clock_model = require("@mesh/clock/model")
 local media = require("@mesh/media/model")
 local notifications = require("@mesh/notifications/model")
 local weather = require("@mesh/weather/model")
+local calendar = require("@mesh/calendar/model")
+local tasks = require("@mesh/tasks/model")
 
-local store
+local MAX_EVENTS = 5
 
 hour = "00"
 minute = "00"
 date_label = ""
 almanac_label = ""
 weather_label = ""
+events = {}
+has_events = false
 items = {}
 has_items = false
+items_empty_label = ""
 draft = ""
+rename_draft = ""
+editing_id = ""
+-- Bumped once a minute so the agenda follows the clock.
+minute_tick = 0
 open_label = ""
 done_count = 0
 letters = {}
 listening_label = ""
 
-local function publish(list)
-    local open = 0
-    local done = 0
-    for _, item in list do
-        if item.done then done += 1 else open += 1 end
+effect(function()
+    local _ = minute_tick
+    local list = {}
+    for _, event in calendar.upcoming(os.time(), MAX_EVENTS) do
+        local day
+        if event.days_away <= 0 then
+            day = t("agenda.today")
+        elseif event.days_away == 1 then
+            day = t("agenda.tomorrow")
+        else
+            day = mesh.locale.format_weekday(event.start, "short") .. " " .. mesh.locale.format_date(event.start, "month_day")
+        end
+        local time = event.all_day and t("agenda.all_day") or mesh.locale.format_time(event.start, "short")
+        list[#list + 1] = {
+            id = event.id,
+            title = event.title,
+            location = event.location,
+            when = t("agenda.when", { day = day, time = time }),
+            label = t(event.location ~= "" and "agenda.event_aria_place" or "agenda.event_aria",
+                { title = event.title, day = day, time = time, place = event.location }),
+        }
+    end
+    events = list
+    has_events = #list > 0
+end)
+
+effect(function()
+    local _ = minute_tick
+    local now = os.time()
+    local model = tasks.list(now)
+    local list = {}
+    for _, task in model.tasks do
+        local due_label = ""
+        local due = tasks.date_parts(task.due)
+        if due then
+            local stamp = os.time({ year = due.year, month = due.month, day = due.day, hour = 12 })
+            due_label = mesh.locale.format_date(stamp, "month_day")
+        end
+        list[#list + 1] = {
+            id = task.id,
+            text = task.title,
+            done = task.done,
+            overdue = task.overdue,
+            due_label = due_label,
+            editing = task.id == editing_id,
+        }
     end
     items = list
     has_items = #list > 0
-    done_count = done
-    open_label = open == 1 and t("agenda.one_open") or t("agenda.open", { count = tostring(open) })
-    if store then store.agenda = list end
-end
-
-local function copyItems()
-    local list = {}
-    for _, item in items do
-        list[#list + 1] = { id = item.id, text = item.text, done = item.done }
-    end
-    return list
-end
-
-function init(self)
-    store = self.storage
-    local saved = store.agenda
-    local list = {}
-    if type(saved) == "table" then
-        for _, item in saved do
-            if type(item) == "table" and type(item.text) == "string" then
-                list[#list + 1] = { id = tostring(item.id or #list + 1), text = item.text, done = item.done == true }
-            end
-        end
-    end
-    publish(list)
-end
+    done_count = model.done
+    items_empty_label = model.available and t("agenda.empty") or t("agenda.unavailable")
+    open_label = model.open == 1 and t("agenda.one_open") or t("agenda.open", { count = tostring(model.open) })
+end)
 
 effect(function()
     local wx = weather.current()
@@ -179,6 +232,7 @@ local function tick()
         left = tostring(parts.days_in_year - parts.yearday),
     })
     date_label = mesh.locale.format_date(parts.now, "full")
+    minute_tick += 1
 end
 
 tick()
@@ -188,47 +242,46 @@ function onDraft(event)
     draft = tostring(type(event) == "table" and event.value or event or "")
 end
 
-local function addDraft()
-    local text = string.gsub(draft, "^%s+", "")
-    text = string.gsub(text, "%s+$", "")
-    if text == "" then return end
-    local list = copyItems()
-    list[#list + 1] = { id = tostring(os.time()) .. "-" .. tostring(#list + 1), text = text, done = false }
-    publish(list)
-    draft = ""
-    -- The field applies its own key handling after this handler returns, so
-    -- clearing it waits for the next tick.
-    task.delay(0, function()
-        if refs.agendaInput.present then refs.agendaInput:set_value("") end
-    end)
-end
-
 function onDraftKey(event)
-    if event.key == "Enter" or event.key == "Return" then addDraft() end
+    if event.key ~= "Enter" and event.key ~= "Return" then return end
+    if tasks.add(draft, "") then draft = "" end
 end
 
 function onToggle(id)
-    local list = copyItems()
-    for _, item in list do
-        if item.id == id then item.done = not item.done end
-    end
-    publish(list)
+    tasks.toggle(id)
 end
 
 function onRemove(id)
-    local list = {}
-    for _, item in copyItems() do
-        if item.id ~= id then list[#list + 1] = item end
-    end
-    publish(list)
+    tasks.remove(id)
 end
 
 function onClearDone()
-    local list = {}
-    for _, item in copyItems() do
-        if not item.done then list[#list + 1] = item end
+    tasks.clear_done()
+end
+
+function onRename(id, text)
+    rename_draft = text
+    editing_id = id
+    task.delay(0, function()
+        if refs.renameInput.present then refs.renameInput:focus() end
+    end)
+end
+
+function onRenameDraft(event)
+    rename_draft = tostring(type(event) == "table" and event.value or event or "")
+end
+
+function onRenameDone()
+    editing_id = ""
+end
+
+function onRenameKey(id, event)
+    if event.key == "Enter" or event.key == "Return" then
+        tasks.rename(id, rename_draft)
+        editing_id = ""
+    elseif event.key == "Escape" then
+        editing_id = ""
     end
-    publish(list)
 end
 
 function onDismiss(id)
@@ -362,9 +415,82 @@ end
     .pp-check-mark { width: 12px; height: 12px; background: transparent; }
     .pp-check-mark-on { background: var(--page-ink); }
 
-    .pp-item-text {
+    .pp-events { width: 100%; gap: 0; }
+
+    .pp-event { width: 100%; min-height: 36px; padding: 4px 0; gap: 14px; align-items: flex-start; }
+
+    .pp-event-when {
+        width: 132px;
+        height: 22px;
+        flex-shrink: 0;
+        font-family: "TeX Gyre Pagella";
+        font-size: 15px;
+        color: var(--page-ink-soft);
+    }
+
+    .pp-event-what { flex-grow: 1; min-width: 0; gap: 0; }
+
+    .pp-event-title {
+        width: 100%;
+        height: auto;
+        font-family: "TeX Gyre Pagella";
+        font-size: 20px;
+        color: var(--page-ink);
+    }
+
+    .pp-event-place {
+        width: 100%;
+        height: auto;
+        font-family: "TeX Gyre Pagella";
+        font-style: italic;
+        font-size: 15px;
+        color: var(--page-ink-soft);
+    }
+
+    .pp-item-button {
         flex-grow: 1;
         min-width: 0;
+        min-height: 32px;
+        padding: 0;
+        justify-content: flex-start;
+        align-items: center;
+        border-radius: 0;
+        background: transparent;
+    }
+
+    .pp-item-button:hover { background: var(--page-paper-warm); }
+    .pp-item-button:focus-visible { outline: 2px solid var(--page-accent); }
+
+    .pp-rename {
+        flex-grow: 1;
+        min-width: 0;
+        height: 32px;
+        padding: 0;
+        border-radius: 0;
+        border-width: 0 0 1px 0;
+        border-color: var(--page-ink);
+        background: transparent;
+        color: var(--page-ink);
+        font-family: "TeX Gyre Pagella";
+        font-size: 20px;
+    }
+
+    .pp-rename:focus-visible { outline: none; }
+
+    .pp-item-due {
+        height: 20px;
+        flex-shrink: 0;
+        font-family: "TeX Gyre Pagella";
+        font-style: italic;
+        font-size: 14px;
+        color: var(--page-ink-soft);
+    }
+
+    .pp-item-late { color: var(--page-accent); }
+
+    .pp-item-text {
+        min-width: 0;
+        max-width: 100%;
         height: auto;
         font-family: "TeX Gyre Pagella";
         font-size: 20px;
@@ -444,6 +570,8 @@ end
         letter-spacing: 4px;
         color: var(--page-ink-soft);
     }
+
+    .pp-section-near { margin-top: 30px; }
 
     .pp-letter {
         width: 100%;

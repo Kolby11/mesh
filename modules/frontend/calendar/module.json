@@ -1,0 +1,22 @@
+{
+  "name": "@mesh/calendar",
+  "version": "0.1.0",
+  "description": "Calendar model: the upcoming events of mesh.calendar in start order, grouped by local day, with the days of a month that hold events, for any calendar frontend.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "library",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.calendar": ">=1.0"
+      }
+    },
+    "provides": {
+      "libraries": [
+        {
+          "namespace": "@mesh/calendar",
+          "path": "lib"
+        }
+      ]
+    }
+  }
+}

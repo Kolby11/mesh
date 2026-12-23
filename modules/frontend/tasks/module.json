@@ -1,0 +1,22 @@
+{
+  "name": "@mesh/tasks",
+  "version": "0.1.0",
+  "description": "Task list model: the tasks of mesh.tasks with open and done counts, due-date arithmetic, and guarded add, toggle, rename, due and remove actions, for any task frontend.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "library",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.tasks": ">=1.0"
+      }
+    },
+    "provides": {
+      "libraries": [
+        {
+          "namespace": "@mesh/tasks",
+          "path": "lib"
+        }
+      ]
+    }
+  }
+}

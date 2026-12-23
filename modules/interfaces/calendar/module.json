@@ -1,0 +1,51 @@
+{
+  "name": "@mesh/calendar-interface",
+  "version": "1.0.0",
+  "description": "Calendar events contract: the upcoming events of the user's calendars, in start order.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "interface",
+    "interface": {
+      "name": "mesh.calendar",
+      "version": "1.0",
+      "domain": "calendar",
+      "relationship": "base",
+      "contract": {
+        "state": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether the calendar source could be read"
+          },
+          "source": {
+            "type": "string",
+            "default": "",
+            "description": "Where the events come from, such as an absolute directory path"
+          },
+          "upcoming": {
+            "type": "Event[]",
+            "default": [],
+            "description": "Events that have not ended yet, sorted by start; a repeating event appears once per occurrence"
+          }
+        },
+        "methods": { "refresh": "() -> Result" },
+        "events": {},
+        "types": {
+          "Event": {
+            "id": "string",
+            "title": "string",
+            "location": "string",
+            "start": "float",
+            "finish": "float",
+            "all_day": "boolean",
+            "calendar": "string"
+          }
+        },
+        "capabilities": {
+          "required": ["service.calendar.read"],
+          "methods": { "refresh": ["service.calendar.read"] },
+          "permissions": { "service.calendar.read": "standard" }
+        }
+      }
+    }
+  }
+}
