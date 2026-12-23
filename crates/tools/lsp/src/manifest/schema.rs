@@ -1273,7 +1273,7 @@ fn keybind_node() -> Node {
                                 "string",
                             ),
                         ),
-                        field("key", false, scalar("Key, e.g. `m`.", "string")),
+                        field("key", false, scalar("Key, e.g. `m` or `ctrl+Tab`.", "string")),
                         field(
                             "modifiers",
                             false,

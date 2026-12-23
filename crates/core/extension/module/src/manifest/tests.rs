@@ -74,6 +74,24 @@ fn canonical_module_json_keybinds_round_trip_to_runtime_manifest() {
 }
 
 #[test]
+fn combined_keybind_strings_load_as_key_and_modifiers() {
+    let trigger = |json| serde_json::from_str::<KeybindTrigger>(json).unwrap();
+
+    let combined = trigger(r#"{ "key": "Ctrl+shift+Tab", "modifiers": ["ctrl"] }"#);
+    assert_eq!(combined.key.as_deref(), Some("Tab"));
+    assert_eq!(combined.modifiers, ["ctrl", "shift"]);
+    assert_eq!(trigger(r#"{ "key": "+" }"#).key.as_deref(), Some("+"));
+
+    let error = crate::package::ModuleManifest::from_json_str(
+        r#"{ "name": "@mesh/panel", "version": "0.1.0", "mesh": { "apiVersion": "0.1", "kind": "ui",
+            "keybinds": { "open": { "trigger": { "key": "hyper+t" } } } } }"#,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("unsupported modifier 'hyper'"), "{error}");
+}
+
+#[test]
 fn invalid_keybind_declaration_is_rejected() {
     let input = r#"{
   "name": "@mesh/panel",

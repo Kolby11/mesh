@@ -145,6 +145,9 @@ two actions share a key.
 | `surface` | module manifest (default) | the declaring surface holds the keyboard |
 | shell | core (table below) | any MESH surface holds the keyboard; resolved before the surface |
 
+`"key": "ctrl+Tab"` and `"key": "Tab", "modifiers": ["ctrl"]` are the same
+trigger. An unknown modifier in either form rejects the manifest.
+
 A `focus` action subscribes on a container
 (`<column keybind="volume.step" onkeybind={…}>`) and is silent while focus is
 elsewhere. Reserved keys (Tab, Enter, Space, Escape, arrows, Home/End,

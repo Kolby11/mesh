@@ -590,7 +590,10 @@ fn validate_optional_keybind_text(
     Ok(())
 }
 
+/// A key with its modifiers. `"key": "ctrl+Tab"` and
+/// `"key": "Tab", "modifiers": ["ctrl"]` load as the same trigger.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "AuthoredKeybindTrigger")]
 pub struct KeybindTrigger {
     #[serde(default)]
     pub kind: KeybindTriggerKind,
@@ -598,6 +601,45 @@ pub struct KeybindTrigger {
     pub key: Option<String>,
     #[serde(default)]
     pub modifiers: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct AuthoredKeybindTrigger {
+    #[serde(default)]
+    kind: KeybindTriggerKind,
+    #[serde(default)]
+    key: Option<String>,
+    #[serde(default)]
+    modifiers: Vec<String>,
+}
+
+impl From<AuthoredKeybindTrigger> for KeybindTrigger {
+    fn from(authored: AuthoredKeybindTrigger) -> Self {
+        let AuthoredKeybindTrigger {
+            kind,
+            mut key,
+            mut modifiers,
+        } = authored;
+        if let Some((prefix, last)) = key.as_deref().and_then(|key| key.rsplit_once('+'))
+            && !prefix.trim().is_empty()
+            && !last.trim().is_empty()
+        {
+            for modifier in prefix.split('+').map(|part| part.trim().to_ascii_lowercase()) {
+                if !modifiers
+                    .iter()
+                    .any(|existing| existing.trim().eq_ignore_ascii_case(&modifier))
+                {
+                    modifiers.push(modifier);
+                }
+            }
+            key = Some(last.trim().to_string());
+        }
+        Self {
+            kind,
+            key,
+            modifiers,
+        }
+    }
 }
 
 impl KeybindTrigger {
