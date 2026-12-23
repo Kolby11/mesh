@@ -13812,3 +13812,30 @@ The call into and out of the VM is common to both lanes, so the ratio measures
 the CPU as much as the lookup. The minimum for this lane is now 1.0×.
 `template_translation_hit_speedup`, which has no VM crossing, keeps 1.25×
 (3.31–3.45× on the laptop).
+
+## 2026-12-23 — Correction: the launcher keystroke profile lost its deep stacks
+
+"Recomputed lists reuse the rows they keep", above, attributes 49% of keystroke
+samples to `Computeds::recompute` and 5.5% to building `{#for}` rows. The
+recording kept 16 KB of stack per sample, which cannot unwind from a nested
+tree build to the test function, so those samples were missing from the
+keystroke total. The before/after timings and instruction counts in that entry
+do not depend on it and stand.
+
+Counting by function over every sample outside setup (release, same workload,
+60 rounds, 64 KB of stack, 8,376 samples, with the row reuse in place):
+
+| Work | Share |
+| --- | --- |
+| Any tree build | 35.5% |
+| of which `{#for}` rows | 10.7% |
+| Input handler | 16.7% |
+| of which `Computeds::recompute` | 13.0% |
+| `finalize_tree` | 13.2% |
+| CPU raster | 10.6% |
+
+The row share is a lower bound, since some build samples still lose their
+callers. Stage timers put `tree_build` at 3.9 ms of an 8.9 ms structural
+keystroke, 2.3 ms of it in the launcher instance. The row memo is therefore
+worth having, and its backlog item is restored. To profile tree builds, record
+with `--call-graph dwarf,65528` and do not filter by a caller near the root.
