@@ -227,6 +227,53 @@ impl FrontendSurfaceComponent {
         changed
     }
 
+    /// Nodes below `roots` that declare keyframes. A closed popover's
+    /// descendants are not sampled, so opening one has to start theirs even
+    /// though nothing restyled them.
+    pub(super) fn keyframe_descendants(
+        &self,
+        tree: &WidgetNode,
+        roots: &HashSet<NodeId>,
+    ) -> HashSet<NodeId> {
+        fn collect(node: &WidgetNode, visited: &mut HashSet<NodeId>, ids: &mut HashSet<NodeId>) {
+            if !visited.insert(node.id) {
+                return;
+            }
+            mesh_core_elements::frame_work::visit(
+                mesh_core_elements::frame_work::Pass::AnimationLookup,
+            );
+            if node
+                .computed_style
+                .animations
+                .iter()
+                .any(|animation| animation.name.is_some())
+            {
+                ids.insert(node.id);
+            }
+            for child in &node.children {
+                collect(child, visited, ids);
+            }
+        }
+        let (mut visited, mut ids) = (HashSet::new(), HashSet::new());
+        if let Some(snapshot) = &self.last_frame_snapshot {
+            for &id in roots {
+                if visited.contains(&id) {
+                    continue;
+                }
+                let Some(path) = snapshot.node_path(id) else {
+                    continue;
+                };
+                let root = path
+                    .iter()
+                    .try_fold(tree, |node, &index| node.children.get(index));
+                if let Some(root) = root {
+                    collect(root, &mut visited, &mut ids);
+                }
+            }
+        }
+        ids
+    }
+
     pub(super) fn animation_sample_nodes(&self) -> HashSet<NodeId> {
         self.transitions
             .node_ids()

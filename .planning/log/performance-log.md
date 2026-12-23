@@ -13667,3 +13667,34 @@ rebuilds), 3 runs:
 - `finalized_memo_speedup`: **2.20×–2.33×** (memo **41.18–42.46 ms** vs full **93.46–96.41 ms**;
   gate `>= 1.50×`).
 - `mesh-core-elements --release --lib style::`: 220 passed, 0 failed.
+
+## 2026-12-23 — Popover lifecycle frames report only the nodes the class restyles
+
+**Problem.** Every node of an entering or exiting popover gets the lifecycle
+class, and all of them were reported as restyled even when their matching rules
+had not changed, so layout, accessibility and the display list redid the whole
+popover. `restyle_targets_by_path` now takes a `quiet` set: a target in it whose
+style is reused is not reported. Descendants with keyframes still join the
+animation scope, because a closed popover's are not sampled.
+
+**Rejected.** Restyling only the popover root. Descendants carry the class
+themselves (`.bubble-options-motion.mesh-surface-entering`), so their entrance
+styles were lost; three existing tests caught it.
+
+**Workload.** `glass_first_open_profile`, release, CPU raster, Glass dock
+launcher in a 2880×180 surface, 150 installed apps. The profile never sent the
+entering marker, so it could not see this path; it now paints and times the
+marked frame and the one after. 8 alternating runs per build, rounds 1–4 of
+each (n = 32), 2-core quota on a laptop in use. ms, p50 [min–p90]:
+
+| Frame | Before | After |
+| --- | --- | --- |
+| Entering | 4.454 [2.145–5.226] | 2.110 [1.185–3.141] |
+| After entering | 2.144 [1.851–3.408] | 0.788 [0.635–1.157] |
+| Dock paint (unchanged path) | 1.155 [0.431–1.819] | 1.147 [0.678–1.550] |
+| Popup paint (unchanged path) | 1.106 [0.620–1.977] | 0.986 [0.866–1.747] |
+
+Not measured: Desk's launcher, the GPU path, or click-to-commit latency.
+
+Tests: elements 442 and frontend-runtime 944 passed, 0 failed, including
+`popover_lifecycle_frames_restyle_only_nodes_the_class_reaches`.

@@ -1139,10 +1139,16 @@ impl FrontendSurfaceComponent {
             } else {
                 InteractionChangedNodeIds::default()
             };
-        affected_keys.affected.extend(lifecycle_nodes);
         let patched_nodes = std::mem::take(&mut self.patched_binding_nodes);
         let patched_frame = !patched_nodes.is_empty();
         affected_keys.affected.extend(&patched_nodes);
+        // Every node under a lifecycle root carries its class, but few have a
+        // rule for it. The rest are visited and not reported as restyled.
+        let lifecycle_only: HashSet<NodeId> = lifecycle_nodes
+            .difference(&affected_keys.affected)
+            .copied()
+            .collect();
+        affected_keys.affected.extend(&lifecycle_only);
         let patched_layout_class = std::mem::take(&mut self.patched_binding_layout);
         let mut scoped_layout_changed = false;
         let interaction_snapshot_valid = self.interaction_snapshot_valid;
@@ -1218,6 +1224,7 @@ impl FrontendSurfaceComponent {
                             index_cache,
                             snapshot,
                             &affected_keys.affected,
+                            &lifecycle_only,
                             preserve_surface_root,
                             &mut restyled,
                             &mut scoped_layout_changed,
@@ -1228,6 +1235,9 @@ impl FrontendSurfaceComponent {
                         })
                 })
             {
+                affected_keys
+                    .affected
+                    .retain(|id| restyled.contains(id) || !lifecycle_only.contains(id));
                 scoped_restyled = Some(restyled);
             } else {
                 // Narrow restyle: only restyle state-changed nodes and their
@@ -1386,6 +1396,12 @@ impl FrontendSurfaceComponent {
             } else {
                 scoped_restyled.clone()
             };
+            let restyled = restyled.map(|mut restyled| {
+                if !lifecycle_nodes.is_empty() {
+                    restyled.extend(self.keyframe_descendants(tree, &lifecycle_nodes));
+                }
+                restyled
+            });
             let sampled = self.run_style_animation_pass(
                 tree,
                 trigger_kind == "rebuild",

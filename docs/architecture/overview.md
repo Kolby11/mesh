@@ -133,7 +133,10 @@ reconcile the full retained tree before publishing the frame.
 Retained restyles sample the exact restyled and registered animation nodes;
 previous transition values come from immutable frame records. Child lifecycle
 markers retain and restore their base classes, including when bindings write
-before paint. Child enter/exit transitions leave covered binding writes on the
+before paint. Every node under an entering or exiting child carries the marker
+and has its rules checked, but only nodes whose style changes, and descendants
+that declare keyframes, reach layout, semantics and paint.
+Child enter/exit transitions leave covered binding writes on the
 patch path, so timer ticks do not rebuild the owning surface. A shape-stable
 service update that misses binding coverage may still reuse clean authored
 branches during child lifecycle. Reuse strips prior lifecycle markers before

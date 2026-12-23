@@ -2552,6 +2552,110 @@ row { width: 120px; height: 40px; transition: none; }
     assert_eq!(by_size[0], by_size[1]);
 }
 
+/// Every node of an entering popover carries the lifecycle class; only those
+/// it restyles, by rule or by inheritance, count as changed.
+#[test]
+fn popover_lifecycle_frames_restyle_only_nodes_the_class_reaches() {
+    let theme = default_theme();
+    let extent = SurfaceExtent::unpadded(120, 80);
+    let mut by_size = Vec::new();
+    // A descendant selector on the class reaches the whole subtree.
+    for (count, descendant_rule) in [(8, false), (256, false), (8, true)] {
+        let mut source = String::from(
+            r#"<template><column><button ref="trigger">Open</button><popover class="pop" open="{open}" anchor-ref="trigger">"#,
+        );
+        for _ in 0..count {
+            source.push_str(r#"<box class="clean" />"#);
+        }
+        source.push_str(
+            r#"<box class="led" /><box class="own" /><box class="spin" /></popover></column></template>
+<script lang="luau">open = true</script>
+<style>
+.pop { width: 60px; height: 40px; background: #000000; transition: none; }
+.pop.mesh-surface-entering { background: #ff0000; }
+.clean { width: 1px; height: 1px; transition: none; }
+.own { width: 4px; height: 4px; background: #0000ff; transition: none; }
+.own.mesh-surface-entering { background: #00ff00; }
+.led { width: 4px; height: 4px; background: #0000ff; transition: none; }
+.spin { width: 4px; height: 4px; animation: pulse 1000ms linear infinite; }
+@keyframes pulse { from { opacity: 1; } to { opacity: 0.2; } }
+"#,
+        );
+        if descendant_rule {
+            source.push_str(".pop.mesh-surface-entering .led { background: #00ff00; }");
+        }
+        source.push_str("</style>");
+        let mut scoped = test_frontend_component(&source);
+        let mut full = test_frontend_component(&source);
+        full.force_full_interaction_frames = true;
+        let mut pixels = PixelBuffer::new(120, 80);
+        for component in [&mut scoped, &mut full] {
+            for _ in 0..3 {
+                component
+                    .paint_raster(&theme, extent, &mut pixels, 1.0)
+                    .unwrap();
+            }
+        }
+        let tree = scoped.last_tree.as_ref().unwrap();
+        let key = first_node_with_class_token(tree, "pop")
+            .unwrap()
+            .mesh_key()
+            .unwrap()
+            .to_owned();
+        let clean = first_node_with_class_token(tree, "clean").unwrap().id;
+        let spin = first_node_with_class_token(tree, "spin").unwrap().id;
+        let led_color = |component: &FrontendSurfaceComponent| {
+            first_node_with_class_token(component.last_tree.as_ref().unwrap(), "led")
+                .unwrap()
+                .computed_style
+                .background_color
+        };
+        let resting = led_color(&scoped);
+        let mut restyled = Vec::new();
+        for entering in [true, false] {
+            let keys: HashSet<_> = entering.then(|| key.clone()).into_iter().collect();
+            for component in [&mut scoped, &mut full] {
+                component.set_entering_child_keys(keys.clone());
+                component
+                    .paint_raster(&theme, extent, &mut pixels, 1.0)
+                    .unwrap();
+            }
+            let nodes = scoped.frame_restyled_nodes.clone().expect("scoped restyle");
+            assert_eq!(
+                nodes.contains(&clean),
+                descendant_rule,
+                "entering {entering}"
+            );
+            restyled.push(nodes.len());
+            assert_eq!(led_color(&scoped) != resting, entering && descendant_rule);
+            assert_eq!(led_color(&scoped), led_color(&full));
+            let tree = scoped.last_tree.clone().unwrap();
+            let own = first_node_with_class_token(&tree, "own").unwrap();
+            assert!(nodes.contains(&own.id));
+            let expected = first_node_with_class_token(full.last_tree.as_ref().unwrap(), "own");
+            assert_eq!(
+                own.computed_style.background_color,
+                expected.unwrap().computed_style.background_color
+            );
+            // Skipped nodes keep their recorded class while the marker is
+            // applied, so the record is exact again once it is gone.
+            if !entering {
+                let missed = scoped.retained_tree.update(&tree);
+                assert!(!missed.any(), "{missed:?}");
+            }
+            assert!(
+                scoped
+                    .keyframe_animation_slots
+                    .keys()
+                    .any(|(id, _)| *id == spin),
+                "the descendant's keyframes keep running"
+            );
+        }
+        by_size.push(restyled);
+    }
+    assert_eq!(by_size[0], by_size[1], "restyles grew with clean rows");
+}
+
 #[test]
 fn animation_reports_clamped_radius_even_when_the_effective_sample_is_unchanged() {
     let mut component = test_frontend_component(

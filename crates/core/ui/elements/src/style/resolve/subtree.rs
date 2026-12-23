@@ -281,7 +281,7 @@ impl<'a> StyleResolver<'a> {
     /// inherited values changed are re-resolved; combinator matches travel
     /// as an inherited value, so an ancestor whose match flips reaches the
     /// descendants that depend on it. Each re-resolved ID is added to
-    /// `restyled`.
+    /// `restyled`, except a `quiet` target whose style turned out unchanged.
     ///
     /// Returns `false` without mutating the tree when a target's path no
     /// longer leads to it. Targets absent from the snapshot are not in the
@@ -297,6 +297,7 @@ impl<'a> StyleResolver<'a> {
         index_cache: &mut Option<StyleRuleIndex>,
         snapshot: &crate::FrameSnapshot,
         targets: &std::collections::HashSet<crate::tree::NodeId>,
+        quiet: &std::collections::HashSet<crate::tree::NodeId>,
         surface_root: bool,
         restyled: &mut std::collections::HashSet<crate::tree::NodeId>,
         layout_changed: &mut bool,
@@ -337,6 +338,7 @@ impl<'a> StyleResolver<'a> {
                 context,
                 parent_style.as_ref(),
                 false,
+                quiet,
                 restyled,
                 layout_changed,
             );
@@ -353,6 +355,7 @@ impl<'a> StyleResolver<'a> {
         context: StyleContext,
         parent_style: Option<&ParentInheritedStyle>,
         inherited_dirty: bool,
+        quiet: &std::collections::HashSet<crate::tree::NodeId>,
         restyled: &mut std::collections::HashSet<crate::tree::NodeId>,
         layout_changed: &mut bool,
     ) {
@@ -362,7 +365,6 @@ impl<'a> StyleResolver<'a> {
             return;
         }
         node.finalized_style_valid = false;
-        restyled.insert(node.id);
         let was_pristine = node.finalized_style_pristine;
         let reuse_node = !inherited_dirty
             && self.incremental_matching
@@ -370,6 +372,17 @@ impl<'a> StyleResolver<'a> {
                 cached.same_environment(parent_style, self, index, context)
                     && cached.same_matching_rules(node, rules, index, context, self)
             });
+        // Part styles resolve below whether or not the host's own rules changed.
+        let has_parts = matches!(
+            crate::element_runtime_tag_for_tag(&node.tag),
+            Some("scroll" | "input")
+        ) || node
+            .children
+            .last()
+            .is_some_and(|child| child.control_part().is_some());
+        if !reuse_node || has_parts || !quiet.contains(&node.id) {
+            restyled.insert(node.id);
+        }
         if !reuse_node {
             node.finalized_accessibility_valid = false;
             let previous_inherited = ParentInheritedStyle::from(&node.computed_style);
@@ -406,6 +419,7 @@ impl<'a> StyleResolver<'a> {
                         context,
                         Some(&child_parent),
                         true,
+                        quiet,
                         restyled,
                         layout_changed,
                     );

@@ -3463,6 +3463,19 @@ fn glass_first_open_profile() {
             .into_iter()
             .next()
             .expect("launcher popup");
+        // The shell marks the popup entering while it creates the surface,
+        // then clears the marker for the next frame.
+        let mut lifecycle_paint = |component: &mut FrontendSurfaceComponent, keys| {
+            component.set_entering_child_keys(keys);
+            let started = std::time::Instant::now();
+            component
+                .paint_raster(&theme, extent, &mut pixels, 1.0)
+                .unwrap();
+            started.elapsed().as_secs_f64() * 1000.0
+        };
+        let entering = lifecycle_paint(&mut component, HashSet::from([request.node_key.clone()]));
+        let entered = lifecycle_paint(&mut component, HashSet::new());
+        let popup_started = std::time::Instant::now();
         let (w, h) = request.content_size;
         let mut popup = PixelBuffer::new(w, h);
         component
@@ -3470,10 +3483,10 @@ fn glass_first_open_profile() {
             .unwrap();
         samples.push(started.elapsed());
         eprintln!(
-            "launcher round {round}: input {:.3}ms, dock paint {:.3}ms, popup paint {:.3}ms",
+            "launcher round {round}: input {:.3}ms, dock paint {:.3}ms, entering {entering:.3}ms, entered {entered:.3}ms, popup paint {:.3}ms",
             input_done.as_secs_f64() * 1000.0,
             (dock_done - input_done).as_secs_f64() * 1000.0,
-            (started.elapsed() - dock_done).as_secs_f64() * 1000.0,
+            popup_started.elapsed().as_secs_f64() * 1000.0,
         );
         if round == ROUNDS - 1 {
             super::navigation_profile::dump_stages(
