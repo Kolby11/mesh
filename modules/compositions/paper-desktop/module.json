@@ -1,7 +1,7 @@
 {
   "name": "@mesh/paper-desktop",
   "version": "0.2.0",
-  "description": "Paper desktop: a calm e-ink page with one large typographic clock and a hand-kept agenda column; all other chrome waits in a hairline left margin that opens on hover. Flat, no shadows, one ink and one red.",
+  "description": "Paper desktop: a calm e-ink page with one large typographic clock and an agenda column of calendar events and things to do; all other chrome waits in a hairline left margin that opens on hover. Flat, no shadows, one ink and one red.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
@@ -80,7 +80,9 @@
         "mesh.wallpapers": "@mesh/wallpaper-directory",
         "mesh.brightness": "@mesh/backlight-brightness",
         "mesh.weather": "@mesh/open-meteo-weather",
-        "mesh.wm-keybinds": "@mesh/hyprland-keybinds"
+        "mesh.wm-keybinds": "@mesh/hyprland-keybinds",
+        "mesh.tasks": "@mesh/local-tasks",
+        "mesh.calendar": "@mesh/ics-calendar"
       },
       "resources": {
         "theme": "@mesh/paper",

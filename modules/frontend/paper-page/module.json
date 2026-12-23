@@ -1,7 +1,7 @@
 {
   "name": "@mesh/paper-page",
   "version": "0.1.0",
-  "description": "A calm e-ink page as the desktop: one large typographic clock with the date written out, and a hand-kept agenda column with letters and what is playing.",
+  "description": "A calm e-ink page as the desktop: one large typographic clock with the date written out, and an agenda column with calendar events, a to-do list, letters and what is playing.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
@@ -11,12 +11,16 @@
         "@mesh/media": ">=0.1.0",
         "@mesh/clock": ">=0.1.0",
         "@mesh/weather": ">=0.1.0",
-        "@mesh/notifications": ">=0.1.0"
+        "@mesh/notifications": ">=0.1.0",
+        "@mesh/calendar": ">=0.1.0",
+        "@mesh/tasks": ">=0.1.0"
       },
       "optionalInterfaces": {
         "mesh.media": ">=1.0",
         "mesh.notifications": ">=1.0",
-        "mesh.weather": ">=1.0"
+        "mesh.weather": ">=1.0",
+        "mesh.calendar": ">=1.0",
+        "mesh.tasks": ">=1.0"
       },
       "capabilities": [
         "shell.surface",
@@ -25,7 +29,10 @@
         "service.media.read",
         "service.notifications.read",
         "service.notifications.control",
-        "service.weather.read"
+        "service.weather.read",
+        "service.calendar.read",
+        "service.tasks.read",
+        "service.tasks.control"
       ]
     },
     "theme": {
@@ -47,7 +54,11 @@
     },
     "provides": {
       "layout": [
-        { "id": "main", "entrypoint": "src/main.mesh", "label": "Paper page" }
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Paper page"
+        }
       ]
     },
     "accessibility": {
@@ -58,8 +69,16 @@
     },
     "contributes": {
       "i18n": [
-        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
-        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
       ]
     }
   }

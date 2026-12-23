@@ -30,5 +30,18 @@
   "listening.none": "Ticho.",
   "listening.playing": "{title}, {artist}",
   "listening.paused": "{title}, {artist} (pozastavené)",
-  "weather.line_here": "{temperature}, {condition}"
+  "weather.line_here": "{temperature}, {condition}",
+  "agenda.events": "Kalendár",
+  "agenda.no_events": "V kalendári nič nie je.",
+  "agenda.todo": "ÚLOHY",
+  "agenda.today": "Dnes",
+  "agenda.tomorrow": "Zajtra",
+  "agenda.all_day": "celý deň",
+  "agenda.when": "{day}, {time}",
+  "agenda.event_aria": "{title}, {day}, {time}",
+  "agenda.event_aria_place": "{title}, {day}, {time}, {place}",
+  "agenda.unavailable": "Zoznam nie je dostupný.",
+  "agenda.rename": "Premenovať",
+  "agenda.rename_aria": "Premenovať {text}",
+  "agenda.rename_field": "Nové znenie pre {text}"
 }

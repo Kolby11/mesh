@@ -1,0 +1,684 @@
+<props>
+{
+    top_offset = { type = "size", default = "310px", label = "Distance of the cards from the top of the screen" },
+}
+</props>
+
+<template>
+    <column class="bc">
+        <column class="bc-card" aria-label={t("calendar.title")}>
+            <row class="bc-band">
+                <column class="bc-band-text">
+                    <text class="bc-band-week">{week_label}</text>
+                    <text class="bc-band-month">{month_label}</text>
+                </column>
+                <button class="bc-nav" onclick={previousMonth} aria-label={t("calendar.previous")} title={t("calendar.previous")}>
+                    <text aria-hidden="true" class="bc-nav-mark">‹</text>
+                </button>
+                <button class="bc-nav" onclick={nextMonth} aria-label={t("calendar.next")} title={t("calendar.next")}>
+                    <text aria-hidden="true" class="bc-nav-mark">›</text>
+                </button>
+            </row>
+            <row class="bc-weekdays" aria-hidden="true">
+                {#for day in weekdays key={day.id}}
+                    <text class="bc-weekday" class:bc-weekend={day.weekend}>{day.label}</text>
+                {/for}
+            </row>
+            <row class="bc-days" role="grid" aria-label={month_label}>
+                {#for cell in cells key={cell.key}}
+                    <column class="bc-day" class:bc-day-outside={cell.outside} class:bc-day-weekend={cell.weekend}
+                        class:bc-day-today={cell.today} aria-label={cell.label}>
+                        <text class="bc-day-number" font-features="tnum">{cell.day}</text>
+                        <box class="bc-dot" class:bc-dot-on={cell.busy} />
+                    </column>
+                {/for}
+            </row>
+            <button class="bc-back" hidden={offset == 0} onclick={thisMonth}>{t("calendar.today_button")}</button>
+            <text class="bc-section">{t("calendar.upcoming")}</text>
+            <column class="bc-events" aria-label={t("calendar.upcoming")}>
+                {#for event in events key={event.id}}
+                    <row class="bc-event" aria-label={event.label}>
+                        <column class="bc-event-when">
+                            <text class="bc-event-day">{event.day}</text>
+                            <text class="bc-event-time" font-features="tnum">{event.time}</text>
+                        </column>
+                        <column class="bc-event-what">
+                            <text class="bc-event-title">{event.title}</text>
+                            <text class="bc-event-place" hidden={event.location == ""}>{event.location}</text>
+                        </column>
+                    </row>
+                {/for}
+                <column class="bc-empty" hidden={has_events}>
+                    <text class="bc-empty-title">{t("calendar.empty")}</text>
+                    <text class="bc-empty-hint">{t("calendar.empty_hint")}</text>
+                </column>
+            </column>
+        </column>
+
+        <column class="bc-card" aria-label={t("tasks.title")}>
+            <row class="bc-todo-head">
+                <column class="bc-badge" aria-hidden="true">
+                    <box class="bc-badge-line" />
+                    <box class="bc-badge-line bc-badge-line-short" />
+                </column>
+                <column class="bc-todo-text">
+                    <text class="bc-todo-title">{t("tasks.title")}</text>
+                    <text class="bc-todo-count">{count_label}</text>
+                </column>
+                <button class="bc-clear" hidden={done_count == 0} onclick={onClearDone}>{t("tasks.clear_done")}</button>
+            </row>
+            <box class="bc-rule" />
+            <column class="bc-tasks" aria-label={t("tasks.title")}>
+                {#for task in tasks key={task.id}}
+                    <row class="bc-task">
+                        <button class="bc-check" class:bc-check-done={task.done} onclick={onToggle(task.id)}
+                            role="checkbox" aria-checked={task.done} aria-label={task.title}>
+                            <box class="bc-check-mark" class:bc-check-mark-on={task.done} />
+                        </button>
+                        {#if task.editing}
+                            <input class="bc-rename" ref="renameInput" value={rename_draft} oninput={onRenameDraft}
+                                onkeydown={onRenameKey(task.id)} onblur={onRenameDone}
+                                aria-label={t("tasks.rename_field", { title = task.title })} />
+                        {:else}
+                            <button class="bc-task-title" onclick={onRename(task.id, task.title)}
+                                aria-label={t("tasks.rename", { title = task.title })} title={t("tasks.rename", { title = task.title })}>
+                                <text aria-hidden="true" class="bc-task-text" class:bc-task-done={task.done}>{task.title}</text>
+                            </button>
+                        {/if}
+                        <button class="bc-due" class:bc-due-set={task.due ~= ""} class:bc-due-late={task.overdue}
+                            onclick={onDue(task.id, task.due)} aria-label={task.due_aria}>
+                            <text aria-hidden="true" class="bc-due-text">{task.due_label}</text>
+                        </button>
+                        <button class="bc-remove" onclick={onRemove(task.id)} aria-label={t("tasks.remove", { title = task.title })}
+                            title={t("tasks.remove", { title = task.title })}>
+                            <text aria-hidden="true" class="bc-remove-mark">{t("tasks.remove_mark")}</text>
+                        </button>
+                    </row>
+                {/for}
+                <text class="bc-tasks-empty" hidden={has_tasks}>{tasks_empty_label}</text>
+            </column>
+            <row class="bc-add">
+                <input class="bc-add-input" ref="taskInput" value={draft} oninput={onDraft} onkeydown={onDraftKey}
+                    placeholder={t("tasks.placeholder")} aria-label={t("tasks.placeholder")} />
+                <button class="bc-add-button" ref="addButton" onclick={onAdd} aria-label={t("tasks.add")} title={t("tasks.add")}>
+                    <text aria-hidden="true" class="bc-add-mark">{t("tasks.add_mark")}</text>
+                </button>
+            </row>
+        </column>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local calendar = require("@mesh/calendar/model")
+local task_model = require("@mesh/tasks/model")
+
+local MAX_EVENTS = 3
+
+offset = 0
+week_label = ""
+month_label = ""
+weekdays = {}
+cells = {}
+events = {}
+has_events = false
+tasks = {}
+has_tasks = false
+done_count = 0
+count_label = ""
+tasks_empty_label = ""
+draft = ""
+rename_draft = ""
+editing_id = ""
+-- Bumped once a minute so the effects below follow the clock.
+minute = 0
+
+-- ISO 8601 week: the week holding the year's first Thursday is week 1.
+local function iso_week(stamp)
+    local date = os.date("*t", stamp)
+    local weekday = (date.wday + 5) % 7 + 1
+    local week = math.floor((date.yday - weekday + 10) / 7)
+    if week < 1 then
+        return iso_week(os.time({ year = date.year - 1, month = 12, day = 28, hour = 12 }))
+    end
+    if week == 53 then
+        local last = os.date("*t", os.time({ year = date.year, month = 12, day = 31, hour = 12 })).yday
+        if last - date.yday < 4 - weekday then return 1 end
+    end
+    return week
+end
+
+local function day_label(event)
+    if event.days_away <= 0 then return t("calendar.today") end
+    if event.days_away == 1 then return t("calendar.tomorrow") end
+    return mesh.locale.format_weekday(event.start, "short") .. " " .. mesh.locale.format_date(event.start, "month_day")
+end
+
+effect(function()
+    local _ = minute
+    local now = os.time()
+    local today = os.date("*t", now)
+    local month = today.month + offset
+    local year = today.year + (month - 1) // 12
+    month = (month - 1) % 12 + 1
+    local first = os.time({ year = year, month = month, day = 1, hour = 12 })
+    month_label = mesh.locale.format_month(first, "long")
+    week_label = t("calendar.week", { year = tostring(year), week = tostring(iso_week(offset == 0 and now or first)) })
+
+    local busy = calendar.busy_days()
+    local today_key = calendar.day_of(now)
+    -- Weeks start on Monday; os.date's wday counts Sunday as 1.
+    local lead = (os.date("*t", first).wday + 5) % 7
+    local list = {}
+    for index = 1, 42 do
+        local stamp = os.time({ year = year, month = month, day = index - lead, hour = 12 })
+        local date = os.date("*t", stamp)
+        local key = calendar.day_of(stamp)
+        local full = mesh.locale.format_date(stamp, "full")
+        list[index] = {
+            key = index,
+            day = tostring(date.day),
+            outside = date.month ~= month,
+            weekend = date.wday == 1 or date.wday == 7,
+            today = key == today_key,
+            busy = busy[key] == true,
+            label = busy[key] and t("calendar.day_busy", { date = full }) or full,
+        }
+    end
+    cells = list
+
+    local names = {}
+    for index = 0, 6 do
+        local stamp = os.time({ year = 2024, month = 1, day = 1 + index, hour = 12 })
+        names[#names + 1] = { id = index, label = mesh.locale.format_weekday(stamp, "short"), weekend = index >= 5 }
+    end
+    weekdays = names
+end)
+
+effect(function()
+    local _ = minute
+    local list = {}
+    for _, event in calendar.upcoming(os.time(), MAX_EVENTS) do
+        local day = day_label(event)
+        local time = event.all_day and t("calendar.all_day") or mesh.locale.format_time(event.start, "short")
+        list[#list + 1] = {
+            id = event.id,
+            title = event.title,
+            location = event.location,
+            day = day,
+            time = time,
+            label = t(event.location ~= "" and "calendar.event_aria_place" or "calendar.event_aria",
+                { title = event.title, day = day, time = time, place = event.location }),
+        }
+    end
+    events = list
+    has_events = #list > 0
+end)
+
+local function due_label(due, now)
+    if due == "" then return t("tasks.due_none"), t("tasks.due_unset") end
+    if due == task_model.date_after(now, 0) then return t("tasks.due_today"), t("tasks.due_today") end
+    if due == task_model.date_after(now, 1) then return t("tasks.due_tomorrow"), t("tasks.due_tomorrow") end
+    local parts = task_model.date_parts(due)
+    local stamp = os.time({ year = parts.year, month = parts.month, day = parts.day, hour = 12 })
+    return mesh.locale.format_date(stamp, "month_day"), mesh.locale.format_date(stamp, "long")
+end
+
+effect(function()
+    local _ = minute
+    local now = os.time()
+    local model = task_model.list(now)
+    local list = {}
+    for _, task in model.tasks do
+        local short, long = due_label(task.due, now)
+        list[#list + 1] = {
+            id = task.id,
+            title = task.title,
+            done = task.done,
+            due = task.due,
+            overdue = task.overdue,
+            due_label = short,
+            due_aria = t("tasks.due_change", { title = task.title, due = long }),
+            editing = task.id == editing_id,
+        }
+    end
+    tasks = list
+    has_tasks = #list > 0
+    done_count = model.done
+    tasks_empty_label = model.available and t("tasks.empty") or t("tasks.unavailable")
+    if #list == 0 then
+        count_label = t("tasks.none")
+    elseif model.open == 0 then
+        count_label = t("tasks.all_done")
+    else
+        count_label = model.open == 1 and t("tasks.one_open") or t("tasks.open", { count = tostring(model.open) })
+    end
+end)
+
+task.every(60000, function() minute += 1 end, { align = "minute" })
+
+function previousMonth() offset -= 1 end
+function nextMonth() offset += 1 end
+function thisMonth() offset = 0 end
+
+function onDraft(event)
+    draft = tostring(type(event) == "table" and event.value or event or "")
+end
+
+function onAdd()
+    if task_model.add(draft, "") then draft = "" end
+end
+
+function onDraftKey(event)
+    if event.key == "Enter" or event.key == "Return" then onAdd() end
+end
+
+function onToggle(id)
+    task_model.toggle(id)
+end
+
+function onRemove(id)
+    task_model.remove(id)
+end
+
+function onClearDone()
+    task_model.clear_done()
+end
+
+-- The chip steps a task's due date: none, today, tomorrow, in a week, none.
+function onDue(id, due)
+    local now = os.time()
+    local next_due = ""
+    if due == "" then
+        next_due = task_model.date_after(now, 0)
+    elseif due == task_model.date_after(now, 0) then
+        next_due = task_model.date_after(now, 1)
+    elseif due == task_model.date_after(now, 1) then
+        next_due = task_model.date_after(now, 7)
+    end
+    task_model.set_due(id, next_due)
+end
+
+function onRename(id, title)
+    rename_draft = title
+    editing_id = id
+    task.delay(0, function()
+        if refs.renameInput.present then refs.renameInput:focus() end
+    end)
+end
+
+function onRenameDraft(event)
+    rename_draft = tostring(type(event) == "table" and event.value or event or "")
+end
+
+function onRenameDone()
+    editing_id = ""
+end
+
+function onRenameKey(id, event)
+    if event.key == "Enter" or event.key == "Return" then
+        task_model.rename(id, rename_draft)
+        editing_id = ""
+    elseif event.key == "Escape" then
+        editing_id = ""
+    end
+end
+</script>
+
+<style>
+    .bc {
+        width: 404px;
+        height: 100%;
+        padding: prop(top_offset) 24px 24px 0;
+        gap: 24px;
+        exclusive-zone: none;
+        background: transparent;
+        color: var(--color-on-surface);
+        font-family: var(--typography-family);
+    }
+
+    .bc-card {
+        width: 380px;
+        padding: 14px;
+        gap: 8px;
+        border: 3px solid var(--color-outline);
+        border-radius: 22px;
+        background: var(--color-surface);
+        box-shadow: 6px 6px 0 var(--color-outline);
+    }
+
+    .bc-band {
+        width: 100%;
+        height: 64px;
+        padding: 6px 10px 6px 14px;
+        gap: 8px;
+        align-items: center;
+        border: 3px solid var(--color-outline);
+        border-radius: 14px;
+        background: var(--color-primary-fixed-dim);
+    }
+
+    .bc-band-text { flex-grow: 1; min-width: 0; gap: 0; }
+
+    .bc-band-week { height: 16px; font-size: 12px; font-weight: 800; letter-spacing: 1px; color: var(--color-on-surface); }
+
+    .bc-band-month {
+        height: 32px;
+        font-family: var(--typography-family-brand);
+        font-size: 26px;
+        font-weight: 700;
+        line-height: 1.15;
+        color: var(--color-on-surface);
+    }
+
+    .bc-nav {
+        width: 36px;
+        height: 30px;
+        padding: 0;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        border: 2px solid var(--color-surface);
+        border-radius: 10px;
+        background: var(--color-outline);
+        color: var(--color-surface);
+    }
+
+    .bc-nav:hover { background: var(--color-secondary); }
+    .bc-nav:focus-visible { outline: 3px solid var(--color-secondary-fixed-dim); }
+    .bc-nav-mark { height: 24px; font-size: 20px; font-weight: 800; line-height: 1.1; color: inherit; }
+
+    .bc-weekdays { width: 100%; height: 20px; gap: 0; }
+
+    .bc-weekday {
+        width: 49px;
+        height: 18px;
+        padding: 0;
+        flex-shrink: 0;
+        font-size: 12px;
+        font-weight: 800;
+        text-align: center;
+        color: var(--color-on-surface-variant);
+    }
+
+    .bc-weekend { color: var(--color-primary); }
+
+    .bc-days { width: 100%; flex-wrap: wrap; gap: 2px 0; }
+
+    .bc-day {
+        width: 49px;
+        height: 28px;
+        flex-shrink: 0;
+        gap: 0;
+        align-items: center;
+        justify-content: center;
+        border: 2px solid transparent;
+        border-radius: 10px;
+        color: var(--color-on-surface);
+    }
+
+    .bc-day-weekend { color: var(--color-primary); }
+    .bc-day-outside { opacity: 0.35; }
+
+    .bc-day-today {
+        border-color: var(--color-outline);
+        background: var(--color-primary-fixed-dim);
+        box-shadow: 2px 2px 0 var(--color-outline);
+        color: var(--color-on-surface);
+    }
+
+    .bc-day-number { height: 18px; font-size: 14px; font-weight: 800; line-height: 1.2; color: inherit; }
+
+    .bc-dot { width: 5px; height: 5px; border-radius: 3px; background: transparent; }
+    .bc-dot-on { background: var(--color-secondary); }
+
+    .bc-back {
+        height: 26px;
+        padding: 0 12px;
+        align-self: flex-start;
+        border: 2px solid var(--color-outline);
+        border-radius: 13px;
+        background: var(--color-secondary-container);
+        color: var(--color-on-surface);
+        font-size: 12px;
+        font-weight: 800;
+    }
+
+    .bc-section {
+        height: 16px;
+        margin-top: 2px;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 2px;
+        text-transform: uppercase;
+        color: var(--color-on-surface-variant);
+    }
+
+    .bc-events { width: 100%; gap: 6px; }
+
+    .bc-event {
+        width: 100%;
+        min-height: 40px;
+        padding: 4px 10px;
+        gap: 10px;
+        align-items: center;
+        border: 2px solid var(--color-outline);
+        border-radius: 12px;
+        background: var(--color-surface-container-low);
+    }
+
+    .bc-event-when { width: 86px; flex-shrink: 0; gap: 0; }
+    .bc-event-day { height: 15px; font-size: 11px; font-weight: 800; color: var(--color-primary); text-wrap: none; text-overflow: ellipsis; }
+    .bc-event-time { height: 17px; font-size: 13px; font-weight: 800; color: var(--color-on-surface); }
+    .bc-event-what { flex-grow: 1; min-width: 0; gap: 0; }
+
+    .bc-event-title {
+        height: 18px;
+        max-width: 100%;
+        font-size: 14px;
+        font-weight: 700;
+        text-wrap: none;
+        text-overflow: ellipsis;
+        color: var(--color-on-surface);
+    }
+
+    .bc-event-place {
+        height: 15px;
+        max-width: 100%;
+        font-size: 11px;
+        text-wrap: none;
+        text-overflow: ellipsis;
+        color: var(--color-on-surface-variant);
+    }
+
+    .bc-empty { width: 100%; padding: 10px 8px; gap: 2px; align-items: center; }
+    .bc-empty-title { height: 20px; font-size: 15px; font-weight: 700; color: var(--color-on-surface-variant); }
+    .bc-empty-hint { width: 100%; height: auto; font-size: 12px; text-align: center; color: var(--color-on-surface-variant); }
+
+    .bc-todo-head { width: 100%; height: 44px; gap: 12px; align-items: center; }
+
+    .bc-badge {
+        width: 40px;
+        height: 40px;
+        flex-shrink: 0;
+        gap: 5px;
+        align-items: center;
+        justify-content: center;
+        border: 3px solid var(--color-outline);
+        border-radius: 12px;
+        background: var(--color-primary-fixed-dim);
+    }
+
+    .bc-badge-line { width: 20px; height: 4px; border-radius: 2px; background: var(--color-outline); }
+    .bc-badge-line-short { width: 12px; align-self: flex-start; margin-left: 7px; }
+
+    .bc-todo-text { flex-grow: 1; min-width: 0; gap: 0; }
+
+    .bc-todo-title {
+        height: 26px;
+        font-family: var(--typography-family-brand);
+        font-size: 21px;
+        font-weight: 700;
+        line-height: 1.15;
+        color: var(--color-on-surface);
+    }
+
+    .bc-todo-count { height: 16px; font-size: 12px; color: var(--color-on-surface-variant); }
+
+    .bc-clear {
+        height: 26px;
+        padding: 0 10px;
+        flex-shrink: 0;
+        border: 2px solid var(--color-outline);
+        border-radius: 13px;
+        background: var(--color-surface-container);
+        color: var(--color-on-surface);
+        font-size: 12px;
+        font-weight: 800;
+    }
+
+    .bc-clear:hover { background: var(--color-primary-container); }
+
+    .bc-rule { width: 100%; height: 2px; border-radius: 1px; background: var(--color-outline-variant); }
+
+    .bc-tasks { width: 100%; min-height: 84px; max-height: 190px; gap: 4px; overflow-y: auto; }
+
+    .bc-task { width: 100%; min-height: 34px; gap: 8px; align-items: center; flex-shrink: 0; }
+
+    .bc-check {
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        border: 3px solid var(--color-outline);
+        border-radius: 8px;
+        background: var(--color-surface);
+    }
+
+    .bc-check:hover { background: var(--color-primary-container); }
+    .bc-check:focus-visible { outline: 3px solid var(--color-secondary-fixed-dim); }
+    .bc-check-done { background: var(--color-primary-fixed-dim); }
+    .bc-check-mark { width: 10px; height: 10px; border-radius: 3px; background: transparent; }
+    .bc-check-mark-on { background: var(--color-outline); }
+
+    .bc-task-title {
+        flex-grow: 1;
+        min-width: 0;
+        height: 30px;
+        padding: 0 4px;
+        align-items: center;
+        justify-content: flex-start;
+        border-radius: 8px;
+        background: transparent;
+    }
+
+    .bc-task-title:hover { background: var(--color-surface-container-low); }
+
+    .bc-task-text {
+        height: 20px;
+        max-width: 100%;
+        font-size: 15px;
+        font-weight: 700;
+        text-wrap: none;
+        text-overflow: ellipsis;
+        color: var(--color-on-surface);
+    }
+
+    .bc-task-done { color: var(--color-on-surface-variant); text-decoration: line-through; }
+
+    .bc-rename {
+        flex-grow: 1;
+        min-width: 0;
+        height: 30px;
+        padding: 0 8px;
+        border: 2px solid var(--color-outline);
+        border-radius: 8px;
+        background: var(--color-surface-container-low);
+        color: var(--color-on-surface);
+        font-size: 15px;
+        font-weight: 700;
+    }
+
+    .bc-due {
+        height: 24px;
+        padding: 0 8px;
+        flex-shrink: 0;
+        align-items: center;
+        border: 2px solid var(--color-outline-variant);
+        border-radius: 12px;
+        background: transparent;
+        color: var(--color-on-surface-variant);
+    }
+
+    .bc-due:hover { border-color: var(--color-outline); }
+    .bc-due-set { border-color: var(--color-outline); background: var(--color-secondary-container); color: var(--color-on-surface); }
+    .bc-due-late { background: var(--color-error-container); color: var(--color-error); }
+    .bc-due-text { height: 15px; font-size: 11px; font-weight: 800; color: inherit; }
+
+    .bc-remove {
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: 12px;
+        background: transparent;
+        color: var(--color-on-surface-variant);
+    }
+
+    .bc-remove:hover { background: var(--color-error-container); color: var(--color-error); }
+    .bc-remove-mark { height: 20px; font-size: 16px; font-weight: 800; line-height: 1.15; color: inherit; }
+
+    .bc-tasks-empty {
+        width: 100%;
+        height: auto;
+        padding: 28px 0;
+        font-size: 14px;
+        text-align: center;
+        color: var(--color-on-surface-variant);
+    }
+
+    .bc-add {
+        width: 100%;
+        height: 42px;
+        padding: 0 6px 0 12px;
+        gap: 6px;
+        align-items: center;
+        border: 3px solid var(--color-outline);
+        border-radius: 14px;
+        background: var(--color-surface);
+    }
+
+    .bc-add-input {
+        flex-grow: 1;
+        min-width: 0;
+        height: 30px;
+        padding: 0;
+        border-width: 0;
+        border-radius: 0;
+        background: transparent;
+        color: var(--color-on-surface);
+        font-size: 14px;
+    }
+
+    .bc-add-input:focus-visible { outline: none; }
+
+    .bc-add-button {
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        border: 2px solid var(--color-outline);
+        border-radius: 8px;
+        background: var(--color-primary-fixed-dim);
+        color: var(--color-on-surface);
+    }
+
+    .bc-add-button:hover { background: var(--color-primary-container); }
+    .bc-add-mark { height: 22px; font-size: 18px; font-weight: 800; line-height: 1.15; color: inherit; }
+</style>

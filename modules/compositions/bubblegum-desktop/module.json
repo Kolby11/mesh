@@ -1,7 +1,7 @@
 {
   "name": "@mesh/bubblegum-desktop",
   "version": "0.1.0",
-  "description": "Bubblegum desktop with workspaces, running apps and system controls in one left sidebar.",
+  "description": "Bubblegum desktop with workspaces, running apps and system controls in one left sidebar, and calendar and to-do cards on the right.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
@@ -9,7 +9,8 @@
     "uses": {
       "modules": {
         "@mesh/bubblegum": ">=0.1.0",
-        "@mesh/level-osd": ">=0.1.0"
+        "@mesh/level-osd": ">=0.1.0",
+        "@mesh/bubblegum-cards": ">=0.1.0"
       }
     },
     "compose": {
@@ -51,12 +52,21 @@
         }
       },
       "roots": {
+        "@mesh/bubblegum-cards#default": {
+          "module": "@mesh/bubblegum-cards",
+          "entrypoint": "main",
+          "active": true
+        },
         "@mesh/level-osd#default": {
           "module": "@mesh/level-osd"
         },
         "@mesh/glass-dock#default": {
           "active": false
         }
+      },
+      "providers": {
+        "mesh.tasks": "@mesh/local-tasks",
+        "mesh.calendar": "@mesh/ics-calendar"
       }
     }
   }

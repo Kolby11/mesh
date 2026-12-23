@@ -30,5 +30,18 @@
   "listening.none": "Silence.",
   "listening.playing": "{title}, by {artist}",
   "listening.paused": "{title}, by {artist} (paused)",
-  "weather.line_here": "{temperature} and {condition}"
+  "weather.line_here": "{temperature} and {condition}",
+  "agenda.events": "Calendar",
+  "agenda.no_events": "Nothing in the calendar.",
+  "agenda.todo": "TO DO",
+  "agenda.today": "Today",
+  "agenda.tomorrow": "Tomorrow",
+  "agenda.all_day": "all day",
+  "agenda.when": "{day}, {time}",
+  "agenda.event_aria": "{title}, {day}, {time}",
+  "agenda.event_aria_place": "{title}, {day}, {time}, {place}",
+  "agenda.unavailable": "The list is not available.",
+  "agenda.rename": "Rename",
+  "agenda.rename_aria": "Rename {text}",
+  "agenda.rename_field": "New wording for {text}"
 }
