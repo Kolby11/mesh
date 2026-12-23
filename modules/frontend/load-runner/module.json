@@ -1,0 +1,53 @@
+{
+  "name": "@mesh/load-runner",
+  "version": "0.1.0",
+  "description": "A small cat for any bar that sleeps while the processor is quiet and runs faster as load rises. The pace rules are the @mesh/load-runner/pace library.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "modules": {
+        "@mesh/system": ">=0.1.0",
+        "@mesh/system-interface": ">=1.0.0"
+      },
+      "optionalInterfaces": {
+        "mesh.system": ">=1.0"
+      },
+      "capabilities": [
+        "service.system.read",
+        "locale.read"
+      ]
+    },
+    "provides": {
+      "libraries": [
+        {
+          "namespace": "@mesh/load-runner",
+          "path": "lib"
+        }
+      ]
+    },
+    "entry": "src/main.mesh",
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "image",
+      "label": "Processor load",
+      "description": "Runs faster as processor load rises"
+    }
+  }
+}

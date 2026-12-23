@@ -1,0 +1,79 @@
+<props>
+{
+    ink = { type = "color", default = "var(--color-on-surface-variant)", label = "Colour" },
+    hot = { type = "color", default = "var(--color-error)", label = "Colour at a sprint" },
+    size = { type = "size", default = "18px", label = "Height" },
+    show_percent = { type = "bool", default = false, label = "Show the load in percent" },
+}
+</props>
+
+<template>
+    <row class="runner" role="img" aria-label={summary} title={summary}>
+        <stack class={"runner-figure runner-" .. gait}>
+            <shape class="runner-body" hidden={gait ~= "rest"} type="path" view-box="0 0 32 20" d={ASLEEP} aria-hidden="true" />
+            <shape class="runner-body" hidden={gait == "rest"} type="path" view-box="0 0 32 20" d={BODY} aria-hidden="true" />
+            <shape class="runner-step runner-step-a" hidden={gait == "rest"} type="path" path-fill="none" view-box="0 0 32 20" d={STEP_A} aria-hidden="true" />
+            <shape class="runner-step runner-step-b" hidden={gait == "rest"} type="path" path-fill="none" view-box="0 0 32 20" d={STEP_B} aria-hidden="true" />
+            <shape class="runner-step runner-step-c" hidden={gait == "rest"} type="path" path-fill="none" view-box="0 0 32 20" d={STEP_C} aria-hidden="true" />
+            <shape class="runner-step runner-step-d" hidden={gait == "rest"} type="path" path-fill="none" view-box="0 0 32 20" d={STEP_D} aria-hidden="true" />
+        </stack>
+        <text class="runner-percent" hidden={not props.show_percent}>{percent_label}</text>
+    </row>
+</template>
+
+<script lang="luau">
+local pace = require("@mesh/load-runner/pace")
+local system = require("@mesh/system/model")
+local t = import("mesh.i18n", "t")
+
+ASLEEP = "M 4 16 C 4 11 9 8.500 15 8.500 L 17 8.500 L 18 6 L 20.500 7.500 L 23.500 7.500 L 26 6 L 27 11 C 28.500 13 28 15 26 16.500 C 19 18 9 18 4 16 Z"
+BODY = "M 1.500 4 C 3 8 5 8.500 8 8 L 19 7.500 L 20 3.500 L 22.500 5.500 L 26 5.500 L 28 3.500 L 29 8 C 29 10.500 27 11.500 24.500 11.500 L 22 13.500 L 9 13.500 C 6.500 13.500 6 11.500 6.500 9.700 C 4 9.500 1.500 8 1.500 4 Z"
+STEP_A = "M 9 13 L 4 18 M 11 13 L 7 18 M 21 12.500 L 27 17 M 23 12 L 29.500 15.500"
+STEP_B = "M 9 13 L 8 18 M 11 13 L 11 18 M 21 12.500 L 22 18 M 23 12 L 25 17.500"
+STEP_C = "M 9 13 L 13 17.500 M 11 13 L 16 17 M 21 12.500 L 17 17 M 23 12 L 20 18"
+STEP_D = "M 9 13 L 10 18 M 11 13 L 14 16.500 M 21 12.500 L 20 18 M 23 12 L 24 16.500"
+
+gait = "rest"
+
+local last = gait
+
+cpu = computed(system.cpu)
+percent_label = computed(function() return cpu.text end)
+summary = computed(function() return t("runner.summary", { percent = cpu.text }) end)
+
+effect(function()
+    last = pace.of(cpu.percent, last)
+    gait = last
+end)
+</script>
+
+<style>
+.runner { align-items: center; gap: 4px; }
+.runner-figure { height: prop(size); aspect-ratio: 8 / 5; flex-shrink: 0; }
+.runner-body, .runner-step { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.runner-body { background: prop(ink); }
+.runner-step { border-width: 1.5px; border-color: prop(ink); }
+.runner-sprint .runner-body { background: prop(hot); }
+.runner-sprint .runner-step { border-color: prop(hot); }
+.runner-percent { font-size: 11px; color: prop(ink); }
+
+.runner-step { opacity: 0; }
+.runner-step-a { opacity: 1; }
+.runner-walk .runner-step-a { animation: runner-a 1200ms steps(1) infinite; }
+.runner-walk .runner-step-b { animation: runner-b 1200ms steps(1) infinite; }
+.runner-walk .runner-step-c { animation: runner-c 1200ms steps(1) infinite; }
+.runner-walk .runner-step-d { animation: runner-d 1200ms steps(1) infinite; }
+.runner-run .runner-step-a { animation: runner-a 760ms steps(1) infinite; }
+.runner-run .runner-step-b { animation: runner-b 760ms steps(1) infinite; }
+.runner-run .runner-step-c { animation: runner-c 760ms steps(1) infinite; }
+.runner-run .runner-step-d { animation: runner-d 760ms steps(1) infinite; }
+.runner-sprint .runner-step-a { animation: runner-a 480ms steps(1) infinite; }
+.runner-sprint .runner-step-b { animation: runner-b 480ms steps(1) infinite; }
+.runner-sprint .runner-step-c { animation: runner-c 480ms steps(1) infinite; }
+.runner-sprint .runner-step-d { animation: runner-d 480ms steps(1) infinite; }
+
+@keyframes runner-a { 0% { opacity: 1; } 25% { opacity: 0; } 100% { opacity: 0; } }
+@keyframes runner-b { 0% { opacity: 0; } 25% { opacity: 1; } 50% { opacity: 0; } 100% { opacity: 0; } }
+@keyframes runner-c { 0% { opacity: 0; } 50% { opacity: 1; } 75% { opacity: 0; } 100% { opacity: 0; } }
+@keyframes runner-d { 0% { opacity: 0; } 75% { opacity: 1; } 100% { opacity: 1; } }
+</style>
