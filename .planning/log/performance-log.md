@@ -13796,3 +13796,19 @@ keystroke median [range], ms:
 User instructions for the whole `n 2` run: 11.05G → 9.46G (−14%, spread under
 0.3%). The last three `applic 21` keystrokes leave the list empty or nearly so
 and do not improve; its instruction counts varied too much to compare.
+
+## 2026-12-23 — The Luau translation gate requires "not slower"
+
+`luau_translation_hit_speedup` (2026-11-26, "Text-only translation hits") was
+gated at 1.25×, a figure measured on one machine. The same release workload,
+1,500 batches of 160 Slovak Settings labels, gives:
+
+| Machine | Runs | Speedup |
+| --- | --- | --- |
+| AMD Ryzen 7 7840HS, 2-core quota | 4 | 1.32–1.33× |
+| GitHub `ubuntu-latest` | 5 failed `main` pushes | 1.06–1.09× |
+
+The call into and out of the VM is common to both lanes, so the ratio measures
+the CPU as much as the lookup. The minimum for this lane is now 1.0×.
+`template_translation_hit_speedup`, which has no VM crossing, keeps 1.25×
+(3.31–3.45× on the laptop).
