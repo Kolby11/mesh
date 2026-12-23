@@ -1,7 +1,7 @@
 {
   "name": "@mesh/settings",
   "version": "0.1.0",
-  "description": "Backend-aware desktop settings for connectivity, audio, display, power, notifications, input, accessibility, apps, privacy, appearance, device details, modules, and diagnostics.",
+  "description": "Backend-aware desktop settings for connectivity, audio, display, power, notifications, input, accessibility, apps, default apps, startup apps, privacy, appearance, device details, modules, and diagnostics.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
@@ -35,7 +35,9 @@
         "mesh.network-details": ">=1.0",
         "mesh.hardware": ">=1.0",
         "mesh.audio-devices": ">=1.0",
-        "mesh.diagnostics": ">=1.0"
+        "mesh.diagnostics": ">=1.0",
+        "mesh.default-apps": ">=1.0",
+        "mesh.autostart": ">=1.0"
       },
       "resources": {
         "icons": [
@@ -91,7 +93,11 @@
         "service.hardware.read",
         "service.hardware.control",
         "service.audio-devices.read",
-        "service.audio-devices.control"
+        "service.audio-devices.control",
+        "service.default-apps.read",
+        "service.default-apps.control",
+        "service.autostart.read",
+        "service.autostart.control"
       ],
       "optionalCapabilities": [
         "service.diagnostics.read",
@@ -114,6 +120,8 @@
         "@mesh/network-details-interface": ">=1.0.0",
         "@mesh/hardware-interface": ">=1.0.0",
         "@mesh/audio-devices-interface": ">=1.0.0",
+        "@mesh/default-apps-interface": ">=1.0.0",
+        "@mesh/autostart-interface": ">=1.0.0",
         "@mesh/glass-material": ">=0.1.0",
         "@mesh/glass-controls": ">=0.1.0",
         "@mesh/settings-kit": ">=0.1.0",
@@ -190,7 +198,13 @@
         "texture",
         "blur",
         "water-drop",
-        "notifications-disabled"
+        "notifications-disabled",
+        "language",
+        "emblem-photos",
+        "drive-harddisk",
+        "application-x-executable",
+        "media-playback-start",
+        "list-add"
       ]
     },
     "surface": {

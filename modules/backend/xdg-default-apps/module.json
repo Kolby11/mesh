@@ -1,0 +1,49 @@
+{
+  "name": "@mesh/xdg-default-apps",
+  "version": "0.1.0",
+  "description": "Default applications per kind of content, from installed desktop entries and xdg-mime.",
+  "private": true,
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "backend",
+    "uses": {
+      "capabilities": [
+        "exec.argv:sh:[\"-c\",\"for d in \\\"${XDG_DATA_HOME:-$HOME/.local/share}\\\" \\\"$HOME/.nix-profile/share\\\" $(printf %s \\\"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\\\" | tr : \\\" \\\"); do [ -d \\\"$d/applications\\\" ] && grep -sHE '^(Name|Icon|MimeType|Categories|NoDisplay|Hidden|Type|Exec)=' \\\"$d/applications\\\"/*.desktop; done; exit 0\"]",
+        "exec.argv:xdg-mime:[\"query\",\"default\",\"*\"]",
+        "exec.argv:xdg-mime:[\"default\",\"*\",\"*\"]"
+      ],
+      "binaries": [
+        {
+          "name": "xdg-mime",
+          "reason": "Read and set default applications.",
+          "packages": {
+            "arch": "xdg-utils",
+            "debian": "xdg-utils",
+            "fedora": "xdg-utils",
+            "nixos": "xdg-utils"
+          }
+        }
+      ],
+      "modules": {
+        "@mesh/default-apps-interface": "^1.0.0"
+      }
+    },
+    "i18n": {
+      "defaultLocale": "en",
+      "supportedLocales": [
+        "en"
+      ]
+    },
+    "entry": "src/main.luau",
+    "implements": [
+      {
+        "interface": "mesh.default-apps",
+        "version": "1.0",
+        "provider": "xdg-mime",
+        "label": "XDG MIME defaults",
+        "priority": 100,
+        "demand": "consumers"
+      }
+    ]
+  }
+}

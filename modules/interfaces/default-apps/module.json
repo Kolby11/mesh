@@ -1,0 +1,66 @@
+{
+  "name": "@mesh/default-apps-interface",
+  "version": "1.0.0",
+  "description": "Standard default-application contract: which installed application opens each kind of content, independent of its providers.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "interface",
+    "interface": {
+      "name": "mesh.default-apps",
+      "version": "1.0",
+      "domain": "default-apps",
+      "relationship": "base",
+      "contract": {
+        "state": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether default applications can be read"
+          },
+          "categories": {
+            "type": "Category[]",
+            "default": [],
+            "description": "Content kinds in a fixed order: browser, mail, files, terminal, image, video, audio, text"
+          }
+        },
+        "methods": {
+          "set_default": "(category: string, app: string) -> Result",
+          "refresh": "() -> Result"
+        },
+        "events": {},
+        "types": {
+          "Category": {
+            "id": "string",
+            "mime": "string",
+            "current": "string",
+            "candidates": "Handler[]"
+          },
+          "Handler": {
+            "id": "string",
+            "name": "string",
+            "icon": "string"
+          }
+        },
+        "capabilities": {
+          "required": [
+            "service.default-apps.read"
+          ],
+          "optional": [
+            "service.default-apps.control"
+          ],
+          "methods": {
+            "set_default": [
+              "service.default-apps.control"
+            ],
+            "refresh": [
+              "service.default-apps.read"
+            ]
+          },
+          "permissions": {
+            "service.default-apps.read": "standard",
+            "service.default-apps.control": "elevated"
+          }
+        }
+      }
+    }
+  }
+}
