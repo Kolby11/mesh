@@ -33,7 +33,6 @@
     </column>
 </template>
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local source = require("mesh.insights")
 onclose = nil
 period = 1

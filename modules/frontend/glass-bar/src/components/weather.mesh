@@ -7,7 +7,6 @@
 
 <script lang="luau">
 local weather = require("@mesh/weather/model")
-local t = import("mesh.i18n", "t")
 
 available = false
 glyph = weather.icon("cloudy")

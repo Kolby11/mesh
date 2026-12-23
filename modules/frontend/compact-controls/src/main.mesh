@@ -19,7 +19,6 @@
 local Minimal = require("./minimal.mesh")
 local Forest = require("./forest.mesh")
 local Glass = require("./glass.mesh")
-local t = import("mesh.i18n", "t")
 function close() mesh.shell.hide_surface("@mesh/compact-controls") end
 </script>
 <style>

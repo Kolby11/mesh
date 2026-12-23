@@ -13,7 +13,6 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local media = require("@mesh/media/model")
 
 local MusicPanel = require("./music-panel.mesh")

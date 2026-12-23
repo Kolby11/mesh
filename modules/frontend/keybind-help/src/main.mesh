@@ -34,7 +34,6 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local keybinds = require("mesh.keybinds")
 
 local SURFACE = "@mesh/keybind-help"

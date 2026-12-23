@@ -69,7 +69,6 @@
 local Level = require("./level.mesh")
 local Power = require("@mesh/power-flyout")
 local ProfileMenu = require("@mesh/profile-menu")
-local t = import("mesh.i18n", "t")
 local clock = require("@mesh/clock/model")
 local wm = require("@mesh/workspaces/model")
 local power = require("@mesh/power/model")

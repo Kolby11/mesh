@@ -41,7 +41,6 @@
 
 <script lang="luau">
 local audio = require("@mesh/audio/model")
-local t = import("mesh.i18n", "t")
 
 open = false
 available = false

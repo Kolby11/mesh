@@ -33,7 +33,6 @@
 
 <script lang="luau">
 local workspaces = require("@mesh/workspaces/model")
-local t = import("mesh.i18n", "t")
 
 -- A fixed strip of slots, like the reference rice: empty workspaces still
 -- show as dim dots so the active pill visibly travels between positions.

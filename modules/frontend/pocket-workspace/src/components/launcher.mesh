@@ -48,7 +48,6 @@
 -- it from that button (the last quick toggle, 294 px into the 412 px shade)
 -- past the shade's left edge and up to the toggle card's top, so it opens
 -- beside the shade instead of over the controls it was opened from.
-local t = import("mesh.i18n", "t")
 local apps = require("mesh.apps")
 
 open = false

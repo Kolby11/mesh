@@ -24,7 +24,6 @@
 <script lang="luau">
 local pace = require("@mesh/load-runner/pace")
 local system = require("@mesh/system/model")
-local t = import("mesh.i18n", "t")
 
 ASLEEP = "M 4 16 C 4 11 9 8.500 15 8.500 L 17 8.500 L 18 6 L 20.500 7.500 L 23.500 7.500 L 26 6 L 27 11 C 28.500 13 28 15 26 16.500 C 19 18 9 18 4 16 Z"
 BODY = "M 1.500 4 C 3 8 5 8.500 8 8 L 19 7.500 L 20 3.500 L 22.500 5.500 L 26 5.500 L 28 3.500 L 29 8 C 29 10.500 27 11.500 24.500 11.500 L 22 13.500 L 9 13.500 C 6.500 13.500 6 11.500 6.500 9.700 C 4 9.500 1.500 8 1.500 4 Z"

@@ -1123,6 +1123,8 @@ locally in their own script code. Every required state field has a contract
 `default`, which the proxy reads before the provider's first publication and
 when no provider is installed, so read fields directly: `audio.percent`, not
 `audio.percent or 0`. Check `available` to tell real data from the default.
+An interface the manifest lists under `uses.optionalInterfaces` is required
+directly, without `pcall`: with no provider its proxy reads `available = false`.
 Only fields typed `T?` can read nil ([01 §4](../spec/01-module-system.md#4-interfaces)).
 
 ```xml

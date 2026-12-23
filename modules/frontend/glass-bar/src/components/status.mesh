@@ -42,7 +42,6 @@ local function pref(name, fallback)
     if global and global[name] ~= nil then return global[name] end
     return fallback
 end
-local t = import("mesh.i18n", "t")
 local ControlCenter = require("./control-center.mesh")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")

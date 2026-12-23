@@ -55,7 +55,6 @@
 
 <script lang="luau">
 local session = require("@mesh/focus-timer/session")
-local t = import("mesh.i18n", "t")
 
 local notifications = require("mesh.notifications")
 local sounds = require("mesh.sounds")

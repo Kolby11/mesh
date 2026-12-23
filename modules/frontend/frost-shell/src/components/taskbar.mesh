@@ -219,7 +219,6 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local Switcher = require("@mesh/profile-switcher")
 
 local function optional(name)

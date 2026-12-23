@@ -38,7 +38,6 @@
 <script lang="luau">
 
 local weather = require("@mesh/weather/model")
-local t = import("mesh.i18n", "t")
 
 
 -- The forecast shows as many hours as fit beside the reading; a tall card

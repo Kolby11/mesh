@@ -53,7 +53,6 @@
 <script lang="luau">
 local NotificationCenter = require("./notification-center.mesh")
 local clock_model = require("@mesh/clock/model")
-local t = import("mesh.i18n", "t")
 local settings_service = require("mesh.settings")
 -- Preferences the Settings module stores under its own namespace.
 local function pref(name, fallback)

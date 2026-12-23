@@ -24,7 +24,6 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 
 calendar_open = false
 month_offset = 0
