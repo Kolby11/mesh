@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "revision": 8,
+  "revision": 9,
   "from": {
     "module": "@mesh/frost-desktop"
   },
@@ -14,13 +14,13 @@
   "settings": {
     "shell": {
       "fonts": {
-        "ui_family": "UbuntuMono Nerd Font Mono"
+        "ui_family": "Noto Sans"
       },
       "icons": {
-        "default_pack": "Papirus"
+        "default_pack": "Papirus-Dark"
       },
       "theme": {
-        "active": "@mesh/prompt:prompt",
+        "active": "@mesh/liquid-glass:liquid-glass",
         "tokens": {
           "color-on-primary": "#ffffff",
           "color-primary": "#0a6fe0"

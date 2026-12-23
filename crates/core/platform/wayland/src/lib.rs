@@ -4,6 +4,10 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
+/// Continuous axis units per standard wheel detent, following libinput's
+/// 15-degree default. Fractional and coalesced motion retain their magnitude.
+pub const WHEEL_AXIS_UNITS_PER_DETENT: f32 = 15.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Edge {
     Top,

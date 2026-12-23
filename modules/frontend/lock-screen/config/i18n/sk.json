@@ -11,5 +11,9 @@
   "lock.notifications.one": "1 oznámenie",
   "lock.media.play": "Prehrať",
   "lock.media.pause": "Pozastaviť",
-  "lock.media.label": "Práve hrá: {title}"
+  "lock.media.label": "Práve hrá: {title}",
+  "lock.caps_off": "Caps Lock vypnutý",
+  "lock.ac": "Sieťové napájanie",
+  "media.previous": "Predchádzajúca skladba",
+  "media.next": "Nasledujúca skladba"
 }

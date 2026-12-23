@@ -1,7 +1,47 @@
+<props>
+{ compact = { type = "bool", default = false } }
+</props>
 <template>
     <column class="settings-page kit-page" hidden={hidden}>
+        {#if props.compact}
+            <text class="compact-heading">{t("page.appearance.title")}</text>
+            <row class="appearance-tabs">
+                {#for tab in styleTabs key={tab.id}}
+                    <button class="appearance-tab" class:appearance-tab-selected={section == tab.id} aria-pressed={section == tab.id} onclick={selectSection(tab.id)}>
+                        <text>{t(tab.label)}</text>
+                    </button>
+                {/for}
+            </row>
+            {#if section == "style"}
+                <column class="style-controls">
+                    <row class="category"><text>{t("style.type")}</text><box class="rule" /></row>
+                    <row class="style-row">
+                        <text class="style-key">{t("appearance.fonts")}</text>
+                        <button class="font-link" onclick={selectSection("interface")}><text>{font_value ~= "" and font_value or t("appearance.system_default")}</text></button>
+                    </row>
+                    <row class="style-row">
+                        <text class="style-key">{t("appearance.base_size")}</text>
+                        <slider class="tune" min="10" max="32" step="1" value={base_size} onchange={onBaseSize} onrelease={onBaseSizeCommit} aria-label={t("appearance.base_size")} />
+                        <text class="style-value">{tostring(base_size) .. " px"}</text>
+                    </row>
+                    {#for item in tuning key={item.key}}
+                        {#if item.group ~= ""}
+                            <row class="category"><text>{t(item.group)}</text><box class="rule" /></row>
+                        {/if}
+                        <row class="style-row">
+                            <text class="style-key">{t(item.label)}</text>
+                            <slider class="tune" min={item.min} max={item.max} step={item.step} value={item.value} onchange={previewStyle(item.key)} onrelease={saveStyle(item.key)} aria-label={t(item.label)} />
+                            <text class="style-value">{changing == item.key and preview or item.text}</text>
+                        </row>
+                    {/for}
+                    <button class="restore" onclick={resetStyle}><text>{t("style.restore")}</text></button>
+                </column>
+            {/if}
+        {:else}
         <SettingsPageHead title={t('page.appearance.title')} subtitle={t('page.appearance.subtitle')} />
 
+        {/if}
+        {#if not props.compact or section == "theme"}
         <SettingsGroup first={true} title={t('appearance.theme')} description={theme_binding_copy} show_actions={has_other_themes}>
             <button slot="actions" class="kit-button kit-button-quiet" aria-expanded={other_themes_open} onclick={onToggleThemes}>
                 <text>{t('appearance.other_themes')}</text>
@@ -61,6 +101,8 @@
             </SettingsRow>
         </SettingsGroup>
 
+        {/if}
+        {#if not props.compact or section == "wallpaper"}
         <SettingsGroup title={t('appearance.wallpaper')} description={draws_wallpaper and "" or t('appearance.wallpaper.not_drawn')} hidden={not has_wallpapers}>
             <row class="wallpaper-grid">
                 {#for item in wallpaper_rows key={item.path}}
@@ -77,6 +119,8 @@
             </row>
         </SettingsGroup>
 
+        {/if}
+        {#if not props.compact or section == "interface"}
         <SettingsGroup title={t('appearance.text_icons')}>
             <SettingsRow first={true} icon="document-edit" title={t('appearance.fonts')}>
                 <GlassButton label={font_value ~= '' and font_value or t('appearance.system_default')} active={fonts_open} onclick={onToggleFonts} />
@@ -153,6 +197,7 @@
 
         <PrefsPage page="appearance" />
         <PrefsPage page="appearance_windows" />
+        {/if}
     </column>
 </template>
 
@@ -442,21 +487,22 @@ local function installed_themes()
     return rows, seen
 end
 
--- A theme names the composition it is designed for (`recommends.composition`,
--- e.g. `@mesh/glass`); the profile of the same short name is offered, never
--- switched to silently. Glass strength only applies to glass compositions.
+local presets = require("@mesh/presets/model")
 local function sync_shell(option)
     local recommends = option and type(option.recommends) == "table" and option.recommends or {}
     local composition = tostring(recommends.composition or "")
     glass_hidden = composition ~= "@mesh/glass"
     shell_offer_hidden = true
     shell_offer_profile = ""
-    local name = string.match(composition, "^@mesh/([%w%-_]+)$")
-    if name == nil or packages == nil or packages.active_profile == name then return end
+    if composition == "" or packages == nil then return end
+    local details = packages.profile_details or {}
+    local active = details[packages.active_profile]
+    if active and active.composition == composition then return end
     for _, id in ipairs(packages.profiles or {}) do
-        if id == name then
+        local detail = details[id]
+        if detail and detail.composition == composition and detail.theme == option.id then
             shell_offer_profile = id
-            shell_offer_label = t('appearance.theme.shell_switch') .. " " .. id
+            shell_offer_label = t('appearance.theme.shell_switch') .. " " .. presets.name(id)
             shell_offer_hidden = false
             return
         end
@@ -612,6 +658,81 @@ local function stored_tokens()
     return type(themed) == "table" and type(themed.tokens) == "table" and themed.tokens or {}
 end
 
+local function styleNumber(value)
+    if type(value) == "table" then value = value.value end
+    return math.round(tonumber(value) or 0)
+end
+
+local function slider_number(value)
+    return math.clamp(styleNumber(value), 0, 100)
+end
+
+section = "style"
+styleTabs = {
+    {id="style",label="style.title"}, {id="interface",label="common.interface"},
+    {id="theme",label="common.theme"}, {id="wallpaper",label="appearance.wallpaper"},
+}
+function selectSection(id) section = id end
+
+local material = "@mesh/glass-material.glass."
+local surfaceKey = material.."settings.surface"
+local controls = {
+    {"typography-weight-regular","style.weight", 300, 800, 50, 400, "", ""},
+    {material.."radius.window","style.radius", 0, 40, 1, 16, "px", "style.geometry"},
+    {surfaceKey,"style.opacity", 30, 100, 1, 100, "%", ""},
+    {material.."settings.group.gap","style.spacing", 0, 42, 1, 16, "px", ""},
+    {material.."settings.row.padding","style.padding", 0, 24, 1, 7, "px", ""},
+    {material.."settings.group.inset","style.inset", 0, 30, 1, 12, "px", ""},
+    {"animation-duration-medium","style.duration", 0, 600, 10, 240, "ms", "style.motion"},
+}
+tuning = {}
+changing = ""
+preview = ""
+if props.compact then
+    effect(function()
+        local tokens = stored_tokens()
+        local rows = {}
+        for _,def in controls do
+            local value = tonumber(tostring(tokens[def[1]] or ""):match("%d+")) or def[6]
+            if def[1] == surfaceKey then
+                local alpha = tostring(tokens[surfaceKey] or ""):match("rgba%([^,]+,[^,]+,[^,]+,%s*([%d%.]+)")
+                value = math.round((tonumber(alpha) or 1) * 100)
+            end
+            table.insert(rows,{key=def[1],label=def[2],min=def[3],max=def[4],step=def[5],
+                value=value,text=tostring(value)..def[7],unit=def[7],group=def[8]})
+        end
+        tuning = rows
+    end)
+end
+local function snap(row, value)
+    return math.clamp(math.round(styleNumber(value) / row.step) * row.step, row.min, row.max)
+end
+function previewStyle(key, value)
+    changing = key
+    for _,row in tuning do
+        if key == row.key then preview = tostring(snap(row, value))..row.unit end
+    end
+end
+function saveStyle(key, value)
+    changing = ""
+    for _,row in tuning do
+        if key == row.key then
+            local v = snap(row, value)
+            if key == surfaceKey then
+                local color = string.format("rgba(16,17,9,%.2f)", v / 100)
+                theme.set_tokens({[key] = "linear-gradient("..color..", "..color..")"})
+            else
+                theme.set_tokens({[key] = row.unit == "px" and tostring(v).."px" or v})
+            end
+        end
+    end
+end
+function resetStyle()
+    local tokens = {}
+    for _,row in tuning do tokens[row.key] = mesh.json.null end
+    theme.set_tokens(tokens)
+end
+
 local function show_glass(style, blur, liquid)
     glass_style = style
     glass_blur = blur
@@ -640,10 +761,7 @@ local function apply_glass(style, blur, liquid)
     theme.set_tokens(tokens)
 end
 
-local function slider_number(value)
-    if type(value) == "table" then value = value.value end
-    return math.max(0, math.min(100, tonumber(value) or 0))
-end
+
 
 function onGlassPresetTheme()
     show_glass("theme", glass_blur, glass_liquid)
@@ -676,6 +794,7 @@ effect(function()
     sync_system_resources()
     local namespaces = settings_service and settings_service.namespaces or {}
     local shell = namespaces.shell or {}
+    if props.compact and font_value == "" then font_value = (shell.fonts or {}).ui_family or "" end
     base_size = tonumber((shell.fonts or {}).base_size) or 14
     shell_scale = tonumber((shell.fonts or {}).shell_scale) or 100
     sync_theme(current_theme)
@@ -1030,4 +1149,21 @@ end
         overflow-y: auto;
     }
 
+    .compact-heading { height: 36px; line-height: 1.25; color: var(--color-on-surface); font-size: 23px; font-weight: 600; }
+    .appearance-tabs { width: 100%; gap: 6px; }
+    .appearance-tab { flex-grow: 1; flex-basis: 0; height: 45px; background: transparent; border-radius: 0; align-items: center; justify-content: center; }
+    .appearance-tab-selected { color: var(--color-primary); border-bottom: 2px solid var(--color-primary); }
+    .style-controls { width: 100%; gap: 6px; }
+    .category, .style-row { width: 100%; gap: 14px; align-items: center; height: 35px; }
+    .category { color: var(--color-primary); margin-top: 15px; }
+    .rule { height: 1px; flex-grow: 1; background: var(--color-outline-variant); }
+    .style-key { width: 198px; }
+    .style-value { width: 84px; text-align: right; }
+    .tune { flex-grow: 1; height: 26px; }
+    .tune::track { height: 6px; background: var(--color-surface-container-highest); }
+    .tune::fill { height: 6px; background: var(--color-primary); }
+    .tune::thumb { width: 13px; height: 13px; border-radius: 7px; background: var(--color-primary); }
+    .font-link { flex-grow: 1; background: transparent; border-bottom: 1px solid var(--color-outline-variant); }
+    .restore { margin-top: 16px; color: var(--color-primary); background: transparent; }
+    .restore:hover, .font-link:hover, .appearance-tab:hover { background: var(--color-surface-container-high); }
 </style>

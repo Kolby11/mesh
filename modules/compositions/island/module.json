@@ -33,14 +33,6 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/settings#default": {
-          "module": "@mesh/settings",
-          "entrypoint": "main",
-          "active": true,
-          "surface": {
-            "anchor": "top"
-          }
-        },
         "@mesh/monitor-identify#default": {
           "module": "@mesh/monitor-identify"
         },

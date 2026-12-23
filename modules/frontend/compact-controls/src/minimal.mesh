@@ -1,0 +1,255 @@
+<template>
+    <column class="mn-deck" aria-label={t("dashboard")}>
+        <row class="mn-tools">
+            <button class="mn-btn mn-tool" aria-label={t("search")} title={t("search")} onclick={search}><icon name="system-search" size="24" /></button>
+            <button class="mn-btn mn-tool" onclick={settings} aria-label={t("settings")} title={t("settings")}><icon name="settings" size="23" /></button>
+            <button class="mn-btn mn-tool" ref="profileButton" aria-haspopup="true" aria-label={t("switch")} title={t("switch")}><icon name="view-dual" size="22" /></button>
+            <ProfileMenu flat={true} side="bottom" />
+            <box class="mn-space" />
+            <button class="mn-btn mn-tool" class:mn-selected={expanded} ref="wallpapers" onkeydown={openWithKey} onclick={more} aria-label={t("walls")} title={t("walls")} aria-pressed={expanded}><icon name="preferences-desktop-wallpaper" size="22" /></button>
+            <button class="mn-btn mn-tool" ref="power" aria-haspopup="true" aria-label={t("power")} title={t("power") .. " · " .. battery}>
+                <shape class="mn-ring" type="arc" start="0" end={charge} aria-hidden="true" />
+                <icon name={cell} size="21" />
+                <Power minimal={true} />
+            </button>
+            <row class="mn-dots">
+                {#for desk in desktops key={desk.id}}
+                    <button class="mn-btn mn-workspace" onclick={focus(desk.id)} aria-label={t("workspace") .. " " .. tostring(desk.id)} title={t("workspace") .. " " .. tostring(desk.id)} aria-pressed={desk.active}>
+                        <box class="mn-point" class:mn-current={desk.active} class:mn-busy={desk.occupied} />
+                    </button>
+                {/for}
+            </row>
+        </row>
+        <row class="mn-bank">
+            <column class="mn-dial" aria-label={stamp}>
+                <shape type="path" class="mn-ticks" d={ticks} view-box="0 0 190 190" path-fill="none" />
+                <shape type="path" class="mn-ticks mn-elapsed" d={elapsed} view-box="0 0 190 190" path-fill="none" />
+                <text class="mn-day">{day}</text>
+                <text class="mn-time" font-features="tnum">{time}</text>
+                <text class="mn-day">{period}</text>
+            </column>
+            <Level />
+            <Level light={true} />
+            <column class="mn-switches">
+                <row class="mn-pair">
+                    <button class="mn-btn mn-switch" class:mn-on={wifi} aria-pressed={wifi} disabled={not radio} onclick={toggleWifi} aria-label="Wi-Fi" title="Wi-Fi"><icon name="wifi" size="29" /></button>
+                    <button class="mn-btn mn-switch" class:mn-on={blue} aria-pressed={blue} disabled={not adapter} onclick={toggleBlue} aria-label="Bluetooth" title="Bluetooth"><icon name="bluetooth" size="29" /></button>
+                </row>
+                <row class="mn-pair">
+                    <button class="mn-btn mn-switch" class:mn-on={quiet} disabled={not available} aria-pressed={quiet} onclick={toggleQuiet} aria-label={t("quiet")} title={t("quiet")}><icon name="notifications-disabled" size="28" /></button>
+                    <button class="mn-btn mn-switch" class:mn-on={awake} disabled={not idle.available} aria-pressed={awake} onclick={toggleAwake} aria-label={t("awake")} title={t("awake")}><icon name="keep-awake" size="28" /></button>
+                </row>
+            </column>
+        </row>
+        <column class="mn-inbox">
+            <row class="mn-headline"><text class="mn-title">{t("notices")}</text><box class="mn-space" /><text class="mn-muted">{tostring(count)}</text></row>
+            {#if count > 0}
+                <row class="mn-notice">
+                    <icon name="notifications" size="19" />
+                    <column class="mn-copy"><text class="mn-title">{summary}</text><text class="mn-muted">{body}</text></column>
+                    <button class="mn-btn mn-dismiss" onclick={dismiss} aria-label={t("dismiss")} title={t("dismiss")}><icon name="window-close" size="17" /></button>
+                </row>
+            {:else}
+                <text class="mn-empty">{t("empty")}</text>
+            {/if}
+        </column>
+        {#if expanded}
+            <row class="mn-film" onscroll={scroll}>
+                {#for card in cards key={card.slot}}
+                    <button class="mn-btn mn-frame" ref={card.slot} onkeydown={navigate(card.index)} class:mn-chosen={card.selected} onclick={choose(card.path)} aria-label={card.name} title={card.name} aria-pressed={card.selected}>
+                        <box class="mn-crop"><image class="mn-photo" src={card.src} alt="" /></box>
+                    </button>
+                {/for}
+                {#if #cards == 0}<text class="mn-muted">{t("emptywall")}</text>{/if}
+            </row>
+        {/if}
+    </column>
+</template>
+<script lang="luau">
+local Level = require("./level.mesh")
+local Power = require("@mesh/power-flyout")
+local ProfileMenu = require("@mesh/profile-menu")
+local t = import("mesh.i18n", "t")
+local clock = require("@mesh/clock/model")
+local wm = require("@mesh/workspaces/model")
+local power = require("@mesh/power/model")
+local net = require("@mesh/network/model")
+local bt = require("@mesh/bluetooth/model")
+local inbox = require("@mesh/notifications/model")
+local theme = require("mesh.theme")
+local library = require("mesh.wallpapers")
+idle = require("mesh.idle")
+wifi = false
+radio = false
+blue = false
+adapter = false
+quiet = false
+available = false
+awake = false
+charge = 359
+cell = "computer"
+battery = ""
+count = 0
+summary = ""
+body = ""
+latest = 0
+expanded = false
+cards = {}
+desktops = {}
+time = ""
+day = ""
+period = ""
+stamp = ""
+elapsed = ""
+local marks = {}
+-- Equal distances along four straight sections and four quarter circles.
+local function edge(n)
+    local side = math.floor(n / 20)
+    local d = n % 20
+    local x,y
+    if d < 14 then x,y = -51 + d * 102/14,-76
+    else
+        local a = (d - 14) * math.pi / 12
+        x,y = 51 + 25 * math.sin(a), -51 - 25 * math.cos(a)
+    end
+    for _ = 1,side do x,y = -y,x end
+    return x,y
+end
+for i = 0,79 do
+    local n = (i + 7) % 80
+    local x,y = edge(n)
+    local a,b = edge((n + 0.01) % 80)
+    local length = math.sqrt((a-x)^2 + (b-y)^2)
+    local dx,dy = (b-y)*5/length,(x-a)*5/length
+    marks[i+1] = string.format("M%.1f %.1fL%.1f %.1f",95+x-dx,95+y-dy,95+x+dx,95+y+dy)
+end
+ticks = table.concat(marks)
+local function tick()
+    local p = clock.parts()
+    stamp = p.time
+    day = mesh.locale.upper(p.weekday_short .. " " .. p.dd .. " " .. p.month_short)
+    time = tostring((p.hour24+11)%12+1) .. ":" .. p.mm
+    period = p.hour24 < 12 and "AM" or "PM"
+    elapsed = table.concat(marks,"",1,math.floor(p.minute*80/60)+1)
+end
+tick()
+task.every(60000,tick,{align="minute"})
+effect(function()
+    desktops = wm.list({min_slots=5,max_slots=5})
+    local p = power.battery()
+    charge = p.present and p.percent*3.59 or 359
+    cell = p.present and p.icon or "computer"
+    battery = p.present and p.text or t("mains")
+    local w,b,s = net.status(),bt.status(),inbox.status()
+    wifi,radio,blue,adapter = w.wifi_enabled,w.available,b.powered,b.available
+    quiet,available,awake = s.dnd,s.available,idle.inhibited == true
+    local first = inbox.list()[1]
+    count = s.count
+    summary,body = first and first.summary or "",first and first.body or ""
+    latest = first and first.id
+end)
+local offset = 0
+local function film()
+    local list = library.wallpapers or {}
+    local current = theme.backdrop_image
+    local center = 1
+    for i,item in list do if item.path == current then center=i end end
+    local result = {}
+    for i=1,math.min(3,#list) do
+        local item = list[(center-1+offset+i-math.min(2,#list))%#list+1]
+        table.insert(result,{index=i,slot="photo"..i,path=item.path,name=item.name,src=item.thumbnail ~= "" and item.thumbnail or item.path,selected=item.path == current})
+    end
+    cards = result
+end
+effect(film)
+local function focusCard(index)
+    local card = cards[index]
+    if card and refs[card.slot] then refs[card.slot]:focus() end
+end
+function more()
+    expanded = not expanded
+    if expanded then
+        offset = 0
+        film()
+        task.delay(1, function()
+            if expanded then focusCard(math.min(2,#cards)) end
+        end)
+    end
+end
+function openWithKey(event)
+    if event.key == "ArrowDown" or event.key == "ArrowRight" or event.key == "ArrowLeft" then
+        if expanded then focusCard(math.min(2,#cards)) else more() end
+    end
+end
+function navigate(index, event)
+    if event.key == "ArrowUp" then refs.wallpapers:focus() return end
+    local step = event.key == "ArrowLeft" and -1 or event.key == "ArrowRight" and 1 or 0
+    if step == 0 then return end
+    local target = index + step
+    if cards[target] then
+        focusCard(target)
+    elseif #library.wallpapers > #cards then
+        offset += step
+        film()
+    else
+        focusCard(target < 1 and #cards or 1)
+    end
+end
+function choose(path)
+    offset = 0
+    theme.set_backdrop_image(path)
+    focusCard(math.min(2,#cards))
+end
+function scroll(e) offset += (e.delta.y + e.delta.x) > 0 and 1 or -1 film() end
+function dismiss() if latest then inbox.dismiss(latest) end end
+function toggleWifi() net.toggle_wifi() end
+function toggleBlue() bt.toggle() end
+function toggleQuiet() inbox.toggle_dnd() end
+function toggleAwake() idle.set_inhibited(not awake) end
+function focus(id) wm.focus(id) end
+function search() mesh.shell.hide_surface("@mesh/compact-controls") mesh.shell.show_surface("@mesh/launchpad") end
+function settings() mesh.shell.hide_surface("@mesh/compact-controls") mesh.shell.show_surface("@mesh/settings") end
+</script>
+<style>
+    .mn-deck { width: 600px; gap: 14px; color: var(--dial-ink); }
+    .mn-tools, .mn-bank, .mn-pair, .mn-switches, .mn-dots, .mn-notice, .mn-headline, .mn-film { align-items: center; gap: 14px; }
+    .mn-tools, .mn-bank, .mn-headline, .mn-notice { width: 100%; }
+    .mn-space { flex-grow: 1; }
+    .mn-tool, .mn-dots, .mn-dial, .mn-switches, .mn-inbox, .mn-film { background: var(--dial-panel); border: 0; }
+    .mn-btn { padding: 0; background: transparent; color: var(--dial-ink); justify-content: center; align-items: center; }
+    .mn-tool { background: var(--dial-panel); tooltip-anchor: top; width: 46px; height: 46px; border-radius: 23px; }
+    .mn-ring { position: absolute; width: 38px; height: 38px; border: 2px solid var(--dial-ink); }
+    .mn-dots { height: 46px; padding: 0 14px; gap: 0; border-radius: 24px; }
+    .mn-workspace { min-width: 0; width: 21px; height: 34px; }
+    .mn-point { width: 8px; height: 8px; border-radius: 6px; background: var(--dial-tick); }
+    .mn-busy { background: var(--dial-dim); }
+    .mn-current { width: 21px; background: var(--dial-ink); }
+    .mn-dial, .mn-switches { width: 190px; height: 190px; align-items: center; justify-content: center; border-radius: 42px; }
+    .mn-ticks { position: absolute; left: 0; top: 0; width: 188px; height: 188px; border: 2.4px solid var(--dial-tick); }
+    .mn-elapsed { border-color: var(--dial-ink); }
+    .mn-day { font-size: 12px; height: 19px; font-weight: 600; letter-spacing: 1px; color: var(--dial-dim); }
+    .mn-time { height: 67px; font-size: 55px; line-height: 1.1; font-weight: 750; }
+    .mn-pair, .mn-switches { gap: 21px; }
+    .mn-switch { width: 64px; height: 64px; border-radius: 32px; background: var(--dial-key); }
+    .mn-on, .mn-selected { color: var(--dial-active-ink); background: var(--dial-active); }
+    .mn-btn:hover { background: var(--dial-hover); }
+    .mn-selected:hover, .mn-on:hover { background: var(--dial-active-hover); }
+    .mn-btn:disabled { opacity: 0.55; }
+    .mn-inbox { height: 108px; width: 100%; border-radius: 36px; padding: 12px 23px; }
+    .mn-headline { height: 30px; border-bottom: 1px solid var(--dial-tick); }
+    .mn-notice { height: 52px; }
+    .mn-copy { flex-grow: 1; max-width: 470px; }
+    .mn-title, .mn-muted, .mn-empty { font-size: 14px; height: 20px; text-overflow: ellipsis; text-wrap: none; }
+    .mn-title { font-weight: 650; }
+    .mn-muted, .mn-empty { color: var(--dial-dim); }
+    .mn-empty { margin-top: 14px; }
+    .mn-dismiss { width: 30px; height: 30px; }
+    .mn-film { width: 600px; height: 138px; border-radius: 36px; justify-content: center; }
+    .mn-frame { width: 170px; height: 96px; padding: 5px; border-radius: 22px; }
+    .mn-chosen { background: var(--dial-active); }
+    .mn-frame:hover { background: var(--dial-hover); }
+    .mn-chosen:hover { background: var(--dial-active); }
+    .mn-frame:focus-visible { outline: 2px solid var(--dial-focus); outline-offset: 2px; }
+    .mn-crop { width: 100%; height: 100%; overflow: hidden; border-radius: 17px; }
+    .mn-photo { width: 100%; height: 100%; object-fit: cover; }
+</style>

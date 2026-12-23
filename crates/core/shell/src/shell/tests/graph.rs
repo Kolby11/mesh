@@ -927,11 +927,7 @@ fn one_module_with_unresolvable_capabilities_does_not_withhold_grants_from_the_r
         ("@test/bad".to_string(), bad),
     ]);
 
-    let (granted, failures) = super::super::profile::candidate_capabilities(
-        &mesh_core_capability::CapabilityPolicy::default(),
-        &graph,
-        &modules,
-    );
+    let (granted, failures) = super::super::profile::candidate_capabilities(&graph, &modules);
 
     assert!(granted.contains_key("@test/good"));
     assert!(!granted.contains_key("@test/bad"));
@@ -1518,6 +1514,10 @@ fn live_reconcile_reads_the_graph_on_a_worker_and_activates_the_result() {
     let packages = &shell.latest_service_state["mesh.packages"].state;
     assert_eq!(packages["profiles"], serde_json::json!(["first", "second"]));
     assert_eq!(packages["active_profile"], "first");
+    let details = &packages["profile_details"];
+    assert_eq!(details["first"]["composition"], "@test/first-shell");
+    assert_eq!(details["second"]["composition"], "@test/second-shell");
+    assert_eq!(details["first"]["theme"], shell.theme.active().id);
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     shell.file_watcher_tx = Some(tx);
     fs::write(dir.path().join("active-profile"), "second\n").unwrap();
@@ -2397,4 +2397,49 @@ fn a_switch_requested_during_another_transition_waits_and_the_latest_wins() {
     );
     assert_eq!(shell.active_profile_id.as_deref(), Some("second"));
     assert!(shell.queued_profile_switch.is_none());
+}
+
+#[test]
+fn live_switch_uses_candidate_approvals_and_keeps_the_desktop_on_denial() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+
+    let manifest = dir.path().join("modules/second/module.json");
+    let mut module: serde_json::Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    module["mesh"]["uses"] = serde_json::json!({"capabilities":["locale.read"]});
+    fs::write(manifest, module.to_string()).unwrap();
+    let graph = dir.path().join("module.json");
+    let mut root: serde_json::Value = serde_json::from_slice(&fs::read(&graph).unwrap()).unwrap();
+    for approved in [false, true] {
+        if approved {
+            root["mesh"]["capabilityApprovals"] = serde_json::json!({"@test/second":["locale.read"]});
+            fs::write(&graph, root.to_string()).unwrap();
+        }
+        let mut requests = shell.apply_switch_profile("second");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while shell.profile_transition_pending() {
+            shell.drain_requests(&mut requests).unwrap();
+            requests.extend(shell.poll_pending_resource_preparation());
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        shell.drain_requests(&mut requests).unwrap();
+        let expected = if approved { "second" } else { "first" };
+        assert_eq!(shell.active_profile_id.as_deref(), Some(expected));
+        assert!(shell.components.iter().any(|runtime| {
+            runtime.surface_id == format!("@test/{expected}#default")
+        }));
+    }
+    assert!(shell.effective_capabilities["@test/second"]
+        .granted_ids()
+        .any(|id| id == "locale.read"));
 }

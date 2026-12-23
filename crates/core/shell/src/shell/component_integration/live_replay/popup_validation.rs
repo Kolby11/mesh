@@ -238,7 +238,7 @@ fn live_gpu_popup_validation() {
         "a reachable Wayland compositor is required"
     );
     let _sandbox = Sandbox::new();
-    let mut shell = Shell::new();
+    let mut shell = new_live_shell();
     assert!(shell.presentation_engine.supports_blocking_dispatch());
     shell
         .presentation_engine

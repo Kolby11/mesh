@@ -780,7 +780,14 @@ assert(#evals == 2 and evals[2]:find("rounding = 0", 1, true), "applied live as 
     restarted.call_init().unwrap();
     restarted.run_poll().unwrap();
     restarted_lua
-        .load(r#"assert(#writes == 1 and writes[1]:find("rounding = 0", 1, true))"#)
+        .load(
+            r#"
+assert(#writes == 1 and writes[1]:find("rounding = 0", 1, true))
+assert(#plugin_calls == 0, "a fresh provider cannot claim ownership of a loaded plugin")
+assert(evals[1]:find("if MESH_GLASS and MESH_GLASS.on and MESH_GLASS_APPLY then", 1, true))
+assert(evals[1]:find("MESH_GLASS = { on = false }", 1, true), "clear the previous profile's lenses")
+"#,
+        )
         .exec()
         .unwrap();
 }

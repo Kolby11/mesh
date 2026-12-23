@@ -16,7 +16,7 @@
   "prompt.apps_key": "APLIK",
   "prompt.setup": "Nastavenia",
   "prompt.setup_key": "NASTAV",
-  "prompt.shell": "Prepnúť profil prostredia",
+  "prompt.shell": "Prepnúť predvoľbu",
   "prompt.power": "Napájanie",
   "prompt.power_key": "NAPÁJ",
   "prompt.brand": "MESH·80",
@@ -63,6 +63,6 @@
   "prompt.power_unavailable": "SLUŽBA RELÁCIE JE OFFLINE",
   "prompt.position": "  ·  {index}/{count}",
   "prompt.shell_key": "SHELL",
-  "keybind.shell.label": "Shell",
-  "keybind.shell.description": "Prepnúť profil shellu"
+  "keybind.shell.label": "Predvoľby plochy",
+  "keybind.shell.description": "Prepnúť predvoľbu"
 }

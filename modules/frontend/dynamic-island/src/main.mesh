@@ -1,7 +1,7 @@
 <template>
     <column class="stage" keybind="previous_panel" onkeybind={previousPanel}>
-        <box class="edge" style:width={COMPACT_W .. "px"} onmouseenter={onEdgeEnter} onmouseleave={onEdgeLeave} aria-hidden="true" />
-        <box class={island_class} style:width={size_w .. "px"} style:height={size_h .. "px"} onscroll={onIslandScroll} keybind="close" onkeybind={closePanel} aria-label={t("island.label")}>
+        <box class="edge" keybind="back" onkeybind={goBack} style:width={COMPACT_W .. "px"} onmouseenter={onEdgeEnter} onmouseleave={onEdgeLeave} aria-hidden="true" />
+        <box class={island_class} style:width={size_w .. "px"} style:height={size_h .. "px"} onscroll={onIslandScroll} keybind="close" onkeybind={goBack} aria-label={t("island.label")}>
             <box class={face_layer_class} style:left={face_left .. "px"} keybind="next_panel" onkeybind={nextPanel}>
                 {#for slot in face_slots key={slot.key}}
                     <box class={slot.class}>
@@ -21,35 +21,47 @@
             </box>
             {#for view in panel_views key={view.key}}
                 <column class={view.class} style:left={view.left .. "px"} style:width={(view.w - 2) .. "px"} style:height={(view.h - 2) .. "px"}>
-                    {#if view.panel == "home"}
-                        <HomePanel tools={tools} onopen={openPanel} />
-                    {:else if view.panel == "media"}
-                        <MediaPanel />
-                    {:else if view.panel == "notifications"}
-                        <NotificationsPanel />
-                    {:else if view.panel == "controls"}
-                        <ControlsPanel page={controls_page} onresize={resizePanel} onopen={openPanel} />
-                    {:else if view.panel == "clock"}
-                        <ClockPanel tools={tools} ontoggle={toggleTool} onreset={resetTool} onpreset={startTimer} ontab={selectTool} />
-                    {:else if view.panel == "calendar"}
-                        <CalendarPanel />
-                    {:else if view.panel == "weather"}
-                        <WeatherPanel />
-                    {:else if view.panel == "search"}
-                        <SearchPanel onresize={resizePanel} onclose={closePanel} />
-                    {:else if view.panel == "launcher"}
-                        <LauncherPanel onresize={resizePanel} onclose={closePanel} />
-                    {:else if view.panel == "resources"}
-                        <ResourcesPanel />
-                    {:else if view.panel == "workspaces"}
-                        <WorkspacesPanel onclose={closePanel} />
-                    {:else if view.panel == "wallpaper"}
-                        <WallpaperPanel />
-                    {:else if view.panel == "capture"}
-                        <CapturePanel />
-                    {:else if view.panel == "system"}
-                        <SystemPanel onopen={openPanel} />
-                    {/if}
+                    <row class="is-nav">
+                        {#if view.panel ~= "home"}
+                            <button class="is-nav-key" onclick={goBack} title={t("controls.back")} aria-label={t("controls.back")}><icon name="go-previous" size="17" /></button>
+                            <button class="is-nav-key" onclick={goHome} title={t("panel.home")} aria-label={t("panel.home")}><icon name="view-grid" size="17" /></button>
+                        {/if}
+                        <text class="is-nav-label">{view.panel == "settings" and t("home.settings") or t("panel." .. view.panel)}</text>
+                        <button class="is-nav-key" onclick={closePanel} title={t("keybind.close")} aria-label={t("keybind.close")}><icon name="window-close" size="17" /></button>
+                    </row>
+                    <column class="is-body">
+                        {#if view.panel == "settings"}
+                            <Settings bind:this={settings_panel} embedded={true} />
+                        {:else if view.panel == "home"}
+                            <HomePanel tools={tools} onopen={openPanel} />
+                        {:else if view.panel == "media"}
+                            <MediaPanel />
+                        {:else if view.panel == "notifications"}
+                            <NotificationsPanel />
+                        {:else if view.panel == "controls"}
+                            <ControlsPanel page={controls_page} onresize={resizePanel} onopen={openPanel} />
+                        {:else if view.panel == "clock"}
+                            <ClockPanel tools={tools} ontoggle={toggleTool} onreset={resetTool} onpreset={startTimer} ontab={selectTool} />
+                        {:else if view.panel == "calendar"}
+                            <CalendarPanel />
+                        {:else if view.panel == "weather"}
+                            <WeatherPanel />
+                        {:else if view.panel == "search"}
+                            <SearchPanel onresize={resizePanel} onclose={closePanel} />
+                        {:else if view.panel == "launcher"}
+                            <LauncherPanel onresize={resizePanel} onclose={closePanel} />
+                        {:else if view.panel == "resources"}
+                            <ResourcesPanel />
+                        {:else if view.panel == "workspaces"}
+                            <WorkspacesPanel onclose={closePanel} />
+                        {:else if view.panel == "wallpaper"}
+                            <WallpaperPanel />
+                        {:else if view.panel == "capture"}
+                            <CapturePanel />
+                        {:else if view.panel == "system"}
+                            <SystemPanel onopen={openPanel} />
+                        {/if}
+                    </column>
                 </column>
             {/for}
         </box>
@@ -71,6 +83,7 @@ local EventFace = require("./faces/event.mesh")
 local MediaFace = require("./faces/media.mesh")
 local NotificationsFace = require("./faces/notifications.mesh")
 local ClockFace = require("./faces/clock.mesh")
+local Settings = require("@mesh/settings/panel")
 local HomePanel = require("./panels/home.mesh")
 local MediaPanel = require("./panels/media.mesh")
 local NotificationsPanel = require("./panels/notifications.mesh")
@@ -92,7 +105,8 @@ local COMPACT_H = 48
 -- every panel. Panels that change size while open report it through
 -- `resizePanel`.
 local PANELS = {
-    home = { w = 632, h = 392 },
+    settings = { w = 1280, h = 820 },
+    home = { w = 632, h = 406 },
     workspaces = { w = 720, h = 400 },
     media = { w = 840, h = 450 },
     notifications = { w = 620, h = 540 },
@@ -110,7 +124,7 @@ local PANELS = {
 -- Tab order: switching to a panel later in it slides the new content in
 -- from the right, an earlier one from the left.
 local ORDER = { "home", "workspaces", "media", "notifications", "controls", "calendar", "clock",
-    "weather", "resources", "wallpaper", "capture", "search", "system", "launcher" }
+    "weather", "resources", "wallpaper", "capture", "search", "system", "launcher", "settings" }
 local FACES = { "status", "media", "notifications", "clock" }
 local FACE_PANEL = { status = "home", media = "media", notifications = "notifications", clock = "clock" }
 -- Timings from the reference island; the CSS holds the matching curves.
@@ -169,9 +183,14 @@ local function now_ms()
     return os.clock() * 1000
 end
 
+local NAV_HEIGHT = 38
+local history = {}
 local function panel_size(name)
     local size = sizes[name] or PANELS[name]
-    return size.w, size.h
+    local work = surface and surface.work_area
+    local w, h = work and tonumber(work.width), work and tonumber(work.height)
+    return math.min(size.w, w and w > 0 and w - 12 or size.w),
+        math.min(size.h + NAV_HEIGHT, h and h > 0 and h - 12 or size.h + NAV_HEIGHT)
 end
 
 local function refresh()
@@ -268,10 +287,16 @@ local function is_leaving(view)
     return string.find(view.class, "panel-leave", 1, true) ~= nil
 end
 
-function openPanel(name, page)
+function openPanel(name, page, returning)
     if not PANELS[name] then return end
     if name == "controls" then controls_page = page or "main" end
     if expanded and panel == name then return end
+    if name == "home" then
+        history = {}
+    elseif expanded and not returning then
+        if #history >= 32 then table.remove(history, 1) end
+        table.insert(history, panel)
+    end
     if edge_task then
         task.cancel(edge_task)
         edge_task = nil
@@ -321,7 +346,19 @@ function openPanel(name, page)
     refresh()
 end
 
+function goHome()
+    openPanel("home")
+end
+
+settings_panel = nil
+function goBack()
+    if not expanded then return end
+    if panel == "settings" and settings_panel and settings_panel.previousPage() then return end
+    if panel == "home" then closePanel() else openPanel(table.remove(history) or "home", nil, true) end
+end
+
 function closePanel()
+    history = {}
     if not expanded then return end
     expanded = false
     swapping = false
@@ -347,6 +384,40 @@ function closePanel()
     end)
 end
 
+local aliasPanels = {
+    launcher = "launcher",
+    search = "search",
+    clock = "clock",
+    calendar = "calendar",
+    ["control-center"] = "controls",
+    notifications = "notifications",
+    settings = "settings",
+    ["@mesh/settings"] = "settings",
+    session = "system",
+    wallpapers = "wallpaper",
+}
+
+function onSurfaceAlias(event)
+    if event.alias == "bar" then
+        if event.action == "hide" or (event.action == "toggle" and event.visible) then
+            closePanel()
+            mesh.shell.hide_surface(event.id)
+        else
+            mesh.shell.show_surface(event.id)
+        end
+        return
+    end
+    local name = aliasPanels[event.alias]
+    if not name then return end
+    local current = expanded and panel == name
+    if event.action == "hide" or (event.action == "toggle" and current and event.visible) then
+        if current then closePanel() end
+        return
+    end
+    if not event.visible then mesh.shell.show_surface(event.id) end
+    if not current then openPanel(name) end
+end
+
 function togglePanel(name)
     if expanded and panel == name then closePanel() else openPanel(name) end
 end
@@ -364,7 +435,7 @@ function resizePanel(name, w, h)
     for _, view in panel_views do
         local copy = table.clone(view)
         if copy.panel == name and not string.find(copy.class, "panel-out", 1, true) then
-            copy.w, copy.h = width, height
+            copy.w, copy.h = panel_size(name)
         end
         table.insert(views, copy)
     end
@@ -596,7 +667,7 @@ refresh()
 <style>
     .stage {
         width: 100%;
-        height: 684px;
+        height: 872px;
         max-height: 100%;
         align-items: center;
         pointer-events: none;
@@ -699,6 +770,11 @@ refresh()
         100% { opacity: 1; }
     }
 
+    .is-nav { height: 38px; width: 100%; flex-shrink: 0; align-items: center; gap: 6px; padding-bottom: 6px; }
+    .is-nav-label { flex-grow: 1; padding-inline: 8px; font-size: 14px; font-weight: 650; }
+    .is-nav-key { width: 32px; height: 32px; border-radius: 16px; background: var(--island-tile); color: var(--island-text); }
+    .is-nav-key:hover { background: var(--island-tile-hover); }
+    .is-body { flex-grow: 1; min-height: 0; width: 100%; }
     .panel-view {
         position: absolute;
         top: 0px;

@@ -11,5 +11,9 @@
   "lock.notifications.one": "1 notification",
   "lock.media.play": "Play",
   "lock.media.pause": "Pause",
-  "lock.media.label": "Now playing: {title}"
+  "lock.media.label": "Now playing: {title}",
+  "lock.caps_off": "Caps Lock off",
+  "lock.ac": "AC power",
+  "media.previous": "Previous track",
+  "media.next": "Next track"
 }

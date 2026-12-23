@@ -1,4 +1,4 @@
-use mesh_core_capability::{CapabilityPolicy, EffectiveCapabilities};
+use mesh_core_capability::EffectiveCapabilities;
 use mesh_core_config::{
     ModuleSettingsOverrides, SettingsNamespaceSchema, SettingsStore, ShellSettings,
     default_discovery_paths,
@@ -12,7 +12,7 @@ use mesh_core_locale::{LocaleEngine, LocaleSnapshot};
 use mesh_core_module::DependencyGraphError;
 use mesh_core_module::lifecycle::{ModuleInstance, ModuleState};
 use mesh_core_module::package::{
-    InstalledModuleGraph, ModuleKind, PackageTransaction, RootModuleGraphManifest, ShellProfile,
+    InstalledModuleGraph, ModuleKind, PackageTransaction, ShellProfile,
 };
 #[cfg(test)]
 use mesh_core_service::InterfaceProvider;
@@ -737,8 +737,6 @@ pub struct Shell {
     /// activation rebuilds its catalog from this baseline so a replacement
     /// cannot retain entries from an older graph generation.
     builtin_interface_catalog: mesh_core_service::ResolvedServiceCatalog,
-    /// Catalog-backed policy loaded from the root graph's persisted approvals.
-    capability_policy: CapabilityPolicy,
     /// Effective grants for the current activation candidate. Runtime
     /// construction must consume this map rather than manifest declarations.
     effective_capabilities: Arc<HashMap<String, EffectiveCapabilities>>,

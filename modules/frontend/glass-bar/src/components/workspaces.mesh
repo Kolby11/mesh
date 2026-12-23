@@ -5,7 +5,7 @@
 </props>
 
 <template>
-    <row class="pill" class:compact={props.layout ~= "islands"} class:rail={props.layout == "rail"} onpointerleave={onLeave}>
+    <row class="workspace-strip" class:compact={props.layout ~= "islands"} class:rail={props.layout == "rail"}>
         {#for workspace in items key={workspace.id}}
             <button
                 class="ws"
@@ -21,7 +21,9 @@
                 aria-label={workspace.label}
                 aria-pressed={workspace.active}
             >
-                {#if props.layout == "paper"}
+                {#if props.layout == "islands"}
+                    <box class="ws-dot" aria-hidden="true" />
+                {:else if props.layout == "paper"}
                     <text>{workspace.id}</text>
                 {/if}
             </button>
@@ -80,11 +82,10 @@ function onSwitch(id)
     workspaces.focus(id)
 end
 
-function onLeave() end
 </script>
 
 <style>
-    .pill {
+    .workspace-strip {
         min-height: 36px;
         align-items: center;
         gap: 7px;
@@ -96,47 +97,42 @@ function onLeave() end
         backdrop-filter: var(--glass-backdrop-pill);
     }
 
-    /* Width is the animated property: the active dot stretches into a pill
-    while its neighbour shrinks back, which reads as the pill sliding. */
+    /* The button stays under the pointer while its marker moves. */
     .ws {
         width: 13px;
-        height: 13px;
+        height: 26px;
         padding: 0;
+        align-items: center;
+        justify-content: center;
         border-radius: var(--glass-radius-round);
-        background: var(--glass-fill-subtle);
-    }
-
-    .ws-occupied {
-        background: var(--glass-fill-occupied);
-    }
-
-    /* Motion: one vocabulary for the whole shell, all from theme tokens.
-    Containers lift by --animation-lift-hover and brighten their rim; controls
-    scale by --animation-scale-hover/-press and ring with the focus token. */
-
-    .pill {
-        transform: translateY(0px);
-        transition-property: transform, border-color, opacity;
+        background: transparent;
+        border: 0;
+        transform: scale(1);
+        transition-property: width, transform, background-color, border-color, opacity;
         transition-duration: var(--animation-duration-medium);
         transition-timing-function: var(--animation-curves-bezier-emphasized-decelerate);
     }
 
-    .pill:hover {
-        transform: translateY(var(--animation-lift-hover));
-        border-color: var(--glass-rim-hover);
-    }
-
-    .ws {
-        border-width: 1px;
-        border-style: solid;
-        border-color: transparent;
-        transform: scale(1);
-        transition-property: transform, background-color, border-color, opacity;
+    .ws-dot {
+        width: 100%;
+        height: 13px;
+        border-radius: var(--glass-radius-round);
+        background: var(--glass-fill-subtle);
+        pointer-events: none;
+        transform: translateY(0px);
+        transition-property: transform, background-color;
         transition-duration: var(--animation-duration-short);
         transition-timing-function: var(--animation-curves-bezier-emphasized-decelerate);
     }
 
-    .ws:hover {
+    .ws-occupied .ws-dot, .ws-compact.ws-occupied { background: var(--glass-fill-occupied); }
+    .ws:hover .ws-dot {
+        background-color: var(--glass-fill-hover);
+        transform: translateY(var(--animation-lift-hover));
+    }
+    .ws-active .ws-dot { background-image: var(--glass-surface-active); }
+
+    .ws-compact:hover {
         background-color: var(--glass-fill-hover);
         transform: scale(var(--animation-scale-hover));
         transform-origin: center center;
@@ -151,52 +147,9 @@ function onLeave() end
         transition-duration: var(--animation-duration-fast);
     }
 
-    /* The active dot stretches into a pill while the old one shrinks back,
-    which reads as the pill sliding; width rides the same token timing. */
-    .ws {
-        transition-property: width, transform, background-color, border-color, opacity;
-        transition-duration: var(--animation-duration-medium);
-    }
-
-    .ws-active,
-    .ws-active:hover {
-        width: 42px;
-        background-image: var(--glass-surface-active);
-    }
-
-    .ws-active-right {
-        transform-origin: left center;
-        animation: ws-scale-right var(--animation-duration-medium) var(--animation-curves-bezier-emphasized-decelerate);
-    }
-
-    .ws-active-left {
-        transform-origin: right center;
-        animation: ws-scale-left var(--animation-duration-medium) var(--animation-curves-bezier-emphasized-decelerate);
-    }
-
-    @keyframes ws-scale-right {
-        0% {
-            transform: scaleX(0.35) scaleY(0.7);
-        }
-        60% {
-            transform: scaleX(1.06) scaleY(1.06);
-        }
-        100% {
-            transform: scale(1);
-        }
-    }
-
-    @keyframes ws-scale-left {
-        0% {
-            transform: scaleX(0.35) scaleY(0.7);
-        }
-        60% {
-            transform: scaleX(1.06) scaleY(1.06);
-        }
-        100% {
-            transform: scale(1);
-        }
-    }
+    .ws-active { width: 42px; }
+    .ws-active-right { transform-origin: left center; }
+    .ws-active-left { transform-origin: right center; }
 
     .compact {
         height: fit;
@@ -209,7 +162,7 @@ function onLeave() end
         transform: none;
     }
 
-    .ws-compact { width: 22px; height: 22px; }
+    .ws-compact { width: 22px; height: 22px; border: 1px solid transparent; background: var(--glass-fill-subtle); }
     .ws-compact.ws-active { width: 28px; background-image: none; background-color: var(--color-primary); }
     .ws-numbered {
         width: 22px;
@@ -220,7 +173,7 @@ function onLeave() end
         font-size: 12px;
     }
     .ws-numbered.ws-active { color: var(--color-primary); font-weight: 700; }
-    .pill.rail { flex-direction: column; gap: 6px; flex-shrink: 0; }
+    .workspace-strip.rail { flex-direction: column; gap: 6px; flex-shrink: 0; }
     .ws-rail { width: 24px; height: 22px; background: var(--color-secondary-fixed-dim); }
     .ws-rail.ws-active { width: 24px; height: 34px; background: var(--color-primary-fixed-dim); }
 </style>

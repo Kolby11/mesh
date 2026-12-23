@@ -2,7 +2,7 @@
   --scrollbar-thickness: 10px;
   --scrollbar-radius: 5px;
   --scrollbar-track-color: color-mix(in srgb, var(--color-on-surface) 8%, transparent);
-  --scrollbar-thumb-color: color-mix(in srgb, var(--color-on-surface) 34%, transparent);
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-on-surface) 40%, transparent);
   --animation-curves-bezier-emphasized-decelerate: spring(170, 20);
   --animation-duration-fast: 110;
   --animation-duration-long: 420;
@@ -357,4 +357,29 @@ scroll::track {
 
 scroll::thumb {
   border: 1px solid color-mix(in srgb, var(--color-on-surface) 28%, transparent);
+}
+
+@module "@mesh/compact-controls" {
+  :root {
+    --dial-panel: #1c2026;
+    --dial-ink: #ffffff;
+    --dial-dim: #c1c4cb;
+    --dial-tick: #55595f;
+    --dial-key: #373c43;
+    --dial-active: #f8f7fb;
+    --dial-active-ink: #0c0d0f;
+    --dial-hover: #596372;
+    --dial-active-hover: #dce1ea;
+    --dial-focus: #c0dcff;
+    --dial-track: #21252b;
+    --tile-panel: rgba(44,63,97,0.72);
+    --tile-rim: rgba(255,255,255,0.14);
+    --tile-ink: #ffffff;
+    --tile-badge: #374258;
+    --tile-active: #f5f7ff;
+    --tile-active-ink: #213145;
+    --tile-hover: rgba(130,159,201,0.85);
+    --tile-dim: #d3ddf2;
+    --tile-track: rgba(12,21,31,0.36);
+  }
 }

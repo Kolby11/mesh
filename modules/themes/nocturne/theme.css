@@ -3,7 +3,7 @@
   --scrollbar-thickness: 6px;
   --scrollbar-radius: 3px;
   --scrollbar-track-color: transparent;
-  --scrollbar-thumb-color: color-mix(in srgb, var(--color-on-surface) 20%, transparent);
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-on-surface) 55%, transparent);
   --color-selection-background: #c9bb92;
   --color-selection-foreground: #14120b;
   --animation-curves-bezier-emphasized: cubic-bezier(0.2, 0.0, 0, 1.0);
@@ -66,7 +66,7 @@
   --color-on-success: #1a0b0c;
   --color-on-success-container: #a9b1cc;
   --color-on-surface: #a9b1cc;
-  --color-on-surface-variant: #6d7697;
+  --color-on-surface-variant: #777fa1;
   --color-on-tertiary: #cfe3e1;
   --color-on-tertiary-container: #cfe3e1;
   --color-on-tertiary-fixed: #cfe3e1;

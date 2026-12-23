@@ -1,5 +1,7 @@
 <props>
 {
+    compact = { type = "bool", default = false },
+    flat = { type = "bool", default = false },
     side_inset = { type = "size", default = "34px" },
 }
 </props>
@@ -8,7 +10,7 @@
     <column class="toasts" aria-label={t("toasts.label")}>
         {#for toast in toasts key={toast.id}}
             <column class="toast-slot" class:toast-held={toast.offset ~= nil} style:transform={toast.offset}>
-                <column class="toast" class:toast-critical={toast.critical} class:toast-leaving={toast.leaving}>
+                <column class="toast" class:toast-flat={props.flat or props.compact} class:toast-compact={props.compact} class:toast-critical={toast.critical} class:toast-leaving={toast.leaving}>
                     <row class="toast-head">
                         <image class="toast-app-icon" src={toast.icon_path} alt="" hidden={toast.icon_path == ""} />
                         <icon class="toast-app-icon" name={toast.icon_name} size="16" hidden={toast.icon_path ~= ""} />
@@ -376,9 +378,33 @@ end
         transition: border-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
     }
 
+    .toast-flat {
+        box-shadow: none;
+        backdrop-filter: none;
+        background-image: none;
+        background-color: var(--color-surface-container-high);
+    }
+
     .toast:hover {
         border-color: var(--glass-rim-hover);
     }
+
+    .toast-compact {
+        width: 368px;
+        padding: 10px 16px 14px;
+        gap: 4px;
+        background-color: var(--color-surface);
+        border: 1px solid var(--color-outline-variant);
+        border-radius: var(--radius-lg);
+        color: var(--color-on-surface);
+    }
+    .toast-compact .toast-head { gap: 7px; }
+    .toast-compact .toast-summary { color: var(--color-on-surface); font-weight: 600; }
+    .toast-compact .toast-app, .toast-compact .toast-body { color: var(--color-on-surface-variant); font-size: 13px; }
+    .toast-compact .toast-time { color: var(--color-on-surface-variant); }
+    .toast-compact .toast-close { background-image: none; background-color: var(--color-surface-container-high); border: 0; border-radius: var(--radius-md); }
+    .toast-compact .toast-close:hover { background-color: var(--color-surface-container-highest); }
+    .toast-compact .toast-app-icon, .toast-compact .toast-close-glyph { color: var(--color-on-surface); }
 
     .toast-critical {
         border-color: var(--color-error);
@@ -463,6 +489,8 @@ end
     }
 
     .toast-copy {
+        border: 0;
+        box-shadow: none;
         flex-direction: column;
         flex-grow: 1;
         min-width: 0;

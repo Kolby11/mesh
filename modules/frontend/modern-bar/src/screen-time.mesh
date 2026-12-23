@@ -1,0 +1,99 @@
+<template>
+    <column class="panel">
+        <row class="head">
+            <column class="grow"><text class="label">{heading}</text><text class="total">{total}</text></column>
+            <row class="tabs">
+                {#for tab in tabs key={tab.id}}
+                    <button class="tab" class:on={period == tab.id} onclick={selectPeriod(tab.id)} aria-pressed={period == tab.id}><text>{tab.name}</text></button>
+                {/for}
+            </row>
+            <button class="close" onclick={close} aria-label={t("usage.close")} ref="dismiss"><icon name="window-close" size="16" /></button>
+        </row>
+        <row class="split">
+            <column class="chart card">
+                <text class="label">{period == 1 and t("usage.hour") or t("usage.day")}</text>
+                <row class="plot">
+                    {#for b in bars key={b.id}}
+                        <column class="bucket" title={b.label}><box class="fill" style:height={b.height} /></column>
+                    {/for}
+                </row>
+                <row class="axis"><text>{left}</text><text>{middle}</text><text>{right}</text></row>
+            </column>
+            <column class="apps card">
+                <text class="label">{t("usage.apps")}</text>
+                {#if #apps == 0}<text class="hint">{t("usage.empty")}</text>{/if}
+                {#for app in apps key={app.name}}
+                    <column class="entry"><row class="axis"><text class="name">{app.name}</text><text class="hint">{app.time}</text></row>
+                        <box class="rail"><box class="fill" style:width={app.width} /></box>
+                    </column>
+                {/for}
+            </column>
+        </row>
+        <row class="axis"><text class="hint">{t("usage.local")}</text><text class="hint">{summary}</text></row>
+    </column>
+</template>
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ok, source = pcall(require, "mesh.insights")
+onclose = nil
+period = 1
+tabs = {{id=1,name=t("usage.day_tab")},{id=2,name=t("usage.week_tab")},{id=3,name=t("usage.month_tab")}}
+bars = {}
+apps = {}
+total = "—"
+heading = t("usage.today")
+summary = ""
+left = ""
+middle = ""
+right = ""
+function close() if onclose then onclose() end end
+function selectPeriod(id) period = id end
+local function duration(n)
+    if n < 60 then return n > 0 and "< 1 min" or "0 min" end
+    return (n >= 3600 and tostring(n // 3600) .. " h " or "") .. tostring((n // 60) % 60) .. " min"
+end
+effect(function()
+    local success, payload = pcall(mesh.json.decode, ok and source.usage or "")
+    local data = success and payload[period] or {}
+    local counts = data.bars or {}
+    local high = 1
+    for _, v in counts do high = math.max(high, v) end
+    local points, ranked = {}, {}
+    for i, v in counts do
+        table.insert(points, {id=i, height=math.floor(100*v/high).."%", label=duration(v)})
+    end
+    for _, v in data.apps or {} do
+        table.insert(ranked,{name=v[1], time=duration(v[2]), width=math.ceil(100*v[2]/math.max(1,data.apps[1][2])).."%"})
+    end
+    bars = points
+    apps = ranked
+    heading = ({t("usage.today"),t("usage.week"),t("usage.month")})[period]
+    total = duration(data.total or 0)
+    left = period == 1 and "00" or os.date("%d %b",os.time()-(period == 2 and 6 or 29)*86400)
+    middle = period == 1 and "12" or ""
+    right = period == 1 and "24" or t("usage.now")
+    summary = period == 1 and t("usage.hourly") or duration(math.floor((data.total or 0)/(period == 2 and 7 or 30))) .. t("usage.daily")
+end)
+</script>
+<style>
+.panel { width: 100%; height: 100%; padding: 26px 20px; gap: 20px; color: #e8e9ed; }
+.head, .axis { width: 100%; align-items: center; justify-content: space-between; gap: 12px; }
+.grow, .chart { flex-grow: 1; min-width: 0; gap: 6px; }
+.label { color: #aaaeb9; font-size: 11px; font-weight: 700; }
+.total { font-size: 36px; font-weight: 700; }
+.tabs { padding: 3px; border-radius: 8px; background: #2a2a2c; }
+.tab, .close { padding: 0; height: 25px; width: 60px; background: transparent; border-radius: 6px; align-items: center; justify-content: center; font-size: 12px; color: #c5c6cb; }
+.close { width: 30px; }
+.tab:hover, .close:hover { background: #393939; }
+.on { background: #1376cc; color: white; }
+.split { width: 100%; gap: 14px; height: 370px; }
+.card { height: 100%; padding: 18px; border-radius: 14px; background: #212121; border: 1px solid #343434; gap: 18px; }
+.apps { width: 33%; }
+.plot { gap: 3px; width: 100%; height: 260px; }
+.bucket { height: 100%; flex-grow: 1; flex-basis: 0px; background: #292929; border-radius: 3px; justify-content: flex-end; overflow: hidden; }
+.fill { width: 100%; height: 100%; background: #1477cc; }
+.axis, .hint { color: #a3a6ae; font-size: 12px; }
+.entry { width: 100%; gap: 7px; }
+.name { flex-grow: 1; min-width: 0; text-overflow: ellipsis; text-wrap: none; color: #eeeef2; font-size: 13px; }
+.rail { width: 100%; height: 4px; background: #303030; border-radius: 2px; overflow: hidden; }
+</style>

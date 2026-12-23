@@ -1,0 +1,72 @@
+local test = require("mesh.test")
+for _,variant in {"minimal","forest","lickintosh"} do
+    test(variant .. " dashboard",function(h)
+        local ui = h.mount({width=1280,output={width=1280,height=850},props={variant=variant},services={
+            ["mesh.wallpapers"]={available=true,wallpapers={
+                {name="A",path="/a.jpg",thumbnail=""}, {name="B",path="/b.jpg",thumbnail=""},
+                {name="C",path="/c.jpg",thumbnail=""}, {name="D",path="/d.jpg",thumbnail=""},
+            }},
+            ["mesh.audio"]={available=true,percent=43,muted=false},
+            ["mesh.brightness"]={available=true,level=68},
+            ["mesh.network"]={available=true,wifi_enabled=true,ssid="Home"},
+            ["mesh.bluetooth"]={available=true,powered=true},
+            ["mesh.media"]={available=true,title="Wants For Everyone",artist="Slippers",player="Spotify",playback_state="playing"},
+            ["mesh.idle"]={available=true,inhibited=false},
+            ["mesh.system"]={available=true,cpu=21,memory_used=8000000000,memory_total=16000000000,gpu=35},
+            ["mesh.notifications"]={available=true,notifications={{id=1,summary="Sent",body="1 file to iPhone",app_name="Transfer"}}},
+        }})
+        h.advance(500)
+        h.expect(ui:diagnostics()).count(0)
+        h.expect(ui:all({role="slider"})).count(2)
+        if variant == "minimal" then
+            ui:tap(590,330)
+            h.expect(ui:calls("mesh.audio")).count(1)
+            h.expect(ui:calls("mesh.audio")[1].args.percent).above(60)
+            ui:tap(590,460)
+            h.expect(ui:calls("mesh.audio")[2].args.percent).below(30)
+            local volume = ui:find({role="slider",name="Volume"})
+            volume:focus()
+            h.advance(100)
+            h.expect(ui:all({class="lv-focused"})).count(1)
+            ui:wheel(590,390,1)
+            h.expect(ui:calls("mesh.audio")[3].args.percent).equals(ui:calls("mesh.audio")[2].args.percent + 5)
+            ui:wheel(690,390,-1)
+            h.expect(ui:calls("mesh.brightness")).count(1)
+            ui:press("ArrowUp")
+            h.expect(ui:calls("mesh.audio")[4].args.percent).above(ui:calls("mesh.audio")[3].args.percent)
+            ui:press("Tab")
+            h.advance(60)
+            h.expect(ui:find({role="slider",name="Brightness"}).focused).equals(true)
+            ui:press("ArrowDown")
+            h.expect(ui:calls("mesh.brightness")).count(2)
+            h.expect(ui:find({ref="wallpapers"}).attrs.title).equals("Wallpapers")
+            ui:find({role="button",name="Wi-Fi"}):tap()
+            h.expect(ui:calls("mesh.network")[1].args).equals({enabled=false})
+            ui:find({role="button",name="Dismiss"}):tap()
+            h.expect(ui:calls("mesh.notifications")[1].method).equals("dismiss")
+            ui:find({ref="wallpapers"}):tap()
+            h.advance(300)
+            h.expect(ui:find({class="mn-film"}).visible).equals(true)
+            h.expect(ui:find({ref="photo2"}).focused).equals(true)
+            ui:press("ArrowRight")
+            h.advance(100)
+            h.expect(ui:find({ref="photo3"}).focused).equals(true)
+            ui:press("ArrowRight")
+            h.advance(100)
+            h.expect(ui:find({ref="photo3"}).name).equals("C")
+            ui:press("ArrowLeft")
+            h.advance(100)
+            h.expect(ui:find({ref="photo2"}).focused).equals(true)
+        elseif variant == "lickintosh" then
+            ui:find({role="button",name="Bluetooth"}):tap()
+            h.expect(ui:calls("mesh.bluetooth")[1].args).equals({enabled=false})
+        else
+            ui:find({role="button",name="Play or pause"}):tap()
+            h.expect(ui:calls("mesh.media")[1].method).equals("play_pause")
+            ui:find({ref="power"}):tap()
+            h.advance(300)
+            h.expect(ui:popups()).count(1)
+        end
+        h.expect(ui:diagnostics()).count(0)
+    end)
+end

@@ -502,6 +502,23 @@ impl SeatHandler for State {
     }
 }
 
+// A parent and its popup share one hover path. Deliver the old leave before
+// entering the next surface, even if the compositor's leave was dropped.
+// A delayed leave must not clear the new path or start a second hide timer.
+fn pointer_focus_departure(
+    focus: &mut Option<Arc<str>>,
+    surface: &Arc<str>,
+    event: &PointerEventKind,
+) -> Option<Arc<str>> {
+    match event {
+        PointerEventKind::Enter { .. } if focus.as_ref() != Some(surface) => {
+            focus.replace(surface.clone())
+        }
+        PointerEventKind::Leave { .. } if focus.as_ref() == Some(surface) => focus.take(),
+        _ => None,
+    }
+}
+
 impl PointerHandler for State {
     fn pointer_frame(
         &mut self,
@@ -527,12 +544,27 @@ impl PointerHandler for State {
                 continue;
             };
             match event.kind {
-                PointerEventKind::Enter { .. } => {
+                PointerEventKind::Enter { .. } | PointerEventKind::Leave { .. } => {
+                    let Some(input) = self.input_seats.get_mut(&seat_id) else {
+                        continue;
+                    };
+                    if let Some(previous) =
+                        pointer_focus_departure(&mut input.pointer_focus, &surface_id, &event.kind)
+                    {
+                        tracing::debug!("[hover] layer_shell: pointer leave surface_id={previous}");
+                        self.release_surface_focus_grab_for_seat(&seat_id, &previous, true);
+                        self.queue_event(
+                            &seat_id,
+                            DevWindowEvent::PointerLeave {
+                                surface_id: previous,
+                            },
+                        );
+                    }
+                    if matches!(event.kind, PointerEventKind::Leave { .. }) {
+                        continue;
+                    }
                     tracing::debug!("[hover] layer_shell: pointer enter surface_id={surface_id}");
                     self.note_input_output(&surface_id);
-                    if let Some(input) = self.input_seats.get_mut(&seat_id) {
-                        input.pointer_focus = Some(surface_id.clone());
-                    }
                     if let Some(pointer) = self
                         .input_seats
                         .get(&seat_id)
@@ -548,31 +580,6 @@ impl PointerHandler for State {
                     // than waiting for the first motion event.
                     let (x, y) = (event.position.0 as f32, event.position.1 as f32);
                     self.queue_event(&seat_id, DevWindowEvent::PointerMove { surface_id, x, y });
-                }
-                PointerEventKind::Leave { .. } => {
-                    tracing::debug!("[hover] layer_shell: pointer leave surface_id={surface_id}");
-                    let focus_grabbed = self
-                        .input_seats
-                        .get(&seat_id)
-                        .and_then(|input| input.focus_grab_surface_id.as_deref())
-                        == Some(surface_id.as_ref());
-                    if focus_grabbed {
-                        tracing::debug!(
-                            "[focus] layer_shell: pointer left grabbed surface_id={surface_id}; releasing focus grab"
-                        );
-                        self.release_surface_focus_grab_for_seat(&seat_id, &surface_id, true);
-                    }
-                    if self
-                        .input_seats
-                        .get(&seat_id)
-                        .and_then(|input| input.pointer_focus.as_ref())
-                        == Some(&surface_id)
-                    {
-                        if let Some(input) = self.input_seats.get_mut(&seat_id) {
-                            input.pointer_focus = None;
-                        }
-                    }
-                    self.queue_event(&seat_id, DevWindowEvent::PointerLeave { surface_id });
                 }
                 PointerEventKind::Motion { .. } => {
                     let (x, y) = (event.position.0 as f32, event.position.1 as f32);
@@ -677,7 +684,7 @@ fn normalized_axis_delta(absolute: f64, discrete: i32) -> f32 {
     let protocol_delta = if absolute.is_finite() && absolute.abs() > f64::EPSILON {
         absolute as f32
     } else {
-        discrete as f32
+        discrete as f32 * mesh_core_wayland::WHEEL_AXIS_UNITS_PER_DETENT
     };
     -protocol_delta
 }
@@ -1767,20 +1774,38 @@ mod tests {
     use super::normalized_axis_delta;
 
     #[test]
+    fn crossing_surfaces_retires_each_hover_path_once() {
+        use super::{Arc, PointerEventKind, pointer_focus_departure};
+        let bar: Arc<str> = Arc::from("bar");
+        let popup: Arc<str> = Arc::from("popup");
+        let enter = PointerEventKind::Enter { serial: 1 };
+        let leave = PointerEventKind::Leave { serial: 2 };
+        let mut focus = None;
+        let mut change = |id, event| pointer_focus_departure(&mut focus, id, event);
+        assert_eq!(change(&bar, &enter), None);
+        assert_eq!(change(&bar, &enter), None);
+        assert_eq!(change(&popup, &enter), Some(bar.clone()));
+        assert_eq!(change(&bar, &leave), None);
+        assert_eq!(change(&popup, &leave), Some(popup.clone()));
+        assert_eq!(change(&bar, &enter), None);
+        assert_eq!(focus, Some(bar));
+    }
+
+    #[test]
     fn axis_delta_prefers_continuous_motion_and_normalizes_direction() {
         assert_eq!(normalized_axis_delta(2.5, 1), -2.5);
         assert_eq!(normalized_axis_delta(-3.0, -1), 3.0);
     }
 
     #[test]
-    fn axis_delta_preserves_step_only_frames() {
-        assert_eq!(normalized_axis_delta(0.0, 1), -1.0);
-        assert_eq!(normalized_axis_delta(0.0, -1), 1.0);
+    fn axis_delta_converts_step_only_frames_to_continuous_units() {
+        assert_eq!(normalized_axis_delta(0.0, 1), -15.0);
+        assert_eq!(normalized_axis_delta(0.0, -2), 30.0);
     }
 
     #[test]
     fn axis_delta_falls_back_when_continuous_motion_is_not_finite() {
-        assert_eq!(normalized_axis_delta(f64::NAN, 1), -1.0);
+        assert_eq!(normalized_axis_delta(f64::NAN, 1), -15.0);
     }
     use std::borrow::Cow;
 

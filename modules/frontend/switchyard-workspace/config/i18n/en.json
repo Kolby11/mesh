@@ -87,7 +87,7 @@
   "station.9": "Depot",
   "station.10": "Junction",
   "line.desk": "SHELL",
-  "line.desk_hint": "Switch shell",
+  "line.desk_hint": "Switch preset",
   "line.settings": "SET",
   "line.settings_hint": "Settings",
   "line.power": "POWER",

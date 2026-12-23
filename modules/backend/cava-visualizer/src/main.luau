@@ -10,7 +10,13 @@
 -- change, and a frame equal to the previous one is not published.
 
 local CAVA = "c=\"${XDG_RUNTIME_DIR:-/tmp}/mesh-cava.conf\"; printf '[general]\\nbars = 24\\nframerate = 30\\nsleep_timer = 1\\n[output]\\nmethod = raw\\nraw_target = /dev/stdout\\ndata_format = ascii\\nascii_max_range = 1000\\nbar_delimiter = 59\\nframe_delimiter = 10\\n[smoothing]\\nnoise_reduction = 77\\n' > \"$c\" && exec cava -p \"$c\""
-local BARS = 24
+local WIDE_CAVA = CAVA:gsub("bars = 24", "bars = 138")
+local function band_count()
+    local config = mesh.config()
+    return type(config) == "table" and config.wide_spectrum and 138 or 24
+end
+
+local bands = 24
 local RESTART_MS = 5000
 
 state = { available = false, active = false, bars = {} }
@@ -19,14 +25,14 @@ local source = nil
 
 local function silent_bars()
     local bars = {}
-    for index = 1, BARS do
+    for index = 1, bands do
         bars[index] = 0
     end
     return bars
 end
 
 local function launch()
-    source = mesh.exec_stream("sh", { "-c", CAVA })
+    source = mesh.exec_stream("sh", { "-c", bands == 138 and WIDE_CAVA or CAVA })
     if not source then
         state = { available = false, active = false, bars = silent_bars() }
         return false
@@ -63,6 +69,7 @@ local function publish(line)
 end
 
 function start(self)
+    bands = band_count()
     state = { available = false, active = false, bars = silent_bars() }
     if mesh.service.has_consumers() then
         mesh.service.set_poll_interval(launch() and 0 or RESTART_MS)
@@ -90,6 +97,14 @@ function on_stream_closed(self, program, _success, id)
 end
 
 function on_poll(self)
+    local requested = band_count()
+    if requested ~= bands then
+        if source then mesh.close_stream(source) end
+        source = nil
+        bands = requested
+        state = { available = false, active = false, bars = silent_bars() }
+    end
+    if not mesh.service.has_consumers() then return end
     if not source then
         mesh.service.set_poll_interval(launch() and 0 or RESTART_MS)
     end

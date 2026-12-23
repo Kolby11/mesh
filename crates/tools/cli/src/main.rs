@@ -2005,6 +2005,42 @@ fn cmd_config_show(namespace: Option<&str>) {
     println!("{}", serde_json::to_string_pretty(&value).unwrap());
 }
 
+fn diagnose_backend_settings(
+    namespace: &str,
+    mut raw: serde_json::Value,
+    declaration: &serde_json::Value,
+    diagnostics: &mut Vec<mesh_core_config::SettingsDiagnostic>,
+) {
+    let mut schema = if declaration.get("type").and_then(|v| v.as_str()) == Some("object") {
+        declaration.clone()
+    } else {
+        serde_json::json!({ "type": "object", "properties": declaration })
+    };
+    if schema.get("additionalProperties").is_none() {
+        schema["additionalProperties"] = serde_json::json!(false);
+    }
+
+    // Platform fields can coexist with provider fields in the same namespace.
+    let mut common = serde_json::json!({});
+    if let Some(fields) = raw.as_object_mut() {
+        for field in mesh_core_surface_config::MODULE_NAMESPACE_FIELDS {
+            if schema["properties"].get(field.key).is_none()
+                && let Some(value) = fields.remove(field.key)
+            {
+                common[field.key] = value;
+            }
+        }
+    }
+    mesh_core_config::validate_object(
+        namespace,
+        "",
+        mesh_core_surface_config::MODULE_NAMESPACE_FIELDS,
+        &common,
+        diagnostics,
+    );
+    mesh_core_config::validate_json_schema(namespace, "", &schema, &raw, diagnostics);
+}
+
 /// Report every stored value MESH cannot use, without starting a shell.
 ///
 /// Same validation the shell runs at startup, in one place a user can run
@@ -2055,6 +2091,19 @@ fn cmd_config_doctor() {
             ));
             continue;
         };
+
+        if module.manifest.mesh.kind == mesh_core_module::package::ModuleKind::Backend
+            && let Some(settings) = &module.manifest.mesh.provides.settings
+            && settings.namespace == module_id
+        {
+            diagnose_backend_settings(
+                namespace,
+                store.namespace(namespace),
+                &settings.schema,
+                &mut diagnostics,
+            );
+            continue;
+        }
 
         let manifest = (*module.manifest).clone().into_runtime_manifest();
         let module_path = module
@@ -2875,6 +2924,37 @@ fn cmd_help() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn doctor_checks_backend_fields_in_both_schema_forms() {
+        let fields = serde_json::json!({ "wide_spectrum": { "type": "boolean" } });
+        for schema in [
+            fields.clone(),
+            serde_json::json!({ "type": "object", "properties": fields }),
+        ] {
+            let mut diagnostics = Vec::new();
+            diagnose_backend_settings(
+                "@test/provider",
+                serde_json::json!({ "wide_spectrum": true, "icons": { "use_packs": [] } }),
+                &schema,
+                &mut diagnostics,
+            );
+            assert!(diagnostics.is_empty(), "{diagnostics:?}");
+            diagnose_backend_settings(
+                "@test/provider",
+                serde_json::json!({ "wide_spectrum": 1, "wide_spectrm": true }),
+                &schema,
+                &mut diagnostics,
+            );
+            assert_eq!(diagnostics.len(), 2);
+            assert!(diagnostics.iter().all(|d| d.is_error()));
+            assert!(
+                diagnostics
+                    .iter()
+                    .any(|d| d.suggested_action.contains("wide_spectrum"))
+            );
+        }
+    }
 
     #[test]
     fn grain_report_text_names_each_section() {

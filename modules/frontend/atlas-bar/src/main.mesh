@@ -1,0 +1,170 @@
+<props>
+{ variant = { type = "enum", options = { "drift", "macshell", "eidos", "pocket-dots", "anserin", "rammi", "blackbox", "cyberpunk", "bnsplit" }, default = "drift" } }
+</props>
+<template>
+    <row class="sky" class:edge={full} class:drift={props.variant == "drift"} class:mac={mac} class:cyber={cyber} class:paper={paper} class:retro={retro}>
+        {#if full}
+            <row class="wing">
+                <button onclick={launcher} title={t("search")} aria-label={t("search")}><icon name="system-search" size="17" /></button>
+                {#if mac}
+                    <button onclick={launcher}><text class="bold">{window.app ~= "" and window.app or t("desktop")}</text></button>
+                    <button onclick={wallpaper}><text>{t("walls")}</text></button>
+                    <button class="extra" onclick={dashboard}><text>{t("dashboard")}</text></button>
+                {:else}
+                    {#for desk in desks key={desk.id}}
+                        <button class="slot" onclick={focus(desk.id)} title={desk.label} aria-label={desk.label} aria-pressed={desk.active}>
+                            <box class="point" class:here={desk.active} />
+                        </button>
+                    {/for}
+                    <text class="extra title">{window.text}</text>
+                {/if}
+            </row>
+        {/if}
+        <column class="capsule" class:notch={notch}>
+            {#if notch}
+                <box class="flare left" /><box class="flare right" />
+            {/if}
+            <row class="line">
+                {#if cyber}
+                    <box class="wire" />
+                    {#for desk in desks key={desk.id}}
+                        <button class="tick" onclick={focus(desk.id)} title={desk.label} aria-label={desk.label} aria-pressed={desk.active}><box class="pin" class:lit={desk.active} /></button>
+                    {/for}
+                    <box class="wire" />
+                {:else if pocket}
+                    <button onclick={wallpaper} title={t("walls")}><text class="pixel">{time}</text></button>
+                {:else if full or retro or paper}
+                    <button onclick={dashboard} title={t("dashboard")}><text>{date}</text></button>
+                {/if}
+                {#if island or pocket}
+                    <button class="album" onclick={launcher} title={t("search")} aria-label={t("search")}>
+                        {#if song.art ~= ""}<image class="cover" src={song.art} alt="" />{:else}<icon name="audio-x-generic" size="17" />{/if}
+                    </button>
+                    {#if pocket}
+                        <button class="transport" onclick={play} title={t("play")} aria-label={t("play")} disabled={not song.has_track}><shape class="wave" type="bars" values={visual.bars} min="0.15" /></button>
+                    {:else if eidos or props.variant == "drift"}
+                        <button class="transport" onclick={prev} title={t("previous")} aria-label={t("previous")} disabled={not song.has_track}><icon name="media-skip-backward" size="16" /></button>
+                        <button class="transport" onclick={play} title={t("play")} aria-label={t("play")} disabled={not song.has_track}><icon name={song.icon} size="18" /></button>
+                        <button class="transport" onclick={nextSong} title={t("next")} aria-label={t("next")} disabled={not song.has_track}><icon name="media-skip-forward" size="16" /></button>
+                    {/if}
+                    {#if not pocket}
+                        <button onclick={dashboard} title={t("dashboard")}><text class="bold title">{space and song.has_track and song.title or time}</text></button>
+                        <button onclick={dashboard} title={t("notices")} aria-label={t("notices")}><icon name="notifications" size="14" /><text hidden={inbox.count == 0}>{tostring(inbox.count)}</text></button>
+                    {/if}
+                {/if}
+                {#if eidos}
+                    {#if not full}
+                        {#for desk in desks key={desk.id}}
+                            <button class="slot" onclick={focus(desk.id)} title={desk.label} aria-label={desk.label} aria-pressed={desk.active}>
+                                <box class="point" class:here={desk.active} />
+                            </button>
+                        {/for}
+                    {/if}
+                    <button class="layouts" onclick={cycle} aria-label={t("mode")} title={t("mode")}>
+                        <text>{mode == 1 and "▰" or mode == 2 and "●" or "▬"}</text>
+                    </button>
+                {/if}
+                {#if full}<box class="wing end" />{/if}
+                {#if full or retro or paper}
+                    <button ref="outputMute" onclick={mute} disabled={not volume.available} aria-pressed={volume.muted} title={t(volume.muted and "unmute" or "mute")} aria-label={t(volume.muted and "unmute" or "mute")}><icon class="output-glyph" name={volume.icon} size="16" /><text class="extra">{volume.text}</text></button>
+                {/if}
+                <button ref="profileButton" aria-haspopup="true" aria-label={t("switch")} title={t("switch")}><icon name="view-dual" size="15" /></button>
+                <ProfileMenu side={full and "bottom-end" or "bottom"} />
+                <button onclick={settings} title={t("settings")} aria-label={t("settings")}><icon name="settings" size="16" /></button>
+            </row>
+            {#if props.variant == "drift"}
+                <row class="detail">
+                    <text class="title">{song.has_track and song.title or t("idle")}</text>
+                    <shape class="wave" type="bars" values={visual.bars} min="0.12" />
+                    <button onclick={wallpaper} title={t("walls")} aria-label={t("walls")}><icon name="preferences-desktop-wallpaper" size="16" /></button>
+                </row>
+            {/if}
+        </column>
+    </row>
+</template>
+<script lang="luau">
+local ProfileMenu = require("@mesh/profile-menu")
+local t = import("mesh.i18n","t")
+local clock = require("@mesh/clock/model")
+local wm = require("@mesh/workspaces/model")
+local media = require("@mesh/media/model")
+local audio = require("@mesh/audio/model")
+local notices = require("@mesh/notifications/model")
+visual = require("mesh.visualizer")
+mode = 1
+mac = computed(function() return props.variant == "macshell" end)
+paper = computed(function() return props.variant == "rammi" end)
+retro = computed(function() return props.variant == "blackbox" end)
+cyber = computed(function() return props.variant == "cyberpunk" end)
+pocket = computed(function() return props.variant == "pocket-dots" end)
+space = computed(function() return props.variant == "anserin" end)
+eidos = computed(function() return props.variant == "eidos" end)
+island = computed(function() return eidos or space or props.variant == "drift" end)
+full = computed(function() return mac or props.variant == "bnsplit" or (eidos and mode == 3) end)
+notch = computed(function() return pocket or (eidos and mode == 1) end)
+desks = computed(function() return wm.list({min_slots=5,max_slots=5}) end)
+window = computed(function() return wm.window({max_chars=22}) end)
+song = computed(media.now_playing)
+volume = computed(audio.volume)
+inbox = computed(notices.status)
+time = ""
+date = ""
+local function tick()
+    local c = clock.parts()
+    time = c.hh .. ":" .. c.mm
+    date = c.weekday_short .. " " .. c.dd .. " " .. c.month_short .. "    " .. time
+end
+tick()
+task.every(60000,tick,{align="minute"})
+function cycle() mode = mode % 3 + 1 end
+function focus(id) wm.focus(id) end
+function launcher() mesh.shell.toggle_surface("@mesh/launchpad") end
+function dashboard() mesh.shell.toggle_surface("@mesh/compact-controls") end
+function wallpaper() mesh.shell.toggle_surface("@mesh/wallpaper-parallax") end
+function settings() mesh.shell.toggle_surface("@mesh/settings") end
+function mute() audio.toggle_mute() end
+function play() media.toggle() end
+function prev() media.previous() end
+function nextSong() media.next() end
+</script>
+<style>
+    .sky { width: 100%; height: fit; align-items: flex-start; justify-content: center; color: #fafafa; font-size: 13px; }
+    .capsule { background: #07070b; border-radius: 22px; margin-top: 7px; padding: 3px 11px; align-items: center; }
+    .drift { height: 94px; pointer-events: none; exclusive-zone: ignore; }
+    .drift .capsule { pointer-events: auto; overflow: hidden; width: 201px; height: 37px; transition: width 180ms ease-out, height 180ms ease-out; }
+    .drift .detail, .drift .transport { display: none; }
+    .drift .capsule:hover .detail, .drift .capsule:hover .transport { display: flex; }
+    .notch { margin-top: 0; border-radius: 0 0 19px 19px; }
+    .flare { position: absolute; width: 12px; height: 12px; background: #07070b; corner-shape: scoop; top: 0; }
+    .left { left: -12px; border-bottom-left-radius: 12px; }
+    .right { right: -12px; border-bottom-right-radius: 12px; }
+    .drift .capsule:hover { width: 370px; height: 82px; padding-top: 8px; }
+    .line, .detail, .wing { align-items: center; height: 31px; }
+    .line { gap: 2px; }
+    .detail { gap: 16px; }
+    button { height: 28px; min-width: 0; color: inherit; background: transparent; padding: 0 5px; gap: 4px; align-items: center; justify-content: center; border-radius: 10px; }
+    button:hover { background: #9da2bc44; }
+    .bold { font-weight: 700; }
+    .title { max-width: 160px; text-overflow: ellipsis; text-wrap: none; }
+    .edge { background: #07080be8; padding: 0 10px; }
+    .mac { background: #18243288; backdrop-filter: blur(20px); }
+    .edge .capsule { background: transparent; margin: 0; padding: 0; flex-grow: 1; align-items: stretch; }
+    .wing { flex-grow: 1; flex-basis: 0; min-width: 0; }
+    .end { min-width: 2px; }
+    .slot { width: 19px; padding: 0; }
+    .point { width: 6px; height: 6px; border-radius: 4px; background: #777888; transition: transform 110ms ease-out; }
+    .slot:hover .point { transform: translateY(-2px); }
+    .here { width: 15px; background: #ffd285; }
+    .wave { width: 65px; height: 17px; gap: 1px; background: #ffd78b; }
+    .pixel { font-size: 17px; font-weight: 800; letter-spacing: 2px; }
+    .cover { width: 22px; height: 22px; border-radius: 6px; }
+    .cyber .capsule { margin: 0; border-radius: 0; background: #100a0c; padding: 0; color: #00eef6; }
+    .wire { width: 110px; height: 5px; border-top: 1px solid #9a152f; border-bottom: 1px solid #9a152f; }
+    .tick { padding: 0 2px; }
+    .pin { width: 5px; height: 20px; background: #14505b; }
+    .lit { background: #00fcff; height: 27px; }
+    .retro .capsule { border-radius: 0; border: 1px solid #181b23; background: linear-gradient(to bottom,#56617b,#20283b); margin: 0; padding: 0 20px; }
+    .paper .capsule { background: #f2efe4; color: #282724; border: 1px solid #47443c; border-radius: 3px; margin-top: 10px; }
+    @container (max-width: 1000px) { .extra { display: none; } }
+    @container (max-width: 750px) { .wing .title, .mac .wing .extra { display: none; } .wire { width: 45px; } }
+</style>

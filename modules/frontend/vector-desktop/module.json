@@ -1,0 +1,51 @@
+{
+  "name": "@mesh/vector-desktop",
+  "version": "0.1.0",
+  "description": "Vector desktop",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "capabilities": [
+        "locale.read",
+        "service.apps.read",
+        "service.apps.launch",
+        "service.visualizer.read",
+        "shell.surface",
+        "theme.read",
+        "service.settings.read"
+      ],
+      "modules": {
+        "@mesh/vector-clock": ">=0.1.0",
+        "@mesh/vector-picker": ">=0.1.0",
+        "@mesh/vector-spectrum": ">=0.1.0"
+      },
+      "interfaces": {
+        "mesh.apps": ">=1.0",
+        "mesh.settings": ">=1.0"
+      },
+      "optionalInterfaces": {
+        "mesh.visualizer": ">=1.0"
+      }
+    },
+    "entry": "src/main.mesh",
+    "surface": {
+      "anchor": "top",
+      "layer": "bottom",
+      "keyboard_mode": "on_demand",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Vector desktop"
+        }
+      ]
+    },
+    "theme": {
+      "independent": true
+    }
+  }
+}

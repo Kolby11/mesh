@@ -1,7 +1,12 @@
+<props>
+{ side = { type = "enum", options = { "left", "right" }, default = "right" } }
+</props>
+
 <template>
-    <popover class="shell" open={open} anchor-ref="zenithClock" anchor="bottom-right" gravity="top-right" offset-x={6} offset-y={25}
+    <popover class="shell" open={open} anchor-ref="zenithClock" anchor={props.side == "left" and "bottom-left" or "bottom-right"}
+        gravity={props.side == "left" and "top-left" or "top-right"} offset-x={props.side == "left" and -6 or 6} offset-y={25}
         open-on="click" grab="click" onopenchange={onOpenChange} aria-label={t("clock.panel")}>
-        <column class="drawer">
+        <column class="drawer" class:rail-right={props.side == "left"}>
             <box class="fillet">
                 <box class="fillet-cut fillet-cut-top" />
             </box>
@@ -217,6 +222,14 @@ end
         transform: translateX(-340px);
         transition-duration: var(--animation-duration-medium);
     }
+
+    .drawer.rail-right { align-items: flex-end; }
+    .rail-right .panel { border-radius: 25px 0 0 25px; }
+    .rail-right .fillet-cut { left: -25px; }
+    .rail-right .panel.mesh-surface-entering,
+    .rail-right .fillet.mesh-surface-entering,
+    .rail-right .panel.mesh-surface-exiting,
+    .rail-right .fillet.mesh-surface-exiting { transform: translateX(340px); }
 
     .heading {
         width: 100%;

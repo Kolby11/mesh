@@ -591,6 +591,32 @@ impl ShellComponent for FrontendSurfaceComponent {
         Ok(self.record_frontend_host_effects(Vec::new()))
     }
 
+    fn handle_surface_alias(
+        &mut self,
+        alias: &str,
+        action: &str,
+    ) -> Result<Option<Vec<CoreRequest>>, ComponentError> {
+        let handles_alias = self
+            .runtimes
+            .lock()
+            .unwrap()
+            .get_mut(self.root_instance_key())
+            .is_some_and(|runtime| runtime.has_script && runtime.script_ctx.has_handler("onSurfaceAlias"));
+        if !handles_alias {
+            return Ok(None);
+        }
+        let event = serde_json::json!({
+            "alias": alias,
+            "action": action,
+            "visible": self.visible,
+            "id": self.surface_id(),
+        });
+        self.run_script_call(None, "onSurfaceAlias", |ctx| {
+            ctx.call_handler("onSurfaceAlias", &[event]).map(|()| Vec::new())
+        })
+        .map(Some)
+    }
+
     fn handle_core_event(&mut self, event: &CoreEvent) -> Result<Vec<CoreRequest>, ComponentError> {
         if let CoreEvent::SurfaceVisibilityChanged {
             surface_id,

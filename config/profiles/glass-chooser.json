@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 3,
+  "from": {
+    "module": "@mesh/glass-chooser"
+  },
+  "settings": {
+    "shell": {
+      "theme": {
+        "active": "@mesh/liquid-glass:liquid-glass"
+      }
+    }
+  }
+}

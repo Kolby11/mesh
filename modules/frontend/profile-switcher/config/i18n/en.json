@@ -1,6 +1,6 @@
 {
-  "shell": "Shell",
-  "active": "Shell: {name}",
-  "switch": "Switch shell",
-  "switch-current": "Switch shell, current {name}"
+  "shell": "Preset",
+  "active": "Preset: {name}",
+  "switch": "Switch preset",
+  "switch-current": "Switch preset, current {name}"
 }

@@ -1,8 +1,8 @@
 {
-  "theme.pinned": "Tento shell má vlastnú tému",
-  "theme.shared": "Túto tému používajú všetky vaše shelly",
-  "theme.pin": "Ponechať len pre tento shell",
-  "theme.unpin": "Použiť vo všetkých shelloch",
+  "theme.pinned": "Táto predvoľba má vlastnú tému",
+  "theme.shared": "Predvoľby bez vlastnej témy zdieľajú túto tému",
+  "theme.pin": "Ponechať pre túto predvoľbu",
+  "theme.unpin": "Nastaviť ako spoločnú tému",
   "theme.current": "Téma: {name}",
   "coverage.summary": "Mení vzhľad {tuned} častí tohto shellu. Ďalších {defaults} má štandardný vzhľad.",
   "coverage.independent": "Časti s vlastným vzhľadom: {count}.",

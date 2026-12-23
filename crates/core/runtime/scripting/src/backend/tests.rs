@@ -1890,7 +1890,7 @@ mesh.exec = function(program, args)
     if args[1] == "eval" then
         table.insert(evals, args[2])
         for line in string.gmatch(args[2], "[^\n]+") do
-            local disabled_name = string.match(line, 'output = "([^"]+)", disable = true')
+            local disabled_name = string.match(line, 'output = "([^"]+)", disabled = true')
             if disabled_name then
                 for _, m in monitors do
                     if m.name == disabled_name then m.disabled = true end
@@ -2100,7 +2100,7 @@ fn bundled_hyprland_display_disables_and_reenables_outputs_in_profiles() {
     assert_eq!(evals().raw_len(), 1);
     assert_eq!(
         evals().get::<String>(1).unwrap(),
-        r#"hl.monitor({ output = "eDP-2", disable = true })"#
+        r#"hl.monitor({ output = "eDP-2", disabled = true })"#
     );
     let state = ctx.run_poll().unwrap().unwrap();
     assert_eq!(state["outputs"].as_array().map(Vec::len), Some(3), "disabled outputs stay visible via monitors all");
@@ -2134,7 +2134,7 @@ fn bundled_hyprland_display_disables_and_reenables_outputs_in_profiles() {
     assert_eq!(evals().raw_len(), before + 1);
     assert_eq!(
         evals().get::<String>(before + 1).unwrap(),
-        r#"hl.monitor({ output = "eDP-2", disable = true })"#
+        r#"hl.monitor({ output = "eDP-2", disabled = true })"#
     );
     let state = ctx.run_poll().unwrap().unwrap();
     assert_eq!(state["active_profile"], "Docked");
@@ -2166,7 +2166,7 @@ fn bundled_hyprland_display_disables_and_reenables_outputs_in_profiles() {
     let lines: Vec<&str> = code.lines().collect();
     assert_eq!(lines.len(), 2, "{code}");
     assert!(lines[0].contains(r#"output = "eDP-2", mode = "2880x1800@120""#), "enable must precede disable: {code}");
-    assert_eq!(lines[1], r#"hl.monitor({ output = "DP-1", disable = true })"#);
+    assert_eq!(lines[1], r#"hl.monitor({ output = "DP-1", disabled = true })"#);
     drop(ctx);
 
     // A new Hyprland session restores the disabled state when another monitor is connected,
@@ -2177,9 +2177,9 @@ fn bundled_hyprland_display_disables_and_reenables_outputs_in_profiles() {
     next.ensure_lua().unwrap().load(r#"session = "second""#).exec().unwrap();
     next.call_init().unwrap();
     let restored = next.ensure_lua().unwrap().globals().get::<Table>("evals").unwrap().get::<String>(1).unwrap();
-    assert!(restored.contains(r#"output = "DP-1", disable = true"#), "{restored}");
-    assert!(restored.contains(r#"output = "DP-2", disable = true"#), "{restored}");
-    assert!(!restored.contains(r#"output = "eDP-2", disable = true"#), "{restored}");
+    assert!(restored.contains(r#"output = "DP-1", disabled = true"#), "{restored}");
+    assert!(restored.contains(r#"output = "DP-2", disabled = true"#), "{restored}");
+    assert!(!restored.contains(r#"output = "eDP-2", disabled = true"#), "{restored}");
     drop(next);
 
     let mut solo = BackendScriptContext::new_with_storage_root("@mesh/hyprland-display", &root);
@@ -2319,7 +2319,7 @@ end
     assert_eq!(evals(&lua).raw_len(), before + 1, "automatic profile applied without any run_poll");
     let applied_code = evals(&lua).get::<String>(before + 1).unwrap();
     assert!(applied_code.contains(r#"output = "DP-2""#) && applied_code.contains("transform = 1"), "{applied_code}");
-    assert!(applied_code.contains(r#"output = "eDP-2", disable = true"#), "{applied_code}");
+    assert!(applied_code.contains(r#"output = "eDP-2", disabled = true"#), "{applied_code}");
     assert_eq!(task_run.state.unwrap()["active_profile"], "Docked");
     drop(ctx);
 
@@ -3107,6 +3107,43 @@ end
         call.get::<Table>("args").unwrap().get::<String>(1).unwrap(),
         "set-volume"
     );
+}
+
+#[test]
+fn bundled_audio_toggle_reads_the_result_even_with_a_monitor() {
+    let mut ctx = BackendScriptContext::new_with_capabilities(
+        "@mesh/pipewire-audio",
+        ["pipewire.observe".to_string()],
+    );
+    ctx.set_event_registry(audio_event_registry());
+    ctx.load_script(&bundled_backend_script(
+        "../../../../modules/backend/pipewire-audio/src/main.luau",
+    ))
+    .unwrap();
+    ctx.ensure_lua()
+        .unwrap()
+        .load(
+            r#"
+local muted = false
+mesh.pipewire_subscribe = function() return { program = "pipewire" } end
+mesh.exec = function(_, args)
+    if args[1] == "set-mute" then muted = not muted end
+    local output = "Volume: 0.51" .. (muted and " [MUTED]" or "")
+    return { success = true, stdout = output, stderr = "", code = 0 }
+end
+"#,
+        )
+        .exec()
+        .unwrap();
+    ctx.call_init().unwrap();
+    ctx.run_poll().unwrap();
+    for muted in [true, false] {
+        let outcome = ctx
+            .run_command_finished("toggle-mute", &serde_json::json!({}))
+            .unwrap();
+        let state = outcome.state.expect("mute must publish state");
+        assert_eq!(state.get("muted").and_then(|v| v.as_bool()), Some(muted));
+    }
 }
 
 #[test]
@@ -7496,9 +7533,9 @@ async fn task_exec_latency_profile() {
 const WPCTL_STATUS_WITH_STREAM_PORTS: &str = "PipeWire 'pipewire-0' [1.4.0]
 Audio
  ├─ Sinks:
- │  *   57. Speaker                                [vol: 0.50]
+ │  *   57. Speaker                                [vol: 0.50 MUTED]
  ├─ Sources:
- │  *   58. Microphone                             [vol: 0.80]
+ │  *   58. Microphone                             [vol: 0.80] [MUTED]
  └─ Streams:
         107. cava
              69. input_FL        < ALC257 Analog:monitor_FL	[paused]
@@ -7550,6 +7587,9 @@ fn bundled_wpctl_audio_devices_reads_streams_without_their_ports() {
     let mut ctx = wpctl_audio_devices(&["pipewire.observe"]);
     ctx.call_init().unwrap();
     let state = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(state["sinks"][0]["muted"], true);
+    assert_eq!(state["sources"][0]["muted"], true);
+    assert_eq!(state["sinks"][0]["volume"], 50);
     let streams: Vec<_> = state["streams"]
         .as_array()
         .unwrap()

@@ -2,6 +2,13 @@ use super::common::*;
 use super::*;
 
 #[test]
+fn shell_tests_default_to_in_memory_presentation() {
+    let shell = Shell::new();
+    assert!(!shell.presentation_engine.supports_blocking_dispatch());
+    assert!(shell.presentation_engine.popup_supported());
+}
+
+#[test]
 fn shell_module_manifest_discovery_is_deterministic_and_stops_at_module_roots() {
     let first_root = tempfile::tempdir().unwrap();
     let second_root = tempfile::tempdir().unwrap();

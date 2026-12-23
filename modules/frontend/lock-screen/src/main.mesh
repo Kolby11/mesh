@@ -1,16 +1,55 @@
+<props>
+{ modern = { type = "bool", default = false }, forest = { type = "bool", default = false } }
+</props>
+
 <template>
-    <column class="lock">
+    <column class="lock" class:modern={props.modern} class:forest={props.forest}>
         {#if wallpaper ~= ""}
             <image class="lock-layer lock-wallpaper" src={wallpaper} alt="" aria-hidden="true" />
             <box class="lock-layer lock-scrim" aria-hidden="true" />
         {/if}
+        {#if props.forest}
+            <row class="identity"><icon name="lock" size="19" /><text>{displayName()}</text></row>
+        {/if}
+        {#if props.modern}
+            <box class="notch"><icon name="lock" size="18" /></box>
+            <column class="stack" aria-label={clockLabel()}>
+                <text class="stamp">{dateText()}</text>
+                <text class="digits">{hours()}</text>
+                <text class="digits minutes">{minutes()}</text>
+            </column>
+            {#if track.has_track}
+                <row class="music">
+                    <column class="album">
+                        {#if track.art ~= ""}<image class="sleeve" src={track.art} alt="" />{/if}
+                        <text class="song">{track.title}</text>
+                        <text class="by">{track.artist}</text>
+                        <box class="rail"><box class="played" style:width={progress} /></box>
+                        <row class="times"><text>{elapsed}</text><text>{duration}</text></row>
+                        <row class="transport">
+                            <button class="skip" onclick={previousTrack} aria-label={t("media.previous")}><icon name="media-skip-backward" size="16" /></button>
+                            <button class="skip" onclick={onPlayPause} aria-label={mediaAction()}><icon name={track.icon} size="22" /></button>
+                            <button class="skip" onclick={nextTrack} aria-label={t("media.next")}><icon name="media-skip-forward" size="16" /></button>
+                        </row>
+                    </column>
+                    {#if #verses > 0}
+                        <column class="lyrics">
+                            {#for line in verses key={line.id}}
+                                <text class="lyric" class:current={line.id == 0} style:opacity={line.alpha}>{line.words}</text>
+                            {/for}
+                        </column>
+                    {/if}
+                </row>
+            {/if}
+        {:else}
         <column class="clock" aria-label={clockLabel()}>
             <text class="clock-time">{timeText()}</text>
             <text class="clock-date">{dateText()}</text>
         </column>
 
+        {/if}
         <column class="card" class:card-shake={shaking}>
-            <box class="avatar" aria-hidden="true">
+            <box hidden={props.forest or props.modern} class="avatar" aria-hidden="true">
                 {#if avatarPath() ~= ""}
                     <image class="avatar-image" src={avatarPath()} alt="" />
                 {:else if initials() ~= ""}
@@ -19,7 +58,7 @@
                     <icon class="avatar-glyph" name="avatar-default" size="48" />
                 {/if}
             </box>
-            <text class="user">{displayName()}</text>
+            <text hidden={props.forest or props.modern} class="user">{displayName()}</text>
             <row class="field-row">
                 <password
                     class="field"
@@ -28,7 +67,7 @@
                     value={password}
                     oninput={onInput}
                     onkeydown={onKey}
-                    placeholder={t("lock.placeholder")}
+                    placeholder={props.forest and t("lock.password") or t("lock.placeholder")}
                     aria-label={t("lock.password")}
                     disabled={busy()}
                 />
@@ -36,7 +75,18 @@
                     <icon class="submit-glyph" name="go-next" size="20" />
                 </button>
             </row>
-            {#if lock.caps_lock}
+            {#if props.forest}
+                <row class="readouts">
+                    <icon name="input-keyboard" size="18" />
+                    <text>{localeLabel()}</text>
+                    <text>{t(lock.caps_lock and "lock.caps" or "lock.caps_off")}</text>
+                </row>
+                <row class="readouts">
+                    <icon name="computer" size="18" /><text>{cpuText}</text>
+                    <icon name="memory" size="18" /><text>{ramText}</text>
+                    <icon name="battery-full" size="18" /><text>{powerText}</text>
+                </row>
+            {:else if lock.caps_lock}
                 <row class="caps" role="status">
                     <icon class="caps-glyph" name="dialog-warning" size="16" />
                     <text class="caps-text">{t("lock.caps")}</text>
@@ -45,7 +95,7 @@
             <text class="message" class:message-error={hasError()} role="status" aria-live="polite">{message()}</text>
         </column>
 
-        <row class="widgets">
+        <row hidden={props.forest or props.modern} class="widgets">
             {#if hasMedia()}
                 <row class="widget media" aria-label={t("lock.media.label", { title = mediaTitle() })}>
                     <text class="media-title">{mediaTitle()}</text>
@@ -71,6 +121,20 @@ local media = require("@mesh/media/model")
 local notifications = require("@mesh/notifications/model")
 local theme = require("mesh.theme")
 
+cpuText = "—"
+ramText = "—"
+powerText = "—"
+if props.forest then
+    local system = require("@mesh/system/model")
+    local power = require("@mesh/power/model")
+    effect(function()
+        local cpu, ram, cell = system.cpu(), system.memory(), power.battery()
+        cpuText = cpu.available and cpu.text or "—"
+        ramText = ram.available and ram.text or "—"
+        powerText = cell.present and cell.text or t("lock.ac")
+    end)
+end
+
 local SHAKE_MS = 420
 
 -- A lock surface hides the whole session, so it paints the configured
@@ -78,6 +142,10 @@ local SHAKE_MS = 420
 wallpaper = ""
 effect(function()
     local image = theme.backdrop_image
+    if props.modern then
+        local song = media.now_playing()
+        if song.has_track and song.art ~= "" then image = song.art end
+    end
     wallpaper = type(image) == "string" and image or ""
 end)
 
@@ -85,6 +153,47 @@ password = ""
 shaking = false
 clock_now = os.time()
 wait_seconds = 0
+track = media.now_playing()
+verses = {}
+elapsed = ""
+duration = ""
+progress = "0%"
+function hours() return os.date("%H",clock_now) end
+function minutes() return os.date("%M",clock_now) end
+function previousTrack() media.previous() end
+function nextTrack() media.next() end
+if props.modern then
+    local ok, source = pcall(require, "mesh.insights")
+    local cached, data
+    local function refresh()
+        local song = media.now_playing()
+        track = song
+        progress = tostring(math.floor(song.progress * 100)) .. "%"
+        elapsed = media.duration(song.position)
+        duration = media.duration(song.length)
+        local payload = ok and source.lyrics or ""
+        if cached ~= payload then
+            cached = payload
+            local valid, decoded = pcall(mesh.json.decode, payload)
+            data = valid and decoded or nil
+        end
+        local rows = {}
+        if type(data) == "table" and type(data.lines) == "table" and data.title == song.title and data.artist == song.artist and string.match(song.player, "^spotify") then
+            local index = 0
+            for i, line in ipairs(data.lines) do
+                if line[1] > song.position then break end
+                index = i
+            end
+            for offset = -3, 3 do
+                local line = data.lines[index + offset]
+                table.insert(rows, {id=offset, words=line and line[2] or "", alpha=tostring(1 - math.abs(offset)*0.28)})
+            end
+        end
+        verses = rows
+    end
+    effect(refresh)
+    task.every(1000, refresh)
+end
 
 local seen_failures = 0
 local shake_generation = 0
@@ -149,11 +258,17 @@ function message()
     return ""
 end
 
+function localeLabel() return mesh.locale.current() end
+
 function timeText()
     return mesh.locale.format_time(clock_now)
 end
 
 function dateText()
+    if props.forest then
+        return mesh.locale.format_weekday(clock_now) .. "  ·  " .. os.date("%d",clock_now)
+            .. " " .. mesh.locale.format_month(clock_now) .. " " .. os.date("%Y",clock_now)
+    end
     return mesh.locale.format_date(clock_now, "full")
 end
 
@@ -462,4 +577,46 @@ end
     .media-toggle:focus-visible {
         background: var(--color-surface-container-highest);
     }
+    .forest { gap: 20px; font-family: "JetBrainsMono Nerd Font"; }
+    .identity, .readouts { align-items: center; gap: 15px; font-size: 18px; color: var(--color-primary); }
+    .readouts { color: var(--color-on-surface); font-size: 16px; }
+    .forest .clock { gap: 22px; }
+    .forest .clock-time { font-size: 92px; font-family: "JetBrainsMono Nerd Font"; font-weight: 600; color: var(--color-primary); }
+    .forest .clock-date { font-size: 19px; }
+    .forest .card { padding: 8px; width: 390px; gap: 16px; border: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
+    .forest .field-row { width: 250px; }
+    .forest .field { border-radius: 0; border: 0; border-bottom: 2px solid var(--color-primary); background: transparent; font-size: 18px; text-align: center; }
+    .forest .submit { background: transparent; color: var(--color-primary); }
+    .modern { gap: 30px; background: #101010; color: #f0f1f5; }
+    .modern .lock-wallpaper { filter: blur(65px); }
+    .modern .lock-scrim { background: #080808aa; }
+    .modern .card { padding: 8px; background: transparent; border: 0px solid transparent; box-shadow: none; backdrop-filter: none; }
+    .notch { position: absolute; top: 0px; width: 250px; height: 42px; border-radius: 0px 0px 20px 20px; background: #101010; align-items: center; justify-content: center; }
+    .stack { align-items: center; }
+    .stamp { font-size: 16px; height: 25px; }
+    .digits { font-size: 156px; font-weight: 800; height: 144px; line-height: 1; }
+    .minutes { opacity: 0.48; }
+    .music { align-items: center; gap: 46px; }
+    .album { width: 196px; gap: 4px; }
+    .sleeve { width: 196px; height: 196px; border-radius: 23px; object-fit: cover; margin-bottom: 6px; }
+    .song, .by, .lyric { text-wrap: none; text-overflow: ellipsis; overflow: hidden; width: 100%; }
+    .song { font-size: 16px; font-weight: 700; }
+    .by { color: #c9c9ce; font-size: 14px; }
+    .rail { width: 100%; height: 4px; background: #ffffff44; border-radius: 2px; margin-top: 6px; }
+    .played { height: 4px; background: white; border-radius: 2px; }
+    .times { justify-content: space-between; width: 100%; font-size: 11px; }
+    .transport { width: 100%; justify-content: center; gap: 16px; }
+    .skip { width: 38px; height: 38px; border-radius: 19px; align-items: center; justify-content: center; background: transparent; color: white; }
+    .skip:hover { background: #ffffff20; }
+    .lyrics { width: 465px; gap: 6px; }
+    .lyric { height: 34px; font-size: 21px; font-weight: 700; }
+    .current { color: white; }
+    @container (max-height: 860px) {
+        .modern { gap: 12px; }
+        .digits { font-size: 98px; height: 92px; }
+        .sleeve { height: 120px; width: 120px; }
+        .lyric { height: 25px; font-size: 17px; }
+    }
+    @container (max-width: 780px) { .lyrics { display: none; } }
+    @container (max-height: 630px) { .music { display: none; } }
 </style>

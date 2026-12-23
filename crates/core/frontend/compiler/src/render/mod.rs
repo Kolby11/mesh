@@ -1372,7 +1372,9 @@ fn build_unwrapped_element_node(
     });
     let children = &mut *node.children;
     children.reserve(fixed_child_count(&element.children));
+    let mut follows_fragment = false;
     for (index, child) in element.children.iter().enumerate() {
+        let start = children.len();
         let previous = selective.map(|(parent, ids)| (&parent.children[index], ids));
         append_widget_nodes(
             children,
@@ -1386,6 +1388,18 @@ fn build_unwrapped_element_node(
             composition,
             previous,
         );
+        // A fragment can change the number of rendered siblings on each
+        // keystroke. Use the same stable key path as keyed rows, with a
+        // distinct prefix for the input's fixed position in the template.
+        if matches!(child, TemplateNode::If(_) | TemplateNode::For(_)) {
+            follows_fragment = true;
+        } else if follows_fragment
+            && matches!(child, TemplateNode::Element(element) if element.tag == "input")
+            && let Some(input) = children.get_mut(start)
+            && input.loop_identity().is_none()
+        {
+            input.set_loop_identity(format!("input:{index}"));
+        }
     }
     children.extend(mesh_core_elements::control_part_nodes(tag));
 

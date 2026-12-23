@@ -1,0 +1,6 @@
+{
+  "files": "SÚBORY", "terminal": "TERMINÁL", "browser": "PREHLIADAČ", "chat": "DISCORD", "games": "STEAM", "library": "HEROIC", "music": "HUDBA",
+  "files.detail": "SÚBOROVÝ SYSTÉM", "terminal.detail": "PRÍKAZOVÝ RIADOK", "browser.detail": "PRÍSTUP NA SIEŤ", "chat.detail": "KOMUNIKÁCIA",
+  "games.detail": "KNIŽNICA HIER", "library.detail": "EXTERNÁ KNIŽNICA", "music.detail": "ZVUKOVÝ SYSTÉM",
+  "missing": "NENAINŠTALOVANÉ"
+}

@@ -9,7 +9,12 @@
     "uses": {
       "modules": {
         "@mesh/media": ">=0.1.0",
-        "@mesh/notifications": ">=0.1.0"
+        "@mesh/notifications": ">=0.1.0",
+        "@mesh/system": ">=0.1.0",
+        "@mesh/system-interface": ">=1.0",
+        "@mesh/power-interface": ">=1.0",
+        "@mesh/power": ">=0.1.0",
+        "@mesh/insights-interface": "^1.0.0"
       },
       "interfaces": {
         "mesh.session-lock": ">=1.0",
@@ -17,7 +22,10 @@
       },
       "optionalInterfaces": {
         "mesh.media": ">=1.0",
-        "mesh.notifications": ">=1.0"
+        "mesh.notifications": ">=1.0",
+        "mesh.system": ">=1.0",
+        "mesh.power": ">=1.0",
+        "mesh.insights": ">=1.0"
       },
       "capabilities": [
         "shell.surface",
@@ -27,11 +35,31 @@
         "service.session-lock.authenticate",
         "service.media.read",
         "service.media.control",
-        "service.notifications.read"
+        "service.notifications.read",
+        "service.system.read",
+        "service.power.read",
+        "service.insights.read"
       ],
       "resources": {
         "icons": [
           "@mesh/icons-material-symbols"
+        ]
+      },
+      "iconRequirements": {
+        "required": [
+          "avatar-default",
+          "battery-full",
+          "computer",
+          "dialog-warning",
+          "go-next",
+          "input-keyboard",
+          "lock",
+          "media-skip-backward",
+          "media-skip-forward",
+          "memory",
+          "preferences-system-notifications",
+          "media-playback-pause",
+          "media-playback-start"
         ]
       }
     },

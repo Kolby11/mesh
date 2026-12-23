@@ -66,9 +66,9 @@ stops = joints
 </script>
 
 <style>
-    .yard-map { position: relative; width: 1920px; height: 1080px; font-family: "TeX Gyre Heros Cn", sans-serif; }
-    .yard-grid-v { position: absolute; width: 1px; height: 1080px; background: var(--yard-grid); transition: none; }
-    .yard-grid-h { position: absolute; width: 1920px; height: 1px; background: var(--yard-grid); transition: none; }
+    .yard-map { position: relative; width: 100%; height: 100%; font-family: "TeX Gyre Heros Cn", sans-serif; }
+    .yard-grid-v { position: absolute; width: 1px; height: 100%; background: var(--yard-grid); transition: none; }
+    .yard-grid-h { position: absolute; width: 100%; height: 1px; background: var(--yard-grid); transition: none; }
     .yard-ghost { position: absolute; height: 14px; border-radius: 7px; transition: none; }
     .yard-ghost-orange { background: var(--yard-ghost-orange); }
     .yard-ghost-blue { background: var(--yard-ghost-blue); }
@@ -79,7 +79,7 @@ stops = joints
     .yard-legend {
         position: absolute;
         left: 60px;
-        top: 740px;
+        bottom: 60px;
         padding: 16px 20px;
         gap: 8px;
         border: 2px solid var(--yard-panel-edge);

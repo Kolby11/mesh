@@ -1,0 +1,78 @@
+<props>
+{ minimal = { type = "bool", default = false } }
+</props>
+<template>
+    <popover class="flyout" open={open} anchor-ref="power" open-on="click" grab="click" anchor="bottom" gravity="bottom" offset-y="5" aria-label={t("power")}>
+        <column class="power-card" class:minimal={props.minimal}>
+            <row class="meter-row">
+                <icon name="display-brightness-high" size="19" />
+                <text>{t("light")}</text>
+                <slider class="backlight" min="0" max="100" value={light.percent} onchange={adjust} disabled={not light.available} aria-label={t("light")} />
+                <text>{light.available and light.text or "—"}</text>
+            </row>
+            <text>{t("profile")}</text>
+            <row class="modes">
+                {#for mode in choices key={mode.id}}
+                    <button class="mode" class:chosen={mode.id == profile.profile} aria-pressed={mode.id == profile.profile} disabled={not mode.enabled} onclick={set(mode.id)}>
+                        <text>{mode.label}</text>
+                    </button>
+                {/for}
+            </row>
+            <row class="summary"><text>{t("battery")}</text><text>{battery.present and battery.text or t("mains")}</text></row>
+            {#if battery.present}
+                <box class="track"><box class="charge" style:width={battery.text} /></box>
+                {#for row in rows key={row.label}}
+                    <row class="detail"><text>{row.label}</text><text>{row.value}</text></row>
+                {/for}
+            {/if}
+        </column>
+    </popover>
+</template>
+<script lang="luau">
+local t = import("mesh.i18n","t")
+local power = require("@mesh/power/model")
+local raw = require("mesh.power")
+local brightness = require("@mesh/brightness/model")
+profile = require("mesh.power-profile")
+open = false
+choices = {}
+light = {}
+battery = {}
+rows = {}
+effect(function()
+    battery,light = power.battery(),brightness.level()
+    local modes = {}
+    for _,key in {"power-saver","balanced","performance"} do
+        table.insert(modes,{id=key,label=t(key=="power-saver" and "saver" or key),enabled=profile.available and table.find(profile.profiles,key) ~= nil})
+    end
+    choices = modes
+    rows = {
+        {label=t("state"),value=t(battery.percent == 100 and "full" or battery.charging and "charging" or "discharging")},
+        {label=t("remaining"),value=battery.minutes > 0 and string.format("%d:%02d",math.floor(battery.minutes/60),battery.minutes%60) or "—"},
+        {label=t("energy"),value=string.format("%.1f / %.1f Wh",raw.energy_now_watt_hours or 0,raw.energy_full_watt_hours or 0)},
+        {label=t("rate"),value=string.format("%.1f W",battery.watts)},
+    }
+end)
+function set(id) profile.set_profile(id) end
+function adjust(value) brightness.set(value) end
+</script>
+<style>
+    .power-card { width: 570px; padding: 22px 18px; gap: 11px; background: rgba(16,17,10,0.96); backdrop-filter: blur(18px); border: 1px solid #434433; border-radius: 20px; color: #e8e5d7; }
+    .meter-row, .modes, .summary, .detail { width: 100%; gap: 14px; align-items: center; justify-content: space-between; }
+    .backlight { flex-grow: 1; height: 28px; }
+    .track, .backlight::track { height: 6px; background: #39392e; }
+    .track { width: 100%; }
+    .charge, .backlight::fill { height: 6px; background: #cecb79; }
+    .backlight::thumb { width: 11px; height: 11px; background: #cecb79; border-radius: 6px; }
+    .mode { width: 158px; height: 36px; border-radius: 0; justify-content: center; background: transparent; color: #e8e5d7; }
+    .mode:disabled { opacity: 0.5; }
+    .mode:hover { background: #3a3b2b; }
+    .chosen { color: #cecb79; border-bottom: 2px solid #cecb79; }
+    .summary { border-top: 1px solid #414136; padding-top: 15px; }
+    .minimal { background: #1c2026; color: #f7f6fb; border: 0; backdrop-filter: none; border-radius: 30px; }
+    .minimal .mode { color: #f7f6fb; }
+    .minimal .mode:hover { background: #343940; }
+    .minimal .chosen { border-color: #f7f6fb; }
+    .minimal .charge, .minimal .backlight::thumb, .minimal .backlight::fill { background: #f7f6fb; }
+    .minimal .track, .minimal .backlight::track { background: #414751; }
+</style>

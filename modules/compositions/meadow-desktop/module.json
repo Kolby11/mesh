@@ -1,7 +1,7 @@
 {
   "name": "@mesh/meadow-desktop",
   "version": "0.1.0",
-  "description": "Meadow desktop, inspired by early-2000s computers: a blue taskbar with a green start button, quick launch, task buttons and a notification area, a two-column start menu, and a painted sky-and-hills desktop with shortcut icons.",
+  "description": "Meadow desktop, inspired by early-2000s computers: a blue taskbar with a green start button, quick launch, task buttons and a notification area, a two-column start menu, and desktop shortcuts over the selected wallpaper.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

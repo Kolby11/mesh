@@ -1,0 +1,17 @@
+{
+  "light": "Brightness",
+  "power": "Power",
+  "battery": "Battery",
+  "profile": "Power profile",
+  "remaining": "Remaining",
+  "charging": "Charging",
+  "state": "State",
+  "energy": "Energy",
+  "rate": "Rate",
+  "mains": "AC power",
+  "discharging": "Discharging",
+  "full": "Fully charged",
+  "saver": "Saver",
+  "balanced": "Balanced",
+  "performance": "Performance"
+}

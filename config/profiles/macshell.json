@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 3,
+  "from": {
+    "module": "@mesh/macshell"
+  },
+  "settings": {
+    "shell": {
+      "theme": {
+        "active": "@mesh/liquid-glass:liquid-glass"
+      },
+      "render": {
+        "backdrop": {
+          "image": "/home/kolby/Pictures/Wallpapers/mount_fuji.jpg"
+        }
+      }
+    }
+  }
+}

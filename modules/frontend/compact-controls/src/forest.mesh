@@ -1,0 +1,135 @@
+<template>
+    <column class="fr-card">
+        <text class="fr-date">{date}</text>
+        {#for item in stats key={item.name}}
+            <row class="fr-line">
+                <text class="fr-label">{item.name}</text>
+                <box class="fr-rail"><box class="fr-fill" style:width={item.width} /></box>
+                <text class="fr-amount">{item.value}</text>
+                <text class="fr-tail">{item.detail}</text>
+            </row>
+        {/for}
+        <row class="fr-line fr-gap">
+            <text class="fr-label">{t("volume")}</text>
+            <slider class="fr-level" min="0" max="100" value={volume.percent} onchange={setVolume} disabled={not volume.available} aria-label={t("volume")} />
+            <text class="fr-amount">{volume.text}</text>
+            <button class="fr-btn fr-end" onclick={mute} disabled={not volume.available}><text>{t(volume.muted and "unmute" or "mute")}</text></button>
+        </row>
+        <row class="fr-line">
+            <text class="fr-label">{t("display")}</text>
+            <slider class="fr-level" min="0" max="100" value={light.percent} onchange={setLight} disabled={not light.available} aria-label={t("light")} />
+            <text class="fr-amount">{light.available and light.text or "—"}</text>
+        </row>
+        <row class="fr-line">
+            <text class="fr-label">{t("profile")}</text>
+            <box class="fr-space" />
+            <button class="fr-btn" onclick={cycle} disabled={not profile.available} aria-label={t("profile")}><text>{profile.available and profile.profile .. " ↻" or "—"}</text></button>
+        </row>
+        <row class="fr-player">
+            {#if song.art ~= ""}
+                <image class="fr-art" src={song.art} alt="" />
+            {:else}
+                <box class="fr-art"><icon name="audio-x-generic" size="32" /></box>
+            {/if}
+            <column class="fr-copy">
+                <text class="fr-track">{song.has_track and song.title or t("silent")}</text>
+                <text class="fr-track">{song.artist}</text>
+                <text class="fr-accent">{song.player}</text>
+            </column>
+            <box class="fr-space" />
+            <button class="fr-btn" onclick={previous} disabled={not song.has_track} aria-label={t("previous")}><icon name="media-skip-backward" size="22" /></button>
+            <button class="fr-btn" onclick={play} disabled={not song.has_track} aria-label={t("play")}><icon name={song.icon} size="23" /></button>
+            <button class="fr-btn" onclick={nextSong} disabled={not song.has_track} aria-label={t("next")}><icon name="media-skip-forward" size="22" /></button>
+        </row>
+        <column class="fr-wave" aria-hidden="true">
+            <shape class="fr-bands" type="bars" min="0.11" values={visual.bars} />
+            <shape class="fr-bands fr-down" type="bars" min="0.11" values={visual.bars} />
+        </column>
+        <row class="fr-actions">
+            <button class="fr-btn" onclick={quiet} aria-label={t("quiet")}><icon name={dnd and "notifications-disabled" or "notifications"} size="20" /></button>
+            <button class="fr-btn" onclick={wallpaper} aria-label={t("walls")}><icon name="preferences-desktop-wallpaper" size="21" /></button>
+            <button class="fr-btn" onclick={settings} aria-label={t("settings")}><icon name="settings" size="21" /></button>
+            <button class="fr-btn" ref="power" aria-haspopup="true" aria-label={t("power")}><icon name="system-shutdown" size="21" /><Power /></button>
+        </row>
+    </column>
+</template>
+<script lang="luau">
+local t = import("mesh.i18n","t")
+local Power = require("@mesh/power-flyout")
+local system = require("@mesh/system/model")
+local sound = require("@mesh/audio/model")
+local backlight = require("@mesh/brightness/model")
+local media = require("@mesh/media/model")
+local inbox = require("@mesh/notifications/model")
+local clock = require("@mesh/clock/model")
+profile = require("mesh.power-profile")
+visual = require("mesh.visualizer")
+date = ""
+stats = {}
+volume = {}
+light = {}
+song = {}
+dnd = false
+local function tick()
+    local c = clock.parts()
+    date = mesh.locale.lower(c.weekday_short .. " " .. c.dd .. " " .. c.month_short .. " " .. c.hh .. ":" .. c.mm .. ":" .. c.ss)
+end
+tick()
+task.every(1000,tick)
+local function metric(label,data,detail)
+    local present = data.available and data.present ~= false
+    return {name = label, width = tostring(data.percent).."%", value = present and tostring(data.percent).."%" or "—",detail = present and detail or ""}
+end
+effect(function()
+    local cpu,mem,gpu = system.cpu(),system.memory(),system.gpu()
+    stats = {
+        metric("cpu",cpu,cpu.temperature and tostring(cpu.temperature).."°C" or ""),
+        metric(mesh.locale.lower(t("memory")),mem,mem.used_text .. "/" .. mem.total_text),
+        metric("gpu",gpu,gpu.temperature and tostring(gpu.temperature).."°C" or ""),
+    }
+    volume,light,song,dnd = sound.volume(),backlight.level(),media.now_playing(),inbox.status().dnd
+end)
+function setVolume(v) sound.set(v) end
+function setLight(v) backlight.set(v) end
+function mute() sound.toggle_mute() end
+function cycle()
+    local modes = profile.profiles
+    for i,mode in modes do if mode == profile.profile then profile.set_profile(modes[i%#modes+1]) return end end
+end
+function quiet() inbox.toggle_dnd() end
+function previous() media.previous() end
+function nextSong() media.next() end
+function play() media.toggle() end
+local function show(id)
+    mesh.shell.hide_surface("@mesh/compact-controls")
+    mesh.shell.show_surface(id)
+end
+function settings() show("@mesh/settings") end
+function wallpaper() show("@mesh/wallpaper-parallax") end
+</script>
+<style>
+    .fr-card { width: 610px; padding: 10px 18px 14px; gap: 4px; background: var(--console-panel); backdrop-filter: blur(18px); border: 1px solid var(--console-rim); border-radius: var(--console-radius); color: var(--console-ink); font-family: "JetBrainsMono Nerd Font"; font-size: 15px; }
+    .fr-date { align-self: center; border-bottom: 2px solid var(--console-rule); margin-bottom: 11px; height: 27px; }
+    .fr-line, .fr-actions, .fr-player { align-items: center; width: 100%; height: 28px; gap: 10px; }
+    .fr-gap { margin-top: 9px; }
+    .fr-label { width: 104px; }
+    .fr-rail, .fr-level { width: 246px; }
+    .fr-rail, .fr-level::track { height: 6px; background: var(--console-meter); }
+    .fr-fill, .fr-level::fill { height: 6px; background: var(--console-accent); }
+    .fr-level::thumb { width: 11px; height: 11px; border-radius: 6px; background: var(--console-accent); }
+    .fr-amount { width: 52px; text-align: right; }
+    .fr-tail, .fr-end { width: 135px; text-align: right; font-size: 13px; }
+    .fr-space { flex-grow: 1; }
+    .fr-player { height: 82px; }
+    .fr-art { width: 72px; height: 72px; object-fit: cover; background: var(--console-art); align-items: center; justify-content: center; }
+    .fr-copy { gap: 2px; }
+    .fr-track, .fr-accent { max-width: 310px; text-wrap: none; text-overflow: ellipsis; height: 22px; }
+    .fr-btn, .fr-accent { color: var(--console-accent); }
+    .fr-btn { background: transparent; padding: 3px 7px; min-width: 34px; min-height: 28px; justify-content: center; align-items: center; }
+    .fr-btn:hover { background: var(--console-hover); }
+    .fr-btn:disabled { opacity: 0.45; }
+    .fr-wave { width: 100%; height: 32px; }
+    .fr-bands { width: 100%; height: 16px; gap: 3px; background: var(--console-accent); border-radius: 2px; }
+    .fr-down { transform: scaleY(-1); }
+    .fr-actions { justify-content: space-around; height: 36px; }
+</style>

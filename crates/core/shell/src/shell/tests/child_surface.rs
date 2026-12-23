@@ -955,6 +955,39 @@ fn child_surface_reopen_cancels_pending_exit_transition() {
 }
 
 #[test]
+fn deferring_and_cancelling_a_child_hide_preserves_parent_animations() {
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    let state = Arc::new(Mutex::new(PopoverHarnessState::default()));
+    shell.register_component(Box::new(PopoverHarnessComponent::new(state.clone())));
+    render_components_until_child_popup(&mut shell);
+    let child_id = shell.components[0].children[0].target.surface_id.clone();
+    state.lock().unwrap().surface_exits.clear();
+
+    shell.hide_popover(child_id.clone(), true).unwrap();
+    assert!(shell.pending_popover_hides.contains_key(&child_id));
+    assert!(state.lock().unwrap().surface_exits.is_empty());
+    assert!(shell.cancel_pending_popover_hide(&child_id));
+    assert!(state.lock().unwrap().surface_exits.is_empty());
+}
+
+#[test]
+fn deferring_and_cancelling_a_top_level_popover_hide_clears_its_exit() {
+    let mut shell = Shell::new();
+    let state = Arc::new(Mutex::new(PopoverHarnessState::default()));
+    shell.register_component(Box::new(PopoverHarnessComponent::new(state.clone())));
+    shell.components[0].parent.popup_parent_surface = Some("@test/anchor".into());
+    let id = shell.components[0].parent.surface_id.clone();
+    state.lock().unwrap().surface_exits.clear();
+
+    shell.hide_popover(id.clone(), true).unwrap();
+    assert_eq!(state.lock().unwrap().surface_exits, [false]);
+    assert!(shell.cancel_pending_popover_hide(&id));
+    assert_eq!(state.lock().unwrap().surface_exits, [false, false]);
+}
+
+#[test]
 fn parent_pointer_leave_defers_child_popover_close() {
     let mut shell = Shell::new();
     shell.presentation_engine =

@@ -1,0 +1,32 @@
+{
+  "name": "@mesh/modern-reserve",
+  "version": "0.1.0",
+  "description": "Keep the compact bar clear while the player expands over windows.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "capabilities": [
+        "shell.surface"
+      ]
+    },
+    "entry": "src/main.mesh",
+    "surface": {
+      "layer": "top",
+      "anchor": "top",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Compact bar space"
+        }
+      ]
+    },
+    "theme": {
+      "independent": true
+    }
+  }
+}

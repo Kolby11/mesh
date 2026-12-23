@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 3,
+  "revision": 1,
+  "from": {
+    "module": "@mesh/dark-modern"
+  },
+  "roots": {},
+  "backgroundServices": [],
+  "providers": {},
+  "resources": {},
+  "nodeSlots": {},
+  "settings": {
+    "shell": {
+      "theme": {
+        "active": "@mesh/ink:ink"
+      },
+      "render": {
+        "backdrop": {
+          "image": "/home/kolby/Pictures/Wallpapers/rocket-launch-clouds.jpeg"
+        }
+      },
+      "fonts": {
+        "ui_family": "Inter"
+      }
+    }
+  }
+}

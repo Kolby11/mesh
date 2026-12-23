@@ -1,11 +1,11 @@
 <props>
 {
-    side = { type = "enum", options = { "bottom", "top", "right", "bottom-end", "top-end" }, default = "bottom" },
+    side = { type = "enum", options = { "bottom", "top", "right", "left", "bottom-end", "top-end" }, default = "bottom" },
     trigger_color = { type = "color", default = "var(--color-on-surface)", label = "Trigger foreground" },
     trigger_hover = { type = "color", default = "var(--color-surface-container-high)", label = "Trigger hover background" },
     label = { type = "string", default = "", label = "Text shown beside the trigger icon" },
     tab_index = { type = "number", default = 0, min = 0, max = 1000, step = 1, label = "Tab order position (0 = visual order)" },
-    menu_surface = { type = "color", default = "var(--effect-backdrop-blur-popup-background)", label = "Menu background" },
+    menu_surface = { type = "color", default = "var(--color-surface)", label = "Menu background" },
     menu_outline = { type = "color", default = "var(--color-outline-variant)", label = "Menu border" },
     menu_radius = { type = "size", default = "var(--radius-lg)", label = "Menu corner radius" },
     menu_ink = { type = "color", default = "var(--color-on-surface)", label = "Row text" },
@@ -50,16 +50,10 @@ function close()
     if menu then menu.close() end
 end
 
--- Matches the Settings Shell Layout cards and the profile menu.
-local ACRONYMS = { crt = "CRT", ui = "UI", os = "OS" }
+local presets = require("@mesh/presets/model")
 
 effect(function()
-    local active = packages.active_profile or ""
-    local words = {}
-    for word in string.gmatch(active, "[^-_%s]+") do
-        words[#words + 1] = ACRONYMS[word] or (string.upper(string.sub(word, 1, 1)) .. string.sub(word, 2))
-    end
-    local name = table.concat(words, " ")
+    local name = presets.name(packages.active_profile or "")
     title_label = name == "" and t("shell") or t("active", {name = name})
     accessible_label = name == "" and t("switch") or t("switch-current", {name = name})
 end)

@@ -513,4 +513,12 @@ end
     .pocket-pill-danger { flex-grow: 0; background: var(--pocket-danger); color: var(--pocket-night); border: 1px solid var(--pocket-danger); }
     .pocket-pill-danger:hover { background: var(--pocket-coral); }
     .pocket-confirm { height: 22px; padding-left: 10px; font-size: 15px; font-weight: 600; }
+
+    @container (max-height: 880px) {
+        .pocket-stack { gap: 8px; }
+        .pocket-card { padding: 10px 16px; gap: 8px; }
+        .pocket-round { width: 52px; height: 52px; }
+        .pocket-toggle { gap: 4px; }
+        .pocket-empty { flex-direction: row; }
+    }
 </style>

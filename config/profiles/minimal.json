@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 3,
+  "revision": 4,
+  "from": {
+    "module": "@mesh/minimal"
+  },
+  "roots": {},
+  "backgroundServices": [],
+  "providers": {},
+  "resources": {},
+  "nodeSlots": {},
+  "settings": {
+    "shell": {
+      "fonts": {
+        "base_size": 16,
+        "shell_scale": 100,
+        "ui_family": "Google Sans Flex"
+      },
+      "i18n": {
+        "hour_cycle": "h23"
+      },
+      "render": {
+        "backdrop": {
+          "image": "/home/kolby/projects/mesh/modules/themes/prism/ribbon.jpg"
+        }
+      }
+    }
+  }
+}

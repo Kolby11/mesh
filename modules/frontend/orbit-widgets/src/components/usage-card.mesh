@@ -39,6 +39,9 @@ end)
 .usage-glyph { width: 24px; height: 24px; color: var(--color-on-surface); }
 .usage-label { font-size: 12px; font-weight: 700; }
 .usage-space { flex-grow: 1; }
-.usage-value { font-size: 32px; font-weight: 700; }
+.usage-value { height: 46px; font-size: 32px; line-height: 1.2; font-weight: 700; }
 .usage-caption { font-size: 12px; white-space: normal; color: var(--color-on-surface-variant); }
+@container (max-width: 1180px) {
+    .usage-card { height: 136px; padding: 14px 18px; }
+}
 </style>

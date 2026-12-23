@@ -8,6 +8,7 @@
     "entry": "src/main.mesh",
     "uses": {
       "modules": {
+        "@mesh/presets": ">=0.1.0",
         "@mesh/workspaces": ">=0.1.0",
         "@mesh/network": ">=0.1.0",
         "@mesh/power": ">=0.1.0",
@@ -55,6 +56,7 @@
         ]
       },
       "interfaces": {
+        "mesh.theme": ">=1.0",
         "mesh.packages": ">=1.0"
       }
     },

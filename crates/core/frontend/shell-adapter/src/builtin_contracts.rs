@@ -316,6 +316,7 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
             ("modules", "object[]"),
             ("providers", "object"),
             ("profiles", "string[]"),
+            ("profile_details", "object"),
             ("active_profile", "string"),
         ],
         &[
@@ -420,7 +421,7 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
 pub const PACKAGES_INTERFACE: &str = "mesh.packages";
 /// 1.1 added each module's dependencies, contributions, prop schema,
 /// diagnostics and health to `modules`.
-pub const PACKAGES_INTERFACE_VERSION: &str = "1.1";
+pub const PACKAGES_INTERFACE_VERSION: &str = "1.2";
 
 /// The core session-lock service: lock state, authentication and backoff.
 /// See `docs/spec/01-module-system.md` §5.4.

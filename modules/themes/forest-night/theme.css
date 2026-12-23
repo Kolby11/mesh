@@ -1,0 +1,70 @@
+:root {
+    --color-background: #0e0f09;
+    --color-surface: #101109;
+    --color-surface-dim: #101109;
+    --color-surface-container-lowest: #0c0d07;
+    --color-surface-container-low: #15160e;
+    --color-surface-container: #1a1b12;
+    --color-surface-container-high: #232419;
+    --color-surface-container-highest: #34352a;
+    --color-surface-variant: #28291d;
+    --color-outline: #727159;
+    --color-outline-variant: #3d3c30;
+    --color-border: #454437;
+    --color-border-muted: #363629;
+    --color-on-surface: #e6e3d8;
+    --color-on-background: #e6e3d8;
+    --color-on-surface-variant: #cbc9bb;
+    --color-primary: #cecb79;
+    --color-secondary: #cecb79;
+    --color-on-primary: #17180f;
+    --color-primary-container: #373721;
+    --color-on-primary-container: #e1df90;
+    --color-secondary-container: #333420;
+    --color-on-secondary-container: #dad781;
+    --color-error: #ffaaa6;
+    --radius-lg: 16px;
+    --radius-md: 10px;
+}
+
+@module "@mesh/glass-material" {
+  :root {
+    --glass-settings-surface: linear-gradient(#101109, #101109);
+    --glass-settings-text: #e3e1d6;
+    --glass-settings-text-muted: #bbb9aa;
+    --glass-settings-sidebar: #191a12;
+    --glass-settings-toolbar: #15160e;
+    --glass-settings-toolbar-height: 42px;
+    --glass-settings-toolbar-text: #d3cf79;
+    --glass-settings-navigation-selected: linear-gradient(#343520, #343520);
+    --glass-settings-selected-text: #d3cf79;
+    --glass-settings-selected-shadow: none;
+    --glass-settings-inset: #1d1e16;
+    --glass-settings-group-fill: transparent;
+    --glass-settings-group-title-color: #cecb79;
+    --glass-settings-group-title-weight: 500;
+    --glass-settings-row-padding: 7px;
+    --glass-settings-group-gap: 16px;
+    --glass-settings-heading-size: 22px;
+    --glass-settings-divider: #38392d;
+    --glass-settings-rim: #404134;
+    --glass-radius-window: 16px;
+    --glass-radius-card: 12px;
+    --glass-radius-control: 8px;
+    --glass-border-width: 1px;
+  }
+}
+
+@module "@mesh/compact-controls" {
+  :root {
+    --console-panel: rgba(14,15,8,0.96);
+    --console-rim: #49483b;
+    --console-ink: #e4e3d8;
+    --console-rule: #d5cf7a;
+    --console-meter: #34342b;
+    --console-accent: #cecb79;
+    --console-art: #2c2d20;
+    --console-hover: #414230;
+    --console-radius: 20px;
+  }
+}

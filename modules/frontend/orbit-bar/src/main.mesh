@@ -1,5 +1,9 @@
 <template>
-    <row class="bar"><WorkspaceStrip /><Island /><StatusStrip /></row>
+    <row class="bar">
+        <WorkspaceStrip />
+        <box class="player"><Island /></box>
+        <StatusStrip />
+    </row>
 </template>
 <script lang="luau">
 local WorkspaceStrip = require("./components/workspace-strip.mesh")
@@ -7,5 +11,10 @@ local Island = require("./components/island.mesh")
 local StatusStrip = require("./components/status-strip.mesh")
 </script>
 <style>
-.bar { width: fit; height: fit; align-items: flex-start; justify-content: center; gap: 8px; background: transparent; exclusive-zone: none; }
+.bar { pointer-events: none; width: 100%; height: fit; align-items: flex-start; justify-content: center; gap: 8px; background: transparent; exclusive-zone: none; }
+.player { pointer-events: auto; width: 620px; }
+@container (max-width: 1180px) {
+    .bar { height: 220px; }
+    .player { position: absolute; top: 56px; left: 50%; margin-left: -310px; }
+}
 </style>

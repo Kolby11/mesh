@@ -1,7 +1,7 @@
 {
   "name": "@mesh/dynamic-island",
   "version": "0.1.0",
-  "description": "A dynamic island at the top of the screen: a black pill with a status face, faces for media and notifications, live activities for volume, brightness, workspaces, tracks, notifications and recording, and one surface that morphs into Home, media, notifications, controls, clock, calendar, weather, search, apps, resources, workspaces, wallpapers, recording and power panels.",
+  "description": "A dynamic island at the top of the screen: a black pill with a status face, faces for media and notifications, live activities for volume, brightness, workspaces, tracks, notifications and recording, and one surface that morphs into Home, media, notifications, controls, clock, calendar, weather, search, apps, resources, workspaces, wallpapers, recording, Settings and power panels.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
@@ -38,6 +38,7 @@
         "@mesh/system": ">=0.1.0",
         "@mesh/weather": ">=0.1.0",
         "@mesh/notifications": ">=0.1.0",
+        "@mesh/settings": ">=0.1.0",
         "@mesh/profile-switcher": ">=0.1.0"
       },
       "resources": {
@@ -87,7 +88,14 @@
         "bar",
         "control-center",
         "launcher",
-        "notifications"
+        "search",
+        "clock",
+        "calendar",
+        "notifications",
+        "settings",
+        "@mesh/settings",
+        "session",
+        "wallpapers"
       ],
       "anchor": "top",
       "layer": "top",
@@ -146,6 +154,11 @@
         }
       ],
       "keybinds": {
+        "back": {
+          "label": { "t": "controls.back", "fallback": "Back" },
+          "category": { "t": "keybind.category", "fallback": "Island" },
+          "trigger": { "kind": "shortcut", "key": "ArrowLeft", "modifiers": ["alt"] }
+        },
         "close": {
           "label": {
             "t": "keybind.close",

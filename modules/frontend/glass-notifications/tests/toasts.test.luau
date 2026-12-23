@@ -143,3 +143,29 @@ test("an edited toast with the same actions is patched in place", function(h)
     buttons[2]:click()
     h.expect(ui:calls("mesh.notifications")[1].args).equals({ id = 7, action = "later" })
 end)
+
+test("Zenith renders flat notification cards and retains dismissal", function(h)
+    local ui = h.mount({
+        props = { flat = true },
+        theme = "@mesh/zenith",
+        services = { ["mesh.notifications"] = { notifications = { note(15) } } },
+    })
+    h.advance(650)
+    h.expect(ui:find({ class = "toast-flat" }).visible).equals(true)
+    ui:find({ class = "toast-close" }):tap()
+    h.expect(ui:calls("mesh.notifications")[1].method).equals("dismiss")
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("Minimal uses a compact flat card with sender and message", function(h)
+    local ui = h.mount({
+        props = { compact = true },
+        theme = "@mesh/liquid-glass",
+        services = { ["mesh.notifications"] = { notifications = { note(16, { body = "Image copied" }) } } },
+    })
+    h.advance(650)
+    local card = ui:find({ class = "toast-compact" })
+    h.expect(card.classes).contains("toast-flat")
+    h.expect(ui:text()).contains("Mail").contains("Image copied")
+    h.expect(ui:diagnostics()).count(0)
+end)

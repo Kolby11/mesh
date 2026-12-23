@@ -1,0 +1,39 @@
+<template>
+    <box class="night">
+        <box class="board" style:transform={"scale(" .. tostring(board_scale) .. ")"}>
+            <box class="header"><Clock board_scale={board_scale} /></box>
+            <box class="shortcuts"><Picker board_scale={board_scale} /></box>
+            <box class="audio"><Spectrum /></box>
+        </box>
+    </box>
+</template>
+
+<script lang="luau">
+local settings = require("mesh.settings")
+local Clock = require("@mesh/vector-clock")
+local Picker = require("@mesh/vector-picker")
+local Spectrum = require("@mesh/vector-spectrum")
+
+-- The clock and picker size text before painting and cancel the board
+-- transform on their labels so glyph masks stay at device resolution.
+board_scale = 1
+effect(function()
+    local area = surface and surface.work_area
+    local ratio = math.min(1, (area and area.width or 800) / 800, (area and area.height or 1016) / 1016)
+    -- Work area is in compositor pixels, while the board uses scaled CSS pixels.
+    local shell = (settings.namespaces or {}).shell or {}
+    local scale = tonumber((shell.fonts or {}).shell_scale) or 100
+    board_scale = math.clamp(ratio * 100 / scale, 0.1, 4)
+end)
+</script>
+
+<style>
+    .night {
+        width: 100%; height: 100%; exclusive-zone: ignore;
+        background-image: linear-gradient(155deg, #031a40 0%, #021433 47%, #010b1f 100%);
+    }
+    .board { position: absolute; left: 0; top: 0; width: 800px; height: 1016px; transform-origin: 0% 0%; transition: none; }
+    .header { position: absolute; left: 53px; top: 88px; }
+    .shortcuts { position: absolute; left: 0; top: 292px; }
+    .audio { position: absolute; left: 85px; top: 896px; }
+</style>

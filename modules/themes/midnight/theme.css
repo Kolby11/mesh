@@ -1,0 +1,52 @@
+:root {
+  --window-radius: 9px;
+  --window-border-width: 1px;
+  --window-border-active: #526aff;
+  --window-border-inactive: #2e3eabcc;
+  --window-gap-inner: 3px;
+  --window-gap-outer: 6px;
+  --window-shadow: 0 0 18px #213df7a3;
+  --window-blur: 20px;
+  --color-background: #0c0d20;
+  --color-surface: #12152a;
+  --color-surface-dim: #0c0d20;
+  --color-surface-container-lowest: #0e1022;
+  --color-surface-container-low: #111328;
+  --color-surface-container: #161b36;
+  --color-surface-container-high: #1d2342;
+  --color-surface-container-highest: #252d50;
+  --color-surface-variant: #202849;
+  --color-on-background: #e2e2f4;
+  --color-on-surface: #e2e2f4;
+  --color-on-surface-variant: #bdc5eb;
+  --color-border: #39478a;
+  --color-outline: #8c9ede;
+  --color-outline-variant: #35416f;
+  --color-primary: #4559d9;
+  --color-on-primary: #ffffff;
+  --color-secondary: #b9c5ff;
+  --color-focus-ring: #778bff;
+  --color-link: #9dcaff;
+  --base16-base00: #101226;
+  --base16-base01: #181e3b;
+  --base16-base02: #303b76;
+  --base16-base05: #e2e2f4;
+  --base16-base0D: #89a9ff;
+}
+
+@module "@mesh/glass-material" {
+  :root {
+    --glass-shadow-group: 0 0 14px #253cce55;
+    --glass-radius-bar: 10px;
+    --glass-radius-card: 10px;
+    --glass-radius-window: 12px;
+    --glass-rim-focused: #879bffab;
+    --glass-rim-control: #a6b8ff4d;
+    --glass-text: #e2e2f4;
+    --glass-text-heading: #c3ccff;
+    --glass-text-muted: #bdc5eb;
+    --glass-indicator: #b6c1ff;
+    --glass-surface-tile: linear-gradient(to bottom, #192444d9, #101126e6);
+    --glass-surface-focused: linear-gradient(to bottom, #5666cd66, #36407855);
+  }
+}

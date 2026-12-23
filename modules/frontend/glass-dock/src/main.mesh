@@ -30,6 +30,21 @@
                     <box class="dot" class:rail-dot={props.desktop_layout == "rail"} class:dot-running={app.running} />
                 </column>
             {/for}
+            {#if props.desktop_layout == "shelf"}
+                <column class="slot">
+                    <button class="tile glyph-tile" aria-label={t("launcher.settings")} title={t("launcher.settings")} onclick={onSettings}>
+                        <icon class="launcher-glyph" name="settings" size="30" />
+                    </button>
+                    <box class="dot" />
+                </column>
+                <column class="slot">
+                    <button class="tile glyph-tile" aria-label={t("launcher.switch")} title={t("launcher.switch")} ref="profileButton" aria-haspopup="true">
+                        <icon class="launcher-glyph" name="view-dual" size="30" />
+                    </button>
+                    <ProfileMenu side="top-end" />
+                    <box class="dot" />
+                </column>
+            {/if}
             <box class="dock-divider" class:compact-divider={props.desktop_layout ~= "shelf"} class:rail-divider={props.desktop_layout == "rail"} />
             {#if props.show_search}
                 <column class="slot launcher-slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
@@ -53,6 +68,7 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local apps_service = require("mesh.apps")
+local ProfileMenu = require("@mesh/profile-menu")
 local Launcher = require("@mesh/app-launcher")
 hovered_index = 0
 
@@ -95,6 +111,11 @@ function onLauncherOpenChange(event)
     for _, other in OVERLAYS do
         pcall(mesh.shell.hide_surface, other)
     end
+end
+
+function onSettings()
+    hovered_index = 0
+    mesh.shell.toggle_surface("@mesh/settings")
 end
 
 function onActivate(id)

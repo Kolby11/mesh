@@ -1,0 +1,130 @@
+<props>
+{
+    board_scale = { type = "number", default = 1, min = 0.1, max = 4 },
+    files = { type = "string", default = "org.kde.dolphin" },
+    terminal = { type = "string", default = "org.kde.konsole" },
+    browser = { type = "string", default = "firefox" },
+    chat = { type = "string", default = "discord" },
+    games = { type = "string", default = "steam" },
+    library = { type = "string", default = "com.heroicgameslauncher.hgl" },
+    music = { type = "string", default = "musicbee" },
+}
+</props>
+
+<template>
+    <column class="picker">
+        {#for item in items key={item.role}}
+            <button class="shortcut" style:left={item.x} style:top={item.y} disabled={item.id == ""}
+                aria-label={item.name .. " · " .. item.detail} onclick={activate(item.id)}>
+                <box class="panel">
+                    <shape type="path" class="scan" view-box="0 0 508 72" d={scanlines} aria-hidden="true" />
+                </box>
+                <column class="copy">
+                    <column class="labels" style:transform={text_transform}>
+                        <text class="name" style:font-size={name_size} style:height={name_height}>{item.name}</text>
+                        <text class="detail" style:height={detail_height} style:font-size={detail_size}>{item.detail}</text>
+                    </column>
+                </column>
+                <shape class="mark" type="path" d={item.icon} view-box="0 0 40 40" fill-rule="evenodd" aria-hidden="true" />
+                <shape class="cross" type="path" d="M4 0H5V4H9V5H5V9H4V5H0V4H4Z" view-box="0 0 9 9" aria-hidden="true" />
+            </button>
+        {/for}
+    </column>
+</template>
+
+<script lang="luau">
+local function pixels(size)
+    return tostring(size * props.board_scale) .. "px"
+end
+
+name_size = computed(function() return pixels(29) end)
+name_height = computed(function() return pixels(35) end)
+detail_height = computed(function() return pixels(27) end)
+detail_size = computed(function() return pixels(19) end)
+text_transform = computed(function() return string.format("scale(%.6f)", 1 / props.board_scale) end)
+
+local apps = require("mesh.apps")
+local t = import("mesh.i18n", "t")
+local roles = {
+    { "files", { "org.gnome.nautilus", "thunar", "nemo", "pcmanfm" },
+        "M0 9Q0 5 4 5H15L20 10H37Q40 10 40 13V34H0Z M3 12V14H38V12Z" },
+    { "terminal", { "konsole", "kitty", "alacritty", "org.wezfurlong.wezterm", "foot", "xterm" },
+        "M0 4H40V36H0Z M5 10V14L12 18L5 22V26L17 19V17Z M20 27V30H34V27Z" },
+    { "browser", { "org.mozilla.firefox", "chromium", "google-chrome", "zen" },
+        "M8 3Q7 9 12 10C18 2 32 4 35 13Q36 9 32 5C46 16 39 39 20 39C3 39 -5 19 5 10L4 5L9 8Z M28 9C10 2 6 29 24 29Q33 28 34 18C31 31 12 26 16 15Q19 8 28 9Z" },
+    { "chat", { "vesktop", "com.discordapp.discord", "dev.vencord.vesktop" },
+        "M6 8L14 5L16 9H24L26 5L34 8Q40 17 40 31L31 36L27 31Q20 34 13 31L9 36L0 31Q0 17 6 8Z M10 22a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M22 22a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" },
+    { "games", { "com.valvesoftware.steam" },
+        "M0 19A20 20 0 1 1 1 26L10 30A6 6 0 0 0 22 28L31 22A8 8 0 1 0 19 15L13 23Z M22 15a5 5 0 1 0 10 0a5 5 0 1 0 -10 0 M6 25L16 28L15 31Z" },
+    { "library", { "heroic", "net.lutris.lutris", "lutris" },
+        "M4 5L20 0L36 5L30 32L20 40L10 32Z M14 12L20 6L26 12L22 29H18Z M18 31H22V35H18Z" },
+    { "music", { "spotify", "com.spotify.client", "org.kde.elisa", "rhythmbox", "vlc" },
+        "M6 29Q6 23 16 23V7L37 3V27C37 36 23 37 23 29Q23 23 33 23V12L20 15V29C20 38 6 38 6 29Z" },
+}
+local lines = {}
+for y = 2, 70, 3 do
+    table.insert(lines, "M0 " .. y .. "h508v1H0Z")
+end
+scanlines = table.concat(lines)
+items = {}
+
+effect(function()
+    local index = {}
+    local catalog = apps.installed
+    for _, app in (#catalog > 0 and catalog or apps.apps) do
+        index[app.id:lower()] = app
+    end
+    local nextItems = {}
+    for i, row in roles do
+        local role = row[1]
+        local app = index[props[role]:lower()]
+        for _, id in row[2] do
+            if app then break end
+            app = index[id]
+        end
+        local name = app and app.name:upper() or t(role)
+        if role == "files" or role == "chat" or (app and app.id == "com.heroicgameslauncher.hgl") then name = t(role) end
+        nextItems[i] = {
+            role = role, icon = row[3], id = app and app.id or "",
+            name = name, detail = app and t(role .. ".detail") or t("missing"),
+            x = tostring(69 + (i - 1) * 26) .. "px", y = tostring((i - 1) * 84) .. "px",
+        }
+    end
+    items = nextItems
+end)
+
+function activate(id)
+    if id ~= "" then apps.activate(id) end
+end
+</script>
+
+<style>
+    .picker { position: relative; width: 760px; height: 576px; }
+    .shortcut {
+        position: absolute; width: 530px; height: 72px; padding: 0;
+        border: 0; border-radius: 0; background: transparent; overflow: visible;
+    }
+    .panel {
+        position: absolute; left: 11px; top: 0; width: 508px; height: 72px;
+        background: #101923; border: 1px solid #263449;
+        transform: skewX(17deg) scaleX(1); transform-origin: 100% 50%;
+        transition: transform 165ms ease-out, background-color 140ms ease-out, border-color 140ms ease-out;
+    }
+    .scan { width: 100%; height: 100%; background: rgba(0,0,0,0.19); }
+    .copy { position: absolute; left: 50px; top: 4px; height: fit; gap: 0; transition: transform 165ms ease-out; }
+    .labels { transform-origin: 0% 0%; flex-shrink: 0; gap: 0; }
+    .name { line-height: 1.15; font-weight: 750; color: #e6ecf5; }
+    .detail { line-height: 1.2; font-weight: 400; color: #9da6b1; }
+    .mark { position: absolute; left: 460px; top: 16px; width: 40px; height: 40px; background: #29394e; transition: background-color 140ms ease-out; }
+    .cross { position: absolute; left: 515px; top: 61px; width: 9px; height: 9px; background: #334154; }
+    .shortcut:hover .panel, .shortcut:focus-visible .panel {
+        transform: skewX(17deg) scaleX(1.115); background: #1c2a38; border-color: #b7c8e3;
+    }
+    .shortcut:focus-visible { outline: none; }
+    .shortcut:focus-visible .panel { border: 2px solid #d5e7ff; }
+    .shortcut:hover .copy, .shortcut:focus-visible .copy { transform: translateX(-77px); }
+    .shortcut:hover .name, .shortcut:focus-visible .name { color: #a4badb; }
+    .shortcut:hover .mark, .shortcut:focus-visible .mark, .shortcut:hover .cross { background: #98afd0; }
+    .shortcut:active .panel { background: #354963; }
+    .shortcut:disabled { opacity: 0.48; }
+</style>

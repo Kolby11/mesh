@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 3,
+  "from": {
+    "module": "@mesh/pocket-dots"
+  },
+  "settings": {
+    "shell": {
+      "theme": {
+        "active": "@mesh/pocket:pocket"
+      },
+      "render": {
+        "backdrop": {
+          "image": "/home/kolby/Pictures/Wallpapers/rocket-launch-clouds.jpeg"
+        }
+      },
+      "fonts": {
+        "ui_family": "JetBrainsMono Nerd Font"
+      }
+    }
+  }
+}

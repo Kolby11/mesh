@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 3,
+  "revision": 3,
+  "from": {
+    "module": "@mesh/lickintosh"
+  },
+  "roots": {},
+  "backgroundServices": [],
+  "providers": {},
+  "resources": {},
+  "nodeSlots": {},
+  "settings": {
+    "shell": {
+      "fonts": {
+        "base_size": 16,
+        "shell_scale": 100,
+        "ui_family": "Noto Sans"
+      },
+      "i18n": {
+        "hour_cycle": "h23"
+      },
+      "icons": {
+        "default_pack": "Papirus"
+      },
+      "render": {
+        "backdrop": {
+          "image": "/home/kolby/Pictures/Wallpapers/space_panels.png"
+        }
+      }
+    }
+  }
+}

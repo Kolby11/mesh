@@ -1740,15 +1740,6 @@ impl Shell {
         let package_recovery_error = graph_path
             .parent()
             .and_then(|config_dir| PackageTransaction::recover(config_dir).err());
-        let capability_policy = RootModuleGraphManifest::from_path(&graph_path)
-            .map(|root| CapabilityPolicy::from_approvals(root.capability_approvals))
-            .unwrap_or_else(|error| {
-                tracing::warn!(
-                    "failed to load capability approvals from {}: {error}",
-                    graph_path.display()
-                );
-                CapabilityPolicy::default()
-            });
         timeline.mark("settings loaded");
         let (mut composition_mode, mut active_profile, mut startup_graph) =
             startup_composition_with_graph(&graph_path);
@@ -1827,7 +1818,10 @@ impl Shell {
 
         let now = std::time::Instant::now();
         timeline.mark("built-in contracts registered");
+        #[cfg(not(test))]
         let presentation_engine = PresentationEngine::select();
+        #[cfg(test)]
+        let presentation_engine = PresentationEngine::testing_with_popup_support(true);
         timeline.mark("presentation connected");
 
         let mut diagnostics = DiagnosticsCollector::new();
@@ -1850,7 +1844,6 @@ impl Shell {
             core_service_providers,
             service_stand_ins: None,
             builtin_interface_catalog,
-            capability_policy,
             effective_capabilities: Arc::new(HashMap::new()),
             installed_module_graph: None,
             resource_snapshot: Arc::new(ResourceSnapshot::default()),
@@ -2378,11 +2371,8 @@ impl Shell {
         let resources = self.prepare_resource_snapshot(&active_graph, &self.settings_store)?;
         self.commit_resource_snapshot(&resources)?;
         self.sync_module_graph_health(&active_graph);
-        let (effective_capabilities, capability_failures) = super::profile::candidate_capabilities(
-            &self.capability_policy,
-            &active_graph,
-            &self.modules,
-        );
+        let (effective_capabilities, capability_failures) =
+            super::profile::candidate_capabilities(&active_graph, &self.modules);
         self.effective_capabilities = effective_capabilities;
         self.record_capability_failures(&capability_failures);
         let ids: Vec<String> = self.modules.keys().cloned().collect();

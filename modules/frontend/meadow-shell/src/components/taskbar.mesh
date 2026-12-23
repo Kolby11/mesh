@@ -171,7 +171,7 @@
                                 <scroll-area class="mw-all">
                                     <column class="mw-all-list" role="menu" aria-label={t("menu.shells")}>
                                         {#for shell in shells key={shell.id}}
-                                            <button class="mw-place mw-place-small" role="menuitemradio" aria-checked={shell.active} onclick={onPickShell(shell.id)} aria-label={shell.label}>
+                                            <button class="mw-place mw-place-small" role="menuitemradio" aria-checked={shell.active} onclick={onPickShell(shell.id)} aria-label={shell.label} title={shell.summary}>
                                                 <text class="mw-place-name" class:mw-item-strong={shell.active}>{shell.name}</text>
                                                 <icon class="mw-place-check" name="object-select" size="16" hidden={not shell.active} />
                                             </button>
@@ -350,22 +350,19 @@ desks = computed(function()
     return list
 end)
 
--- Matches the names the profile menu and Settings show.
-local ACRONYMS = { crt = "CRT", ui = "UI", os = "OS" }
+local presets = require("@mesh/presets/model")
 
 shells = computed(function()
     local list = {}
     if packages == nil then return list end
     local active = packages.active_profile or ""
+    local details = packages.profile_details or {}
     for _, id in packages.profiles or {} do
-        local words = {}
-        for word in string.gmatch(id, "[^-_%s]+") do
-            words[#words + 1] = ACRONYMS[word] or (string.upper(string.sub(word, 1, 1)) .. string.sub(word, 2))
-        end
-        local name = #words > 0 and table.concat(words, " ") or id
+        local name = presets.name(id)
         list[#list + 1] = {
             id = id,
             name = name,
+            summary = presets.summary(details[id]),
             active = id == active,
             label = id == active and t("menu.shell_current", { name = name }) or name,
         }

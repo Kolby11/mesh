@@ -25,7 +25,7 @@ end
 local function parse_node(line)
     local star, id, rest = line:match("^[%s│├└─]*(%*?)%s*(%d+)%.%s+(.+)$")
     if not id then return nil end
-    local name, volume, muted = rest:match("^(.-)%s+%[vol: ([%d%.]+)%](.*)$")
+    local name, volume, muted = rest:match("^(.-)%s+%[vol:%s*([%d%.]+)(.*%].*)$")
     if not name then return nil end
     return {
         id = tonumber(id), name = name, default = star == "*",

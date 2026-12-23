@@ -928,6 +928,7 @@ keeps native scrolling and other gesture events are ignored.
 
 ### Keyboard focus and traversal
 
+- A text input after an `{#if}` or `{#for}` in the same container retains focus as the block adds or removes siblings. A search field can follow its results without a wrapper.
 - `Tab` and `Shift+Tab` move through the final rendered visual order by default.
 - `tabindex` is supported as an override path for keyboard traversal.
 - `tabindex="0"` keeps an element in normal traversal, positive values sort before visual-order defaults, and `tabindex="-1"` keeps the element pointer/script focusable but removes it from normal `Tab` traversal.

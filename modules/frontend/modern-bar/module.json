@@ -1,0 +1,92 @@
+{
+  "name": "@mesh/modern-bar",
+  "version": "0.1.0",
+  "description": "Dark Modern bar",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "modules": {
+        "@mesh/media": ">=0.1.0",
+        "@mesh/workspaces": ">=0.1.0",
+        "@mesh/insights-interface": "^1.0.0"
+      },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.media.read",
+        "service.media.control",
+        "service.wm.read",
+        "service.wm.control",
+        "service.insights.read"
+      ],
+      "iconRequirements": {
+        "required": [
+          "applications-all",
+          "audio-volume-high",
+          "audio-x-generic",
+          "media-skip-backward",
+          "media-skip-forward",
+          "settings",
+          "utilities-system-monitor",
+          "window-close",
+          "media-playback-pause",
+          "media-playback-start"
+        ]
+      },
+      "interfaces": {
+        "mesh.wm": ">=1.2",
+        "mesh.insights": ">=1.0"
+      },
+      "optionalInterfaces": {
+        "mesh.media": ">=1.0"
+      }
+    },
+    "entry": "src/main.mesh",
+    "surface": {
+      "shell_role": "dock",
+      "aliases": [
+        "bar"
+      ],
+      "anchor": "top",
+      "layer": "top",
+      "keyboard_mode": "on_demand",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Dark Modern bar"
+        }
+      ]
+    },
+    "theme": {
+      "independent": true
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    }
+  }
+}

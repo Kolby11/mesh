@@ -44,7 +44,7 @@
             </button>
         </row>
         <row class="hm-footer">
-            <button class="hm-action" onclick={openSettings} aria-label={t("home.settings")}>
+            <button class="hm-action" onclick={openSettings} title={t("home.settings")} aria-label={t("home.settings")}>
                 <icon class="hm-action-glyph" name="settings" size="16" />
                 <text class="hm-action-label">{t("home.settings")}</text>
             </button>
@@ -126,7 +126,7 @@ function openClock() open("calendar") end
 function openTimer() open("clock") end
 function openMedia() open("media") end
 function openWeather() open("weather") end
-function openSettings() mesh.shell.show_surface("@mesh/settings") end
+function openSettings() open("settings") end
 </script>
 
 <style>

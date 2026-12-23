@@ -730,6 +730,7 @@ impl Shell {
         #[cfg(test)]
         profile_commit_phase!("settings_publish");
         if theme_effect {
+            self.packages_state_inputs = None;
             requests.extend(self.mark_components_theme_changed()?);
             #[cfg(test)]
             profile_commit_phase!("component_theme");

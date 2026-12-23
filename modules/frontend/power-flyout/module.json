@@ -1,0 +1,55 @@
+{
+  "name": "@mesh/power-flyout",
+  "version": "0.1.0",
+  "description": "Battery details, power modes and backlight control.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "capabilities": [
+        "locale.read",
+        "service.power.read",
+        "service.power-profile.read",
+        "service.power-profile.control",
+        "service.brightness.read",
+        "service.brightness.control"
+      ],
+      "modules": {
+        "@mesh/power": ">=0.1.0",
+        "@mesh/brightness": ">=0.1.0",
+        "@mesh/power-profile-interface": ">=0.1.0"
+      },
+      "optionalInterfaces": {
+        "mesh.power": ">=1.0",
+        "mesh.power-profile": ">=1.0",
+        "mesh.brightness": ">=1.0"
+      },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      }
+    },
+    "entry": "src/main.mesh",
+    "theme": {
+      "independent": true
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    }
+  }
+}

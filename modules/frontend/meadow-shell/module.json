@@ -1,13 +1,14 @@
 {
   "name": "@mesh/meadow-shell",
   "version": "0.1.0",
-  "description": "A desktop inspired by early-2000s computers: a blue taskbar with a green start button, quick-launch icons, a strip of task buttons and a notification area with a clock; a two-column start menu with a user tile, pinned and running applications, system links, and lock and turn-off buttons; and a painted sky-and-hills desktop with shortcut icons.",
+  "description": "A desktop inspired by early-2000s computers: a blue taskbar with a green start button, quick-launch icons, a strip of task buttons and a notification area with a clock; a two-column start menu with a user tile, pinned and running applications, system links, and lock and turn-off buttons; and desktop shortcuts over the selected wallpaper.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
       "modules": {
+        "@mesh/presets": ">=0.1.0",
         "@mesh/workspaces": ">=0.1.0",
         "@mesh/network": ">=0.1.0",
         "@mesh/power": ">=0.1.0",
@@ -52,6 +53,7 @@
         ]
       },
       "interfaces": {
+        "mesh.theme": ">=1.0",
         "mesh.packages": ">=1.0"
       }
     },
@@ -93,11 +95,6 @@
         "meadow.avatar": "linear-gradient(to bottom right, #ffe9a8, #f5a833)",
         "meadow.avatar.ink": "#7a4a00",
         "meadow.sky": "linear-gradient(to bottom, #1f6ad8 0%, #3f8eea 30%, #86c1f6 62%, #d6ecfc 86%, #f2f9fe 100%)",
-        "meadow.sun": "radial-gradient(circle at 80% 18%, #fffef0 0%, #fff6c0 3%, #fff0a060 9%, #fff0a000 22%)",
-        "meadow.cloud": "linear-gradient(to bottom, #ffffff, #e6f1fb)",
-        "meadow.hill.far": "linear-gradient(to bottom, #a6dc6a 0%, #7cc247 40%, #5aa633 100%)",
-        "meadow.hill.near": "linear-gradient(to bottom, #86d04a 0%, #5cb030 35%, #3f8f22 80%, #2f7819 100%)",
-        "meadow.hill.shade": "linear-gradient(to bottom, #4f9e2a, #2f7819)",
         "meadow.desktop.ink": "#ffffff",
         "meadow.desktop.select": "#2f6fd880",
         "meadow.shadow": "#0a245a",

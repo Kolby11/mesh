@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "revision": 1,
+  "revision": 51,
   "from": {
     "module": "@mesh/zenith-desktop"
   },
@@ -11,6 +11,9 @@
   "nodeSlots": {},
   "settings": {
     "shell": {
+      "layout": {
+        "dock_side": "right"
+      },
       "theme": {
         "active": "@mesh/zenith:zenith"
       }

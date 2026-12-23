@@ -24,7 +24,7 @@
                 <button class="kiln-jar" tabindex="20" ref="kilnJar" aria-haspopup="true" title={date_label} aria-label={t("shelf.clock", { time = clock })}>
                     <box class="kiln-jar-rim" />
                     <column class="kiln-jar-body">
-                        <text class="kiln-jar-time">{clock}</text>
+                        <text class="kiln-jar-time" class:long-time={utf8.len(clock) > 5}>{clock}</text>
                         <text class="kiln-jar-date">{short_date}</text>
                     </column>
                     <box class="kiln-jar-foot" />
@@ -416,6 +416,7 @@ end
         background: radial-gradient(circle at 28% 24%, var(--kiln-gloss), var(--kiln-glaze-cream) 30%, var(--kiln-glaze-cream-deep) 100%);
     }
     .kiln-jar-time { height: 38px; font-size: 34px; font-weight: 700; line-height: 1.1; color: var(--kiln-ink); font-features: "tnum"; }
+    .kiln-jar-time.long-time { font-size: 26px; }
     .kiln-jar-date { height: 18px; font-size: 13px; font-style: italic; color: var(--kiln-glaze-copper-deep); }
     .kiln-jar-foot { width: 90px; height: 7px; border-radius: 0 0 5px 5px; background: var(--kiln-glaze-tenmoku-deep); }
 

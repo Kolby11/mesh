@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 3,
+  "from": {
+    "module": "@mesh/forest"
+  },
+  "settings": {
+    "shell": {
+      "render": {
+        "backdrop": {
+          "image": "/home/kolby/Pictures/Wallpapers/forest.jpg"
+        }
+      },
+      "fonts": {
+        "base_size": 16,
+        "shell_scale": 100,
+        "ui_family": "JetBrainsMono Nerd Font"
+      },
+      "theme": {
+        "active": "@mesh/forest-night:forest-night"
+      },
+      "i18n": {
+        "hour_cycle": "h23"
+      }
+    }
+  }
+}

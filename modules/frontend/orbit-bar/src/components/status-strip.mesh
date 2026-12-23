@@ -52,7 +52,7 @@ end)
 function settings() mesh.shell.show_surface("@mesh/settings") end
 </script>
 <style>
-.strip { margin-top: 6px; padding: 4px 8px; gap: 8px; height: 40px; align-items: center; border-radius: 999px; background: var(--color-surface); color: var(--color-on-surface); }
+.strip { pointer-events: auto; margin-top: 6px; padding: 4px 8px; gap: 8px; height: 40px; align-items: center; border-radius: 999px; background: var(--color-surface); color: var(--color-on-surface); }
 .indicator, .action { width: 32px; height: 32px; padding: 0; align-items: center; justify-content: center; background: transparent; color: var(--color-on-surface); }
 .quick { height: 32px; gap: 8px; align-items: center; }
 .action:hover { background: var(--color-surface-variant); border-radius: 999px; }

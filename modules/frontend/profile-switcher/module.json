@@ -1,7 +1,7 @@
 {
   "name": "@mesh/profile-switcher",
   "version": "0.1.0",
-  "description": "Embeddable shell switcher: lists the installed profiles and switches between them live.",
+  "description": "Desktop preset switcher with a searchable menu.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
@@ -10,6 +10,7 @@
         "mesh.packages": ">=1.0"
       },
       "modules": {
+        "@mesh/presets": ">=0.1.0",
         "@mesh/shell-ui-interface": ">=1.0.0",
         "@mesh/profile-menu": ">=0.1.0"
       },

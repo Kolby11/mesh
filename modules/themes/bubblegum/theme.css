@@ -2,7 +2,7 @@
   --scrollbar-thickness: 14px;
   --scrollbar-radius: 7px;
   --scrollbar-track-color: color-mix(in srgb, var(--color-on-surface) 10%, transparent);
-  --scrollbar-thumb-color: var(--color-primary-container);
+  --scrollbar-thumb-color: color-mix(in srgb, var(--color-primary) 60%, transparent);
   --color-selection-background: #ff8dbd;
   --effect-backdrop-blur-surface-radius: 0px;
   --effect-backdrop-blur-surface-background: #fdeaf2;

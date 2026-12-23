@@ -374,10 +374,13 @@ function on_command_set_volume(self)
     return { ok = true }
 end
 
+-- Another client may change mute between the last snapshot and this command.
+-- Read the resulting state even when the monitor coalesces the change.
 function on_command_toggle_mute(self)
     debug_info("received toggle_mute()")
     local result = wpctl_with_sink_fallback({ "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle" })
-    refresh_after_command(self, result.success)
+    refresh_state()
+    maybe_emit_volume_changed(self)
     return { ok = result.success, error = result.stderr }
 end
 
@@ -386,7 +389,8 @@ function on_command_set_muted(self)
     local muted = payload.muted == true
     debug_info("received set_muted(" .. tostring(muted) .. ")")
     local result = wpctl_with_sink_fallback({ "set-mute", "@DEFAULT_AUDIO_SINK@", muted and "1" or "0" })
-    refresh_after_command(self, result.success)
+    refresh_state()
+    maybe_emit_volume_changed(self)
     return { ok = result.success, error = result.stderr }
 end
 

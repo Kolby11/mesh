@@ -152,6 +152,13 @@ impl Sandbox {
     }
 }
 
+// Only explicit compositor replays may use the display inherited by the test process.
+fn new_live_shell() -> Shell {
+    let mut shell = Shell::new();
+    shell.presentation_engine = mesh_core_presentation::PresentationEngine::select();
+    shell
+}
+
 impl Drop for Sandbox {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
@@ -1148,7 +1155,7 @@ fn live_glass_replay() {
     );
 
     let _sandbox = Sandbox::new();
-    let mut shell = Shell::new();
+    let mut shell = new_live_shell();
     if !shell.presentation_engine.supports_blocking_dispatch() {
         eprintln!("skipping live glass replay: the Wayland surface backend did not initialise");
         return;
@@ -1287,7 +1294,7 @@ fn live_desktop_widget_resize() {
         return;
     }
     let _sandbox = Sandbox::new();
-    let mut shell = Shell::new();
+    let mut shell = new_live_shell();
     assert!(shell.presentation_engine.supports_blocking_dispatch());
     let native_namespace = std::env::var_os("MESH_RESIZE_NATIVE_NAMESPACE").is_some();
     if !native_namespace {

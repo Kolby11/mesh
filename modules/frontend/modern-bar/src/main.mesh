@@ -1,0 +1,159 @@
+<template>
+    <row class="sky">
+        <row class="wing">
+            {#for desk in desks key={desk.id}}
+                <button class="slot" class:here={desk.active} onclick={focus(desk.id)} aria-label={desk.label}><text class="roman">{desk.label}</text></button>
+            {/for}
+        </row>
+        <column class="bezel" class:wide={mode == "player"} class:report={mode == "usage"} onmouseenter={enter} onmouseleave={leave}>
+            {#if mode == "usage"}
+                <ScreenTime onclose={collapse} />
+            {:else if mode == "player"}
+                <row class="expanded">
+                    <box class="art">
+                        {#if art ~= ""}<image class="cover" src={art} alt="" />{:else}<icon name="audio-x-generic" size="38" />{/if}
+                    </box>
+                    <column class="track">
+                        <text class="title">{title}</text><text class="artist">{artist}</text>
+                        <row class="controls">
+                            <button class="action" onclick={previous} disabled={not available} aria-label={t("media.previous")}><icon name="media-skip-backward" size="16" /></button>
+                            <button class="action" onclick={toggle} disabled={not available} aria-label={playing and t("media.pause") or t("media.play")}><icon name={playing and "media-playback-pause" or "media-playback-start"} size="19" /></button>
+                            <button class="action" onclick={nextTrack} disabled={not available} aria-label={t("media.next")}><icon name="media-skip-forward" size="16" /></button>
+                        </row>
+                    </column>
+                    <button class="calendar" onclick={collapse} title={t("bar.close")} aria-label={t("bar.close")}>
+                        <text class="time">{clock_time}</text><text class="day">{clock_day}</text><text class="month">{clock_date}</text>
+                    </button>
+                </row>
+            {:else}
+                <button class="mini" onclick={expand} aria-label={t("bar.expand")}>
+                    {#if art ~= ""}<image class="tiny" src={art} alt="" />{:else}<icon name="audio-x-generic" size="18" />{/if}
+                    <row class="stamp"><text class="now">{clock_time}</text><text class="short">{short_date}</text></row>
+                    <row class="wave">{#for band in bands key={band.id}}<box class="beat" style:height={band.h} />{/for}</row>
+                </button>
+            {/if}
+        </column>
+        <row class="wing actions">
+            <button class="slot" onclick={launcher} title={t("bar.apps")} aria-label={t("bar.apps")}><icon name="applications-all" size="15" /></button>
+            <button class="slot" onclick={screenTime} title={t("bar.usage")} aria-label={t("bar.usage")} ref="usage"><icon name="utilities-system-monitor" size="15" /></button>
+            <button class="slot" onclick={settings} title={t("bar.settings")} aria-label={t("bar.settings")}><icon name="settings" size="15" /></button>
+            <button class="slot" onclick={controls} title={t("bar.controls")} aria-label={t("bar.controls")}><icon name="audio-volume-high" size="15" /></button>
+        </row>
+    </row>
+</template>
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local ScreenTime = require("./screen-time.mesh")
+local media = require("@mesh/media/model")
+local workspaces = require("@mesh/workspaces/model")
+local roman = { "I", "II", "III", "IV", "V" }
+desks = {}
+mode = "clock"
+local serial = 0
+local pinned = false
+local cooling = false
+local function schedule(value)
+    serial += 1
+    local stamp = serial
+    task.delay(value and 170 or 310, function()
+        if stamp == serial and not pinned and mode ~= "usage" then mode = value and "player" or "clock" end
+    end)
+end
+function enter() if not cooling and mode ~= "usage" then schedule(true) end end
+function leave() schedule(false) end
+function expand() pinned = true; mode = "player" end
+function collapse()
+    serial += 1
+    cooling = true
+    task.delay(400, function() cooling = false end)
+    pinned = false
+    mode = "clock"
+end
+function screenTime()
+    if mode == "usage" then collapse(); return end
+    serial += 1
+    pinned = false
+    mode = "usage"
+end
+function focus(id) workspaces.focus(id) end
+function settings() collapse(); mesh.shell.show_surface("@mesh/settings") end
+function launcher() collapse(); mesh.shell.toggle_surface("@mesh/launchpad") end
+function controls() collapse(); mesh.shell.toggle_surface("@mesh/glass-dashboard") end
+effect(function()
+    local list = {}
+    for _, w in workspaces.list({min_slots=5,max_slots=5}) do
+        table.insert(list, {id=w.id, active=w.active, label=roman[w.id] or tostring(w.id)})
+    end
+    desks = list
+end)
+available = false
+playing = false
+title = ""
+artist = ""
+art = ""
+bands = {}
+effect(function()
+    local song = media.now_playing()
+    available = song.has_track
+    title = song.has_track and song.title or t("media.empty")
+    artist = song.artist
+    art = song.art
+    playing = song.playing
+    local points = {}
+    for i, v in { 4, 8, 13, 6, 11, 5, 8 } do
+        table.insert(points, {id=i,h=(song.playing and v or 2) .. "px"})
+    end
+    bands = points
+end)
+local function clock()
+    local now = os.time()
+    clock_time = mesh.locale.format_time(now)
+    clock_day = mesh.locale.upper(mesh.locale.format_weekday(now))
+    clock_date = mesh.locale.upper(mesh.locale.format_date(now, "month_day_long"))
+    short_date = os.date("%a %d %b", now)
+end
+clock()
+task.every(60000, clock, {align="minute"})
+function previous() media.previous() end
+function toggle() media.toggle() end
+function nextTrack() media.next() end
+</script>
+<style>
+.sky { width: 100%; height: 592px; max-height: 100%; pointer-events: none; exclusive-zone: ignore; align-items: flex-start; justify-content: center; gap: 8px; background: transparent; }
+.wing, .bezel { pointer-events: auto; background: #101010; color: #e6e7ea; box-shadow: 0 2px 6px #00000066; }
+.wing { width: 125px; height: 32px; border-radius: 20px; margin-top: 6px; padding: 4px; justify-content: space-between; align-items: center; }
+.actions { padding-inline: 8px; }
+.slot, .action, .calendar, .mini { background: transparent; color: #e6e7ea; align-items: center; justify-content: center; padding: 0; }
+.slot { width: 23px; height: 23px; border-radius: 12px; }
+.slot:hover, .action:hover { background: #333438; }
+.roman { color: #999ba1; font-size: 11px; font-weight: 600; }
+.slot.here { background: #1676cf; }
+.slot.here .roman { color: #ffffff; }
+.bezel { height: 44px; width: 272px; border-bottom-left-radius: 20px; border-bottom-right-radius: 20px; overflow: hidden; transition: width 230ms ease-out, height 230ms ease-out; }
+.wide { width: 566px; height: 154px; }
+.report { width: 850px; height: 566px; }
+.mini { width: 100%; height: 44px; flex-direction: row; justify-content: space-between; padding-inline: 19px; }
+.tiny { width: 19px; height: 19px; border-radius: 4px; }
+.stamp, .wave, .expanded, .controls { align-items: center; }
+.stamp { gap: 6px; }
+.now { font-size: 13px; font-weight: 700; }
+.short, .artist, .month { color: #a6a8b0; }
+.short { font-size: 11px; }
+.wave { gap: 2px; height: 16px; }
+.beat { width: 2px; background: #c9cbd2; border-radius: 2px; }
+.expanded { width: 566px; height: 154px; padding: 20px; gap: 15px; }
+.art { width: 104px; height: 104px; border-radius: 18px; overflow: hidden; align-items: center; justify-content: center; background: #242529; }
+.cover { width: 104px; height: 104px; }
+.track { flex-grow: 1; min-width: 0; gap: 4px; }
+.title, .artist { text-overflow: ellipsis; text-wrap: none; }
+.title { font-size: 15px; font-weight: 650; }
+.artist { font-size: 13px; }
+.controls { gap: 8px; margin-top: 10px; }
+.action { width: 32px; height: 32px; border-radius: 8px; }
+.calendar { width: 185px; flex-direction: column; align-items: flex-end; }
+.time { height: 65px; font-size: 56px; font-weight: 800; }
+.day { font-size: 16px; font-weight: 700; }
+.month { font-size: 13px; font-weight: 700; }
+@container (max-width: 1120px) { .report { width: 690px; } }
+@container (max-width: 960px) { .wing { display: none; } .report { max-width: 100%; } .wide { max-width: 100%; } }
+</style>

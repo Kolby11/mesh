@@ -135,7 +135,7 @@ fn scroll_contract_handles_repeated_input_without_script_or_theme_rules() {
                             .expect("scroll ownership survives boundary reversal");
                     assert_eq!(hit.node_id, id);
                     let wheel = step % 3 == 0;
-                    let distance = if wheel { delta / 28.0 } else { delta };
+                    let distance = if wheel { delta * 15.0 / 28.0 } else { delta };
                     let (dx, dy) = if horizontal {
                         (-distance, 0.0)
                     } else {
@@ -1043,7 +1043,7 @@ fn scrollbar_thumb_leaves_no_ghost_while_scrolling() {
             };
             let inside = (viewport.x + 30.0, viewport.y + 30.0);
             for step in 0..6 {
-                let dy = if step < 4 { -1.0 } else { 1.0 };
+                let dy = if step < 4 { -15.0 } else { 15.0 };
                 component
                     .handle_input(
                         &theme,

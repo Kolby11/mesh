@@ -789,7 +789,10 @@ fn profile_filter_matches_names_and_ids_and_bounds_the_list() {
         "mesh.packages",
         serde_json::json!({
             "active_profile":"paper",
-            "profiles":["paper","pocket","spool","switchyard","ledger","workbench","liquid-glass","phosphor"]
+            "profiles":["paper","pocket","spool","switchyard","ledger","workbench","liquid-glass","phosphor"],
+            "profile_details": {
+                "liquid-glass": {"composition":"@mesh/liquid-glass-desktop","theme_label":"Nord"}
+            }
         }),
     );
     let theme = default_theme();
@@ -803,9 +806,9 @@ fn profile_filter_matches_names_and_ids_and_bounds_the_list() {
     assert!(runtime_bool(&surface, "searchable"));
     assert_eq!(
         runtime_value(&surface, "list_style").unwrap(),
-        "height: 240px;"
+        "height: 324px;"
     );
-    for query in ["GLASS", "liquid-g", "liquid glass"] {
+    for query in ["GLASS", "liquid-g", "liquid glass", "nord", "shelf nord"] {
         surface
             .call_namespaced_handler("onFilter", &[query.into()])
             .unwrap();

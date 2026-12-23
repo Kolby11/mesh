@@ -1,5 +1,8 @@
 <props>
 {
+    embedded = { type = "bool", default = false },
+    modern = { type = "bool", default = false },
+    start_on_appearance = { type = "bool", default = false },
     first_day = { type = "enum", options = { "monday", "sunday", "saturday" }, default = "monday" },
     show_battery_percent = { type = "bool", default = true },
     low_battery_percent = { type = "int", default = 15, min = 5, max = 50 },
@@ -11,26 +14,34 @@
 </props>
 
 <template>
-    <dialog class="settings-shell" aria-label={t('settings.title')} keybind="close" onkeybind={onClose}
+    <dialog modal={not props.embedded} class="settings-shell" class:embedded={props.embedded} class:modern={props.modern} aria-label={t('settings.title')}
         style:--settings-output-width={layer_width} style:--settings-output-height={layer_height}>
         <row class="settings-toolbar">
-            <text class="sidebar-title">{t('settings.title')}</text>
-            <input class="sidebar-search" value={search_query} oninput={onSearch} placeholder={t('settings.search')} aria-label={t('settings.search')} />
+            {#if not props.embedded}<text class="sidebar-title">{t('settings.title')}</text>{/if}
+            {#if not props.modern}
+                <input class="sidebar-search" value={search_query} oninput={onSearch} placeholder={t('settings.search')} aria-label={t('settings.search')} />
+            {/if}
             <box class="settings-toolbar-spacer" aria-hidden="true" />
-            <row class="settings-header-actions">
-                <button class="header-button pop-out-button" onclick={onPopOut} aria-label={t('settings.pop_out')}>
-                    <icon class="header-glyph" name="window-new" size="16" />
-                </button>
-                <button class="header-button dock-back-button" onclick={onDockBack} aria-label={t('settings.dock_back')}>
-                    <icon class="header-glyph" name="window-restore" size="16" />
-                </button>
-                <button class="header-button close-button" onclick={onClose} aria-label={t('settings.close')}>
-                    <icon class="header-glyph" name="window-close" size="16" />
-                </button>
-            </row>
+            {#if not props.embedded}
+                <row class="settings-header-actions">
+                    <button class="header-button pop-out-button" onclick={onPopOut} aria-label={t('settings.pop_out')}>
+                        <icon class="header-glyph" name="window-new" size="16" />
+                    </button>
+                    <button class="header-button dock-back-button" onclick={onDockBack} aria-label={t('settings.dock_back')}>
+                        <icon class="header-glyph" name="window-restore" size="16" />
+                    </button>
+                    <button class="header-button close-button" keybind="close" onkeybind={onClose} onclick={onClose} aria-label={t('settings.close')}>
+                        <icon class="header-glyph" name="window-close" size="16" />
+                    </button>
+                </row>
+            {/if}
         </row>
         <row class="settings-layout">
             <column class="settings-sidebar">
+                {#if props.modern}
+                    <text class="brand">Dark Modern</text>
+                    <input class="sidebar-search" value={search_query} oninput={onSearch} placeholder={t('settings.search')} aria-label={t('settings.search')} />
+                {/if}
                 <scroll class="sidebar-scroll">
                     <tabs class="sidebar-groups" aria-label={t('settings.categories')} aria-orientation="vertical">
                         <column class="settings-navigation" hidden={not (nav_visible("wifi") or nav_visible("bluetooth"))}>
@@ -152,7 +163,7 @@
                             {#if active_page == "bluetooth"}<PrefsPage page="bluetooth" />{/if}
                         </column>
                         <column class="settings-page-slot" hidden={active_page ~= "appearance"}>
-                            {#if active_page == "appearance"}<AppearancePage />{/if}
+                            {#if active_page == "appearance"}<AppearancePage compact={props.start_on_appearance} />{/if}
                         </column>
                         <column class="settings-page-slot" hidden={active_page ~= "device"}>
                             {#if active_page == "device"}<PrefsPage page="device" />{/if}
@@ -188,7 +199,7 @@
                             {#if active_page == "privacy"}<PrefsPage page="privacy" />{/if}
                         </column>
                         <column class="settings-page-slot" hidden={active_page ~= "shell"}>
-                            {#if active_page == "shell"}<PrefsPage page="shell" />{/if}
+                            {#if active_page == "shell"}<PrefsPage page="shell" modern={props.modern} />{/if}
                         </column>
                         <column class="settings-page-slot" hidden={active_page ~= "diagnostics"}>
                             {#if active_page == "diagnostics"}<DiagnosticsPage reveal={revealed_issue} />{/if}
@@ -221,7 +232,7 @@ end
 -- every page keeps its own slot column: pages that were bare siblings under an
 -- {#if} would share child positions, and so node identities, and the engine
 -- would animate the previous page's geometry into the next page.
-active_page = "wifi"
+active_page = props.modern and "shell" or props.start_on_appearance and "appearance" or "wifi"
 
 local display_ok, display = pcall(require, "mesh.display")
 if not display_ok then display = nil end
@@ -271,7 +282,12 @@ function nav_visible(page)
     return string.find(haystack, search_query, 1, true) ~= nil
 end
 
+local page_history = {}
 local function activate(page)
+    if props.embedded and page ~= active_page then
+        if #page_history >= 32 then table.remove(page_history, 1) end
+        table.insert(page_history, active_page)
+    end
     active_page = page
     refs.settings_scroll:scroll_to(0)
 end
@@ -333,6 +349,14 @@ if diagnostics then
     end)
 end
 
+function previousPage()
+    if #page_history == 0 then return false end
+    search_query = ""
+    active_page = table.remove(page_history)
+    refs.settings_scroll:scroll_to(0)
+    return true
+end
+
 function onClose()
     search_query = ""
     mesh.shell.hide_surface("@mesh/settings")
@@ -373,13 +397,22 @@ end
         background: transparent;
         background-image: var(--glass-settings-surface);
         backdrop-filter: var(--glass-settings-backdrop);
-        box-shadow: var(--glass-shadow-card);
+        box-shadow: none;
         color: var(--glass-settings-text);
         border-width: var(--glass-border-width);
         border-style: solid;
         border-color: var(--glass-rim);
         border-radius: var(--glass-radius-window);
         flex-direction: column;
+    }
+
+    .settings-shell.embedded {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        border-width: 0;
+        border-radius: 0;
+        backdrop-filter: none;
     }
 
     /* Popped out into a window: fill the size the compositor configured and
@@ -912,4 +945,13 @@ end
         gap: var(--spacing-sm);
     }
 
+    .modern { background: #101010; border-radius: 20px; }
+    .modern .settings-toolbar { background: transparent; height: 40px; }
+    .modern .settings-layout { padding: 0px 12px 12px 12px; }
+    .modern .settings-sidebar { width: 235px; min-width: 205px; border-radius: 18px; background: #222222; gap: 10px; }
+    .brand { font-size: 19px; font-weight: 700; text-align: center; padding: 6px; }
+    .modern .sidebar-search { width: 100%; max-width: 100%; background: #101010; border-radius: 8px; }
+    .modern .settings-nav-item { height: 34px; border-radius: 7px; }
+    .modern .settings-nav-item:selected { background: #172b3e; border: 1px solid #227bcb; color: #51aaff; }
+    .modern .nav-group-heading { color: #9fa4ac; font-size: 11px; font-weight: 700; }
 </style>
