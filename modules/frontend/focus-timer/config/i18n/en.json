@@ -1,0 +1,13 @@
+{
+  "focus.title": "Focus timer",
+  "focus.phase_focus": "Focus",
+  "focus.phase_short": "Short break",
+  "focus.phase_long": "Long break",
+  "focus.round": "Round {round} of {rounds}",
+  "focus.summary": "{phase}, {minutes} min left",
+  "focus.summary_paused": "{phase} paused, {minutes} min left",
+  "focus.start": "Start",
+  "focus.pause": "Pause",
+  "focus.skip": "Skip to the next phase",
+  "focus.reset": "Start over"
+}

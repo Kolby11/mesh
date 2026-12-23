@@ -30,6 +30,9 @@
         </row>
 
         <row class="cluster cluster-end">
+            <row class="pill pill-focus">
+                <FocusTimer offset={8} ink="var(--glass-text)" text_color="var(--glass-text)" accent="var(--glass-indicator)" fill="var(--glass-fill-inset)" outline="var(--glass-rim)" radius="var(--glass-radius-card)" />
+            </row>
             <row class="bar-extra"><Weather /></row>
             <box class="bar-spacer" />
             <SystemTray />
@@ -116,6 +119,7 @@
 local Launcher = require("@mesh/app-launcher")
 local apps = require("mesh.apps")
 local Clock = require("./components/clock.mesh")
+local FocusTimer = require("@mesh/focus-timer")
 local Workspaces = require("./components/workspaces.mesh")
 local NowPlaying = require("./components/now-playing.mesh")
 local Weather = require("./components/weather.mesh")
@@ -297,6 +301,8 @@ function onActivate(id) apps.activate(id) end
         transition-duration: var(--animation-duration-medium);
         transition-timing-function: var(--animation-curves-bezier-emphasized-decelerate);
     }
+
+    .pill-focus { padding-inline: 4px; }
 
     .pill:hover {
         transform: translateY(var(--animation-lift-hover));

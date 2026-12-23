@@ -62,6 +62,7 @@
       "modules": {
         "@mesh/tray-interface": "^2.1.0",
         "@mesh/volume-mixer": ">=0.1.0",
+        "@mesh/focus-timer": ">=0.1.0",
         "@mesh/workspaces": ">=0.1.0",
         "@mesh/media": ">=0.1.0",
         "@mesh/network": ">=0.1.0",

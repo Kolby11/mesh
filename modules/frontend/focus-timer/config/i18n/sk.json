@@ -1,0 +1,13 @@
+{
+  "focus.title": "Časovač sústredenia",
+  "focus.phase_focus": "Sústredenie",
+  "focus.phase_short": "Krátka prestávka",
+  "focus.phase_long": "Dlhá prestávka",
+  "focus.round": "Kolo {round} z {rounds}",
+  "focus.summary": "{phase}, zostáva {minutes} min",
+  "focus.summary_paused": "{phase} pozastavené, zostáva {minutes} min",
+  "focus.start": "Spustiť",
+  "focus.pause": "Pozastaviť",
+  "focus.skip": "Preskočiť na ďalšiu fázu",
+  "focus.reset": "Začať odznova"
+}

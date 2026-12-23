@@ -178,28 +178,13 @@ impl GlassCatalog {
             .unwrap(),
         );
         let mut locale = mesh_core_locale::LocaleEngine::new("en");
-        for module in [
-            "glass-bar",
-            "glass-widgets",
-            "glass-dock",
-            "glass-dashboard",
-            "glass-wallpapers",
-            "wallpaper-carousel",
-            "wallpaper-parallax",
-            "profile-menu",
-            "profile-switcher",
-            "material-workspace",
-        ].into_iter().chain(extra.iter().copied()) {
-            let path = root()
-                .join("modules/frontend")
-                .join(module)
-                .join("config/i18n/en.json");
-            let catalog: serde_json::Value =
-                serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-            locale.load_module_catalog(
-                &format!("@mesh/{module}"),
-                mesh_core_locale::compile_catalog("en", &catalog),
-            );
+        for (id, entry) in &entries {
+            let Ok(catalog) = std::fs::read_to_string(entry.module_dir.join("config/i18n/en.json"))
+            else {
+                continue;
+            };
+            let catalog: serde_json::Value = serde_json::from_str(&catalog).unwrap();
+            locale.load_module_catalog(id, mesh_core_locale::compile_catalog("en", &catalog));
         }
         Self {
             entries,

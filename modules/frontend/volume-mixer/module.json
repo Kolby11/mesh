@@ -7,7 +7,8 @@
     "kind": "ui",
     "uses": {
       "modules": {
-        "@mesh/audio": ">=0.1.0"
+        "@mesh/audio": ">=0.1.0",
+        "@mesh/audio-devices-interface": ">=1.0.0"
       },
       "optionalInterfaces": {
         "mesh.audio-devices": ">=1.0"

@@ -1,0 +1,71 @@
+{
+  "name": "@mesh/focus-timer",
+  "version": "0.1.0",
+  "description": "Focus timer for any bar: rounds of focus and breaks on a dial, do not disturb while focusing and a sound when a phase ends. The session rules are the @mesh/focus-timer/session library.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "modules": {
+        "@mesh/notifications-interface": ">=1.0.0",
+        "@mesh/sounds-interface": ">=1.0.0"
+      },
+      "optionalInterfaces": {
+        "mesh.notifications": ">=1.0",
+        "mesh.sounds": ">=1.0"
+      },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "iconRequirements": {
+        "required": [
+          "timer",
+          "view-refresh",
+          "media-playback-start",
+          "media-playback-pause",
+          "media-skip-forward"
+        ]
+      },
+      "capabilities": [
+        "service.notifications.read",
+        "service.notifications.control",
+        "service.sounds.read",
+        "service.sounds.play",
+        "locale.read"
+      ]
+    },
+    "provides": {
+      "libraries": [
+        {
+          "namespace": "@mesh/focus-timer",
+          "path": "lib"
+        }
+      ]
+    },
+    "entry": "src/main.mesh",
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "button",
+      "label": "Focus timer",
+      "description": "Rounds of focus and breaks"
+    }
+  }
+}

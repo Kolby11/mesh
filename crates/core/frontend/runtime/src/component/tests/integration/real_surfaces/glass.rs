@@ -82,7 +82,9 @@ fn themed(name: &str, title: &str) -> Theme {
     .unwrap()
 }
 
-const GLASS_MODULES: [&str; 12] = [
+const GLASS_MODULES: [&str; 14] = [
+    "focus-timer",
+    "volume-mixer",
     "app-launcher",
     "glass-bar",
     "glass-widgets",

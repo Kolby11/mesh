@@ -624,6 +624,7 @@
         "exec.argv:hyprctl:[\"plugin\",\"load\",\"*\"]",
         "exec.argv:hyprctl:[\"plugin\",\"unload\",\"*\"]"
       ],
+      "@mesh/focus-timer": ["locale.read", "service.notifications.control", "service.notifications.read", "service.sounds.play", "service.sounds.read"],
       "@mesh/volume-mixer": ["locale.read", "service.audio-devices.control", "service.audio-devices.read"],
       "@mesh/audio-popover": [
         "locale.read",

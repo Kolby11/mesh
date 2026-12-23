@@ -298,6 +298,9 @@ Notifications retain their changed paths. Known settings writes bypass graph
 loading when the configured profile matches the committed document; profile
 notifications wait for pending durable writes before checking that identity.
 Unknown paths, directory changes and watcher overflow keep broad reconciliation.
+A reload recompiles the changed modules a host imports before checking the host
+against their props. Source that does not compile is reported once and retried;
+the last good component keeps running and is not quarantined for it.
 A component whose `module.json` changed with its source leaves the recompile
 to the graph reconcile, which mounts a replacement with the new manifest.
 A watcher-triggered graph reconcile reads and parses the on-disk graph on a

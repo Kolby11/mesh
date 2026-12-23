@@ -1,0 +1,355 @@
+<props>
+{
+    focus = { type = "int", default = 25, min = 1, max = 180, label = "Focus minutes" },
+    short_break = { type = "int", default = 5, min = 1, max = 60, label = "Short break minutes" },
+    long_break = { type = "int", default = 15, min = 1, max = 120, label = "Long break minutes" },
+    rounds = { type = "int", default = 4, min = 1, max = 12, label = "Rounds before a long break" },
+    auto_start = { type = "bool", default = false, label = "Start the next phase by itself" },
+    silence = { type = "bool", default = true, label = "Do not disturb while focusing" },
+    side = { type = "enum", options = { "top", "bottom", "left", "right" }, default = "bottom", label = "Side the panel opens on" },
+    offset = { type = "int", default = 0, min = 0, max = 64, label = "Gap between the control and the panel" },
+    ink = { type = "color", default = "var(--color-on-surface-variant)", label = "Control foreground" },
+    accent = { type = "color", default = "var(--color-primary)", label = "Focus colour" },
+    rest = { type = "color", default = "var(--color-tertiary)", label = "Break colour" },
+    surface = { type = "color", default = "var(--effect-backdrop-blur-popup-background)", label = "Panel background" },
+    outline = { type = "color", default = "transparent", label = "Panel outline" },
+    radius = { type = "size", default = "var(--radius-lg)", label = "Panel corner radius" },
+    text_color = { type = "color", default = "var(--color-on-surface)", label = "Panel text" },
+    fill = { type = "color", default = "var(--color-surface-container-high)", label = "Panel buttons" },
+}
+</props>
+
+<template>
+    <stack class="focus-shell">
+        <button class="focus-trigger" ref="focusTrigger" aria-haspopup="true" aria-label={summary} title={summary}>
+            <icon class="focus-glyph" class:focus-glyph-on={running and focusing} class:focus-glyph-rest={running and not focusing} name="timer" size="16" />
+            <text class="focus-left" hidden={pristine}>{short_label}</text>
+        </button>
+        <popover class="focus-popover" open={open} anchor-ref="focusTrigger" anchor={props.side} gravity={props.side}
+            offset-x={props.side == "right" and props.offset or props.side == "left" and -props.offset or 0}
+            offset-y={props.side == "bottom" and props.offset or props.side == "top" and -props.offset or 0}
+            open-on="click" grab="click" onopenchange={onOpenChange} aria-label={t("focus.title")}>
+            <column class="focus-panel" class:focus-panel-rest={not focusing}>
+                <stack class="focus-dial">
+                    <shape class="focus-arc focus-arc-track" type="arc" start="0" end="360" aria-hidden="true" />
+                    <shape class="focus-arc focus-arc-value" type="arc" start="0" end={sweep} aria-hidden="true" />
+                    <column class="focus-readout">
+                        <text class="focus-time">{time_label}</text>
+                        <text class="focus-phase">{phase_label}</text>
+                    </column>
+                </stack>
+                <row class="focus-rounds" role="img" aria-label={round_label}>
+                    {#for dot in dots key={dot.id}}
+                        <box class="focus-dot" class:focus-dot-done={dot.done} class:focus-dot-now={dot.now} />
+                    {/for}
+                </row>
+                <row class="focus-actions">
+                    <button class="focus-action" onclick={onReset} disabled={pristine} aria-label={t("focus.reset")} title={t("focus.reset")}><icon name="view-refresh" size="18" /></button>
+                    <button class="focus-action focus-main" onclick={onToggle} aria-label={running and t("focus.pause") or t("focus.start")}><icon name={running and "media-playback-pause" or "media-playback-start"} size="22" /></button>
+                    <button class="focus-action" onclick={onSkip} aria-label={t("focus.skip")} title={t("focus.skip")}><icon name="media-skip-forward" size="18" /></button>
+                </row>
+            </column>
+        </popover>
+    </stack>
+</template>
+
+<script lang="luau">
+local session = require("@mesh/focus-timer/session")
+local t = import("mesh.i18n", "t")
+
+local has_notifications, notifications = pcall(require, "mesh.notifications")
+if not has_notifications then notifications = nil end
+local has_sounds, sounds = pcall(require, "mesh.sounds")
+if not has_sounds then sounds = nil end
+
+open = false
+state = { phase = "focus", round = 1, running = false, left = 0 }
+now = os.time()
+
+local saved = nil
+local tick = nil
+
+local function plan()
+    return { focus = props.focus, short_break = props.short_break, long_break = props.long_break, rounds = props.rounds }
+end
+
+-- Do not disturb follows the focus phase, but only a mute this timer made is
+-- lifted again: one that was already on is the user's.
+local function update_silence()
+    if saved == nil or notifications == nil or notifications.available ~= true then
+        return
+    end
+    local wanted = props.silence and state.running and state.phase == "focus"
+    if wanted and not saved.silenced and notifications.dnd ~= true then
+        saved.silenced = true
+        notifications.set_dnd(true)
+    elseif not wanted and saved.silenced then
+        saved.silenced = false
+        if notifications.dnd == true then
+            notifications.set_dnd(false)
+        end
+    end
+end
+
+local function chime()
+    if sounds and sounds.available and type(sounds.cues) == "table" and table.find(sounds.cues, "confirm") then
+        sounds.play("confirm")
+    end
+end
+
+local schedule
+
+local function commit(next_state)
+    state = next_state
+    now = os.time()
+    if saved then
+        saved.session = next_state
+    end
+    update_silence()
+    schedule()
+end
+
+local function on_tick()
+    tick = nil
+    now = os.time()
+    if session.finished(state, now) then
+        chime()
+        local following = session.next(state, plan())
+        commit(props.auto_start and session.start(following, now) or following)
+    else
+        schedule()
+    end
+end
+
+-- The open panel shows seconds and the closed control whole minutes, so a
+-- closed timer wakes once a minute.
+schedule = function()
+    if tick then
+        task.cancel(tick)
+        tick = nil
+    end
+    if not state.running then
+        return
+    end
+    local left = session.left(state, now)
+    local wait = 1
+    if not open then
+        wait = left % 60
+        if wait == 0 then wait = math.min(left, 60) end
+    end
+    tick = task.delay(math.max(1, wait) * 1000, on_tick)
+end
+
+function init(self)
+    saved = self.storage
+    commit(session.restore(saved.session, plan(), os.time()))
+end
+
+local PHASE_LABELS = { focus = "focus.phase_focus", short_break = "focus.phase_short", long_break = "focus.phase_long" }
+
+running = false
+focusing = true
+pristine = true
+sweep = 360
+time_label = ""
+short_label = ""
+phase_label = ""
+round_label = ""
+summary = ""
+dots = {}
+
+effect(function()
+    local current = plan()
+    local left = session.left(state, now)
+    running = state.running
+    focusing = state.phase == "focus"
+    pristine = session.pristine(state, current)
+    sweep = math.clamp(left / session.total(current, state.phase), 0, 1) * 360
+    time_label = string.format("%d:%02d", left // 60, left % 60)
+    local minutes = math.ceil(left / 60)
+    short_label = tostring(minutes)
+    phase_label = t(PHASE_LABELS[state.phase])
+    round_label = t("focus.round", { round = tostring(state.round), rounds = tostring(current.rounds) })
+    summary = pristine and t("focus.title")
+        or t(running and "focus.summary" or "focus.summary_paused", { phase = phase_label, minutes = tostring(minutes) })
+    local list = {}
+    for index = 1, current.rounds do
+        list[index] = {
+            id = index,
+            done = index < state.round or index == state.round and not focusing,
+            now = index == state.round and focusing,
+        }
+    end
+    dots = list
+end)
+
+-- A daemon that starts after the timer still gets its mute.
+effect(function()
+    local _ = notifications and notifications.available
+    update_silence()
+end)
+
+function onOpenChange(event)
+    open = event.open
+    now = os.time()
+    schedule()
+end
+
+function onToggle()
+    local at = os.time()
+    commit(state.running and session.pause(state, at) or session.start(state, at))
+end
+
+function onSkip()
+    local following = session.next(state, plan())
+    commit(state.running and session.start(following, os.time()) or following)
+end
+
+function onReset()
+    commit(session.new(plan()))
+end
+</script>
+
+<style>
+    .focus-shell {
+        height: 100%;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .focus-trigger {
+        height: 100%;
+        min-width: 28px;
+        padding: 0 var(--spacing-xs);
+        gap: 4px;
+        align-items: center;
+        justify-content: center;
+        border-radius: var(--radius-full);
+        background: transparent;
+        color: prop(ink);
+    }
+
+    .focus-glyph { color: inherit; }
+    .focus-glyph-on { color: prop(accent); }
+    .focus-glyph-rest { color: prop(rest); }
+
+    .focus-left {
+        height: auto;
+        font-size: var(--typography-size-xs);
+        font-weight: 600;
+        color: inherit;
+    }
+
+    .focus-popover {
+        width: fit-content;
+        height: fit-content;
+        padding: var(--spacing-md);
+        background: transparent;
+        opacity: 1;
+        transform: scale(1);
+        transition: opacity var(--animation-duration-short) var(--animation-curves-bezier-standard), transform var(--animation-duration-medium) var(--animation-curves-bezier-standard);
+    }
+
+    .focus-popover.mesh-surface-entering,
+    .focus-popover.mesh-surface-exiting {
+        opacity: 0;
+        transform: scale(0.96);
+    }
+
+    .focus-panel {
+        width: 232px;
+        height: auto;
+        padding: var(--spacing-lg);
+        gap: var(--spacing-md);
+        align-items: center;
+        border: 1px solid prop(outline);
+        border-radius: prop(radius);
+        background-color: prop(surface);
+        backdrop-filter: blur(var(--effect-backdrop-blur-surface-radius));
+        color: prop(text_color);
+    }
+
+    .focus-dial {
+        width: 168px;
+        height: 168px;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .focus-arc {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 168px;
+        height: 168px;
+        border: 8px solid prop(accent);
+    }
+
+    .focus-arc-track { border-color: prop(fill); }
+    .focus-panel-rest .focus-arc-value { border-color: prop(rest); }
+
+    .focus-readout {
+        width: 100%;
+        height: auto;
+        gap: 2px;
+        align-items: center;
+    }
+
+    .focus-time {
+        height: auto;
+        font-size: 38px;
+        font-weight: 600;
+        color: prop(text_color);
+    }
+
+    .focus-phase {
+        height: auto;
+        font-size: var(--typography-size-xs);
+        opacity: 0.75;
+        color: prop(text_color);
+    }
+
+    .focus-rounds {
+        height: 8px;
+        gap: 8px;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .focus-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: prop(fill);
+    }
+
+    .focus-dot-done { background: prop(accent); }
+    .focus-dot-now { width: 20px; background: prop(accent); }
+
+    .focus-actions {
+        height: auto;
+        gap: var(--spacing-md);
+        align-items: center;
+        justify-content: center;
+    }
+
+    .focus-action {
+        width: 40px;
+        height: 40px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: var(--radius-full);
+        background: prop(fill);
+        color: prop(text_color);
+    }
+
+    .focus-main {
+        width: 56px;
+        height: 56px;
+    }
+
+    .focus-action:active { transform: scale(0.94); }
+    .focus-action:disabled { opacity: 0.4; }
+</style>
