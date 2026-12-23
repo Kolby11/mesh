@@ -13698,3 +13698,16 @@ Not measured: Desk's launcher, the GPU path, or click-to-commit latency.
 
 Tests: elements 442 and frontend-runtime 944 passed, 0 failed, including
 `popover_lifecycle_frames_restyle_only_nodes_the_class_reaches`.
+
+## 2026-12-23 — The Glass clock-tick gate draws a new time on every sample
+
+`d9_glass_clock_tick_p90_ms` and `glass_bar_clock_tick_profile` ran their ticks
+back to back on the wall clock, so nearly all of them drew the same minute. They
+now hold the script clock and move it to the clock task's next deadline, and the
+gate fails if a tick leaves the rendered text unchanged. This changes the
+workload, not the product: earlier values of the metric are not comparable.
+
+Release, CPU raster, 2880×100, 2-core quota on a laptop in use, three runs: gate
+p50 0.88–0.97 ms, p90 1.19–1.32 ms (n = 60 each, limit 16.667 ms); profile p90
+0.89–1.73 ms over nine 60-tick runs. The 2026-12-14 live probe read about
+1.1–1.5 ms per changing tick.

@@ -2537,6 +2537,17 @@ fn glass_first_paint_profile() {
     }
 }
 
+/// Move the held clock to the next script task, which for the bar is the
+/// clock's next minute, so every tick has a new time to draw.
+fn advance_to_next_task(
+    clock: &mesh_core_scripting::clock::ManualClock,
+    component: &FrontendSurfaceComponent,
+) -> std::time::Instant {
+    let due = component.next_script_task_deadline().expect("clock task");
+    clock.advance(due.saturating_duration_since(mesh_core_scripting::clock::now()));
+    due
+}
+
 // cargo test -p mesh-core-frontend-runtime --release --lib glass_bar_clock_tick_profile -- --ignored --nocapture
 #[test]
 #[ignore = "release-only glass-bar clock-tick frame-cost profile"]
@@ -2545,6 +2556,7 @@ fn glass_bar_clock_tick_profile() {
     const WIDTH: u32 = 2880;
     const HEIGHT: u32 = 100;
     const TICKS: u32 = 60;
+    let clock = mesh_core_scripting::clock::ManualClock::hold();
     let theme = theme();
     let mut component = host("glass-bar");
     let extent = SurfaceExtent::unpadded(WIDTH, HEIGHT);
@@ -2552,25 +2564,25 @@ fn glass_bar_clock_tick_profile() {
     component
         .paint_raster(&theme, extent, &mut pixels, 1.0)
         .unwrap();
-    // Task sleeps re-queue from the wall clock, so a tick time that runs
-    // ahead of it would re-run the clock task until real time caught up.
-    let mut tick = |component: &mut FrontendSurfaceComponent, _second: u32| {
+    let mut tick = |component: &mut FrontendSurfaceComponent| {
         let due = component.next_script_task_deadline().expect("clock task");
         component.run_due_script_tasks(due).unwrap();
         component
             .paint_raster(&theme, extent, &mut pixels, 1.0)
             .unwrap();
     };
-    for second in 1..=4 {
-        tick(&mut component, second);
+    for _ in 0..4 {
+        advance_to_next_task(&clock, &component);
+        tick(&mut component);
     }
     for run in 0..3 {
         component.set_profiling_enabled(true);
         let _ = component.take_profiling_records();
         let mut frames = Vec::new();
-        for second in 0..TICKS {
+        for _ in 0..TICKS {
+            advance_to_next_task(&clock, &component);
             let started = std::time::Instant::now();
-            tick(&mut component, 5 + run * TICKS + second);
+            tick(&mut component);
             frames.push(started.elapsed());
         }
         frames.sort();
@@ -3018,6 +3030,7 @@ fn d9_glass_bar_clock_tick() {
     assert!(!cfg!(debug_assertions), "run with --release");
     const WIDTH: u32 = 2880;
     const HEIGHT: u32 = 100;
+    let clock = mesh_core_scripting::clock::ManualClock::hold();
     let theme = theme();
     let mut component = host("glass-bar");
     let extent = SurfaceExtent::unpadded(WIDTH, HEIGHT);
@@ -3025,18 +3038,21 @@ fn d9_glass_bar_clock_tick() {
     component
         .paint_raster(&theme, extent, &mut pixels, 1.0)
         .unwrap();
-    // Task sleeps re-queue from the wall clock, so ticks use the clock
-    // task's own deadline rather than a synthetic time that runs ahead.
     let mut samples = Vec::new();
-    for second in 1..=64u64 {
-        let due = component.next_script_task_deadline().expect("clock task");
+    let mut shown = rendered_text(&component);
+    for tick in 1..=64 {
+        let due = advance_to_next_task(&clock, &component);
         let started = std::time::Instant::now();
         component.run_due_script_tasks(due).unwrap();
         component
             .paint_raster(&theme, extent, &mut pixels, 1.0)
             .unwrap();
-        if second > 4 {
-            samples.push(started.elapsed());
+        let elapsed = started.elapsed();
+        let text = rendered_text(&component);
+        assert_ne!(text, shown, "tick {tick} drew no new time");
+        shown = text;
+        if tick > 4 {
+            samples.push(elapsed);
         }
     }
     d9_report("d9_glass_clock_tick_p90_ms", samples);

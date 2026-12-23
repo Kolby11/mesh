@@ -464,7 +464,7 @@ use p90 rather than a single frame or the fastest sample.
 | `d9_theme_switch_p90_ms` | 24 alternating shipped dark/light modes, invalidation through navigation raster; pixels must change | 100 ms |
 | `d9_glass_dashboard_open_p90_ms` | 12 glass dashboard mounts with system, media and weather payloads, mount through first 1920×1080 raster | 100 ms |
 | `d9_glass_dock_frame_p90_ms` | Glass dock with 10 pinned and 150 installed apps at 2880×180; 180 steps crossing tiles every sixth, requested frames only, including the `dock-in` entrance | 16.667 ms |
-| `d9_glass_clock_tick_p90_ms` | 60 glass bar clock ticks at 2880×100, due script tasks through raster | 16.667 ms |
+| `d9_glass_clock_tick_p90_ms` | 60 glass bar clock ticks at 2880×100, each on a held clock moved to the next minute, due script tasks through raster | 16.667 ms |
 
 These are initial absolute responsiveness ceilings with no extra percentage
 tolerance. They measure CPU raster at scale 1 (navigation 1920 pixels wide at
