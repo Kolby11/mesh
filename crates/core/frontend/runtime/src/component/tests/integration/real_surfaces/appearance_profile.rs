@@ -288,7 +288,7 @@ fn audio_volume_is_not_built_while_hidden_and_patches_without_rebuild_when_shown
     let snapshot = settings
         .take_invalidation_snapshot()
         .expect("the volume frame records invalidation");
-    assert!(snapshot.patched_node_count > 0);
+    assert!(snapshot.patched_node_count > 0, "{snapshot:?}");
     assert!(!snapshot.full_rebuild);
     assert_eq!(snapshot.component.script_narrow, 0);
 

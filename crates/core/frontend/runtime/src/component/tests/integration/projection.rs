@@ -299,6 +299,105 @@ function save() body = "saved" end
     assert_eq!(texts(&component), ["Sound", "saved", "Save", "nothing here", "1"]);
 }
 
+/// Props of a child holding slot content are written into the live child, and
+/// the content's own bindings are patched in the same batch.
+#[test]
+fn prop_changes_patch_a_child_holding_projected_content() {
+    let mut component = surface(
+        r#"
+<template>
+    <column>
+        <Card title={heading} note={label("note")}>
+            <text class="body">{body}</text>
+        </Card>
+    </column>
+</template>
+<script lang="luau">
+local Card = require("./components/card.mesh")
+heading = "one"
+body = "first"
+function label(key) return "label " .. key end
+function next() heading = "two"; body = "second" end
+function back() heading = "one" end
+function content() body = "third" end
+</script>
+"#,
+        &[("Card", r#"
+<template>
+    <column>
+        <text>{title}</text>
+        <text>{note}</text>
+        <slot />
+    </column>
+</template>
+<script lang="luau">
+title = ""
+note = ""
+</script>
+"#)],
+    );
+    reduce_motion(&mut component);
+    paint(&mut component);
+    rebuild(&mut component);
+    let _ = component.take_invalidation_snapshot();
+    for (action, expected) in [
+        ("next", ["two", "label note", "second"]),
+        ("back", ["one", "label note", "second"]),
+        ("content", ["one", "label note", "third"]),
+        ("next", ["two", "label note", "second"]),
+    ] {
+        component.call_namespaced_handler(action, &[]).unwrap();
+        let patched = paint(&mut component);
+        let snapshot = component.take_invalidation_snapshot().unwrap();
+        assert!(snapshot.patched_node_count > 0, "{action}: {snapshot:?}");
+        assert_eq!(texts(&component), expected, "{action}");
+        assert_eq!(patched, rebuild(&mut component), "{action}");
+        let _ = component.take_invalidation_snapshot();
+    }
+}
+
+/// A prop the child reads in a condition changes its shape, and slot content
+/// exists only while the parent template is built.
+#[test]
+fn structural_prop_change_rebuilds_a_child_holding_projected_content() {
+    let mut component = surface(
+        r#"
+<template>
+    <column class="root">
+        <Card open={open}><text>{body}</text></Card>
+    </column>
+</template>
+<script lang="luau">
+local Card = require("./components/card.mesh")
+open = false
+body = "first"
+function toggle() open = not open; body = body .. "!" end
+</script>
+<style>.root { width: 200px; height: 120px; }</style>
+"#,
+        &[("Card", r#"
+<template>
+    <column>
+        {#if open}<text>open</text>{/if}
+        <slot />
+    </column>
+</template>
+<script lang="luau">
+open = false
+</script>
+"#)],
+    );
+    reduce_motion(&mut component);
+    paint(&mut component);
+    rebuild(&mut component);
+    for expected in [vec!["open", "first!"], vec!["first!!"], vec!["open", "first!!!"]] {
+        component.call_namespaced_handler("toggle", &[]).unwrap();
+        let painted = paint(&mut component);
+        assert_eq!(texts(&component), expected);
+        assert_eq!(painted, rebuild(&mut component));
+    }
+}
+
 #[test]
 fn child_state_change_keeps_projected_content() {
     let mut component = surface(

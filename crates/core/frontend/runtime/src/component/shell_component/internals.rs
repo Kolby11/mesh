@@ -599,8 +599,7 @@ impl FrontendSurfaceComponent {
             false,
             Some(&context),
         );
-        self.tooltip_popup_handled_generation
-            .set(Some(popup.paint_generation()));
+        self.tooltip_popup_handled.replace(Some(popup.clone()));
         true
     }
 }

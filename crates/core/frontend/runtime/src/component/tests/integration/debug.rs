@@ -755,7 +755,7 @@ fn settings_surface_renders_backend_pages_and_advanced_controls_from_the_package
     assert!(text.iter().any(|line| line == "Default system output"));
 
     let slider =
-        first_node_with_class_token(component.last_tree.as_ref().unwrap(), "settings-slider")
+        first_node_with_class_token(component.last_tree.as_ref().unwrap(), "kit-slider-track")
             .expect("audio volume slider");
     let release = slider.event_handlers["release"].clone();
     let requests = component

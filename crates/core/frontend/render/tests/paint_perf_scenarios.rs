@@ -196,6 +196,14 @@ fn perf_icon_heavy_path_records_raster_cache_hits() {
         None,
     );
 
+    // File icons are rasterized by a worker; the first paint only requests them.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while mesh_core_render::icon_raster_jobs_pending() {
+        assert!(std::time::Instant::now() < deadline, "icon job never published");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        mesh_core_render::poll_icon_raster_jobs();
+    }
+
     let mut second_buffer = PixelBuffer::new(1600, 40);
     let second = paint_display_list_for_module_with_profiling_metrics(
         &commands,
@@ -207,7 +215,6 @@ fn perf_icon_heavy_path_records_raster_cache_hits() {
         None,
     );
 
-    assert!(first.raster_cache_hits > 0);
     assert!(second.raster_cache_hits > 0);
     assert!(second.raster_cache_misses <= first.raster_cache_misses);
 }

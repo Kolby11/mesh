@@ -316,6 +316,12 @@ fn workspace_component_uses_provider_ids_and_display_order() {
     )
     .unwrap();
     context.set_interface_catalog(catalog);
+    let mut libraries = crate::LuauLibraries::default();
+    libraries.insert(
+        "@mesh/workspaces",
+        &repository.join("modules/frontend/workspaces/lib"),
+    );
+    context.set_luau_libraries(libraries);
     context
         .compile_and_execute_component_with_compiled(
             &component.script.unwrap().source,

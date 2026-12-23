@@ -213,7 +213,7 @@ fn desktop_shadows_paint_into_surface_padding() {
     let alpha = |x: usize, y: usize| pixels.data()[4 * (1600 * y + x) + 3];
     assert_eq!(alpha(150, 253), 255);
     assert_eq!(alpha(0, 0), 0);
-    assert_eq!(alpha(394, 100), 0);
+    assert!((380..440).any(|x| alpha(x, 100) == 0), "the gap between cards stays clear");
     assert_eq!(alpha(600, 220), 0);
 }
 

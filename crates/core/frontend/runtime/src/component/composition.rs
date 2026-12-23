@@ -20,6 +20,9 @@ pub(super) struct ComponentPropRecipe {
     pub props: ComponentCompositionProps,
     pub handlers: BTreeMap<String, EventHandlerCall>,
     pub container: (f32, f32),
+    /// The child holds slot content, which is built only with the parent's
+    /// template, so the child cannot be refreshed on its own.
+    pub projected: bool,
 }
 
 impl FrontendSurfaceComponent {
@@ -344,9 +347,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
         container_width: f32,
         container_height: f32,
     ) -> Option<WidgetNode> {
-        // Projected content exists only while the parent template is being
-        // built, so a child holding some cannot be refreshed on its own.
-        let recipe = (!repeated_by_loop && !props.bindings.is_empty() && projection.is_none())
+        let recipe = (!repeated_by_loop && !props.bindings.is_empty())
             .then(|| ComponentPropRecipe {
                 host: host.clone(),
                 parent: host_instance_key.to_owned(),
@@ -357,6 +358,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                 props: props.clone(),
                 handlers: prop_handler_calls.clone(),
                 container: (container_width, container_height),
+                projected: projection.is_some(),
             });
         let record_recipe = |node: &mut WidgetNode, instance: &std::sync::Arc<str>| {
             if !props.render_imports.is_empty() {

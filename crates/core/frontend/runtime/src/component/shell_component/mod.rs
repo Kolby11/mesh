@@ -1240,7 +1240,11 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.wants_parent_render()
             || (self.tooltip_visible
                 && self.tooltip_popup.as_ref().is_some_and(|popup| {
-                    self.tooltip_popup_handled_generation.get() != Some(popup.paint_generation())
+                    !self
+                        .tooltip_popup_handled
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|handled| handled.same_pixels(popup))
                 }))
     }
 
@@ -1310,11 +1314,7 @@ impl ShellComponent for FrontendSurfaceComponent {
 
     fn discard_child_surface_paint(&mut self, node_key: &str) {
         if node_key == tooltip::TOOLTIP_CHILD_KEY {
-            self.tooltip_popup_handled_generation.set(
-                self.tooltip_popup
-                    .as_ref()
-                    .map(tooltip::TooltipPopup::paint_generation),
-            );
+            self.tooltip_popup_handled.replace(self.tooltip_popup.clone());
         }
     }
 
@@ -1329,7 +1329,9 @@ impl ShellComponent for FrontendSurfaceComponent {
     fn request_resource_paint(&mut self, child_key: Option<&str>) {
         match child_key {
             None => self.surface_pixels_invalid = true,
-            Some(tooltip::TOOLTIP_CHILD_KEY) => self.tooltip_popup_handled_generation.set(None),
+            Some(tooltip::TOOLTIP_CHILD_KEY) => {
+                self.tooltip_popup_handled.replace(None);
+            }
             Some(key) => {
                 if let Some(node) = self.last_tree.as_ref().and_then(|tree| find_node_by_key(tree, key)) {
                     self.child_display_lists.get_mut().entries.remove(&node.id);
@@ -3156,23 +3158,11 @@ impl FrontendSurfaceComponent {
             height: paint_height,
         };
         // A desktop layer can reserve space below its layout for painted
-        // overflow. Other layers' tooltip reserves belong to the overlay alone.
+        // overflow.
         let desktop = self.surface_layout.role == mesh_core_wayland::SurfaceRole::Layer
             && self.surface_layout.layer == mesh_core_wayland::Layer::Bottom
             && self.surface_layout.edge == Edge::Top
             && !self.popup_promoted;
-        // Painted effects outside the content box draw into the reserve the
-        // shell gave them; other reserves (tooltips) belong to the overlay.
-        let content_damage = if self.paint_overflow.is_zero() && !desktop {
-            DamageRect {
-                x: 0,
-                y: 0,
-                width: content_width,
-                height: content_height,
-            }
-        } else {
-            surface_damage
-        };
         let display_list_started = std::time::Instant::now();
         let display_list_span = tracing::debug_span!("display_list_update").entered();
         self.retained_display_list
@@ -3187,8 +3177,8 @@ impl FrontendSurfaceComponent {
             render_object_dirty,
             self.retained_tree.render_dirty_node_ids(),
             &|id| self.retained_tree.render_fingerprint(id),
-            content_damage.width,
-            content_damage.height,
+            surface_damage.width,
+            surface_damage.height,
             self.surface_pixels_invalid,
             true,
         );
@@ -3208,7 +3198,7 @@ impl FrontendSurfaceComponent {
         );
         let current_visual_commands = (
             self.retained_display_list.paint_commands_snapshot(),
-            content_damage,
+            surface_damage,
         );
         let mut dirty_node_visual_damage_rects =
             std::mem::take(&mut self.dirty_node_visual_damage_scratch);
@@ -3238,7 +3228,7 @@ impl FrontendSurfaceComponent {
             }
             mesh_core_render::display_list::visual_damage_rects_into(
                 &current_visual_commands.0,
-                content_damage,
+                surface_damage,
                 |id| dirty_ids.contains(&id),
                 &mut current,
             );
@@ -3246,7 +3236,7 @@ impl FrontendSurfaceComponent {
                 &current,
                 dirty_ids,
                 &previous,
-                content_damage,
+                surface_damage,
                 &mut dirty_node_visual_damage_rects,
             );
             self.visual_damage_lookup_scratch = (previous, current);

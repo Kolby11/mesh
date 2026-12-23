@@ -272,6 +272,39 @@ end
 }
 
 #[test]
+fn clipped_overflow_leaves_the_wheel_to_an_ancestor_handler() {
+    let mut component = test_frontend_component(
+        r#"
+<template><box class="outer" onscroll={onWheel}><box class="clip"><box class="tall" /></box></box></template>
+<script lang="luau">
+steps = 0
+function onWheel() steps += 1 end
+</script>
+<style>
+.outer { width: 120px; height: 80px; }
+.clip { width: 120px; height: 80px; overflow: hidden; }
+.tall { width: 120px; height: 90px; flex-shrink: 0; }
+</style>
+"#,
+    );
+    let theme = default_theme();
+    let mut buffer = PixelBuffer::new(240, 160);
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(240, 160), &mut buffer, 1.0)
+        .unwrap();
+    let wheel = ComponentInput::Scroll {
+        x: 80.0,
+        y: 60.0,
+        dx: 0.0,
+        dy: 15.0,
+    };
+    component.handle_input(&theme, 240, 160, wheel).unwrap();
+
+    assert_eq!(runtime_number(&component, "steps"), 1.0);
+    assert!(component.scroll_offsets.values().all(|offset| offset.y == 0.0));
+}
+
+#[test]
 fn touch_sequence_keeps_target_and_reports_active_touches() {
     let mut component = test_frontend_component(
         r#"

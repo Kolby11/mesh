@@ -183,7 +183,9 @@ fn node_with_content<'a>(node: &'a WidgetNode, content: &str) -> Option<&'a Widg
 /// Force a full script-path rebuild and paint. The first build runs before
 /// layout exists, so embedded container sizes settle only from the second
 /// build onward — tests warm the memo with one extra rebuild before measuring.
+/// Motion is reduced so that no layout glide is sampled between two builds.
 fn rebuild(component: &mut FrontendSurfaceComponent, width: u32, height: u32) -> PixelBuffer {
+    reduce_motion(component);
     let theme = default_theme();
     let mut buffer = PixelBuffer::new(width, height);
     component.invalidate_script_state();
@@ -2256,4 +2258,50 @@ end
         "parent rebuild must never restore a stale memoized child via a recycled stamp"
     );
     assert!(node_with_content(tree, "prompt-hidden").is_none());
+}
+
+/// A missing required interface cannot appear while the component keeps its
+/// catalog, so the failed child is not given a fresh Luau context every frame.
+#[test]
+fn unavailable_interface_runtime_failure_is_not_retried_every_frame() {
+    let mut component = memo_surface(
+        r#"
+<template><box><Child /></box></template>
+<script lang="luau">
+local Child = require("./components/child.mesh")
+</script>
+"#,
+        &[(
+            "Child",
+            r#"
+<template><text content="{label}" /></template>
+<script lang="luau">
+local wm = require("mesh.wm@>=1.0")
+label = tostring(wm.active_workspace)
+</script>
+"#,
+        )],
+    );
+    rebuild(&mut component, 160, 60);
+    let failed: Vec<_> = component
+        .failed_runtime_creations
+        .borrow()
+        .keys()
+        .cloned()
+        .collect();
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(!component.runtimes.lock().unwrap().contains_key(&failed[0]));
+
+    // A retry would render a freshly formatted message; a remembered failure
+    // renders exactly what was stored.
+    for message in component.failed_runtime_creations.borrow_mut().values_mut() {
+        *message = "remembered failure".into();
+    }
+    rebuild(&mut component, 160, 60);
+    assert!(
+        node_with_content(component.last_tree.as_ref().unwrap(), "remembered failure").is_some()
+    );
+
+    component.unmount_runtimes().unwrap();
+    assert!(component.failed_runtime_creations.borrow().is_empty());
 }

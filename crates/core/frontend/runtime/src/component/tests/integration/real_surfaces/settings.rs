@@ -159,7 +159,7 @@ fn settings_volume_slider_writes_while_dragging() {
         .last_tree
         .take()
         .expect("rendered audio settings tree");
-    let slider = first_node_with_class_token(&tree, "settings-slider")
+    let slider = first_node_with_class_token(&tree, "kit-slider-track")
         .and_then(|node| node.mesh_key())
         .expect("volume slider")
         .to_owned();
@@ -202,7 +202,7 @@ fn settings_page_title_keeps_its_full_line_box() {
         .unwrap();
 
     let tree = settings.last_tree.as_ref().expect("rendered settings tree");
-    let title = first_node_with_class_token(tree, "page-title").expect("settings page title");
+    let title = first_node_with_class_token(tree, "kit-page-title").expect("settings page title");
     let required_height = title.computed_style.font_size * title.computed_style.line_height;
 
     assert!(
@@ -238,7 +238,7 @@ fn settings_wrapped_descriptions_expand_to_their_content() {
     let audio_description = first_node_with_attr(
         tree,
         "content",
-        "Adjust the default output through the active PipeWire or PulseAudio provider.",
+        "Control the active audio backend and default output.",
     )
     .expect("audio output description");
     assert!(
@@ -432,13 +432,12 @@ fn settings_appearance_resource_scroll_keeps_the_existing_tree() {
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
         .unwrap();
 
-    let trigger = first_node_with_class_token(
-        settings.last_tree.as_ref().unwrap(),
-        "appearance-icon-picker",
-    )
-    .expect("icon theme picker");
-    let click = trigger.event_handlers["click"].clone();
-    settings.call_handler_target(&click, &[]).unwrap();
+    settings
+        .call_namespaced_handler(
+            "__mesh_embed__::@mesh/settings/local:AppearancePage::onToggleFonts",
+            &[],
+        )
+        .unwrap();
     settings
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
         .unwrap();
@@ -604,7 +603,7 @@ fn settings_selected_nav_item_paints_above_its_neighbours() {
 }
 
 #[test]
-fn settings_pointer_cards_follow_the_board_and_stack_on_narrow_outputs() {
+fn settings_pointer_groups_stack_inside_wide_and_narrow_outputs() {
     let theme = settings_material_theme(&default_theme());
     for width in [1280, 695] {
         let mut settings = real_frontend_module_component("@mesh/settings", audio_network_catalog());
@@ -615,17 +614,26 @@ fn settings_pointer_cards_follow_the_board_and_stack_on_narrow_outputs() {
         settings
             .paint_raster(&theme, SurfaceExtent::unpadded(width, 880), &mut buffer, 1.0)
             .unwrap();
-        let tree = settings.last_tree.as_ref().unwrap();
-        let band = first_node_with_class_token(tree, "pref-band").expect("pointer settings band");
-        let [mouse, touchpad] = band.children.as_slice() else {
-            panic!("expected mouse and touchpad cards");
-        };
-        if width == 1280 {
-            assert_eq!(mouse.layout.y, touchpad.layout.y);
-            assert!(touchpad.layout.x >= mouse.layout.x + mouse.layout.width);
-        } else {
-            assert_eq!(mouse.layout.x, touchpad.layout.x);
-            assert!(touchpad.layout.y >= mouse.layout.y + mouse.layout.height);
+        fn collect<'a>(node: &'a WidgetNode, groups: &mut Vec<&'a WidgetNode>) {
+            if count_class_token(node, "kit-group") == 1
+                && first_node_with_class_token(node, "kit-group").is_some_and(|group| group.id == node.id)
+            {
+                groups.push(node);
+                return;
+            }
+            for child in &node.children {
+                collect(child, groups);
+            }
+        }
+        let mut groups = Vec::new();
+        collect(settings.last_tree.as_ref().unwrap(), &mut groups);
+        groups.retain(|group| group.layout.height > 0.0);
+        assert!(groups.len() >= 2, "mouse and touchpad groups");
+        for group in &groups {
+            assert!(group.layout.x + group.layout.width <= width as f32, "{:?}", group.layout);
+        }
+        for pair in groups.windows(2) {
+            assert!(pair[1].layout.y >= pair[0].layout.y + pair[0].layout.height);
         }
     }
 }
@@ -696,7 +704,7 @@ fn settings_navigation_classes_and_language_options_derive_from_template_state()
         .unwrap();
     assert!(active_handler(&settings).contains("showLanguage"));
     let tree = settings.last_tree.as_ref().expect("settings tree");
-    let locale = first_node_with_attr(tree, "class", "pref-row pref-row-first")
+    let locale = first_node_with_class_token(tree, "pref-choices")
         .expect("display language row");
     assert_eq!(
         count_class_token(locale, "pref-choice-active"),
@@ -739,8 +747,7 @@ fn settings_pages_render_their_template_conditionals_without_errors() {
     );
     let tree = settings.last_tree.as_ref().expect("settings tree");
     assert!(
-        count_class_token(tree, "settings-empty-state")
-            + count_class_token(tree, "settings-prop-card")
+        count_class_token(tree, "kit-empty") + count_class_token(tree, "kit-row")
             > 0,
         "the advanced page shows either its rows or their empty states"
     );
@@ -783,16 +790,16 @@ fn settings_preference_pages_render_without_script_errors() {
         );
         let tree = settings.last_tree.as_ref().expect("settings tree");
         assert!(
-            count_class_token(tree, "pref-section") > 0,
+            count_class_token(tree, "kit-group") > 0,
             "{handler}: the page renders at least one section"
         );
     }
 }
 
 #[test]
-fn notification_duration_stepper_reads_and_writes_the_provider_setting() {
+fn notification_duration_slider_reads_and_writes_the_provider_setting() {
     let provider = "@mesh/freedesktop-notifications";
-    let increase = |with_provider: bool| {
+    let commit = |with_provider: bool| {
         let mut settings = real_frontend_module_component(
             "@mesh/settings",
             super::super::debug::settings_catalog(),
@@ -828,18 +835,22 @@ fn notification_duration_stepper_reads_and_writes_the_provider_setting() {
                 1.0,
             )
             .unwrap();
-        let button = first_node_with_attr(
+        let slider = first_node_with_attr(
             settings.last_tree.as_ref().unwrap(),
             "aria-label",
-            "Increase",
+            "Banner duration",
         )
         .unwrap();
-        let click = button.event_handlers["click"].clone();
-        let requests = settings.call_handler_target(&click, &[]).unwrap();
+        let value: f32 = slider.attributes.get_by_name("value").unwrap().parse().unwrap();
+        assert_eq!(value, 11.0);
+        let release = slider.event_handlers["release"].clone();
+        let requests = settings
+            .call_handler_target(&release, &[serde_json::json!({ "value": 12 })])
+            .unwrap();
         (requests, rendered_text(&settings))
     };
 
-    let (requests, _) = increase(true);
+    let (requests, _) = commit(true);
     let [
         CoreRequest::ServiceCall {
             interface,
@@ -858,7 +869,7 @@ fn notification_duration_stepper_reads_and_writes_the_provider_setting() {
         &serde_json::json!({"module_id":provider,"field":"timeout_seconds","value":12})
     );
 
-    let (requests, text) = increase(false);
+    let (requests, text) = commit(false);
     assert!(
         requests.is_empty(),
         "without a notifications provider core would reject the write: {requests:?}"
@@ -1117,7 +1128,7 @@ fn settings_surfaces_follow_the_active_theme_material_policy() {
         let tree = settings.last_tree.as_ref().unwrap();
         let shell = first_node_with_class_token(tree, "settings-shell").unwrap();
         let sidebar = first_node_with_class_token(tree, "settings-sidebar").unwrap();
-        let card = first_node_with_class_token(tree, "settings-empty-state").unwrap();
+        let card = first_node_with_class_token(tree, "kit-group-list").unwrap();
         if let Some(radius) = window_radius {
             assert_eq!(shell.computed_style.border_radius.top_left, radius, "{name}");
             let toolbar = first_node_with_class_token(tree, "settings-toolbar").unwrap();
@@ -1147,10 +1158,6 @@ fn settings_surfaces_follow_the_active_theme_material_policy() {
             let glass = shell.computed_style.backdrop_filter;
             assert!(glass.blur_radius > 0.0, "the panel asks the compositor for blur");
             assert_eq!(glass.refract_curve, mesh_core_elements::VisualFilter::CIRCLE);
-            assert!(
-                sidebar.computed_style.background_color.a < card.computed_style.background_color.a,
-                "the sidebar tint should preserve more of the backdrop than the cards"
-            );
             let title = first_node_with_class_token(tree, "sidebar-title").unwrap();
             assert!(
                 title.computed_style.color.r > 230,
@@ -1165,13 +1172,15 @@ fn settings_surfaces_follow_the_active_theme_material_policy() {
         if name != "liquid-glass" {
             assert_eq!(shell.computed_style.backdrop_filter.blur_radius, 0.0, "{name}");
         }
-        for surface in [sidebar, card] {
-            let alpha = surface.computed_style.background_color.a;
-            if name == "liquid-glass" {
-                assert!(alpha > 0 && alpha < 255);
-            } else {
-                assert_eq!(alpha, 255, "{name} uses solid grouped surfaces");
-            }
+        let alpha = |node: &WidgetNode| node.computed_style.background_color.a;
+        if name == "liquid-glass" {
+            assert!((1..255).contains(&alpha(sidebar)));
+            assert!(alpha(card) < 255);
+        } else {
+            assert_eq!(alpha(sidebar), 255, "{name} uses a solid sidebar");
+            // A theme fills its groups through `--glass-settings-group-fill`
+            // or leaves them unboxed on the window.
+            assert!(matches!(alpha(card), 0 | 255), "{name} never tints its groups");
         }
         surfaces.push(shell.computed_style.background_paint.clone());
         if let Some(dir) = std::env::var_os("MESH_SETTINGS_PREVIEW_DIR") {

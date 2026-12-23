@@ -521,6 +521,8 @@ fn liquid_glass_calendar_and_controls_are_promoted_local_popovers() {
 #[test]
 fn pointer_opened_launcher_focuses_its_search_field() {
     let mut component = host("glass-dock");
+    // The entrance would still be moving the launcher when it is pressed.
+    reduce_motion(&mut component);
     paint(&mut component, 1920, 180);
     let tree = component.last_tree.as_ref().unwrap();
     let launcher = first_node_with_ref(tree, "glassLauncher").unwrap().layout;
@@ -1971,7 +1973,7 @@ fn desktop_theme_positioned_gradient_paints_a_reflection_band() {
         "glass-dock",
         &format!("@mesh/glass-dock#gradient-{}", std::process::id()),
     );
-    component.motion_policy.reduced_motion = true;
+    reduce_motion(&mut component);
     let mut pixels = PixelBuffer::new(1920, 180);
     component
         .paint_raster(
@@ -2782,6 +2784,8 @@ fn dashboard_inbox_distinguishes_unavailable_empty_and_populated_states() {
             serde_json::json!({"available": available, "dnd": true, "notifications": items}),
         );
         paint(&mut component, 1280, 800);
+        // The notifications model reads as empty while its service is away.
+        let has_item = available && has_item;
         let text = rendered_text(&component);
         for (label, visible) in [
             ("Build complete", has_item),
@@ -2796,7 +2800,7 @@ fn dashboard_inbox_distinguishes_unavailable_empty_and_populated_states() {
             ("Clear all", !available || !has_item),
         ];
         if has_item {
-            controls.extend([("Build complete", !available), ("Dismiss", !available)]);
+            controls.extend([("Build complete", false), ("Dismiss", false)]);
         }
         for (label, disabled) in controls {
             let button = first_node_with_attr(tree, "aria-label", label).unwrap();

@@ -117,6 +117,7 @@ fn shipped_workspace_button_publishes_focus_workspace_request() {
     let caps = CapabilitySet::from_ids(["service.wm.read", "service.wm.control"]);
     let mut ctx = mesh_core_scripting::ScriptContext::new("@mesh/navigation-bar", caps).unwrap();
     ctx.set_interface_catalog(catalog);
+    ctx.set_luau_libraries(crate::component::runtime::shipped_luau_libraries());
     ctx.load_script(&shipped_component_script(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../../modules/frontend/workspaces-widget/src/main.mesh"

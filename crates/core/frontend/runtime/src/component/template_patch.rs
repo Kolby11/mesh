@@ -6,13 +6,16 @@
 //! tree is not diffed; the patched nodes go through the targeted restyle.
 //! Recorded child-prop bindings instead queue a child-subtree refresh at paint,
 //! preserving the parent template and the last painted geometry during input.
-//! Those refreshes use conservative structural reconciliation.
+//! Those refreshes use conservative structural reconciliation. A child holding
+//! slot content is only patched in place; when that is not enough, the frame
+//! rebuilds, because the content is built with the parent's template.
 //! Any member read by something a binding does not cover (a `{#if}`
 //! condition, a structural loop change, or an unkeyed loop
 //! body) leaves the frame on the narrow rebuild path.
 
 use super::*;
 use mesh_core_scripting::LocaleBoundState;
+use std::collections::BTreeMap;
 
 /// A node to patch, addressed by its child-index path from the root.
 type NodePath = Vec<usize>;
@@ -417,25 +420,128 @@ impl FrontendSurfaceComponent {
         }
         targets.sort_unstable();
         targets.dedup();
+        let mut tree = self.last_tree.take().expect("checked above");
+        let mut staged: BTreeMap<NodePath, WidgetNode> = BTreeMap::new();
+        let mut states: HashMap<String, Arc<mesh_core_scripting::ScriptState>> = HashMap::new();
+        let mut patched = HashSet::new();
+        let mut changes = mesh_core_elements::FrameDirty::default();
+        let mut dependencies_changed = false;
+        let mut evaluated_expressions: HashSet<(String, String)> = HashSet::new();
         let mut component_targets: Vec<_> = component_targets.into_iter().collect();
         component_targets.sort_by(|a, b| {
             self.template_binding_index.components[*a]
                 .0
                 .cmp(&self.template_binding_index.components[*b].0)
         });
-        targets.retain(|path| {
-            !component_targets
+        let mut replaced_paths: Vec<NodePath> = Vec::new();
+        let mut refreshed_recipes = Vec::new();
+        for target in component_targets {
+            let (path, mut recipe) = self.template_binding_index.components[target].clone();
+            // A replaced ancestor rebuilds all nested references using the
+            // refreshed runtime state. Do not publish an old descendant over it.
+            if replaced_paths
                 .iter()
-                .any(|index| path.starts_with(&self.template_binding_index.components[*index].0))
+                .any(|ancestor| path.starts_with(ancestor))
+            {
+                continue;
+            }
+            let Some(state) = self.runtime_state(&recipe.parent) else {
+                self.last_tree = Some(tree);
+                return false;
+            };
+            for (name, source) in recipe.props.bindings.clone().iter() {
+                evaluated_expressions.insert((recipe.parent.clone(), source.trim().to_owned()));
+                let Ok(expression) = mesh_core_expression::compile_expression(source) else {
+                    self.last_tree = Some(tree);
+                    return false;
+                };
+                let result =
+                    mesh_core_frontend::FrontendCompositionResolver::evaluate_template_expression(
+                        self,
+                        &recipe.parent,
+                        &expression,
+                        &serde_json::Map::new(),
+                    );
+                let Some(result) = result else {
+                    self.last_tree = Some(tree);
+                    return false;
+                };
+                mesh_core_elements::VariableStore::record_template_service_reads(
+                    &*state,
+                    &result.service_reads,
+                );
+                if !result.failed {
+                    recipe.props.values.insert_value(name.clone(), result.value);
+                }
+            }
+            let previous = &self.template_binding_index.components[target].1;
+            // Expressions that call functions are re-evaluated on every write;
+            // most of them, such as translations, yield the same props.
+            if recipe.props.values == previous.props.values {
+                continue;
+            }
+            let Some(node) = node_at_path(&tree, &path) else {
+                continue;
+            };
+            let Some(instance) = node.memo_instance().map(Arc::<str>::from) else {
+                self.last_tree = Some(tree);
+                return false;
+            };
+            let refresh_queued = self
+                .pending_component_prop_refreshes
+                .iter()
+                .any(|(queued, _)| path.starts_with(queued));
+            if !refresh_queued
+                && let Some(child_patches) = self.patch_child_props(
+                    &tree,
+                    &instance,
+                    previous,
+                    &recipe,
+                    &mut evaluated_expressions,
+                )
+            {
+                for (child_path, child, change, child_dependencies_changed) in child_patches {
+                    dependencies_changed |= child_dependencies_changed;
+                    if !change.is_empty() {
+                        patched.insert(child.id);
+                        changes.mark(child.id, change);
+                    }
+                    staged.insert(child_path, child);
+                }
+                refreshed_recipes.push((target, instance, recipe));
+                continue;
+            }
+            // Slot content is built only with the parent's template.
+            if recipe.projected {
+                self.last_tree = Some(tree);
+                return false;
+            }
+            patched.insert(node.id);
+            changes.mark(
+                node.id,
+                mesh_core_elements::ChangeClass::LAYOUT
+                    | mesh_core_elements::ChangeClass::PAINT
+                    | mesh_core_elements::ChangeClass::HIT
+                    | mesh_core_elements::ChangeClass::A11Y,
+            );
+            self.pending_component_prop_refreshes
+                .retain(|(target, _)| !target.starts_with(&path));
+            if !self
+                .pending_component_prop_refreshes
+                .iter()
+                .any(|(ancestor, _)| path.starts_with(ancestor))
+            {
+                self.pending_component_prop_refreshes
+                    .push((path.clone(), recipe.clone()));
+            }
+            refreshed_recipes.push((target, instance, recipe));
+            replaced_paths.push(path);
+        }
+        targets.retain(|path| {
+            !replaced_paths
+                .iter()
+                .any(|ancestor| path.starts_with(ancestor))
         });
-
-        let mut tree = self.last_tree.take().expect("checked above");
-        let mut staged = Vec::with_capacity(targets.len());
-        let mut states: HashMap<String, Arc<mesh_core_scripting::ScriptState>> = HashMap::new();
-        let mut patched = HashSet::new();
-        let mut changes = mesh_core_elements::FrameDirty::default();
-        let mut dependencies_changed = false;
-        let mut evaluated_expressions: HashSet<(String, String)> = HashSet::new();
         for path in &targets {
             let Some(mut node) = node_at_path(&tree, path).cloned() else {
                 continue;
@@ -486,116 +592,10 @@ impl FrontendSurfaceComponent {
                 patched.insert(node.id);
                 changes.mark(node.id, patch.change);
             }
-            staged.push((path.clone(), node));
+            // Supersedes a child-prop patch of the same node: every binding was
+            // re-evaluated after the props were written.
+            staged.insert(path.clone(), node);
         }
-        let mut component_stages = Vec::new();
-        let mut component_targets: Vec<_> = component_targets.into_iter().collect();
-        component_targets.sort_by(|a, b| {
-            self.template_binding_index.components[*a]
-                .0
-                .cmp(&self.template_binding_index.components[*b].0)
-        });
-        for target in component_targets {
-            let (path, mut recipe) = self.template_binding_index.components[target].clone();
-            // An affected ancestor rebuilds all nested references using the
-            // refreshed runtime state. Do not publish an old descendant over it.
-            if component_stages.iter().any(
-                |(ancestor, _): &(NodePath, super::composition::ComponentPropRecipe)| {
-                    path.starts_with(ancestor)
-                },
-            ) {
-                continue;
-            }
-            let Some(state) = self.runtime_state(&recipe.parent) else {
-                self.last_tree = Some(tree);
-                return false;
-            };
-            for (name, source) in recipe.props.bindings.clone().iter() {
-                evaluated_expressions.insert((recipe.parent.clone(), source.trim().to_owned()));
-                let Ok(expression) = mesh_core_expression::compile_expression(source) else {
-                    self.last_tree = Some(tree);
-                    return false;
-                };
-                let result =
-                    mesh_core_frontend::FrontendCompositionResolver::evaluate_template_expression(
-                        self,
-                        &recipe.parent,
-                        &expression,
-                        &serde_json::Map::new(),
-                    );
-                let Some(result) = result else {
-                    self.last_tree = Some(tree);
-                    return false;
-                };
-                mesh_core_elements::VariableStore::record_template_service_reads(
-                    &*state,
-                    &result.service_reads,
-                );
-                if !result.failed {
-                    recipe.props.values.insert_value(name.clone(), result.value);
-                }
-            }
-            component_stages.push((path, recipe));
-        }
-        component_stages.sort_by(|a, b| a.0.cmp(&b.0));
-        let mut replaced_paths: Vec<NodePath> = Vec::new();
-        for (path, recipe) in component_stages {
-            if replaced_paths
-                .iter()
-                .any(|ancestor| path.starts_with(ancestor))
-            {
-                continue;
-            }
-            let Some(node) = node_at_path(&tree, &path) else {
-                continue;
-            };
-            let previous = self
-                .template_binding_index
-                .components
-                .iter()
-                .find(|(component_path, _)| *component_path == path)
-                .map(|(_, previous)| previous);
-            if let Some(instance) = node.memo_instance().map(|instance| instance.to_string())
-                && let Some(previous) = previous
-                && let Some(child_patches) = self.patch_child_props(
-                    &tree,
-                    &instance,
-                    previous,
-                    &recipe,
-                    &mut evaluated_expressions,
-                )
-            {
-                for (child_path, child, change, child_dependencies_changed) in child_patches {
-                    dependencies_changed |= child_dependencies_changed;
-                    if !change.is_empty() {
-                        patched.insert(child.id);
-                        changes.mark(child.id, change);
-                    }
-                    staged.push((child_path, child));
-                }
-                continue;
-            }
-            patched.insert(node.id);
-            changes.mark(
-                node.id,
-                mesh_core_elements::ChangeClass::LAYOUT
-                    | mesh_core_elements::ChangeClass::PAINT
-                    | mesh_core_elements::ChangeClass::HIT
-                    | mesh_core_elements::ChangeClass::A11Y,
-            );
-            self.pending_component_prop_refreshes
-                .retain(|(target, _)| !target.starts_with(&path));
-            if !self
-                .pending_component_prop_refreshes
-                .iter()
-                .any(|(ancestor, _)| path.starts_with(ancestor))
-            {
-                self.pending_component_prop_refreshes
-                    .push((path.clone(), recipe));
-            }
-            replaced_paths.push(path);
-        }
-        staged.sort_by(|a, b| a.0.cmp(&b.0));
         // Sorted paths put parents before descendants, so a staged parent
         // cannot overwrite a child that was committed earlier in this batch.
         let (owned_paths, nodes): (Vec<NodePath>, Vec<WidgetNode>) = staged.into_iter().unzip();
@@ -611,6 +611,12 @@ impl FrontendSurfaceComponent {
             for (index, value) in changes {
                 values[index] = value;
             }
+        }
+        for (target, instance, recipe) in refreshed_recipes {
+            self.component_prop_recipes
+                .get_mut()
+                .insert(instance, recipe.clone());
+            self.template_binding_index.components[target].1 = recipe;
         }
         if !replaced_paths.is_empty() {
             self.component_subtrees_patched = true;

@@ -1091,7 +1091,8 @@ pub struct FrontendSurfaceComponent {
     /// The hovered tooltip while it is promoted to a popup rather than painted
     /// into this surface.
     tooltip_popup: Option<tooltip::TooltipPopup>,
-    tooltip_popup_handled_generation: Cell<Option<u64>>,
+    /// The popup whose pixels were last painted, or discarded unpainted.
+    tooltip_popup_handled: RefCell<Option<tooltip::TooltipPopup>>,
     /// An empty display list for the tooltip popup's frame: its paint pass
     /// clears the buffer and overlays the tooltip on that frame plan.
     tooltip_popup_display_list: RefCell<RetainedDisplayList>,
@@ -1745,7 +1746,7 @@ impl FrontendSurfaceComponent {
             tooltip_appeared_at: None,
             last_tooltip_damage: None,
             tooltip_popup: None,
-            tooltip_popup_handled_generation: Cell::new(None),
+            tooltip_popup_handled: RefCell::new(None),
             tooltip_popup_display_list: RefCell::new(RetainedDisplayList::default()),
             tooltip_blur_regions: Vec::new(),
             runtimes: Arc::new(Mutex::new(HashMap::new())),

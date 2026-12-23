@@ -602,7 +602,8 @@ impl TooltipPopup {
         tooltip_blur_regions(&self.style, (padding, padding, self.size.0, self.size.1))
     }
 
-    /// A value that changes whenever the popup's pixels would.
+    /// A value that changes whenever [`Self::same_pixels`] would be false.
+    /// Formatting the style is slow; per-turn checks compare popups instead.
     pub fn paint_generation(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -613,6 +614,17 @@ impl TooltipPopup {
         }
         format!("{:?}", self.style).hash(&mut hasher);
         hasher.finish()
+    }
+
+    /// Whether painting `other` would produce the same popup pixels. The
+    /// anchor element and side only move the popup.
+    pub fn same_pixels(&self, other: &Self) -> bool {
+        self.size == other.size
+            && self.opacity == other.opacity
+            && self.scale == other.scale
+            && self.text == other.text
+            && self.font_family == other.font_family
+            && self.style == other.style
     }
 }
 
@@ -893,11 +905,14 @@ mod tests {
             opacity: 0.5,
             ..resting.clone()
         };
+        assert!(!resting.same_pixels(&fading));
         assert_ne!(resting.paint_generation(), fading.paint_generation());
-        assert_eq!(
-            resting.paint_generation(),
-            resting.clone().paint_generation()
-        );
+        let moved = TooltipPopup {
+            element: (0.0, 0.0, 8.0, 8.0),
+            ..resting.clone()
+        };
+        assert!(resting.same_pixels(&moved));
+        assert_eq!(resting.paint_generation(), moved.paint_generation());
     }
 
     #[test]

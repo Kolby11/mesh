@@ -1071,6 +1071,44 @@ pub const NAVIGATION_WIDGET_MODULES: [&str; 9] = [
     "settings-widget",
 ];
 
+/// Add the component modules that loaded modules require, as the shell's graph
+/// does, so an import such as `@mesh/settings-kit/row` is never missing.
+fn load_component_dependencies(catalog: &mut FrontendCatalog, root: &Path) {
+    let dependencies = |entry: &FrontendCatalogEntry| {
+        entry
+            .compiled
+            .manifest
+            .required_module_dependencies()
+            .iter()
+            .map(|dependency| dependency.to_string())
+            .collect::<Vec<_>>()
+    };
+    let mut pending: Vec<String> = catalog.modules.values().flat_map(dependencies).collect();
+    while let Some(id) = pending.pop() {
+        let Some(name) = id.strip_prefix("@mesh/") else {
+            continue;
+        };
+        let dir = root.join("modules/frontend").join(name);
+        if catalog.modules.contains_key(&id) || !dir.is_dir() {
+            continue;
+        }
+        let manifest = mesh_core_module::manifest::load_canonical_manifest(&dir)
+            .unwrap_or_else(|error| panic!("{id}: {error}"))
+            .manifest;
+        if !mesh_core_frontend::is_frontend_module(&manifest) {
+            continue;
+        }
+        let compiled = compile_frontend_module(&manifest, &dir)
+            .unwrap_or_else(|error| panic!("{id}: {error}"));
+        let entry = FrontendCatalogEntry {
+            module_dir: dir,
+            compiled: compiled.into(),
+        };
+        pending.extend(dependencies(&entry));
+        catalog.modules.insert(id, entry);
+    }
+}
+
 pub fn real_frontend_module_component(
     module_id: &str,
     interface_catalog: InterfaceCatalog,
@@ -1397,6 +1435,7 @@ pub fn real_frontend_module_component(
         extension_point_key("@mesh/navigation-bar", "mesh.navigation.item"),
         navigation_items,
     );
+    load_component_dependencies(&mut catalog, &root);
 
     // Build the same immutable graph-authorized catalog snapshot that the
     // shell supplies to mounted surfaces. Test fixtures do not load a module
