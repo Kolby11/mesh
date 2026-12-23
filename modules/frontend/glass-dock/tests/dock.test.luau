@@ -96,6 +96,7 @@ test("a focus change restyles without rebuilding the dock", function(h)
     local ui = h.mount({
         services = { ["mesh.apps"] = { apps = { app("firefox", "Firefox", { running = true }), app("kitty", "kitty") } } },
     })
+    h.advance(600) -- past the dock's entrance animation
     local focused = false
     local m = ui:measure("focus change", function()
         focused = not focused
