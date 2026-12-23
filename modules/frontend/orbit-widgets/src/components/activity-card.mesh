@@ -1,0 +1,124 @@
+<template>
+    <column class="activity-card" aria-label={t("activity.title")}>
+        <row class="activity-heading">
+            <text class="activity-label">{t("activity.title")}</text>
+            <text class="activity-total">{total}</text>
+        </row>
+        <column class="activity-grid" role="img" aria-label={summary} title={summary}>
+            {#for week in weeks key={week.id}}
+                <row class="activity-week" aria-hidden="true">
+                    {#for day in week.days key={day.id}}
+                        <box class={day.class} />
+                    {/for}
+                </row>
+            {/for}
+        </column>
+        <text class="activity-caption">{caption}</text>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local found, insights = pcall(require, "mesh.insights")
+
+local WEEKS = 4
+local DAYS = WEEKS * 7
+
+total = "—"
+caption = t("activity.off")
+summary = t("activity.off")
+weeks = {}
+
+local function duration(seconds)
+    local minutes = math.floor(seconds / 60)
+    if minutes < 60 then
+        return t("activity.minutes", { minutes = tostring(minutes) })
+    end
+    return t("activity.hours", { hours = tostring(minutes // 60), minutes = tostring(minutes % 60) })
+end
+
+local function seconds_of(value)
+    local number = tonumber(value)
+    return number ~= nil and number == number and number > 0 and number or 0
+end
+
+effect(function()
+    local available = found and insights.available == true
+    local decoded, payload = pcall(mesh.json.decode, available and insights.usage or "")
+    local periods = decoded and type(payload) == "table" and payload or {}
+    local today = type(periods[1]) == "table" and periods[1] or {}
+    local week = type(periods[2]) == "table" and periods[2] or {}
+    local month = type(periods[3]) == "table" and periods[3] or {}
+
+    local daily = type(month.bars) == "table" and month.bars or {}
+    local offset = #daily - DAYS
+    local samples, peak, active = {}, 0, 0
+    for index = 1, DAYS do
+        local value = seconds_of(daily[offset + index])
+        samples[index] = value
+        peak = math.max(peak, value)
+        if value > 0 then
+            active += 1
+        end
+    end
+    local grid = {}
+    for row = 1, WEEKS do
+        local days = {}
+        for column = 1, 7 do
+            local value = samples[(row - 1) * 7 + column]
+            local level = value > 0 and math.clamp(math.ceil(value / peak * 4), 1, 4) or 0
+            days[column] = { id = column, class = "activity-cell activity-level-" .. tostring(level) }
+        end
+        grid[row] = { id = row, days = days }
+    end
+    weeks = grid
+
+    if not available then
+        total = "—"
+        caption = t("activity.off")
+        summary = t("activity.off")
+        return
+    end
+    local today_seconds = seconds_of(today.total)
+    total = duration(today_seconds)
+    if peak == 0 and today_seconds == 0 then
+        caption = t("activity.empty")
+        summary = t("activity.empty")
+        return
+    end
+    local top = type(today.apps) == "table" and today.apps[1] or nil
+    if type(top) == "table" and type(top[1]) == "string" then
+        caption = t("activity.top", { app = top[1], time = duration(seconds_of(top[2])) })
+    else
+        caption = t("activity.today")
+    end
+    summary = t("activity.summary", {
+        today = total,
+        week = duration(seconds_of(week.total)),
+        days = tostring(active),
+        span = tostring(DAYS),
+        peak = duration(peak),
+    })
+end)
+</script>
+
+<style>
+.activity-card { flex-grow: 1; flex-basis: 0; min-width: 0; height: 202px; padding: 20px; gap: 10px; border-radius: 23px; background: var(--color-surface); color: var(--color-on-surface); }
+.activity-heading { width: 100%; justify-content: space-between; align-items: center; gap: 8px; }
+.activity-label { font-size: 12px; font-weight: 700; }
+.activity-total { font-size: 12px; font-weight: 700; color: var(--color-on-surface-variant); }
+.activity-grid { width: 100%; flex-grow: 1; min-height: 0; gap: 4px; }
+.activity-week { width: 100%; flex-grow: 1; flex-basis: 0; min-height: 0; gap: 4px; }
+.activity-cell { flex-grow: 1; flex-basis: 0; min-width: 0; height: 100%; border-radius: 4px; background: var(--color-outline-variant); transition: none; }
+.activity-level-0 { opacity: 0.45; }
+.activity-level-1 { background: var(--color-primary); opacity: 0.3; }
+.activity-level-2 { background: var(--color-primary); opacity: 0.5; }
+.activity-level-3 { background: var(--color-primary); opacity: 0.75; }
+.activity-level-4 { background: var(--color-primary); }
+.activity-caption { font-size: 12px; color: var(--color-on-surface-variant); text-overflow: ellipsis; }
+@container (max-width: 1180px) {
+    .activity-card { height: 136px; padding: 14px 18px; gap: 6px; }
+    .activity-grid { gap: 3px; }
+    .activity-week { gap: 3px; }
+}
+</style>

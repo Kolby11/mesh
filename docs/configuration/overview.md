@@ -144,8 +144,10 @@ Settings → Desktop presets shows each saved profile as a layout and theme.
 Use Appearance to change the theme while keeping the current layout.
 Switch presets without restarting with `mesh-shell profile use desk`,
 `mesh-shell profile use glass`, or `mesh-shell profile use orbit`. Orbit provides
-a floating media and clock island, workspace controls, and desktop cards; its
-market, activity, and usage cards await data sources. The running shell acknowledges the committed
+a floating media and clock island, workspace controls, and desktop cards. Its
+usage card reads `mesh.system`; its market and activity cards read the optional
+`mesh.insights` interface and say so while no provider is collecting (set
+`@mesh/modern-insights` `enabled` to start one). The running shell acknowledges the committed
 switch; a rejected candidate leaves the current shell active. A composition's
 theme recommendation applies when no shared user theme is selected; pin a
 profile-specific theme in its `settings.shell.theme` when desired.

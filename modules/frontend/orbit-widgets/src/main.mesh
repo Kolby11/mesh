@@ -1,15 +1,21 @@
-<template><row class="desktop"><box class="space" /><column class="cards"><InboxCard /><row class="pair"><WeatherCard /><UsageCard /></row></column></row></template>
+<template><row class="desktop"><box class="space" /><column class="cards"><MarketCard /><row class="pair"><ActivityCard /><UsageCard /></row><column class="extras"><InboxCard /><row class="pair"><WeatherCard /></row></column></column></row></template>
 <script lang="luau">
+local MarketCard = require("./components/market-card.mesh")
+local ActivityCard = require("./components/activity-card.mesh")
+local UsageCard = require("./components/usage-card.mesh")
 local InboxCard = require("./components/inbox-card.mesh")
 local WeatherCard = require("./components/weather-card.mesh")
-local UsageCard = require("./components/usage-card.mesh")
 </script>
 <style>
 .desktop { pointer-events: none; width: 100%; margin-top: 180px; padding-inline: 36px; gap: 16px; align-items: flex-start; background: transparent; exclusive-zone: none; }
 .space { flex-grow: 1; }
 .cards { pointer-events: auto; width: 500px; gap: 16px; }
 .pair { gap: 16px; }
-@container (min-width: 1740px) { .desktop { margin-top: 86px; } }
+.extras { display: none; width: 100%; gap: 16px; }
+@container (min-width: 1740px) {
+    .desktop { margin-top: 86px; }
+    .extras { display: flex; }
+}
 @container (max-width: 1180px) { .desktop { margin-top: 236px; } }
 @container (max-width: 700px) {
     .desktop { padding-inline: 16px; gap: 0; }
