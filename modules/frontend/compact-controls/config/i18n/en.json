@@ -29,5 +29,7 @@
   "memory": "Memory",
   "keybind.close.label": "Close dashboard",
   "keybind.close.description": "Hide the dashboard",
-  "keybind.category": "Dashboard"
+  "keybind.category": "Dashboard",
+  "mixer": "Per-application volume",
+  "apps": "Apps"
 }

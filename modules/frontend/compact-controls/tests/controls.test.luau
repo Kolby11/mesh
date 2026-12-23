@@ -70,3 +70,38 @@ for _,variant in {"minimal","forest","lickintosh"} do
         h.expect(ui:diagnostics()).count(0)
     end)
 end
+
+local DEVICES = "mesh.audio-devices"
+
+for _, variant in { "forest" } do
+    test(variant .. " dashboard reaches each playing application's volume and mute", function(h)
+        local ui = h.mount({ width = 1280, output = { width = 1280, height = 850 }, props = { variant = variant }, services = {
+            ["mesh.audio"] = { available = true, percent = 43, muted = false },
+            [DEVICES] = {
+                available = true,
+                sinks = { { id = 40, name = "Speakers", default = true, volume = 43, muted = false } },
+                sources = {},
+                streams = {
+                    { id = 70, name = "Firefox", default = false, volume = 30, muted = false },
+                    { id = 71, name = "Spotify", default = false, volume = 80, muted = true },
+                },
+            },
+        } })
+        h.advance(500)
+        h.expect(ui:query({ role = "slider", name = "Volume of Firefox" })).missing()
+        ui:find({ role = "button", name = "Per-application volume" }):click()
+        h.expect(tonumber(ui:find({ role = "slider", name = "Volume of Firefox" }).value)).equals(30)
+        ui:find({ role = "slider", name = "Volume of Firefox" }):press("ArrowUp")
+        ui:find({ role = "button", name = "Unmute Spotify" }):click()
+        local calls = ui:calls(DEVICES)
+        h.expect(calls).count(2)
+        h.expect(calls[1].method).equals("set_volume")
+        h.expect(calls[1].args.id).equals(70)
+        h.expect(calls[1].args.percent).equals(35)
+        h.expect(calls[1].status).equals("completed")
+        h.expect(calls[2].method).equals("set_muted")
+        h.expect(calls[2].args.id).equals(71)
+        h.expect(calls[2].args.muted).equals(false)
+        h.expect(ui:diagnostics()).count(0)
+    end)
+end

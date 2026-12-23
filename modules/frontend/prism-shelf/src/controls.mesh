@@ -36,6 +36,10 @@
                 <row class="level" class:full={compact}><icon name="audio-volume-high" size="18" /><slider class="slider" value={volume} min="0" max="100" disabled={not audio_ready} onchange={setVolume} aria-label={t("volume")} /><text class="caption level-value">{volume_label}</text></row>
                 <row class="level" class:full={compact}><icon name="display-brightness-high" size="18" /><slider class="slider" value={light} min="0" max="100" disabled={not light_ready} onchange={setLight} aria-label={t("brightness")} /><text class="caption level-value">{light_label}</text></row>
             </row>
+            <button class="chip mixer-toggle" onclick={onMixer} aria-expanded={mixer_open}><icon name="audio-volume-high" size="15" /><text class="mixer-label">{t("mixer")}</text><icon class="mixer-chevron" class:mixer-chevron-open={mixer_open} name="go-next" size="14" /></button>
+            {#if mixer_open}
+                <scroll class="tile mixer"><VolumeMixer fill="var(--color-surface-container-highest)" /></scroll>
+            {/if}
             {#if pending_action ~= ""}
                 <row class="footer"><text class="label">{t(pending_action == "reboot" and "confirm_restart" or "confirm_power")}</text>
                     <box class="fill" /><button class="chip" onclick={cancelAction}><text>{t("cancel")}</text></button>
@@ -63,6 +67,9 @@ local bluetooth = require("@mesh/bluetooth/model")
 local notifications = require("@mesh/notifications/model")
 local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
+local VolumeMixer = require("@mesh/volume-mixer")
+mixer_open = false
+function onMixer() mixer_open = not mixer_open end
 local brightness = require("@mesh/brightness/model")
 local display = require("mesh.display")
 local session = require("mesh.session")
@@ -190,6 +197,11 @@ function setLight(value) brightness.set(value) end
     .slider { flex-grow: 1; min-width: 0; height: 32px; padding: 0; }
     .footer { justify-content: space-between; }
     .chip { height: 32px; padding: 0 12px; gap: 7px; border-radius: 16px; background: var(--color-surface-container-high); }
+    .mixer-toggle { width: 100%; }
+    .mixer-label { flex-grow: 1; }
+    .mixer-chevron { flex-shrink: 0; transform: rotate(90deg); }
+    .mixer-chevron-open { transform: rotate(-90deg); }
+    .mixer { width: 100%; height: auto; max-height: 280px; }
     .chip:hover, .toggle:hover, .glyph:hover { background: var(--color-surface-container-highest); }
     .footer { align-items: center; gap: 6px; }
     .fill { flex-grow: 1; }

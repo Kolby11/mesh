@@ -42,6 +42,13 @@
                     <slider class="night-slider" value={volume} min="0" max="100" disabled={not audio_ready} onchange={onVolume} aria-label={t("night.volume")} />
                     <text class="night-level-value">{volume_text}</text>
                 </row>
+                <button class="night-link night-mixer-toggle" onclick={onMixer} aria-expanded={mixer_open}>
+                    <text class="night-link-text night-mixer-label">{t("night.mixer")}</text>
+                    <icon class="night-mixer-chevron" class:night-mixer-chevron-open={mixer_open} name="go-next" size="12" />
+                </button>
+                {#if mixer_open}
+                    <scroll class="night-mixer"><VolumeMixer accent="var(--moon-light)" ink="var(--moon-ink)" quiet_ink="var(--moon-ink-dim)" fill="var(--moon-well)" /></scroll>
+                {/if}
                 <row class="night-level" hidden={not brightness_ready}>
                     <box class="night-level-icon">
                         <icon class="night-level-glyph" name="display-brightness-low" size="16" />
@@ -115,6 +122,9 @@ end
 
 local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
+local VolumeMixer = require("@mesh/volume-mixer")
+mixer_open = false
+function onMixer() mixer_open = not mixer_open end
 local brightness = require("@mesh/brightness/model")
 local notifications = require("@mesh/notifications/model")
 local session = optional("mesh.session")
@@ -406,6 +416,12 @@ end
         font-style: italic;
         color: inherit;
     }
+
+    .night-mixer-toggle { width: 100%; gap: 8px; align-items: center; }
+    .night-mixer-label { flex-grow: 1; }
+    .night-mixer-chevron { flex-shrink: 0; transform: rotate(90deg); color: inherit; }
+    .night-mixer-chevron-open { transform: rotate(-90deg); }
+    .night-mixer { width: 100%; height: auto; max-height: 240px; }
 
     .night-note { gap: 8px; align-items: center; }
     .night-note-copy { gap: 0; flex-grow: 1; flex-shrink: 1; min-width: 0; }

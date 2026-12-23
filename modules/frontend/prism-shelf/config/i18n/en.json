@@ -27,5 +27,6 @@
   "summary_cpu": "CPU {percent}",
   "summary_volume": "Volume {percent}",
   "summary": "Control center: {status}",
-  "network_activity": "Network activity"
+  "network_activity": "Network activity",
+  "mixer": "Per-application volume"
 }

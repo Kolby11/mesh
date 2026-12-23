@@ -15,6 +15,7 @@
             {:else}
                 <text class="yard-empty">{t("volume.none")}</text>
             {/if}
+            <scroll class="yard-mixer"><VolumeMixer accent="var(--yard-green)" ink="var(--yard-ink)" quiet_ink="var(--yard-dim)" fill="var(--yard-panel-edge)" /></scroll>
         </column>
     </popover>
 </template>
@@ -22,6 +23,7 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local audio = require("@mesh/audio/model")
+local VolumeMixer = require("@mesh/volume-mixer")
 volume_open = false
 
 effect(function()

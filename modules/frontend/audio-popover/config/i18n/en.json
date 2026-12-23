@@ -16,5 +16,6 @@
   "var.track_width": "Slider width",
   "var.track_height": "Slider height",
   "var.anim_ms": "Animation duration",
-  "audio.unavailable.copy": "No sound server is running, so there is no volume to change."
+  "audio.unavailable.copy": "No sound server is running, so there is no volume to change.",
+  "audio.mixer": "Per-application volume"
 }

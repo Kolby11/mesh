@@ -89,6 +89,13 @@
                     <text class="pocket-level-figure" hidden={not audio_ready}>{volume_figure}</text>
                     <row class="pocket-level-note" hidden={audio_ready}><text class="pocket-level-note-text">{t("level.no_audio")}</text></row>
                 </row>
+                <button class="pocket-mixer-toggle" onclick={onMixer} aria-expanded={mixer_open}>
+                    <text class="pocket-mixer-label">{t("level.mixer")}</text>
+                    <icon class="pocket-mixer-chevron" class:pocket-mixer-chevron-open={mixer_open} name="go-next" size="16" />
+                </button>
+                {#if mixer_open}
+                    <scroll class="pocket-mixer"><VolumeMixer accent="var(--pocket-lime)" ink="var(--pocket-ink)" quiet_ink="var(--pocket-dim)" fill="var(--pocket-card-raised)" /></scroll>
+                {/if}
                 <row class="pocket-level">
                     <box class="pocket-level-chip"><icon class="pocket-level-glyph" name="display-brightness-high" size="22" /></box>
                     <slider class="pocket-slider" value={light} min="0" max="100" disabled={not light_ready} onchange={setLight} aria-label={t("level.brightness")} />
@@ -160,6 +167,9 @@ local ProfileMenu = require("@mesh/profile-menu")
 local t = import("mesh.i18n", "t")
 local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
+local VolumeMixer = require("@mesh/volume-mixer")
+mixer_open = false
+function onMixer() mixer_open = not mixer_open end
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local clock_model = require("@mesh/clock/model")
@@ -434,6 +444,12 @@ end
     .pocket-slider::thumb { width: 8px; height: 32px; border-radius: 4px; background: var(--pocket-ink); border: 0px solid transparent; }
     .pocket-level-note { flex-grow: 1; height: 52px; padding-inline: 20px; align-items: center; border-radius: 26px; border: 1px dashed var(--pocket-card-raised); }
     .pocket-level-note-text { font-size: 15px; font-weight: 600; color: var(--pocket-ink); opacity: 0.7; }
+    .pocket-mixer-toggle { width: 100%; height: 36px; padding-inline: 20px; gap: 10px; align-items: center; border-radius: 18px; background: var(--pocket-card-raised); color: var(--pocket-ink); }
+    .pocket-mixer-toggle:focus-visible { outline: 2px solid var(--pocket-lime); }
+    .pocket-mixer-label { flex-grow: 1; font-size: 14px; font-weight: 600; color: inherit; }
+    .pocket-mixer-chevron { flex-shrink: 0; transform: rotate(90deg); color: var(--pocket-lime); }
+    .pocket-mixer-chevron-open { transform: rotate(-90deg); }
+    .pocket-mixer { width: 100%; height: auto; max-height: 260px; }
     .pocket-level-figure { width: 50px; height: 22px; font-size: 16px; font-weight: 600; text-align: right; color: var(--pocket-ink); }
 
     .pocket-player { flex-direction: row; gap: 6px; align-items: center; padding: 12px; }

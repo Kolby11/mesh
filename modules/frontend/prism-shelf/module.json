@@ -56,6 +56,7 @@
         "@mesh/power": ">=0.1.0",
         "@mesh/brightness": ">=0.1.0",
         "@mesh/audio": ">=0.1.0",
+        "@mesh/volume-mixer": ">=0.1.0",
         "@mesh/system": ">=0.1.0",
         "@mesh/notifications": ">=0.1.0",
         "@mesh/app-launcher": ">=0.1.0",

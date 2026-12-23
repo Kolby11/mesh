@@ -15,38 +15,49 @@
         open={open}
         class="audio-popover-shell"
         class:audio-popover-shell-off={not available}
+        class:audio-popover-shell-wide={mixer_open}
         anchor-ref="volumeButton"
         anchor={props.side}
         gravity={props.side}
         open-on="hover"
         aria-label="Audio controls"
     >
-        <column class="audio-popover" class:audio-popover-blur={props.blur_enabled}>
-            {#if available}
-                <slider
-                    class="audio-slider"
-                    min="0"
-                    max="100"
-                    value={slider_value}
-                    orient="vertical"
-                    onchange={onVolumeChange}
-                    aria-label={t("audio.volume")}
-                />
+        <row class="audio-popover" class:audio-popover-blur={props.blur_enabled}>
+            <column class="audio-level">
+                {#if available}
+                    <slider
+                        class="audio-slider"
+                        min="0"
+                        max="100"
+                        value={slider_value}
+                        orient="vertical"
+                        onchange={onVolumeChange}
+                        aria-label={t("audio.volume")}
+                    />
+                {/if}
+                <text class="audio-percent" class:audio-percent-off={not available}>{audio_percent_label}</text>
+                <text class="audio-unavailable-copy" hidden={available}>{t("audio.unavailable.copy")}</text>
+                <button class="audio-mixer-toggle" hidden={not available} onclick={onMixer} aria-expanded={mixer_open} aria-label={t("audio.mixer")} title={t("audio.mixer")}>
+                    <icon class="audio-mixer-chevron" class:audio-mixer-chevron-open={mixer_open} name="go-next" size="16" />
+                </button>
+            </column>
+            {#if mixer_open and available}
+                <scroll class="audio-mixer"><VolumeMixer /></scroll>
             {/if}
-            <text class="audio-percent" class:audio-percent-off={not available}>{audio_percent_label}</text>
-            <text class="audio-unavailable-copy" hidden={available}>{t("audio.unavailable.copy")}</text>
-        </column>
+        </row>
     </popover>
 </template>
 
 <script lang="luau">
 local audio = require("@mesh/audio/model")
+local VolumeMixer = require("@mesh/volume-mixer")
 local t = import("mesh.i18n", "t")
 
 open = false
 available = false
 audio_percent_label = "--%"
 slider_value = 0
+mixer_open = false
 
 -- `set_volume` declares a state binding, so a drag step shows in
 -- `audio.percent` at once; the slider follows it without local bookkeeping.
@@ -63,6 +74,10 @@ end)
 -- already opened it must not close it again.
 function show()
     open = true
+end
+
+function onMixer()
+    mixer_open = not mixer_open
 end
 
 function onVolumeChange(value)
@@ -92,9 +107,9 @@ end
     }
 
     .audio-popover {
-        gap: var(--spacing-xs);
+        gap: var(--spacing-md);
         padding: var(--spacing-sm);
-        align-items: center;
+        align-items: stretch;
         overflow: visible;
         border-radius: var(--radius-lg);
         /* Frosted glass matching the navigation bar: translucent card over the
@@ -105,6 +120,12 @@ end
 
     .audio-popover-blur {
         backdrop-filter: blur(prop(blur_radius));
+    }
+
+    .audio-level {
+        gap: var(--spacing-xs);
+        align-items: center;
+        flex-shrink: 0;
     }
 
     .audio-slider {
@@ -121,6 +142,35 @@ end
         font-weight: 700;
         color: var(--color-on-surface);
         text-align: center;
+    }
+
+    .audio-mixer-toggle {
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: var(--radius-full);
+        background: transparent;
+        color: var(--color-on-surface-variant);
+    }
+
+    .audio-mixer-toggle:hover {
+        background: var(--color-surface-container-high);
+    }
+
+    .audio-mixer-chevron-open {
+        transform: rotate(180deg);
+    }
+
+    .audio-mixer {
+        width: 260px;
+        height: 220px;
+    }
+
+    .audio-popover-shell-wide {
+        max-width: none;
+        max-height: none;
     }
 
     .audio-popover-shell-off {
