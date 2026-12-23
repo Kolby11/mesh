@@ -12,7 +12,8 @@ for _, width in {1280, 1366, 1600, 1920} do
         for _, weather in ui:all({ class = "folio-weather" }) do
             if weather.visible then
                 visible += 1
-                h.expect(weather.rect.x + weather.rect.width <= width).equals(true)
+                local masthead = ui:find({ class = "folio-masthead" }).rect
+                h.expect(weather.rect.x + weather.rect.width <= masthead.x + masthead.width).equals(true)
                 h.expect(date.x + date.width <= weather.rect.x).equals(true)
             end
         end

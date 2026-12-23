@@ -672,7 +672,7 @@ end
     }
 
     @container (max-width: 2050px) {
-        .folio-clock.long-time { font-size: 190px; }
+        .folio-clock.long-time { font-size: 156px; }
     }
 
     @container (max-width: 1800px) {
