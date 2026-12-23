@@ -1204,6 +1204,10 @@ wheel offsets land on device pixels; the unrounded position carries between
 events, and a scroll that ends at an edge or a wheel target keeps its exact
 offset.
 
+Children overflow a box with no width or height and stay visible and
+interactive, unless that box clips its contents. A box's opacity, blend mode,
+mask and filter apply to everything it paints, including children outside it.
+
 Rounded overflow clips constrain descendant painting and point hit testing,
 including retained scrolling content. Promoted popup buffer bounds apply these
 clips before measuring descendant effects, so offscreen scroll rows do not

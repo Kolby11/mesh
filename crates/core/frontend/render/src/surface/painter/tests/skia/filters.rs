@@ -2547,3 +2547,79 @@ fn text_shadow_paints_offset_copies_beneath_the_glyphs_and_past_the_box() {
     let transparent = paint(&shadowed_text(&[shadow(55.0, 50.0, 0.0, Color::TRANSPARENT)]));
     assert_eq!(ink_in(&transparent, 0..120, 45..100, |pixel| pixel.a > 0), 0);
 }
+
+/// A moving or fading node whose own box is much smaller than what its
+/// children paint: retained partial repaints must match a full paint.
+#[test]
+fn animated_small_boxes_repaint_their_overflowing_descendants() {
+    let rect = |x, y, width, height| LayoutRect { x, y, width, height };
+    let engine = FrontendRenderEngine::new();
+    for (width, height) in [(0.0, 0.0), (0.0, 30.0), (6.0, 6.0)] {
+        for skewed in [false, true] {
+            let mut root = node("box", rect(0.0, 0.0, 96.0, 64.0), Color::BLACK);
+            root.id = 1;
+            let mut mover = node("box", rect(30.0, 16.0, width, height), Color::TRANSPARENT);
+            mover.id = 2;
+            let mut card = node(
+                "box",
+                rect(38.0, 10.0, 24.0, 28.0),
+                Color::from_hex("#ff8800").unwrap(),
+            );
+            card.id = 3;
+            if skewed {
+                card.computed_style.transform.skew_y = 0.35;
+                card.computed_style.transform.rotation = 0.2;
+            }
+            mover.children.push(card);
+            root.children.push(mover);
+            let mut list = RetainedDisplayList::default();
+            let mut buffer = PixelBuffer::new(96, 64);
+            for (step, (shift, opacity)) in [
+                (0.0, 1.0),
+                (7.0, 1.0),
+                (-20.0, 1.0),
+                (-20.0, 0.5),
+                (4.0, 0.25),
+                (4.0, 0.0),
+                (10.0, 0.6),
+                (0.0, 1.0),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let mover = &mut root.children[0].computed_style;
+                // An empty box has no display entry of its own, so a caller
+                // without a dirty summary sees its change only if it moves.
+                let nudge = if width * height == 0.0 { step as f32 } else { 0.0 };
+                mover.transform.translate_x = shift + nudge;
+                mover.opacity = opacity;
+                list.update(&root, 96, 64, step == 0, true);
+                for damage in list.damage_rects().to_vec() {
+                    let selected = list
+                        .select_paint_commands(Some(damage), DisplayListRepaintPolicy::MinimalDamage);
+                    engine.render_selected_display_list_for_module(
+                        &selected,
+                        &mut buffer,
+                        1.0,
+                        Some((damage.x, damage.y, damage.width, damage.height)),
+                        None,
+                        None,
+                    );
+                }
+                let (_, full) = affine_fixture_pixels(&engine, &root, 1.0, false, false);
+                let differing = buffer
+                    .data()
+                    .iter()
+                    .zip(full.data())
+                    .filter(|(a, b)| a.abs_diff(**b) > 2)
+                    .count();
+                assert_eq!(
+                    differing, 0,
+                    "{width}x{height} skewed {skewed} step {step}: stale or missing pixels"
+                );
+                let lit = full.data().chunks(4).filter(|p| p[1] > 8 || p[2] > 8).count();
+                assert_eq!(lit > 400, opacity > 0.0, "step {step}: {lit} card pixels drawn");
+            }
+        }
+    }
+}

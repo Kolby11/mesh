@@ -611,6 +611,14 @@ impl RetainedDisplayList {
             damage = union_damage(damage, rect);
             push_sparse_damage_rect(&mut damage_rects, rect, surface);
         }
+        // Entries hold a node's own box. Its opacity, blend, mask and filter
+        // also reach descendants painted outside that box.
+        let mut group_changed = false;
+        for rect in changed_group_bounds(&self.subtrees, &subtrees, surface) {
+            group_changed = true;
+            damage = union_damage(damage, rect);
+            push_sparse_damage_rect(&mut damage_rects, rect, surface);
+        }
         // Offsets are absent from immutable content signatures. Damage an
         // anchored viewport explicitly when its owner's subtree was rebuilt;
         // viewports a layout change did not reach keep their pixels.
@@ -753,6 +761,7 @@ impl RetainedDisplayList {
             || render_sources_changed
             || rebuilt > 0
             || removed > 0
+            || group_changed
             || force_full_damage
             || topology_changed
             || policy_changed
@@ -1911,6 +1920,59 @@ fn retired_subtree_ids(
         index += 1;
     }
     retired
+}
+
+/// The areas painted before and after by every subtree whose group effects
+/// changed.
+fn changed_group_bounds<'a>(
+    previous: &'a HashMap<NodeId, Arc<RetainedPaintSubtree>>,
+    next: &'a HashMap<NodeId, Arc<RetainedPaintSubtree>>,
+    surface: DamageRect,
+) -> impl Iterator<Item = DamageRect> + 'a {
+    fn group(id: NodeId, subtree: &RetainedPaintSubtree) -> Option<&DisplayPaintNode> {
+        let first = subtree.commands.first()?;
+        (first.node.id == id
+            && matches!(
+                first.kind,
+                DisplayPaintCommandKind::PushCompositingLayer
+                    | DisplayPaintCommandKind::PushFilterLayer
+            ))
+        .then(|| &*first.node)
+    }
+    fn same_effects(left: &DisplayPaintNode, right: &DisplayPaintNode) -> bool {
+        let (left, right) = (&left.style, &right.style);
+        left.opacity == right.opacity
+            && left.mix_blend_mode == right.mix_blend_mode
+            && left.mask_image == right.mask_image
+            && left.filter == right.filter
+            && left.material == right.material
+    }
+    next.iter()
+        .filter_map(move |(id, subtree)| {
+            let old = previous.get(id)?;
+            if Arc::ptr_eq(old, subtree) {
+                return None;
+            }
+            let (before, after) = (group(*id, old), group(*id, subtree));
+            let same = match (before, after) {
+                (None, None) => true,
+                (Some(before), Some(after)) => same_effects(before, after),
+                _ => false,
+            };
+            if same {
+                return None;
+            }
+            // Scroll content is bounded in content space. A changed entry
+            // damages its whole viewport, but an empty box has no entry.
+            if let Some(node) = before.or(after).filter(|node| node.in_scroll_content) {
+                let empty = node.layout.width <= 0.0 || node.layout.height <= 0.0;
+                return Some([empty.then_some(surface), None]);
+            }
+            Some([old, subtree].map(|subtree| subtree.command_span.map(|span| span.bounds)))
+        })
+        .flatten()
+        .flatten()
+        .filter(|bounds| bounds.width > 0 && bounds.height > 0)
 }
 
 /// The previous and next viewports of every retained scroll owner whose

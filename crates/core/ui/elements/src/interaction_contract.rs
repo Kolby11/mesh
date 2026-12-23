@@ -360,8 +360,8 @@ pub enum InteractionTarget {
 /// The shared eligibility snapshot for one node during a tree walk.
 ///
 /// `child` carries ancestor state into descendants. Geometry is propagated for
-/// interactive targets because a zero-sized ancestor cannot provide a painted
-/// hit region, while semantic exposure intentionally does not depend on box
+/// interactive targets because a zero-sized ancestor that clips its contents, or
+/// has none, cannot provide a painted hit region, while semantic exposure intentionally does not depend on box
 /// size so structural wrappers remain available to accessibility consumers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NodeEligibility {
@@ -763,11 +763,16 @@ impl LocalStateAttributes {
     }
 }
 
+/// Whether the node or its contents can cover any area. As in CSS, children
+/// overflow an empty box unless it clips them.
 fn node_has_geometry(node: &WidgetNode) -> bool {
-    node.layout.width.is_finite()
-        && node.layout.height.is_finite()
-        && node.layout.width > 0.0
-        && node.layout.height > 0.0
+    let (width, height) = (node.layout.width, node.layout.height);
+    width.is_finite()
+        && height.is_finite()
+        && ((width > 0.0 && height > 0.0)
+            || (!node.children.is_empty()
+                && !node.computed_style.overflow_x.clips_contents()
+                && !node.computed_style.overflow_y.clips_contents()))
 }
 
 #[cfg(test)]

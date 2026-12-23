@@ -433,15 +433,11 @@ at the top of this file; prefer it over further single-pass scoping.
       (margin and `exclusive-zone: none` lost), pushing every window down. Re-apply the surface's resolved
       placement when a quarantined component recompiles.
 
-- [ ] A node whose `transform` animates is repainted and culled by its own transformed box, not its painted
-      descendants: a zero-width container with absolutely positioned children drew none of them, and a stage-sized
-      one left stale pixels where its overflowing children had been (found in `@mesh/wallpaper-parallax`).
-- [ ] `opacity` on a node does not reach a transformed descendant's area outside that node's box: a slot faded to 0
-      still drew its skewed card's corners after the fade. Opacity layers should cover descendant paint extents.
 - [ ] A node that declares `animation` no longer transitions `transform` or `opacity`; toasts split into a slot that
       slides and a card that animates. Decide the CSS-compatible composition of the two and fix it.
-- [ ] A fading node's `backdrop-filter` glass does not follow its opacity: toasts entering or leaving show full-strength,
-      sometimes square-cornered glass for 2–3 frames.
+- [ ] Under compositor-drawn glass (Hyprland), a fading node's glass does not follow its opacity: toasts entering or
+      leaving show full-strength, sometimes square-cornered glass for 2–3 frames. In-shell glass fades correctly
+      (slowed Glass toasts, headless, 2026-12-23); reproduce on Hyprland.
 
 ### Scan findings
 
