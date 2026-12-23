@@ -1,0 +1,71 @@
+{
+  "name": "@mesh/autostart-interface",
+  "version": "1.0.0",
+  "description": "Standard startup-application contract: the entries started with the session, independent of its providers.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "interface",
+    "interface": {
+      "name": "mesh.autostart",
+      "version": "1.0",
+      "domain": "autostart",
+      "relationship": "base",
+      "contract": {
+        "state": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether startup entries can be read"
+          },
+          "entries": {
+            "type": "Entry[]",
+            "default": [],
+            "description": "Startup entries sorted by name, the user's own and the system's"
+          }
+        },
+        "methods": {
+          "add": "(app: string) -> Result",
+          "remove": "(id: string) -> Result",
+          "set_enabled": "(id: string, enabled: boolean) -> Result",
+          "refresh": "() -> Result"
+        },
+        "events": {},
+        "types": {
+          "Entry": {
+            "id": "string",
+            "name": "string",
+            "command": "string",
+            "icon": "string",
+            "enabled": "boolean",
+            "removable": "boolean"
+          }
+        },
+        "capabilities": {
+          "required": [
+            "service.autostart.read"
+          ],
+          "optional": [
+            "service.autostart.control"
+          ],
+          "methods": {
+            "add": [
+              "service.autostart.control"
+            ],
+            "remove": [
+              "service.autostart.control"
+            ],
+            "set_enabled": [
+              "service.autostart.control"
+            ],
+            "refresh": [
+              "service.autostart.read"
+            ]
+          },
+          "permissions": {
+            "service.autostart.read": "standard",
+            "service.autostart.control": "elevated"
+          }
+        }
+      }
+    }
+  }
+}

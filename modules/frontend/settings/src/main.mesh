@@ -108,12 +108,22 @@
                                 <text class="nav-title">{t('nav.accessibility')}</text>
                             </tab>
                         </column>
-                        <column class="settings-navigation" hidden={not (nav_visible("apps") or nav_visible("privacy") or nav_visible("shell") or nav_visible("advanced") or nav_visible("diagnostics") or nav_visible("users") or nav_visible("device"))}>
+                        <column class="settings-navigation" hidden={not (nav_visible("apps") or nav_visible("defaults") or nav_visible("startup") or nav_visible("privacy") or nav_visible("shell") or nav_visible("advanced") or nav_visible("diagnostics") or nav_visible("users") or nav_visible("device"))}>
                             <text class="nav-group-heading">{t('nav.group.system')}</text>
                             <tab class="settings-nav-item" selected={active_page == "apps"} hidden={not nav_visible("apps")} onactivate={showApps}>
                                 <box class="nav-indicator" class:nav-indicator-on={active_page == "apps"} aria-hidden="true" />
                                 <box class="nav-tile"><icon class="nav-icon" name="applications-all" size="16" /></box>
                                 <text class="nav-title">{t('nav.apps')}</text>
+                            </tab>
+                            <tab class="settings-nav-item" selected={active_page == "defaults"} hidden={not nav_visible("defaults")} onactivate={showDefaults}>
+                                <box class="nav-indicator" class:nav-indicator-on={active_page == "defaults"} aria-hidden="true" />
+                                <box class="nav-tile"><icon class="nav-icon" name="object-select" size="16" /></box>
+                                <text class="nav-title">{t('nav.defaults')}</text>
+                            </tab>
+                            <tab class="settings-nav-item" selected={active_page == "startup"} hidden={not nav_visible("startup")} onactivate={showStartup}>
+                                <box class="nav-indicator" class:nav-indicator-on={active_page == "startup"} aria-hidden="true" />
+                                <box class="nav-tile"><icon class="nav-icon" name="media-playback-start" size="16" /></box>
+                                <text class="nav-title">{t('nav.startup')}</text>
                             </tab>
                             <tab class="settings-nav-item" selected={active_page == "privacy"} hidden={not nav_visible("privacy")} onactivate={showPrivacy}>
                                 <box class="nav-indicator" class:nav-indicator-on={active_page == "privacy"} aria-hidden="true" />
@@ -195,6 +205,12 @@
                         <column class="settings-page-slot" hidden={active_page ~= "apps"}>
                             {#if active_page == "apps"}<PrefsPage page="apps" />{/if}
                         </column>
+                        <column class="settings-page-slot" hidden={active_page ~= "defaults"}>
+                            {#if active_page == "defaults"}<DefaultAppsPage />{/if}
+                        </column>
+                        <column class="settings-page-slot" hidden={active_page ~= "startup"}>
+                            {#if active_page == "startup"}<StartupPage />{/if}
+                        </column>
                         <column class="settings-page-slot" hidden={active_page ~= "privacy"}>
                             {#if active_page == "privacy"}<PrefsPage page="privacy" />{/if}
                         </column>
@@ -217,9 +233,11 @@
 <script lang="luau">
 local AdvancedPage = require("./components/advanced-page.mesh")
 local AppearancePage = require("./components/appearance-page.mesh")
+local DefaultAppsPage = require("./components/default-apps-page.mesh")
 local DiagnosticsPage = require("./components/diagnostics-page.mesh")
 local KeyboardPage = require("./components/keyboard-page.mesh")
 local PrefsPage = require("./components/prefs-page.mesh")
+local StartupPage = require("./components/startup-page.mesh")
 local raw_t = import("mesh.i18n", "t")
 -- An empty or missing key yields no text instead of the "!!" miss marker.
 local function t(key, ...)
@@ -272,7 +290,7 @@ search_query = ""
 local NAV_ORDER = {
     "wifi", "bluetooth", "audio", "display", "keyboard", "pointer", "power",
     "appearance", "notifications", "language", "accessibility",
-    "apps", "privacy", "shell", "advanced", "users", "device",
+    "apps", "defaults", "startup", "privacy", "shell", "advanced", "users", "device",
 }
 
 -- A page matches when the query appears in its localized name or subtitle.
@@ -319,6 +337,8 @@ function showNotifications() activate("notifications") end
 function showLanguage() activate("language") end
 function showAccessibility() activate("accessibility") end
 function showApps() activate("apps") end
+function showDefaults() activate("defaults") end
+function showStartup() activate("startup") end
 function showPrivacy() activate("privacy") end
 function showShell() activate("shell") end
 function showUsers() activate("users") end

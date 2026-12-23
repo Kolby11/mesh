@@ -1,0 +1,109 @@
+<template>
+    <column class="settings-page kit-page">
+        <SettingsPageHead title={t('page.defaults.title')} subtitle={t('page.defaults.subtitle')} />
+
+        <text class="apps-note" hidden={available}>{t('defaults.unavailable')}</text>
+        <SettingsGroup first={true} title={t('defaults.group')} hidden={not available}>
+            {#for category in categories key={category.id}}
+                <SettingsRow first={category.first} stacked={true} icon={category.icon} title={category.title} description={category.description}>
+                    {#if #category.choices > 0}
+                        <SettingsChoices label={category.title} choices={category.choices} onpick={onPick} />
+                    {:else}
+                        <text class="apps-note-inline">{t('defaults.none_installed')}</text>
+                    {/if}
+                </SettingsRow>
+            {/for}
+        </SettingsGroup>
+        <text class="apps-note apps-error" role="alert" hidden={failure == ""}>{failure}</text>
+    </column>
+</template>
+
+<script lang="luau">
+local SettingsChoices = require("@mesh/settings-kit/choices")
+local SettingsGroup = require("@mesh/settings-kit/group")
+local SettingsPageHead = require("@mesh/settings-kit/page-head")
+local SettingsRow = require("@mesh/settings-kit/row")
+
+local raw_t = import("mesh.i18n", "t")
+-- An empty or missing key yields no text instead of the "!!" miss marker.
+local function t(key, ...)
+    if key == nil or key == "" then return "" end
+    return raw_t(key, ...)
+end
+
+local has_service, service = pcall(require, "mesh.default-apps")
+if not has_service then service = nil end
+
+-- The icon pack names no mail, folder or terminal glyph; those categories
+-- share the generic application one.
+local ICONS = {
+    browser = "language", image = "emblem-photos", video = "video-display",
+    audio = "audio-x-generic", text = "document-edit", files = "drive-harddisk",
+}
+local SEPARATOR = "\t"
+
+available = false
+categories = {}
+failure = ""
+
+effect(function()
+    available = service ~= nil and service.available == true
+    local rows = {}
+    for index, category in ipairs(available and service.categories or {}) do
+        local id = tostring(category.id)
+        local choices, current_name = {}, ""
+        for _, app in ipairs(category.candidates or {}) do
+            local active = app.id == category.current
+            if active then current_name = tostring(app.name) end
+            choices[#choices + 1] = {
+                id = tostring(app.id), label = tostring(app.name),
+                value = id .. SEPARATOR .. tostring(app.id), active = active,
+            }
+        end
+        rows[#rows + 1] = {
+            id = id,
+            first = index == 1,
+            icon = ICONS[id] or "application-x-executable",
+            title = t("defaults.category." .. id),
+            description = current_name ~= "" and t("defaults.current", { name = current_name }) or t("defaults.not_set"),
+            choices = choices,
+        }
+    end
+    categories = rows
+end)
+
+function onPick(value)
+    local category, app = tostring(value):match("^(.-)" .. SEPARATOR .. "(.+)$")
+    if not (service and category) then return end
+    failure = ""
+    local call = service.set_default(category, app)
+    task.spawn(function()
+        local ok, completion = pcall(function() return call:await() end)
+        local result = ok and type(completion) == "table" and completion.result or nil
+        if not ok or (type(result) == "table" and result.ok == false) then failure = t("defaults.failed") end
+    end)
+end
+
+if service then service.refresh() end
+</script>
+
+<style>
+    .apps-note {
+        width: 100%;
+        height: auto;
+        padding-inline: var(--glass-settings-group-inset);
+        color: var(--glass-settings-text-muted);
+        font-size: var(--typography-size-sm);
+    }
+
+    .apps-note-inline {
+        height: auto;
+        color: var(--glass-settings-text-muted);
+        font-size: var(--typography-size-xs);
+    }
+
+    .apps-error {
+        margin-top: var(--spacing-sm);
+        color: var(--color-error);
+    }
+</style>

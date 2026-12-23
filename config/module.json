@@ -606,6 +606,15 @@
         "dbus.subscribe:system:net.hadess.PowerProfiles",
         "dbus.call:system:net.hadess.PowerProfiles:org.freedesktop.DBus.Properties"
       ],
+      "@mesh/xdg-default-apps": [
+        "exec.argv:sh:[\"-c\",\"for d in \\\"${XDG_DATA_HOME:-$HOME/.local/share}\\\" \\\"$HOME/.nix-profile/share\\\" $(printf %s \\\"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\\\" | tr : \\\" \\\"); do [ -d \\\"$d/applications\\\" ] && find -L \\\"$d/applications\\\" -maxdepth 1 -type f -regex '.+\\\\.desktop' -exec grep -sHE '^(Name|Icon|MimeType|Categories|NoDisplay|Hidden|Type|Exec)=' {} +; done; exit 0\"]",
+        "exec.argv:xdg-mime:[\"query\",\"default\",\"*\"]",
+        "exec.argv:xdg-mime:[\"default\",\"*\",\"*\"]"
+      ],
+      "@mesh/xdg-autostart": [
+        "exec.argv:sh:[\"-c\",\"emit() { [ -d \\\"$2\\\" ] || return 0; find -L \\\"$2\\\" -maxdepth 1 -type f -regex '.+\\\\.desktop' | sort | while IFS= read -r f; do printf '\\\\036%s\\\\t%s\\\\n' \\\"$1\\\" \\\"$(basename -- \\\"$f\\\" .desktop)\\\"; cat -- \\\"$f\\\"; printf '\\\\n'; done; }\\nemit user \\\"${XDG_CONFIG_HOME:-$HOME/.config}/autostart\\\"\\nold=$IFS; IFS=:; set -f; set -- ${XDG_CONFIG_DIRS:-/etc/xdg}; set +f; IFS=$old\\nfor d in \\\"$@\\\"; do emit system \\\"$d/autostart\\\"; done\\nexit 0\"]",
+        "exec.argv:sh:[\"-c\",\"set -eu\\naction=\\\"$1\\\"; id=\\\"$2\\\"\\n[ -n \\\"$id\\\" ] || exit 64\\nif printf '%s' \\\"$id\\\" | grep -qE '^\\\\.|/'; then exit 64; fi\\nu=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/autostart\\\"\\nf=\\\"$u/$id.desktop\\\"\\nfind_in() {\\n    old=$IFS; IFS=:; set -f\\n    for d in $1; do\\n        if [ -f \\\"$d/$2/$id.desktop\\\" ]; then printf '%s' \\\"$d/$2/$id.desktop\\\"; break; fi\\n    done\\n    set +f; IFS=$old\\n}\\nsrc=''\\nknown=no\\nfor a in add enable disable remove; do [ \\\"$a\\\" = \\\"$action\\\" ] && known=yes; done\\n[ \\\"$known\\\" = yes ] || exit 64\\ncase \\\"$action\\\" in\\n    remove) rm -f -- \\\"$f\\\"; exit 0 ;;\\n    enable|disable)\\n        if [ -f \\\"$f\\\" ]; then src=\\\"$f\\\"; else src=$(find_in \\\"${XDG_CONFIG_DIRS:-/etc/xdg}\\\" autostart); fi ;;\\n    add)\\n        if [ -f \\\"$f\\\" ]; then src=\\\"$f\\\"; else src=$(find_in \\\"${XDG_DATA_HOME:-$HOME/.local/share}:$HOME/.nix-profile/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\\\" applications); fi ;;\\nesac\\n[ -n \\\"$src\\\" ] || exit 66\\non=true; hidden=false\\nif [ \\\"$action\\\" = disable ]; then on=false; hidden=true; fi\\nmkdir -p -- \\\"$u\\\"\\ntmp=$(mktemp -- \\\"$u/.entry-XXXXXXXX\\\")\\ntrap 'rm -f -- \\\"$tmp\\\"' EXIT\\nawk -v hidden=\\\"$hidden\\\" -v on=\\\"$on\\\" '\\n    /^\\\\[/ {\\n        main = ($0 == \\\"[Desktop Entry]\\\")\\n        print\\n        if (main) { print \\\"Hidden=\\\" hidden; print \\\"X-GNOME-Autostart-enabled=\\\" on }\\n        next\\n    }\\n    main && /^(Hidden|X-GNOME-Autostart-enabled)[ \\\\t=]/ { next }\\n    { print }\\n' \\\"$src\\\" > \\\"$tmp\\\"\\nchmod 644 -- \\\"$tmp\\\"\\nmv -f -- \\\"$tmp\\\" \\\"$f\\\"\",\"sh\",\"*\",\"*\"]"
+      ],
       "@mesh/timedatectl-time": [
         "dbus.subscribe:system:org.freedesktop.timedate1",
         "exec.argv:timedatectl:[\"show\"]",
@@ -1016,6 +1025,10 @@
         "service.settings.control",
         "service.settings.read",
         "service.theme.control",
+        "service.autostart.control",
+        "service.autostart.read",
+        "service.default-apps.control",
+        "service.default-apps.read",
         "service.time.control",
         "service.time.read",
         "service.wallpapers.read",

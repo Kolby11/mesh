@@ -1,0 +1,122 @@
+<template>
+    <column class="settings-page kit-page">
+        <SettingsPageHead title={t('page.startup.title')} subtitle={t('page.startup.subtitle')} />
+
+        <text class="apps-note" hidden={available}>{t('startup.unavailable')}</text>
+        <SettingsGroup first={true} title={t('startup.group')} hidden={not available}>
+            {#for entry in entries key={entry.id}}
+                <SettingsRow first={entry.first} icon="application-x-executable" title={entry.name} description={entry.command}>
+                    {#if entry.removable}
+                        <button class="kit-button kit-button-quiet" onclick={onRemove(entry.id)} aria-label={entry.remove_label}>
+                            <text aria-hidden="true">{t('startup.remove')}</text>
+                        </button>
+                    {/if}
+                    <button class="pref-switch" class:pref-switch-on={entry.enabled} role="switch" aria-checked={entry.enabled} aria-label={entry.name} onclick={onToggle(entry.id)}>
+                        <box class="pref-switch-thumb" class:pref-switch-thumb-on={entry.enabled} aria-hidden="true" />
+                    </button>
+                </SettingsRow>
+            {/for}
+            {#if #entries == 0}
+                <SettingsRow first={true} title={t('startup.empty')} description={t('startup.empty.copy')} />
+            {/if}
+        </SettingsGroup>
+
+        <SettingsGroup title={t('startup.add')} description={t('startup.add.copy')} hidden={not (available and can_add)}>
+            <SettingsRow first={true} stacked={true} icon="list-add" title={t('startup.search')}>
+                <input class="settings-input" value={query} oninput={onQuery} placeholder={t('startup.search.placeholder')} aria-label={t('startup.search')} />
+            </SettingsRow>
+            {#for app in matches key={app.id}}
+                <SettingsRow title={app.name}>
+                    <button class="kit-button" onclick={onAdd(app.id)} aria-label={app.add_label}>
+                        <text aria-hidden="true">{t('startup.add_action')}</text>
+                    </button>
+                </SettingsRow>
+            {/for}
+            {#if #matches == 0}
+                <SettingsRow title={t('startup.no_matches')} />
+            {/if}
+        </SettingsGroup>
+        <text class="apps-note apps-error" role="alert" hidden={failure == ""}>{failure}</text>
+    </column>
+</template>
+
+<script lang="luau">
+local SettingsGroup = require("@mesh/settings-kit/group")
+local SettingsPageHead = require("@mesh/settings-kit/page-head")
+local SettingsRow = require("@mesh/settings-kit/row")
+
+local raw_t = import("mesh.i18n", "t")
+-- An empty or missing key yields no text instead of the "!!" miss marker.
+local function t(key, ...)
+    if key == nil or key == "" then return "" end
+    return raw_t(key, ...)
+end
+
+local has_service, service = pcall(require, "mesh.autostart")
+if not has_service then service = nil end
+local has_apps, apps = pcall(require, "mesh.apps")
+if not has_apps then apps = nil end
+
+local MAX_MATCHES = 8
+local enabled_by_id = {}
+
+available = false
+can_add = false
+entries = {}
+matches = {}
+query = ""
+failure = ""
+
+effect(function()
+    available = service ~= nil and service.available == true
+    local rows, listed = {}, {}
+    enabled_by_id = {}
+    for index, entry in ipairs(available and service.entries or {}) do
+        local id, name = tostring(entry.id), tostring(entry.name)
+        listed[id] = true
+        enabled_by_id[id] = entry.enabled == true
+        rows[#rows + 1] = {
+            id = id, first = index == 1, name = name, command = tostring(entry.command or ""),
+            enabled = entry.enabled == true, removable = entry.removable == true,
+            remove_label = t("startup.remove_named", { name = name }),
+        }
+    end
+    entries = rows
+
+    local installed = apps and apps.installed or {}
+    can_add = #installed > 0
+    local found = {}
+    local needle = string.lower(query)
+    for _, app in ipairs(installed) do
+        local id, name = tostring(app.id), tostring(app.name or app.id)
+        if #found < MAX_MATCHES and not listed[id]
+            and (needle == "" or string.find(string.lower(name), needle, 1, true) ~= nil) then
+            found[#found + 1] = { id = id, name = name, add_label = t("startup.add_named", { name = name }) }
+        end
+    end
+    matches = found
+end)
+
+-- A call's reply arrives later; only a refusal is shown.
+local function run(call)
+    failure = ""
+    task.spawn(function()
+        local ok, completion = pcall(function() return call:await() end)
+        local result = ok and type(completion) == "table" and completion.result or nil
+        if not ok or (type(result) == "table" and result.ok == false) then failure = t("startup.failed") end
+    end)
+end
+
+function onQuery(value)
+    query = tostring(type(value) == "table" and value.value or value or "")
+end
+
+function onToggle(id)
+    run(service.set_enabled(id, not enabled_by_id[id]))
+end
+
+function onRemove(id) run(service.remove(id)) end
+function onAdd(id) run(service.add(id)) end
+
+if service then service.refresh() end
+</script>
