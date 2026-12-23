@@ -146,6 +146,10 @@ pub(super) struct ChildSurface {
     /// still awaits its first configure, or its buffers are busy). It is
     /// presented as soon as the surface is ready, without painting again.
     pub(super) present_deferred: bool,
+    /// A render pass skipped this popup while the compositor still held its
+    /// last frame, although its pixels were stale. The pass cleared the
+    /// component's dirty state, so only this schedules the repaint.
+    pub(super) paint_deferred: bool,
 }
 
 pub(super) struct ComponentRuntime {

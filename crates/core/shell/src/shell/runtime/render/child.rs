@@ -205,6 +205,7 @@ impl Shell {
                     last_paint_content_offset: None,
                     pending_present_damage: Vec::new(),
                     present_deferred: false,
+                    paint_deferred: false,
                 });
                 self.invalidate_debug_snapshot_cache();
                 self.rebuild_component_surface_index();
@@ -241,6 +242,12 @@ impl Shell {
                     .presentation_engine
                     .surface_waiting_for_buffer_release(&child_surface_id)
             {
+                let generation = self.components[index]
+                    .component
+                    .child_surface_paint_generation(&request.node_key);
+                let child = &mut self.components[index].children[child_index];
+                child.paint_deferred =
+                    generation.is_none() || child.last_paint_generation != generation;
                 continue;
             }
 

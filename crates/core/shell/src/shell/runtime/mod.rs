@@ -376,7 +376,9 @@ impl Shell {
         }
         for runtime in &self.components {
             if runtime.quarantined
-                || (!runtime.component.wants_render() && !runtime.targets().any(|target| target.resource_paints.is_ready()))
+                || (!runtime.component.wants_render()
+                    && !runtime.targets().any(|target| target.resource_paints.is_ready())
+                    && !runtime.children.iter().any(|child| child.paint_deferred))
             {
                 continue;
             }
@@ -478,6 +480,12 @@ impl Shell {
             && self.presentation_engine.surface_ready_to_present(id)
     }
 
+    fn deferred_child_paint_ready(&self, runtime: &types::ComponentRuntime) -> bool {
+        runtime.children.iter().any(|child| {
+            child.paint_deferred && self.surface_has_present_slot(&child.target.surface_id)
+        })
+    }
+
     fn animation_children_ready(&self, runtime: &types::ComponentRuntime) -> Option<bool> {
         let keys: Vec<_> = runtime
             .children
@@ -518,6 +526,9 @@ impl Shell {
             let resource_paint_ready = runtime
                 .targets()
                 .any(|target| target.resource_paints.is_ready());
+            if self.deferred_child_paint_ready(runtime) {
+                return true;
+            }
             if !runtime.component.wants_render()
                 && !resource_paint_ready
                 && !resource_revision_changed

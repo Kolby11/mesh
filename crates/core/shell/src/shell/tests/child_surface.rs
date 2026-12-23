@@ -45,6 +45,7 @@ fn component_runtime_resolves_parent_and_child_surface_targets() {
             last_paint_content_offset: None,
             pending_present_damage: Vec::new(),
             present_deferred: false,
+            paint_deferred: false,
         });
 
     // Both surface ids now map to the same component, each tagged with its
@@ -1299,6 +1300,46 @@ fn ready_child_keeps_painting_while_parent_waits_for_compositor() {
             );
         }
     }
+}
+
+/// The parent can render, and clear the component's dirty state, while the
+/// compositor still holds the popup's last frame.
+#[test]
+fn popup_skipped_while_stale_repaints_once_the_compositor_releases_it() {
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    let state = Arc::new(Mutex::new(PopoverHarnessState {
+        paint_generation: Some(1),
+        ..PopoverHarnessState::default()
+    }));
+    shell.register_component(Box::new(PopoverHarnessComponent::new(state.clone())));
+    render_components_until_child_popup(&mut shell);
+    let child_id = shell.components[0].children[0].target.surface_id.clone();
+    let painted = state.lock().unwrap().painted_nodes.len();
+
+    shell
+        .presentation_engine
+        .testing_set_surface_frame_pending(&child_id, true);
+    state.lock().unwrap().paint_generation = Some(2);
+    shell.render_components().unwrap();
+    assert_eq!(state.lock().unwrap().painted_nodes.len(), painted);
+
+    state.lock().unwrap().clean = true;
+    assert!(!shell.components_have_ready_render_work());
+    let renders = state.lock().unwrap().render_calls;
+    shell
+        .presentation_engine
+        .testing_set_surface_frame_pending(&child_id, false);
+    assert!(shell.components_have_ready_render_work());
+    shell.render_components().unwrap();
+    assert_eq!(state.lock().unwrap().painted_nodes.len(), painted + 1);
+    assert_eq!(
+        state.lock().unwrap().render_calls,
+        renders,
+        "the parent is not rendered again"
+    );
+    assert!(!shell.components_have_ready_render_work());
 }
 
 #[test]

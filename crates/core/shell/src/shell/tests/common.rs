@@ -978,6 +978,8 @@ pub(super) struct PopoverHarnessState {
     pub(super) popover_trigger: Option<super::types::PopoverTriggerReference>,
     pub(super) painted_nodes: Vec<String>,
     pub(super) animation_child_only: bool,
+    /// The component has no dirty state of its own.
+    pub(super) clean: bool,
     pub(super) render_calls: usize,
     pub(super) exiting_paints: Vec<bool>,
     /// The closing child keys the shell last handed the component.
@@ -1005,6 +1007,7 @@ impl Default for PopoverHarnessState {
             popover_trigger: None,
             painted_nodes: Vec::new(),
             animation_child_only: false,
+            clean: false,
             render_calls: 0,
             exiting_paints: Vec::new(),
             closing_keys: Vec::new(),
@@ -1072,7 +1075,7 @@ impl super::types::ShellComponent for PopoverHarnessComponent {
     }
 
     fn wants_render(&self) -> bool {
-        true
+        !self.state.lock().unwrap().clean
     }
 
     fn animation_child_render_targets(&self, _: &[&str]) -> Option<Vec<String>> {

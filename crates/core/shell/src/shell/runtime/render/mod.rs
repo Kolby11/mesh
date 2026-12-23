@@ -210,7 +210,15 @@ impl Shell {
             {
                 self.components[index].component.request_paint();
             }
-            if !self.components[index].component.wants_render() {
+            // Consumed here rather than when the popup paints, so a popup that
+            // is no longer requested cannot keep the loop awake.
+            let child_repaint = self.deferred_child_paint_ready(&self.components[index]);
+            if child_repaint {
+                for child in &mut self.components[index].children {
+                    child.paint_deferred = false;
+                }
+            }
+            if !self.components[index].component.wants_render() && !child_repaint {
                 continue;
             }
             let _resource_scope = self.components[index].parent.resource_paints.enter();
