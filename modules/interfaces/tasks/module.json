@@ -1,0 +1,62 @@
+{
+  "name": "@mesh/tasks-interface",
+  "version": "1.0.0",
+  "description": "Task list contract: titled tasks that are open or done, with an optional due date.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "interface",
+    "interface": {
+      "name": "mesh.tasks",
+      "version": "1.0",
+      "domain": "tasks",
+      "relationship": "base",
+      "contract": {
+        "state": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether the task list can be read and changed"
+          },
+          "tasks": {
+            "type": "Task[]",
+            "default": [],
+            "description": "Every task, in the order it was added"
+          }
+        },
+        "methods": {
+          "add": "(title: string, due: string) -> Result",
+          "toggle": "(id: string) -> Result",
+          "remove": "(id: string) -> Result",
+          "rename": "(id: string, title: string) -> Result",
+          "set_due": "(id: string, due: string) -> Result",
+          "clear_done": "() -> Result"
+        },
+        "events": {},
+        "types": {
+          "Task": {
+            "id": "string",
+            "title": "string",
+            "done": "boolean",
+            "due": "string",
+            "created": "float"
+          }
+        },
+        "capabilities": {
+          "required": ["service.tasks.read"],
+          "optional": ["service.tasks.control"],
+          "methods": {
+            "add": ["service.tasks.control"],
+            "toggle": ["service.tasks.control"],
+            "remove": ["service.tasks.control"],
+            "rename": ["service.tasks.control"],
+            "set_due": ["service.tasks.control"],
+            "clear_done": ["service.tasks.control"]
+          },
+          "permissions": {
+            "service.tasks.read": "standard",
+            "service.tasks.control": "standard"
+          }
+        }
+      }
+    }
+  }
+}

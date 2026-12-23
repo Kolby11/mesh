@@ -1,0 +1,48 @@
+{
+  "name": "@mesh/ics-calendar",
+  "version": "0.1.0",
+  "description": "Upcoming calendar events from the .ics files of one local directory. Nothing is fetched from the network.",
+  "private": true,
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "backend",
+    "uses": {
+      "capabilities": [
+        "exec.argv:sh:[\"-c\",\"d=\\\"$2\\\"\\nif [ \\\"$d\\\" = \\\"-\\\" ]; then d=\\\"${XDG_DATA_HOME:-$HOME/.local/share}/mesh/calendars\\\"; fi\\n[ \\\"$d\\\" = \\\"~\\\" ] && d=\\\"$HOME\\\"\\n[ \\\"${d#\\\"~/\\\"}\\\" != \\\"$d\\\" ] && d=\\\"$HOME/${d#\\\"~/\\\"}\\\"\\n[ -d \\\"$d\\\" ] || exit 3\\nprintf '%s\\\\n' \\\"$d\\\"\\nif [ \\\"$1\\\" = list ]; then\\n    find -L \\\"$d\\\" -maxdepth 1 -type f -regex '.+\\\\.ics' -printf '%s:%T@:%p\\\\n' | sort\\n    exit 0\\nfi\\nfind -L \\\"$d\\\" -maxdepth 1 -type f -regex '.+\\\\.ics' | sort | head -n 32 | while IFS= read -r f; do\\n    printf '\\\\036%s\\\\n' \\\"$f\\\"\\n    head -c 262144 -- \\\"$f\\\"\\n    printf '\\\\n'\\ndone\",\"sh\",\"*\",\"*\"]"
+      ],
+      "modules": {
+        "@mesh/calendar-interface": "^1.0.0"
+      }
+    },
+    "entry": "src/main.luau",
+    "implements": [
+      {
+        "interface": "mesh.calendar",
+        "version": "1.0",
+        "provider": "ics",
+        "label": "Local .ics files",
+        "priority": 100,
+        "demand": "consumers"
+      }
+    ],
+    "provides": {
+      "settings": {
+        "namespace": "@mesh/ics-calendar",
+        "schema": {
+          "directory": {
+            "type": "string",
+            "default": "",
+            "description": "Directory of .ics calendar files; ~ is your home. Empty uses mesh/calendars under your XDG data directory (~/.local/share)."
+          },
+          "days_ahead": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 366,
+            "default": 30,
+            "description": "How many days ahead events are published."
+          }
+        }
+      }
+    }
+  }
+}
