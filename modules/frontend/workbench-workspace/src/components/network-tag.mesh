@@ -1,15 +1,15 @@
 <template>
-    <column class="tag-tool" title={network_label} aria-label={network_label}>
+    <column class="tag-tool" title={tag.label} aria-label={tag.label}>
         <row class="peg-hooks" aria-hidden="true">
             <box class="peg-pin" />
         </row>
         <box class="tag-string" aria-hidden="true" />
-        <column class="tag-card" class:tag-card-off={not online}>
+        <column class="tag-card" class:tag-card-off={not tag.online}>
             <box class="tag-eyelet" aria-hidden="true" />
-            <text class="tag-kind">{kind_text}</text>
-            <text class="tag-name">{name_text}</text>
+            <text class="tag-kind">{tag.kind}</text>
+            <text class="tag-name">{tag.name}</text>
             <row class="tag-bars" aria-hidden="true">
-                {#for bar in bars key={bar.id}}
+                {#for bar in tag.bars key={bar.id}}
                     <box class="tag-bar" class:tag-bar-on={bar.on} style:height={bar.height} />
                 {/for}
             </row>
@@ -18,43 +18,37 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local network = require("@mesh/network/model")
 
-online = false
-kind_text = ""
-name_text = ""
-network_label = ""
-bars = {}
-
-effect(function()
-    local lit = 0
-    local link = network.status()
-    if link.connected then
-        online = true
-        if link.kind == "ethernet" then
-            lit = 4
-            kind_text = t("tag.wired")
-            name_text = link.interface ~= "" and link.interface or t("tag.cable")
-            network_label = t("tag.wired")
-        else
-            local signal = link.strength
-            lit = math.clamp(math.ceil(signal / 25), 1, 4)
-            kind_text = t("tag.wifi")
-            name_text = link.ssid ~= "" and link.ssid or t("tag.wifi")
-            network_label = t("tag.wifi_value", { name = name_text, signal = tostring(signal) })
-        end
-    else
-        online = false
-        kind_text = t("tag.offline")
-        name_text = t("tag.unplugged")
-        network_label = t("tag.offline")
-    end
+local function bars(lit)
     local list = {}
     for i = 1, 4 do
         list[i] = { id = i, on = i <= lit, height = string.format("%dpx", 6 + i * 5) }
     end
-    bars = list
+    return list
+end
+
+tag = computed(function()
+    local link = network.status()
+    if not link.connected then
+        return { online = false, kind = t("tag.offline"), name = t("tag.unplugged"), label = t("tag.offline"), bars = bars(0) }
+    elseif link.kind == "ethernet" then
+        return {
+            online = true,
+            kind = t("tag.wired"),
+            name = link.interface ~= "" and link.interface or t("tag.cable"),
+            label = t("tag.wired"),
+            bars = bars(4),
+        }
+    end
+    local name = link.ssid ~= "" and link.ssid or t("tag.wifi")
+    return {
+        online = true,
+        kind = t("tag.wifi"),
+        name = name,
+        label = t("tag.wifi_value", { name = name, signal = link.strength }),
+        bars = bars(math.clamp(math.ceil(link.strength / 25), 1, 4)),
+    }
 end)
 </script>
 

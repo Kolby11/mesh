@@ -67,14 +67,7 @@
   "margin.shh": "pst",
   "margin.notes_hint": "{count} upozornení. Kliknutím zapnete ticho",
   "margin.quiet_on_hint": "Ticho je zapnuté. Kliknutím povolíte upozornenia",
-  "weekday_full.1": "nedeľa",
-  "weekday_full.2": "pondelok",
-  "weekday_full.3": "utorok",
-  "weekday_full.4": "streda",
-  "weekday_full.5": "štvrtok",
-  "weekday_full.6": "piatok",
-  "weekday_full.7": "sobota",
-  "date.line": "{weekday}, {day}. {month}",
+  "date.line": "{weekday}, {date}",
   "margin.settings": "nastavenia",
   "margin.settings_hint": "Otvoriť Nastavenia"
 }

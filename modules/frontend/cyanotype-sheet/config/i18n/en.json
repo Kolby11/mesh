@@ -37,6 +37,7 @@
   "dims.vol_hint": "Volume {value}%. Click to mute, scroll to adjust",
   "dims.vol_muted_hint": "Muted. Click to unmute",
   "dims.cpu_hint": "Processor load {value}%",
+  "dims.cpu_unavailable": "Processor load: no system service",
   "tb.label": "Title block",
   "tb.project": "PROJECT",
   "tb.project_name": "MESH WORKSTATION",

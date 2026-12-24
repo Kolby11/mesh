@@ -15,18 +15,18 @@
                                 <box class="radio-tick" class:radio-tick-long={tick.long} />
                             {/for}
                         </row>
-                        <box class="radio-needle" style:left={needle_left} aria-hidden="true" />
-                        <text class="radio-title">{title}</text>
-                        <text class="radio-artist">{artist}</text>
+                        <box class="radio-needle" style:left={radio.needle} aria-hidden="true" />
+                        <text class="radio-title">{radio.title}</text>
+                        <text class="radio-artist">{radio.artist}</text>
                     </column>
                     <row class="radio-knobs">
-                        <button class="peg-button radio-knob" onclick={onPrevious} disabled={not present} title={t("radio.previous")} aria-label={t("radio.previous")}>
+                        <button class="peg-button radio-knob" onclick={onPrevious} disabled={not radio.present} title={t("radio.previous")} aria-label={t("radio.previous")}>
                             <icon class="radio-knob-glyph" name="media-skip-backward" size="16" />
                         </button>
-                        <button class="peg-button radio-knob radio-knob-big" class:radio-knob-on={playing} onclick={onPlayPause} disabled={not present} title={playing and t("radio.pause") or t("radio.play")} aria-label={playing and t("radio.pause") or t("radio.play")} aria-pressed={playing}>
-                            <icon class="radio-knob-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="20" />
+                        <button class="peg-button radio-knob radio-knob-big" class:radio-knob-on={radio.playing} onclick={onPlayPause} disabled={not radio.present} title={radio.toggle} aria-label={radio.toggle} aria-pressed={radio.playing}>
+                            <icon class="radio-knob-glyph" name={radio.icon} size="20" />
                         </button>
-                        <button class="peg-button radio-knob" onclick={onNext} disabled={not present} title={t("radio.next")} aria-label={t("radio.next")}>
+                        <button class="peg-button radio-knob" onclick={onNext} disabled={not radio.present} title={t("radio.next")} aria-label={t("radio.next")}>
                             <icon class="radio-knob-glyph" name="media-skip-forward" size="16" />
                         </button>
                     </row>
@@ -40,7 +40,6 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local media = require("@mesh/media/model")
 
 -- Speaker grille: a staggered grid of round perforations in the cloth.
@@ -59,20 +58,20 @@ for i = 1, 21 do
     SCALE[i] = { id = i, long = (i - 1) % 5 == 0 }
 end
 
-present = false
-playing = false
-title = ""
-artist = ""
-needle_left = "26px"
-
-effect(function()
+-- The needle sits mid-dial until a track with a known length moves it.
+radio = computed(function()
     local track = media.now_playing()
-    present = track.has_track
-    playing = track.playing
-    title = present and track.title or t("radio.static")
-    artist = present and (track.artist ~= "" and track.artist or track.player) or t("radio.no_station")
+    local present = track.has_track
     local progress = present and track.length > 0 and track.progress or 0.5
-    needle_left = string.format("%dpx", math.floor(26 + progress * 196))
+    return {
+        present = present,
+        playing = track.playing,
+        icon = track.icon,
+        toggle = t(track.playing and "radio.pause" or "radio.play"),
+        title = present and track.title or t("radio.static"),
+        artist = present and (track.artist ~= "" and track.artist or track.player) or t("radio.no_station"),
+        needle = string.format("%dpx", math.floor(26 + progress * 196)),
+    }
 end)
 
 function onPlayPause() media.toggle() end

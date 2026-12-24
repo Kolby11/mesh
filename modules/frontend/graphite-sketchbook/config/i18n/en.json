@@ -67,14 +67,7 @@
   "margin.shh": "shh",
   "margin.notes_hint": "{count} notifications. Click for quiet mode",
   "margin.quiet_on_hint": "Quiet mode is on. Click to allow popups",
-  "weekday_full.1": "sunday",
-  "weekday_full.2": "monday",
-  "weekday_full.3": "tuesday",
-  "weekday_full.4": "wednesday",
-  "weekday_full.5": "thursday",
-  "weekday_full.6": "friday",
-  "weekday_full.7": "saturday",
-  "date.line": "{weekday}, {day} {month}",
+  "date.line": "{weekday}, {date}",
   "margin.settings": "settings",
   "margin.settings_hint": "Open Settings"
 }

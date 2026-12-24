@@ -30,4 +30,11 @@ local Desk = require("./components/desk.mesh")
         exclusive-zone: ignore;
         background: linear-gradient(150deg, var(--sorbet-cream), var(--sorbet-paper) 45%, var(--sorbet-cream));
     }
+
+    /* The bubbles and both popover cards use this from their own components; a name missing from a component resolves here. */
+    @keyframes sorbet-pop {
+        0% { opacity: 0; transform: scale(0.3); }
+        70% { opacity: 1; transform: scale(1.08); }
+        100% { opacity: 1; transform: scale(1); }
+    }
 </style>

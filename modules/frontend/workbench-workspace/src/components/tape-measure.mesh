@@ -1,5 +1,5 @@
 <template>
-    <column class="tape-tool" title={label} aria-label={label}>
+    <column class="tape-tool" title={tape.label} aria-label={tape.label}>
         <row class="peg-hooks tape-hooks" aria-hidden="true">
             <box class="peg-pin" />
         </row>
@@ -8,22 +8,21 @@
                 <box class="tape-case-ring" />
                 <column class="tape-case-label">
                     <text class="tape-case-brand">{t("tape.brand")}</text>
-                    <text class="tape-case-value">{value_text}</text>
+                    <text class="tape-case-value">{tape.value}</text>
                 </column>
-                <box class="tape-lock" class:tape-lock-on={charging} />
+                <box class="tape-lock" class:tape-lock-on={tape.charging} />
             </stack>
-            <box class="tape-blade" style:width={blade} material={RULER} aria-hidden="true">
+            <box class="tape-blade" style:width={tape.blade} material={RULER} aria-hidden="true">
                 <box class="tape-hook-end" />
             </box>
         </row>
         <box class="peg-tape peg-tilt-right tape-label">
-            <text class="peg-tape-text">{tape_text}</text>
+            <text class="peg-tape-text">{tape.label}</text>
         </box>
     </column>
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local power = require("@mesh/power/model")
 
 -- Ruler markings in blade pixels: a tick every 8 px, longer every 40 px.
@@ -41,27 +40,18 @@ RULER = [[
 -- The blade runs out from 30 px (empty) to 300 px (full).
 local MIN, SPAN = 30, 270
 
-blade = "300px"
-value_text = "--"
-tape_text = ""
-label = ""
-charging = false
-
-effect(function()
+tape = computed(function()
     local cell = power.battery()
-    charging = cell.charging
     if not cell.present then
-        blade = string.format("%dpx", MIN + SPAN)
-        value_text = "AC"
-        tape_text = t("tape.mains")
-        label = t("tape.mains")
-        return
+        return { blade = string.format("%dpx", MIN + SPAN), value = "AC", label = t("tape.mains"), charging = cell.charging }
     end
     local level = cell.percent
-    blade = string.format("%dpx", MIN + math.floor(SPAN * level / 100))
-    value_text = string.format("%d", level)
-    tape_text = t(charging and "tape.charging" or "tape.battery", { value = tostring(level) })
-    label = tape_text
+    return {
+        blade = string.format("%dpx", MIN + math.floor(SPAN * level / 100)),
+        value = string.format("%d", level),
+        label = t(cell.charging and "tape.charging" or "tape.battery", { value = level }),
+        charging = cell.charging,
+    }
 end)
 </script>
 

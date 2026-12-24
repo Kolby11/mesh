@@ -4,10 +4,10 @@
         <row class="ct-rev-head">
             <text class="ct-rev-title">{t("rev.title")}</text>
             <box class="ct-grow" />
-            <button class="ct-key" class:ct-key-on={dnd} onclick={onHold} aria-pressed={dnd} title={t("rev.hold_hint")}>
-                <text class="ct-key-text">{dnd and t("rev.held") or t("rev.hold")}</text>
+            <button class="ct-key" class:ct-key-on={inbox.dnd} onclick={onHold} aria-pressed={inbox.dnd} title={t("rev.hold_hint")}>
+                <text class="ct-key-text">{inbox.dnd and t("rev.held") or t("rev.hold")}</text>
             </button>
-            <button class="ct-key" disabled={revisions_count == 0} onclick={onClearAll} title={t("rev.clear")}>
+            <button class="ct-key" disabled={inbox.count == 0} onclick={onClearAll} title={t("rev.clear")}>
                 <text class="ct-key-text">{t("rev.clear")}</text>
             </button>
         </row>
@@ -31,7 +31,7 @@
                         </button>
                     </row>
                 {/for}
-                <text class="ct-rev-empty" hidden={revisions_count > 0}>{t("rev.empty")}</text>
+                <text class="ct-rev-empty" hidden={inbox.count > 0}>{t("rev.empty")}</text>
             </column>
         </scroll>
     </column>
@@ -39,21 +39,19 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local notifications = require("@mesh/notifications/model")
 
 local LETTERS = "ABCDEFGHJKLMNPRSTUVWY"
 
-revisions = {}
-revisions_count = 0
 revisions_open = false
-dnd = false
 
-effect(function()
-    local status = notifications.status()
+inbox = computed(notifications.status)
+
+-- The newest revision takes the highest letter, as on a drawing.
+revisions = computed(function()
     local list = {}
     for index, item in notifications.list({ limit = 12 }) do
-        local letter_index = ((status.count - index) % #LETTERS) + 1
+        local letter_index = ((inbox.count - index) % #LETTERS) + 1
         local summary = item.summary ~= "" and item.summary or item.app_name
         list[#list + 1] = {
             id = item.id,
@@ -63,9 +61,7 @@ effect(function()
             app = mesh.locale.upper(item.app_name),
         }
     end
-    revisions = list
-    revisions_count = status.count
-    dnd = status.dnd
+    return list
 end)
 
 function onDismiss(id)

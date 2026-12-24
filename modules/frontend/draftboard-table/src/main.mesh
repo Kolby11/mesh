@@ -40,27 +40,27 @@
             <shape class="db-blade-ticks" type="path" path-fill="none" view-box="0 0 1260 14" d={blade_ticks} aria-hidden="true" />
             <row class="db-blade-body">
                 <column class="db-blade-copy">
-                    <text class="db-blade-lead">{media_lead}</text>
-                    <text class="db-blade-title">{media_title}</text>
+                    <text class="db-blade-lead">{blade.lead}</text>
+                    <text class="db-blade-title">{blade.title}</text>
                 </column>
                 <box class="db-grow" />
-                <text class="db-blade-time">{progress_label}</text>
+                <text class="db-blade-time">{blade.time}</text>
                 <row class="db-keys">
-                    <button class="db-key" disabled={not media_ready} onclick={onPrevious} title={t("media.previous")} aria-label={t("media.previous")}>
+                    <button class="db-key" disabled={not blade.ready} onclick={onPrevious} title={t("media.previous")} aria-label={t("media.previous")}>
                         <icon class="db-key-glyph" name="media-skip-backward" size="18" />
                     </button>
-                    <button class="db-key db-key-main" disabled={not media_ready} onclick={onPlayPause} title={playing and t("media.pause") or t("media.play")} aria-label={playing and t("media.pause") or t("media.play")} aria-pressed={playing}>
-                        <icon class="db-key-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="20" />
+                    <button class="db-key db-key-main" disabled={not blade.ready} onclick={onPlayPause} title={blade.toggle} aria-label={blade.toggle} aria-pressed={blade.playing}>
+                        <icon class="db-key-glyph" name={blade.icon} size="20" />
                     </button>
-                    <button class="db-key" disabled={not media_ready} onclick={onNext} title={t("media.next")} aria-label={t("media.next")}>
+                    <button class="db-key" disabled={not blade.ready} onclick={onNext} title={t("media.next")} aria-label={t("media.next")}>
                         <icon class="db-key-glyph" name="media-skip-forward" size="18" />
                     </button>
                 </row>
             </row>
             <row class="db-blade-track" aria-hidden="true">
-                <box class="db-track-before" style:flex-grow={progress_before} />
+                <box class="db-track-before" style:flex-grow={blade.before} />
                 <shape class="db-track-mark" type="polygon" points="50,0 100,100 0,100" />
-                <box class="db-track-after" style:flex-grow={progress_after} />
+                <box class="db-track-after" style:flex-grow={blade.after} />
             </row>
         </column>
 
@@ -69,7 +69,7 @@
             <row class="db-card-head">
                 <text class="db-card-title">{t("notes.title")}</text>
                 <box class="db-grow" />
-                <button class="db-link" disabled={memo_count == 0} onclick={onClearAll} title={t("notes.clear_hint")}>
+                <button class="db-link" disabled={#memos == 0} onclick={onClearAll} title={t("notes.clear_hint")}>
                     <text class="db-link-text">{t("notes.clear")}</text>
                 </button>
             </row>
@@ -86,7 +86,7 @@
                         </button>
                     </row>
                 {/for}
-                <text class="db-memo-empty" hidden={memo_count > 0}>{t("notes.empty")}</text>
+                <text class="db-memo-empty" hidden={#memos > 0}>{t("notes.empty")}</text>
             </column>
             <box class="db-rule" />
             <text class="db-card-sub">{t("notes.mine")}</text>
@@ -118,7 +118,6 @@
 <script lang="luau">
 local RulerTop = require("./components/ruler-top.mesh")
 local RulerLeft = require("./components/ruler-left.mesh")
-local t = import("mesh.i18n", "t")
 local media = require("@mesh/media/model")
 local notifications = require("@mesh/notifications/model")
 
@@ -140,15 +139,6 @@ half4 c = source.eval(p);
 return half4(half3(tint.rgb) * half(line) * c.a + c.rgb * half(1.0 - alpha), c.a);
 ]]
 
-media_ready = false
-playing = false
-media_lead = ""
-media_title = ""
-progress_label = ""
-progress_before = 0.0001
-progress_after = 1
-memos = {}
-memo_count = 0
 jots = {}
 draft = ""
 
@@ -182,19 +172,56 @@ do
     angle_lines = table.concat(out)
 end
 
-local function refresh_progress()
+playing = computed(function()
+    return media.now_playing().playing
+end)
+
+-- The service publishes a position only when it changes, so the elapsed time
+-- needs its own ticker.
+position_tick = 0
+
+blade = computed(function()
+    local _ = position_tick
     local track = media.now_playing()
-    local position, length = track.position, track.length
-    if not media_ready or length <= 0 then
-        progress_before, progress_after = 0.0001, 1
-        progress_label = ""
-        return
+    if not track.has_track then
+        return {
+            ready = false, playing = false, icon = track.icon, toggle = t("media.play"),
+            lead = mesh.locale.upper(t("media.lead_silent")), title = t("media.silent_title"),
+            time = "", before = 0.0001, after = 1,
+        }
     end
-    local fraction = position / length
-    progress_before = math.max(0.0001, fraction)
-    progress_after = math.max(0.0001, 1 - fraction)
-    progress_label = media.duration(position) .. " / " .. media.duration(length)
-end
+    local elapsed, before, after = "", 0.0001, 1
+    if track.length > 0 then
+        local fraction = track.position / track.length
+        before, after = math.max(0.0001, fraction), math.max(0.0001, 1 - fraction)
+        elapsed = media.duration(track.position) .. " / " .. media.duration(track.length)
+    end
+    local artist = track.artist ~= "" and track.artist or t("media.unknown_artist")
+    return {
+        ready = true,
+        playing = track.playing,
+        icon = track.icon,
+        toggle = t(track.playing and "media.pause" or "media.play"),
+        lead = mesh.locale.upper(t(track.playing and "media.lead_playing" or "media.lead_paused")) .. " · " .. mesh.locale.upper(artist),
+        title = track.title,
+        time = elapsed,
+        before = before,
+        after = after,
+    }
+end)
+
+memos = computed(function()
+    local list = {}
+    for _, item in notifications.list({ limit = 4 }) do
+        list[#list + 1] = {
+            id = item.id,
+            summary = item.summary ~= "" and item.summary or item.app_name,
+            body = item.body,
+            app = mesh.locale.upper(item.app_name),
+        }
+    end
+    return list
+end)
 
 local function save_jots(list)
     jots = list
@@ -233,36 +260,11 @@ end
 
 if props.part == "mat" then
     effect(function()
-        local track = media.now_playing()
-        media_ready = track.has_track
-        playing = track.playing
-        if media_ready then
-            local artist = track.artist ~= "" and track.artist or t("media.unknown_artist")
-            media_lead = mesh.locale.upper(playing and t("media.lead_playing") or t("media.lead_paused")) .. " · " .. mesh.locale.upper(artist)
-            media_title = track.title
-        else
-            media_lead = mesh.locale.upper(t("media.lead_silent"))
-            media_title = t("media.silent_title")
+        if playing then
+            local ticker = task.every(1000, function() position_tick += 1 end)
+            return function() ticker:cancel() end
         end
-        refresh_progress()
     end)
-
-    effect(function()
-        local list = {}
-        for _, item in notifications.list({ limit = 4 }) do
-            local summary = item.summary ~= "" and item.summary or item.app_name
-            list[#list + 1] = {
-                id = item.id,
-                summary = summary,
-                body = item.body,
-                app = mesh.locale.upper(item.app_name),
-            }
-        end
-        memos = list
-        memo_count = #list
-    end)
-
-    task.every(1000, function() if playing then refresh_progress() end end)
 
     task.spawn(function()
         for _ = 1, 40 do
@@ -277,15 +279,15 @@ if props.part == "mat" then
 end
 
 function onPrevious()
-    if media_ready then media.previous() end
+    if blade.ready then media.previous() end
 end
 
 function onPlayPause()
-    if media_ready then media.toggle() end
+    if blade.ready then media.toggle() end
 end
 
 function onNext()
-    if media_ready then media.next() end
+    if blade.ready then media.next() end
 end
 
 function onDismiss(id)
