@@ -944,6 +944,7 @@ fn one_module_with_unresolvable_capabilities_does_not_withhold_grants_from_the_r
 #[test]
 fn live_reload_keeps_a_module_whose_manifest_is_mid_edit() {
     let root = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(root.path());
     let module_dir = root.path().join("modules/widget");
     fs::create_dir_all(module_dir.join("src")).unwrap();
     fs::write(
