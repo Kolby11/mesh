@@ -5,56 +5,50 @@
             <box class="peg-pin" />
         </row>
         <row class="level-bar" onscroll={onScroll}>
-            <button class="peg-button level-screw" onclick={onDown} disabled={not ready} title={t("level.down")} aria-label={t("level.down")}>
+            <button class="peg-button level-screw" onclick={onDown} disabled={not vial.ready} title={t("level.down")} aria-label={t("level.down")}>
                 <text class="level-screw-text">−</text>
             </button>
             <box class="level-fill" />
-            <button class="level-vial" onclick={onMute} disabled={not ready} title={vial_label} aria-label={vial_label} aria-pressed={muted}>
+            <button class="level-vial" onclick={onMute} disabled={not vial.ready} title={vial.label} aria-label={vial.label} aria-pressed={vial.muted}>
                 <box class="level-line level-line-left" aria-hidden="true" />
                 <box class="level-line level-line-right" aria-hidden="true" />
-                <box class="level-bubble" class:level-bubble-muted={muted} style:transform={bubble} aria-hidden="true" />
+                <box class="level-bubble" class:level-bubble-muted={vial.muted} style:transform={vial.bubble} aria-hidden="true" />
             </button>
             <box class="level-fill" />
-            <button class="peg-button level-screw" onclick={onUp} disabled={not ready} title={t("level.up")} aria-label={t("level.up")}>
+            <button class="peg-button level-screw" onclick={onUp} disabled={not vial.ready} title={t("level.up")} aria-label={t("level.up")}>
                 <text class="level-screw-text">+</text>
             </button>
         </row>
         <box class="peg-tape peg-tilt-left level-tape">
-            <text class="peg-tape-text">{tape_text}</text>
+            <text class="peg-tape-text">{vial.tape}</text>
         </box>
     </column>
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local audio = require("@mesh/audio/model")
 
 -- The bubble travels the vial's 132 px of free glass: silent at the left
 -- end, full volume at the right.
 local TRAVEL = 132
 
-ready = false
-muted = false
-bubble = "translate(66px, 0px)"
-tape_text = ""
-vial_label = ""
-
-effect(function()
+vial = computed(function()
     local output = audio.volume()
-    ready = output.available
-    muted = output.muted
-    local percent = output.percent
-    bubble = string.format("translate(%dpx, 0px)", math.floor(TRAVEL * output.level / 100))
-    if not ready then
-        tape_text = t("level.tape_none")
-        vial_label = t("level.unavailable")
-    elseif muted then
-        tape_text = t("level.tape_muted")
-        vial_label = t("level.unmute")
+    local tape, label
+    if not output.available then
+        tape, label = t("level.tape_none"), t("level.unavailable")
+    elseif output.muted then
+        tape, label = t("level.tape_muted"), t("level.unmute")
     else
-        tape_text = t("level.tape", { value = tostring(percent) })
-        vial_label = t("level.mute", { value = tostring(percent) })
+        tape, label = t("level.tape", { value = output.percent }), t("level.mute", { value = output.percent })
     end
+    return {
+        ready = output.available,
+        muted = output.muted,
+        bubble = string.format("translate(%dpx, 0px)", math.floor(TRAVEL * output.level / 100)),
+        tape = tape,
+        label = label,
+    }
 end)
 
 function onUp() audio.raise() end
