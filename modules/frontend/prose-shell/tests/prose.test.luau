@@ -148,6 +148,17 @@ test("the notification note lists and dismisses", function(h)
     h.expect(calls[1].args.id).equals(7)
 end)
 
+test("the notification note keeps the newest when there are more than five", function(h)
+    local ui = mount(h)
+    local list = {}
+    for index = 1, 7 do
+        list[index] = { id = index, app_name = "Mail", summary = "Letter" .. index, body = "", time = h.now() - index }
+    end
+    h.service("mesh.notifications", { notifications = list })
+    open_note(h, ui, "prose_notes")
+    h.expect(prose(ui)).contains("Letter1.").contains("Letter5.").lacks("Letter6.").lacks("Letter7.")
+end)
+
 test("the paragraph reads in Slovak", function(h)
     local ui = mount(h, { settings = { shell = { i18n = { locale = "sk" } } } })
     h.expect(prose(ui)).contains("Blue Monday").contains("Attic").lacks("workspace").lacks("battery")

@@ -1122,9 +1122,7 @@ end
 
 notes_lines = computed(function()
     local items = {}
-    local list = notifications.list()
-    for index = #list, math.max(1, #list - 4), -1 do
-        local note = list[index]
+    for _, note in notifications.list({ limit = 5 }) do
         local text = t("notes.item", { app = note.app_name, summary = clip(note.summary, 80) })
         if note.body ~= "" then text ..= " — " .. clip(note.body, 120) end
         if not string.find(text, "[%.!?…]$") then text ..= "." end
