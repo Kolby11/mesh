@@ -14,35 +14,35 @@
     <button
       ref="dndButton"
       class="dnd-button"
-      class:dnd-button-on={dnd}
+      class:dnd-button-on={inbox.dnd}
       aria-haspopup="true"
-      title={tooltip}
-      aria-label={panel_label}
+      title={state.tooltip}
+      aria-label={state.panel_label}
     >
-      <icon class="dnd-icon" name={dnd and "notifications-disabled" or "notifications"} size="18" />
-      <text class="dnd-count" hidden={count == 0}>{count_text}</text>
+      <icon class="dnd-icon" name={inbox.icon} size="18" />
+      <text class="dnd-count" hidden={inbox.count == 0}>{inbox.count_text}</text>
     </button>
     <popover open={open} class="dnd-popover-shell" anchor-ref="dndButton" anchor={props.side} gravity={props.side} open-on="click" grab="click" aria-label={t("dnd.title")}>
       <column class="dnd-panel" style:background-color={props.surface}>
         <row class="dnd-panel-head">
           <text class="dnd-panel-title">{t("dnd.title")}</text>
           <box class="dnd-spacer" />
-          <button class="dnd-clear" onclick={onClear} disabled={not ready or count == 0}>
+          <button class="dnd-clear" onclick={onClear} disabled={not inbox.available or inbox.count == 0}>
             <text>{t("dnd.clear")}</text>
           </button>
         </row>
         <row class="dnd-panel-row">
           <column class="dnd-panel-copy">
             <text class="dnd-panel-label">{t("dnd.mode")}</text>
-            <text class="dnd-panel-note">{ready and (dnd and t("dnd.mode_on") or t("dnd.mode_off")) or t("dnd.unavailable")}</text>
+            <text class="dnd-panel-note">{inbox.available and t(inbox.dnd and "dnd.mode_on" or "dnd.mode_off") or t("dnd.unavailable")}</text>
           </column>
-          <switch class="dnd-switch" checked={dnd} disabled={not ready} onchange={onSetDnd} aria-label={t("dnd.mode")} />
+          <switch class="dnd-switch" checked={inbox.dnd} disabled={not inbox.available} onchange={onSetDnd} aria-label={t("dnd.mode")} />
         </row>
         <scroll class="dnd-list">
           <column class="dnd-items">
-            <column class="dnd-empty" hidden={count > 0}>
+            <column class="dnd-empty" hidden={inbox.count > 0}>
               <icon class="dnd-empty-glyph" name="notifications" size="28" />
-              <text class="dnd-panel-note">{ready and t("dnd.empty") or t("dnd.unavailable")}</text>
+              <text class="dnd-panel-note">{inbox.available and t("dnd.empty") or t("dnd.unavailable")}</text>
             </column>
             {#for item in items key={item.id}}
               <row class="dnd-item">
@@ -64,40 +64,28 @@
   {:else}
   <button
     class="dnd-button"
-    class:dnd-button-on={dnd}
-    class:dnd-button-unavailable={not ready}
+    class:dnd-button-on={inbox.dnd}
+    class:dnd-button-unavailable={not inbox.available}
     onclick={onToggle}
-    disabled={not ready}
-    aria-pressed={dnd}
-    title={tooltip}
-    aria-label={label}
+    disabled={not inbox.available}
+    aria-pressed={inbox.dnd}
+    title={state.tooltip}
+    aria-label={state.label}
   >
-    <icon class="dnd-icon" name={dnd and "notifications-disabled" or "notifications"} size="18" />
-    <text class="dnd-count" hidden={count == 0}>{count_text}</text>
+    <icon class="dnd-icon" name={inbox.icon} size="18" />
+    <text class="dnd-count" hidden={inbox.count == 0}>{inbox.count_text}</text>
   </button>
   {/if}
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local notifications = require("@mesh/notifications/model")
 
-ready = false
 open = false
-dnd = false
-items = {}
-count = 0
-count_text = ""
-tooltip = ""
-label = ""
-panel_label = ""
 
-effect(function()
-    local status = notifications.status()
-    ready = status.available
-    dnd = status.dnd
-    count = status.count
-    count_text = status.count_text
+inbox = computed(notifications.status)
+
+items = computed(function()
     local shown = {}
     for _, item in notifications.list() do
         shown[#shown + 1] = {
@@ -107,20 +95,25 @@ effect(function()
             body = item.body,
         }
     end
-    items = shown
-    if not ready then
-        tooltip = t("dnd.unavailable")
-        label = tooltip
-        panel_label = tooltip
-        return
+    return shown
+end)
+
+-- What the trigger says: the tooltip, the toggle's name and the panel
+-- trigger's name.
+state = computed(function()
+    if not inbox.available then
+        local unavailable = t("dnd.unavailable")
+        return { tooltip = unavailable, label = unavailable, panel_label = unavailable }
     end
-    local state = dnd and t("dnd.on") or t("dnd.off")
-    if count > 0 then
-        state = state .. " · " .. t("dnd.waiting", { count = count_text })
+    local text = t(inbox.dnd and "dnd.on" or "dnd.off")
+    if inbox.count > 0 then
+        text = text .. " · " .. t("dnd.waiting", { count = inbox.count_text })
     end
-    tooltip = state
-    label = state .. ". " .. (dnd and t("dnd.toggle_off") or t("dnd.toggle_on"))
-    panel_label = t("dnd.title") .. ". " .. state
+    return {
+        tooltip = text,
+        label = text .. ". " .. t(inbox.dnd and "dnd.toggle_off" or "dnd.toggle_on"),
+        panel_label = t("dnd.title") .. ". " .. text,
+    }
 end)
 
 function onToggle()
@@ -132,7 +125,7 @@ function onSetDnd(value)
 end
 
 function onClear()
-    if count > 0 then notifications.clear() end
+    if inbox.count > 0 then notifications.clear() end
 end
 
 function onDismiss(id)
