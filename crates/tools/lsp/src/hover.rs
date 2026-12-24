@@ -479,6 +479,19 @@ audio.set_volume()
         assert!(markdown.contains("`color`"), "{markdown}");
     }
 
+    #[test]
+    fn prop_hover_ends_with_its_call() {
+        let source = "<props>\n{\n    track_width = { type = \"size\", default = \"4px\" },\n}\n</props>\n\n<template><box class=\"a\" /></template>\n\n<style>\n.a { width: prop(track_width); color: red; }\n</style>\n";
+        let doc = Document::new(Url::parse("file:///test.mesh").unwrap(), source.into());
+        let registry = ModuleRegistry::empty();
+
+        let argument = source.rfind("track_width").unwrap();
+        assert!(hover_at(&doc, argument + 2, &registry).contains("**`track_width`** prop"));
+
+        let after = hover_at(&doc, source.rfind("color").unwrap() + 2, &registry);
+        assert!(after.contains("`color`") && !after.contains("track_width"), "{after}");
+    }
+
     fn hover_at(doc: &Document, offset: usize, registry: &ModuleRegistry) -> String {
         let hover = hover(doc, offset_to_position(&doc.source, offset), registry).expect("hover");
         let HoverContents::Markup(markdown) = hover.contents else {
@@ -533,12 +546,16 @@ fn prop_label(label: &mesh_core_component::LocalizedLabel) -> String {
     }
 }
 
+/// The prop named by the `prop(...)` call that contains `offset`.
 fn prop_call_name_at(source: &str, offset: usize) -> Option<&str> {
-    let before = &source[..offset.min(source.len())];
-    let call_start = before.rfind("prop(")?;
+    let offset = offset.min(source.len());
+    let call_start = source[..offset].rfind("prop(")?;
     let after_start = call_start + "prop(".len();
     let after = &source[after_start..];
     let close = after.find(')')?;
+    if offset > after_start + close {
+        return None;
+    }
     let name = after[..close].trim();
     if name.is_empty() { None } else { Some(name) }
 }
