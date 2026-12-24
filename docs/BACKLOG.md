@@ -556,7 +556,7 @@ of payoff.
 - [ ] Publish `mesh.keybinds` to any consumer, not only while `@mesh/keybind-help` is visible (`sync_keybind_service_state`), so the island can list shell keybinds.
 - [ ] Frontend `self.storage` flushes only on unmount, so notes written since then are lost if the shell is killed; flush dirty storage on an idle turn.
 - [ ] Backend host API has no scoped file write or directory listing; `xdg-autostart` writes through a fixed `sh` script.
-- [ ] `settings` `appearance-accent` reference images no longer match on unchanged sources; decide whether the images or the styling are stale.
+- [ ] `settings` `appearance-accent` image tests depend on the host's fallback font (body text falls back to another sans here) and predate the two new pages. Give the test a bundled font, then regenerate both images.
 - [ ] Eleven profiles name wallpapers missing from `~/Pictures/Wallpapers/`; ship them or drop the paths. Profiles are owner state.
 - [ ] `docs/modules/README.md` omits about 70 older modules although it says it is generated from the manifests.
 - [ ] Scripting test that a `.mesh` script sees global `t` without importing it; only component tests cover it.
