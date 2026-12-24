@@ -543,7 +543,8 @@ of payoff.
 - [ ] Component harness: `el:click()` on a native `<switch>` does not fire `onchange` (`el:tap()` and Space do). Fix it or document it.
 - [ ] Material widget grid: an edit made with the picker open stores the layout reflowed to the narrower grid. The grid now follows the work area, but the picker's width is still subtracted.
 - [ ] Material widget grid toward the 08 artboard: height resize, more widget kinds, drag from picker, undo. [Design](../.planning/todos/pending/2026-10-27-reference-shells.md).
-- [ ] Host `@mesh/volume-mixer` in `compact-controls` minimal and lickintosh (its fixed-height column clips additions), `sorbet-workspace`, the Settings audio page, `tapedeck-deck`, `dynamic-island` and `paper-margin`.
+- [ ] Host `@mesh/volume-mixer` in the Settings audio page and `dynamic-island`.
+- [ ] Component harness: `h.mount` cannot give the height of a surface that spans its output's height, so `paper-margin`'s drawer is untested at real output heights.
 - [ ] Use `@mesh/ics-calendar`, `@mesh/xdg-default-apps` and `@mesh/xdg-autostart` in a real shell with throwaway XDG directories: pick up an `.ics` file, change a default, add and disable a startup entry. They start and list cleanly headless, but no change has been made through them.
 - [ ] `ics-calendar`: interpret TZID, RECURRENCE-ID overrides and BYMONTHDAY/BYSETPOS; such times are read as local and such rules publish only the first occurrence.
 - [ ] Publish `mesh.keybinds` to any consumer, not only while `@mesh/keybind-help` is visible (`sync_keybind_service_state`), so the island can list shell keybinds.
