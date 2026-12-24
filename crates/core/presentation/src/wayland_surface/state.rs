@@ -14,8 +14,25 @@ pub(super) enum GestureKind {
     Hold,
 }
 
+/// The keys held on a keyboard, with the name each was pressed under. A release
+/// carries the keysym of the modifiers held at that moment, so a key pressed as
+/// `A` is released as `a` once Shift is up; the raw code is what identifies it.
+#[derive(Default)]
+pub(super) struct HeldKeys(HashMap<u32, String>);
+
+impl HeldKeys {
+    pub(super) fn press(&mut self, raw_code: u32, name: &str) {
+        self.0.insert(raw_code, name.to_string());
+    }
+
+    pub(super) fn release(&mut self, raw_code: u32) -> Option<String> {
+        self.0.remove(&raw_code)
+    }
+}
+
 pub(super) struct KeyboardRepeatState {
     pub(super) surface_id: Arc<str>,
+    pub(super) raw_code: u32,
     pub(super) key: String,
     pub(super) mods: KeyMods,
     pub(super) text: Option<Arc<str>>,
@@ -157,6 +174,7 @@ pub(super) struct SeatInputState {
     pub(super) keyboard_mods: Modifiers,
     pub(super) keyboard_repeat_info: RepeatInfo,
     pub(super) keyboard_repeat: Option<KeyboardRepeatState>,
+    pub(super) held_keys: HeldKeys,
     pub(super) text_input: Option<ZwpTextInputV3>,
     pub(super) text_input_surface: Option<Arc<str>>,
     pub(super) text_input_enabled: bool,
@@ -185,6 +203,7 @@ impl SeatInputState {
             keyboard_mods: Modifiers::default(),
             keyboard_repeat_info: RepeatInfo::Disable,
             keyboard_repeat: None,
+            held_keys: HeldKeys::default(),
             text_input: None,
             text_input_surface: None,
             text_input_enabled: false,
@@ -469,26 +488,14 @@ impl State {
         &self,
         seat_id: &SeatId,
         surface_id: &str,
+        raw_code: u32,
         key: &str,
         mods: KeyMods,
         text: Option<Arc<str>>,
         now: Instant,
     ) -> Option<KeyboardRepeatState> {
         let repeat_info = self.input_seats.get(seat_id)?.keyboard_repeat_info;
-        keyboard_repeat_state_for(repeat_info, surface_id, key, mods, text, now)
-    }
-
-    pub(super) fn clear_keyboard_repeat_for_key(&mut self, seat_id: &SeatId, key: &str) {
-        if self
-            .input_seats
-            .get(seat_id)
-            .and_then(|seat| seat.keyboard_repeat.as_ref())
-            .is_some_and(|repeat| repeat.key == key)
-        {
-            if let Some(seat) = self.input_seats.get_mut(seat_id) {
-                seat.keyboard_repeat = None;
-            }
-        }
+        keyboard_repeat_state_for(repeat_info, surface_id, raw_code, key, mods, text, now)
     }
 
     pub(super) fn next_keyboard_repeat_at(&self) -> Option<Instant> {
@@ -1455,9 +1462,19 @@ fn is_touch_event(event: &DevWindowEvent) -> bool {
     )
 }
 
+pub(super) fn clear_repeat_for_key(repeat: &mut Option<KeyboardRepeatState>, raw_code: u32) {
+    if repeat
+        .as_ref()
+        .is_some_and(|repeat| repeat.raw_code == raw_code)
+    {
+        *repeat = None;
+    }
+}
+
 fn keyboard_repeat_state_for(
     repeat_info: RepeatInfo,
     surface_id: &str,
+    raw_code: u32,
     key: &str,
     mods: KeyMods,
     text: Option<Arc<str>>,
@@ -1472,6 +1489,7 @@ fn keyboard_repeat_state_for(
     let interval = Duration::from_micros((1_000_000 / rate.get() as u64).max(1));
     Some(KeyboardRepeatState {
         surface_id: Arc::from(surface_id),
+        raw_code,
         key: key.to_string(),
         mods,
         text,
@@ -1531,16 +1549,16 @@ mod performance_tests {
         let now = Instant::now();
 
         assert!(
-            keyboard_repeat_state_for(repeat_info, "panel", "Shift_L", mods.clone(), None, now)
+            keyboard_repeat_state_for(repeat_info, "panel", 38, "Shift_L", mods.clone(), None, now)
                 .is_none()
         );
         assert!(
-            keyboard_repeat_state_for(repeat_info, "panel", "Escape", mods.clone(), None, now)
+            keyboard_repeat_state_for(repeat_info, "panel", 38, "Escape", mods.clone(), None, now)
                 .is_none()
         );
 
         let repeat =
-            keyboard_repeat_state_for(repeat_info, "panel", "a", mods, Some(Arc::from("a")), now)
+            keyboard_repeat_state_for(repeat_info, "panel", 38, "a", mods, Some(Arc::from("a")), now)
                 .unwrap();
         assert_eq!(repeat.surface_id.as_ref(), "panel");
         assert_eq!(repeat.key, "a");
@@ -1548,11 +1566,49 @@ mod performance_tests {
         assert_eq!(repeat.next_at, now + Duration::from_millis(250));
     }
 
+    /// Shift down, A down, Shift up, A up: the release is named `a`.
+    #[test]
+    fn releasing_shift_before_a_key_still_ends_its_repeat() {
+        let repeat_info = RepeatInfo::Repeat {
+            rate: NonZeroU32::new(30).unwrap(),
+            delay: 250,
+        };
+        let press = |held: &mut HeldKeys, raw_code, name: &str| {
+            held.press(raw_code, name);
+            let text = Some(Arc::from(name));
+            let now = Instant::now();
+            keyboard_repeat_state_for(
+                repeat_info,
+                "panel",
+                raw_code,
+                name,
+                KeyMods::default(),
+                text,
+                now,
+            )
+        };
+        let mut held = HeldKeys::default();
+        let mut repeat = press(&mut held, 38, "A");
+        assert!(repeat.is_some());
+        clear_repeat_for_key(&mut repeat, 50);
+        assert!(repeat.is_some(), "another key's release keeps the repeat");
+
+        clear_repeat_for_key(&mut repeat, 38);
+        assert!(repeat.is_none());
+        assert_eq!(
+            held.release(38).as_deref(),
+            Some("A"),
+            "the release pairs with the press the shell saw"
+        );
+        assert_eq!(held.release(38), None);
+    }
+
     #[test]
     fn keyboard_repeat_preserves_the_committed_text_payload() {
         let now = Instant::now();
         let mut repeat = KeyboardRepeatState {
             surface_id: Arc::from("panel"),
+            raw_code: 38,
             key: "a".into(),
             mods: KeyMods::default(),
             text: Some(Arc::from("A🙂B")),
@@ -1588,6 +1644,7 @@ mod input_teardown_tests {
         };
         let mut keyboard_repeat = Some(KeyboardRepeatState {
             surface_id: Arc::from("panel"),
+            raw_code: 38,
             key: "a".to_string(),
             mods: KeyMods::default(),
             text: Some(Arc::from("a")),
@@ -1675,6 +1732,7 @@ mod input_teardown_tests {
         let mut keyboard_mods = Modifiers::default();
         let mut keyboard_repeat = Some(KeyboardRepeatState {
             surface_id: Arc::from("other"),
+            raw_code: 38,
             key: "a".to_string(),
             mods: KeyMods::default(),
             text: Some(Arc::from("a")),
@@ -1769,6 +1827,7 @@ mod input_capability_tests {
         };
         let mut repeat = Some(KeyboardRepeatState {
             surface_id,
+            raw_code: 38,
             key: "a".to_string(),
             mods: KeyMods::default(),
             text: Some(Arc::from("a")),
@@ -1952,6 +2011,7 @@ mod input_capability_tests {
         };
         let mut keyboard_repeat = Some(KeyboardRepeatState {
             surface_id: Arc::from("panel"),
+            raw_code: 38,
             key: "a".to_string(),
             mods: KeyMods::default(),
             text: Some(Arc::from("a")),
