@@ -245,8 +245,9 @@ now = os.time()
 
 time = computed(function() return clock_model.parts(now) end)
 
+-- The locale's own day-and-month form: Slovak puts the month in the genitive.
 date_label = computed(function()
-    return t("date.line", { weekday = t("weekday_full." .. time.weekday), day = time.day, month = string.lower(t("month." .. time.month)) })
+    return mesh.locale.lower(t("date.line", { weekday = time.weekday_name, date = mesh.locale.format_date(now, "month_day_long") }))
 end)
 
 calendar_title = computed(function()

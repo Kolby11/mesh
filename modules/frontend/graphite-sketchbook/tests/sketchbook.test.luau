@@ -149,6 +149,7 @@ test("the page reads in Slovak", function(h)
     h.expect(ui:all({ class = "gk-cal-weekday" })[1].text).equals("po")
     h.expect(ui:find({ role = "button", name = "Ďalšia skladba" })).exists()
     h.expect(ui:find({ role = "button", name = "Odškrtnúť lunch at noon" })).exists()
+    h.expect(ui:find({ class = "gk-clock-date" }).text).matches("^%S+, %d+%. %S+a$")
     h.expect(ui:diagnostics()).count(0)
 end)
 
