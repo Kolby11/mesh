@@ -20,6 +20,7 @@
   "volume.mute": "Stlmiť",
   "volume.unmute": "Zrušiť stlmenie",
   "volume.value": "Hlasitosť {value}",
+  "volume.apps": "Hlasitosť aplikácií",
   "volume.none": "Žiadne zvukové zariadenie",
   "notes.title": "Upozornenia",
   "notes.dnd": "Nerušiť",
