@@ -67,7 +67,8 @@ publishes, so scripts and layout overlap GPU raster; the surface is gated until 
 partial damage, compositor backpressure and SHM fallback remain authoritative.
 A GPU fault at runtime suspends the path and retries it with backoff, restarting
 the worker after a device error; only repeated device or allocation failures
-disable it for the session.
+disable it for the session. Dropping a worker waits at most 250 ms for it; one
+stuck in the driver is left behind with a warning.
 Presentation drops submitted scenes when the role, resolved logical extent, or
 scale changes before import or a buffer retry.
 Preferred-scale changes schedule a full paint and present for the affected
