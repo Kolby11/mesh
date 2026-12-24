@@ -157,7 +157,9 @@ verses = {}
 elapsed = ""
 duration = ""
 progress = "0%"
-function hours() return os.date("%H",clock_now) end
+function hours()
+    return os.date(mesh.locale.hour_cycle() == "h23" and "%H" or "%I", clock_now)
+end
 function minutes() return os.date("%M",clock_now) end
 function previousTrack() media.previous() end
 function nextTrack() media.next() end
@@ -464,9 +466,11 @@ end
 
     .user {
         height: auto;
+        max-width: 100%;
         font-size: var(--typography-size-lg);
         font-weight: 600;
         text-wrap: none;
+        text-overflow: ellipsis;
         color: var(--lock-text);
     }
 
