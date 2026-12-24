@@ -150,7 +150,10 @@ function close()
     if onclose then onclose("script") end
 end
 
+-- A closed menu stays mapped while it animates out, so a second press can
+-- still land on a row.
 function pick(id)
+    if not open then return end
     open = false
     local trigger = anchor
     anchor = ""
