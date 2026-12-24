@@ -38,6 +38,10 @@ struct IndexedTemplateList {
     values: Vec<serde_json::Value>,
 }
 
+/// Off because a frame painted after such a rebuild has differed in pixels from
+/// a full template build; see the 2026-12-24 performance log.
+const REBUILD_CHANGED_INSTANCES: bool = false;
+
 impl TemplateBindingIndex {
     pub(super) fn build(
         tree: &WidgetNode,
@@ -193,7 +197,8 @@ impl FrontendSurfaceComponent {
     /// read them or, failing that, by rebuilding only the written component
     /// instances. Returns `false` when a write needs the template rebuild.
     pub(super) fn try_patch_template_writes(&mut self, instance_keys: &[String]) -> bool {
-        self.patch_template_bindings(instance_keys) || self.queue_instance_rebuilds(instance_keys)
+        self.patch_template_bindings(instance_keys)
+            || (REBUILD_CHANGED_INSTANCES && self.queue_instance_rebuilds(instance_keys))
     }
 
     /// Queue a rebuild of each component instance whose own state changed in
