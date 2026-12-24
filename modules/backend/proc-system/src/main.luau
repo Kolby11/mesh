@@ -11,6 +11,9 @@ local DISK_EVERY = 15
 local CPU_SENSORS = { "k10temp", "zenpower", "coretemp", "cpu_thermal", "acpitz" }
 local MAX_CARDS = 8
 local MAX_HWMON = 16
+-- The host polls right after `start`. Processor ticks last 10 ms, so a load
+-- figure over a shorter time than this is noise.
+local MIN_SAMPLE_SECONDS = 0.5
 
 state = {
     available = false,
@@ -28,6 +31,7 @@ state = {
 
 local previous_cpu = nil
 local previous_net = nil
+local sampled_at = nil
 local net_history = {}
 local history = {}
 local polls = 0
@@ -208,6 +212,9 @@ local function read_disk()
 end
 
 local function sample()
+    local uptime = tonumber((read("/proc/uptime") or ""):match("^([%d%.]+)"))
+    if uptime and sampled_at and math.abs(uptime - sampled_at) < MIN_SAMPLE_SECONDS then return end
+    sampled_at = uptime
     local cpu = state.cpu
     local counters = cpu_counters()
     if counters and previous_cpu then
@@ -226,7 +233,6 @@ local function sample()
     end
 
     local rx_rate, tx_rate = state.net_rx, state.net_tx
-    local uptime = tonumber((read("/proc/uptime") or ""):match("^([%d%.]+)"))
     local net = network_counters()
     if net and uptime and (not previous_net or uptime ~= previous_net.uptime) then
         local rx, tx = 0, 0
@@ -297,6 +303,7 @@ function on_demand(self, active)
     if active then return end
     previous_cpu = nil
     previous_net = nil
+    sampled_at = nil
     table.clear(history)
     table.clear(net_history)
 end
