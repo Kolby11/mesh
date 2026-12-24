@@ -196,6 +196,14 @@ The repository stores workload tolerances in
 nix develop -c ./tools/check-performance
 ```
 
+It builds every test binary once, in one release build, and runs all gates from
+them. A failed gate, or a package that does not build, is reported at the end
+and does not stop the others. The run refuses to start with less than 6 GB free
+where the target directory lives; `MESH_PERF_MIN_FREE_GB` changes that limit,
+for example when most of the build is already there.
+`tools/test-performance-gates.py` checks this behaviour with a stand-in for
+cargo.
+
 The `Performance regression` GitHub Actions workflow runs this command for pull
 requests, pushes to `main`, and manual dispatches.
 
