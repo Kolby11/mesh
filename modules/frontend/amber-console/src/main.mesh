@@ -40,17 +40,11 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local Switcher = require("@mesh/profile-switcher")
 local ConsolePopover = require("./console-popover.mesh")
 local PowerPopover = require("./power-popover.mesh")
 
-local function optional(name)
-    local ok, service = pcall(require, name)
-    return ok and service or nil
-end
-
-local apps = optional("mesh.apps")
+local apps = require("mesh.apps")
 local workspaces = require("@mesh/workspaces/model")
 local audio = require("@mesh/audio/model")
 local media = require("@mesh/media/model")
@@ -73,13 +67,8 @@ busy = false
 -- strip repaints twice a second instead of every frame.
 task.every(530, function() cursor_on = not cursor_on end)
 
-local catalog = {}
-effect(function()
-    local source = {}
-    if apps ~= nil then
-        local installed = apps.installed
-        source = #installed > 0 and installed or apps.apps
-    end
+catalog = computed(function()
+    local source = #apps.installed > 0 and apps.installed or apps.apps
     local rows = {}
     for _, app in source do
         rows[#rows + 1] = {
@@ -89,7 +78,7 @@ effect(function()
             running = app.running == true,
         }
     end
-    catalog = rows
+    return rows
 end)
 
 local line_id = 0
@@ -182,7 +171,7 @@ local function show_help()
 end
 
 local function launch(id)
-    if apps == nil or id == nil then return end
+    if id == nil then return end
     busy = true
     apps.activate(id)
     console_open = false
