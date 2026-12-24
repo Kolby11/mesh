@@ -237,10 +237,6 @@ do
     doodle_path = table.concat(out)
 end
 
-local function lower(value)
-    return string.lower(tostring(value or ""))
-end
-
 now = os.time()
 
 time = computed(function() return clock_model.parts(now) end)
@@ -336,9 +332,9 @@ notes = computed(function()
         list[#list + 1] = {
             id = item.id,
             seed = 50 + index * 3,
-            summary = lower(summary),
+            summary = mesh.locale.lower(summary),
             body = item.body,
-            app = "— " .. lower(item.app_name),
+            app = "— " .. mesh.locale.lower(item.app_name),
         }
     end
     return list

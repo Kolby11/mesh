@@ -110,6 +110,12 @@ test("the scribbles card lists notifications and ticks them off", function(h)
     h.expect(calls[2].method).equals("clear")
 end)
 
+test("the scribbles card writes accented letters in lower case too", function(h)
+    local ui = mount(h, "page")
+    h.service("mesh.notifications", { notifications = { { id = 3, app_name = "Čas", summary = "Čaj o Šiestej", body = "" } } })
+    h.expect(ui:text()).contains("čaj o šiestej").contains("— čas")
+end)
+
 test("the scribbles card keeps the five newest and counts the rest", function(h)
     local ui = mount(h, "page")
     local list = {}
