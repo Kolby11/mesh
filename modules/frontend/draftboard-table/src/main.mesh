@@ -234,14 +234,27 @@ local function save_jots(list)
     end
 end
 
+-- A time-based id not yet in the list: two notes may be written, or one
+-- removed and another written, within one second.
+local function unused_id(list)
+    local taken = {}
+    for _, jot in list do taken[jot.id] = true end
+    local stamp, suffix = tostring(os.time()), 0
+    while taken[stamp .. "-" .. suffix] do suffix += 1 end
+    return stamp .. "-" .. suffix
+end
+
 function init(self)
     store = self.storage
     local saved = store and store.jots
-    local list = {}
+    local list, taken = {}, {}
     if type(saved) == "table" then
         for _, jot in saved do
             if type(jot) == "table" and type(jot.text) == "string" and #list < MAX_JOTS then
-                list[#list + 1] = { id = tostring(jot.id or #list + 1), text = jot.text }
+                local id = tostring(jot.id)
+                if jot.id == nil or taken[id] then id = unused_id(list) end
+                taken[id] = true
+                list[#list + 1] = { id = id, text = jot.text }
             end
         end
     end
@@ -306,7 +319,7 @@ function onDraftKey(event)
     if event.key ~= "Return" and event.key ~= "Enter" then return end
     local text = string.gsub(string.gsub(draft, "^%s+", ""), "%s+$", "")
     if text == "" then return end
-    local list = { { id = tostring(os.time()) .. "-" .. tostring(#jots), text = text } }
+    local list = { { id = unused_id(jots), text = text } }
     for _, jot in jots do
         if #list >= MAX_JOTS then break end
         list[#list + 1] = jot
