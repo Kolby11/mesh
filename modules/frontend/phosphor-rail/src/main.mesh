@@ -163,6 +163,9 @@ sys_title = ""
 effect(function()
     local cpu, mem = system_model.cpu(), system_model.memory()
     if not cpu.available then
+        cpu_end = "-135"
+        mem_end = "-135"
+        cpu_hot = false
         cpu_text = "--"
         mem_text = t("rail.no_data")
         sys_title = t("rail.sys_offline")
