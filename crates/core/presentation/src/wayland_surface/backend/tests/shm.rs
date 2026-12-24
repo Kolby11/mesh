@@ -57,10 +57,19 @@ fn shm_config_rejects_oversized_dimensions_and_byte_lengths() {
 }
 
 #[test]
-fn shm_pool_growth_budget_accounts_for_slot_pool_doubling() {
-    assert!(shm_pool_growth_allowed(256 * 1024, 4 * 1024 * 1024));
-    assert!(!shm_pool_growth_allowed(MAX_SHM_POOL_BYTES / 2 + 1, 1));
-    assert!(!shm_pool_growth_allowed(MAX_SHM_POOL_BYTES, 0));
+fn shm_budget_counts_held_bytes_not_the_grown_pool_length() {
+    const MIB: usize = 1024 * 1024;
+    assert!(shm_allocation_allowed(256 * 1024, 0, 4 * MIB));
+    assert!(
+        shm_allocation_allowed(300 * MIB, 8 * MIB, MIB),
+        "a pool that grew past half the budget still serves its free space"
+    );
+    assert!(shm_allocation_allowed(600 * MIB, 448 * MIB, 64 * MIB));
+    assert!(!shm_allocation_allowed(600 * MIB, 449 * MIB, 64 * MIB));
+    assert!(
+        !shm_allocation_allowed(1024 * MIB, 0, 1),
+        "doubling past i32::MAX cannot be sent as a pool resize"
+    );
 }
 
 #[test]

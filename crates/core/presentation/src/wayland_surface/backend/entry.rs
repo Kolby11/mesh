@@ -842,6 +842,7 @@ impl SurfaceEntry {
     pub(super) fn copy_into_shm_buffer(
         &mut self,
         pool: &mut SlotPool,
+        bytes_held_by_others: usize,
         src: &[u8],
         width: u32,
         height: u32,
@@ -862,7 +863,11 @@ impl SurfaceEntry {
 
         while self.shm_buffers.len() < SHM_BUFFER_POOL_DEPTH {
             if self.shm_buffer_bytes > MAX_SHM_SURFACE_BYTES.saturating_sub(pool_config.bytes)
-                || !shm_pool_growth_allowed(pool.len(), pool_config.bytes)
+                || !shm_allocation_allowed(
+                    pool.len(),
+                    bytes_held_by_others + self.shm_buffer_bytes,
+                    pool_config.bytes,
+                )
             {
                 return Err(PresentationError::BufferAlloc(format!(
                     "SHM pool budget exceeded while allocating {}x{} ({} bytes)",
@@ -927,7 +932,11 @@ impl SurfaceEntry {
         }
 
         if self.shm_buffer_bytes > MAX_SHM_SURFACE_BYTES.saturating_sub(pool_config.bytes)
-            || !shm_pool_growth_allowed(pool.len(), pool_config.bytes)
+            || !shm_allocation_allowed(
+                    pool.len(),
+                    bytes_held_by_others + self.shm_buffer_bytes,
+                    pool_config.bytes,
+                )
         {
             return Err(PresentationError::BufferAlloc(format!(
                 "SHM pool budget exceeded while allocating {}x{} ({} bytes)",
@@ -967,6 +976,10 @@ impl SurfaceEntry {
         self.shm_pool_config = None;
         self.next_shm_buffer = 0;
         held
+    }
+
+    pub(super) fn shm_buffer_bytes(&self) -> usize {
+        self.shm_buffer_bytes
     }
 
     pub(in crate::wayland_surface) fn holds_shm_buffers(&self) -> bool {
