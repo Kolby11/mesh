@@ -289,6 +289,12 @@ local function apply_pending_titles()
     publish_windows(list)
 end
 
+-- The focused window under its newest title, waiting for the title timer, and
+-- the `self` that publishes it.
+local retitled_window = nil
+local retitled_self = nil
+local publish_retitled_window
+
 local function note_title(id, title)
     if not socket_dir then
         return
@@ -301,6 +307,7 @@ local function note_title(id, title)
     task.delay(TITLE_INTERVAL_MS, function()
         title_flush_pending = false
         apply_pending_titles()
+        publish_retitled_window()
     end)
 end
 
@@ -463,6 +470,29 @@ local function commit_state(self, next_state)
             })
         end
     end
+end
+
+function publish_retitled_window()
+    local window, self = retitled_window, retitled_self
+    retitled_window, retitled_self = nil, nil
+    if window == nil then
+        return
+    end
+    commit_state(self, {
+        available = state.available,
+        active_workspace = state.active_workspace,
+        active_window = window,
+        workspaces = state.workspaces,
+    })
+end
+
+-- Whether an `activewindow` line only repeats the focused window under the
+-- title its `windowtitlev2` line just announced.
+local function is_retitle(window)
+    local current = state.active_window
+    return window ~= nil and current ~= nil and focused_window ~= nil
+        and window.class == current.class
+        and pending_titles[focused_window] == clean_title(window.title)
 end
 
 local function refresh_state(self)
@@ -794,10 +824,18 @@ function on_stream_line(self, program, line)
 
     if event == "activewindow" then
         active_window, has_active_window_payload = parse_active_window_event(payload)
+        if is_retitle(active_window) then
+            retitled_window, retitled_self = active_window, self
+            return
+        end
+        retitled_window, retitled_self = nil, nil
     elseif event == "activewindowv2" then
         -- The v2 event carries only the address. Query just this field when
         -- there is no richer activewindow line to use.
         needs_active_window_query = not repeated_focus
+        if not repeated_focus then
+            retitled_window, retitled_self = nil, nil
+        end
     elseif event == "workspacev2" then
         active_workspace = parse_workspace_v2_event(payload)
         needs_active_workspace_query = active_workspace == nil
