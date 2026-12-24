@@ -2,15 +2,15 @@
 {
     flat = { type = "bool", default = true },
     side = { type = "enum", options = { "bottom", "top", "right", "left", "bottom-end", "top-end" }, default = "bottom" },
-    surface = { type = "color", default = "var(--color-surface)", label = "Menu background" },
-    outline = { type = "color", default = "var(--color-outline-variant)", label = "Menu border" },
-    radius = { type = "size", default = "var(--radius-lg)", label = "Menu corner radius" },
-    ink = { type = "color", default = "var(--color-on-surface)", label = "Row text" },
-    muted_ink = { type = "color", default = "var(--color-on-surface-variant)", label = "Secondary text" },
-    row_hover = { type = "color", default = "var(--color-surface-container-high)", label = "Row hover background" },
-    row_radius = { type = "size", default = "var(--radius-md)", label = "Row corner radius" },
-    accent = { type = "color", default = "var(--color-primary)", label = "Active row background" },
-    on_accent = { type = "color", default = "var(--color-on-primary)", label = "Active row text" },
+    surface = { type = "color", default = "var(--color-surface)", label = t("var.surface", "Menu background") },
+    outline = { type = "color", default = "var(--color-outline-variant)", label = t("var.outline", "Menu border") },
+    radius = { type = "size", default = "var(--radius-lg)", label = t("var.radius", "Menu corner radius") },
+    ink = { type = "color", default = "var(--color-on-surface)", label = t("var.ink", "Row text") },
+    muted_ink = { type = "color", default = "var(--color-on-surface-variant)", label = t("var.muted_ink", "Secondary text") },
+    row_hover = { type = "color", default = "var(--color-surface-container-high)", label = t("var.row_hover", "Row hover background") },
+    row_radius = { type = "size", default = "var(--radius-md)", label = t("var.row_radius", "Row corner radius") },
+    accent = { type = "color", default = "var(--color-primary)", label = t("var.accent", "Active row background") },
+    on_accent = { type = "color", default = "var(--color-on-primary)", label = t("var.on_accent", "Active row text") },
 }
 </props>
 

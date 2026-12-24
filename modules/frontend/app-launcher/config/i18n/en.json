@@ -8,5 +8,8 @@
   "launcher.no_match": "No matching applications",
   "launcher.list": "List view",
   "launcher.grid": "Grid view",
-  "launcher.installed": "Installed"
+  "launcher.installed": "Installed",
+  "var.surface": "Panel background image; an opaque gradient for hosts without backdrop blur",
+  "var.ink": "Trigger foreground",
+  "var.surface_trigger": "Panel background image"
 }

@@ -82,6 +82,7 @@
           "media-skip-backward",
           "media-skip-forward",
           "audio-volume-high",
+          "go-next",
           "display-brightness-high",
           "preferences-desktop-wallpaper",
           "computer",

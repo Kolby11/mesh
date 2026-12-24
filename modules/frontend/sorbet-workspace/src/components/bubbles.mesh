@@ -37,13 +37,13 @@
             <row class="sorbet-space-row">
                 {#for space in spaces key={space.id}}
                     <button class="sorbet-space-dot" class:sorbet-space-on={space.active} class:sorbet-space-used={space.occupied} onclick={focusSpace(space.id)} aria-pressed={space.active} aria-label={space.label} title={space.label}>
-                        <text class="sorbet-space-dot-text" class:sorbet-space-dot-text-on={space.active}>{space.id}</text>
+                        <text class="sorbet-space-dot-text" class:sorbet-space-dot-text-on={space.active} aria-hidden="true">{space.id}</text>
                     </button>
                 {/for}
             </row>
         </column>
 
-        <row class="sorbet-bubble sorbet-b-volume" onscroll={onVolumeScroll} aria-label={volume_label}>
+        <row class="sorbet-bubble sorbet-b-volume" ref="sorbetVolume" onscroll={onVolumeScroll} aria-label={volume_label}>
             <column class="sorbet-face sorbet-face-volume">
                 <button class="sorbet-icon-button" onclick={toggleMute} disabled={not output.available} aria-pressed={output.muted} aria-label={t(output.muted and "volume.unmute" or "volume.mute")} title={t(output.muted and "volume.unmute" or "volume.mute")}>
                     <icon class="sorbet-glyph" name={output.icon} size="26" />
@@ -53,6 +53,7 @@
             <row class="sorbet-detail sorbet-detail-row">
                 {#if output.available}
                     <slider class="sorbet-slider" value={output.percent} min="0" max="100" onchange={setVolume} aria-label={t("volume.label")} />
+                    <button class="sorbet-mini" onclick={toggleMixer} aria-haspopup="true" aria-expanded={mixer_open} aria-label={t("volume.apps")} title={t("volume.apps")}><icon class="sorbet-more" name="go-next" size="18" /></button>
                 {:else}
                     <text class="sorbet-volume-note">{t("volume.none")}</text>
                 {/if}
@@ -72,30 +73,36 @@
 
         <button class="sorbet-bubble sorbet-b-apps sorbet-labeled" ref="glassLauncher" aria-haspopup="true" title={t("cluster.apps")} aria-label={t("cluster.apps")}>
             <icon class="sorbet-glyph" name="applications-all" size="28" />
-            <text class="sorbet-caption">{t("cluster.apps_short")}</text>
+            <text class="sorbet-caption" aria-hidden="true">{t("cluster.apps_short")}</text>
             <Launcher side="left" />
         </button>
 
         <button class="sorbet-bubble sorbet-b-notes sorbet-labeled" ref="sorbetNotes" aria-haspopup="true" title={notes_label} aria-label={notes_label}>
             <icon class="sorbet-glyph" name={inbox.icon} size="26" />
-            <text class="sorbet-caption">{t("notes.short")}</text>
-            <box class="sorbet-count" hidden={inbox.count == 0}><text class="sorbet-count-text">{inbox.count}</text></box>
+            <text class="sorbet-caption" aria-hidden="true">{t("notes.short")}</text>
+            <box class="sorbet-count" aria-hidden="true" hidden={inbox.count == 0}><text class="sorbet-count-text">{inbox.count}</text></box>
         </button>
 
         <button class="sorbet-bubble sorbet-b-power sorbet-labeled" ref="sorbetPower" aria-haspopup="true" title={t("power.title")} aria-label={t("power.title")}>
             <icon class="sorbet-glyph" name="system-shutdown" size="22" />
-            <text class="sorbet-caption">{t("power.short")}</text>
+            <text class="sorbet-caption" aria-hidden="true">{t("power.short")}</text>
         </button>
 
         <button class="sorbet-bubble sorbet-b-settings sorbet-labeled" onclick={openSettings} title={t("cluster.settings")} aria-label={t("cluster.settings")}>
             <icon class="sorbet-glyph" name="settings" size="22" />
-            <text class="sorbet-caption">{t("cluster.settings_short")}</text>
+            <text class="sorbet-caption" aria-hidden="true">{t("cluster.settings_short")}</text>
         </button>
 
         <box class="sorbet-bubble sorbet-b-profile">
             <ProfileSwitcher side="bottom" trigger_color="var(--sorbet-plum)" trigger_hover="var(--color-surface-container-highest)" />
         </box>
 
+        <popover class="sorbet-pop" open={mixer_open} anchor-ref="sorbetVolume" anchor="bottom-right" gravity="bottom-left" offset-y="12" grab="click" aria-label={t("volume.apps")}>
+            <column class="sorbet-card sorbet-mixer-card">
+                <text class="sorbet-card-title">{t("volume.apps")}</text>
+                <scroll class="sorbet-mixer"><VolumeMixer accent="var(--sorbet-mint-deep)" ink="var(--sorbet-plum)" quiet_ink="var(--sorbet-plum-soft)" fill="var(--sorbet-cream)" /></scroll>
+            </column>
+        </popover>
         <NotesPop />
         <PowerPop />
     </box>
@@ -104,6 +111,7 @@
 <script lang="luau">
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
+local VolumeMixer = require("@mesh/volume-mixer")
 local NotesPop = require("./pop-notes.mesh")
 local PowerPop = require("./pop-power.mesh")
 local workspaces = require("@mesh/workspaces/model")
@@ -172,6 +180,7 @@ music = computed(function()
     }
 end)
 
+mixer_open = false
 output = computed(audio.volume)
 volume_text = computed(function() return output.available and output.text or "–" end)
 volume_label = computed(function()
@@ -202,6 +211,7 @@ function playPause() if music.ready then media.toggle() end end
 function nextTrack() if music.ready then media.next() end end
 function openSettings() mesh.shell.toggle_surface("@mesh/settings") end
 function toggleMute() audio.toggle_mute() end
+function toggleMixer() mixer_open = not mixer_open end
 function setVolume(value) audio.set(value) end
 function onVolumeScroll(event)
     local dy = tonumber(event and event.delta and event.delta.y) or 0
@@ -266,7 +276,7 @@ end
     .sorbet-b-clock:hover { width: 330px; }
     .sorbet-b-music:hover { width: 270px; height: 268px; border-radius: 64px; align-items: center; }
     .sorbet-b-spaces:hover { width: 290px; height: 166px; border-radius: 56px; align-items: center; }
-    .sorbet-b-volume:hover { width: 224px; }
+    .sorbet-b-volume:hover { width: 276px; }
     .sorbet-b-status:hover { width: 176px; height: 176px; align-items: center; justify-content: center; }
     .sorbet-clock-time { height: 50px; font-size: 46px; font-weight: 900; letter-spacing: -1px; color: var(--sorbet-plum); font-features: "tnum"; }
     .sorbet-clock-time-long { height: 40px; font-size: 33px; }
@@ -276,7 +286,7 @@ end
     .sorbet-detail-card { width: 264px; height: fit; gap: 2px; align-items: center; }
     .sorbet-detail-small { width: 150px; }
     .sorbet-volume-note { font-size: 13px; font-weight: 800; color: var(--sorbet-plum); }
-    .sorbet-detail-row { width: 112px; height: 92px; flex-direction: row; align-items: center; gap: 8px; }
+    .sorbet-detail-row { width: 154px; height: 92px; flex-direction: row; align-items: center; gap: 8px; }
     @keyframes sorbet-fade {
         0% { opacity: 0; transform: translateX(10px); }
         100% { opacity: 1; transform: translateX(0px); }
@@ -400,5 +410,8 @@ end
     .sorbet-note-app { height: 16px; font-size: 12px; font-weight: 700; color: var(--sorbet-strawberry-deep); }
     .sorbet-note-summary { height: 22px; font-size: 16px; font-weight: 800; text-overflow: ellipsis; }
     .sorbet-note-body { height: 20px; font-size: 14px; color: var(--sorbet-plum-soft); text-overflow: ellipsis; }
+    .sorbet-more { transform: rotate(90deg); }
+    .sorbet-mixer-card { width: 340px; }
+    .sorbet-mixer { width: 100%; height: auto; max-height: 320px; padding-right: 14px; }
     .sorbet-power-card { width: 270px; }
 </style>

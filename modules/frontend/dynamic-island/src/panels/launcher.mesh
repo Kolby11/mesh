@@ -85,7 +85,7 @@ effect(function()
     local count = math.max(1, #list)
     local columns = math.clamp(count, 3, if show_all then MAX_COLUMNS else 4)
     local rows = math.clamp(math.ceil(count / columns), 1, MAX_ROWS)
-    local width = math.max(560, columns * TILE_W + (columns - 1) * GAP + PAD + 8)
+    local width = math.max(560, columns * TILE_W + (columns - 1) * GAP + PAD + 16)
     local height = rows * TILE_H + (rows - 1) * GAP + PAD + HEADER + 8
     if onresize then onresize("launcher", width, height) end
 end)

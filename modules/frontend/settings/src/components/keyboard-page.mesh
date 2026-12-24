@@ -1,6 +1,7 @@
 <template>
     <column class="settings-page kit-page" hidden={hidden}>
         <SettingsPageHead title={t('page.keyboard.title')} subtitle={t('page.keyboard.subtitle')} />
+        <WriteNotice message={write_notice} ondismiss={onDismissNotice} />
 
         <SettingsGroup first={true} title={t('keyboard.hints')}>
             <SettingsRow first={true} stacked={true} icon="input-keyboard" title={t('keyboard.hint_mode')} description={t('keyboard.hint_mode.copy')}>
@@ -58,6 +59,8 @@ local SettingsChoices = require("@mesh/settings-kit/choices")
 local SettingsGroup = require("@mesh/settings-kit/group")
 local SettingsPageHead = require("@mesh/settings-kit/page-head")
 local SettingsRow = require("@mesh/settings-kit/row")
+local WriteNotice = require("./write-notice.mesh")
+local outcome = require("@mesh/settings/outcome")
 hidden = false
 
 local raw_t = import("mesh.i18n", "t")
@@ -81,7 +84,22 @@ hint_corners = {
     { id = "bottom-right", label = "keyboard.corner.bottom_right" },
 }
 
+write_notice = ""
+function onDismissNotice() write_notice = "" end
+
+local function save(call)
+    write_notice = ""
+    if not outcome.pending(call) then return end
+    task.spawn(function()
+        local succeeded, completion = pcall(function() return call:await() end)
+        if not succeeded or outcome.failed(completion) then write_notice = t("pref.write_failed") end
+    end)
+end
+
 priority_draft = "asdfqwertzxcvbnm"
+-- The stored order the draft started from: other keyboard settings change
+-- while the user is still typing, and must not take the draft away.
+local stored_priority = nil
 hint_mode = "both"
 hint_corner = "top-right"
 hint_mode_choices = {}
@@ -99,7 +117,11 @@ end
 effect(function()
     local shell = settings.namespaces and settings.namespaces.shell
     local keyboard = shell and shell.keyboard or {}
-    priority_draft = keyboard.key_priority or "asdfqwertzxcvbnm"
+    local priority = keyboard.key_priority or "asdfqwertzxcvbnm"
+    if priority ~= stored_priority then
+        stored_priority = priority
+        priority_draft = priority
+    end
     hint_mode = keyboard.hint_mode or "both"
     hint_corner = keyboard.hint_corner or "top-right"
     hint_mode_choices = choices(hint_modes, hint_mode)
@@ -113,10 +135,10 @@ end)
 function onPriorityInput(value) priority_draft = tostring(value or "") end
 function onPriorityKey(event)
     if event and event.key == "Enter" and priority_draft ~= "" then
-        keybinds.set_option("key_priority", priority_draft)
+        save(keybinds.set_option("key_priority", priority_draft))
     end
 end
-function onReassign() keybinds.reassign() end
+function onReassign() save(keybinds.reassign()) end
 
 -- Compositor integration: the provider's state is the effective view; edits
 -- are its provider settings, written through mesh.settings.
@@ -200,15 +222,15 @@ local function write_compositor(field, value)
         for key, current in compositor_theme_settings[compositor_theme] or {} do entry[key] = current end
         entry[field] = value
         themes[compositor_theme] = entry
-        settings.set_provider_setting(COMPOSITOR_PROVIDER, "themes", themes)
+        save(settings.set_provider_setting(COMPOSITOR_PROVIDER, "themes", themes))
     else
-        settings.set_provider_setting(COMPOSITOR_PROVIDER, field, value)
+        save(settings.set_provider_setting(COMPOSITOR_PROVIDER, field, value))
     end
 end
 
 function onCompositorThemeScope() compositor_theme_scope = not compositor_theme_scope end
 function onCompositorThemeClear()
-    settings.set_provider_setting(COMPOSITOR_PROVIDER, "themes", themes_without(compositor_theme))
+    save(settings.set_provider_setting(COMPOSITOR_PROVIDER, "themes", themes_without(compositor_theme)))
 end
 
 function onCompositorEnabled() write_compositor("enabled", not compositor_enabled) end
@@ -223,10 +245,10 @@ function onBindKey(action, event)
         write_compositor("bind_" .. action, bind_drafts[action])
     end
 end
-function onCompositorApply() if has_compositor then compositor.apply() end end
-function onCompositorInstall() if has_compositor then compositor.install_include() end end
-function onHintMode(id) keybinds.set_option("hint_mode", id) end
-function onHintCorner(id) keybinds.set_option("hint_corner", id) end
+function onCompositorApply() if has_compositor then save(compositor.apply()) end end
+function onCompositorInstall() if has_compositor then save(compositor.install_include()) end end
+function onHintMode(id) save(keybinds.set_option("hint_mode", id)) end
+function onHintCorner(id) save(keybinds.set_option("hint_corner", id)) end
 </script>
 
 <style>

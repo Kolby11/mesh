@@ -13,7 +13,7 @@
         </row>
         <row class="progress">
             <text class="time">{position_text}</text>
-            <slider class="seek" value="{position}" min="0" max="{length}" onchange={onSeek} disabled={not has_track} aria-label={t("player.seek")} />
+            <slider class="seek" value="{position}" min="0" max="{length}" onpointerdown={onSeekStart} onchange={onSeek} onrelease={onSeekRelease} disabled={not has_track} aria-label={t("player.seek")} />
             <text class="time">{length_text}</text>
         </row>
         <row class="controls">
@@ -46,13 +46,20 @@ length = 1
 position_text = "00:00"
 length_text = "00:00"
 
+-- What the seek control shows while the player has not yet reported a seek.
+local seek = media.seeker()
+local dragging = false
+-- A seek the player never reports is given up after this long; see the seeker.
+local SEEK_SETTLE_MS = 5000
+local settle = nil
+
 local function clock(seconds)
     seconds = math.max(0, math.floor(seconds or 0))
     return string.format("%02d:%02d", seconds // 60, seconds % 60)
 end
 
 local function update_progress()
-    position = math.floor(media.position())
+    position = math.min(length, seek.position())
     position_text = clock(position)
 end
 
@@ -84,8 +91,37 @@ effect(function()
     if playing then tick_while_playing() end
 end)
 
+local function commit_seek(value)
+    if not seek.commit(value) then return end
+    -- A paused player has no ticker to notice that the request expired.
+    if settle then task.cancel(settle) end
+    settle = task.delay(SEEK_SETTLE_MS, function()
+        settle = nil
+        update_progress()
+    end)
+end
+
+function onSeekStart()
+    dragging = true
+    seek.begin()
+end
+
 function onSeek(value)
-    media.seek(type(value) == "table" and value.value or value)
+    if dragging then
+        seek.preview(value)
+    else
+        commit_seek(value)
+    end
+    update_progress()
+end
+
+-- A keyboard step also releases, after its change has sent the seek.
+function onSeekRelease(value)
+    if dragging then
+        dragging = false
+        commit_seek(value)
+    end
+    update_progress()
 end
 
 function onPrevious() media.previous() end

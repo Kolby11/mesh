@@ -141,7 +141,9 @@ end)
         color: var(--glass-text-caption);
     }
 
+    /* The top padding clears the widget's edit toggle in the corner. */
     .weather-place {
+        padding-top: 16px;
         gap: 0;
         align-items: flex-end;
     }

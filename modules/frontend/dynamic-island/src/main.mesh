@@ -4,7 +4,7 @@
         <box class={island_class} style:width={size_w .. "px"} style:height={size_h .. "px"} keybind="close" onkeybind={goBack} aria-label={t("island.label")}>
             <box class={face_layer_class} style:left={face_left .. "px"} onscroll={onIslandScroll} keybind="next_panel" onkeybind={nextPanel}>
                 {#for slot in face_slots key={slot.key}}
-                    <box class={slot.class}>
+                    <box class={slot.class} inert={expanded or slot.class == "face face-out"}>
                         {#if slot.face == "event"}
                             <EventFace kind={event_kind} icon={event_icon} title={event_title} detail={event_detail} value={event_value} />
                         {:else if slot.face == "media"}
@@ -14,7 +14,7 @@
                         {:else if slot.face == "clock"}
                             <ClockFace tools={tools} onopen={openPanel} ontoggle={toggleTool} />
                         {:else}
-                            <StatusFace tabs={quick_tabs} tabs_open={tabs_open} onopen={openPanel} ontabs={toggleTabs} />
+                            <StatusFace covered={expanded} tabs={quick_tabs} tabs_open={tabs_open} onopen={openPanel} ontabs={toggleTabs} />
                         {/if}
                     </box>
                 {/for}
@@ -27,9 +27,15 @@
                             <button class="is-nav-key" onclick={goHome} title={t("panel.home")} aria-label={t("panel.home")}><icon class="is-nav-glyph" name="view-grid" size="18" /></button>
                         {/if}
                         <text class="is-nav-label">{view.panel == "settings" and t("home.settings") or t("panel." .. view.panel)}</text>
+                        {#if notice ~= ""}
+                            <row class="is-nav-notice" role="status" aria-live="polite">
+                                <icon class="is-nav-glyph" name="timer" size="18" />
+                                <text class="is-nav-notice-text">{notice}</text>
+                            </row>
+                        {/if}
                         <button class="is-nav-key" onclick={closePanel} title={t("keybind.close")} aria-label={t("keybind.close")}><icon class="is-nav-glyph" name="window-close" size="18" /></button>
                     </row>
-                    <column class="is-body">
+                    <column class={view.short and "is-body is-body-short" or "is-body"} style:height={view.body_height}>
                         {#if view.panel == "settings"}
                             <Settings bind:this={settings_panel} embedded={true} />
                         {:else if view.panel == "home"}
@@ -129,7 +135,7 @@ local PANELS = {
     notes = { w = 620, h = 520 },
     clipboard = { w = 620, h = 540 },
     shortcuts = { w = 720, h = 560 },
-    search = { w = 610, h = 48 },
+    search = { w = 610, h = 66 },
     launcher = { w = 654, h = 316 },
     system = { w = 690, h = 310 },
 }
@@ -146,6 +152,7 @@ local UNLOAD_MS = 520
 local SWAP_MS = 460
 local EVENT_MS = 1800
 local NOTIFICATION_EVENT_MS = 5000
+local NOTICE_MS = 8000
 local EDGE_OPEN_MS = 650
 local WHEEL_GAP_MS = 260
 
@@ -170,6 +177,8 @@ event_icon = ""
 event_title = ""
 event_detail = ""
 event_value = -1
+-- Shown in the header of an open panel, where live activities have no face.
+notice = ""
 
 tools = {
     tab = "timer",
@@ -188,6 +197,7 @@ local swapping = false
 local unload_task = nil
 local swap_task = nil
 local event_task = nil
+local notice_task = nil
 local face_task = nil
 local edge_task = nil
 local last_wheel = 0
@@ -198,13 +208,23 @@ local function now_ms()
 end
 
 local NAV_HEIGHT = 38
+-- The island's borders, the panel's padding, its header and the gap under it.
+local BODY_INSET = 2 + 24 + NAV_HEIGHT + 8
 local history = {}
+-- The size of a panel on this output, and whether its height was cut short.
 local function panel_size(name)
     local size = sizes[name] or PANELS[name]
     local work = surface and surface.work_area
     local w, h = work and tonumber(work.width), work and tonumber(work.height)
-    return math.min(size.w, w and w > 0 and w - 12 or size.w),
-        math.min(size.h + NAV_HEIGHT, h and h > 0 and h - 12 or size.h + NAV_HEIGHT)
+    local wanted = size.h + NAV_HEIGHT
+    local height = math.min(wanted, h and h > 0 and h - 12 or wanted)
+    return math.min(size.w, w and w > 0 and w - 12 or size.w), height, height < wanted
+end
+
+-- A growing column takes its content's height even past the panel, so a body
+-- that has to scroll gets a definite one.
+local function body_height(height, short)
+    return short and (height - BODY_INSET) .. "px" or "auto"
 end
 
 local function refresh()
@@ -325,7 +345,7 @@ function openPanel(name, page, returning)
         task.cancel(unload_task)
         unload_task = nil
     end
-    local w, h = panel_size(name)
+    local w, h, short = panel_size(name)
     view_serial += 1
     local class = "panel-view panel-in"
     local views = {}
@@ -353,7 +373,7 @@ function openPanel(name, page, returning)
         end)
     end
     panel = name
-    table.insert(views, { key = "view-" .. view_serial, panel = name, class = class, w = w, h = h, left = 0 })
+    table.insert(views, { key = "view-" .. view_serial, panel = name, class = class, w = w, h = h, short = short, body_height = body_height(h, short), left = 0 })
     panel_views = views
     expanded = true
     face_layer_class = "face-layer face-away"
@@ -366,7 +386,10 @@ end
 
 settings_panel = nil
 function goBack()
-    if not expanded then return end
+    if not expanded then
+        tabs_open = false
+        return
+    end
     if panel == "settings" and settings_panel and settings_panel.previousPage() then return end
     if panel == "home" then closePanel() else openPanel(table.remove(history) or "home", nil, true) end
 end
@@ -451,7 +474,8 @@ function resizePanel(name, w, h)
     for _, view in panel_views do
         local copy = table.clone(view)
         if copy.panel == name and not string.find(copy.class, "panel-out", 1, true) then
-            copy.w, copy.h = panel_size(name)
+            copy.w, copy.h, copy.short = panel_size(name)
+            copy.body_height = body_height(copy.h, copy.short)
         end
         table.insert(views, copy)
     end
@@ -524,6 +548,15 @@ local function update_tools(changes)
     tools = next_tools
 end
 
+local function show_notice(text)
+    notice = text
+    if notice_task then task.cancel(notice_task) end
+    notice_task = task.delay(NOTICE_MS, function()
+        notice_task = nil
+        notice = ""
+    end)
+end
+
 local function tool_tick()
     local changes = {}
     if tools.timer_running then
@@ -531,7 +564,11 @@ local function tool_tick()
         changes.timer_left = left
         if left == 0 then
             changes.timer_running = false
-            showEvent("timer", "timer", t("event.timer_done"), t("event.timer_done_detail"), -1, 4000)
+            if expanded then
+                show_notice(t("event.timer_done"))
+            else
+                showEvent("timer", "timer", t("event.timer_done"), t("event.timer_done_detail"), -1, 4000)
+            end
         end
     end
     if tools.stopwatch_running then
@@ -762,10 +799,18 @@ if ok_recorder then
 end
 
 -- The island's compositor glass follows the theme, as in the Glass bar.
+-- The effect can also run while the wanted value stays the same, such as when a
+-- panel opens, and each request is a compositor command, so only a changed
+-- value or a returning service sends one.
 if ok_theme then
+    local sent = nil
     effect(function()
         local wanted = theme.compositor_glass
-        if wanted ~= nil then workspaces.set_glass_enabled(wanted) end
+        if not workspaces.status().available then
+            sent = nil
+        elseif wanted ~= nil and wanted ~= sent and workspaces.set_glass_enabled(wanted) then
+            sent = wanted
+        end
     end)
 end
 
@@ -880,10 +925,14 @@ refresh()
 
     .is-nav { height: 38px; width: 100%; flex-shrink: 0; align-items: center; gap: 6px; padding-bottom: 6px; }
     .is-nav-label { flex-grow: 1; padding-inline: 8px; font-size: 14px; font-weight: 650; }
+    .is-nav-notice { flex-shrink: 0; height: 28px; gap: 6px; padding: 0 12px 0 8px; align-items: center; border-radius: 14px; background: var(--island-accent); color: var(--island-on-accent); }
+    .is-nav-notice-text { height: auto; font-size: 13px; font-weight: 600; white-space: nowrap; color: inherit; }
     .is-nav-key { width: 32px; height: 32px; flex-shrink: 0; padding: 0; align-items: center; justify-content: center; border-radius: 16px; background: var(--island-tile); color: var(--island-text); }
     .is-nav-key:hover { background: var(--island-tile-hover); }
     .is-nav-glyph { width: 18px; height: 18px; flex-shrink: 0; color: inherit; }
     .is-body { flex-grow: 1; min-height: 0; width: 100%; }
+    /* An output too short for the panel: its body scrolls. */
+    .is-body.is-body-short { flex-grow: 0; flex-shrink: 0; overflow-y: auto; padding-right: 10px; }
     .panel-view {
         position: absolute;
         top: 0px;

@@ -17,5 +17,8 @@
   "language.zh": "Cinstina",
   "language.ja": "Japoncina",
   "language.ko": "Korejcina",
-  "language.choose": "Vyberte jazyk"
+  "language.choose": "Vyberte jazyk",
+  "var.blur_enabled": "Rozmazanie pozadia",
+  "var.blur_radius": "Polomer rozmazania",
+  "var.blur_background": "Matné pozadie"
 }

@@ -17,5 +17,8 @@
   "language.zh": "Chinese",
   "language.ja": "Japanese",
   "language.ko": "Korean",
-  "language.choose": "Choose language"
+  "language.choose": "Choose language",
+  "var.blur_enabled": "Backdrop blur",
+  "var.blur_radius": "Blur radius",
+  "var.blur_background": "Frosted background"
 }

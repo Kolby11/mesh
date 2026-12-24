@@ -36,3 +36,16 @@ for _,variant in {"forest","lickintosh"} do
         h.expect(clock.y >= bar.y and clock.y + clock.height <= bar.y + bar.height).equals(true)
     end)
 end
+for _,variant in {"forest","lickintosh"} do
+    test(variant .. " buttons are named for what they do, not for the figure they show",function(h)
+        local ui = h.mount({width=1440,props={variant=variant},services={
+            ["mesh.audio"]={available=true,percent=43,muted=false},
+            ["mesh.power"]={available=true,level=78,charging=false,energy_full_watt_hours=56},
+            ["mesh.notifications"]={available=true,notifications={{id=1,summary="Sent",body="",app_name="Transfer"}}},
+        }})
+        h.advance(500)
+        h.expect(ui:find({ref="outputMute"}).name).equals("Mute, 43%")
+        h.expect(ui:find({ref="power"}).name).equals("Power, 78%")
+        h.expect(ui:find({role="button",name="Notifications, 1"})).exists()
+    end)
+end

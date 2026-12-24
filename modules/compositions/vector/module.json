@@ -120,7 +120,8 @@
         "@mesh/glass-dock": {
           "props": {
             "global": {
-              "show_search": false
+              "show_search": false,
+              "tone": "midnight"
             }
           }
         },

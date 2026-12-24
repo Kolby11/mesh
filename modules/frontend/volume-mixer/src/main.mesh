@@ -12,7 +12,7 @@
 <template>
     <column class="mixer">
         <text class="note" hidden={available}>{t("mixer.unavailable")}</text>
-        <column class="section" role="group" aria-label={t("mixer.outputs")} hidden={not outputs_shown}>
+        <column class="section" role="radiogroup" aria-label={t("mixer.outputs")} hidden={not outputs_shown}>
             <text class="heading">{t("mixer.outputs")}</text>
             {#for output in outputs key={output.id}}
                 <button class="output" class:output-active={output.active} role="radio" aria-checked={output.active}
@@ -58,7 +58,9 @@ available = false
 outputs = {}
 outputs_shown = false
 applications = {}
--- Levels dragged or written here that the service has not published yet.
+-- Levels dragged or written here that the service has not published yet, as
+-- { level, stream }. `stream` ties one to the playback it was set on, so an
+-- application that stops and starts again opens at its own level.
 held = {}
 
 effect(function()
@@ -67,16 +69,18 @@ effect(function()
     outputs_shown = props.show_outputs and #outputs > 1
     local rows = {}
     for _, app in mixer.applications() do
-        local level = held[app.key] or app.level
+        local pending = held[app.key]
+        local level = pending and pending.stream == app.ids[1] and pending.level or app.level
+        local name = app.name ~= "" and app.name or t("mixer.unnamed")
         table.insert(rows, {
             key = app.key,
-            name = app.name,
+            name = name,
             level = math.min(level, props.max_level),
             text = mesh.locale.format_percent(level),
             muted = app.muted,
             icon = app.icon,
-            volume_label = t("mixer.volume", { name = app.name }),
-            mute_label = t(app.muted and "mixer.unmute" or "mixer.mute", { name = app.name }),
+            volume_label = t("mixer.volume", { name = name }),
+            mute_label = t(app.muted and "mixer.unmute" or "mixer.mute", { name = name }),
         })
     end
     applications = rows
@@ -84,10 +88,19 @@ end)
 
 local queued, sending, release = {}, {}, {}
 
-local function hold(key, level)
+local function hold(key, value)
     local next_held = table.clone(held)
-    next_held[key] = level
+    next_held[key] = value
     held = next_held
+end
+
+local function stream_of(key)
+    for _, app in mixer.applications() do
+        if app.key == key then
+            return app.ids[1]
+        end
+    end
+    return nil
 end
 
 local function release_later(key)
@@ -116,10 +129,12 @@ end
 
 function onLevel(key, value)
     local level = math.floor((tonumber(value) or 0) + 0.5)
-    if held[key] == level then
+    local stream = stream_of(key)
+    local pending = held[key]
+    if stream == nil or (pending and pending.stream == stream and pending.level == level) then
         return
     end
-    hold(key, level)
+    hold(key, { level = level, stream = stream })
     queued[key] = level
     if not sending[key] then
         send(key)

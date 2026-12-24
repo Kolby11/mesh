@@ -131,8 +131,10 @@ function close(keep_focus)
     end)
 end
 
+-- A closed dialog stays mapped while it animates out, so a second press can
+-- still land on its buttons.
 function confirm()
-    if busy then return end
+    if busy or not open then return end
     if onconfirm then onconfirm(field_value) else close() end
 end
 

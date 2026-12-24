@@ -1,0 +1,16 @@
+<template>
+    <popover class="deck-notes-pop" open={mixer_open} anchor-ref="deckLevel" anchor="top" gravity="top" offset-y={-10} open-on="click" grab="click" aria-label={t("deck.mixer")}>
+        <column class="deck-notes deck-mixer">
+            <text class="deck-notes-title">{t("deck.mixer_title")}</text>
+            <scroll class="deck-notes-scroll">
+                <VolumeMixer accent="var(--deck-cassette-stripe)" ink="var(--deck-ink)" quiet_ink="var(--deck-ink-soft)" fill="var(--deck-recess)" />
+            </scroll>
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+local VolumeMixer = require("@mesh/volume-mixer")
+
+mixer_open = false
+</script>

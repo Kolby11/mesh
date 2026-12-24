@@ -68,6 +68,24 @@ test("without an apps provider only the launchers remain", function(h)
     h.expect(ui:diagnostics()).count(0)
 end)
 
+test("the divider separates apps from the launchers and leaves with the last app", function(h)
+    for _, layout in { "shelf", "floating" } do
+        local ui = h.mount({ props = { desktop_layout = layout }, services = { ["mesh.apps"] = { apps = {} } } })
+        h.expect(ui:query({ class = "dock-divider" })).missing()
+        h.service("mesh.apps", { apps = { app("kitty", "kitty") } })
+        h.expect(ui:query({ class = "dock-divider" })).exists()
+        h.service("mesh.apps", { apps = {} })
+        h.expect(ui:query({ class = "dock-divider" })).missing()
+    end
+end)
+
+test("the midnight tone keeps the dock dark under a light theme", function(h)
+    local ui = h.mount({ width = 420, props = { tone = "midnight", show_search = false }, theme = "@mesh/meadow" })
+    h.advance(600)
+    ui:expect_image("tests/images/midnight-meadow.png")
+    h.expect(ui:diagnostics()).count(0)
+end)
+
 test("Glass keeps settings and shell switching when search is hidden", function(h)
     local ui = h.mount({ props = { show_search = false } })
     h.expect(ui:query({ ref = "glassLauncher" })).missing()

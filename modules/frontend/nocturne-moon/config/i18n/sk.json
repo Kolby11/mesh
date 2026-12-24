@@ -44,10 +44,13 @@
   "session.reboot": "Reštart",
   "session.poweroff": "Vypnúť",
   "session.cancel": "Ešte nie",
-  "session.confirm": "Áno",
   "session.ask_suspend": "Uspať teraz?",
   "session.ask_reboot": "Reštartovať teraz?",
   "session.ask_poweroff": "Vypnúť teraz?",
   "moon.network_settings": "Otvoriť Nastavenia",
-  "night.mixer": "Hlasitosť aplikácií"
+  "night.mixer": "Hlasitosť aplikácií",
+  "session.note_suspend": "Otvorené aplikácie zostanú, ako sú.",
+  "session.note_reboot": "Otvorené aplikácie sa zavrú a neuložená práca sa stratí.",
+  "session.note_poweroff": "Otvorené aplikácie sa zavrú a neuložená práca sa stratí.",
+  "session.failed": "Nepodarilo sa. Skúste to znova."
 }

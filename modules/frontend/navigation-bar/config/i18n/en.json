@@ -1,0 +1,8 @@
+{
+  "settings.title": "Navigation bar",
+  "settings.copy": "Blur, background and corner radius are listed with the module's other preferences. Items are arranged in the layout editor.",
+  "var.blur_enabled": "Backdrop blur",
+  "var.blur_radius": "Blur radius",
+  "var.blur_background": "Frosted background",
+  "var.corner_radius": "Corner radius"
+}

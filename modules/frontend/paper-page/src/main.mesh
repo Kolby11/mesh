@@ -97,6 +97,7 @@ local notifications = require("@mesh/notifications/model")
 local weather = require("@mesh/weather/model")
 local calendar = require("@mesh/calendar/model")
 local tasks = require("@mesh/tasks/model")
+local week = require("@mesh/paper-page/week")
 
 local MAX_EVENTS = 5
 
@@ -211,23 +212,12 @@ effect(function()
     letters = list
 end)
 
--- ISO 8601 week: the week holding the year's first Thursday is week 1.
-local function isoWeek(parts)
-    local weekday = (parts.weekday + 5) % 7 + 1
-    local week = math.floor((parts.yearday - weekday + 10) / 7)
-    if week < 1 then return 52 end
-    if week == 53 and parts.days_in_year - parts.yearday < 4 - weekday then
-        return 1
-    end
-    return week
-end
-
 local function tick()
     local parts = clock_model.parts()
     hour = parts.hh
     minute = parts.mm
     almanac_label = t("almanac", {
-        week = tostring(isoWeek(parts)),
+        week = tostring(week.iso(parts.year, parts.yearday, parts.weekday)),
         day = tostring(parts.yearday),
         left = tostring(parts.days_in_year - parts.yearday),
     })

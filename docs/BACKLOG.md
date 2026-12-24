@@ -148,7 +148,6 @@ October log.
       `mesh.system` read and capability) into a running shell raised a "frontend runtime
       @mesh/glass-widgets#default" diagnostic on the live desktop; a fresh start loads it cleanly.
       Capture the diagnostic and reload the component's grants with its source.
-- [ ] Replace the module workarounds `transition: width 0ms` and the literal `560ms` in `@mesh/glass-notifications` with `transition: none` and the duration token, once the installed release binary understands both.
 - [ ] **Initial queries on differing outputs:** before Wayland reports placement,
       a new surface has no unambiguous output-size hint. Resolve first-paint
       container queries without guessing an output or sizing content from a placeholder.
@@ -197,7 +196,7 @@ tracking, validation and scheduling.
 - [ ] Authoring ergonomics plan ([design](../.planning/todos/pending/2026-12-16-authoring-ergonomics.md)): lint sweep of redundant `pcall(require)`/`import("mesh.i18n")`, the rest of P7 (4) (proxy `state`-versus-scalar comparison lint, "binary predates `mesh.x`" message), typed change payloads with `bind:value`, porting the rest of F1 to `computed()` and finishing the import sweep (158 `.mesh` files under `modules/frontend` still use `effect`, not all as derived values; modules without component tests need one first), provider handler arguments. Owner questions in its last section.
 - [ ] Narrow compound public inputs and captured template-helper dependencies;
       tables and function calls still use conservative invalidation.
-- [ ] Pending values for non-confirmable proxy methods (media seek): `stateBinding` covers confirmable ones; a `mesh.pending` helper would replace `media-card`'s ~60-line seek reconciliation.
+- [ ] Pending values for non-confirmable proxy methods: `stateBinding` covers confirmable ones; media seeks use `media.seeker()`. Decide whether a general `mesh.pending` helper has another user.
 - [ ] Effect order changes outcomes: any `effect` that reads `props` (even `local w = props.card_width`) registered
       before `media-card`'s media effect makes `desktop_seek_drag_keeps_preview_until_release_and_acknowledgement`
       show 140 after the acknowledged 141 sample; every earlier step matches. Find why the media effect misses it.
@@ -361,8 +360,8 @@ at the top of this file; prefer it over further single-pass scoping.
 
 - [ ] Confirm on the owner's Hyprland session that the shell stays on the GPU: after restarting it on a build with GPU fault recovery, run `mesh-shell debug render-path` at rest and after a compile-heavy stretch. The 2026-12-16 fault-recovery entry (performance log) explains the old permanent fallback but the live cause was never read from its log. A worker stuck forever in a driver call still leaves the path suspended and blocks shell exit on the join.
 - [ ] CPU/SHM mode repaints a whole in-surface glass panel for a small change inside it: one Amber console cursor blink costs about 37 ms of raster-worker time at 2880x1800 with Liquid Glass (SkSL lens on the CPU, 2026-12-16 idle entry). Bound blur-expanded damage to the changed node's sampling radius, or cache the lens output per panel.
-- [ ] Meters fed by `mesh.system` no longer glide in Frost, Material and Observatory. Check the same in Prism and Cyanotype, and what still costs Observatory about 1.6% of a core at rest (2026-12-24 performance log). Layout-animation stage 4 above would make gliding affordable again.
-- [ ] Find why one boolean class toggle in `prompt-shell`'s `line.mesh` cost about 30 ms of CPU while the same toggle in `amber-console` is nearly free (2026-12-24 performance log). The cursor no longer uses it, but the slow path is probably a rebuild that other modules hit.
+- [ ] Meters fed by `mesh.system` no longer glide in Frost, Material and Observatory. Check the same in Prism, and re-measure what Observatory costs at rest now that its charts are single shapes (2026-12-24 performance log). Layout-animation stage 4 above would make gliding affordable again.
+- [ ] A theme's `node { transition: none }` does not override Material's default transition in a running shell, though it does in the component harness (`@mesh/prompt`, probably `@mesh/amber-crt`), so every state change there animates for about 240 ms.
 - [ ] Decorative stepped loops cost 1.5–4% of a core at rest (Phosphor sweep and ping, Nocturne twinkle: 4 frames a second each). Pause `animation: … infinite` on a surface the session has left idle, or give authors a per-animation frame budget.
 - [ ] Diagnose the intermittent launcher scroll pixel change outside the viewport. Capture header resources and animation state when the comparison fails.
 - [ ] A window resize still costs ~17 ms of shell-thread time per frame on Settings (`live_scroll_resize_load`): after the relayout every pass walks the whole tree (frame snapshot capture, retained fingerprints, display-list rebuild, annotation). Scope them to the layout's changed set.
@@ -533,19 +532,21 @@ of payoff.
 - [ ] Add component tests for the modules that still have none, by priority: `language-widget`/`language-popover`, `app-launcher` (needs a host to mount in), `debug-inspector`, `folio-footnotes`, `spool-workspace`, `observatory-instruments`, `navigation-bar`, `halo-orb`. The last two rounds found 22 user-visible bugs in 25 modules.
 - [ ] A service first read inside a handler reads as unavailable until its next publication; `prompt-shell` and `amber-console` read at setup to avoid it. The core cause is not confirmed.
 - [ ] `el:click()` does nothing on links inside a Prose note popover in component tests, while `el:tap()` works. Not investigated.
-- [ ] `ledger-workspace` hides its do-not-disturb button when there are no letters, so a hold cannot be released there.
-- [ ] Check that `zenith-dashboard`'s one-second track ticker stops while the dashboard is hidden.
+- [ ] Cyanotype's drawing polls its size every 5 s because element metrics are not observed; make them, or the surface's logical size, reactive.
+- [ ] Expose a surface's visibility to scripts so tickers can stop while hidden (`zenith-dashboard`'s media page).
+- [ ] Observatory's lunar almanac keeps the date it was mounted with after midnight.
 - [ ] Owner approval: `service.wm.control` for `@mesh/window-switcher` in `config/module.json`; without it Enter activates the window's application instead of the exact window.
 - [ ] Check `@mesh/window-switcher` on live Hyprland: `focus_window` over the request socket, and order and selection while the overlay holds keyboard focus. Only mocked so far.
 - [ ] Give market quotes a typed `mesh.quotes` interface and move Orbit's and Dark Modern's market cards to it; `mesh.insights.cards` is an untyped JSON string that names neither instrument nor window.
 - [ ] Extend insights usage history to 49 or more days so Orbit's activity grid can match the reference; the provider keeps 30 daily totals.
 - [ ] Component harness: remount with the same scoped storage, so persistence is tested through the component; each `h.mount()` gets a fresh state directory.
 - [ ] Component harness: `el:click()` on a native `<switch>` does not fire `onchange` (`el:tap()` and Space do). Fix it or document it.
-- [ ] Material widget grid: an edit made with the picker open stores the layout reflowed to the narrower grid. The grid now follows the work area, but the picker's width is still subtracted.
-- [ ] Material widget grid toward the 08 artboard: height resize, more widget kinds, drag from picker, undo. [Design](../.planning/todos/pending/2026-10-27-reference-shells.md).
-- [ ] Host `@mesh/volume-mixer` in `compact-controls` minimal and lickintosh (its fixed-height column clips additions), `sorbet-workspace`, the Settings audio page, `tapedeck-deck`, `dynamic-island` and `paper-margin`.
-- [ ] Use `@mesh/ics-calendar`, `@mesh/xdg-default-apps` and `@mesh/xdg-autostart` in a real shell with throwaway XDG directories: pick up an `.ics` file, change a default, add and disable a startup entry. They start and list cleanly headless, but no change has been made through them.
-- [ ] `ics-calendar`: interpret TZID, RECURRENCE-ID overrides and BYMONTHDAY/BYSETPOS; such times are read as local and such rules publish only the first occurrence.
+- [ ] Map `edit-undo` and `edit-redo` in `@mesh/icons-material-symbols`; the Material toolbar shows Undo and Redo as text only.
+- [ ] Material widget grid toward the 08 artboard: drag a widget back to the picker to remove it; device and photo widgets; a session widget needs new grants. On-grid buttons shrink to about 23 px next to the open picker at 1366 px. [Design](../.planning/todos/pending/2026-10-27-reference-shells.md).
+- [ ] A focused element scrolled out of view gets no `onkeydown` (seen in the component harness); fix it or document it.
+- [ ] Component harness: `h.mount` cannot give the height of a surface that spans its output's height, so `paper-margin`'s drawer is untested at real output heights.
+- [ ] `ics-calendar` publishes nothing when its files exceed 64 KB together; reading them in pieces needs a changed exact `sh` grant (owner decision).
+- [ ] Paper's agenda clips the time after some dates ("Sun Dec 27,") and says "Nothing in the calendar" when the calendar cannot be read.
 - [ ] Publish `mesh.keybinds` to any consumer, not only while `@mesh/keybind-help` is visible (`sync_keybind_service_state`), so the island can list shell keybinds.
 - [ ] Frontend `self.storage` flushes only on unmount, so notes written since then are lost if the shell is killed; flush dirty storage on an idle turn.
 - [ ] Backend host API has no scoped file write or directory listing; `xdg-autostart` writes through a fixed `sh` script.
@@ -602,26 +603,33 @@ From source review only; nothing here was reproduced.
 - [ ] A closed `<popover>` inside a scroll container adds its box to the container's scroll extent, though `docs/frontend/elements.md` says it takes no space. `folio-spread` works around it by placing the launcher outside the scroller.
 - [ ] In `atlas-bar`, an absolutely positioned child with `right: -12px` was laid out at the container's right edge and pulled the row's centring with it. The notch now uses in-flow ears; the core cause was not investigated.
 - [ ] The component harness does not stretch a top-anchored background surface to the `output` height, so `@container (max-height)` rules always match in tests.
-- [ ] `glass-dock` draws a leading divider when no app is listed, and paints cream on Vector's navy desktop. Render the divider only with an app section, and give the Vector composition a dark dock surface.
+- [ ] `:disabled` styles can stay painted after a button is enabled during startup (Vector picker, 3 of 4 headless starts at 1366x768; it now dims by class). Find the cause in core.
+- [ ] `glass-wallpaper` shows a flat background when the configured image is missing; it needs a fallback.
+- [ ] The Glass date panel's "Add World Clocks…" does nothing and "No Events" is hard-coded; `glass/date_panel.rs` asserts both.
+- [ ] `glass-dock`'s `rail` layout is unused and hard-codes the right edge; support both sides or remove it.
 - [ ] The component harness mounts its surface without an output, so the shell's safe-area pass clears the `safe_area` and `work_area` a test sets (output_placement.rs, harness/component.rs); `tapedeck-shelf`'s "a short output gets a second column" fails for it, though the rack does widen in a headless session. Place the harness root on its output.
 - [ ] Publish the semantic tree through AccessKit and AT-SPI (spec 09 §3, Target): no build enables `renderer-accesskit` and no platform adapter exists. Element-level accessibility diagnostics (09 §6) do not exist either. [Audit S12-LOGIC-31](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/12-rendering-and-paint.md)
 - [ ] The Reduce motion switch in `@mesh/settings` zeroes duration tokens and never sets `shell.motion.reduced`, so keyframes, `@context (motion: reduced)` and layout motion ignore it. Core reads the setting; the page does not write it.
 - [ ] The LSP parses any JSON file it does not recognise as a `.mesh` component and reports errors; ignore such files.
 - [ ] Run the rewritten `tools/check-performance` against real cargo: one shared build has only been tested with a stand-in, the 6 GB free-disk limit is an estimate, and all shell gates now run with the allocation counter, so baselines may need a second look.
 - [ ] `config/profiles/amber-crt.json` and `prompt.json` select another shell's theme (Liquid Glass, Tapedeck). Owner state; reset them or confirm.
-- [ ] Component tests cannot press keys in a surface whose root is `height: 100%`: it measures 1 px tall, so an input clipped by `overflow: hidden` never gets `onkeydown`. Draftboard's jotted notes are untested for this reason.
+- [ ] Component tests cannot press keys in a surface whose root is `height: 100%` unless `h.mount` gets `width` and `output`: it measures 1 px tall, so an input clipped by `overflow: hidden` never gets `onkeydown`.
 - [ ] `ui:surface_requests()` does not record `toggle_surface`, so toggles (Sorbet's settings bubble, Draftboard's tools corner) cannot be asserted.
 - [ ] Draftboard `ruler-top`: with service stand-ins mounted, the day scale (`.dt-day`) is not found by queries, while it is found without services. Cause unknown (harness or core).
-- [ ] Draftboard jotted-note ids (`os.time() .. "-" .. #jots`) can repeat when a note is removed and another added within the same second; removing one then removes both. Found by reading the code, not reproduced.
-- [ ] `navigation-bar/src/settings.mesh` has hard-coded English text and the module has no i18n catalog.
-- [ ] `app-launcher` has no standalone trigger to mount in a component test; it needs a host or a mountable `nav-item` entrypoint.
+- [ ] `@mesh/navigation-bar` needs a `locale.read` grant in `config/module.json` for its translated settings page (owner decision).
 - [ ] **Island gaps left:** live window images in the Workspaces miniatures (needs native window capture), screenshot/OCR flows, a shader reveal, one island per output, and the file shelf, which is blocked: components have no drop target or file source.
-- [ ] mpris-media samples straight after "playerctl position", before most players apply the seek; while paused the next sample is 10-60 s away, so a seek control falls back to the old position after 5 s. Resample about 300 ms after a seek.
-- [ ] Move media-card's seek reconciliation onto media.seeker() from @mesh/media/model (not done: glass-widgets is outside the island lane).
-- [ ] The island's compositor-glass effect called mesh.wm set_glass_enabled again after wm state publications in component tests (4 calls in one short test); each is a hyprctl eval on a real desktop. Check with a real provider and call it only when the wanted value changes.
+- [ ] A new component's effects run before props without a `<props>` declaration are applied, and do not rerun (`ensure_runtime_for_compiled`, `component/runtime.rs`), so other modules may open with default values.
+- [ ] Test harness: `class` queries miss elements in some swapped-in components, sometimes intermittently.
+- [ ] Add a short-output Dynamic Island test once the harness keeps `surface.work_area`; its panels scroll there, checked by hand on the Clock panel only.
+- [ ] The island timer counts ticks, so it probably pauses during suspend (unverified).
+- [ ] Show `player_name` instead of the raw MPRIS player name in `zenith-dashboard`, `compact-controls` and `folio-spread`.
+- [ ] The compact island's equalizer draws about 63 frames a second while music plays; decide on a lower rate (owner decision).
 - [ ] Owner: approve or decline @mesh/xdg-places' optional xdg-open grant (High) in config/module.json; until then Tapedeck's tapes list and manage shortcuts but open answers open_not_permitted. Then try it on live Hyprland: right-click, focus return, a real open.
 - [ ] Host API to open a path with its default application (exec.open-path → mesh.open_path, or file arguments for mesh.launch_app). @mesh/xdg-places uses a fixed sh script around xdg-open because launch_app takes no files and mesh.dbus_call cannot pass the fd the portal's OpenFile needs.
-- [ ] Move the hand-drawn confirmations and menus (Tapedeck session menu, power menus, tray drill-down, Settings keep/revert) onto @mesh/overlay-kit and give Paper, Nocturne, Bubblegum and Liquid Glass a first consumer; only Tapedeck's rack uses the kit.
+- [ ] Move the remaining hand-drawn confirmations and menus (Tapedeck session menu, the other shells' power menus, tray drill-down, Settings keep/revert) onto @mesh/overlay-kit and give Paper and Liquid Glass a first consumer.
+- [ ] A `fit`-height box with `overflow-y: auto` and `max-height` grows back to its content height (`resolve_fit_extents` in `layout/lowering.rs`); authors must write `height: auto`.
+- [ ] A component whose template root is another component loses that component's prop defaults (`prop(width)` resolved to 0 for the overlay dialog); cause not traced.
+- [ ] Escape in a popover nested inside another picks which one to close from hash-map order (`disclosure_escape`); it should close the innermost. From source, not reproduced.
+- [ ] Bubblegum's calendar with three events should run about 45 px past the bottom of a 768 px output (calculated, not observed).
 - [ ] Accessible names: visible text outranks aria-label on every element, so a popover, menu or dialog is named by all its text. Decide whether an authored aria-label should win on containers.
 - [ ] Script-opened grab="click" popovers get no xdg_popup grab on wlroots ("without a live triggering seat/serial"); record aux-press and key serials or document the limit.
-- [ ] @mesh/bubblegum-cards roots at height: 100% on a floating side surface, which pinned the Tapedeck rack at its first measured height and clipped later content; check the cards when tasks are added.

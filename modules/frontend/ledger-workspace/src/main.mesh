@@ -163,10 +163,10 @@
                         <box class="ledger-c-sub" />
                     </button>
                 {/for}
-                <row class="ledger-row ledger-subentry" hidden={letters.count == 0}>
+                <row class="ledger-row ledger-subentry">
                     <box class="ledger-c-date" />
                     <row class="ledger-c-part ledger-keys">
-                        <button class="ledger-word" onclick={onClearNotes}>{t("letters.clear")}</button>
+                        <button class="ledger-word" hidden={letters.count == 0} onclick={onClearNotes}>{t("letters.clear")}</button>
                         <button class="ledger-word" class:ledger-word-on={letters.dnd} onclick={onToggleDnd} aria-pressed={letters.dnd}>{t("letters.dnd")}</button>
                     </row>
                     <box class="ledger-c-ref" />
@@ -387,7 +387,7 @@ letters = computed(function()
         list = list,
         count = count,
         dnd = dnd,
-        detail = count == 0 and t("letters.none") or (dnd and t("letters.held") or t("letters.unread")),
+        detail = dnd and t("letters.held") or count == 0 and t("letters.none") or t("letters.unread"),
     }
 end)
 

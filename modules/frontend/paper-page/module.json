@@ -59,6 +59,12 @@
           "entrypoint": "src/main.mesh",
           "label": "Paper page"
         }
+      ],
+      "libraries": [
+        {
+          "namespace": "@mesh/paper-page",
+          "path": "lib"
+        }
       ]
     },
     "accessibility": {

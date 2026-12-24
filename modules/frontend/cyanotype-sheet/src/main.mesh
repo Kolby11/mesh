@@ -289,15 +289,22 @@ local function measure()
     return false
 end
 
-task.spawn(function()
-    for _ = 1, 40 do
-        task.sleep(250)
-        if measure() then break end
-    end
-    while true do
-        task.sleep(5000)
-        measure()
-    end
+-- Element metrics are not observed, so the grid is measured again on a slow
+-- poll. Only the drawing has a grid; the title block and the reserves would
+-- wake the shell for nothing.
+effect(function()
+    if props.part ~= "sheet" then return end
+    local poll = task.spawn(function()
+        for _ = 1, 40 do
+            task.sleep(250)
+            if measure() then break end
+        end
+        while true do
+            task.sleep(5000)
+            measure()
+        end
+    end)
+    return function() poll:cancel() end
 end)
 </script>
 

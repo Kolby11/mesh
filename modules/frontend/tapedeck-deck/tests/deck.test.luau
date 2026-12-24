@@ -25,10 +25,13 @@ local function services(overrides)
     return { services = state }
 end
 
--- These controls hold visible text, which the accessible name prefers, so the
--- derived label is read from the attribute.
 local function named(ui, class)
-    return ui:all({ class = class })[1].attrs["aria-label"]
+    return ui:all({ class = class })[1].name
+end
+
+-- The figure printed on a control, which its accessible name already carries.
+local function printed(ui, class, index)
+    return ui:all({ class = class, hidden = true })[index or 1].attrs.content
 end
 
 local function lit(ui)
@@ -45,7 +48,7 @@ test("the workspace keys follow the prop and the window manager", function(h)
     local ui = h.mount(services())
     local keys = ui:all({ class = "deck-ws-key" })
     h.expect(keys).count(6)
-    h.expect(keys[1].attrs["aria-label"]).equals("Workspace 1")
+    h.expect(keys[1].name).equals("Workspace 1")
     h.expect(keys[1].pressed).falsy()
     h.expect(keys[2].pressed).truthy()
     h.service("mesh.wm", { active_workspace = 1 })
@@ -100,45 +103,47 @@ end)
 test("the battery meter reports charge, charging and mains power", function(h)
     local ui = h.mount(services())
     h.expect(named(ui, "deck-meter-static")).equals("Battery 64%")
-    h.expect(ui:text()).contains("64%").contains("BATT")
+    h.expect(ui:text()).contains("64%")
+    h.expect(printed(ui, "deck-meter-unit", 2)).equals("BATT")
     h.service("mesh.power", { charging = true })
     h.expect(named(ui, "deck-meter-static")).equals("Charging, 64%")
-    h.expect(ui:text()).contains("CHG")
+    h.expect(printed(ui, "deck-meter-unit", 2)).equals("CHG")
     h.service("mesh.power", { charging = false, level = 0, energy_full_watt_hours = 0 })
     h.expect(named(ui, "deck-meter-static")).equals("On mains power")
-    h.expect(ui:text()).contains("AC").contains("LINE")
+    h.expect(ui:text()).contains("AC")
+    h.expect(printed(ui, "deck-meter-unit", 2)).equals("LINE")
 end)
 
 test("the signal ladder follows the connection", function(h)
     local ui = h.mount(services())
     h.expect(named(ui, "deck-signal")).equals("Attic · 55%")
-    h.expect(ui:text()).contains("WIFI")
+    h.expect(printed(ui, "deck-signal-text")).equals("WIFI")
     h.expect(lit(ui)).equals(3)
     h.service("mesh.network", { kind = "ethernet" })
     h.expect(named(ui, "deck-signal")).equals("Wired connection")
     h.expect(lit(ui)).equals(5)
     h.service("mesh.network", { connected = false, kind = "none" })
     h.expect(named(ui, "deck-signal")).equals("Offline")
-    h.expect(ui:text()).contains("OFF")
+    h.expect(printed(ui, "deck-signal-text")).equals("OFF")
     h.expect(lit(ui)).equals(0)
 end)
 
 test("the memo lamp counts notifications", function(h)
     local ui = h.mount(services())
     h.expect(named(ui, "deck-memo")).equals("ALERTS")
-    h.expect(ui:text()).contains("00")
+    h.expect(printed(ui, "deck-memo-count")).equals("00")
     h.service("mesh.notifications", { notifications = {
         { id = 1, app_name = "Mail", summary = "One", body = "" },
         { id = 2, app_name = "Mail", summary = "Two", body = "" },
     } })
     h.expect(named(ui, "deck-memo")).equals("2 notifications")
-    h.expect(ui:text()).contains("02")
+    h.expect(printed(ui, "deck-memo-count")).equals("02")
 end)
 
 test("the counter switches between the time and the date", function(h)
     local ui = h.mount(services())
     local counter = ui:find({ class = "deck-counter" })
-    h.expect(counter.attrs["aria-label"]).contains("Show the date")
+    h.expect(counter.name).contains("Show the date")
     local before = ui:find({ class = "deck-lcd-text" }).text
     counter:click()
     h.expect(named(ui, "deck-counter")).contains("Show the time")
@@ -171,4 +176,17 @@ test("the session menu asks before acting and the memo list shows alerts", funct
     h.expect(ui:calls("mesh.session")[1].method).equals("reboot")
     ui:find({ ref = "deckMemo" }):tap()
     h.expect(ui:text()).contains("Tape ready").contains("MAIL")
+end)
+
+test("a long memo list scrolls instead of growing past the screen", function(h)
+    local options = services()
+    local notes = {}
+    for index = 1, 20 do
+        notes[index] = { id = index, app_name = "Mail", summary = "Memo " .. index, body = "" }
+    end
+    options.services["mesh.notifications"] = { notifications = notes }
+    local ui = h.mount(options)
+    h.advance(600)
+    ui:find({ ref = "deckMemo" }):tap()
+    h.expect(ui:find({ class = "deck-notes-scroll" }).rect.height).below(301)
 end)

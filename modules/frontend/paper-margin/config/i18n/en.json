@@ -13,6 +13,7 @@
   "sound.muted": "muted",
   "sound.mute": "Mute",
   "sound.unmute": "Unmute",
+  "sound.apps": "By application",
   "sound.unavailable": "No sound device.",
   "sound.unavailable_hint": "The volume cannot be set here.",
   "media.none": "Silence",

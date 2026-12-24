@@ -1,0 +1,62 @@
+local test = require("mesh.test")
+
+local function mount(h, services)
+    local ui = h.mount({ width = 1366, output = { width = 1366, height = 768 }, services = services })
+    h.advance(800)
+    return ui
+end
+
+local function track(h)
+    return {
+        available = true, playback_state = "playing", player = "player", title = "Song", artist = "Artist",
+        album = "Album", art_path = "", position = 10, length = 300, updated_at = h.now(),
+    }
+end
+
+test("dragging the player's slider seeks once, on release, and stays there", function(h)
+    local ui = mount(h, { ["mesh.media"] = track(h) })
+    ui:find({ class = "seek" }):drag_by(40, 0)
+    h.advance(50)
+    local calls = ui:calls("mesh.media")
+    h.expect(calls).count(1)
+    h.expect(calls[1].method).equals("seek")
+    local target = calls[1].args.position
+    h.advance(1100)
+    h.expect(tonumber(ui:find({ class = "seek" }).value)).above(target - 1).below(target + 3)
+end)
+
+test("a notification opens only when it has a default action", function(h)
+    local function note(id, actions)
+        return { id = id, app_name = "Mail", app_icon = "", image = "", summary = "Message " .. id, body = "",
+            urgency = 1, actions = actions, time = os.time(), popup = false }
+    end
+    local ui = mount(h, { ["mesh.notifications"] = { notifications = {
+        note(2, { { key = "default", label = "Open" } }), note(1, {}),
+    } } })
+    local items = ui:all({ class = "item-copy" })
+    h.expect({ items[1].disabled, items[2].disabled }).equals({ false, true })
+    items[1]:click()
+    h.expect(ui:calls("mesh.notifications")[1].args).equals({ id = 2, action = "default" })
+end)
+
+test("the dashboard fits a 1366 x 768 output", function(h)
+    local ui = mount(h)
+    local panel = ui:find({ class = "dashboard" }).rect
+    h.expect(panel.x).above(0)
+    h.expect(panel.y).above(0)
+    h.expect(panel.x + panel.width).below(1366)
+    h.expect(panel.y + panel.height).below(768)
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("every meter label fits its tile and keeps its full accessible name", function(h)
+    local ui = mount(h)
+    local tiles, labels = ui:all({ class = "tile" }), ui:all({ class = "tile-label" })
+    h.expect(labels).count(4)
+    for index, label in labels do
+        local tile = tiles[index].rect
+        h.expect(label.rect.x).above(tile.x)
+        h.expect(label.rect.x + label.rect.width).below(tile.x + tile.width)
+    end
+    h.expect(tiles[4].attrs["aria-label"]).contains("Temperature")
+end)

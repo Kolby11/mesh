@@ -16,6 +16,8 @@
   "deck.counter_date": "{date}. Zobraziť čas",
   "deck.memo": "UPOZORNENIA",
   "deck.volume": "ÚROVEŇ",
+  "deck.mixer": "Hlasitosť jednotlivých aplikácií",
+  "deck.mixer_title": "ÚROVNE APLIKÁCIÍ",
   "deck.volume_up": "Zvýšiť hlasitosť",
   "deck.volume_down": "Znížiť hlasitosť",
   "deck.volume_value": "Hlasitosť {value} %, kliknutím stlmíte",

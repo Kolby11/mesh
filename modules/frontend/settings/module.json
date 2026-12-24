@@ -126,6 +126,7 @@
         "@mesh/glass-controls": ">=0.1.0",
         "@mesh/settings-kit": ">=0.1.0",
         "@mesh/audio": ">=0.1.0",
+        "@mesh/volume-mixer": ">=0.1.0",
         "@mesh/notifications": ">=0.1.0",
         "@mesh/power": ">=0.1.0",
         "@mesh/brightness": ">=0.1.0",

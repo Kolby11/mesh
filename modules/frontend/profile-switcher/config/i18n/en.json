@@ -2,5 +2,18 @@
   "shell": "Preset",
   "active": "Preset: {name}",
   "switch": "Switch preset",
-  "switch-current": "Switch preset, current {name}"
+  "switch-current": "Switch preset, current {name}",
+  "var.trigger_color": "Trigger foreground",
+  "var.trigger_hover": "Trigger hover background",
+  "var.label": "Text shown beside the trigger icon",
+  "var.tab_index": "Tab order position (0 = visual order)",
+  "var.menu_surface": "Menu background",
+  "var.menu_outline": "Menu border",
+  "var.menu_radius": "Menu corner radius",
+  "var.menu_ink": "Row text",
+  "var.menu_muted_ink": "Secondary text",
+  "var.menu_row_hover": "Row hover background",
+  "var.menu_row_radius": "Row corner radius",
+  "var.menu_accent": "Active row background",
+  "var.menu_on_accent": "Active row text"
 }

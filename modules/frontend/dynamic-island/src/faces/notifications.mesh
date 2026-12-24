@@ -1,6 +1,6 @@
 <template>
-    <row class="nf-notice-face" onclick={openList} aria-label={summary}>
-        <icon class="nf-bell" name={unread > 0 and "notifications" or "notifications-disabled"} size="22" />
+    <button class="nf-notice-face" onclick={openList} aria-label={summary}>
+        <icon class="nf-bell" name={dnd and "notifications-disabled" or "notifications"} size="22" />
         <column class="nf-copy">
             <text class="nf-summary">{summary}</text>
             <text class="nf-body">{body}</text>
@@ -8,7 +8,7 @@
         {#if unread > 0}
             <text class="nf-count">{tostring(unread)}</text>
         {/if}
-    </row>
+    </button>
 </template>
 
 <script lang="luau">
@@ -19,10 +19,12 @@ onopen = nil
 summary = ""
 body = ""
 unread = 0
+dnd = false
 
 effect(function()
     local list = notifications.list()
     unread = #list
+    dnd = notifications.status().dnd
     local latest = list[1]
     summary = latest and (latest.summary ~= "" and latest.summary or latest.app_name) or t("notifications.none")
     body = latest and latest.body or t("notifications.caught_up")
@@ -34,7 +36,8 @@ end
 </script>
 
 <style>
-    .nf-notice-face { width: 100%; height: 100%; padding: 0 18px 0 14px; gap: 12px; align-items: center; }
+    .nf-notice-face { width: 100%; height: 100%; padding: 0 18px 0 14px; gap: 12px; align-items: center; justify-content: flex-start; border-radius: var(--island-radius); background: transparent; color: var(--island-text); }
+    .nf-notice-face:hover { background: transparent; }
     .nf-bell { width: 22px; height: 22px; flex-shrink: 0; color: var(--island-text); }
     .nf-copy { flex-grow: 1; flex-shrink: 1; min-width: 0; gap: 0; justify-content: center; }
     .nf-summary { height: auto; font-size: 13px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text); }

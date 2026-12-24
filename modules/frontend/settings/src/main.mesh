@@ -141,6 +141,7 @@
                                 <text class="nav-title">{t('nav.advanced')}</text>
                             </tab>
                             <tab class="settings-nav-item" selected={active_page == "diagnostics"} hidden={not nav_visible("diagnostics")} onactivate={showDiagnostics}>
+                                <box class="nav-indicator" class:nav-indicator-on={active_page == "diagnostics"} aria-hidden="true" />
                                 <box class="nav-tile"><icon class="nav-icon" name="dialog-warning" size="16" /></box>
                                 <text class="nav-title">{t('nav.diagnostics')}</text>
                                 <text class="nav-count" hidden={diagnostics_count == 0}>{diagnostics_count}</text>
@@ -157,6 +158,10 @@
                             </tab>
                         </column>
                     </tabs>
+                    <column class="nav-empty" role="status" hidden={has_matches}>
+                        <text class="nav-empty-title">{t('settings.search.empty')}</text>
+                        <text class="nav-empty-copy">{t('settings.search.empty.copy')}</text>
+                    </column>
                 </scroll>
             </column>
 
@@ -238,6 +243,7 @@ local DiagnosticsPage = require("./components/diagnostics-page.mesh")
 local KeyboardPage = require("./components/keyboard-page.mesh")
 local PrefsPage = require("./components/prefs-page.mesh")
 local StartupPage = require("./components/startup-page.mesh")
+local search = require("@mesh/settings/search")
 local raw_t = import("mesh.i18n", "t")
 -- An empty or missing key yields no text instead of the "!!" miss marker.
 local function t(key, ...)
@@ -290,15 +296,21 @@ search_query = ""
 local NAV_ORDER = {
     "wifi", "bluetooth", "audio", "display", "keyboard", "pointer", "power",
     "appearance", "notifications", "language", "accessibility",
-    "apps", "defaults", "startup", "privacy", "shell", "advanced", "users", "device",
+    "apps", "defaults", "startup", "privacy", "shell", "advanced", "diagnostics", "users", "device",
 }
 
 -- A page matches when the query appears in its localized name or subtitle.
 function nav_visible(page)
     if search_query == "" then return true end
-    local haystack = string.lower(t("nav." .. page) .. " " .. t("nav." .. page .. ".subtitle"))
-    return string.find(haystack, search_query, 1, true) ~= nil
+    return search.matches(t("nav." .. page) .. " " .. t("nav." .. page .. ".subtitle"), search.fold(search_query))
 end
+
+has_matches = computed(function()
+    for _, page in ipairs(NAV_ORDER) do
+        if nav_visible(page) then return true end
+    end
+    return false
+end)
 
 local page_history = {}
 local function activate(page)
@@ -313,7 +325,7 @@ end
 -- Typing a query opens the first matching page when the open one no longer
 -- matches, so the result is shown rather than only filtered in the sidebar.
 function onSearch(value)
-    search_query = string.lower(tostring(type(value) == "table" and value.value or value or ""))
+    search_query = tostring(type(value) == "table" and value.value or value or "")
     if nav_visible(active_page) then return end
     for _, page in ipairs(NAV_ORDER) do
         if nav_visible(page) then
@@ -588,6 +600,10 @@ end
         flex-direction: column;
         gap: 4px;
     }
+
+    .nav-empty { width: 100%; height: auto; gap: 4px; padding: 16px 14px; }
+    .nav-empty-title { height: auto; color: var(--glass-settings-text); font-size: var(--typography-size-sm); font-weight: 700; }
+    .nav-empty-copy { height: auto; color: var(--glass-settings-text-muted); font-size: var(--typography-size-xs); }
 
     .settings-navigation {
         width: 100%;
