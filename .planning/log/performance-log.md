@@ -13986,3 +13986,41 @@ Both features of the keyed row entry above are removed from `main`.
 | --- | --- | --- |
 | Reuse built rows of a keyed `{#for}` by key | 0.4–0.8 ms on two warmed launcher keystrokes on top of instance rebuild, nothing on `z` or cold | About 1.2 MB RSS for a second copy of live rows, whatever the retention bound |
 | Rebuild only the component instance whose own state changed | 0.4–1.1 ms on warmed structural keystrokes, ranges overlapping (8.23 to 7.16, 5.52 to 4.81, 6.88 to 6.14 ms) | The frame after adding a row and toggling a condition differed from a full build in 698 pixels, all in the child's text column; reproduced twice, cause not found |
+
+## 2026-12-24 — Memory after panels and profile switches
+
+**Changes.** Idle reclaim drops scene recordings of nodes that left the tree and
+rounded-clip masks nothing draws. glibc's mmap and trim thresholds are pinned at
+256 and 128 KiB, because it raises them after large frees and then keeps
+multi-megabyte rasters in arenas it cannot trim. Sixteen dependencies off the
+frame path build for size, and the TIFF, TGA, PNM, QOI, HDR, OpenEXR, DDS and
+farbfeld decoders are gone.
+
+Release builds, headless, private memory (RssAnon) in MiB. Island: three rounds
+of ten panels, three interleaved sessions per build. Profiles: all 49 switched
+through twice in one process, read on Glass 30 s after each pass, one session
+per build. Other compiles were running.
+
+| | Before | After |
+| --- | --- | --- |
+| Island, fresh | 94.6–96.6 | 93.3–95.6 |
+| Island, after the panels | 151.2–158.6 | 140.7–142.1 |
+| All profiles, pass 1 | 247.8 | 226.5 |
+| All profiles, pass 2 | 306.7 | 224.0 |
+| Binary | 65.7 MB | 63.1 MB |
+
+"Before" is `de988aeef`, which also lacks the second core batch and the glass
+tone work, so the difference is not only these changes. Earlier builds of `main`
+read 270 and 275 on pass 2. A fresh Island still needs about 95 MiB private and
+109 MiB file-backed pages (driver, LLVM, the shell's own code), so no order of
+magnitude is available here. Pinned thresholds raise page faults: 40,000 to
+56,000 in the Settings page-switch profile, 14,500 to 23,000–33,000 in dock
+hover; instruction counts did not change beyond noise.
+
+**Rejected:**
+
+| Approach | Measured | Why rejected |
+| --- | --- | --- |
+| mimalloc 3.5.3, preloaded | 353 MiB after Island panels, glibc 151–157 | More than twice the memory |
+| jemalloc 5.4.0, two arenas, 2 s decay | 164 MiB after Island panels; 270 and 276 over the profile passes | No better than glibc |
+| Stripping symbols | 10.5 MB of disk, no memory | Backtraces and core dumps lose function names |

@@ -5,11 +5,11 @@
 Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurements live in [`log/`](log/README.md).
 
 ## Now
-- **Second wave (2026-12-24), in worktrees:** core performance items, memory/CPU/binary footprint, asset storage, audit bug fixes in the core and in the providers, wiring the new modules into compositions, `computed()` ports.
-- **First wave** is on `main`; see `log/2026-12.md`. Audit findings are in the backlog, unreproduced.
+- Nothing in worktrees. The overnight waves of 2026-12-24 are on `main`; see `log/2026-12.md` and `log/performance-log.md`.
 - **Performance:** the full `./tools/check-performance` run is still outstanding.
 
 ## Next
+- Confirm on live Hyprland: a dock moved to another side responds, Island seek slider, window maps and scrollbars.
 - Detect incompatible module updates and prompt for a runtime restart before activation.
 - Try the volume mixer against real PipeWire streams; only fake streams have been used.
 - Live Hyprland verification of landed features: Display arrangement/orientation/profiles (`mesh.display` 1.4), `mesh-shell lock` (multi-output), `@mesh/hyprland-config` & `hyprglass` load/unload, and multi-output Dynamic Island.
