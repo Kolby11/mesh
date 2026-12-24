@@ -252,7 +252,10 @@ On glibc, the shell caps malloc at two arenas, so memory freed by one thread
 serves the next allocation on another; startup, hidden-surface prewarm and
 surface visibility changes schedule a worker to return free heap pages to the OS. Memory reclamation
 waits until those changes have settled and the event loop has an idle turn.
-It first drops cached decoded images and raster variants that no scene,
+It also runs ten seconds after the last click, key press or scroll, because a
+surface that stays visible can build and drop whole panels in script.
+It first expires the shared Luau realm's dropped registry slots and collects
+its garbage, then drops cached decoded images and raster variants that no scene,
 recording or upload still holds, and Skia's resource cache; a surface that
 finishes hiding releases its canvas, so its recordings stop pinning images.
 The painting thread likewise drops the box-shadow, rounded-gradient and glass

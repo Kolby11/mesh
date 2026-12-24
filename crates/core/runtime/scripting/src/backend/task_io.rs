@@ -17,6 +17,9 @@ static HOST_WORKERS: LazyLock<Arc<WorkerPool>> =
 /// A host I/O thread with no work for this long exits; steady pollers keep
 /// theirs alive, so an operation reuses a thread instead of starting one.
 const HOST_WORKER_IDLE_EXIT: Duration = Duration::from_secs(30);
+/// Wakes rotate through every waiting thread, so without this bound steady
+/// traffic keeps all the threads one burst started.
+const MAX_IDLE_WORKERS: usize = 4;
 
 type Outcome = Result<Value, String>;
 
@@ -158,6 +161,10 @@ impl WorkerPool {
                 run_job(job);
                 state = self.state.lock().unwrap();
                 continue;
+            }
+            if state.idle >= MAX_IDLE_WORKERS {
+                state.threads -= 1;
+                return;
             }
             state.idle += 1;
             let (next, wait) = self
@@ -310,6 +317,23 @@ mod tests {
         assert!(threads.windows(2).all(|pair| pair[0] == pair[1]));
         assert_eq!(pool.threads(), 1);
         wait_until(|| pool.threads() == 0);
+    }
+
+    #[test]
+    fn pool_keeps_a_bounded_number_of_threads_after_a_burst() {
+        let pool = Arc::new(WorkerPool::new("test-pool", Duration::from_secs(60)));
+        let burst = MAX_IDLE_WORKERS * 3;
+        let gate = Arc::new(std::sync::Barrier::new(burst + 1));
+        for _ in 0..burst {
+            let gate = Arc::clone(&gate);
+            pool.submit(Box::new(move || {
+                gate.wait();
+            }))
+            .unwrap();
+        }
+        assert_eq!(pool.threads(), burst);
+        gate.wait();
+        wait_until(|| pool.threads() == MAX_IDLE_WORKERS);
     }
 
     #[test]

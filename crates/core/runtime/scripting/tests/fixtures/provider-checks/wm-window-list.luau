@@ -38,7 +38,7 @@ events("workspacev2>>2,2"); eq(state.windows, published)
 requests = {}
 for i = 1, 40 do events("windowtitlev2>>b,build " .. i .. ", ok", "activewindowv2>>b") end
 eq(#timers, 1, "one title timer"); eq(state.windows, published, "titles wait")
-fire(500); eq(state.windows[1].title, "build 40, ok"); eq(requests["j/clients"], nil, "titles need no query"); eq(#timers, 0)
+fire(500); eq(state.windows[1].title, "build 40, ok"); eq(requests["j/clients"], nil, "titles need no query"); eq(requests["j/activewindow"], nil); eq(#timers, 0)
 -- A title that arrives while a query runs is newer than its reply.
 on_clients = function() on_clients = nil; events("windowtitlev2>>b,newest") end
 events("openwindow>>e,1,x,y"); fire(50); eq(state.windows[1].title, "logs"); fire(500); eq(state.windows[1].title, "newest")

@@ -131,6 +131,9 @@ impl Shell {
             );
             let (physical_surface_id, event) = split_window_event(event);
             let is_keyboard_event = event.is_keyboard();
+            if event.is_user_action() {
+                self.schedule_heap_reclaim_after_input();
+            }
             let physical_surface_id = match self
                 .route_locked_input(&physical_surface_id, is_keyboard_event)
             {
@@ -1019,6 +1022,20 @@ enum RoutedWindowEvent {
 }
 
 impl RoutedWindowEvent {
+    /// Input that can make a component build or release content, unlike
+    /// pointer motion and releases.
+    fn is_user_action(&self) -> bool {
+        matches!(
+            self,
+            Self::PointerButton { pressed: true, .. }
+                | Self::PointerButtonWithIdentity { pressed: true, .. }
+                | Self::KeyPressed { .. }
+                | Self::Scroll { .. }
+                | Self::TwoFingerScroll { .. }
+                | Self::TouchDown { .. }
+        )
+    }
+
     fn is_keyboard(&self) -> bool {
         matches!(
             self,

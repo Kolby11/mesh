@@ -89,6 +89,8 @@ pub(super) struct PitchCache {
 
 #[derive(Debug, Default)]
 struct ListPitches {
+    /// Set while walking a tree that holds the list; others are forgotten.
+    seen: bool,
     total: usize,
     /// Distance from each item to the next along the scroll axis, gap
     /// included; zero until the item has been built and laid out.
@@ -161,7 +163,7 @@ pub(super) struct VirtualListsSeen {
 }
 
 /// Lists in `tree` whose recorded range should change, and which windowed
-/// lists the tree contains.
+/// lists the tree contains. Pitches of lists absent from the tree are dropped.
 pub(super) fn choose_virtual_windows(
     tree: &WidgetNode,
     focused_key: Option<&str>,
@@ -178,6 +180,7 @@ pub(super) fn choose_virtual_windows(
         &mut choices,
         &mut seen,
     );
+    cache.lists.retain(|_, list| std::mem::take(&mut list.seen));
     (choices, seen)
 }
 
@@ -197,6 +200,9 @@ fn walk<'a>(
         {
             handled.push(meta.list_id);
             seen.any = true;
+            if let Some(list) = cache.lists.get_mut(meta.list_id) {
+                list.seen = true;
+            }
             if let Some(range) = choose_for_list(node, ancestors, &meta, focused_key, cache) {
                 choices.push(VirtualWindowChoice {
                     list_id: meta.list_id.to_owned(),
@@ -353,9 +359,10 @@ fn choose_variable(
         *list = ListPitches {
             total: meta.total,
             pitches: vec![0.0; meta.total],
-            estimate: 0.0,
+            ..Default::default()
         };
     }
+    list.seen = true;
     let trailing = (meta.last < meta.total)
         .then(|| spacer_indices.last().and_then(|&at| parent.children.get(at)))
         .flatten();
@@ -813,6 +820,18 @@ mod tests {
         let (lead, trail) = range.spacers.unwrap();
         assert_eq!(lead, 0.0);
         assert!((trail - 474.0 * estimate).abs() < 0.5);
+    }
+
+    #[test]
+    fn pitches_of_a_list_that_left_the_tree_are_dropped() {
+        let mut cache = PitchCache::default();
+        let uneven_list = tree_with((0, 26, 500), 0.0, uneven, 0.0, 0.0);
+        for _ in 0..2 {
+            choose_virtual_windows(&uneven_list, None, &mut cache);
+            assert_eq!(cache.lists.len(), 1);
+        }
+        choose_virtual_windows(&WidgetNode::new("box"), None, &mut cache);
+        assert!(cache.lists.is_empty());
     }
 
     #[test]

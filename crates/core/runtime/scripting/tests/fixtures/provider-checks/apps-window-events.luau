@@ -37,3 +37,5 @@ events({ "openwindow>>0x3" }); local before, r = lists, reads
 for _ = 1, 5 do events({ "activewindowv2>>0x3" }) end
 eq(lists, before); eq(reads, r)
 requests = 0; events({ "windowtitlev2>>0x3,x", "movewindowv2>>0x3" }); eq(requests, 0)
+-- A title change repeats the focus event of the window that is already focused.
+requests = 0; eq(on_stream_batch({}, "socket", { "windowtitlev2>>1,x", "activewindowv2>>1" }, 1), false); eq(requests, 0)

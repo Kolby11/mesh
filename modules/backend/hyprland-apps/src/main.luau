@@ -39,6 +39,9 @@ local session = nil
 -- Matches the published snapshot while a refresh is waiting for Hyprland.
 -- Each app's addresses are ordered by most recently focused window.
 local windows_by_app = {}
+-- Address of the focused window in that snapshot, without `0x`; "" when no
+-- window is focused, nil before the first successful read.
+local focused_address = nil
 
 local function shell_value(script)
     local result = mesh.exec("sh", { "-c", script })
@@ -288,7 +291,8 @@ local function refresh()
     end
     query_failures = 0
     mesh.service.set_poll_interval(steady_interval())
-    local active = decode(query("activewindow")) or {}
+    local active_window = decode(query("activewindow"))
+    local active = active_window or {}
 
     local running = {}
     local next_windows = {}
@@ -342,6 +346,7 @@ local function refresh()
         push(id, false)
     end
     windows_by_app = next_windows
+    focused_address = active_window and string.gsub(active.address or "", "^0x", "") or nil
     state = { available = true, apps = apps, installed = installed_with(running, pins) }
 end
 
@@ -377,11 +382,16 @@ end
 
 function on_stream_batch(self, _program, lines)
     for _, line in lines do
-        if CLIENT_EVENTS[line:match("^([%a%d]+)>>") or ""] then
+        local event, payload = line:match("^([%a%d]+)>>(.*)$")
+        -- Hyprland repeats the focus event whenever the focused window's title
+        -- changes, which a terminal spinner does ten times a second.
+        local repeated = event == "activewindowv2" and payload == focused_address
+        if CLIENT_EVENTS[event or ""] and not repeated then
             refresh_and_index()
             return
         end
     end
+    return false
 end
 
 function on_stream_closed(self, _program, _success)

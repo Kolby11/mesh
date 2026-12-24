@@ -782,6 +782,7 @@ function on_stream_line(self, program, line)
         reapply_glass()
         return
     end
+    local repeated_focus = event == "activewindowv2" and window_id(payload) == focused_window
     on_window_event(event, payload)
 
     local active_window = nil
@@ -793,11 +794,10 @@ function on_stream_line(self, program, line)
 
     if event == "activewindow" then
         active_window, has_active_window_payload = parse_active_window_event(payload)
-        needs_active_window_query = false
     elseif event == "activewindowv2" then
         -- The v2 event carries only the address. Query just this field when
         -- there is no richer activewindow line to use.
-        needs_active_window_query = true
+        needs_active_window_query = not repeated_focus
     elseif event == "workspacev2" then
         active_workspace = parse_workspace_v2_event(payload)
         needs_active_workspace_query = active_workspace == nil
