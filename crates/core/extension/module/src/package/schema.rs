@@ -80,6 +80,17 @@ pub fn manifest_field_names(root_graph: bool, path: &[&str]) -> Option<Vec<&'sta
             ["mesh", "i18n"] => names::<MeshI18nSupport>(),
             ["mesh", "provides"] => names::<MeshProvides>(),
             ["mesh", "contributes"] => names::<MeshContributes>(),
+            ["mesh", "contributes", "layout", "*"] => names::<LayoutContribution>(),
+            ["mesh", "contributes", "themes", "*"] => names::<ThemeContribution>(),
+            ["mesh", "contributes", "themes", "*", "mode_metadata", "*"] => {
+                names::<ThemeModeMetadata>()
+            }
+            ["mesh", "contributes", "fonts", "*"] => names::<PathContribution>(),
+            ["mesh", "contributes", "i18n", "*"] => names::<I18nContribution>(),
+            ["mesh", "contributes", "libraries", "*"] => names::<LibraryContribution>(),
+            ["mesh", "contributes", "components", "*"] => {
+                names::<ComponentExportContribution>()
+            }
             ["mesh", "interface"] | ["mesh", "interfaces", "*"] => {
                 names::<MeshInterfaceDeclaration>()
             }

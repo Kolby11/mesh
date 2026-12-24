@@ -454,6 +454,18 @@ mod tests {
     }
 
     #[test]
+    fn contribution_fields_follow_the_runtime_manifest() {
+        let src = r#"{ "name": "@x/sk", "version": "1.0.0", "mesh": { "apiVersion": "0.1", "kind": "language-pack", "contributes": { "i18n": [{ "id": "sk", "locale": "sk", "path": "sk.json", "module": "@x/y", "wat": 1 }] } } }"#;
+        let unknown = diagnostics(&doc(src))
+            .into_iter()
+            .map(|d| d.message)
+            .filter(|message| message.contains("unknown property"))
+            .collect::<Vec<_>>();
+        assert_eq!(unknown.len(), 1, "{unknown:#?}");
+        assert!(unknown[0].contains("`wat`"));
+    }
+
+    #[test]
     fn retired_ui_kinds_report_the_migration() {
         let src = r#"{ "name": "@x/y", "version": "1.0.0", "mesh": { "apiVersion": "0.1", "kind": "frontend" } }"#;
         let d = diagnostics(&doc(src));
