@@ -17,10 +17,10 @@
                         <button class="ct-key" disabled={not note.ready} onclick={onNext} title={t("media.next")} aria-label={t("media.next")}>
                             <icon class="ct-key-glyph" name="media-skip-forward" size="16" />
                         </button>
-                        <row class="ct-progress" aria-hidden="true" hidden={not note.ready}>
-                            <box class="ct-progress-ext" />
-                            <box class="ct-progress-run" style:width={note.width} />
-                            <shape class="ct-progress-tip" type="polygon" points="0,0 100,50 0,100" />
+                        <row class="ct-progress" hidden={not note.ready}>
+                            <box class="ct-progress-ext" aria-hidden="true" />
+                            <box class="ct-progress-run" style:width={note.width} aria-hidden="true" />
+                            <shape class="ct-progress-tip" type="polygon" points="0,0 100,50 0,100" aria-hidden="true" />
                             <text class="ct-progress-text">{note.time}</text>
                         </row>
                     </row>
