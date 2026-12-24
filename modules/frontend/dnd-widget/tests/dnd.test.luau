@@ -46,7 +46,7 @@ end)
 
 test("the button counts the notifications that wait", function(h)
     local ui = h.mount({ services = inbox() })
-    h.expect(ui:find({ class = "dnd-count", hidden = true }).text).equals("2")
+    h.expect(ui:find({ class = "dnd-count", hidden = true }).attrs.content).equals("2")
     h.expect(ui:find({ class = "dnd-button" }).attrs["aria-label"])
         .equals("Notifications on · 2 waiting. Turn on do not disturb")
     local many = {}
@@ -54,7 +54,7 @@ test("the button counts the notifications that wait", function(h)
         many[index] = { id = index, app_name = "Mail", summary = "Letter", body = "" }
     end
     h.service("mesh.notifications", { notifications = many })
-    h.expect(ui:find({ class = "dnd-count", hidden = true }).text).equals("99+")
+    h.expect(ui:find({ class = "dnd-count", hidden = true }).attrs.content).equals("99+")
 end)
 
 test("the button keeps its name when notifications are waiting", function(h)

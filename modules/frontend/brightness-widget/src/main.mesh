@@ -38,7 +38,6 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local brightness = require("@mesh/brightness/model")
 
 -- Until a mesh.brightness provider publishes a level (or with no backlight at
