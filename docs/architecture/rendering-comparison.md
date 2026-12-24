@@ -166,7 +166,7 @@ Geometry, glyph data, clip topology, and unrelated instances remain untouched.
 | Stable UI identity | NodeId | keep and extend into primitive/scene IDs |
 | Layout | retained Taffy | keep |
 | Style resolution | retained MESH style state | keep |
-| Accessibility | MESH semantics + AccessKit adapter | keep |
+| Accessibility | MESH semantics; AccessKit adapter unused by shipped builds | keep |
 | Render synchronization | RenderObjectTree fingerprints/dirty scopes | keep, then emit scene patches |
 | Paint identity | DisplayListKey and retained paint subtree | map to stable InstanceId/GeometryId/MaterialId |
 | Frame representation | FramePaintPlan + retained command topology | use as migration source, later share a Visual Scene IR |
