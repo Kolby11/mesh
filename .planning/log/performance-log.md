@@ -13839,3 +13839,30 @@ callers. Stage timers put `tree_build` at 3.9 ms of an 8.9 ms structural
 keystroke, 2.3 ms of it in the launcher instance. The row memo is therefore
 worth having, and its backlog item is restored. To profile tree builds, record
 with `--call-graph dwarf,65528` and do not filter by a caller near the root.
+
+## 2026-12-24 — Structural list changes rebuild one instance and reuse item-pure rows
+
+`51de2f08a` · area: template build. A keyed `{#for}` whose body reads only its
+item keeps its built rows by key and reuses those of equal items, with
+finalized styles; up to 64 departed rows are kept per loop, and loops over 512
+rows are not remembered. A structural change in the own state of an embedded
+instance rebuilds that instance instead of the surface template, except for the
+root, loop-repeated instances, ones without a bound prop and ones holding slot
+content.
+
+`launcher_typing_profile`, release test binary, CPU raster, 300 apps, 20
+rounds, configurations interleaved through the test-only
+`MESH_KEYED_ROW_MEMO_OFF` and `MESH_INSTANCE_REBUILD_OFF` switches, two-core
+quota with other builds running. Median [range] in ms, structural keystroke:
+
+| Workload | Neither | Rows only | Instance only | Both |
+| --- | --- | --- | --- | --- |
+| `n 2`, key `2` (5 runs) | 7.84 [7.36–8.06] | 6.79 [6.77–7.13] | 6.57 [6.46–8.24] | 6.04 [5.16–7.77] |
+| `applic 21`, 7th key (4 runs) | 6.0 [5.41–6.46] | 5.8 [5.54–6.36] | 5.0 [4.37–5.11] | 4.4 [4.03–4.46] |
+| `z` (4 runs) | 5.66 [4.81–6.17] | 5.6 [4.91–5.99] | 4.8 [4.07–6.88] | 4.5 [3.82–6.06] |
+
+The `n 2` and `z` ranges overlap; only `applic 21` separates cleanly. Cold, one
+round: 9.96–11.62 with neither, 9.64–11.25 with both plus one 21 ms outlier, so
+no measurable gain. Non-structural keystrokes are within noise. Memory of the
+retained rows was not measured. Test:
+`keyed_rows_that_read_only_their_item_are_reused_across_structural_changes`.
