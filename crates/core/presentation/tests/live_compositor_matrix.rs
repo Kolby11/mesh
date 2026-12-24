@@ -8,11 +8,10 @@
 //! states. These tests do that, against whatever compositor the process finds
 //! on `WAYLAND_DISPLAY`.
 //!
-//! There is no compositor in most CI/sandbox environments, so every test
-//! skips itself (passes trivially, with a printed reason) when
-//! `WAYLAND_DISPLAY` is unset rather than failing or hanging. Run for real
-//! with `WAYLAND_DISPLAY=wayland-0 cargo test -p mesh-core-presentation
-//! --test live_compositor_matrix`.
+//! They cover the screen and take pointer input, so every test skips itself
+//! (passes trivially, with a printed reason) unless it is asked for. Run for
+//! real with `MESH_LIVE_COMPOSITOR_TESTS=1 WAYLAND_DISPLAY=wayland-0 cargo test
+//! -p mesh-core-presentation --test live_compositor_matrix`.
 
 use mesh_core_presentation::{
     LayerSurfaceSizePolicy, PopupConfig, PopupPlacement, PresentStatus, PresentationEngine,
@@ -22,8 +21,8 @@ use mesh_core_render::{DamageRect, PixelBuffer, SurfaceCanvas};
 use std::time::{Duration, Instant};
 
 fn live_engine() -> Option<PresentationEngine> {
-    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
-        eprintln!("skipping live compositor matrix: WAYLAND_DISPLAY is unset in this environment");
+    if std::env::var_os("MESH_LIVE_COMPOSITOR_TESTS").is_none_or(|value| value != "1") {
+        eprintln!("skipping: set MESH_LIVE_COMPOSITOR_TESTS=1 to test on the live compositor");
         return None;
     }
     Some(PresentationEngine::connect_wayland().expect("live matrix requires Wayland layer-shell"))

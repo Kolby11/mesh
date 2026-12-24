@@ -167,7 +167,7 @@ fn blur_prefers_background_effect_only_while_it_can_blur() {
 
 #[test]
 fn padded_popup_content_stays_at_output_edge_on_live_compositor() {
-    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+    if !super::super::live_compositor_tests_requested() {
         return;
     }
     let mut backend = WaylandSurfaceBackend::new().unwrap();
