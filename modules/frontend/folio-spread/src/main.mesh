@@ -497,7 +497,7 @@ end
         font-style: italic;
         font-weight: 700;
         font-size: 60px;
-        line-height: 1.1;
+        line-height: 1.2;
         color: var(--folio-ink);
     }
 
