@@ -187,3 +187,24 @@ scroll::track {
 scroll::thumb {
   border: 1px solid var(--color-on-surface);
 }
+
+/* Menus and dialogs are chunky stickers: thick outline, round corners and a hard offset shadow. */
+@module "@mesh/overlay-kit" {
+  :root {
+    --overlay-surface: var(--color-surface);
+    --overlay-border: var(--color-outline);
+    --overlay-border-width: 2px;
+    --overlay-radius: 22px;
+    --overlay-shadow: 6px 6px 0 #34173f, 0 30px 60px #34173f33;
+    --overlay-menu-padding: 8px;
+    --overlay-item-radius: 10px;
+    --overlay-item-weight: 600;
+    --overlay-title-weight: 600;
+    --overlay-title-size: 18px;
+    --overlay-button-radius: 14px;
+    --overlay-button-border-width: 2px;
+    --overlay-button-shadow: 2px 2px 0 #34173f;
+    --overlay-button-weight: 700;
+    --overlay-field-radius: 14px;
+  }
+}

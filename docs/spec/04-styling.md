@@ -449,6 +449,22 @@ The dock, rail, seek thumbs and widget size controls read `--glass-radius-dock`,
 16px, 9px, 8px, 16px, 13px, 14px). Tapedeck sets them square, and Paper and
 Gruvbox Folio set them to 0.
 
+Context menus and dialogs have a vocabulary of their own. `@mesh/overlay-kit`
+declares `--overlay-surface`, `-backdrop`, `-text`, `-text-muted`, `-border`,
+`-border-width`, `-radius`, `-shadow` and `-font` for the popup, `--overlay-menu-*`
+and `--overlay-item-*` for menu rows (height, radius, text size and weight,
+hover fill, the focused row's fill and text, the destructive colour),
+`--overlay-hint-size`, `--overlay-separator`, `--overlay-dialog-padding` and
+`-gap`, `--overlay-title-*`, `--overlay-message-size`, `--overlay-button-*`
+(height, radius, fill, hover, text, border, shadow, weight and the primary and
+danger pairs), `--overlay-field-*` and `--overlay-error`. Every default is a
+contract role, so a theme that sets none still gets a coherent menu and dialog.
+Nocturne, Paper, Tapedeck, Bubblegum and Liquid Glass set their own: Paper
+draws square hairline slips and prints the focused row in reverse; Tapedeck
+uses a brushed-metal faceplate with chrome keys; Bubblegum keeps its thick
+outline and hard offset shadow; Liquid Glass uses the panel's glass and
+backdrop; Nocturne uses its panel gradient and long shadow.
+
 The islands layout of the Glass bar keeps a compact now-playing control.
 Activating its artwork or title expands a music panel with track metadata,
 a seek control for known durations and playback controls. The bar exposes
