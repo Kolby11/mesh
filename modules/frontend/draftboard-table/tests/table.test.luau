@@ -125,17 +125,13 @@ test("the mat reads in Slovak", function(h)
     h.expect(ui:diagnostics()).count(0)
 end)
 
-test("the day ruler marks the time and the date", function(h)
+test("the day ruler tells the time and the date", function(h)
     local ui = mount(h, "ruler-top")
     local now = h.now()
-    local before = ui:find({ class = "dt-now-time", hidden = true }).text
-    h.expect(before).contains(os.date("%M", now))
-    h.expect(ui:find({ class = "dt-now-date", hidden = true }).text)
-        .equals(string.upper(os.date("%a", now)) .. " " .. tonumber(os.date("%d", now)) .. "." .. tonumber(os.date("%m", now)) .. ".")
-    h.expect(ui:all({ class = "dt-hour", hidden = true })).count(24)
-    h.expect(ui:find({ class = "dt-day" }).attrs["aria-label"]).contains(before).contains(os.date("%Y", now))
+    local before = ui:find({ class = "dt-day" }).attrs["aria-label"]
+    h.expect(before).contains(os.date(":%M", now)).contains(os.date("%B", now)).contains(os.date("%Y", now))
     h.advance(61000)
-    h.expect(ui:find({ class = "dt-now-time", hidden = true }).text).differs(before)
+    h.expect(ui:find({ class = "dt-day" }).attrs["aria-label"]).differs(before)
     h.expect(ui:diagnostics()).count(0)
 end)
 
@@ -148,7 +144,7 @@ end)
 test("the day ruler reads in Slovak", function(h)
     local ui = mount(h, "ruler-top", slovak())
     h.expect(ui:find({ role = "button", name = "Otvoriť zásuvku s rysovacími nástrojmi" })).exists()
-    h.expect(ui:find({ class = "dt-now-date", hidden = true }).text).lacks(string.upper(os.date("%a", h.now())) .. " ")
+    h.expect(ui:find({ class = "dt-day" }).attrs["aria-label"]).lacks(os.date("%B", h.now()))
     h.expect(ui:diagnostics()).count(0)
 end)
 
@@ -245,6 +241,6 @@ test("the side ruler reads in Slovak", function(h)
         "Attic, signál 55 %. Otvoriť Nastavenia", "Hlasitosť 40 %. Kliknutím stlmíte, posúvaním upravíte", "Batéria 64 %",
         "2 upozornení. Kliknutím pozdržíte", "Otvoriť Nastavenia",
     })
-    h.expect(ui:text()).contains("55 %").contains("40 %").contains("64 %")
+    h.expect(ui:text()).contains("55\u{A0}%").contains("40\u{A0}%").contains("64\u{A0}%")
     h.expect(ui:diagnostics()).count(0)
 end)

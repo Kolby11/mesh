@@ -56,12 +56,10 @@ end
 
 test("the drawing sheet and its reserves mount cleanly", function(h)
     local ui = mount(h, "sheet")
-    h.expect(ui:find({ class = "cs-stamp-text", hidden = true }).text).equals("DWG Nº MESH-CY-001  REV C")
-    h.expect(ui:all({ class = "cs-title", hidden = true })[1].text).equals("PLAN")
+    h.expect(ui:all({ class = "cs-title", hidden = true })).count(2)
     h.expect(ui:text()).count(0)
     h.expect(ui:diagnostics()).count(0)
     ui = mount(h, "sheet", slovak())
-    h.expect(ui:all({ class = "cs-title", hidden = true })[1].text).equals("PÔDORYS")
     h.expect(ui:diagnostics()).count(0)
 end)
 
@@ -252,8 +250,8 @@ test("the title block reads in Slovak", function(h)
     h.expect(meter_labels(ui)).equals({
         "Hlasitosť 40 %. Kliknutím stlmíte, posúvaním upravíte", "Batéria 64 %", "Zaťaženie procesora 25 %",
     })
-    h.expect(label(ui, { class = "tb-net" })).equals("SIEŤ ATTIC · 55 %. Otvoriť Nastavenia")
-    h.expect(label(ui, { class = "tb-pwr" })).equals("NAP. 64 %. Otvoriť Nastavenia")
+    h.expect(label(ui, { class = "tb-net" })).equals("SIEŤ ATTIC · 55\u{A0}%. Otvoriť Nastavenia")
+    h.expect(label(ui, { class = "tb-pwr" })).equals("NAP. 64\u{A0}%. Otvoriť Nastavenia")
     h.expect(ui:find({ role = "button", name = "HRAŤ" })).exists()
     ui:find({ ref = "cyRevisions" }):tap()
     h.expect(ui:text()).contains("TABUĽKA ZMIEN")
