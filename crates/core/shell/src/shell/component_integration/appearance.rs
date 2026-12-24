@@ -9,6 +9,7 @@ fn settings_scroll_frames_through_the_shell_stay_paint_only() {
     use crate::shell::runtime::profiling::CapturedRecord;
     use mesh_core_debug::ProfilingStage;
 
+    let clock = mesh_core_scripting::clock::ManualClock::hold();
     let theme = default_theme();
     let mut buffer = PixelBuffer::new(920, 700);
     let mut settings =
@@ -40,9 +41,13 @@ fn settings_scroll_frames_through_the_shell_stay_paint_only() {
         })
         .unwrap();
     shell.drain_requests(&mut emitted).unwrap();
+    // Switching to the page starts transitions, and every frame they sample is
+    // a restyle and a layout; finish them before counting scroll work.
     for _ in 0..6 {
         shell.render_components().unwrap();
+        clock.advance(std::time::Duration::from_millis(500));
     }
+    shell.render_components().unwrap();
 
     shell.debug.profiling_enabled = true;
     shell.profiling.capture = Some(Vec::new());
@@ -101,7 +106,8 @@ fn settings_scroll_frames_through_the_shell_stay_paint_only() {
         .count();
     assert_eq!(presents, FRAMES, "every scroll frame presents");
     // The first frame claims scroll ownership: one interaction relayout.
-    assert!(count(ProfilingStage::Layout, "restyle") <= 1);
+    let relayouts = count(ProfilingStage::Layout, "restyle");
+    assert!(relayouts <= 1, "{relayouts} relayouts in {FRAMES} scroll frames");
     assert_eq!(
         count(ProfilingStage::Paint, "rebuild") + count(ProfilingStage::Paint, "restyle"),
         FRAMES,

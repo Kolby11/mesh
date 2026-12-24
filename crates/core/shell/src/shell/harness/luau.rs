@@ -202,12 +202,7 @@ fn harness_table(lua: &Lua, library: &Table) -> mlua::Result<Table> {
     harness.set(
         "mount",
         lua.create_function(|lua, options: Option<Value>| {
-            let options: MountOptions = match options {
-                Some(value) => lua
-                    .from_value(value)
-                    .map_err(|error| mlua::Error::runtime(format!("h.mount options: {error}")))?,
-                None => MountOptions::default(),
-            };
+            let options = mount_options(lua, "h.mount", options)?.unwrap_or_default();
             let (graph, module_dir, module) = TARGET
                 .with_borrow(Clone::clone)
                 .ok_or_else(|| mlua::Error::runtime("no module under test"))?;
@@ -215,6 +210,17 @@ fn harness_table(lua: &Lua, library: &Table) -> mlua::Result<Table> {
             let mounted =
                 ComponentHarness::mount(&graph, &module_dir, &module, &options).map_err(runtime)?;
             ACTIVE.set(Some(mounted));
+            surface_table(lua)
+        })?,
+    )?;
+    harness.set(
+        "remount",
+        lua.create_function(|lua, options: Option<Value>| {
+            let options = mount_options(lua, "h.remount", options)?;
+            let mounted = ACTIVE
+                .take()
+                .ok_or_else(|| mlua::Error::runtime("mount the component first: h.mount()"))?;
+            ACTIVE.set(Some(mounted.remount(options).map_err(runtime)?));
             surface_table(lua)
         })?,
     )?;
@@ -270,6 +276,19 @@ fn harness_table(lua: &Lua, library: &Table) -> mlua::Result<Table> {
         })?,
     )?;
     Ok(harness)
+}
+
+fn mount_options(
+    lua: &Lua,
+    call: &str,
+    options: Option<Value>,
+) -> mlua::Result<Option<MountOptions>> {
+    options
+        .map(|value| {
+            lua.from_value(value)
+                .map_err(|error| mlua::Error::runtime(format!("{call} options: {error}")))
+        })
+        .transpose()
 }
 
 /// The table `h.mount` returns; its functions are called with `:`.
@@ -577,7 +596,12 @@ fn element_table(lua: &Lua, element: ElementSnapshot) -> mlua::Result<Table> {
         Value::Table(table) => table,
         _ => return Err(mlua::Error::runtime("element snapshot is not a table")),
     };
-    for action in ["click", "focus", "blur", "scroll_into_view"] {
+    let click_key = key.clone();
+    table.set(
+        "click",
+        lua.create_function(move |_, _: Value| with_harness(|harness| harness.click(&click_key)))?,
+    )?;
+    for action in ["focus", "blur", "scroll_into_view"] {
         let key = key.clone();
         table.set(
             action,

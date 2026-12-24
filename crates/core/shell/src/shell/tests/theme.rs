@@ -1,6 +1,36 @@
 use super::common::*;
 use super::*;
 
+/// The complete theme document behind `snapshot`, read page by page.
+fn read_theme_details(
+    shell: &mut Shell,
+    snapshot: &serde_json::Value,
+    read: &mesh_core_capability::CapabilitySet,
+) -> serde_json::Value {
+    let mut offset = 0;
+    let mut text = String::new();
+    loop {
+        let page = shell.dispatch_service_command(
+            "mesh.theme",
+            "read_details",
+            &serde_json::json!({
+                "revision": snapshot["details"]["revision"],
+                "offset": offset,
+                "limit": 4096,
+            }),
+            "@test/details",
+            read,
+        );
+        assert_eq!(page["ok"], true, "{page}");
+        assert!(serde_json::to_vec(&page).unwrap().len() < 32 * 1024);
+        text.push_str(page["data"].as_str().unwrap());
+        let Some(next) = page["next_offset"].as_u64() else {
+            return serde_json::from_str(&text).unwrap();
+        };
+        offset = next;
+    }
+}
+
 #[test]
 fn theme_font_catalog_is_paged_and_read_authorized() {
     let _lock = settings_env_lock();
@@ -14,7 +44,11 @@ fn theme_font_catalog_is_paged_and_read_authorized() {
             monospace: index % 3 == 0,
         })
         .collect();
-    let state = shell.authoritative_theme_service_payload();
+    let read = mesh_core_capability::CapabilitySet::from_ids(["theme.read"]);
+    // The shipped graph's state is over the inline limit, which drops
+    // `system_resources` from the snapshot; the full document keeps it.
+    let snapshot = shell.authoritative_theme_service_payload();
+    let state = read_theme_details(&mut shell, &snapshot, &read);
     let font_bytes = serde_json::to_vec(&state["system_resources"]["font_families"])
         .unwrap()
         .len();
@@ -30,7 +64,6 @@ fn theme_font_catalog_is_paged_and_read_authorized() {
         24
     );
     assert_eq!(state["system_resources"]["font_total"], 1200);
-    let read = mesh_core_capability::CapabilitySet::from_ids(["theme.read"]);
     let mut offset = 0;
     let mut names = Vec::new();
     loop {
@@ -1509,19 +1542,7 @@ fn large_theme_snapshot_details_are_authorized_revisioned_and_lossless() {
     );
     assert_eq!(denied["error"], "capability_denied");
     let read = mesh_core_capability::CapabilitySet::from_ids(["theme.read"]);
-    let mut offset = 0;
-    let mut text = String::new();
-    loop {
-        let page = shell.dispatch_service_command("mesh.theme", "read_details", &serde_json::json!({"revision":state["details"]["revision"], "offset":offset,"limit":4096}), "@test/details", &read);
-        assert_eq!(page["ok"], true, "{page}");
-        assert!(serde_json::to_vec(&page).unwrap().len() < 32 * 1024);
-        text.push_str(page["data"].as_str().unwrap());
-        let Some(next) = page["next_offset"].as_u64() else {
-            break;
-        };
-        offset = next;
-    }
-    let full: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let full = read_theme_details(&mut shell, &state, &read);
     assert_eq!(full["tokens"]["test.large"], large);
     assert_eq!(full["provenance"]["test.large"], "UserOverride");
     shell.theme.update_active(|theme| {
