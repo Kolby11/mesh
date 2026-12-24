@@ -41,6 +41,7 @@
         <SettingsPageHead title={t('page.appearance.title')} subtitle={t('page.appearance.subtitle')} />
 
         {/if}
+        <WriteNotice message={write_notice} ondismiss={onDismissNotice} />
         {#if not props.compact or section == "theme"}
         <SettingsGroup first={true} title={t('appearance.theme')} description={theme_binding_copy} show_actions={has_other_themes}>
             <button slot="actions" class="kit-button kit-button-quiet" aria-expanded={other_themes_open} onclick={onToggleThemes}>
@@ -207,7 +208,9 @@ local PrefsPage = require("./prefs-page.mesh")
 local SettingsGroup = require("@mesh/settings-kit/group")
 local SettingsPageHead = require("@mesh/settings-kit/page-head")
 local SettingsRow = require("@mesh/settings-kit/row")
+local WriteNotice = require("./write-notice.mesh")
 local glass_backdrops = require("@mesh/glass-material/strength")
+local outcome = require("@mesh/settings/outcome")
 hidden = false
 
 local theme = require("mesh.theme")
@@ -221,6 +224,27 @@ local function t(key, ...)
     if key == nil or key == "" then return "" end
     return raw_t(key, ...)
 end
+
+-- A choice shows at once and is written in the background. When the write is
+-- refused the page says so and shows the stored values again.
+write_notice = ""
+refused_writes = 0
+local function save(call)
+    write_notice = ""
+    if not outcome.pending(call) then return end
+    task.spawn(function()
+        local succeeded, completion = pcall(function() return call:await() end)
+        if not succeeded or outcome.failed(completion) then
+            write_notice = t("pref.write_failed")
+            refused_writes += 1
+        end
+    end)
+end
+function onDismissNotice() write_notice = "" end
+
+-- A value being dragged is not stored yet, so nothing else that changes the
+-- settings may put the stored one back under the pointer.
+local dragging = false
 
 local composition_ok, composition = pcall(require, "mesh.composition")
 if not composition_ok then composition = nil end
@@ -284,8 +308,8 @@ function hideTheme(row) return not row.canvas and not row.active and not other_t
 function onToggleThemes() other_themes_open = not other_themes_open end
 function onToggleIcons() icons_open = not icons_open end
 function onToggleFonts() fonts_open = not fonts_open end
-function onMode(mode) theme.set_mode(mode) end
-function onWallpaper(path) theme.set_backdrop_image(path) end
+function onMode(mode) save(theme.set_mode(mode)) end
+function onWallpaper(path) save(theme.set_backdrop_image(path)) end
 
 -- Material-family themes fill selected controls from the primary container,
 -- not from primary, so the accent writes both pairs.
@@ -293,12 +317,12 @@ function onAccent(name)
     for _, accent in ipairs(accents) do
         if accent.name == name then
             accent_value = accent.color
-            theme.set_tokens({
+            save(theme.set_tokens({
                 ["color-primary"] = accent.color,
                 ["color-on-primary"] = accent.foreground,
                 ["color-primary-container"] = "color-mix(in srgb, " .. accent.color .. " 34%, var(--color-surface))",
                 ["color-on-primary-container"] = "var(--color-on-surface)",
-            })
+            }))
             return
         end
     end
@@ -306,12 +330,12 @@ end
 
 function onAccentReset()
     accent_value = ""
-    theme.set_tokens({
+    save(theme.set_tokens({
         ["color-primary"] = mesh.json.null,
         ["color-on-primary"] = mesh.json.null,
         ["color-primary-container"] = mesh.json.null,
         ["color-on-primary-container"] = mesh.json.null,
-    })
+    }))
 end
 
 effect(function()
@@ -720,9 +744,9 @@ function saveStyle(key, value)
             local v = snap(row, value)
             if key == surfaceKey then
                 local color = string.format("rgba(16,17,9,%.2f)", v / 100)
-                theme.set_tokens({[key] = "linear-gradient("..color..", "..color..")"})
+                save(theme.set_tokens({[key] = "linear-gradient("..color..", "..color..")"}))
             else
-                theme.set_tokens({[key] = row.unit == "px" and tostring(v).."px" or v})
+                save(theme.set_tokens({[key] = row.unit == "px" and tostring(v).."px" or v}))
             end
         end
     end
@@ -730,10 +754,14 @@ end
 function resetStyle()
     local tokens = {}
     for _,row in tuning do tokens[row.key] = mesh.json.null end
-    theme.set_tokens(tokens)
+    save(theme.set_tokens(tokens))
 end
 
+-- The strengths on screen, kept outside the page state so that reading the
+-- stored tokens does not depend on a drag that has not been stored.
+local shown_blur, shown_liquid = 0, 0
 local function show_glass(style, blur, liquid)
+    shown_blur, shown_liquid = blur, liquid
     glass_style = style
     glass_blur = blur
     glass_liquid = liquid
@@ -746,7 +774,7 @@ local function sync_glass()
     local blur = tonumber(tokens["glass.strength.blur"])
     local liquid = tonumber(tokens["glass.strength.liquid"])
     if blur == nil or liquid == nil then
-        show_glass("theme", glass_blur, glass_liquid)
+        show_glass("theme", shown_blur, shown_liquid)
         return
     end
     show_glass(tostring(tokens["glass.strength.style"] or "custom"), blur, liquid)
@@ -758,18 +786,18 @@ local function apply_glass(style, blur, liquid)
     tokens["glass.strength.style"] = style
     tokens["glass.strength.blur"] = blur
     tokens["glass.strength.liquid"] = liquid
-    theme.set_tokens(tokens)
+    save(theme.set_tokens(tokens))
 end
 
 
 
 function onGlassPresetTheme()
-    show_glass("theme", glass_blur, glass_liquid)
+    show_glass("theme", shown_blur, shown_liquid)
     local tokens = glass_backdrops(nil, nil, mesh.json.null)
     tokens["glass.strength.style"] = mesh.json.null
     tokens["glass.strength.blur"] = mesh.json.null
     tokens["glass.strength.liquid"] = mesh.json.null
-    theme.set_tokens(tokens)
+    save(theme.set_tokens(tokens))
 end
 
 function onGlassPresetLiquid() apply_glass("liquid", GLASS_PRESETS.liquid.blur, GLASS_PRESETS.liquid.liquid) end
@@ -778,10 +806,10 @@ function onGlassPresetFrosted() apply_glass("frosted", GLASS_PRESETS.frosted.blu
 
 -- Every token write is a full settings transaction plus a theme rebuild, so a
 -- drag shows its value immediately and commits only when the slider is released.
-function onGlassBlur(value) show_glass("custom", slider_number(value), glass_liquid) end
-function onGlassLiquid(value) show_glass("custom", glass_blur, slider_number(value)) end
-function onGlassBlurRelease(value) apply_glass("custom", slider_number(value), glass_liquid) end
-function onGlassLiquidRelease(value) apply_glass("custom", glass_blur, slider_number(value)) end
+function onGlassBlur(value) dragging = true show_glass("custom", slider_number(value), shown_liquid) end
+function onGlassLiquid(value) dragging = true show_glass("custom", shown_blur, slider_number(value)) end
+function onGlassBlurRelease(value) dragging = false apply_glass("custom", slider_number(value), shown_liquid) end
+function onGlassLiquidRelease(value) dragging = false apply_glass("custom", shown_blur, slider_number(value)) end
 
 effect(function()
     local current_theme = "material"
@@ -791,12 +819,14 @@ effect(function()
             current_theme = theme.state.current or theme.state.theme_id or current_theme
         end
     end
+    -- A refused write runs this again to undo what it had shown.
+    local _ = refused_writes
     sync_system_resources()
     local namespaces = settings_service and settings_service.namespaces or {}
     local shell = namespaces.shell or {}
     if props.compact and font_value == "" then font_value = (shell.fonts or {}).ui_family or "" end
-    base_size = tonumber((shell.fonts or {}).base_size) or 14
-    shell_scale = tonumber((shell.fonts or {}).shell_scale) or 100
+    local stored_size = tonumber((shell.fonts or {}).base_size) or 14
+    local stored_scale = tonumber((shell.fonts or {}).shell_scale) or 100
     sync_theme(current_theme)
     local pinned = theme and theme.scope == "profile"
     theme_scope_label = pinned and t('appearance.theme.pinned') or t('appearance.theme.shared')
@@ -805,7 +835,11 @@ effect(function()
     -- A paired shell draws its own bar and desktop from its module tokens,
     -- so another theme restyles only the shared surfaces.
     theme_binding_copy = theme and theme.binding == "paired" and t('appearance.theme.paired') or t('appearance.theme.follows')
-    sync_glass()
+    if not dragging then
+        base_size = stored_size
+        shell_scale = stored_scale
+        sync_glass()
+    end
     accent_value = stored_tokens()["color-primary"] or ""
 end)
 
@@ -813,41 +847,44 @@ function onThemeSelect(theme_id)
     local selected = tostring(theme_id or "")
     if selected == "" then return end
     sync_theme(selected)
-    theme.set_theme(selected)
+    save(theme.set_theme(selected))
 end
 
 function onShellSwitch()
     if shell_offer_profile == "" or packages == nil then return end
-    packages.switch_profile(shell_offer_profile)
+    save(packages.switch_profile(shell_offer_profile))
 end
 
 function onThemePin()
-    theme.set_theme(theme_value, theme.scope == "profile" and "user" or "profile")
+    save(theme.set_theme(theme_value, theme.scope == "profile" and "user" or "profile"))
 end
 
 function onIconThemeSelect(theme_id)
     local selected = tostring(theme_id or "")
     if selected == "" then return end
     icon_theme_value = selected
-    theme.set_icon_theme(selected)
+    save(theme.set_icon_theme(selected))
 end
 
-function onBaseSize(value) base_size = math.clamp(math.floor((slider_number(value) or 14) + 0.5), 10, 32) end
-function onBaseSizeCommit(value) onBaseSize(value) theme.set_font_size(base_size) end
-function onBaseSizeReset() base_size = 14 theme.set_font_size(14) end
-
-function onShellScale(value)
-    if type(value) == "table" then value = value.value end
-    shell_scale = math.clamp(math.floor((tonumber(value) or 100) + 0.5), 70, 200)
+local function show_base_size(value) base_size = math.clamp(slider_number(value), 10, 32) end
+local function show_shell_scale(value)
+    local number = styleNumber(value)
+    shell_scale = math.clamp(number == 0 and 100 or number, 70, 200)
 end
-function onShellScaleCommit(value) onShellScale(value) theme.set_shell_scale(shell_scale) end
-function onShellScaleReset() shell_scale = 100 theme.set_shell_scale(100) end
+
+function onBaseSize(value) dragging = true show_base_size(value) end
+function onBaseSizeCommit(value) dragging = false show_base_size(value) save(theme.set_font_size(base_size)) end
+function onBaseSizeReset() base_size = 14 save(theme.set_font_size(14)) end
+
+function onShellScale(value) dragging = true show_shell_scale(value) end
+function onShellScaleCommit(value) dragging = false show_shell_scale(value) save(theme.set_shell_scale(shell_scale)) end
+function onShellScaleReset() shell_scale = 100 save(theme.set_shell_scale(100)) end
 
 function onFontSelect(family)
     local selected = tostring(family or "")
     if selected == "" then return end
     font_value = selected
-    theme.set_font_family(selected)
+    save(theme.set_font_family(selected))
 end
 
 function onShowMoreIcons()
