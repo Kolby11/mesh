@@ -105,6 +105,14 @@ test("the volume item mutes on click and the bell clears notifications", functio
     h.expect(ui:calls("mesh.notifications")[1].method).equals("clear")
 end)
 
+test("scrolling up over the volume item raises it and scrolling down lowers it", function(h)
+    local ui = mount(h)
+    ui:all({ class = "mw-tray-item" })[2]:wheel(1)
+    ui:all({ class = "mw-tray-item" })[2]:wheel(-1)
+    h.expect(ui:calls("mesh.audio")[1].method).equals("volume_up")
+    h.expect(ui:calls("mesh.audio")[2].method).equals("volume_down")
+end)
+
 test("the start menu lists applications and starts one", function(h)
     local ui = mount(h)
     ui:find({ ref = "mwStart" }):tap()
