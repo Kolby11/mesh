@@ -751,3 +751,34 @@ local Child = require("@mesh/test-prop-child")
         "after a restyle"
     );
 }
+
+/// The `surface` global is host-owned, so effects that derive layout from the
+/// output a surface is placed on depend on its republication to run again.
+#[test]
+fn effects_follow_the_output_and_work_area_of_their_surface() {
+    let mut component = test_frontend_component(
+        r#"
+<template><text>{label}</text></template>
+<script lang="luau">
+label = ""
+effect(function()
+  local area = surface.work_area
+  label = (surface.output or "none") .. " " .. (area and tostring(area.width) or "unknown")
+end)
+</script>
+"#,
+    );
+    let theme = default_theme();
+    let mut buffer = PixelBuffer::new(200, 80);
+    let mut painted = |component: &mut FrontendSurfaceComponent| {
+        component
+            .paint_raster(&theme, SurfaceExtent::unpadded(200, 80), &mut buffer, 1.0)
+            .unwrap();
+        rendered_text(component)
+    };
+    assert_eq!(painted(&mut component), ["none unknown"]);
+    component.set_surface_output(Some("DP-1"));
+    assert_eq!(painted(&mut component), ["DP-1 unknown"]);
+    component.set_surface_safe_area(Default::default(), Some((1366, 768)));
+    assert_eq!(painted(&mut component), ["DP-1 1366"]);
+}
