@@ -12,7 +12,7 @@
         "mesh.power": ">=1.0",
         "mesh.network": ">=1.0",
         "mesh.bluetooth": ">=1.0",
-        "mesh.idle": ">=1.1",
+        "mesh.idle": ">=1.2",
         "mesh.notifications": ">=1.0",
         "mesh.wallpapers": ">=1.1",
         "mesh.theme": ">=1.0",

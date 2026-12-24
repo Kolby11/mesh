@@ -22,7 +22,7 @@
         "mesh.tray": ">=2.1",
         "mesh.brightness": ">=1.0",
         "mesh.notifications": ">=1.0",
-        "mesh.idle": ">=1.1"
+        "mesh.idle": ">=1.2"
       },
       "resources": {
         "icons": [
