@@ -13924,3 +13924,25 @@ Screenshots 0.4 s apart show the cursor on and off.
 **Rejected:** the same change in `amber-console`: timer 0.93–1.06, CSS
 0.73–0.93 (3 samples each), too small to matter. So the timer is not costly by
 itself; at 1.9 ticks a second `prompt` spent about 30 ms a tick, cause open.
+
+## 2026-12-24 — Idle CPU of every profile, and meters that no longer glide
+
+**Survey.** Release build of `48236e40d` with the modules of `0137a11e1`, one
+headless process at 1920x1080, each profile switched to, settled 14 s and
+sampled for 12 s, one sample each with other builds running. Mean over 49
+profiles 0.43% of a core. Above 1%: observatory 2.58, wayhorn 1.50, material
+1.41, phosphor 1.33, nocturne 1.16, cyanotype 1.16. Island 0.16, glass 0.41.
+
+**Change.** `transition: none` on the system meters of `frost-shell`'s desktop,
+`material-workspace` and `observatory-instruments`. The theme's default
+transition slid each bar for 240–420 ms after every 2 s reading, and a moving
+box repaints its whole surface. Same setup, three samples per profile in one
+session per variant, % of a core:
+
+| Profile | Before | After |
+| --- | --- | --- |
+| wayhorn | 1.08–1.16 | 0.33–0.58 |
+| material | 1.25–1.41 | 0.41–0.50 |
+| observatory | 3.25–4.41 | 1.41–1.83 |
+
+The bars now jump to each reading.

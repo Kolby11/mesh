@@ -136,7 +136,7 @@ end
 .sample-steps { gap: 4px; flex-shrink: 0; }
 .step { width: 28px; height: 26px; padding: 0; justify-content: center; align-items: center; border-radius: 8px; }
 .transfer-bars { height: 16px; gap: 1px; align-items: flex-end; }
-.transfer-bar { width: 3px; }
+.transfer-bar { width: 3px; transition: none; }
 .rx { background: var(--color-primary); }
 .tx { background: var(--color-secondary); }
 .inspected { background: var(--color-on-surface); }

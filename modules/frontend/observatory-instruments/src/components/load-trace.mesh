@@ -22,5 +22,5 @@ end)
 
 <style>
 .bars { height: 48px; align-items: flex-end; gap: 2px; }
-.sample { width: 4px; background: var(--color-primary); border-radius: 2px; }
+.sample { width: 4px; transition: none; background: var(--color-primary); border-radius: 2px; }
 </style>
