@@ -34,7 +34,7 @@ libc = { workspace = true, optional = true }
 cosmic-text = "0.18"
 sys-locale = "0.3"
 fontdb = "0.23"
-image = "0.24"
+image = { version = "0.24", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "jpeg_rayon", "png", "webp"] }
 resvg = "0.44"
 skia-safe = "0.97"
 # Reference-count queries skia-safe keeps private (image cache release).
