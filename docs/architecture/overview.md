@@ -230,7 +230,10 @@ publishes; it is rasterized on the frame only when no worker can run it. GPU
 scenes draw box shadows and rounded gradients natively; the cached CPU images
 behind them serve CPU raster only.
 An icon lookup whose job also finds nothing is remembered for the resource
-revision and repaints nothing.
+revision and repaints nothing. A file whose raster or decode fails is remembered
+until the file changes: an icon repaints once with the missing marker and no
+later paint queues the job again. Decoded images have their own in-flight
+budget, and one no paint takes is dropped after five seconds.
 Editing an input's text re-projects that field's value, caret and selection on
 the retained tree; only the bindings that read the handler's state changes are
 patched, so typing does not rebuild the surface.
