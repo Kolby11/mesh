@@ -1,6 +1,7 @@
 <props>
 {
     desktop_layout = { type = "enum", options = { "shelf", "floating", "paper", "tapedeck", "rail" }, default = "shelf" },
+    tone = { type = "enum", options = { "theme", "midnight" }, default = "theme" },
     show_search = { type = "bool", default = true, label = "Show search button" },
     icon_size = { type = "number", default = 64, min = 32, max = 96, step = 2, label = "Icon size" },
 }
@@ -10,7 +11,7 @@
     <row class="dock-shell" class:compact-shelf={props.desktop_layout ~= "shelf"}
         class:floating-shelf={props.desktop_layout == "floating"} class:paper-shelf={props.desktop_layout == "paper"}
         class:app-rail={props.desktop_layout == "rail"}>
-        <row class="dock" class:compact-dock={props.desktop_layout ~= "shelf"} class:app-rail-dock={props.desktop_layout == "rail"} class:floating-dock={props.desktop_layout == "floating"} class:paper-dock={props.desktop_layout == "paper"} class:retro-dock={props.desktop_layout == "tapedeck"} onpointerleave={onLeave}>
+        <row class="dock" class:compact-dock={props.desktop_layout ~= "shelf"} class:app-rail-dock={props.desktop_layout == "rail"} class:floating-dock={props.desktop_layout == "floating"} class:paper-dock={props.desktop_layout == "paper"} class:retro-dock={props.desktop_layout == "tapedeck"} class:midnight-dock={props.tone == "midnight"} onpointerleave={onLeave}>
             {#for app in apps key={app.id}}
                 <column class="slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
                     <button
@@ -25,39 +26,41 @@
                         aria-label={app.name}
                     >
                         <image class="app-icon" class:compact-icon={props.desktop_layout ~= "shelf"} src={app.icon} alt="" hidden={not app.has_file} />
-                        <icon class="app-icon app-glyph" class:rail-glyph={props.desktop_layout == "rail"} class:compact-icon={props.desktop_layout ~= "shelf"} name="application-x-executable" size="64" hidden={app.has_file} />
+                        <icon class="app-icon app-glyph" class:midnight-glyph={props.tone == "midnight"} class:rail-glyph={props.desktop_layout == "rail"} class:compact-icon={props.desktop_layout ~= "shelf"} name="application-x-executable" size="64" hidden={app.has_file} />
                     </button>
-                    <box class="dot" class:rail-dot={props.desktop_layout == "rail"} class:dot-running={app.running} />
+                    <box class="dot" class:rail-dot={props.desktop_layout == "rail"} class:dot-running={app.running} class:midnight-dot={props.tone == "midnight" and app.running} />
                 </column>
             {/for}
             {#if props.desktop_layout == "shelf"}
                 <column class="slot">
-                    <button class="tile glyph-tile" aria-label={t("launcher.settings")} title={t("launcher.settings")} onclick={onSettings}>
-                        <icon class="launcher-glyph" name="settings" size="30" />
+                    <button class="tile glyph-tile" class:midnight-tile={props.tone == "midnight"} aria-label={t("launcher.settings")} title={t("launcher.settings")} onclick={onSettings}>
+                        <icon class="launcher-glyph" class:midnight-glyph={props.tone == "midnight"} name={props.tone == "midnight" and "material-rounded/settings" or "settings"} size="30" />
                     </button>
                     <box class="dot" />
                 </column>
                 <column class="slot">
-                    <button class="tile glyph-tile" aria-label={t("launcher.switch")} title={t("launcher.switch")} ref="profileButton" aria-haspopup="true">
-                        <icon class="launcher-glyph" name="view-dual" size="30" />
+                    <button class="tile glyph-tile" class:midnight-tile={props.tone == "midnight"} aria-label={t("launcher.switch")} title={t("launcher.switch")} ref="profileButton" aria-haspopup="true">
+                        <icon class="launcher-glyph" class:midnight-glyph={props.tone == "midnight"} name="view-dual" size="30" />
                     </button>
                     <ProfileMenu side="top-end" />
                     <box class="dot" />
                 </column>
             {/if}
-            <box class="dock-divider" class:compact-divider={props.desktop_layout ~= "shelf"} class:rail-divider={props.desktop_layout == "rail"} />
+            {#if has_apps}
+                <box class="dock-divider" class:midnight-divider={props.tone == "midnight"} class:compact-divider={props.desktop_layout ~= "shelf"} class:rail-divider={props.desktop_layout == "rail"} />
+            {/if}
             {#if props.show_search}
                 <column class="slot launcher-slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
-                    <button class="tile glyph-tile launcher-tile" class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} ref="glassLauncher" aria-label={t("launcher.title")} title={t("launcher.title")}>
-                        <icon class="launcher-glyph" class:rail-glyph={props.desktop_layout == "rail"} class:compact-glyph={props.desktop_layout ~= "shelf"} name="system-search" size="30" />
+                    <button class="tile glyph-tile launcher-tile" class:midnight-tile={props.tone == "midnight"} class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} ref="glassLauncher" aria-label={t("launcher.title")} title={t("launcher.title")}>
+                        <icon class="launcher-glyph" class:midnight-glyph={props.tone == "midnight"} class:rail-glyph={props.desktop_layout == "rail"} class:compact-glyph={props.desktop_layout ~= "shelf"} name="system-search" size="30" />
                         <Launcher side={props.desktop_layout == "rail" and "left" or "top"} onopenchange={onLauncherOpenChange} />
                     </button>
                     <box class="dot" class:rail-dot={props.desktop_layout == "rail"} />
                 </column>
             {/if}
             <column class="slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
-                <button class="tile glyph-tile" class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} aria-label={t("launcher.grid")} title={t("launcher.grid")} onclick={onGrid} keybind="grid" onkeybind={onGrid}>
-                    <icon class="launcher-glyph" class:rail-glyph={props.desktop_layout == "rail"} class:compact-glyph={props.desktop_layout ~= "shelf"} name="view-grid" size="30" />
+                <button class="tile glyph-tile" class:midnight-tile={props.tone == "midnight"} class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} aria-label={t("launcher.grid")} title={t("launcher.grid")} onclick={onGrid} keybind="grid" onkeybind={onGrid}>
+                    <icon class="launcher-glyph" class:midnight-glyph={props.tone == "midnight"} class:rail-glyph={props.desktop_layout == "rail"} class:compact-glyph={props.desktop_layout ~= "shelf"} name="view-grid" size="30" />
                 </button>
                 <box class="dot" class:rail-dot={props.desktop_layout == "rail"} />
             </column>
@@ -72,6 +75,8 @@ local Launcher = require("@mesh/app-launcher")
 hovered_index = 0
 
 apps = {}
+-- Its own field, so the divider's block is rebuilt only when it flips.
+has_apps = false
 
 effect(function()
     local list = {}
@@ -89,6 +94,7 @@ effect(function()
         end
     end
     apps = list
+    has_apps = #list > 0
 end)
 
 function onHover(index) hovered_index = index end
@@ -340,4 +346,20 @@ end
     .rail-glyph { color: var(--rail-foreground, var(--color-inverse-on-surface)); }
     .rail-dot.dot-running { background: var(--color-inverse-on-surface); }
     .rail-tile.tile-focused, .rail-tile.launcher-tile { --rail-foreground: var(--color-on-primary); }
+
+    /* For compositions whose desktop is dark under any theme. Literal colours
+    rather than overridden glass tokens: the launcher and profile menu are
+    children of the dock and must keep the user's theme. */
+    .midnight-dock {
+        border-color: #263449;
+        background-color: #101923;
+        background-image: none;
+        box-shadow: none;
+        backdrop-filter: none;
+    }
+    .midnight-dock:hover { border-color: #597bad; }
+    .midnight-tile { border-color: #334154; background-color: #1c2a38; background-image: none; }
+    .midnight-glyph { color: #b7c8e3; }
+    .midnight-divider { background: #334154; }
+    .midnight-dot { background: #98afd0; }
 </style>
