@@ -1256,6 +1256,20 @@ pub enum ShellRunError {
 }
 
 impl From<mesh_core_frontend_runtime::FrontendCatalogError> for ShellRunError {
+impl ShellRunError {
+    /// Whether the error belongs to the one component being rendered, so the
+    /// shell contains it there and keeps running: the component failed, or no
+    /// buffer could be allocated for one of its surfaces.
+    fn is_component_render_failure(&self) -> bool {
+        matches!(
+            self,
+            Self::Component(_)
+                | Self::BufferAlloc { .. }
+                | Self::Presentation(mesh_core_presentation::PresentationError::BufferAlloc(_))
+        )
+    }
+}
+
     fn from(error: mesh_core_frontend_runtime::FrontendCatalogError) -> Self {
         match error {
             mesh_core_frontend_runtime::FrontendCatalogError::FrontendCompile {

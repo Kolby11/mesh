@@ -1104,8 +1104,10 @@ impl super::types::ShellComponent for PopoverHarnessComponent {
         &mut self,
         surface: &mut dyn mesh_core_wayland::ShellSurface,
     ) -> Result<(), super::types::ComponentError> {
-        self.state.lock().unwrap().render_calls += 1;
-        surface.set_size(120, 36);
+        let mut state = self.state.lock().unwrap();
+        state.render_calls += 1;
+        let (width, height) = state.surface_size;
+        surface.set_size(width, height);
         Ok(())
     }
 
@@ -1182,11 +1184,11 @@ impl super::types::ShellComponent for PopoverHarnessComponent {
         exiting: bool,
     ) -> Result<bool, super::types::ComponentError> {
         let mut state = self.state.lock().unwrap();
-        state.painted_nodes.push(node_key.to_string());
-        state.exiting_paints.push(exiting);
         if state.missing_nodes.iter().any(|missing| missing == node_key) {
             return Ok(false);
         }
+        state.painted_nodes.push(node_key.to_string());
+        state.exiting_paints.push(exiting);
         buffer
             .as_raster_mut()
             .expect("test canvases are CPU buffers")

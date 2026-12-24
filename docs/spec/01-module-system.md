@@ -1766,7 +1766,10 @@ Discovered → Resolved → Loaded → Initialized → Running ⇄ Suspended →
   paths, clipped to three lines, and a pointer to Settings → Diagnostics. Its
   inline styles use theme tokens with fallbacks, so it reads the same under any
   theme, and the shell re-applies its size bounds after every restyle. The full
-  message stays in the diagnostic record and the log.
+  message stays in the diagnostic record and the log. A surface or popover
+  whose buffer cannot be allocated, because it measures past the 512 MiB cap or
+  the buffer budget is spent, fails its component the same way; the other
+  surfaces keep running.
 - UI modules are compiled at startup; dev hot-reload watches sources and
   settings.
 - **Backend recovery:** an active provider that fails receives up to three

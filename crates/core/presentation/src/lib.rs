@@ -512,6 +512,7 @@ struct TestingBackend {
     popup_supported: bool,
     configure_error: Option<String>,
     popup_configure_error: Option<String>,
+    present_allocation_error: Option<String>,
     popup_configs: HashMap<String, PopupConfig>,
     surface_configs: HashMap<String, SurfaceConfig>,
     pointer_input_rects: HashMap<String, DamageRect>,
@@ -959,6 +960,14 @@ impl PresentationEngine {
     pub fn testing_fail_next_popup_configure(&mut self, message: impl Into<String>) {
         if let Backend::Testing(backend) = &mut self.backend {
             backend.popup_configure_error = Some(message.into());
+        }
+    }
+
+    /// Fail the next visible present as an exhausted buffer budget does.
+    #[doc(hidden)]
+    pub fn testing_fail_next_present_allocation(&mut self, message: impl Into<String>) {
+        if let Backend::Testing(backend) = &mut self.backend {
+            backend.present_allocation_error = Some(message.into());
         }
     }
 
@@ -1790,6 +1799,9 @@ impl PresentationEngine {
                         || backend.buffer_backpressured_surfaces.contains(surface_id))
                 {
                     return Ok(PresentStatus::NotReady);
+                }
+                if visible && let Some(message) = backend.present_allocation_error.take() {
+                    return Err(PresentationError::BufferAlloc(message));
                 }
                 #[cfg(feature = "gpu")]
                 if visible && backend.async_scenes {
