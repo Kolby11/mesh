@@ -12,12 +12,7 @@
                 <SettingsPageHead parent={detail ~= "" and page_title or ""} title={detail ~= "" and detail_title or page_title}
                     subtitle={detail == "" and page_subtitle or ""} back_label={t('pref.back_to', { page = page_title })} onback={onBack} />
             {/if}
-            <row class="pref-notice kit-notice" role="alert" hidden={write_notice == ""}>
-                <text class="pref-notice-text">{write_notice}</text>
-                <button class="pref-notice-dismiss" aria-label={t('pref.dismiss')} title={t('pref.dismiss')} onclick={onDismissNotice}>
-                    <icon name="window-close" size="14" />
-                </button>
-            </row>
+            <WriteNotice message={write_notice} ondismiss={onDismissNotice} />
             {#for section in kit_view key={section.id}}
                 {#if section.kind == "hero"}
                     <SettingsHero icon={section.icon} title={section.title_text} status={section.status} on={section.on}
@@ -48,6 +43,13 @@
                     <DisplayProfiles />
                 {:else if section.kind == "master"}
                     <AudioPage />
+                {:else if section.kind == "mixer"}
+                    <SettingsGroup>
+                        <column class="kit-mixer">
+                            <VolumeMixer show_outputs={false} max_level={150} accent="var(--glass-indicator)" ink="var(--glass-settings-text)"
+                                quiet_ink="var(--glass-settings-text-muted)" fill="var(--glass-settings-inset)" />
+                        </column>
+                    </SettingsGroup>
                 {:else if section.kind == "profile_grid"}
                     <SettingsGroup title={section.title_text} description={section.copy_text} first={section.first}>
                         {#if props.modern}
@@ -185,6 +187,10 @@ local SettingsHero = require("@mesh/settings-kit/hero")
 local SettingsObject = require("@mesh/settings-kit/object")
 local SettingsPageHead = require("@mesh/settings-kit/page-head")
 local SettingsRow = require("@mesh/settings-kit/row")
+local VolumeMixer = require("@mesh/volume-mixer")
+local WriteNotice = require("./write-notice.mesh")
+local outcome = require("@mesh/settings/outcome")
+local search = require("@mesh/settings/search")
 hidden = false
 
 local raw_t = import("mesh.i18n", "t")
@@ -223,6 +229,10 @@ local glass_backdrops = require("@mesh/glass-material/strength")
 local net = require("@mesh/network/model")
 local nd = optional("mesh.network-details@>=1.0")
 local bt = require("@mesh/bluetooth/model")
+-- The models read these services; writes call them directly, because a model
+-- action does not return the call whose failure the page reports.
+local wifi_radio = optional("mesh.network")
+local bt_service = optional("mesh.bluetooth")
 local hw = optional("mesh.hardware@>=1.0")
 local device = optional("mesh.device@>=1.0")
 local audio_devices = optional("mesh.audio-devices@>=1.0")
@@ -282,7 +292,7 @@ end
 
 local function write_prop(module_id, name, value)
     if settings and type(settings.set_prop) == "function" then
-        settings.set_prop(module_id, nil, name, value)
+        return settings.set_prop(module_id, nil, name, value)
     end
 end
 
@@ -295,22 +305,13 @@ end
 write_notice = ""
 local notice_page = nil
 
--- Core services settle as "applied" and providers as "ok"; every failure
--- carries `ok = false` or a failure status.
-local FAILED_STATUS = { failed = true, rejected = true, denied = true, error = true, timeout = true, cancelled = true }
-local function failed(succeeded, completion)
-    if not succeeded or type(completion) ~= "table" then return true end
-    if type(completion.result) == "table" and completion.result.ok == false then return true end
-    return FAILED_STATUS[tostring(completion.status)] == true
-end
-
 -- Service writes complete asynchronously; a rejected one would otherwise
 -- leave the control showing its old value with no explanation.
 local function report(call, failure_key)
-    if call == nil or type(call) ~= "table" and type(call) ~= "userdata" then return end
+    if not outcome.pending(call) then return end
     task.spawn(function()
         local succeeded, completion = pcall(function() return call:await() end)
-        if failed(succeeded, completion) then
+        if not succeeded or outcome.failed(completion) then
             write_notice = t(failure_key or "pref.write_failed")
         end
     end)
@@ -318,8 +319,7 @@ end
 
 local function write_provider_setting(module_id, field, value)
     if settings then
-        write_notice = ""
-        report(settings.set_provider_setting(module_id, field, value))
+        return settings.set_provider_setting(module_id, field, value)
     end
 end
 
@@ -396,7 +396,6 @@ local HAS_COPY = {
     ["tap_to_click"] = true,
     ["thick_focus_ring"] = true,
     ["units"] = true,
-    ["user_name"] = true,
     ["wifi_enabled"] = true,
     ["wifi_password"] = true,
     ["window_border"] = true,
@@ -518,7 +517,7 @@ PAGES.notifications = {
     { id = "delivery", title = "pref.section.delivery", copy = "pref.section.delivery.copy", rows = {
         sw("dnd", {
             get = function() return notifications.status().dnd end,
-            set = function(value) report(notifications.set_dnd_async(value)) end,
+            set = function(value) return notifications.set_dnd_async(value) end,
             disabled = notifications_unavailable,
         }),
     } },
@@ -528,19 +527,19 @@ PAGES.notifications = {
         slider("banner_duration_s", 1, 2, 30, {
             fmt = suffix(" s"),
             get = function() return number(provider_setting(NOTIFICATIONS_MODULE, "timeout_seconds", 6), 6) end,
-            set = function(value) write_provider_setting(NOTIFICATIONS_MODULE, "timeout_seconds", value) end,
+            set = function(value) return write_provider_setting(NOTIFICATIONS_MODULE, "timeout_seconds", value) end,
             disabled = notifications_unavailable,
         }),
         stepper("max_banners", 1, 1, 8, {
             get = function() return number(provider_setting(NOTIFICATIONS_MODULE, "max_popups", 3), 3) end,
-            set = function(value) write_provider_setting(NOTIFICATIONS_MODULE, "max_popups", value) end,
+            set = function(value) return write_provider_setting(NOTIFICATIONS_MODULE, "max_popups", value) end,
             disabled = notifications_unavailable,
         }),
     } },
     { id = "centre", title = "pref.section.centre", copy = "", rows = {
         stepper("history", 10, 10, 200, {
             get = function() return number(provider_setting(NOTIFICATIONS_MODULE, "history", 50), 50) end,
-            set = function(value) write_provider_setting(NOTIFICATIONS_MODULE, "history", value) end,
+            set = function(value) return write_provider_setting(NOTIFICATIONS_MODULE, "history", value) end,
             disabled = notifications_unavailable,
         }),
     } },
@@ -553,7 +552,7 @@ local function idle_row(kind, id, step, hi)
     return slider(id, step, 0, hi, {
         fmt = minutes_or_never,
         get = function() return usable(idle) and number(idle[kind .. "_after_min"], 0) or 0 end,
-        set = function(value) if usable(idle) then idle.set_timeout(kind, value) end end,
+        set = function(value) if usable(idle) then return idle.set_timeout(kind, value) end end,
         disabled = function() return not usable(idle) or idle.managed ~= true end,
     })
 end
@@ -574,7 +573,7 @@ PAGES.power = {
     { id = "profile", title = "pref.section.profile", copy = "", rows = {
         choice("power_mode", { "saver", "balanced", "performance" }, {
             get = function() return usable(profile) and (PROFILE_TO_UI[profile.profile] or "balanced") or "balanced" end,
-            set = function(value) if usable(profile) then profile.set_profile(UI_TO_PROFILE[value] or "balanced") end end,
+            set = function(value) if usable(profile) then return profile.set_profile(UI_TO_PROFILE[value] or "balanced") end end,
             disabled = needs(profile),
         }),
         sw("show_battery_percent"),
@@ -583,12 +582,12 @@ PAGES.power = {
     { id = "idle", title = "pref.section.idle", copy = "pref.section.idle.copy", rows = {
         sw("caffeine", {
             get = function() return usable(idle) and idle.inhibited == true end,
-            set = function(value) if usable(idle) then idle.set_inhibited(value) end end,
+            set = function(value) if usable(idle) then return idle.set_inhibited(value) end end,
             disabled = needs(idle),
         }),
         sw("idle_managed", {
             get = function() return usable(idle) and idle.managed end,
-            set = function(value) if usable(idle) then idle.set_managed(value) end end,
+            set = function(value) if usable(idle) then return idle.set_managed(value) end end,
             disabled = needs(idle),
         }),
         idle_row("dim", "dim_after_min", 1, 60),
@@ -596,9 +595,9 @@ PAGES.power = {
         idle_row("suspend", "suspend_after_min", 5, 240),
     } },
     { id = "session", title = "pref.section.session", copy = "", rows = {
-        action("session_suspend", "pref.suspend", function() if usable(session) then session.suspend() end end, { disabled = needs(session) }),
-        action("session_reboot", "pref.restart", function() if usable(session) then session.reboot() end end, { disabled = needs(session) }),
-        action("session_poweroff", "pref.power_off", function() if usable(session) then session.poweroff() end end, { danger = true, disabled = needs(session) }),
+        action("session_suspend", "pref.suspend", function() if usable(session) then return session.suspend() end end, { disabled = needs(session) }),
+        action("session_reboot", "pref.restart", function() if usable(session) then return session.reboot() end end, { disabled = needs(session) }),
+        action("session_poweroff", "pref.power_off", function() if usable(session) then return session.poweroff() end end, { danger = true, disabled = needs(session) }),
     } },
 }
 
@@ -648,7 +647,6 @@ PAGES.display = {
             get = function() return brightness.level().percent end,
             set = function(value)
                 if not brightness.level().available then return end
-                write_notice = ""
                 report(brightness.set_async(value), "pref.brightness_failed")
                 -- A provider can accept the call while the device keeps its
                 -- level (a guarded or absent backlight); say so once it settles.
@@ -661,11 +659,11 @@ PAGES.display = {
             end,
             disabled = function() return not brightness.level().available end,
         }),
-        slider("shell_scale", 25, 75, 200, {
+        slider("shell_scale", 5, 70, 200, {
             icon = "view-grid",
             fmt = suffix("%"),
             get = function() return number(theme_shell().shell_scale, 100) end,
-            set = function(value) if theme then theme.set_shell_scale(value) end end,
+            set = function(value) if theme then return theme.set_shell_scale(value) end end,
             disabled = function() return theme == nil end,
         }),
     } },
@@ -673,13 +671,13 @@ PAGES.display = {
         sw("night_light", {
             icon = "night-light",
             get = function() return usable(display) and display.night_light end,
-            set = function(value) if usable(display) then display.set_night_light(value, display.night_light_kelvin) end end,
+            set = function(value) if usable(display) then return display.set_night_light(value, display.night_light_kelvin) end end,
             disabled = needs(display),
         }),
         slider("night_light_kelvin", 250, 2500, 6000, {
             fmt = suffix(" K"),
             get = function() return usable(display) and display.night_light_kelvin or 4500 end,
-            set = function(value) if usable(display) then display.set_night_light(display.night_light, value) end end,
+            set = function(value) if usable(display) then return display.set_night_light(display.night_light, value) end end,
             -- The temperature only means something while night light is on.
             disabled = function() return not usable(display) or display.night_light ~= true end,
         }),
@@ -688,7 +686,7 @@ PAGES.display = {
         sw("adaptive_sync", {
             icon = "view-refresh",
             get = function() return usable(display) and display.adaptive_sync end,
-            set = function(value) if usable(display) then display.set_adaptive_sync(value) end end,
+            set = function(value) if usable(display) then return display.set_adaptive_sync(value) end end,
             disabled = needs(display),
         }),
     } },
@@ -698,35 +696,35 @@ PAGES.pointer = {
     { id = "pointer", title = "pref.section.pointer", copy = "", rows = {
         slider("pointer_speed", 1, -10, 10, {
             get = function() return usable(input) and input.pointer_speed or 0 end,
-            set = function(value) if usable(input) then input.set_pointer_speed(value) end end,
+            set = function(value) if usable(input) then return input.set_pointer_speed(value) end end,
             disabled = needs(input),
         }),
         sw("left_handed", {
             get = function() return usable(input) and input.left_handed end,
-            set = function(value) if usable(input) then input.set_left_handed(value) end end,
+            set = function(value) if usable(input) then return input.set_left_handed(value) end end,
             disabled = needs(input),
         }),
         stepper("cursor_size", 8, 16, 96, {
             fmt = suffix(" px"),
             get = function() return usable(input) and input.cursor_size or 24 end,
-            set = function(value) if usable(input) then input.set_cursor_size(value) end end,
+            set = function(value) if usable(input) then return input.set_cursor_size(value) end end,
             disabled = needs(input),
         }),
     } },
     { id = "scroll", title = "pref.section.touchpad", copy = "", rows = {
         sw("natural_scroll", {
             get = function() return usable(input) and input.natural_scroll end,
-            set = function(value) if usable(input) then input.set_natural_scroll(value) end end,
+            set = function(value) if usable(input) then return input.set_natural_scroll(value) end end,
             disabled = needs(input),
         }),
         sw("tap_to_click", {
             get = function() return usable(input) and input.tap_to_click end,
-            set = function(value) if usable(input) then input.set_tap_to_click(value) end end,
+            set = function(value) if usable(input) then return input.set_tap_to_click(value) end end,
             disabled = needs(input),
         }),
         sw("disable_while_typing", {
             get = function() return usable(input) and input.disable_while_typing end,
-            set = function(value) if usable(input) then input.set_disable_while_typing(value) end end,
+            set = function(value) if usable(input) then return input.set_disable_while_typing(value) end end,
             disabled = needs(input),
         }),
     } },
@@ -736,13 +734,13 @@ PAGES.language = {
     { id = "language", title = "pref.section.language", copy = "", rows = {
         choice("locale", { "en", "sk" }, {
             get = function() return string.sub(tostring(mesh.locale.current() or "en"), 1, 2) end,
-            set = function(locale) mesh.locale.set(locale) end,
+            set = function(locale) return mesh.locale.set(locale) end,
         }),
     } },
     { id = "time", title = "pref.section.time", copy = "pref.section.time.copy", rows = {
         sw("auto_time", {
             get = function() return usable(clock) and clock.ntp end,
-            set = function(value) if usable(clock) then clock.set_ntp(value) end end,
+            set = function(value) if usable(clock) then return clock.set_ntp(value) end end,
             disabled = needs(clock),
         }),
         info("timezone", function() return usable(clock) and clock.timezone or t("pref.unavailable") end),
@@ -750,12 +748,12 @@ PAGES.language = {
     { id = "formats", title = "pref.section.clock", copy = "pref.section.clock.copy", rows = {
         sw("clock_24h", {
             get = function() return mesh.locale.hour_cycle() == "h23" end,
-            set = function(value) mesh.locale.set_hour_cycle(value and "h23" or "h12") end,
+            set = function(value) return mesh.locale.set_hour_cycle(value and "h23" or "h12") end,
         }),
         choice("first_day", { "monday", "sunday", "saturday" }),
         choice("units", { "metric", "imperial" }, {
             get = function() return provider_setting("@mesh/open-meteo-weather", "unit", "C") == "F" and "imperial" or "metric" end,
-            set = function(value) write_provider_setting("@mesh/open-meteo-weather", "unit", value == "imperial" and "F" or "C") end,
+            set = function(value) return write_provider_setting("@mesh/open-meteo-weather", "unit", value == "imperial" and "F" or "C") end,
         }),
     } },
 }
@@ -827,13 +825,12 @@ local function set_reduced_transparency(enabled)
                 patch[name] = restored[name] or mesh.json.null
             end
         end
-        theme.set_tokens(patch)
-    else
-        for name, value in pairs(REDUCED_TRANSPARENCY) do
-            patch[name] = enabled and value or mesh.json.null
-        end
-        theme.set_tokens(patch, "accessibility")
+        return theme.set_tokens(patch)
     end
+    for name, value in pairs(REDUCED_TRANSPARENCY) do
+        patch[name] = enabled and value or mesh.json.null
+    end
+    return theme.set_tokens(patch, "accessibility")
 end
 
 local function apply_tokens(id, enabled)
@@ -843,14 +840,14 @@ local function apply_tokens(id, enabled)
     for name, value in pairs(set) do
         patch[name] = value == "null" and mesh.json.null or value
     end
-    theme.set_tokens(patch)
+    report(theme.set_tokens(patch))
 end
 
 local function token_switch(id)
     return sw(id, {
         set = function(value)
             apply_tokens(id, value)
-            write_prop(SETTINGS_MODULE, id, value)
+            return write_prop(SETTINGS_MODULE, id, value)
         end,
         disabled = function() return theme == nil end,
     })
@@ -868,12 +865,12 @@ PAGES.accessibility = {
         slider("base_size", 1, 10, 32, {
             fmt = suffix(" px"),
             get = function() return number(theme_shell().base_size, 14) end,
-            set = function(value) if theme then theme.set_font_size(value) end end,
+            set = function(value) if theme then return theme.set_font_size(value) end end,
             disabled = function() return theme == nil end,
         }),
         sw("large_cursor", {
             get = function() return usable(input) and input.cursor_size >= 40 end,
-            set = function(value) if usable(input) then input.set_cursor_size(value and 48 or 24) end end,
+            set = function(value) if usable(input) then return input.set_cursor_size(value and 48 or 24) end end,
             disabled = needs(input),
         }),
     } },
@@ -892,18 +889,38 @@ PAGES.privacy = {
     { id = "lock", title = "pref.section.lock", copy = "pref.section.lock.copy", rows = {
         sw("lock_on_suspend", {
             get = function() return usable(idle) and idle.lock_on_suspend end,
-            set = function(value) if usable(idle) then idle.set_lock_on_suspend(value) end end,
+            set = function(value) if usable(idle) then return idle.set_lock_on_suspend(value) end end,
             disabled = function() return not usable(idle) or idle.managed ~= true end,
         }),
         idle_row("lock", "lock_timeout_min", 1, 60),
     } },
 }
 
+PAGES.apps = {}
+PAGES.shell = {}
+PAGES.users = {
+    { id = "account", title = "pref.section.account", copy = "pref.section.account.copy", rows = {
+        info("session_service", function() return usable(session) and t("common.active") or t("pref.unavailable") end),
+    } },
+}
+
+-- Long lists show one page at a time and grow on request.
+local LIST_PAGE = 12
+list_limit = LIST_PAGE
+
+local function add_more_row(rows, total)
+    if total > list_limit then
+        rows[#rows + 1] = action("show_more", "", function() list_limit += LIST_PAGE end)
+    end
+end
+
 local function capability_rows()
-    local rows = {}
+    local rows, total = {}, 0
     for _, entry in ipairs(published_graph()) do
         local caps = (entry.uses or {}).capabilities or {}
-        if type(caps) == "table" and #caps > 0 and #rows < 14 then
+        if type(caps) == "table" and #caps > 0 then
+            total += 1
+            if #rows >= list_limit then continue end
             local id = tostring(entry.id or "")
             local shown = {}
             for i = 1, math.min(#caps, 3) do shown[#shown + 1] = tostring(caps[i]) end
@@ -911,37 +928,28 @@ local function capability_rows()
             rows[#rows + 1] = { id = "cap:" .. id, kind = "info", label = "pref.cap_module", label_text = id, copy = "", get = function() return text end }
         end
     end
+    add_more_row(rows, total)
     return rows
 end
 
-PAGES.apps = {}
-PAGES.shell = {}
-PAGES.users = {
-    { id = "account", title = "pref.section.account", copy = "pref.section.account.copy", rows = {
-        info("user_name", function()
-            local ok, name = pcall(function() return os.getenv("USER") end)
-            if ok and name and name ~= "" then return name end
-            return t("pref.unavailable")
-        end),
-        info("session_service", function() return usable(session) and t("common.active") or t("pref.unavailable") end),
-    } },
-}
-
+local ZONE_RESULTS = 6
 local function zone_section()
-    local zones = usable(clock) and clock.timezones or {}
     local rows = { { id = "zone_search", kind = "text", label = "pref.zone_search", copy = "pref.zone_search.copy", query = field_text, placeholder = t("pref.search_placeholder") } }
-    local needle = string.lower(field_text)
+    -- Zone names join words with an underscore, which nobody types.
+    local needle = string.gsub(search.fold(field_text), "%s+", "_")
     if needle ~= "" then
         local shown = 0
-        for _, zone in ipairs(zones) do
-            if shown < 6 and string.find(string.lower(zone), needle, 1, true) then
-                shown = shown + 1
-                local active = usable(clock) and clock.timezone == zone
+        for _, zone in ipairs(usable(clock) and clock.timezones or {}) do
+            if shown == ZONE_RESULTS then break end
+            if search.matches(zone, needle) then
+                shown += 1
+                local active = clock.timezone == zone
                 rows[#rows + 1] = action("zone:" .. zone, active and "common.active" or "pref.select", function()
-                    if usable(clock) and not active then clock.set_timezone(zone) end
+                    if usable(clock) and not active then return clock.set_timezone(zone) end
                 end, { label_text = zone, copy = "", disabled = active })
             end
         end
+        if shown == 0 then rows[#rows + 1] = info("no_matches", function() return "" end) end
     end
     return { id = "zone", title = "pref.section.zone", copy = "", rows = rows }
 end
@@ -996,7 +1004,7 @@ local function window_stepper(id, key, hi)
         set = function(value)
             local own = theme_seeded(own_window())
             own[key] = value
-            write_provider_setting(COMPOSITOR_MODULE, "window", own)
+            return write_provider_setting(COMPOSITOR_MODULE, "window", own)
         end,
         disabled = function() return compositor == nil or compositor.available ~= true end,
     })
@@ -1018,13 +1026,13 @@ LISTS.appearance_windows = function()
         info("windows_status", windows_status),
         sw("windows_managed", {
             get = function() return compositor.enabled end,
-            set = function(value) write_provider_setting(COMPOSITOR_MODULE, "enabled", value) end,
+            set = function(value) return write_provider_setting(COMPOSITOR_MODULE, "enabled", value) end,
             disabled = absent,
         }),
         sw("windows_follow_theme", {
             get = function() return window_look().follows_theme ~= false end,
             set = function(value)
-                write_provider_setting(COMPOSITOR_MODULE, "window", value and {} or theme_seeded({}))
+                return write_provider_setting(COMPOSITOR_MODULE, "window", value and {} or theme_seeded({}))
             end,
             disabled = absent,
         }),
@@ -1133,14 +1141,14 @@ local function wifi_hero()
     end
     if usable(nd) and (c.kind == "wifi" or c.kind == "ethernet") then
         actions[#actions + 1] = nav("conn", t("pref.wifi.properties"))
-        actions[#actions + 1] = action("disconnect", "pref.disconnect", function() nd.disconnect() end)
+        actions[#actions + 1] = action("disconnect", "pref.disconnect", function() return nd.disconnect() end)
     end
     return {
         id = "radio", kind = "hero", icon = icon, title_text = t("pref.wifi_enabled"), status = status, on = wifi_on(),
         rows = {
             sw("wifi_enabled", {
                 get = wifi_on,
-                set = function(value) net.set_wifi_enabled(value) end,
+                set = function(value) return wifi_radio.set_wifi_enabled(value) end,
                 disabled = function() return not net.status().available end,
             }),
         },
@@ -1170,7 +1178,8 @@ LISTS.wifi = function()
             id = "available", title = "pref.section.available_networks", copy = "", rows = nearby,
             actions = {
                 action("wifi_scan", "pref.scan", function()
-                    if usable(nd) then nd.refresh() else net.scan() end
+                    if usable(nd) then return nd.refresh() end
+                    return wifi_radio.scan()
                 end, { icon = "view-refresh", disabled = function() return not wifi_on() end }),
             },
         }
@@ -1195,7 +1204,7 @@ LISTS.wifi = function()
             vpns[#vpns + 1] = sw("vpn:" .. name, {
                 label_text = name, copy = "", icon = "lock",
                 get = function() local live = find_saved(name); return live ~= nil and live.active == true end,
-                set = function(value) if value then nd.connection_up(name) else nd.connection_down(name) end end,
+                set = function(value) if value then return nd.connection_up(name) end return nd.connection_down(name) end,
             })
         end
     end
@@ -1240,9 +1249,9 @@ local function manage_rows(name)
     if not saved then return rows end
     rows[#rows + 1] = sw("autoconnect", {
         get = function() local live = find_saved(name); return live ~= nil and live.autoconnect == true end,
-        set = function(value) nd.set_autoconnect(name, value) end,
+        set = function(value) return nd.set_autoconnect(name, value) end,
     })
-    rows[#rows + 1] = action("forget", "pref.forget", function() nd.forget(name); detail = "" end, { danger = true })
+    rows[#rows + 1] = action("forget", "pref.forget", function() detail = ""; return nd.forget(name) end, { danger = true })
     return rows
 end
 
@@ -1254,7 +1263,7 @@ DETAIL.wifi = function(id)
         sections[#sections + 1] = back(c.kind == "wifi" and c.ssid or c.name)
         sections[#sections + 1] = { id = "details", title = "pref.section.connection_details", copy = "", rows = connection_rows(c) }
         local rows = {
-            action("disconnect", "pref.disconnect", function() nd.disconnect(); detail = "" end, { disabled = function() return not usable(nd) end }),
+            action("disconnect", "pref.disconnect", function() detail = ""; return nd.disconnect() end, { disabled = function() return not usable(nd) end }),
         }
         for _, r in ipairs(manage_rows(c.name)) do rows[#rows + 1] = r end
         sections[#sections + 1] = { id = "manage", title = "pref.section.manage", copy = "", rows = rows }
@@ -1271,8 +1280,9 @@ DETAIL.wifi = function(id)
             local actions = {}
             if not n.saved and n.security ~= "Open" then actions[#actions + 1] = secret("wifi_password") end
             actions[#actions + 1] = action("connect", "pref.connect", function()
-                nd.connect(ssid, secret_text)
+                local password = secret_text
                 secret_text = ""
+                return nd.connect(ssid, password)
             end, { disabled = function() return not n.saved and n.security ~= "Open" and #secret_text < 8 end })
             for _, r in ipairs(manage_rows(ssid)) do actions[#actions + 1] = r end
             sections[#sections + 1] = { id = "manage", title = "pref.section.manage", copy = "", rows = actions }
@@ -1286,9 +1296,9 @@ DETAIL.wifi = function(id)
             sections[#sections + 1] = { id = "details", title = "pref.section.connection_details", copy = "", rows = rows }
             local actions = {}
             if s.active then
-                actions[#actions + 1] = action("disconnect", "pref.disconnect", function() nd.connection_down(name) end)
+                actions[#actions + 1] = action("disconnect", "pref.disconnect", function() return nd.connection_down(name) end)
             else
-                actions[#actions + 1] = action("connect", "pref.connect", function() nd.connection_up(name) end)
+                actions[#actions + 1] = action("connect", "pref.connect", function() return nd.connection_up(name) end)
             end
             for _, r in ipairs(manage_rows(name)) do actions[#actions + 1] = r end
             sections[#sections + 1] = { id = "manage", title = "pref.section.manage", copy = "", rows = actions }
@@ -1300,8 +1310,8 @@ DETAIL.wifi = function(id)
             field("hotspot_name", t("pref.hotspot_name.placeholder")),
             secret("hotspot_password"),
             nd.hotspot_active
-                and action("hotspot_stop", "pref.stop", function() nd.set_hotspot(false, "", "") end)
-                or action("hotspot_start", "pref.start", function() nd.set_hotspot(true, field_text, secret_text); secret_text = "" end, {
+                and action("hotspot_stop", "pref.stop", function() return nd.set_hotspot(false, "", "") end)
+                or action("hotspot_start", "pref.start", function() local password = secret_text; secret_text = ""; return nd.set_hotspot(true, field_text, password) end, {
                     disabled = function() return field_text == "" or #secret_text < 8 end,
                 }),
         } }
@@ -1367,12 +1377,12 @@ LISTS.bluetooth = function()
         rows = {
             sw("bt_power", {
                 get = function() return bt.status().powered end,
-                set = function(value) bt.set_enabled(value) end,
+                set = function(value) return bt_service.set_enabled(value) end,
                 disabled = function() return not bt.status().available end,
             }),
         },
         actions = on and {
-            action("bt_scan", "pref.bt.scan", function() bt.scan() end, {
+            action("bt_scan", "pref.bt.scan", function() return bt_service.scan() end, {
                 icon = "view-refresh", disabled = function()
                     local s = bt.status()
                     return not s.available or not s.powered or s.scanning
@@ -1402,7 +1412,7 @@ LISTS.bluetooth = function()
         for _, d in ipairs(devices) do
             if not d.paired then
                 local mac = d.id
-                nearby[#nearby + 1] = action("pair:" .. mac, "pref.pair", function() bt.pair(mac) end, {
+                nearby[#nearby + 1] = action("pair:" .. mac, "pref.pair", function() return bt_service.pair(mac) end, {
                     label_text = d.name, icon = bt_icon(d), description = bt_kind(d),
                 })
             end
@@ -1424,10 +1434,10 @@ DETAIL.bluetooth = function(id)
         sections[#sections + 1] = back(t("pref.adapter"))
         sections[#sections + 1] = { id = "adapter", title = "pref.section.adapter", copy = "", rows = {
             kv("adapter_name", adapter_state.adapter_name), kv("bt_address", adapter_state.adapter_address),
-            field("adapter_rename", adapter_state.adapter_name),
-            action("adapter_rename", "pref.rename", function() bt.set_adapter_name(field_text); field_text = "" end, { disabled = function() return field_text == "" end }),
-            sw("discoverable", { get = function() return bt.status().discoverable end, set = function(value) bt.set_discoverable(value) end }),
-            sw("pairable", { get = function() return bt.status().pairable end, set = function(value) bt.set_pairable(value) end }),
+            field("adapter_new_name", adapter_state.adapter_name),
+            action("adapter_rename", "pref.rename", function() local name = field_text; field_text = ""; return bt_service.set_adapter_name(name) end, { disabled = function() return field_text == "" end }),
+            sw("discoverable", { get = function() return bt.status().discoverable end, set = function(value) return bt_service.set_discoverable(value) end }),
+            sw("pairable", { get = function() return bt.status().pairable end, set = function(value) return bt_service.set_pairable(value) end }),
         } }
     elseif id:sub(1, 4) == "dev:" then
         local mac = id:sub(5)
@@ -1442,14 +1452,14 @@ DETAIL.bluetooth = function(id)
             local actions = {}
             if paired then
                 if d.connected then
-                    actions[#actions + 1] = action("bt_disconnect", "pref.disconnect", function() bt.disconnect(mac) end)
+                    actions[#actions + 1] = action("bt_disconnect", "pref.disconnect", function() return bt_service.disconnect(mac) end)
                 else
-                    actions[#actions + 1] = action("bt_connect", "pref.connect", function() bt.connect(mac) end)
+                    actions[#actions + 1] = action("bt_connect", "pref.connect", function() return bt_service.connect(mac) end)
                 end
-                actions[#actions + 1] = sw("bt_trusted", { get = function() local live = find_bt(mac); return live ~= nil and live.trusted == true end, set = function(value) bt.set_trusted(mac, value) end })
-                actions[#actions + 1] = action("bt_forget", "pref.forget", function() bt.forget(mac); detail = "" end, { danger = true })
+                actions[#actions + 1] = sw("bt_trusted", { get = function() local live = find_bt(mac); return live ~= nil and live.trusted == true end, set = function(value) return bt_service.set_trusted(mac, value) end })
+                actions[#actions + 1] = action("bt_forget", "pref.forget", function() detail = ""; return bt_service.forget(mac) end, { danger = true })
             else
-                actions[#actions + 1] = action("bt_pair", "pref.pair", function() bt.pair(mac) end)
+                actions[#actions + 1] = action("bt_pair", "pref.pair", function() return bt_service.pair(mac) end)
             end
             sections[#sections + 1] = { id = "manage", title = "pref.section.manage", copy = "", rows = actions }
         end
@@ -1576,7 +1586,7 @@ local function node_summary(n)
     return text
 end
 
-local AUDIO_ICONS = { sinks = "audio-volume-high", sources = "audio-input-microphone", streams = "media-playback-start" }
+local AUDIO_ICONS = { sinks = "audio-volume-high", sources = "audio-input-microphone" }
 
 LISTS.audio = function()
     local sections = {}
@@ -1597,7 +1607,7 @@ LISTS.audio = function()
     end
     list("sinks", "sinks", "pref.section.output_devices", "no_sinks")
     list("sources", "sources", "pref.section.input_devices", "no_sources")
-    list("streams", "streams", "pref.section.applications", "no_streams")
+    sections[#sections + 1] = { id = "mixer", kind = "mixer", rows = {} }
     return sections
 end
 
@@ -1614,15 +1624,15 @@ DETAIL.audio = function(id)
         slider("node_volume", 5, 0, 150, {
             fmt = suffix("%"),
             get = function() local live = find_node(kind, node_id); return live and live.volume or 0 end,
-            set = function(value) audio_devices.set_volume(numeric, value) end,
+            set = function(value) return audio_devices.set_volume(numeric, value) end,
         }),
         sw("node_muted", {
             get = function() local live = find_node(kind, node_id); return live ~= nil and live.muted == true end,
-            set = function(value) audio_devices.set_muted(numeric, value) end,
+            set = function(value) return audio_devices.set_muted(numeric, value) end,
         }),
     }
-    if kind ~= "streams" and not node.default then
-        rows[#rows + 1] = action("node_default", "pref.make_default", function() audio_devices.set_default(numeric) end)
+    if not node.default then
+        rows[#rows + 1] = action("node_default", "pref.make_default", function() return audio_devices.set_default(numeric) end)
     end
     sections[#sections + 1] = { id = "node", title = "pref.section.device_details", copy = "", rows = rows }
     return sections
@@ -1647,7 +1657,7 @@ DETAIL.display = function(id)
             end,
             set = function(value)
                 if usable(display) and type(display.set_enabled) == "function" then
-                    report(display.set_enabled(name, value))
+                    return display.set_enabled(name, value)
                 end
             end,
             disabled = function()
@@ -1670,11 +1680,11 @@ DETAIL.display = function(id)
         detail_rows[#detail_rows + 1] = stepper("output_scale", 0.25, 0.5, 3, {
             label_key = "pref.output_scale", fmt = function(value) return string.format("%.2f×", tonumber(value) or 1) end,
             get = function() local live = find_output_by_name(name); return live and number(live.scale, 1) or 1 end,
-            set = function(value) display.set_scale(name, value) end,
+            set = function(value) return display.set_scale(name, value) end,
         })
         detail_rows[#detail_rows + 1] = sw("output_hdr", {
             get = function() local live = find_output_by_name(name); return live ~= nil and live.hdr == true end,
-            set = function(value) display.set_hdr(name, value) end,
+            set = function(value) return display.set_hdr(name, value) end,
         })
     end
     sections[#sections + 1] = { id = "out", title = "pref.section.connection_details", copy = "", rows = detail_rows }
@@ -1691,7 +1701,7 @@ DETAIL.display = function(id)
     local res_rows = {}
     for _, entry in ipairs(resolutions) do
         local active = entry.res == current
-        res_rows[#res_rows + 1] = action("res:" .. entry.res, active and "common.active" or "pref.select", function() display.set_mode(name, entry.mode) end,
+        res_rows[#res_rows + 1] = action("res:" .. entry.res, active and "common.active" or "pref.select", function() return display.set_mode(name, entry.mode) end,
             { label_text = (entry.res:gsub("x", "×")), copy = "", disabled = active })
     end
     sections[#sections + 1] = { id = "resolution", title = "pref.section.resolution", copy = "", rows = res_rows }
@@ -1699,7 +1709,7 @@ DETAIL.display = function(id)
     for _, mode in ipairs(refreshes) do
         local hz = tonumber(mode:match("@([%d%.]+)")) or 0
         local active = math.floor(hz + 0.5) == math.floor(output.refresh + 0.5)
-        hz_rows[#hz_rows + 1] = action("hz:" .. mode, active and "common.active" or "pref.select", function() display.set_mode(name, mode) end,
+        hz_rows[#hz_rows + 1] = action("hz:" .. mode, active and "common.active" or "pref.select", function() return display.set_mode(name, mode) end,
             { label_text = string.format("%d Hz", math.floor(hz + 0.5)), copy = "", disabled = active })
     end
     sections[#sections + 1] = { id = "refresh", title = "pref.section.refresh_rate", copy = "", rows = hz_rows }
@@ -1719,7 +1729,7 @@ local function write_muted(list)
     local names = {}
     for name in pairs(list) do names[#names + 1] = name end
     table.sort(names)
-    write_provider_setting(NOTIFICATIONS_MODULE, "muted_apps", table.concat(names, ","))
+    return write_provider_setting(NOTIFICATIONS_MODULE, "muted_apps", table.concat(names, ","))
 end
 
 local function notification_app_rows()
@@ -1740,7 +1750,7 @@ local function notification_app_rows()
             set = function(value)
                 local list = muted_list()
                 list[name] = (not value) or nil
-                write_muted(list)
+                return write_muted(list)
             end,
         })
     end
@@ -1767,7 +1777,7 @@ DETAIL.apps = function(id)
         kv("app_name", tostring(app.name or app_id)), kv("app_id", app_id),
         kv("app_status", running and t("pref.running") or t("pref.not_running")),
         kv("app_windows", tostring(number(app.windows, 0))),
-        action("app_launch", "pref.launch", function() apps.activate(app_id) end),
+        action("app_launch", "pref.launch", function() return apps.activate(app_id) end),
     } }
     return sections
 end
@@ -1784,14 +1794,26 @@ local function dynamic_sections(page)
     elseif page == "apps" then
         local list = {}
         local installed = usable(apps) and apps.installed or {}
-        for i = 1, math.min(#installed, 12) do
-            local app = installed[i]
-            local id = tostring(app.id or app.name or i)
-            local row = nav("app:" .. id, tostring(app.name or id), app.running and t("pref.running") or "")
-            row.icon = "application-x-executable"
-            list[#list + 1] = row
+        if #installed == 0 then
+            list[1] = info("apps_empty", function() return "" end)
+        else
+            list[1] = { id = "apps_search", kind = "text", label = "pref.apps_search", copy = "", query = field_text, placeholder = t("pref.apps_search.placeholder") }
+            local needle, total = search.fold(field_text), 0
+            for index, app in ipairs(installed) do
+                local id = tostring(app.id or app.name or index)
+                local name = tostring(app.name or id)
+                if search.matches(name, needle) then
+                    total += 1
+                    if total <= list_limit then
+                        local row = nav("app:" .. id, name, app.running and t("pref.running") or "")
+                        row.icon = "application-x-executable"
+                        list[#list + 1] = row
+                    end
+                end
+            end
+            if total == 0 then list[2] = info("no_matches", function() return "" end) end
+            add_more_row(list, total)
         end
-        if #list == 0 then list[1] = info("apps_empty", function() return "" end) end
         return { { id = "installed", title = "pref.section.installed", copy = "pref.section.installed.copy", rows = list } }
     elseif page == "privacy" then
         local rows = capability_rows()
@@ -1804,7 +1826,7 @@ local function dynamic_sections(page)
         for _, id in ipairs(profiles) do
             local is_active = id == active
             list[#list + 1] = action("profile:" .. id, is_active and "common.active" or "pref.switch", function()
-                if packages and not is_active then packages.switch_profile(id) end
+                if packages and not is_active then return packages.switch_profile(id) end
             end, { label_text = presets.name(id), copy = "", disabled = is_active, profile_id = id })
         end
         if #list == 0 then list[1] = info("profiles_empty", function() return t("pref.unavailable") end) end
@@ -1813,18 +1835,17 @@ local function dynamic_sections(page)
         local function layer_value(value, unset) return type(value) == "string" and value or unset end
         local function write_dock_side(value, scope)
             if settings and type(settings.set_layout_preference) == "function" then
-                write_notice = ""
-                report(settings.set_layout_preference("dock_side", value, scope))
+                return settings.set_layout_preference("dock_side", value, scope)
             end
         end
         local placement = {
             choice("dock_side", { "left", "right", "layout" }, {
                 get = function() return layer_value(dock_side().global, "layout") end,
-                set = function(value) write_dock_side(value, "global") end,
+                set = function(value) return write_dock_side(value, "global") end,
             }),
             choice("dock_side_shell", { "default", "left", "right", "layout" }, {
                 get = function() return layer_value(dock_side().profile, "default") end,
-                set = function(value) write_dock_side(value ~= "default" and value or nil, "profile") end,
+                set = function(value) return write_dock_side(value ~= "default" and value or nil, "profile") end,
                 disabled = function() return dock_side().has_profile ~= true end,
             }),
             info("dock_side_source", function()
@@ -1835,17 +1856,16 @@ local function dynamic_sections(page)
         local function output_mode() return settings and type(settings.outputs) == "table" and settings.outputs.mode or {} end
         local function write_output_mode(value, scope)
             if settings and type(settings.set_output_preference) == "function" then
-                write_notice = ""
-                report(settings.set_output_preference("mode", value, scope))
+                return settings.set_output_preference("mode", value, scope)
             end
         end
         placement[#placement + 1] = choice("output_mode", { "split", "primary", "every" }, {
             get = function() return layer_value(output_mode().global, "split") end,
-            set = function(value) write_output_mode(value, "global") end,
+            set = function(value) return write_output_mode(value, "global") end,
         })
         placement[#placement + 1] = choice("output_mode_shell", { "default", "split", "primary", "every" }, {
             get = function() return layer_value(output_mode().profile, "default") end,
-            set = function(value) write_output_mode(value ~= "default" and value or nil, "profile") end,
+            set = function(value) return write_output_mode(value ~= "default" and value or nil, "profile") end,
             disabled = function() return output_mode().has_profile ~= true end,
         })
         return {
@@ -1885,11 +1905,11 @@ local ROW_ICONS = {
     pointer_speed = "input-mouse", left_handed = "input-mouse", cursor_size = "object-select",
     natural_scroll = "go-down", tap_to_click = "object-select", disable_while_typing = "input-keyboard",
     locale = "language", auto_time = "clock", timezone = "preferences-desktop-locale", clock_24h = "clock", first_day = "x-office-calendar",
-    units = "weather-clear", zone_search = "system-search",
+    units = "weather-clear", zone_search = "system-search", apps_search = "system-search",
     base_size = "document-edit", large_cursor = "object-select", high_contrast = "preferences-desktop-accessibility",
     reduce_motion = "preferences-desktop-accessibility", reduce_transparency = "blur",
     lock_on_suspend = "lock", lock_timeout_min = "lock",
-    user_name = "avatar-default", session_service = "system-users",
+    session_service = "system-users",
     dock_side = "view-dual", dock_side_shell = "view-dual", output_mode = "video-display", output_mode_shell = "video-display", output_enabled = "video-display",
     node_volume = "audio-volume-high", node_muted = "audio-volume-muted", node_default = "object-select",
     memory = "memory", swap = "memory", storage = "drive-harddisk",
@@ -1977,7 +1997,7 @@ local function build_view(page)
         -- A label-less action is the whole row (Disconnect, Forget).
         if def.kind == "action" and row.label_text == "" then row.kind = "command" end
         -- A sentence does not fit the value column; it reads as the row's description.
-        if def.kind == "info" and #row.value_text > 40 then
+        if def.kind == "info" and (utf8.len(row.value_text) or #row.value_text) > 40 then
             row.copy_text, row.value_text = row.value_text, ""
         end
         row.advanced = def.advanced == true
@@ -1995,7 +2015,7 @@ local function build_view(page)
         local folded = 0
         for _, row in ipairs(rows) do if row.advanced then folded += 1 end end
         local open = folded > 0 and open_sections[section.id] == true
-        if #rows > 0 or section.kind == "hero" then
+        if #rows > 0 or section.kind == "hero" or section.kind == "mixer" then
             sections[#sections + 1] = {
                 id = section.id, title = section.title, title_text = section.title_text or "", copy_text = tc(section.copy), rows = rows,
                 kind = section.kind or "group", icon = section.icon or "", status = section.status or "", on = section.on ~= false, actions = actions,
@@ -2054,54 +2074,15 @@ local function build_view(page)
     }
 end
 
--- Sources that change often (scans, per-second counters, PipeWire streams),
--- read only by the pages that show them, so other pages do not rebuild with
--- every change.
-local PAGE_SOURCES = {
-    wifi = function()
-        return { net.status().wifi_enabled, nd and nd.connection, nd and nd.networks, nd and nd.saved, nd and nd.hotspot_active }
-    end,
-    bluetooth = function()
-        local status = bt.status()
-        local devices = bt.devices()
-        return {
-            status.available, status.powered, status.scanning, status.adapter_name, status.discoverable, status.pairable,
-            #devices,
-        }
-    end,
-    device = function()
-        return { hw and hw.memory_available_bytes, hw and hw.disks, device and device.uptime_seconds, nd and nd.connection }
-    end,
-    audio = function()
-        return { audio_devices and audio_devices.sinks, audio_devices and audio_devices.sources, audio_devices and audio_devices.streams }
-    end,
-    appearance_windows = function()
-        return { compositor and compositor.window, compositor and compositor.enabled, compositor and compositor.available, compositor and compositor.error }
-    end,
-}
-
 local last_view = {
     embedded = false, sections = {}, title = "", subtitle = "", empty_icon = "dialog-warning",
     empty_title = "", empty_copy = "", detail_title = "", detail_gone = false,
 }
 
+-- Only what the open page reads makes it build again, so a battery or audio
+-- update leaves the other pages alone.
 local view = computed(function()
     local page = props.page
-    local bat = power.battery()
-    local backlight = brightness.level()
-    -- Subscribe to every source a row of this page can read.
-    local _ = {
-        notifications.status().dnd, bat.available, bat.present, bat.percent, bat.charging, bat.minutes, bat.watts, bat.health,
-        backlight.available, backlight.percent,
-        apps and apps.installed, packages and packages.active_profile, settings and settings.namespaces, settings and settings.layout,
-        display and display.outputs, display and display.night_light, display and display.night_light_kelvin, display and display.adaptive_sync,
-        input and input.pointer_speed, input and input.natural_scroll, input and input.tap_to_click, input and input.disable_while_typing,
-        input and input.left_handed, input and input.cursor_size, profile and profile.profile,
-        clock and clock.timezone, clock and clock.ntp, clock and clock.timezones,
-        idle and idle.managed, idle and idle.inhibited, idle and idle.dim_after_min, idle and idle.blank_after_min, idle and idle.lock_after_min,
-        idle and idle.suspend_after_min, idle and idle.lock_on_suspend, field_text, secret_text, detail, open_revision,
-        PAGE_SOURCES[page] and PAGE_SOURCES[page](),
-    }
     local ok, built = pcall(build_view, page)
     if ok then
         last_view = built
@@ -2139,7 +2120,12 @@ effect(function()
 end)
 
 local function write(def, value)
-    if def.set then def.set(value) else write_prop(SETTINGS_MODULE, def.id, value) end
+    write_notice = ""
+    if def.set then
+        report(def.set(value), def.failure_key)
+    else
+        report(write_prop(SETTINGS_MODULE, def.id, value))
+    end
 end
 
 function onToggle(id)
@@ -2189,7 +2175,9 @@ end
 
 function onAction(id)
     local def = row_index[id]
-    if def and not row_disabled(def) and def.run then def.run() end
+    if not def or row_disabled(def) or not def.run then return end
+    write_notice = ""
+    report(def.run(), def.failure_key or "pref.action_failed")
 end
 
 function onToggleSection(id)
@@ -2221,11 +2209,7 @@ end
 function onFieldInput(value)
     if type(value) == "table" then value = value.value end
     field_text = tostring(value or "")
-end
-
-function onSearchInput(value)
-    if type(value) == "table" then value = value.value end
-    field_text = tostring(value or "")
+    list_limit = LIST_PAGE
 end
 </script>
 
@@ -2244,9 +2228,7 @@ end
         max-width: 100%;
     }
 
-    .kit-notice {
-        margin-bottom: 14px;
-    }
+    .kit-mixer { width: 100%; height: auto; padding: 12px var(--glass-settings-group-inset) 14px; }
 
     .kit-empty {
         width: 100%;
@@ -2383,32 +2365,6 @@ end
         height: 14px;
         border-radius: var(--radius-full);
     }
-    .pref-notice {
-        width: 100%;
-        height: auto;
-        flex-shrink: 0;
-        align-items: center;
-        gap: 12px;
-        padding: 10px 10px 10px 16px;
-        border-radius: var(--glass-radius-card);
-        border-width: var(--glass-border-width);
-        border-style: solid;
-        border-color: var(--color-error);
-        background: var(--glass-settings-inset);
-    }
-    .pref-notice-text { flex-grow: 1; min-width: 0; height: auto; color: var(--color-error); font-size: var(--typography-size-sm); font-weight: 600; }
-    .pref-notice-dismiss {
-        width: 28px;
-        height: 28px;
-        flex-shrink: 0;
-        align-items: center;
-        justify-content: center;
-        border-radius: var(--radius-full);
-        background: transparent;
-        color: var(--glass-settings-text-muted);
-    }
-    .pref-notice-dismiss:hover { background: var(--glass-control-fill-hover); }
-
     .pref-switch {
         width: 44px;
         height: 26px;

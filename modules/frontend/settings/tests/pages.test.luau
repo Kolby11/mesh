@@ -1,0 +1,202 @@
+local test = require("mesh.test")
+local outcome = require("@mesh/settings/outcome")
+local search = require("@mesh/settings/search")
+
+local SLOVAK = { shell = { i18n = { locale = "sk" } } }
+
+local function open(h, tab, services, settings, width)
+    local ui = h.mount({ services = services or {}, settings = settings, width = width or 1200, output = { width = (width or 1200) + 120, height = 900 } })
+    h.advance(200)
+    ui:find({ role = "tab", name = tab }):click()
+    h.advance(300)
+    return ui
+end
+
+local function labelled(ui, role, label)
+    for _, el in ui:all({ role = role }) do
+        if el.attrs["aria-label"] == label then return el end
+    end
+    return nil
+end
+
+local function selected_tab(ui)
+    for _, el in ui:all({ role = "tab" }) do
+        if el.selected then return el.name end
+    end
+    return nil
+end
+
+local function installed(count)
+    local rows = {}
+    for index = 1, count do
+        rows[index] = { id = "app" .. index, name = "App " .. index, icon = "", pinned = false, running = false, focused = false, windows = 0 }
+    end
+    rows[count + 1] = { id = "zahrada", name = "Záhrada", icon = "", pinned = false, running = false, focused = false, windows = 0 }
+    return { ["mesh.apps"] = { available = true, installed = rows } }
+end
+
+local function input_service()
+    return { ["mesh.input"] = { available = true, pointer_speed = 0, left_handed = false, cursor_size = 24, natural_scroll = false, tap_to_click = false, disable_while_typing = false } }
+end
+
+test("search ignores case and accents and says when nothing matches", function(h)
+    local ui = h.mount({ width = 1200, settings = SLOVAK, output = { width = 1320, height = 900 } })
+    h.advance(200)
+    local field = ui:find({ role = "text-input", name = "Hľadať v nastaveniach" })
+    field:type("ZVYRAZNENIA")
+    h.advance(200)
+    h.expect(selected_tab(ui)).equals("Vzhľad")
+    h.expect(ui:text()).lacks("Nenašli sa žiadne nastavenia")
+    field:type("xyz")
+    h.advance(200)
+    h.expect(ui:text()).contains("Nenašli sa žiadne nastavenia")
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("search opens the diagnostics page", function(h)
+    local ui = h.mount({ width = 1200, output = { width = 1320, height = 900 } })
+    h.advance(200)
+    ui:find({ role = "text-input", name = "Search settings" }):type("problems")
+    h.advance(200)
+    h.expect(selected_tab(ui)).equals("Diagnostics")
+end)
+
+test("a refused device change is reported and the notice can be dismissed", function(h)
+    local ui = open(h, "Mouse & Touchpad", input_service())
+    h.reply("mesh.input", "set_left_handed", { ok = false, error = "denied" })
+    labelled(ui, "switch", "Left-handed mode"):click()
+    h.advance(300)
+    h.expect(ui:calls("mesh.input")[1].method).equals("set_left_handed")
+    h.expect(ui:text()).contains("That change could not be saved")
+    ui:find({ role = "button", name = "Dismiss" }):click()
+    h.advance(100)
+    h.expect(ui:text()).lacks("That change could not be saved")
+end)
+
+test("a slider whose write is refused goes back to the provider's value", function(h)
+    local ui = open(h, "Mouse & Touchpad", input_service())
+    h.reply("mesh.input", "set_pointer_speed", { ok = false, error = "denied" })
+    labelled(ui, "slider", "Pointer speed"):drag_by(60, 0)
+    h.advance(400)
+    h.expect(ui:text()).contains("That change could not be saved")
+    h.expect(tonumber(labelled(ui, "slider", "Pointer speed").value)).equals(0)
+end)
+
+test("a refused bluetooth action is reported", function(h)
+    local ui = open(h, "Bluetooth", { ["mesh.bluetooth"] = {
+        available = true, powered = true, scanning = false, adapter_name = "desk", adapter_address = "00", discoverable = false, pairable = true,
+        paired_devices = {}, nearby_devices = { { id = "AA", address = "AA", name = "Speaker", kind = "", icon = "", paired = false, connected = false, trusted = false, blocked = false, battery = 0, rssi = 0, vendor_id = "", product_id = "" } },
+    } })
+    h.reply("mesh.bluetooth", "pair", { ok = false, error = "timeout" })
+    labelled(ui, "button", "Pair Speaker"):click()
+    h.advance(200)
+    h.expect(ui:text()).contains("That did not work")
+end)
+
+test("every installed app can be reached by search or by showing more", function(h)
+    local ui = open(h, "Apps", installed(20))
+    h.expect(ui:text()).contains("App 12")
+    h.expect(ui:text()).lacks("App 13")
+    ui:find({ role = "button", name = "Show more" }):click()
+    h.advance(200)
+    h.expect(ui:text()).contains("App 20")
+    h.expect(ui:query({ role = "button", name = "Show more" })).missing()
+    local field = labelled(ui, "text-input", "Find an application")
+    field:type("zahr")
+    h.advance(200)
+    h.expect(ui:text()).contains("Záhrada")
+    h.expect(ui:text()).lacks("App 1")
+    labelled(ui, "text-input", "Find an application"):type("qq")
+    h.advance(200)
+    h.expect(ui:text()).contains("No matches")
+end)
+
+test("the sound page mixes each playing application", function(h)
+    local ui = open(h, "Sound", {
+        ["mesh.audio"] = { percent = 40, muted = false },
+        ["mesh.audio-devices"] = {
+            available = true, sources = {},
+            sinks = { { id = 40, name = "Speakers", default = true, volume = 40, muted = false }, { id = 41, name = "Headset", default = false, volume = 40, muted = false } },
+            streams = { { id = 70, name = "Firefox", default = false, volume = 30, muted = false } },
+        },
+    })
+    local level = labelled(ui, "slider", "Volume of Firefox")
+    h.expect(tonumber(level.value)).equals(30)
+    level:press("ArrowUp")
+    labelled(ui, "button", "Mute Firefox"):click()
+    local calls = ui:calls("mesh.audio-devices")
+    h.expect(calls[1].method).equals("set_volume")
+    h.expect(calls[1].args.id).equals(70)
+    h.expect(calls[#calls].method).equals("set_muted")
+    -- The page lists the outputs itself, so the mixer does not repeat them.
+    h.expect(ui:query({ role = "radio", name = "Headset" })).missing()
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("the sound page without device support shows no mixer", function(h)
+    local ui = open(h, "Sound", { ["mesh.audio"] = { percent = 40, muted = false }, ["mesh.audio-devices"] = { available = false } })
+    h.expect(ui:text()).lacks("Per-application volume")
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("a changed glass strength is kept as a custom style", function(h)
+    local ui = h.mount({ theme = "@mesh/liquid-glass", width = 1200, output = { width = 1320, height = 900 } })
+    h.advance(200)
+    ui:find({ role = "tab", name = "Appearance" }):click()
+    h.advance(300)
+    h.expect(ui:find({ role = "radio", name = "Theme" }).checked).equals(true)
+    labelled(ui, "slider", "Blur strength"):press("ArrowRight")
+    h.advance(400)
+    h.expect(ui:find({ role = "radio", name = "Theme" }).checked).equals(false)
+    h.expect(tonumber(labelled(ui, "slider", "Blur strength").value)).above(0)
+end)
+
+test("a service the open page does not show costs no frame", function(h)
+    local services = input_service()
+    services["mesh.power"] = { available = true, percent = 50, charging = false }
+    services["mesh.notifications"] = { available = true, dnd = false, notifications = {} }
+    local ui = open(h, "Mouse & Touchpad", services)
+    h.advance(1000)
+    local step = 0
+    local m = ui:measure("services of other pages change", function()
+        step += 1
+        h.service("mesh.power", { percent = 50 - step })
+        h.service("mesh.notifications", { dnd = step % 2 == 1 })
+    end)
+    h.expect(m.frames.max).equals(0)
+end)
+
+test("the pages work in Slovak and in a narrow window", function(h)
+    for _, tab in { "Zvuk", "Aplikácie", "Prístupnosť", "Súkromie a bezpečnosť" } do
+        local ui = open(h, tab, installed(14), SLOVAK, 620)
+        for _, line in { ui:text() } do h.expect(line).lacks("!!") end
+        for _, el in ui:all({ role = "button" }) do
+            h.expect(el.rect.x + el.rect.width <= 621).truthy()
+        end
+        h.expect(ui:diagnostics()).count(0)
+    end
+end)
+
+test("typing a new key order survives another keyboard setting changing", function(h)
+    local ui = open(h, "Keyboard")
+    ui:find({ role = "text-input", name = "Key priority" }):type("zz")
+    h.advance(100)
+    local before = labelled(ui, "text-input", "Key priority").value
+    ui:find({ role = "radio", name = "Bottom left" }):click()
+    h.advance(400)
+    h.expect(labelled(ui, "text-input", "Key priority").value).equals(before)
+end)
+
+test("a write replaced by a newer one is not a failure", function(h)
+    h.expect(outcome.failed({ status = "superseded", result = { ok = false, error = "throttled by a newer invocation" } })).equals(false)
+    h.expect(outcome.failed({ status = "failed", result = { ok = false, error = "superseded by a later write to the same setting" } })).equals(false)
+    h.expect(outcome.failed({ status = "timed_out" })).equals(true)
+    h.expect(outcome.failed({ status = "completed", result = { ok = false } })).equals(true)
+    h.expect(outcome.failed({ status = "applied", result = { ok = true } })).equals(false)
+    h.expect(outcome.failed(nil)).equals(true)
+end)
+
+test("search text folds Slovak letters", function(h)
+    h.expect(search.fold("ŠTVRŤ Ľahká čiara")).equals("stvrt lahka ciara")
+    h.expect(search.matches("Európa/Žilina", "zil")).equals(true)
+end)
