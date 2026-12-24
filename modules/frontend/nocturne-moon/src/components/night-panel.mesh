@@ -83,29 +83,18 @@
             </column>
 
             <row class="night-session">
-                {#if confirm == ""}
-                    <button class="night-session-key" onclick={onAsk("suspend")} disabled={not session_ready} aria-label={t("session.suspend")}>
-                        <icon class="night-session-glyph" name="system-suspend" size="15" />
-                        <text class="night-session-text">{t("session.suspend")}</text>
-                    </button>
-                    <button class="night-session-key" onclick={onAsk("reboot")} disabled={not session_ready} aria-label={t("session.reboot")}>
-                        <icon class="night-session-glyph" name="system-reboot" size="15" />
-                        <text class="night-session-text">{t("session.reboot")}</text>
-                    </button>
-                    <button class="night-session-key" onclick={onAsk("poweroff")} disabled={not session_ready} aria-label={t("session.poweroff")}>
-                        <icon class="night-session-glyph" name="system-shutdown" size="15" />
-                        <text class="night-session-text">{t("session.poweroff")}</text>
-                    </button>
-                {:else}
-                    <text class="night-confirm-text">{confirm_label}</text>
-                    <box class="night-fill" />
-                    <button class="night-session-key" onclick={onCancel} aria-label={t("session.cancel")}>
-                        <text class="night-session-text">{t("session.cancel")}</text>
-                    </button>
-                    <button class="night-session-key night-session-key-go" onclick={onConfirm} aria-label={confirm_label}>
-                        <text class="night-session-text">{t("session.confirm")}</text>
-                    </button>
-                {/if}
+                <button class="night-session-key" onclick={onAsk("suspend")} disabled={not session_ready} aria-label={t("session.suspend")}>
+                    <icon class="night-session-glyph" name="system-suspend" size="15" />
+                    <text class="night-session-text">{t("session.suspend")}</text>
+                </button>
+                <button class="night-session-key" onclick={onAsk("reboot")} disabled={not session_ready} aria-label={t("session.reboot")}>
+                    <icon class="night-session-glyph" name="system-reboot" size="15" />
+                    <text class="night-session-text">{t("session.reboot")}</text>
+                </button>
+                <button class="night-session-key" onclick={onAsk("poweroff")} disabled={not session_ready} aria-label={t("session.poweroff")}>
+                    <icon class="night-session-glyph" name="system-shutdown" size="15" />
+                    <text class="night-session-text">{t("session.poweroff")}</text>
+                </button>
             </row>
         </column>
     </popover>
@@ -146,13 +135,13 @@ dnd = false
 notes = {}
 note_total = 0
 session_ready = false
-confirm = ""
-confirm_label = ""
+-- The host confirms a session action: `onsession(action)` runs once the panel
+-- has closed.
+onsession = nil
 
 effect(function()
     local part = clock_model.parts().day_part
     greeting = t("night." .. (part == "night" and "late" or part))
-    if not open then confirm = "" end
 end)
 
 effect(function()
@@ -210,17 +199,9 @@ function onClear() notifications.clear() end
 function onDismiss(id) notifications.dismiss(id) end
 
 function onAsk(action)
-    confirm = action
-    confirm_label = t("session.ask_" .. action)
-end
-
-function onCancel() confirm = "" end
-
-function onConfirm()
-    local action = confirm
-    confirm = ""
+    if not open then return end
     open = false
-    if session_ready and session[action] then session[action]() end
+    if onsession then onsession(action) end
 end
 </script>
 
@@ -474,19 +455,11 @@ end
 
     .night-session-key:hover { background: var(--moon-well); color: var(--moon-ink); }
     .night-session-key:disabled { opacity: 0.45; }
-    .night-session-key-go { border-width: 1px; border-color: var(--moon-light-soft); color: var(--moon-light); }
     .night-session-glyph { width: 15px; height: 15px; color: inherit; }
 
     .night-session-text {
         height: 16px;
         font-size: 12px;
         color: inherit;
-    }
-
-    .night-confirm-text {
-        height: 18px;
-        font-size: 13px;
-        font-style: italic;
-        color: var(--moon-light);
     }
 </style>

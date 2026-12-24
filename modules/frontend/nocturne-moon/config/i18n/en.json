@@ -44,10 +44,13 @@
   "session.reboot": "Restart",
   "session.poweroff": "Shut down",
   "session.cancel": "Not yet",
-  "session.confirm": "Yes",
   "session.ask_suspend": "Sleep now?",
   "session.ask_reboot": "Restart now?",
   "session.ask_poweroff": "Shut down now?",
   "moon.network_settings": "Open Settings",
-  "night.mixer": "Per-application volume"
+  "night.mixer": "Per-application volume",
+  "session.note_suspend": "Your open apps stay as they are.",
+  "session.note_reboot": "Open apps close and unsaved work is lost.",
+  "session.note_poweroff": "Open apps close and unsaved work is lost.",
+  "session.failed": "That didn't work. Try again."
 }
