@@ -540,7 +540,8 @@ of payoff.
 - [ ] `ledger-workspace` hides its do-not-disturb button when there are no letters, so a hold cannot be released there.
 - [ ] Check that `zenith-dashboard`'s one-second track ticker stops while the dashboard is hidden.
 - [ ] Finish the remaining shell artboard details: Tapedeck's file shortcuts and the context-menu and dialog treatments. [Design](../.planning/todos/pending/2026-11-08-settings-and-shell-surfaces.md).
-- [ ] **Per-window data:** `mesh.wm`/`mesh.apps` publish no window list, so `@mesh/window-switcher` shows one row per application. Add a `windows` state (id, title, app, workspace, focus order) and `focus_window(id)`, implement them in `hyprland-wm`, then list windows in most-recently-used order.
+- [ ] Owner approval: `service.wm.control` for `@mesh/window-switcher` in `config/module.json`; without it Enter activates the window's application instead of the exact window.
+- [ ] Check `@mesh/window-switcher` on live Hyprland: `focus_window` over the request socket, and order and selection while the overlay holds keyboard focus. Only mocked so far.
 - [ ] Give market quotes a typed `mesh.quotes` interface and move Orbit's and Dark Modern's market cards to it; `mesh.insights.cards` is an untyped JSON string that names neither instrument nor window.
 - [ ] Extend insights usage history to 49 or more days so Orbit's activity grid can match the reference; the provider keeps 30 daily totals.
 - [ ] Component harness: remount with the same scoped storage, so persistence is tested through the component; each `h.mount()` gets a fresh state directory.
