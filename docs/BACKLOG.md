@@ -361,8 +361,8 @@ at the top of this file; prefer it over further single-pass scoping.
 
 - [ ] Confirm on the owner's Hyprland session that the shell stays on the GPU: after restarting it on a build with GPU fault recovery, run `mesh-shell debug render-path` at rest and after a compile-heavy stretch. The 2026-12-16 fault-recovery entry (performance log) explains the old permanent fallback but the live cause was never read from its log. A worker stuck forever in a driver call still leaves the path suspended and blocks shell exit on the join.
 - [ ] CPU/SHM mode repaints a whole in-surface glass panel for a small change inside it: one Amber console cursor blink costs about 37 ms of raster-worker time at 2880x1800 with Liquid Glass (SkSL lens on the CPU, 2026-12-16 idle entry). Bound blur-expanded damage to the changed node's sampling radius, or cache the lens output per panel.
-- [ ] Meters fed by `mesh.system` no longer glide in Frost, Material and Observatory. Check the same in Prism and Cyanotype, and what still costs Observatory about 1.6% of a core at rest (2026-12-24 performance log). Layout-animation stage 4 above would make gliding affordable again.
-- [ ] Find why one boolean class toggle in `prompt-shell`'s `line.mesh` cost about 30 ms of CPU while the same toggle in `amber-console` is nearly free (2026-12-24 performance log). The cursor no longer uses it, but the slow path is probably a rebuild that other modules hit.
+- [ ] Meters fed by `mesh.system` no longer glide in Frost, Material and Observatory. Check the same in Prism, and re-measure what Observatory costs at rest now that its charts are single shapes (2026-12-24 performance log). Layout-animation stage 4 above would make gliding affordable again.
+- [ ] A theme's `node { transition: none }` does not override Material's default transition in a running shell, though it does in the component harness (`@mesh/prompt`, probably `@mesh/amber-crt`), so every state change there animates for about 240 ms.
 - [ ] Decorative stepped loops cost 1.5–4% of a core at rest (Phosphor sweep and ping, Nocturne twinkle: 4 frames a second each). Pause `animation: … infinite` on a surface the session has left idle, or give authors a per-animation frame budget.
 - [ ] Diagnose the intermittent launcher scroll pixel change outside the viewport. Capture header resources and animation state when the comparison fails.
 - [ ] A window resize still costs ~17 ms of shell-thread time per frame on Settings (`live_scroll_resize_load`): after the relayout every pass walks the whole tree (frame snapshot capture, retained fingerprints, display-list rebuild, annotation). Scope them to the layout's changed set.
@@ -533,8 +533,9 @@ of payoff.
 - [ ] Add component tests for the modules that still have none, by priority: `language-widget`/`language-popover`, `app-launcher` (needs a host to mount in), `debug-inspector`, `folio-footnotes`, `spool-workspace`, `observatory-instruments`, `navigation-bar`, `halo-orb`. The last two rounds found 22 user-visible bugs in 25 modules.
 - [ ] A service first read inside a handler reads as unavailable until its next publication; `prompt-shell` and `amber-console` read at setup to avoid it. The core cause is not confirmed.
 - [ ] `el:click()` does nothing on links inside a Prose note popover in component tests, while `el:tap()` works. Not investigated.
-- [ ] `ledger-workspace` hides its do-not-disturb button when there are no letters, so a hold cannot be released there.
-- [ ] Check that `zenith-dashboard`'s one-second track ticker stops while the dashboard is hidden.
+- [ ] Cyanotype's drawing polls its size every 5 s because element metrics are not observed; make them, or the surface's logical size, reactive.
+- [ ] Expose a surface's visibility to scripts so tickers can stop while hidden (`zenith-dashboard`'s media page).
+- [ ] Observatory's lunar almanac keeps the date it was mounted with after midnight.
 - [ ] Owner approval: `service.wm.control` for `@mesh/window-switcher` in `config/module.json`; without it Enter activates the window's application instead of the exact window.
 - [ ] Check `@mesh/window-switcher` on live Hyprland: `focus_window` over the request socket, and order and selection while the overlay holds keyboard focus. Only mocked so far.
 - [ ] Give market quotes a typed `mesh.quotes` interface and move Orbit's and Dark Modern's market cards to it; `mesh.insights.cards` is an untyped JSON string that names neither instrument nor window.

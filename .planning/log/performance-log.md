@@ -14046,3 +14046,20 @@ The D9 workloads and the Settings scroll gate, three runs each, on `1ea5f3247`
 The binaries were run directly: `tools/check-performance` builds each package
 with its own feature set and ran out of disk before measuring. Its other gates
 have not run on this tree.
+
+## 2026-12-24 — Instrument shells repaint less
+
+Release binary, component harness, 1920x1080 for Observatory and the default
+output for the others, 10 measured runs. Frame and node counts only: other work
+was running, so no times are quoted.
+
+| Workload | Before | After |
+| --- | --- | --- |
+| Observatory, nodes visited per system reading | 11,065 (10,822–11,372), tree build | 510 (510–2,513), no build |
+| Cyanotype, frames per second of playback | 17 | 1–2 |
+| Phosphor Scope, frames per second of playback | 25 | 9–10 |
+
+The `prompt-shell` cursor cost recorded earlier was Material's default 240 ms
+opacity transition on every blink, not a rebuild. Headless `prompt`, 15 s, one
+sample each: 324 surface commits with the old timer, 30 with the timer and
+`transition: none`, 31 with the shipped CSS blink.
