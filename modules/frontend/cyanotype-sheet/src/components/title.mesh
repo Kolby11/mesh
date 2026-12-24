@@ -193,7 +193,7 @@ net = computed(function()
     end
     local name = link.ssid ~= "" and link.ssid or t("net.wifi")
     return {
-        label = upper(name) .. " · " .. link.strength .. "%",
+        label = upper(name) .. " · " .. mesh.locale.format_percent(link.strength),
         hint = t("net.wifi_hint", { name = name, signal = link.strength }),
     }
 end)
@@ -206,7 +206,7 @@ pwr = computed(function()
     end
     local level = cell.percent
     return {
-        label = level .. "%" .. (cell.charging and (" · " .. t("pwr.charging")) or ""),
+        label = mesh.locale.format_percent(level) .. (cell.charging and (" · " .. t("pwr.charging")) or ""),
         hint = t(cell.charging and "pwr.hint_charging" or "pwr.hint", { value = level }),
         low = cell.low,
     }

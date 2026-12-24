@@ -252,6 +252,8 @@ test("the title block reads in Slovak", function(h)
     h.expect(meter_labels(ui)).equals({
         "Hlasitosť 40 %. Kliknutím stlmíte, posúvaním upravíte", "Batéria 64 %", "Zaťaženie procesora 25 %",
     })
+    h.expect(label(ui, { class = "tb-net" })).equals("SIEŤ ATTIC · 55 %. Otvoriť Nastavenia")
+    h.expect(label(ui, { class = "tb-pwr" })).equals("NAP. 64 %. Otvoriť Nastavenia")
     h.expect(ui:find({ role = "button", name = "HRAŤ" })).exists()
     ui:find({ ref = "cyRevisions" }):tap()
     h.expect(ui:text()).contains("TABUĽKA ZMIEN")
