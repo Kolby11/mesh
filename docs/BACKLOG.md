@@ -535,7 +535,6 @@ of payoff.
 
 ## First-wave follow-ups (2026-12-24)
 
-- [ ] Add `@mesh/window-switcher`, `@mesh/xdg-default-apps` and `@mesh/xdg-autostart` to `@mesh/glass` (inherited by Liquid Glass and Bubblegum) and `@mesh/glass-chooser`; every other shell with Settings has the providers. Left out of the owner's live shell until they have run once.
 - [ ] Add component tests for `halo-orb`, `cyanotype-sheet` and `dnd-widget`; they have none, which hid the missing notifications contract.
 - [ ] A service first read inside a handler reads as unavailable until its next publication; `prompt-shell` and `amber-console` read at setup to avoid it. The core cause is not confirmed.
 - [ ] `el:click()` does nothing on links inside a Prose note popover in component tests, while `el:tap()` works. Not investigated.
@@ -551,7 +550,7 @@ of payoff.
 - [ ] Material widget grid: an edit made with the picker open stores the layout reflowed to the narrower grid. The grid now follows the work area, but the picker's width is still subtracted.
 - [ ] Material widget grid toward the 08 artboard: height resize, more widget kinds, drag from picker, undo. [Design](../.planning/todos/pending/2026-10-27-reference-shells.md).
 - [ ] Host `@mesh/volume-mixer` in `compact-controls` minimal and lickintosh (its fixed-height column clips additions), `sorbet-workspace`, the Settings audio page, `tapedeck-deck`, `dynamic-island` and `paper-margin`.
-- [ ] Run `@mesh/local-tasks`, `@mesh/ics-calendar`, `@mesh/xdg-default-apps` and `@mesh/xdg-autostart` in a real shell with throwaway XDG directories; the component harness starts no backends.
+- [ ] Use `@mesh/ics-calendar`, `@mesh/xdg-default-apps` and `@mesh/xdg-autostart` in a real shell with throwaway XDG directories: pick up an `.ics` file, change a default, add and disable a startup entry. They start and list cleanly headless, but no change has been made through them.
 - [ ] `ics-calendar`: interpret TZID, RECURRENCE-ID overrides and BYMONTHDAY/BYSETPOS; such times are read as local and such rules publish only the first occurrence.
 - [ ] **Island gaps left:** window-preview overview, screenshot/OCR flows, a shader reveal, one island per output, and the file shelf, which is blocked: components have no drop target or file source.
 - [ ] Publish `mesh.keybinds` to any consumer, not only while `@mesh/keybind-help` is visible (`sync_keybind_service_state`), so the island can list shell keybinds.
