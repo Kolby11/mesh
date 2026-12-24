@@ -3,7 +3,7 @@
         <text class="name">{t("trackIndex")}</text>
         <row class="index-pads">
             {#for pad in pads key={pad.percent}}
-                <button class="index-pad" disabled={not seekable} aria-label={t("jumpTo", {percent = pad.percent})} onclick={jump(pad.percent)}>{pad.percent}%</button>
+                <button class="index-pad" disabled={not seekable} aria-label={t("jumpTo", {percent = pad.percent})} onclick={jump(pad.percent)}><text aria-hidden="true">{pad.percent}%</text></button>
             {/for}
         </row>
     </column>

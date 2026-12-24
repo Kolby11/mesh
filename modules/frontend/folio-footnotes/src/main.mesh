@@ -2,23 +2,23 @@
     <row class="fn-notes" aria-label={t("notes.label")}>
         <row class="fn-notes-side fn-notes-left">
             <row class="fn-note" hidden={not battery_present} title={battery_title}>
-                <text class="fn-note-mark">1</text>
+                <text aria-hidden="true" class="fn-note-mark">1</text>
                 <text class="fn-note-text" class:fn-note-alert={battery_low}>{battery_label}</text>
             </row>
-            <button class="fn-note fn-note-button" onclick={onMute} onscroll={onVolumeScroll} title={t("notes.volume_hint")} aria-label={volume_aria} aria-pressed={volume_muted}>
-                <text class="fn-note-mark">{mark(2)}</text>
+            <button class="fn-note fn-note-button" onclick={onMute} onscroll={onVolumeScroll} disabled={not volume_ready} title={t("notes.volume_hint")} aria-label={volume_aria} aria-pressed={volume_muted}>
+                <text aria-hidden="true" class="fn-note-mark">{mark(2)}</text>
                 <text class="fn-note-text" class:fn-note-struck={volume_muted}>{volume_label}</text>
             </button>
             <button class="fn-note fn-note-button" onclick={onHoldLetters} disabled={not letters_ready} title={letters_hint} aria-label={letters_hint} aria-pressed={letters_held}>
-                <text class="fn-note-mark">{mark(3)}</text>
+                <text aria-hidden="true" class="fn-note-mark">{mark(3)}</text>
                 <text class="fn-note-text">{letters_label}</text>
             </button>
             <row class="fn-note fn-note-wide" title={network_label}>
-                <text class="fn-note-mark">{mark(4)}</text>
+                <text aria-hidden="true" class="fn-note-mark">{mark(4)}</text>
                 <text class="fn-note-text fn-note-clip">{network_label}</text>
             </row>
             <row class="fn-note fn-note-optional" hidden={not system_present}>
-                <text class="fn-note-mark">{mark(5)}</text>
+                <text aria-hidden="true" class="fn-note-mark">{mark(5)}</text>
                 <text class="fn-note-text">{memory_label}</text>
             </row>
         </row>
@@ -28,7 +28,7 @@
             {#for page in pages key={page.id}}
                 <button class="fn-page" class:fn-page-active={page.active} class:fn-page-occupied={page.occupied}
                     onclick={onWorkspace(page.id)} title={page.label} aria-label={page.label} aria-pressed={page.active}>
-                    <text class="fn-page-number" class:fn-page-number-active={page.active}>{page.number}</text>
+                    <text aria-hidden="true" class="fn-page-number" class:fn-page-number-active={page.active}>{page.number}</text>
                 </button>
             {/for}
             <text class="fn-pages-dash" aria-hidden="true">—</text>
@@ -80,6 +80,7 @@ battery_title = ""
 volume_label = ""
 volume_aria = ""
 volume_muted = false
+volume_ready = false
 network_label = ""
 system_present = false
 memory_label = ""
@@ -125,6 +126,7 @@ end)
 effect(function()
     local output = audio.volume()
     volume_muted = output.muted
+    volume_ready = output.available
     if not output.available then
         volume_label = upper(t("notes.volume_none"))
         volume_aria = t("notes.volume_none")

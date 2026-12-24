@@ -126,7 +126,7 @@
                     <text class="gk-script gk-link-text">{t("notes.erase")}</text>
                 </button>
                 <box class="gk-grow" />
-                <button class="gk-link" class:gk-link-on={inbox.dnd} onclick={onQuiet} aria-pressed={inbox.dnd} title={t("notes.quiet_hint")}>
+                <button class="gk-link" class:gk-link-on={inbox.dnd} onclick={onQuiet} disabled={not inbox.available} aria-pressed={inbox.dnd} title={t("notes.quiet_hint")}>
                     <text class="gk-script gk-link-text">{inbox.dnd and t("notes.quiet_on") or t("notes.quiet")}</text>
                 </button>
             </row>

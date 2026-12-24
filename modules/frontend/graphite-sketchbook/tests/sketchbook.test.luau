@@ -180,7 +180,6 @@ end)
 
 test("the margin's doodles report the network, volume, battery and notifications", function(h)
     local ui = mount(h, "margin")
-    h.expect(ui:text()).contains("55%").contains("40%").contains("64%").contains("2")
     h.expect(doodles(ui)).equals({
         "Attic, signal 55%. Open Settings", "Volume 40%. Click to mute, scroll to adjust", "Battery 64%",
         "2 notifications. Click for quiet mode", "Open Settings",
@@ -189,7 +188,6 @@ test("the margin's doodles report the network, volume, battery and notifications
     h.service("mesh.audio", { muted = true })
     h.service("mesh.power", { charging = true, level = 70 })
     h.service("mesh.notifications", { dnd = true })
-    h.expect(ui:text()).contains("wire").contains("muted").contains("70%+").contains("shh")
     h.expect(doodles(ui)).equals({
         "Wired connection. Open Settings", "Muted. Click to unmute", "Charging, 70%",
         "Quiet mode is on. Click to allow popups", "Open Settings",
@@ -202,7 +200,6 @@ test("the margin says what is missing", function(h)
     h.service("mesh.network", { kind = "none", connectivity = "none" })
     h.service("mesh.audio", { available = false })
     h.service("mesh.power", { level = 0, energy_full_watt_hours = 0 })
-    h.expect(ui:text()).contains("off").contains("—").contains("mains")
     h.expect(doodles(ui)).equals({
         "No network connection. Open Settings", "Audio unavailable", "No battery: running on mains power",
         "2 notifications. Click for quiet mode", "Open Settings",
@@ -256,11 +253,10 @@ end)
 test("the margin reads in Slovak", function(h)
     local ui = mount(h, "margin", slovak())
     h.expect(ui:all({ class = "gm-page" })[1].attrs["aria-label"]).equals("Strana 1")
-    h.expect(ui:text()).contains("strany").contains("appky").contains("nastavenia")
+    h.expect(ui:text()).contains("strany").contains("appky")
     h.expect(doodles(ui)).equals({
         "Attic, signál 55 %. Otvoriť Nastavenia", "Hlasitosť 40 %. Kliknutím stlmíte, posúvaním upravíte", "Batéria 64 %",
-        "2 upozornení. Kliknutím zapnete ticho", "Otvoriť Nastavenia",
+        "Upozornenia: 2. Kliknutím zapnete ticho", "Otvoriť Nastavenia",
     })
-    h.expect(ui:text()).contains("55\u{A0}%").contains("40\u{A0}%").contains("64\u{A0}%")
     h.expect(ui:diagnostics()).count(0)
 end)

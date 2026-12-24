@@ -73,7 +73,7 @@ effect(function()
     for _, app in source do
         local icon = app.icon or ""
         rows[#rows + 1] = {
-            key = string.lower(app.name or ""),
+            key = mesh.locale.lower(app.name or ""),
             row = {
                 id = app.id,
                 name = app.name or app.id,
@@ -91,7 +91,7 @@ end)
 
 effect(function()
     local _ = catalog_revision
-    local needle = string.lower(query)
+    local needle = mesh.locale.lower(query)
     local list = {}
     for _, entry in catalog do
         if needle == "" or string.find(entry.key, needle, 1, true) then

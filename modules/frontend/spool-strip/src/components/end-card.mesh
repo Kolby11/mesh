@@ -11,7 +11,7 @@
                     <icon class="endcard-glyph" name="system-reboot" size="16" />
                     <text class="endcard-text">{t("end.reboot")}</text>
                 </button>
-                <button class="endcard-row breaker-row-danger" onclick={onAsk("poweroff")} disabled={not ready} aria-label={t("end.poweroff")}>
+                <button class="endcard-row endcard-row-danger" onclick={onAsk("poweroff")} disabled={not ready} aria-label={t("end.poweroff")}>
                     <icon class="endcard-glyph" name="system-shutdown" size="16" />
                     <text class="endcard-text">{t("end.poweroff")}</text>
                 </button>
@@ -21,7 +21,7 @@
                     <button class="endcard-row" onclick={onCancel} aria-label={t("end.cancel")}>
                         <text class="endcard-text">{t("end.cancel")}</text>
                     </button>
-                    <button class="endcard-row breaker-row-danger" onclick={onConfirm} aria-label={ask_text}>
+                    <button class="endcard-row endcard-row-danger" onclick={onConfirm} aria-label={ask_text}>
                         <text class="endcard-text">{t("end.confirm")}</text>
                     </button>
                 </row>

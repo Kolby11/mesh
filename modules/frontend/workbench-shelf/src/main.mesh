@@ -12,7 +12,7 @@
                 {#for bin in bins key={bin.id}}
                     <button class="shelf-bin" class:shelf-bin-busy={bin.occupied and not bin.active} class:shelf-bin-active={bin.active} onclick={onWorkspace(bin.id)} title={bin.label} aria-label={bin.label} aria-pressed={bin.active}>
                         <box class="shelf-bin-label">
-                            <text class="shelf-bin-number">{bin.number}</text>
+                            <text aria-hidden="true" class="shelf-bin-number">{bin.number}</text>
                         </box>
                     </button>
                 {/for}
@@ -21,7 +21,7 @@
             <button class="shelf-toolbox" ref="glassLauncher" aria-haspopup="true" title={t("shelf.apps")} aria-label={t("shelf.apps")}>
                 <box class="shelf-toolbox-handle" aria-hidden="true" />
                 <box class="shelf-toolbox-body">
-                    <text class="shelf-toolbox-text">{t("shelf.tools")}</text>
+                    <text aria-hidden="true" class="shelf-toolbox-text">{t("shelf.tools")}</text>
                 </box>
                 <Launcher side="bottom" />
             </button>

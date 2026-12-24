@@ -28,8 +28,8 @@
 
         <row class="fr-desks" aria-label={t("bar.desks")}>
             {#for desk in desks key={desk.id}}
-                <button class="fr-desk" class:fr-desk-on={desk.active} onclick={onDesk(desk.id)} title={desk.label} aria-label={desk.label} aria-pressed={desk.active}>
-                    <text class="fr-desk-text">{desk.glyph}</text>
+                <button class="fr-desk" class:fr-desk-on={desk.active} onclick={onDesk(desk.id)} disabled={not desks_ready} title={desk.label} aria-label={desk.label} aria-pressed={desk.active}>
+                    <text aria-hidden="true" class="fr-desk-text">{desk.glyph}</text>
                 </button>
             {/for}
         </row>
@@ -40,7 +40,7 @@
             </box>
             <button class="fr-tray-item" hidden={notice_count == 0} onclick={onClearNotices} title={notice_label} aria-label={notice_label}>
                 <icon class="fr-tray-glyph" name="notifications" size="18" />
-                <text class="fr-tray-count">{tostring(notice_count)}</text>
+                <text aria-hidden="true" class="fr-tray-count">{tostring(notice_count)}</text>
             </button>
             <box class="fr-tray-item fr-tray-static" title={net.label} aria-label={net.label}>
                 <icon class="fr-tray-glyph" name={net.icon} size="18" />
@@ -50,7 +50,7 @@
             </button>
             <box class="fr-tray-item fr-tray-static" hidden={not battery.present} title={battery.label} aria-label={battery.label}>
                 <icon class="fr-tray-glyph" name={battery.icon} size="18" />
-                <text class="fr-tray-count" font-features="tnum">{battery.text}</text>
+                <text aria-hidden="true" class="fr-tray-count" font-features="tnum">{battery.text}</text>
             </box>
             <column class="fr-clock" title={date_label} aria-label={date_label}>
                 <text class="fr-clock-line" font-features="tnum">{clock}</text>
@@ -80,7 +80,7 @@
                                 <text class="fr-empty" hidden={session_ready}>{t("off.unavailable")}</text>
                                 <box class="fr-spring" />
                                 <box class="fr-sep" aria-hidden="true" />
-                                <button class="fr-row fr-row-short" onclick={onOffCancel} aria-label={t("off.cancel")}>
+                                <button class="fr-row fr-row-short" ref="offCancel" onclick={onOffCancel} aria-label={t("off.cancel")}>
                                     <icon class="fr-row-glyph-small" name="go-previous" size="16" />
                                     <text class="fr-row-name">{t("off.cancel")}</text>
                                 </button>
@@ -116,7 +116,7 @@
                                 </column>
                             </scroll-area>
                             <box class="fr-sep" aria-hidden="true" />
-                            <button class="fr-row fr-row-short" onclick={onBack} aria-label={t("menu.back")}>
+                            <button class="fr-row fr-row-short" ref="menuBack" onclick={onBack} aria-label={t("menu.back")}>
                                 <icon class="fr-row-glyph-small" name="go-previous" size="16" />
                                 <text class="fr-row-name">{t("menu.back")}</text>
                             </button>
@@ -149,7 +149,7 @@
                             <text class="fr-empty" hidden={#pinned + #recent > 0}>{t("menu.empty")}</text>
                             <box class="fr-spring" />
                             <box class="fr-sep" aria-hidden="true" />
-                            <button class="fr-row fr-row-short" onclick={onAll} aria-label={t("menu.all")}>
+                            <button class="fr-row fr-row-short" ref="menuAll" onclick={onAll} aria-label={t("menu.all")}>
                                 <icon class="fr-row-glyph-small" name="go-next" size="16" />
                                 <text class="fr-row-name">{t("menu.all")}</text>
                             </button>
@@ -170,7 +170,7 @@
                         <text class="fr-user-name">{user_name}</text>
                     </row>
                     {#if shells_open}
-                        <button class="fr-link" onclick={onShellsBack} aria-label={t("menu.back")}>
+                        <button class="fr-link" ref="shellsBack" onclick={onShellsBack} aria-label={t("menu.back")}>
                             <icon class="fr-link-glyph" name="go-previous" size="16" />
                             <text class="fr-link-name">{t("menu.back")}</text>
                         </button>
@@ -189,7 +189,7 @@
                             <button class="fr-link" role="menuitem" onclick={onSettings} title={t("menu.appearance_hint")} aria-label={t("menu.settings")}>
                                 <text class="fr-link-name">{t("menu.settings")}</text>
                             </button>
-                            <button class="fr-link" role="menuitem" onclick={onShell} aria-label={t("menu.shell")}>
+                            <button class="fr-link" role="menuitem" ref="menuShells" onclick={onShell} aria-label={t("menu.shell")}>
                                 <text class="fr-link-name">{t("menu.shell")}</text>
                             </button>
                             <button class="fr-link" role="menuitem" onclick={onShortcuts} aria-label={t("menu.shortcuts")}>
@@ -197,7 +197,7 @@
                             </button>
                             <box class="fr-side-sep" aria-hidden="true" />
                             {#for desk in desks key={desk.id}}
-                                <button class="fr-link" role="menuitem" onclick={onMenuDesk(desk.id)} aria-label={desk.menu_label}>
+                                <button class="fr-link" role="menuitem" onclick={onMenuDesk(desk.id)} disabled={not desks_ready} aria-label={desk.menu_label}>
                                     <text class="fr-link-name">{desk.menu_label}</text>
                                 </button>
                             {/for}
@@ -205,7 +205,7 @@
                         <box class="fr-spring" />
                     {/if}
                     <row class="fr-power">
-                        <button class="fr-power-off" onclick={onOff} aria-label={t("menu.off")}>
+                        <button class="fr-power-off" ref="menuOff" onclick={onOff} aria-label={t("menu.off")}>
                             <text class="fr-power-text">{t("menu.off")}</text>
                         </button>
                         <button class="fr-power-lock" onclick={onLock} title={t("menu.lock")} aria-label={t("menu.lock")}>
@@ -333,10 +333,12 @@ recent = computed(function()
     return list
 end)
 
+desks_ready = computed(function() return workspaces.status().available end)
+
 desks = computed(function()
     local state = workspaces.status()
     local highest = 4
-    local active = 1
+    local active = 0
     if state.available then
         active = state.active
         for _, workspace in workspaces.list() do
@@ -483,8 +485,24 @@ function onSearchKey(event)
     if event and event.key == "Enter" and #results > 0 then onLaunch(results[1].id) end
 end
 
-function onAll() all_open = true end
-function onBack() all_open = false end
+-- The pane swap removes the button that held focus, which would otherwise leave
+-- the menu; the replacement exists once the swap has rendered.
+local function focus_after_swap(name)
+    task.spawn(function()
+        task.sleep(60)
+        local target = refs[name]
+        if menu_open and target then target:focus() end
+    end)
+end
+
+function onAll()
+    all_open = true
+    focus_after_swap("menuBack")
+end
+function onBack()
+    all_open = false
+    focus_after_swap("menuAll")
+end
 
 function onSettings()
     menu_open = false
@@ -496,8 +514,14 @@ function onShortcuts()
     pcall(mesh.shell.toggle_surface, "@mesh/keybind-help")
 end
 
-function onShell() shells_open = true end
-function onShellsBack() shells_open = false end
+function onShell()
+    shells_open = true
+    focus_after_swap("shellsBack")
+end
+function onShellsBack()
+    shells_open = false
+    focus_after_swap("menuShells")
+end
 
 function onPickShell(id)
     menu_open = false
@@ -518,8 +542,14 @@ function onLock()
     session_lock.lock()
 end
 
-function onOff() power_open = true end
-function onOffCancel() power_open = false end
+function onOff()
+    power_open = true
+    focus_after_swap("offCancel")
+end
+function onOffCancel()
+    power_open = false
+    focus_after_swap("menuOff")
+end
 
 local function leave(action)
     menu_open = false
@@ -618,9 +648,10 @@ end
 
     .fr-task {
         width: 58px;
+        min-width: 32px;
         height: 40px;
         padding: 0;
-        flex-shrink: 0;
+        flex-shrink: 1;
         align-items: center;
         justify-content: center;
         border: 1px solid transparent;

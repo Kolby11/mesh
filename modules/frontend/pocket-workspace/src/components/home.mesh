@@ -98,7 +98,7 @@ local function tick()
     hours = time.hh
     minutes = time.mm
     date_label = mesh.locale.format_date(time.now, "full")
-    clock_label = hours .. ":" .. minutes .. ", " .. date_label
+    clock_label = time.time .. ", " .. date_label
 end
 tick()
 task.every(60000, tick, { align = "minute" })

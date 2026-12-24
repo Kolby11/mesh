@@ -59,12 +59,12 @@ end
 
 local function matches(needle, row)
     if needle == "" then return true end
-    local haystack = string.lower(table.concat({ row.label, row.description, row.chord, row.surface }, " "))
+    local haystack = mesh.locale.lower(table.concat({ row.label, row.description, row.chord, row.surface }, " "))
     return string.find(haystack, needle, 1, true) ~= nil
 end
 
 effect(function()
-    local needle = string.lower(query)
+    local needle = mesh.locale.lower(query)
     local by_id, order = {}, {}
     for _, entry in keybinds.entries or {} do
         local id, title

@@ -102,7 +102,7 @@ local function tick()
         list[index] = { id = index, char = char, colon = char == ":" }
     end
     clock_cells = list
-    clock_label = parts.hh .. ":" .. parts.mm
+    clock_label = parts.time
     date_label = mesh.locale.upper(mesh.locale.format_date(parts.now, "medium"))
     weekday = mesh.locale.upper(t("day." .. tostring(parts.weekday)))
 end
