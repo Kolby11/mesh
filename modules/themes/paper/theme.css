@@ -209,3 +209,25 @@ scroll::track {
 scroll::thumb {
   border: 1px solid transparent;
 }
+
+/* Menus and dialogs are ruled paper slips: square, hairline, with the chosen row printed in reverse. */
+@module "@mesh/overlay-kit" {
+  :root {
+    --overlay-surface: var(--color-surface);
+    --overlay-border: var(--color-outline);
+    --overlay-radius: 0px;
+    --overlay-shadow: none;
+    --overlay-menu-padding: 4px;
+    --overlay-item-radius: 0px;
+    --overlay-item-hover: var(--color-surface-container-high);
+    --overlay-item-active: var(--color-on-surface);
+    --overlay-item-active-text: var(--color-surface);
+    --overlay-title-weight: 500;
+    --overlay-title-size: 18px;
+    --overlay-button-radius: 0px;
+    --overlay-button-fill: var(--color-surface);
+    --overlay-button-primary: var(--color-on-surface);
+    --overlay-button-primary-text: var(--color-surface);
+    --overlay-field-radius: 0px;
+  }
+}

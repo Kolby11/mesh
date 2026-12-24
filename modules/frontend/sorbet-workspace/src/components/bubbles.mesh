@@ -2,7 +2,7 @@
     <box class="sorbet-cluster" aria-label={t("cluster.label")} role="toolbar">
         <row class="sorbet-bubble sorbet-b-clock" title={date_label} aria-label={t("cluster.clock", { time = clock })}>
             <column class="sorbet-face sorbet-face-clock">
-                <text class="sorbet-clock-time">{clock}</text>
+                <text class="sorbet-clock-time" class:sorbet-clock-time-long={clock_long}>{clock}</text>
                 <text class="sorbet-clock-day">{weekday}</text>
             </column>
             <column class="sorbet-detail">
@@ -11,25 +11,25 @@
             </column>
         </row>
 
-        <column class="sorbet-bubble sorbet-b-music" aria-label={music_label}>
+        <column class="sorbet-bubble sorbet-b-music" aria-label={music.label}>
             <row class="sorbet-face sorbet-face-music">
                 <box class="sorbet-art">
-                    <image class="sorbet-art-image" src={art} hidden={art == ""} alt="" />
-                    <icon class="sorbet-glyph-big" name={playing and "media-playback-start" or "audio-x-generic"} size="34" hidden={art ~= ""} />
+                    <image class="sorbet-art-image" src={music.art} hidden={music.art == ""} alt="" />
+                    <icon class="sorbet-glyph-big" name={music.playing and "media-playback-start" or "audio-x-generic"} size="34" hidden={music.art ~= ""} />
                 </box>
             </row>
             <column class="sorbet-detail sorbet-detail-card">
-                <text class="sorbet-detail-title sorbet-ellipsis">{track_title}</text>
-                <text class="sorbet-detail-sub sorbet-ellipsis">{track_artist}</text>
+                <text class="sorbet-detail-title sorbet-ellipsis">{music.title}</text>
+                <text class="sorbet-detail-sub sorbet-ellipsis">{music.artist}</text>
                 <row class="sorbet-mini-row">
-                    <button class="sorbet-mini" onclick={previous} disabled={not media_ready} aria-label={t("media.previous")} title={t("media.previous")}><icon name="media-skip-backward" size="16" /></button>
-                    <button class="sorbet-mini sorbet-mini-main" onclick={playPause} disabled={not media_ready} aria-label={playing and t("media.pause") or t("media.play")} title={playing and t("media.pause") or t("media.play")}><icon name={playing and "media-playback-pause" or "media-playback-start"} size="18" /></button>
-                    <button class="sorbet-mini" onclick={nextTrack} disabled={not media_ready} aria-label={t("media.next")} title={t("media.next")}><icon name="media-skip-forward" size="16" /></button>
+                    <button class="sorbet-mini" onclick={previous} disabled={not music.ready} aria-label={t("media.previous")} title={t("media.previous")}><icon name="media-skip-backward" size="16" /></button>
+                    <button class="sorbet-mini sorbet-mini-main" onclick={playPause} disabled={not music.ready} aria-label={music.toggle} title={music.toggle}><icon name={music.icon} size="18" /></button>
+                    <button class="sorbet-mini" onclick={nextTrack} disabled={not music.ready} aria-label={t("media.next")} title={t("media.next")}><icon name="media-skip-forward" size="16" /></button>
                 </row>
             </column>
         </column>
 
-        <column class="sorbet-bubble sorbet-b-spaces" aria-label={t("cluster.spaces", { id = tostring(active_space) })}>
+        <column class="sorbet-bubble sorbet-b-spaces" aria-label={t("cluster.spaces", { id = active_space })}>
             <column class="sorbet-face sorbet-face-spaces">
                 <text class="sorbet-space-number">{active_space}</text>
                 <text class="sorbet-space-word">{t("cluster.space")}</text>
@@ -45,14 +45,14 @@
 
         <row class="sorbet-bubble sorbet-b-volume" onscroll={onVolumeScroll} aria-label={volume_label}>
             <column class="sorbet-face sorbet-face-volume">
-                <button class="sorbet-icon-button" onclick={toggleMute} disabled={not audio_ready} aria-pressed={muted} aria-label={muted and t("volume.unmute") or t("volume.mute")} title={muted and t("volume.unmute") or t("volume.mute")}>
-                    <icon class="sorbet-glyph" name={volume_icon} size="26" />
+                <button class="sorbet-icon-button" onclick={toggleMute} disabled={not output.available} aria-pressed={output.muted} aria-label={t(output.muted and "volume.unmute" or "volume.mute")} title={t(output.muted and "volume.unmute" or "volume.mute")}>
+                    <icon class="sorbet-glyph" name={output.icon} size="26" />
                 </button>
                 <text class="sorbet-figure">{volume_text}</text>
             </column>
             <row class="sorbet-detail sorbet-detail-row">
-                {#if audio_ready}
-                    <slider class="sorbet-slider" value={volume} min="0" max="100" onchange={setVolume} aria-label={t("volume.label")} />
+                {#if output.available}
+                    <slider class="sorbet-slider" value={output.percent} min="0" max="100" onchange={setVolume} aria-label={t("volume.label")} />
                 {:else}
                     <text class="sorbet-volume-note">{t("volume.none")}</text>
                 {/if}
@@ -61,8 +61,8 @@
 
         <column class="sorbet-bubble sorbet-b-status" aria-label={network_label .. ", " .. battery_label}>
             <column class="sorbet-face sorbet-face-status">
-                <icon class="sorbet-glyph-small" name={network_icon} size="20" />
-                <icon class="sorbet-glyph-small" name={battery_icon} size="20" />
+                <icon class="sorbet-glyph-small" name={link.icon} size="20" />
+                <icon class="sorbet-glyph-small" name={cell.present and cell.icon or "battery-full-charging"} size="20" />
             </column>
             <column class="sorbet-detail sorbet-detail-card sorbet-detail-small">
                 <text class="sorbet-detail-title sorbet-ellipsis-short">{network_label}</text>
@@ -77,9 +77,9 @@
         </button>
 
         <button class="sorbet-bubble sorbet-b-notes sorbet-labeled" ref="sorbetNotes" aria-haspopup="true" title={notes_label} aria-label={notes_label}>
-            <icon class="sorbet-glyph" name={dnd and "notifications-disabled" or "notifications"} size="26" />
+            <icon class="sorbet-glyph" name={inbox.icon} size="26" />
             <text class="sorbet-caption">{t("notes.short")}</text>
-            <box class="sorbet-count" hidden={note_count == 0}><text class="sorbet-count-text">{note_count}</text></box>
+            <box class="sorbet-count" hidden={inbox.count == 0}><text class="sorbet-count-text">{inbox.count}</text></box>
         </button>
 
         <button class="sorbet-bubble sorbet-b-power sorbet-labeled" ref="sorbetPower" aria-haspopup="true" title={t("power.title")} aria-label={t("power.title")}>
@@ -106,7 +106,6 @@ local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local NotesPop = require("./pop-notes.mesh")
 local PowerPop = require("./pop-power.mesh")
-local t = import("mesh.i18n", "t")
 local workspaces = require("@mesh/workspaces/model")
 local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
@@ -116,6 +115,7 @@ local power = require("@mesh/power/model")
 local notifications = require("@mesh/notifications/model")
 
 clock = "00:00"
+clock_long = false
 weekday = ""
 month_day = ""
 year_label = ""
@@ -124,6 +124,7 @@ date_label = ""
 local function tick()
     local parts = clock_model.parts()
     clock = parts.time
+    clock_long = parts.h12
     weekday = t("day." .. tostring(parts.weekday))
     month_day = mesh.locale.format_date(parts.now, "month_day")
     year_label = tostring(parts.year)
@@ -133,63 +134,72 @@ tick()
 task.every(60000, tick, { align = "minute" })
 
 
-effect(function()
-    local state = workspaces.status()
+spaces = computed(function()
     local list = {}
     for _, workspace in workspaces.list({ min_slots = 5, max_slots = 5 }) do
-        list[workspace.id] = {
+        list[#list + 1] = {
             id = workspace.id,
             active = workspace.active,
             occupied = workspace.occupied,
-            label = t("cluster.spaces", { id = tostring(workspace.id) }),
+            label = t("cluster.spaces", { id = workspace.id }),
         }
     end
-    spaces = list
-    active_space = state.available and state.active or 1
+    return list
 end)
 
-effect(function()
+active_space = computed(function()
+    local state = workspaces.status()
+    return state.available and state.active or 1
+end)
+
+music = computed(function()
     local track = media.now_playing()
-    media_ready = track.has_track
-    playing = track.playing
-    track_title = media_ready and track.title or t("media.idle")
-    track_artist = media_ready and track.artist or t("media.idle_hint")
-    art = media_ready and track.art or ""
-    music_label = media_ready and t("media.now", { title = track.title }) or t("media.idle")
+    if not track.has_track then
+        return {
+            ready = false, playing = false, icon = track.icon, toggle = t("media.play"),
+            title = t("media.idle"), artist = t("media.idle_hint"), art = "", label = t("media.idle"),
+        }
+    end
+    return {
+        ready = true,
+        playing = track.playing,
+        icon = track.icon,
+        toggle = t(track.playing and "media.pause" or "media.play"),
+        title = track.title,
+        artist = track.artist,
+        art = track.art,
+        label = t("media.now", { title = track.title }),
+    }
 end)
 
-effect(function()
-    local output = audio.volume()
-    audio_ready = output.available
-    volume = output.percent
-    muted = output.muted
-    volume_icon = output.icon
-    volume_text = audio_ready and output.text or "–"
-    volume_label = audio_ready and t("volume.value", { value = output.text }) or t("volume.none")
+output = computed(audio.volume)
+volume_text = computed(function() return output.available and output.text or "–" end)
+volume_label = computed(function()
+    return output.available and t("volume.value", { value = output.text }) or t("volume.none")
 end)
 
-effect(function()
-    local link = network.status()
-    network_icon = link.icon
-    network_label = not link.connected and t("status.offline") or link.kind == "ethernet" and t("status.wired")
-        or (link.ssid ~= "" and link.ssid or t("status.wifi"))
-    local cell = power.battery()
-    local present, level = cell.present, cell.percent
-    battery_icon = present and cell.icon or "battery-full-charging"
-    battery_label = present and t(cell.charging and "status.charging" or "status.battery", { value = tostring(level) }) or t("status.mains")
+link = computed(network.status)
+network_label = computed(function()
+    if not link.connected then return t("status.offline") end
+    if link.kind == "ethernet" then return t("status.wired") end
+    return link.ssid ~= "" and link.ssid or t("status.wifi")
 end)
 
-effect(function()
-    local status = notifications.status()
-    dnd = status.dnd
-    note_count = status.count
-    notes_label = note_count > 0 and t("notes.count", { count = tostring(note_count) }) or t("notes.title")
+cell = computed(power.battery)
+battery_label = computed(function()
+    if not cell.present then return t("status.mains") end
+    return t(cell.charging and "status.charging" or "status.battery", { value = cell.percent })
+end)
+
+inbox = computed(notifications.status)
+notes_label = computed(function()
+    return inbox.count > 0 and t("notes.count", { count = inbox.count }) or t("notes.title")
 end)
 
 function focusSpace(id) workspaces.focus(id) end
-function previous() if media_ready then media.previous() end end
-function playPause() if media_ready then media.toggle() end end
-function nextTrack() if media_ready then media.next() end end
+function previous() if music.ready then media.previous() end end
+function playPause() if music.ready then media.toggle() end end
+function nextTrack() if music.ready then media.next() end end
 function openSettings() mesh.shell.toggle_surface("@mesh/settings") end
 function toggleMute() audio.toggle_mute() end
 function setVolume(value) audio.set(value) end
@@ -232,12 +242,6 @@ end
     .sorbet-bubble:active { transform: scale(0.93); }
     .sorbet-bubble:focus-visible { outline: 3px solid var(--sorbet-plum); }
 
-    @keyframes sorbet-pop {
-        0% { opacity: 0; transform: scale(0.3); }
-        70% { opacity: 1; transform: scale(1.08); }
-        100% { opacity: 1; transform: scale(1); }
-    }
-
     .sorbet-b-clock { right: 14px; top: 12px; width: 168px; height: 168px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-strawberry) 34%, var(--sorbet-strawberry-deep) 130%); }
     .sorbet-b-music { right: 196px; top: 20px; width: 122px; height: 122px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-lilac) 36%, var(--sorbet-lilac-deep) 140%); animation-delay: 60ms; }
     .sorbet-b-spaces { right: 168px; top: 150px; width: 106px; height: 106px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-lemon) 36%, var(--sorbet-lemon-deep) 160%); animation-delay: 120ms; }
@@ -265,6 +269,7 @@ end
     .sorbet-b-volume:hover { width: 224px; }
     .sorbet-b-status:hover { width: 176px; height: 176px; align-items: center; justify-content: center; }
     .sorbet-clock-time { height: 50px; font-size: 46px; font-weight: 900; letter-spacing: -1px; color: var(--sorbet-plum); font-features: "tnum"; }
+    .sorbet-clock-time-long { height: 40px; font-size: 33px; }
     .sorbet-clock-day { height: 22px; font-size: 17px; font-weight: 700; color: var(--sorbet-shine); }
 
     .sorbet-detail { gap: 2px; min-width: 0; flex-shrink: 0; height: 162px; justify-content: center; }

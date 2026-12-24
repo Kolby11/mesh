@@ -18,14 +18,11 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local session = require("mesh.session")
 power_open = false
 pending = ""
 
-effect(function()
-    session_ready = session.available
-end)
+session_ready = computed(function() return session.available end)
 
 function onPowerOpen(event)
     if not event.open then pending = "" end

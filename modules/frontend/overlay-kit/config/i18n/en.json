@@ -1,0 +1,23 @@
+{
+  "var.menu_width": "Menu width",
+  "var.dialog_width": "Dialog width",
+  "var.dialog_side": "Side of the trigger the dialog opens on",
+  "dialog.cancel": "Cancel",
+  "dialog.confirm": "OK",
+  "gallery.title": "Menus and dialogs",
+  "gallery.sample": "Sample item",
+  "gallery.menu": "Sample item actions",
+  "gallery.open": "Open",
+  "gallery.open_with": "Open with…",
+  "gallery.rename": "Rename",
+  "gallery.remove": "Remove",
+  "gallery.rename_title": "Rename item",
+  "gallery.rename_field": "Name",
+  "gallery.rename_note": "Shown on the label.",
+  "gallery.rename_empty": "Enter a name.",
+  "gallery.remove_title": "Remove this item?",
+  "gallery.remove_message": "It leaves the list. Nothing is deleted from disk.",
+  "gallery.picked": "Chosen: {item}",
+  "gallery.renamed": "Renamed to {name}",
+  "gallery.removed": "Removed"
+}

@@ -125,3 +125,18 @@ test("the strip reads in Slovak", function(h)
     h.expect(ui:text()).contains("Blue Monday").lacks("INTERMISSION").lacks("THE END?")
     h.expect(ui:diagnostics()).count(0)
 end)
+
+for _, width in { 1280, 1366, 1920 } do
+    test("the reel keeps clear of the keys at " .. width, function(h)
+        local ui = h.mount({ services = services(), width = width, output = { width = width, height = 768 } })
+        h.advance(300)
+        local reel = ui:find({ class = "strip-reel" }).rect
+        h.expect(reel.width).equals(112)
+        local tails = ui:all({ class = "strip-tail" })
+        h.expect(tails).count(2)
+        h.expect(reel.x + reel.width <= tails[1].rect.x).truthy()
+        h.expect(tails[2].rect.x + tails[2].rect.width <= width).truthy()
+        local showing = ui:find({ class = "strip-showing" }).rect
+        h.expect(showing.x + showing.width <= reel.x).truthy()
+    end)
+end

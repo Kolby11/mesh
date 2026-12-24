@@ -1,0 +1,538 @@
+<props>
+{
+    top_offset = { type = "size", default = "64px", label = t("var.top_offset", "Distance of the rack from the top of the screen") },
+    columns = { type = "int", default = 1, min = 1, max = 4, step = 1, label = t("var.columns", "Columns of tapes") },
+    show_home = { type = "bool", default = true, label = t("var.show_home", "Show the home folder") },
+    show_extras = { type = "bool", default = false, label = t("var.show_extras", "Show Desktop, Public and Templates") },
+}
+</props>
+
+<template>
+    <row class="shelf" aria-label={t("shelf.label")}>
+        <row class="shelf-rack" style:width={rack_width} role="list" aria-label={t("shelf.label")}>
+            {#for tape in tapes key={tape.id}}
+                <button
+                    class="shelf-tape"
+                    class:shelf-tape-missing={not tape.present}
+                    ref={tape.ref}
+                    onclick={onOpen(tape.id)}
+                    onauxdown={onTapePress(tape.id)}
+                    onlongpress={onTapeHold(tape.id)}
+                    onkeydown={onTapeKey(tape.id)}
+                    aria-haspopup="true"
+                    aria-label={tape.name}
+                    title={tape.path}
+                >
+                    <column class="shelf-label">
+                        <box class={tape.stripe} aria-hidden="true" />
+                        <row class="shelf-label-row">
+                            <text class="shelf-side" aria-hidden="true">{tape.side}</text>
+                            <text class="shelf-name" aria-hidden="true">{tape.label}</text>
+                        </row>
+                    </column>
+                    <row class="shelf-window" aria-hidden="true">
+                        <box class="shelf-reel" />
+                        <box class="shelf-run" />
+                        <box class="shelf-reel" />
+                    </row>
+                </button>
+            {/for}
+            {#if available}
+                <button class="shelf-tape shelf-blank" ref="shelfAdd" onclick={askAdd} aria-haspopup="true" aria-label={t("shelf.add")} title={t("shelf.add")}>
+                    <column class="shelf-label shelf-blank-label">
+                        <row class="shelf-label-row">
+                            <text class="shelf-side shelf-blank-mark" aria-hidden="true">+</text>
+                            <text class="shelf-name shelf-blank-name" aria-hidden="true">{t("shelf.add_caption")}</text>
+                        </row>
+                    </column>
+                    <row class="shelf-window" aria-hidden="true">
+                        <box class="shelf-reel" />
+                        <box class="shelf-run shelf-run-empty" />
+                        <box class="shelf-reel" />
+                    </row>
+                </button>
+            {/if}
+        </row>
+        <row class="shelf-lcd" hidden={status == ""}>
+            <text class="shelf-lcd-text" role="status">{status}</text>
+        </row>
+        <ContextMenu bind:this={menu} name="shelfMenu" label={menu_label} items={menu_items} onpick={onMenuPick} />
+        <OverlayDialog
+            bind:this={add_dialog}
+            name="shelfAddDialog"
+            side="right"
+            title={t("add.title")}
+            message={t("add.message")}
+            field_label={t("add.field")}
+            field_placeholder={t("add.placeholder")}
+            confirm_label={t("add.confirm")}
+            error={dialog_error}
+            busy={busy}
+            onconfirm={onAddConfirm}
+            oncancel={onDialogCancel}
+        />
+        <OverlayDialog
+            bind:this={rename_dialog}
+            name="shelfRenameDialog"
+            side="right"
+            title={t("rename.title")}
+            field_label={t("rename.field")}
+            confirm_label={t("rename.confirm")}
+            error={dialog_error}
+            busy={busy}
+            onconfirm={onRenameConfirm}
+            oncancel={onDialogCancel}
+        />
+        <OverlayDialog
+            bind:this={remove_dialog}
+            name="shelfRemoveDialog"
+            side="right"
+            tone="danger"
+            title={remove_title}
+            message={t("remove.message")}
+            confirm_label={t("remove.confirm")}
+            busy={busy}
+            onconfirm={onRemoveConfirm}
+            oncancel={onDialogCancel}
+        />
+    </row>
+</template>
+
+<script lang="luau">
+-- A rack of cassettes, one per place `mesh.places` publishes. The tape's
+-- stripe tells the kinds apart: standard folders, media folders, the user's
+-- own folders and files. A tape whose target is gone stays on the rack,
+-- dimmed, so its shortcut can still be removed.
+--
+-- Visible text outranks `aria-label` in an element's accessible name, so the
+-- label text is hidden from assistive technology and the button's
+-- `aria-label` carries the name with its kind ("Music, folder").
+local places = require("mesh.places")
+local ContextMenu = require("@mesh/overlay-kit/menu")
+local OverlayDialog = require("@mesh/overlay-kit/dialog")
+
+local TAPE_WIDTH = 132
+local TAPE_HEIGHT = 82
+local TAPE_GAP = 12
+local BOTTOM_PADDING = 24
+local MAX_COLUMNS = 4
+local EXTRA_ROLES = { desktop = true, publicshare = true, templates = true }
+local MEDIA_ROLES = { music = true, pictures = true, videos = true }
+local STATUS_MS = 8000
+
+menu = nil
+add_dialog = nil
+rename_dialog = nil
+remove_dialog = nil
+
+status = ""
+dialog_error = ""
+busy = false
+-- The tape the open menu or dialog belongs to.
+target = ""
+
+available = computed(function()
+    return places.available
+end)
+
+tapes = computed(function()
+    local list = {}
+    if not places.available then return list end
+    for _, place in places.places do
+        local hidden = (place.role == "home" and not props.show_home) or (EXTRA_ROLES[place.role] and not props.show_extras)
+        if not hidden then
+            local label = place.role == "home" and t("role.home") or place.label
+            local stripe = "shelf-stripe"
+            if place.custom then
+                stripe = place.kind == "file" and "shelf-stripe shelf-stripe-file" or "shelf-stripe shelf-stripe-custom"
+            elseif MEDIA_ROLES[place.role] then
+                stripe = "shelf-stripe shelf-stripe-media"
+            end
+            local name_key = not place.present and "tape.missing" or place.kind == "file" and "tape.file" or "tape.folder"
+            list[#list + 1] = {
+                id = place.id,
+                ref = "shelfTape" .. (#list + 1),
+                label = label,
+                name = t(name_key, { name = label }),
+                path = place.path,
+                side = place.kind == "file" and t("tape.side_file") or t("tape.side_folder"),
+                stripe = stripe,
+                custom = place.custom,
+                present = place.present,
+            }
+        end
+    end
+    return list
+end)
+
+-- `columns` is the least the rack uses. It takes more, up to four, when the
+-- tapes would otherwise run past the space the output leaves above the deck.
+rack_width = computed(function()
+    local columns = math.max(1, math.min(MAX_COLUMNS, math.floor(props.columns)))
+    local area = surface and surface.work_area
+    if area and area.height > 0 then
+        local top = tonumber(string.match(tostring(props.top_offset), "^(%d+)px$")) or 0
+        local room = area.height - top - BOTTOM_PADDING + TAPE_GAP
+        local rows = math.max(1, math.floor(room / (TAPE_HEIGHT + TAPE_GAP)))
+        local slots = #tapes + (places.available and 1 or 0)
+        columns = math.max(columns, math.min(MAX_COLUMNS, math.ceil(slots / rows)))
+    end
+    return (columns * TAPE_WIDTH + (columns - 1) * TAPE_GAP) .. "px"
+end)
+
+local function tape_of(id)
+    for _, tape in tapes do
+        if tape.id == id then return tape end
+    end
+    return nil
+end
+
+menu_label = computed(function()
+    local tape = tape_of(target)
+    return t("menu.label", { name = tape and tape.label or "" })
+end)
+
+menu_items = computed(function()
+    local tape = tape_of(target)
+    local items = { { id = "open", label = t("menu.open"), hint = "Enter", disabled = tape == nil or not tape.present } }
+    if tape and tape.custom then
+        items[#items + 1] = { separator = true }
+        items[#items + 1] = { id = "rename", label = t("menu.rename"), hint = "F2" }
+        items[#items + 1] = { id = "remove", label = t("menu.remove"), hint = "Del", danger = true }
+    end
+    items[#items + 1] = { separator = true }
+    items[#items + 1] = { id = "add", label = t("menu.add") }
+    items[#items + 1] = { id = "refresh", label = t("menu.refresh") }
+    return items
+end)
+
+remove_title = computed(function()
+    local tape = tape_of(target)
+    return t("remove.title", { name = tape and tape.label or "" })
+end)
+
+local status_timer = nil
+
+local function say(text)
+    if status_timer then status_timer:cancel() end
+    status = text
+    status_timer = task.delay(STATUS_MS, function()
+        status_timer = nil
+        status = ""
+    end)
+end
+
+local function message_for(code, name)
+    local key = "error." .. tostring(code)
+    local text = t(key, { name = name or "" })
+    if text == key then text = t("error.other", { code = tostring(code) }) end
+    return text
+end
+
+-- Runs `call` and hands `finish` the failure code, or nil when it worked.
+local function run(call, finish)
+    task.spawn(function()
+        local ok, completion = pcall(function() return call:await() end)
+        local result = ok and type(completion) == "table" and completion.result or nil
+        local code = nil
+        if not ok then
+            code = "failed"
+        elseif type(result) == "table" and result.ok == false then
+            code = result.error or "failed"
+        elseif type(completion) == "table" and completion.status ~= "ok" and completion.status ~= "completed" then
+            code = completion.status or "failed"
+        end
+        finish(code)
+    end)
+end
+
+function onDialogCancel()
+    busy = false
+end
+
+function onOpen(id)
+    local tape = tape_of(id)
+    if not tape then return end
+    if not tape.present then
+        say(message_for("missing", tape.label))
+        places.refresh()
+        return
+    end
+    run(places.open(id), function(code)
+        if code then say(message_for(code, tape.label)) end
+    end)
+end
+
+local function open_menu(id, x, y)
+    local tape = tape_of(id)
+    if not tape then return end
+    target = id
+    menu.show(tape.ref, x, y)
+end
+
+function onTapePress(id, event)
+    if event.pointer.button ~= 0x111 then return end
+    local bounds = event.current_target.bounds
+    open_menu(id, event.pointer.x - bounds.left, event.pointer.y - bounds.top)
+end
+
+function onTapeHold(id)
+    open_menu(id)
+end
+
+-- Each returns whether its dialog opened.
+local function ask_rename(id)
+    local tape = tape_of(id)
+    if not tape or not tape.custom then return false end
+    target = id
+    dialog_error = ""
+    rename_dialog.show(tape.ref, tape.label)
+    return true
+end
+
+local function ask_remove(id)
+    local tape = tape_of(id)
+    if not tape or not tape.custom then return false end
+    target = id
+    remove_dialog.show(tape.ref)
+    return true
+end
+
+function askAdd()
+    target = ""
+    dialog_error = ""
+    add_dialog.show("shelfAdd")
+end
+
+function onTapeKey(id, event)
+    local key = event.key
+    if key == "ContextMenu" or (key == "F10" and event.modifiers.shift) then
+        open_menu(id)
+    elseif key == "F2" then
+        ask_rename(id)
+    elseif key == "Delete" then
+        ask_remove(id)
+    end
+end
+
+-- True tells the menu a dialog took over, so it leaves focus to the dialog.
+function onMenuPick(id)
+    if id == "rename" then return ask_rename(target) end
+    if id == "remove" then return ask_remove(target) end
+    if id == "add" then
+        local tape = tape_of(target)
+        dialog_error = ""
+        add_dialog.show(tape and tape.ref or "shelfAdd")
+        return true
+    end
+    if id == "open" then onOpen(target) elseif id == "refresh" then places.refresh() end
+    return false
+end
+
+function onAddConfirm(path)
+    if busy then return end
+    busy = true
+    dialog_error = ""
+    run(places.add(path, ""), function(code)
+        busy = false
+        if code then
+            dialog_error = message_for(code)
+        else
+            add_dialog.close()
+        end
+    end)
+end
+
+function onRenameConfirm(label)
+    if busy then return end
+    busy = true
+    dialog_error = ""
+    run(places.rename(target, label), function(code)
+        busy = false
+        if code then
+            dialog_error = message_for(code)
+        else
+            rename_dialog.close()
+        end
+    end)
+end
+
+function onRemoveConfirm()
+    if busy then return end
+    busy = true
+    local tape = tape_of(target)
+    run(places.remove(target), function(code)
+        busy = false
+        if code then
+            remove_dialog.close()
+            say(message_for(code, tape and tape.label or ""))
+        else
+            -- The removed tape's ref now names its neighbour, or nothing, so
+            -- focus goes to the add key instead of back to the trigger.
+            remove_dialog.close(true)
+            if refs.shelfAdd.present then refs.shelfAdd:focus() end
+        end
+    end)
+end
+
+-- The provider read the directories when it started; a rack mounted later
+-- asks once more, so a folder made or removed meanwhile shows correctly.
+local asked = false
+effect(function()
+    if places.available and not asked then
+        asked = true
+        places.refresh()
+    end
+end)
+</script>
+
+<style>
+    /* No `height: 100%`: a side surface that reserves no space is sized by its
+    content, and a percentage height would pin it at its first measurement
+    and clip tapes added later. */
+    .shelf {
+        padding: prop(top_offset) 24px 24px 24px;
+        gap: 16px;
+        align-items: flex-start;
+        exclusive-zone: none;
+        background: transparent;
+        font-family: var(--shelf-code-font);
+    }
+
+    .shelf-rack {
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: start;
+    }
+
+    .shelf-tape {
+        flex-direction: column;
+        width: 132px;
+        height: 82px;
+        padding: 6px 8px 7px 8px;
+        gap: 5px;
+        border: 1px solid var(--shelf-shell-edge);
+        border-radius: 5px 5px 3px 3px;
+        background: var(--shelf-shell);
+        box-shadow: var(--shelf-shadow), inset 0 0 0 1px var(--shelf-shell-rim);
+        transform: translate(0px, 0px);
+        transition: transform var(--animation-duration-short) var(--animation-curves-bezier-standard), opacity var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .shelf-tape:hover { transform: translate(6px, 0px); }
+
+    .shelf-tape:focus-visible {
+        outline: 2px solid var(--shelf-focus);
+        outline-offset: 2px;
+        transform: translate(6px, 0px);
+    }
+
+    .shelf-tape:expanded { transform: translate(6px, 0px); }
+
+    .shelf-tape:active { transform: translate(10px, 0px); }
+
+    .shelf-tape-missing { opacity: 0.5; }
+
+    .shelf-label {
+        width: 100%;
+        height: 38px;
+        gap: 0;
+        border-radius: 2px;
+        background: var(--shelf-label);
+        overflow: hidden;
+    }
+
+    .shelf-stripe { width: 100%; height: 6px; background: var(--shelf-stripe); }
+    .shelf-stripe-media { background: var(--shelf-stripe-media); }
+    .shelf-stripe-custom { background: var(--shelf-stripe-custom); }
+    .shelf-stripe-file { background: var(--shelf-stripe-file); }
+
+    .shelf-label-row {
+        width: 100%;
+        height: 32px;
+        padding: 0 6px;
+        gap: 6px;
+        align-items: center;
+    }
+
+    .shelf-side {
+        flex-shrink: 0;
+        height: auto;
+        font-size: 18px;
+        font-weight: 700;
+        line-height: 1.1;
+        color: var(--shelf-stripe);
+    }
+
+    .shelf-name {
+        flex-grow: 1;
+        min-width: 0;
+        height: auto;
+        font-family: var(--shelf-name-font);
+        font-style: var(--shelf-name-style);
+        font-size: var(--shelf-name-size);
+        font-weight: 500;
+        line-height: 1.15;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        color: var(--shelf-ink);
+    }
+
+    .shelf-window {
+        width: 100%;
+        height: 24px;
+        padding: 0 22px;
+        gap: 0;
+        align-items: center;
+        border: 1px solid var(--shelf-shell-rim);
+        border-radius: 3px;
+        background: var(--shelf-window);
+        overflow: hidden;
+    }
+
+    .shelf-reel {
+        flex-shrink: 0;
+        width: 14px;
+        height: 14px;
+        border: 4px solid var(--shelf-reel);
+        border-radius: 9999px;
+        background: transparent;
+    }
+
+    .shelf-run { flex-grow: 1; height: 2px; background: var(--shelf-tape); }
+    .shelf-run-empty { background: transparent; }
+
+    .shelf-blank { box-shadow: inset 0 0 0 1px var(--shelf-shell-rim); opacity: 0.82; }
+    .shelf-blank:hover { opacity: 1; }
+    .shelf-blank:focus-visible { opacity: 1; }
+    .shelf-blank-label { background: var(--shelf-blank); }
+    .shelf-blank-mark { color: var(--shelf-blank-ink); }
+    .shelf-blank-name { font-family: var(--shelf-code-font); font-style: normal; font-size: 11px; letter-spacing: 2px; color: var(--shelf-blank-ink); }
+
+    .shelf-lcd {
+        width: 236px;
+        padding: 6px 9px;
+        border-radius: 2px;
+        background: var(--shelf-lcd);
+        box-shadow: inset 0 1px 3px var(--shelf-shell-edge);
+    }
+
+    .shelf-lcd-text {
+        width: 100%;
+        height: auto;
+        white-space: normal;
+        font-family: var(--shelf-lcd-font);
+        font-size: 11px;
+        line-height: 1.3;
+        color: var(--shelf-lcd-text);
+    }
+
+    @context (motion: reduced) {
+        .shelf-tape { transition: none; }
+        .shelf-tape:hover { transform: translate(0px, 0px); }
+        .shelf-tape:focus-visible { transform: translate(0px, 0px); }
+        .shelf-tape:expanded { transform: translate(0px, 0px); }
+        .shelf-tape:active { transform: translate(0px, 0px); }
+    }
+</style>

@@ -8,11 +8,22 @@ state = { available = false, tasks = {} }
 
 local next_id = 1
 
+-- Whole characters only: a cut inside one leaves text no snapshot can carry.
+local function shorten(text, limit)
+    if #text <= limit then return text end
+    while limit > 0 do
+        local next_byte = string.byte(text, limit + 1)
+        if next_byte < 0x80 or next_byte >= 0xC0 then break end
+        limit -= 1
+    end
+    return string.sub(text, 1, limit)
+end
+
 local function clean_title(value)
     if type(value) ~= "string" then return nil end
     local title = value:gsub("[%c]+", " "):gsub("^%s+", ""):gsub("%s+$", "")
-    if title == "" then return nil end
-    return string.sub(title, 1, MAX_TITLE_LENGTH)
+    if title == "" or not utf8.len(title) then return nil end
+    return shorten(title, MAX_TITLE_LENGTH)
 end
 
 local function clean_due(value)

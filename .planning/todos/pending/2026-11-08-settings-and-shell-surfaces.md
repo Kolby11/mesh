@@ -39,9 +39,8 @@ ships, built only from token-driven components so any theme restyles it.
 The five desktop profiles compose the floating panel and shelf, menu strip,
 taskbar, or side rails. They share quick settings, notification center,
 application launcher, power controls and a volume/brightness OSD.
-Remaining desktop cards include the Bubblegum calendar and tasks, Paper agenda,
-and Tapedeck file shortcuts. Context menus and dialogs need their artboard
-treatments. The window switcher still needs shell integration; the session
+Context menus and dialogs come from `@mesh/overlay-kit`, which each of the five
+themes tunes. The window switcher still needs shell integration; the session
 lock shipped as `mesh.session-lock` and `@mesh/lock-screen`.
 
 ## Order

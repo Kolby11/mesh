@@ -13,8 +13,8 @@
                     <text class="clock-numeral" style:left={numeral.x} style:top={numeral.y}>{numeral.text}</text>
                 {/for}
                 <text class="clock-brand">{t("clock.brand")}</text>
-                <box class="clock-hand clock-hand-hour" style:transform={hour_turn} />
-                <box class="clock-hand clock-hand-minute" style:transform={minute_turn} />
+                <box class="clock-hand clock-hand-hour" style:transform={hands.hour} />
+                <box class="clock-hand clock-hand-minute" style:transform={hands.minute} />
                 <box class="clock-hub" />
             </box>
         </stack>
@@ -25,7 +25,6 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local clock_model = require("@mesh/clock/model")
 
 -- Face geometry: a 196 px dial centred at (98, 98).
@@ -61,23 +60,24 @@ for hour = 1, 12 do
     }
 end
 
-hour_turn = "rotate(0deg)"
-minute_turn = "rotate(0deg)"
-digital = ""
-date_label = ""
-clock_label = ""
+now = os.time()
+task.every(60000, function() now = os.time() end, { align = "minute" })
 
-local function tick()
-    local parts = clock_model.parts()
-    hour_turn = string.format("rotate(%.1fdeg)", (parts.hour24 % 12) * 30 + parts.minute * 0.5)
-    minute_turn = string.format("rotate(%ddeg)", parts.minute * 6)
-    digital = mesh.locale.upper(parts.weekday_short .. " " .. parts.dd .. " " .. parts.month_short) .. " · " .. parts.time
-    date_label = mesh.locale.format_date(parts.now, "full")
-    clock_label = t("clock.label", { time = parts.time, date = date_label })
-end
+time = computed(function() return clock_model.parts(now) end)
 
-tick()
-task.every(60000, tick, { align = "minute" })
+hands = computed(function()
+    return {
+        hour = string.format("rotate(%.1fdeg)", (time.hour24 % 12) * 30 + time.minute * 0.5),
+        minute = string.format("rotate(%ddeg)", time.minute * 6),
+    }
+end)
+
+digital = computed(function()
+    return mesh.locale.upper(time.weekday_short .. " " .. time.dd .. " " .. time.month_short) .. " · " .. time.time
+end)
+
+date_label = computed(function() return mesh.locale.format_date(now, "full") end)
+clock_label = computed(function() return t("clock.label", { time = time.time, date = date_label }) end)
 </script>
 
 <style>

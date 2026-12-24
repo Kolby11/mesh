@@ -4,14 +4,14 @@
             <row class="sorbet-card-head">
                 <text class="sorbet-card-title">{t("notes.title")}</text>
                 <box class="sorbet-fill" />
-                <button class="sorbet-chip" onclick={toggleDnd} disabled={not notes_ready} aria-pressed={dnd} title={t("notes.dnd")} aria-label={t("notes.dnd")}>
-                    <icon name={dnd and "notifications-disabled" or "notifications"} size="16" />
+                <button class="sorbet-chip" onclick={toggleDnd} disabled={not inbox.available} aria-pressed={inbox.dnd} title={t("notes.dnd")} aria-label={t("notes.dnd")}>
+                    <icon name={inbox.icon} size="16" />
                 </button>
-                <button class="sorbet-chip" onclick={clearNotes} disabled={note_count == 0} title={t("notes.clear")} aria-label={t("notes.clear")}>
+                <button class="sorbet-chip" onclick={clearNotes} disabled={#notes == 0} title={t("notes.clear")} aria-label={t("notes.clear")}>
                     <icon name="edit-clear-all" size="16" />
                 </button>
             </row>
-            {#if note_count == 0}
+            {#if #notes == 0}
                 <text class="sorbet-empty">{t("notes.empty")}</text>
             {:else}
                 <scroll-area class="sorbet-notes-scroll">
@@ -32,14 +32,12 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local notifications = require("@mesh/notifications/model")
 notes_open = false
 
-effect(function()
-    local status = notifications.status()
-    notes_ready = status.available
-    dnd = status.dnd
+inbox = computed(notifications.status)
+
+notes = computed(function()
     local list = {}
     for _, note in notifications.list() do
         list[#list + 1] = {
@@ -49,8 +47,7 @@ effect(function()
             body = note.body,
         }
     end
-    notes = list
-    note_count = #list
+    return list
 end)
 
 function onNotesOpen() end

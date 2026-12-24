@@ -15,7 +15,6 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local QuickSettings = require("@mesh/quick-settings")
 
 quick_settings = nil

@@ -1,0 +1,23 @@
+{
+  "var.menu_width": "Šírka ponuky",
+  "var.dialog_width": "Šírka dialógu",
+  "var.dialog_side": "Strana spúšťača, na ktorej sa dialóg otvorí",
+  "dialog.cancel": "Zrušiť",
+  "dialog.confirm": "OK",
+  "gallery.title": "Ponuky a dialógy",
+  "gallery.sample": "Ukážková položka",
+  "gallery.menu": "Akcie ukážkovej položky",
+  "gallery.open": "Otvoriť",
+  "gallery.open_with": "Otvoriť v…",
+  "gallery.rename": "Premenovať",
+  "gallery.remove": "Odstrániť",
+  "gallery.rename_title": "Premenovať položku",
+  "gallery.rename_field": "Názov",
+  "gallery.rename_note": "Zobrazí sa na štítku.",
+  "gallery.rename_empty": "Zadajte názov.",
+  "gallery.remove_title": "Odstrániť túto položku?",
+  "gallery.remove_message": "Zmizne zo zoznamu. Z disku sa nič nevymaže.",
+  "gallery.picked": "Vybrané: {item}",
+  "gallery.renamed": "Premenované na {name}",
+  "gallery.removed": "Odstránené"
+}

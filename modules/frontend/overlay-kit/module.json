@@ -1,0 +1,95 @@
+{
+  "name": "@mesh/overlay-kit",
+  "version": "0.1.0",
+  "description": "Shared context menu and dialog for any shell: popups drawn from one set of overlay tokens, with keyboard access, focus return and reduced-motion handling built in.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/gallery.mesh",
+    "uses": {
+      "capabilities": [
+        "theme.read",
+        "locale.read"
+      ]
+    },
+    "theme": {
+      "tokens": {
+        "overlay.surface": "var(--color-surface-container)",
+        "overlay.backdrop": "none",
+        "overlay.text": "var(--color-on-surface)",
+        "overlay.text.muted": "var(--color-on-surface-variant)",
+        "overlay.border": "var(--color-outline-variant)",
+        "overlay.border.width": "1px",
+        "overlay.radius": "var(--radius-lg)",
+        "overlay.shadow": "var(--shadow-umbra-lg)",
+        "overlay.font": "var(--typography-family)",
+        "overlay.menu.padding": "6px",
+        "overlay.menu.gap": "0px",
+        "overlay.item.height": "34px",
+        "overlay.item.radius": "var(--radius-sm)",
+        "overlay.item.size": "13px",
+        "overlay.item.weight": "400",
+        "overlay.item.hover": "var(--color-surface-container-highest)",
+        "overlay.item.active": "var(--color-primary-container)",
+        "overlay.item.active.text": "var(--color-on-primary-container)",
+        "overlay.item.danger": "var(--color-error)",
+        "overlay.hint.size": "11.5px",
+        "overlay.separator": "var(--color-outline-variant)",
+        "overlay.dialog.padding": "20px",
+        "overlay.dialog.gap": "12px",
+        "overlay.title.size": "16px",
+        "overlay.title.weight": "700",
+        "overlay.title.font": "var(--typography-family-brand)",
+        "overlay.message.size": "12.5px",
+        "overlay.button.height": "36px",
+        "overlay.button.radius": "var(--radius-md)",
+        "overlay.button.fill": "var(--color-surface-container-high)",
+        "overlay.button.hover": "var(--color-surface-container-highest)",
+        "overlay.button.text": "var(--color-on-surface)",
+        "overlay.button.border": "var(--color-outline)",
+        "overlay.button.border.width": "1px",
+        "overlay.button.shadow": "none",
+        "overlay.button.weight": "600",
+        "overlay.button.primary": "var(--color-primary)",
+        "overlay.button.primary.text": "var(--color-on-primary)",
+        "overlay.button.danger": "var(--color-error)",
+        "overlay.button.danger.text": "var(--color-on-error)",
+        "overlay.field.fill": "var(--color-surface-container-lowest)",
+        "overlay.field.text": "var(--color-on-surface)",
+        "overlay.field.border": "var(--color-outline)",
+        "overlay.field.radius": "var(--radius-md)",
+        "overlay.error": "var(--color-error)"
+      }
+    },
+    "provides": {
+      "components": {
+        "menu": {
+          "entry": "src/menu.mesh"
+        },
+        "dialog": {
+          "entry": "src/dialog.mesh"
+        }
+      }
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "region"
+    }
+  }
+}

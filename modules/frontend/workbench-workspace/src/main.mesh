@@ -48,7 +48,6 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local ShopClock = require("./components/shop-clock.mesh")
 local NetworkTag = require("./components/network-tag.mesh")
 local WorkRadio = require("./components/work-radio.mesh")
@@ -260,4 +259,9 @@ HOLES = [[
     }
 
     .peg-button:active { transform: translate(0px, 2px); }
+
+    /* On a short board the rack would lie under the second row of tools. */
+    @container (max-height: 880px) {
+        .board-rack { display: none; }
+    }
 </style>

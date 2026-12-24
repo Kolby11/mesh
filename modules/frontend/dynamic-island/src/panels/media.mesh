@@ -15,7 +15,7 @@
                 <text class="md-album">{album}</text>
             </column>
             <column class="md-timeline">
-                <slider class="md-seek" value={position} min="0" max={length} onrelease={onSeek} disabled={length <= 0} aria-label={t("media.seek")} />
+                <slider class="md-seek" value={position} min="0" max={length} onpointerdown={onSeekStart} onchange={onSeekMove} onrelease={onSeek} disabled={length <= 0} aria-label={t("media.seek")} />
                 <row class="md-times">
                     <text class="md-time" font-features="tnum">{position_label}</text>
                     <text class="md-time" font-features="tnum">{length_label}</text>
@@ -52,12 +52,15 @@ length = 0
 position_label = "0:00"
 length_label = "0:00"
 
+-- What the seek control shows while the player has not yet reported a seek.
+local seek = media.seeker()
+
 local function sample()
     if not has_track then
         position, position_label = 0, "0:00"
         return
     end
-    position = math.min(length, math.floor(media.position()))
+    position = math.min(length, math.floor(seek.position()))
     position_label = media.duration(position)
 end
 
@@ -88,8 +91,17 @@ function onNext()
     if has_track then media.next() end
 end
 
+function onSeekStart()
+    seek.begin()
+end
+
+function onSeekMove(value)
+    if seek.preview(value) then sample() end
+end
+
 function onSeek(value)
-    if has_track then media.seek(tonumber(value) or 0) end
+    if has_track then seek.commit(value) end
+    sample()
 end
 </script>
 

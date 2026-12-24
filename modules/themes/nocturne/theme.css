@@ -328,3 +328,16 @@ switch::thumb {
   --window-border-active: color-mix(in srgb, var(--color-primary) 60%, transparent);
   --window-border-inactive: var(--color-outline-variant);
 }
+
+/* Menus and dialogs float as night-sky panels: deep gradient, soft corners and a long shadow. */
+@module "@mesh/overlay-kit" {
+  :root {
+    --overlay-surface: var(--material-surface-panel);
+    --overlay-border: var(--color-outline-variant);
+    --overlay-radius: 16px;
+    --overlay-shadow: 0 24px 60px rgba(0,0,0,0.6);
+    --overlay-item-radius: 8px;
+    --overlay-button-radius: 10px;
+    --overlay-field-radius: 10px;
+  }
+}

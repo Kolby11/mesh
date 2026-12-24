@@ -95,3 +95,14 @@ test("the scope reads in Slovak", function(h)
     h.expect(caption(ui, "ps-hub-small")).lacks("CONTACTS").contains("1/5")
     h.expect(ui:diagnostics()).count(0)
 end)
+
+test("radar captions grow when the radar is scaled down", function(h)
+    local ui = h.mount({ services = services(), output = { width = 1366, height = 768 } })
+    h.advance(300)
+    local bearings = ui:all({ class = "ps-bearing", hidden = true })
+    h.expect(bearings).count(4)
+    for _, bearing in bearings do
+        h.expect(bearing.rect.height).equals(20)
+    end
+    h.expect(ui:diagnostics()).count(0)
+end)

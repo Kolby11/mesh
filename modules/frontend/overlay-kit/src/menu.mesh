@@ -1,0 +1,257 @@
+<props>
+{
+    width = { type = "size", default = "240px", label = t("var.menu_width", "Menu width") },
+}
+</props>
+
+<template>
+    <popover
+        class="ok-pop"
+        open={open}
+        anchor-ref={anchor}
+        anchor={at_pointer and "top-left" or "bottom-left"}
+        gravity="bottom-right"
+        offset-x={offset_x}
+        offset-y={offset_y}
+        open-on="click"
+        grab="click"
+        onopenchange={onOpenChange}
+        aria-label={label}
+    >
+        <menu class="ok-menu" aria-label={label}>
+            {#for item in rows key={item.key}}
+                {#if item.separator}
+                    <separator class="ok-menu-rule" aria-hidden="true" />
+                {:else}
+                    <menu-item
+                        class="ok-menu-item"
+                        class:ok-menu-item-danger={item.danger}
+                        ref={item.ref}
+                        disabled={item.disabled}
+                        onactivate={pick(item.id)}
+                    >
+                        {#if item.icon ~= ""}<icon class="ok-menu-icon" name={item.icon} size="16" aria-hidden="true" />{/if}
+                        <text class="ok-menu-label">{item.label}</text>
+                        {#if item.hint ~= ""}<shortcut class="ok-menu-hint" aria-hidden="true">{item.hint}</shortcut>{/if}
+                    </menu-item>
+                {/if}
+            {/for}
+        </menu>
+    </popover>
+</template>
+
+<script lang="luau">
+-- A context menu. The host keeps the instance with `bind:this` and calls
+-- `show(ref, x?, y?)`; the menu owns `open`.
+--
+-- The element named by `ref` is the popover's trigger only while the menu is
+-- open. That hands Escape, outside presses, Tab wrapping and compositor
+-- dismissal to the core disclosure controller without making a primary press
+-- on the element open the menu, which a permanent `anchor-ref` would.
+--
+-- An item is `{ id, label, hint?, icon?, danger?, disabled? }` or
+-- `{ separator = true }`. `onpick(id)` runs after the menu has closed; focus
+-- then returns to the trigger unless it returns true, which says the handler
+-- opened another overlay or moved focus itself.
+-- Ref names resolve across the whole surface, so a second menu on one
+-- surface needs its own `name`.
+
+name = "okMenu"
+label = ""
+items = {}
+onpick = nil
+onclose = nil
+
+open = false
+anchor = ""
+at_pointer = false
+offset_x = 0
+offset_y = 4
+
+local FRAME_MS = 16
+local FOCUS_RETRIES = 30
+
+rows = computed(function()
+    local list = {}
+    local commands = 0
+    for index, item in items do
+        if item.separator then
+            list[#list + 1] = { key = "rule" .. index, separator = true }
+        elseif type(item.id) == "string" and type(item.label) == "string" then
+            commands += 1
+            list[#list + 1] = {
+                key = item.id,
+                id = item.id,
+                ref = name .. "Item" .. commands,
+                label = item.label,
+                hint = item.hint or "",
+                icon = item.icon or "",
+                danger = item.danger == true,
+                disabled = item.disabled == true,
+                separator = false,
+            }
+        end
+    end
+    return list
+end)
+
+local function first_enabled()
+    for _, row in rows do
+        if not row.separator and not row.disabled then return row.ref end
+    end
+    return nil
+end
+
+-- The popup's rows exist one frame after `open` is written, later under load,
+-- and `items` set in the handler that called `show` arrive with them, so the
+-- first enabled row is looked up when it can be focused, not before.
+local function focus_first_row(tries)
+    task.delay(FRAME_MS, function()
+        if not open then return end
+        local ref = first_enabled()
+        local element = ref and refs[ref] or nil
+        if element and element.present then
+            element:focus()
+        elseif tries > 1 then
+            focus_first_row(tries - 1)
+        end
+    end)
+end
+
+-- Focus goes back a frame later, after the press or key that chose a row has
+-- finished moving focus itself.
+local function refocus(trigger)
+    if trigger == "" then return end
+    task.delay(FRAME_MS, function()
+        local element = refs[trigger]
+        if element and element.present then element:focus() end
+    end)
+end
+
+-- Opens beside the element named by `ref`. With `x` and `y` (offsets from the
+-- element's top-left corner, as a pointer event gives them) the menu opens at
+-- that point; without them it drops from the element's bottom-left corner,
+-- which is where a keyboard user expects it.
+function show(ref, x, y)
+    anchor = ref
+    at_pointer = type(x) == "number" and type(y) == "number"
+    offset_x = at_pointer and math.floor(x) or 0
+    offset_y = at_pointer and math.floor(y) or 4
+    open = true
+    focus_first_row(FOCUS_RETRIES)
+end
+
+function close()
+    if not open then return end
+    open = false
+    local trigger = anchor
+    anchor = ""
+    refocus(trigger)
+    if onclose then onclose("script") end
+end
+
+function pick(id)
+    open = false
+    local trigger = anchor
+    anchor = ""
+    local focus_taken = onpick ~= nil and onpick(id) == true
+    if not focus_taken then refocus(trigger) end
+    if onclose then onclose("pick") end
+end
+
+-- The controller closed the menu. It returns focus to the trigger itself
+-- after Escape, and a press outside leaves focus where it landed.
+function onOpenChange(event)
+    if event and event.open == false and anchor ~= "" then
+        anchor = ""
+        if onclose then onclose(event.reason) end
+    end
+end
+</script>
+
+<style>
+    .ok-pop {
+        padding: 0;
+        background: transparent;
+    }
+
+    .ok-menu {
+        flex-direction: column;
+        width: prop(width);
+        padding: var(--overlay-menu-padding);
+        gap: var(--overlay-menu-gap);
+        border: var(--overlay-border-width) solid var(--overlay-border);
+        border-radius: var(--overlay-radius);
+        background: var(--overlay-surface);
+        backdrop-filter: var(--overlay-backdrop);
+        box-shadow: var(--overlay-shadow);
+        color: var(--overlay-text);
+        font-family: var(--overlay-font);
+        animation: ok-menu-in var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate) both;
+    }
+
+    .ok-menu-item {
+        flex-direction: row;
+        width: 100%;
+        height: var(--overlay-item-height);
+        padding: 0 10px;
+        gap: 10px;
+        align-items: center;
+        border-radius: var(--overlay-item-radius);
+        background: transparent;
+        color: var(--overlay-text);
+    }
+
+    .ok-menu-item:hover { background: var(--overlay-item-hover); }
+
+    .ok-menu-item:focus { outline: none; }
+
+    .ok-menu-item:focus-visible {
+        outline: none;
+        background: var(--overlay-item-active);
+        color: var(--overlay-item-active-text);
+    }
+
+    .ok-menu-item:disabled { opacity: 0.45; }
+
+    .ok-menu-icon { flex-shrink: 0; color: inherit; }
+
+    .ok-menu-label {
+        flex-grow: 1;
+        min-width: 0;
+        height: auto;
+        font-size: var(--overlay-item-size);
+        font-weight: var(--overlay-item-weight);
+        color: inherit;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        overflow: hidden;
+    }
+
+    .ok-menu-item-danger { color: var(--overlay-item-danger); }
+
+    .ok-menu-hint {
+        flex-shrink: 0;
+        height: auto;
+        font-size: var(--overlay-hint-size);
+        color: var(--overlay-text-muted);
+    }
+
+    .ok-menu-item:focus-visible .ok-menu-hint { color: inherit; }
+
+    .ok-menu-rule {
+        width: auto;
+        height: 1px;
+        margin: 5px 4px;
+        background: var(--overlay-separator);
+    }
+
+    @keyframes ok-menu-in {
+        from { opacity: 0; transform: scale(0.96); }
+        to { opacity: 1; transform: scale(1); }
+    }
+
+    @context (motion: reduced) {
+        .ok-menu { animation: none; }
+    }
+</style>

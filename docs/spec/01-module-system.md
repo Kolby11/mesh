@@ -807,6 +807,15 @@ lacks the feature or cannot read the list, and empty when no window is open.
 `net.socket` for both; it answers a burst of window events with one query after
 50 ms and publishes changes of titles alone at most every 500 ms.
 
+`mesh.wm` 1.4 adds optional geometry to a listed window: `x`, `y`, `width` and
+`height`, its rectangle in the compositor's logical layout coordinates (the
+space `mesh.display` positions outputs in), and `floating`. A provider that
+does not know them leaves them out, and consumers must cope with that. The
+Hyprland provider reads them from the same window query, so they cost no
+further request; Hyprland reports no event for a window that is only moved or
+resized, so such a rectangle is current as of the last window, focus,
+fullscreen or floating event, or the 30 s safety poll.
+
 The optional `mesh.surface-geometry` 1.1 service reports layer rectangles in
 output-local logical pixels, with an output connector, layer namespace and
 client PID. Each rectangle may carry its layer-shell level (`background`,

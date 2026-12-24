@@ -13,12 +13,12 @@
         <column class="sorbet-hello" aria-label={clock_label}>
             <text class="sorbet-hello-greeting">{greeting}</text>
             <row class="sorbet-hello-clock">
-                <text class="sorbet-hello-time">{hours}</text>
+                <text class="sorbet-hello-time">{time.hh}</text>
                 <box class="sorbet-hello-colon">
                     <box class="sorbet-hello-dot" />
                     <box class="sorbet-hello-dot sorbet-hello-dot-low" />
                 </box>
-                <text class="sorbet-hello-time sorbet-hello-minutes">{minutes}</text>
+                <text class="sorbet-hello-time sorbet-hello-minutes">{time.mm}</text>
             </row>
             <row class="sorbet-hello-date">
                 <box class="sorbet-hello-chip"><text class="sorbet-hello-chip-text">{weekday}</text></box>
@@ -29,7 +29,6 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local clock_model = require("@mesh/clock/model")
 
 -- Sprinkles are scattered with a fixed linear congruential sequence so the
@@ -58,24 +57,18 @@ while #list < 46 do
 end
 sprinkles = list
 
-hours = "00"
-minutes = "00"
-greeting = ""
-weekday = ""
-date_label = ""
-clock_label = ""
+now = os.time()
+task.every(60000, function() now = os.time() end, { align = "minute" })
 
-local function tick()
-    local parts = clock_model.parts()
-    hours = parts.hh
-    minutes = parts.mm
-    greeting = t("greet." .. (parts.day_part == "late" and "night" or parts.day_part))
-    weekday = t("day." .. tostring(parts.weekday))
-    date_label = mesh.locale.format_date(parts.now, "long")
-    clock_label = hours .. ":" .. minutes .. ", " .. date_label
-end
-tick()
-task.every(60000, tick, { align = "minute" })
+time = computed(function() return clock_model.parts(now) end)
+
+greeting = computed(function()
+    return t("greet." .. (time.day_part == "late" and "night" or time.day_part))
+end)
+
+weekday = computed(function() return t("day." .. time.weekday) end)
+date_label = computed(function() return mesh.locale.format_date(now, "long") end)
+clock_label = computed(function() return time.hh .. ":" .. time.mm .. ", " .. date_label end)
 </script>
 
 <style>

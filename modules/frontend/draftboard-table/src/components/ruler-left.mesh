@@ -17,22 +17,22 @@
 
             <box class="dl-grow" />
 
-            <button class="dl-reading dl-key" onclick={openSettings} title={network_hint .. ". " .. t("ruler.settings_hint")} aria-label={network_hint .. ". " .. t("ruler.settings_hint")}>
-                <icon class="dl-glyph" name={network_glyph} size="18" />
-                <text class="dl-value">{network_label}</text>
+            <button class="dl-reading dl-key" onclick={openSettings} title={net.hint .. ". " .. t("ruler.settings_hint")} aria-label={net.hint .. ". " .. t("ruler.settings_hint")}>
+                <icon class="dl-glyph" name={net.glyph} size="18" />
+                <text class="dl-value">{net.label}</text>
             </button>
-            <button class="dl-reading dl-key" ref="volumeButton" onclick={onMute} onscroll={onVolumeScroll} aria-haspopup="true" title={volume_hint} aria-label={volume_hint}>
-                <icon class="dl-glyph" name={volume_glyph} size="18" />
-                <text class="dl-value">{volume_label}</text>
+            <button class="dl-reading dl-key" ref="volumeButton" onclick={onMute} onscroll={onVolumeScroll} aria-haspopup="true" title={speaker.hint} aria-label={speaker.hint}>
+                <icon class="dl-glyph" name={speaker.glyph} size="18" />
+                <text class="dl-value">{speaker.label}</text>
                 <AudioPopover side="right" blur_background="var(--board-paper-hi)" />
             </button>
-            <column class="dl-reading" title={battery_hint} aria-label={battery_hint}>
-                <icon class="dl-glyph" class:dl-alert={battery_low} name={battery_glyph} size="18" />
-                <text class="dl-value" class:dl-alert={battery_low}>{battery_label}</text>
+            <column class="dl-reading" title={battery.hint} aria-label={battery.hint}>
+                <icon class="dl-glyph" class:dl-alert={battery.low} name={battery.glyph} size="18" />
+                <text class="dl-value" class:dl-alert={battery.low}>{battery.label}</text>
             </column>
-            <button class="dl-reading dl-key" class:dl-key-on={dnd} onclick={onQuiet} aria-pressed={dnd} title={notes_hint} aria-label={notes_hint}>
-                <box class="dl-pin" class:dl-pin-quiet={dnd} />
-                <text class="dl-value" class:dl-value-on={dnd}>{notes_label}</text>
+            <button class="dl-reading dl-key" class:dl-key-on={inbox.dnd} onclick={onQuiet} aria-pressed={inbox.dnd} title={pin.hint} aria-label={pin.hint}>
+                <box class="dl-pin" class:dl-pin-quiet={inbox.dnd} />
+                <text class="dl-value" class:dl-value-on={inbox.dnd}>{pin.label}</text>
             </button>
             <button class="dl-reading dl-key" onclick={openSettings} title={t("ruler.settings_hint")} aria-label={t("ruler.settings_hint")}>
                 <icon class="dl-glyph" name="settings" size="18" />
@@ -56,7 +56,6 @@
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local Launcher = require("@mesh/app-launcher")
 local AudioPopover = require("@mesh/audio-popover")
-local t = import("mesh.i18n", "t")
 local workspaces = require("@mesh/workspaces/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
@@ -78,87 +77,64 @@ scale_ticks = (function()
     return table.concat(out)
 end)()
 
-sheets = {}
-network_glyph = "network-wireless-offline"
-network_label = ""
-network_hint = ""
-audio_ready = false
-volume_glyph = "audio-volume-muted"
-volume_label = ""
-volume_hint = ""
-battery_glyph = "battery-full"
-battery_label = ""
-battery_hint = ""
-battery_low = false
-notes_label = ""
-notes_hint = ""
-dnd = false
-
-effect(function()
+sheets = computed(function()
     local list = {}
     for _, workspace in workspaces.list({ min_slots = SLOTS, max_slots = 9 }) do
         list[#list + 1] = {
             id = workspace.id,
             number = tostring(workspace.id),
-            label = t("ruler.sheet", { id = tostring(workspace.id) }),
+            label = t("ruler.sheet", { id = workspace.id }),
             active = workspace.active,
             occupied = workspace.occupied,
         }
     end
-    sheets = list
+    return list
 end)
 
-effect(function()
+net = computed(function()
     local link = network.status()
-    network_glyph = link.icon
     if not link.connected then
-        network_label = t("ruler.offline")
-        network_hint = t("ruler.offline_hint")
+        return { glyph = link.icon, label = t("ruler.offline"), hint = t("ruler.offline_hint") }
     elseif link.kind == "ethernet" then
-        network_label = t("ruler.wired")
-        network_hint = t("ruler.wired_hint")
-    else
-        network_label = tostring(link.strength) .. "%"
-        local name = link.ssid ~= "" and link.ssid or "Wi-Fi"
-        network_hint = t("ruler.wifi_hint", { name = name, signal = tostring(link.strength) })
+        return { glyph = link.icon, label = t("ruler.wired"), hint = t("ruler.wired_hint") }
     end
+    return {
+        glyph = link.icon,
+        label = mesh.locale.format_percent(link.strength),
+        hint = t("ruler.wifi_hint", { name = link.ssid ~= "" and link.ssid or "Wi-Fi", signal = link.strength }),
+    }
 end)
 
-effect(function()
+speaker = computed(function()
     local output = audio.volume()
-    audio_ready = output.available
-    volume_glyph = output.icon
-    if not audio_ready then
-        volume_label = "—"
-        volume_hint = t("ruler.volume_unavailable")
-        return
+    if not output.available then
+        return { glyph = output.icon, label = "—", hint = t("ruler.volume_unavailable") }
+    elseif output.muted then
+        return { glyph = output.icon, label = t("ruler.muted"), hint = t("ruler.volume_muted_hint") }
     end
-    local level = output.percent
-    volume_label = output.muted and t("ruler.muted") or (tostring(level) .. "%")
-    volume_hint = output.muted and t("ruler.volume_muted_hint") or t("ruler.volume_hint", { value = tostring(level) })
+    return { glyph = output.icon, label = mesh.locale.format_percent(output.percent), hint = t("ruler.volume_hint", { value = output.percent }) }
 end)
 
-effect(function()
+battery = computed(function()
     local cell = power.battery()
-    battery_low = cell.low
     if not cell.present then
-        battery_glyph = "battery-full-charging"
-        battery_label = t("ruler.mains")
-        battery_hint = t("ruler.mains_hint")
-        return
+        return { glyph = "battery-full-charging", label = t("ruler.mains"), hint = t("ruler.mains_hint"), low = false }
     end
-    local level = cell.percent
-    battery_glyph = cell.icon
-    battery_label = tostring(level) .. "%"
-    battery_hint = t(cell.charging and "ruler.battery_charging" or "ruler.battery", { value = tostring(level) })
+    return {
+        glyph = cell.icon,
+        label = mesh.locale.format_percent(cell.percent),
+        hint = t(cell.charging and "ruler.battery_charging" or "ruler.battery", { value = cell.percent }),
+        low = cell.low,
+    }
 end)
 
-effect(function()
-    local status = notifications.status()
-    local count = status.count
-    dnd = status.dnd
-    notes_label = dnd and t("ruler.quiet") or tostring(count)
-    notes_hint = dnd and t("ruler.quiet_on_hint") or t("ruler.notes_hint", { count = tostring(count) })
+inbox = computed(notifications.status)
+
+pin = computed(function()
+    if inbox.dnd then
+        return { label = t("ruler.quiet"), hint = t("ruler.quiet_on_hint") }
+    end
+    return { label = tostring(inbox.count), hint = t("ruler.notes_hint", { count = inbox.count }) }
 end)
 
 function onSheet(id)

@@ -7950,6 +7950,7 @@ fn bundled_providers_pass_their_mocked_host_checks() {
         ("hyprland-display", "display-colour-preset"),
         ("hypridle-idle", "idle-missing-daemon"),
         ("xdg-default-apps", "default-apps-listing"),
+        ("local-tasks", "tasks-long-title"),
         ("cava-visualizer", "visualizer-restarts"),
         ("pipewire-audio", "audio-volume-limit"),
         ("pulseaudio-audio", "audio-volume-limit"),

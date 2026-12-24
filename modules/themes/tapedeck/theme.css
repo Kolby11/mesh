@@ -348,3 +348,33 @@ scroll::track {
 scroll::thumb {
   border: 1px solid #85898f;
 }
+
+/* Menus and dialogs are small faceplates: brushed metal, an engraved edge and chrome keys. */
+@module "@mesh/overlay-kit" {
+  :root {
+    --overlay-surface: var(--material-surface-panel);
+    --overlay-border: #2a2b2e;
+    --overlay-border-width: 2px;
+    --overlay-radius: 4px;
+    --overlay-shadow: 0 10px 28px rgba(0,0,0,0.5), inset 0 1px 0 #f3f4f5;
+    --overlay-text-muted: #4f5257;
+    --overlay-menu-padding: 4px;
+    --overlay-item-height: 30px;
+    --overlay-item-radius: 2px;
+    --overlay-item-hover: #c3c6ca;
+    --overlay-item-active: var(--color-primary);
+    --overlay-item-active-text: var(--color-on-primary);
+    --overlay-separator: #8e9298;
+    --overlay-dialog-padding: 16px;
+    --overlay-button-height: 32px;
+    --overlay-button-radius: 3px;
+    --overlay-button-fill: linear-gradient(to bottom, #fbfbfb, #d9dbde 45%, #c4c7cb 85%, #9da1a6);
+    --overlay-button-hover: linear-gradient(to bottom, #ffffff, #e4e6e8 45%, #d0d3d6 85%, #a9adb2);
+    --overlay-button-border: #2a2b2e;
+    --overlay-button-shadow: 0 1px 0 rgba(255,255,255,0.7);
+    --overlay-button-weight: 700;
+    --overlay-field-fill: #f3f4f5;
+    --overlay-field-border: #85898f;
+    --overlay-field-radius: 3px;
+  }
+}
