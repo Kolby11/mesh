@@ -22,6 +22,13 @@ local stream_active = false
 
 local STREAM_SAFETY_POLL_MS = 30000
 local FALLBACK_POLL_MS = 250
+-- Each poll without the stream starts three pactl processes, so the delay
+-- doubles until the stream holds: up to the first limit while the server
+-- answers, up to the safety interval while it does not.
+local MAX_FALLBACK_POLL_MS = 2000
+local STREAM_MIN_LIFETIME_S = 5
+local retry_ms = FALLBACK_POLL_MS
+local subscribed_at = 0
 
 local function debug_info(message)
     mesh.log.info("[pulseaudio-audio] " .. message)
@@ -31,17 +38,24 @@ local function debug_warn(message)
     mesh.log.warn("[pulseaudio-audio] " .. message)
 end
 
+local function back_off()
+    mesh.service.set_poll_interval(retry_ms)
+    retry_ms = math.min(retry_ms * 2, state.available and MAX_FALLBACK_POLL_MS or STREAM_SAFETY_POLL_MS)
+end
+
+-- With `pactl subscribe` active, live changes arrive on the stream and
+-- the poll path is only a safety net for missed/batched events.
+local function subscribe()
+    stream_active = mesh.exec_stream("pactl", { "subscribe" }) and true or false
+    subscribed_at = os.time()
+    if stream_active then mesh.service.set_poll_interval(STREAM_SAFETY_POLL_MS) end
+end
+
 function start(self)
-    -- With `pactl subscribe` active, live changes arrive on the stream and
-    -- the poll path is only a safety net for missed/batched events.
-    mesh.service.set_poll_interval(STREAM_SAFETY_POLL_MS)
-    local subscribed = mesh.exec_stream("pactl", { "subscribe" })
-    if subscribed then
-        stream_active = true
-        debug_info("subscribed to pactl for live volume events")
-    else
-        mesh.service.set_poll_interval(FALLBACK_POLL_MS)
-        debug_warn("pactl subscribe unavailable; falling back to 250ms poll")
+    subscribe()
+    if not stream_active then
+        debug_warn("pactl subscribe unavailable; polling")
+        back_off()
     end
 end
 
@@ -49,9 +63,12 @@ function on_stream_closed(self, program, _success)
     if program ~= "pactl" then
         return
     end
-    debug_warn("pactl subscribe exited; falling back to 250ms poll")
     stream_active = false
-    mesh.service.set_poll_interval(FALLBACK_POLL_MS)
+    if os.time() - subscribed_at >= STREAM_MIN_LIFETIME_S then
+        debug_warn("pactl subscribe exited; subscribing again")
+        retry_ms = FALLBACK_POLL_MS
+    end
+    back_off()
 end
 
 local function read_state()
@@ -133,10 +150,6 @@ local function resolve_sound_path(path)
     return path
 end
 
-function on_poll(self)
-    refresh_state()
-end
-
 local function maybe_emit_volume_changed(self)
     if not state.available then
         return
@@ -158,6 +171,13 @@ local function refresh_after_command(self, succeeded)
     end
     refresh_state()
     maybe_emit_volume_changed(self)
+end
+
+function on_poll(self)
+    if not stream_active then subscribe() end
+    refresh_state()
+    maybe_emit_volume_changed(self)
+    if not stream_active then back_off() end
 end
 
 function on_stream_batch(self, program, lines)
