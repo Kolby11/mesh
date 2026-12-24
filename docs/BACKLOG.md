@@ -148,7 +148,6 @@ October log.
       `mesh.system` read and capability) into a running shell raised a "frontend runtime
       @mesh/glass-widgets#default" diagnostic on the live desktop; a fresh start loads it cleanly.
       Capture the diagnostic and reload the component's grants with its source.
-- [ ] Replace the module workarounds `transition: width 0ms` and the literal `560ms` in `@mesh/glass-notifications` with `transition: none` and the duration token, once the installed release binary understands both.
 - [ ] **Initial queries on differing outputs:** before Wayland reports placement,
       a new surface has no unambiguous output-size hint. Resolve first-paint
       container queries without guessing an output or sizing content from a placeholder.
@@ -197,7 +196,7 @@ tracking, validation and scheduling.
 - [ ] Authoring ergonomics plan ([design](../.planning/todos/pending/2026-12-16-authoring-ergonomics.md)): lint sweep of redundant `pcall(require)`/`import("mesh.i18n")`, the rest of P7 (4) (proxy `state`-versus-scalar comparison lint, "binary predates `mesh.x`" message), typed change payloads with `bind:value`, porting the rest of F1 to `computed()` and finishing the import sweep (158 `.mesh` files under `modules/frontend` still use `effect`, not all as derived values; modules without component tests need one first), provider handler arguments. Owner questions in its last section.
 - [ ] Narrow compound public inputs and captured template-helper dependencies;
       tables and function calls still use conservative invalidation.
-- [ ] Pending values for non-confirmable proxy methods (media seek): `stateBinding` covers confirmable ones; a `mesh.pending` helper would replace `media-card`'s ~60-line seek reconciliation.
+- [ ] Pending values for non-confirmable proxy methods: `stateBinding` covers confirmable ones; media seeks use `media.seeker()`. Decide whether a general `mesh.pending` helper has another user.
 - [ ] Effect order changes outcomes: any `effect` that reads `props` (even `local w = props.card_width`) registered
       before `media-card`'s media effect makes `desktop_seek_drag_keeps_preview_until_release_and_acknowledgement`
       show 140 after the acknowledged 141 sample; every earlier step matches. Find why the media effect misses it.
@@ -605,7 +604,10 @@ From source review only; nothing here was reproduced.
 - [ ] A closed `<popover>` inside a scroll container adds its box to the container's scroll extent, though `docs/frontend/elements.md` says it takes no space. `folio-spread` works around it by placing the launcher outside the scroller.
 - [ ] In `atlas-bar`, an absolutely positioned child with `right: -12px` was laid out at the container's right edge and pulled the row's centring with it. The notch now uses in-flow ears; the core cause was not investigated.
 - [ ] The component harness does not stretch a top-anchored background surface to the `output` height, so `@container (max-height)` rules always match in tests.
-- [ ] `glass-dock` draws a leading divider when no app is listed, and paints cream on Vector's navy desktop. Render the divider only with an app section, and give the Vector composition a dark dock surface.
+- [ ] `:disabled` styles can stay painted after a button is enabled during startup (Vector picker, 3 of 4 headless starts at 1366x768; it now dims by class). Find the cause in core.
+- [ ] `glass-wallpaper` shows a flat background when the configured image is missing; it needs a fallback.
+- [ ] The Glass date panel's "Add World Clocks…" does nothing and "No Events" is hard-coded; `glass/date_panel.rs` asserts both.
+- [ ] `glass-dock`'s `rail` layout is unused and hard-codes the right edge; support both sides or remove it.
 - [ ] The component harness mounts its surface without an output, so the shell's safe-area pass clears the `safe_area` and `work_area` a test sets (output_placement.rs, harness/component.rs); `tapedeck-shelf`'s "a short output gets a second column" fails for it, though the rack does widen in a headless session. Place the harness root on its output.
 - [ ] Publish the semantic tree through AccessKit and AT-SPI (spec 09 §3, Target): no build enables `renderer-accesskit` and no platform adapter exists. Element-level accessibility diagnostics (09 §6) do not exist either. [Audit S12-LOGIC-31](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/12-rendering-and-paint.md)
 - [ ] The Reduce motion switch in `@mesh/settings` zeroes duration tokens and never sets `shell.motion.reduced`, so keyframes, `@context (motion: reduced)` and layout motion ignore it. Core reads the setting; the page does not write it.
@@ -618,7 +620,6 @@ From source review only; nothing here was reproduced.
 - [ ] `@mesh/navigation-bar` needs a `locale.read` grant in `config/module.json` for its translated settings page (owner decision).
 - [ ] **Island gaps left:** live window images in the Workspaces miniatures (needs native window capture), screenshot/OCR flows, a shader reveal, one island per output, and the file shelf, which is blocked: components have no drop target or file source.
 - [ ] mpris-media samples straight after "playerctl position", before most players apply the seek; while paused the next sample is 10-60 s away, so a seek control falls back to the old position after 5 s. Resample about 300 ms after a seek.
-- [ ] Move media-card's seek reconciliation onto media.seeker() from @mesh/media/model (not done: glass-widgets is outside the island lane).
 - [ ] The island's compositor-glass effect called mesh.wm set_glass_enabled again after wm state publications in component tests (4 calls in one short test); each is a hyprctl eval on a real desktop. Check with a real provider and call it only when the wanted value changes.
 - [ ] Owner: approve or decline @mesh/xdg-places' optional xdg-open grant (High) in config/module.json; until then Tapedeck's tapes list and manage shortcuts but open answers open_not_permitted. Then try it on live Hyprland: right-click, focus return, a real open.
 - [ ] Host API to open a path with its default application (exec.open-path → mesh.open_path, or file arguments for mesh.launch_app). @mesh/xdg-places uses a fixed sh script around xdg-open because launch_app takes no files and mesh.dbus_call cannot pass the fd the portal's OpenFile needs.
