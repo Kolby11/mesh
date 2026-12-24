@@ -171,9 +171,10 @@ function on_command_scan(self)
     if scan_stream ~= nil or not state.powered then
         return { ok = scan_stream ~= nil }
     end
-    scan_stream = mesh.exec_stream("bluetoothctl", { "--timeout", SCAN_SECONDS, "scan", "on" })
+    scan_stream = mesh.exec_stream("bluetoothctl", { "--timeout", SCAN_SECONDS, "scan", "on" }) or nil
     refresh()
-    return { ok = scan_stream ~= nil }
+    if not scan_stream then return { ok = false, error = "bluetoothctl could not start scanning" } end
+    return { ok = true }
 end
 
 function on_command_pair(self)
