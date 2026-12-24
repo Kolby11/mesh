@@ -329,6 +329,9 @@ Durable writes remain serialized through the control-plane transaction.
 The private shell control socket serves at most 64 clients concurrently and
 reaps completed client tasks during service. Additional connections wait in
 the socket backlog until a slot is available; idle clients have no timeout.
+A starting shell replaces a stale socket but waits two seconds for a live one
+and then exits, so a second shell cannot take over the first one's socket. A
+shell removes only the socket it bound.
 
 During the profile migration, absence of `config/active-profile` preserves the
 legacy root-graph decisions. When it exists, `config/profiles/<id>.json` owns

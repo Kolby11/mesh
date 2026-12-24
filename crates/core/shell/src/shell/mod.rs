@@ -1175,9 +1175,12 @@ pub fn default_ipc_socket_path() -> PathBuf {
         return runtime_dir.join("mesh.sock");
     }
 
-    let uid = std::env::var("UID").unwrap_or_else(|_| "unknown".to_string());
+    fallback_ipc_socket_path()
+}
+
+fn fallback_ipc_socket_path() -> PathBuf {
     PathBuf::from("/tmp")
-        .join(format!("mesh-{uid}"))
+        .join(format!("mesh-{}", ipc::current_uid()))
         .join("mesh.sock")
 }
 

@@ -11,15 +11,49 @@ use tokio::task::{JoinHandle, JoinSet};
 const MAX_IPC_COMMAND_BYTES: usize = 4096;
 const MAX_IPC_CLIENTS: usize = 64;
 const IPC_SHUTDOWN_DEADLINE: std::time::Duration = std::time::Duration::from_secs(2);
+/// How long a starting shell waits for a previous one to let go of the socket,
+/// so a restart does not fail while the old shell is still shutting down.
+const IPC_TAKEOVER_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 #[derive(Debug)]
 pub(super) struct IpcServerHandle {
     shutdown: Option<oneshot::Sender<()>>,
     join: Option<JoinHandle<()>>,
+    socket: BoundSocket,
+}
+
+/// The socket file this server created, identified by inode so that another
+/// process's file at the same path is never mistaken for it.
+#[derive(Debug)]
+struct BoundSocket {
+    path: PathBuf,
+    device: u64,
+    inode: u64,
+}
+
+impl BoundSocket {
+    fn at(path: PathBuf) -> Result<Self, std::io::Error> {
+        let metadata = std::fs::symlink_metadata(&path)?;
+        Ok(Self {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            path,
+        })
+    }
+
+    fn remove(&self) {
+        let is_ours = std::fs::symlink_metadata(&self.path)
+            .is_ok_and(|metadata| (metadata.dev(), metadata.ino()) == (self.device, self.inode));
+        if is_ours {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
 }
 
 impl IpcServerHandle {
+    /// Stop serving and remove the socket this server bound.
     pub(super) async fn shutdown(mut self) {
+        self.socket.remove();
         if let Some(shutdown) = self.shutdown.take() {
             let _ = shutdown.send(());
         }
@@ -73,11 +107,16 @@ pub(super) fn spawn_ipc_server(
                 ),
             ));
         }
-        std::fs::remove_file(&socket_path)?;
+        wait_for_socket_owner_to_exit(runtime, &socket_path)?;
+        match std::fs::remove_file(&socket_path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
     }
 
     let _guard = runtime.enter();
     let listener = UnixListener::bind(&socket_path)?;
+    let socket = BoundSocket::at(socket_path.clone())?;
     std::fs::set_permissions(&socket_path, std::fs::Permissions::from_mode(0o600))?;
     tracing::info!("listening for ipc commands on {}", socket_path.display());
 
@@ -87,7 +126,39 @@ pub(super) fn spawn_ipc_server(
     Ok(IpcServerHandle {
         shutdown: Some(shutdown_tx),
         join: Some(join),
+        socket,
     })
+}
+
+/// Return once nothing listens on `path`, or fail when a running shell still
+/// does after [`IPC_TAKEOVER_WAIT`]: taking its socket would leave that shell
+/// unreachable.
+fn wait_for_socket_owner_to_exit(
+    runtime: &Runtime,
+    path: &std::path::Path,
+) -> Result<(), std::io::Error> {
+    let deadline = std::time::Instant::now() + IPC_TAKEOVER_WAIT;
+    loop {
+        match runtime.block_on(tokio::net::UnixStream::connect(path)) {
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::NotFound
+                ) =>
+            {
+                return Ok(());
+            }
+            _ if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            _ => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::AddrInUse,
+                    format!("another shell is listening on {}", path.display()),
+                ));
+            }
+        }
+    }
 }
 
 async fn serve_ipc(
@@ -161,7 +232,7 @@ fn unsafe_ipc_parent(parent: &std::path::Path) -> std::io::Error {
     )
 }
 
-fn current_uid() -> u32 {
+pub(super) fn current_uid() -> u32 {
     unsafe extern "C" {
         fn getuid() -> u32;
     }
@@ -481,6 +552,52 @@ mod tests {
         let err = spawn_ipc_server(&runtime, socket_path, tx, test_wake_handle()).unwrap_err();
 
         assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+    }
+
+    #[test]
+    fn a_live_socket_is_kept_and_a_stale_one_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mesh.sock");
+        let runtime = Runtime::new().unwrap();
+        let start = || {
+            let (tx, _rx) = mpsc::unbounded_channel();
+            spawn_ipc_server(&runtime, path.clone(), tx, test_wake_handle())
+        };
+        let first = start().unwrap();
+
+        assert_eq!(start().unwrap_err().kind(), std::io::ErrorKind::AddrInUse);
+        std::os::unix::net::UnixStream::connect(&path).expect("the first server stays reachable");
+
+        runtime.block_on(first.shutdown());
+        assert!(!path.exists(), "a server removes the socket it bound");
+        drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
+        assert!(path.exists());
+        start().expect("a socket nobody listens on is stale");
+    }
+
+    #[test]
+    fn shutdown_leaves_a_socket_another_process_bound() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mesh.sock");
+        let runtime = Runtime::new().unwrap();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let server = spawn_ipc_server(&runtime, path.clone(), tx, test_wake_handle()).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let _other = std::os::unix::net::UnixListener::bind(&path).unwrap();
+
+        runtime.block_on(server.shutdown());
+
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn the_fallback_directory_belongs_to_the_user() {
+        let own_file = tempfile::NamedTempFile::new().unwrap();
+        let uid = own_file.as_file().metadata().unwrap().uid();
+        assert_eq!(
+            crate::shell::fallback_ipc_socket_path(),
+            std::path::PathBuf::from(format!("/tmp/mesh-{uid}/mesh.sock"))
+        );
     }
 
     #[test]
