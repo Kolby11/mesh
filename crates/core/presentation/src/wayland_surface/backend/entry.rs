@@ -254,6 +254,12 @@ pub(super) fn content_input_region(
 
 /// Whether applying `next` over a layer surface should clear `configured` and
 /// wait for a fresh compositor configure.
+///
+/// Only a request that can change the arranged size waits. A compositor owes no
+/// configure for an anchor, margin, layer or exclusive-zone change that leaves
+/// the size alone, and Hyprland sends none: waiting for one after a dock moved
+/// to the opposite edge stopped every later present. When such a change does
+/// resize a spanning axis, the compositor sends the new size on its own.
 pub(super) fn layer_config_invalidates_configured(
     previous: &SurfaceConfig,
     previous_keyboard_mode: KeyboardMode,
@@ -274,13 +280,6 @@ pub(super) fn layer_config_invalidates_configured(
     let new_geom = layer_protocol_geometry(next);
     if old_geom == new_geom {
         return false;
-    }
-    if old_geom.layer != new_geom.layer
-        || old_geom.anchor != new_geom.anchor
-        || old_geom.exclusive_zone != new_geom.exclusive_zone
-        || old_geom.margins != new_geom.margins
-    {
-        return true;
     }
     let axis_keeps_configured = |old: u32, new: u32, current: u32, axis_configured: bool| {
         new == old

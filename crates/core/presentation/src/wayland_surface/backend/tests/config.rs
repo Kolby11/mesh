@@ -771,3 +771,38 @@ fn clamped_1024x720_layer_config_stays_configured_and_aligns_input_region() {
         (true, true),
     ));
 }
+
+#[test]
+fn moving_a_layer_without_resizing_it_does_not_wait_for_a_configure() {
+    let mut rail = base_cfg();
+    rail.edge = Some(Edge::Left);
+    set_requested_size(&mut rail, (74, 0), SurfacePadding::default());
+    let waits = |next: &SurfaceConfig| {
+        assert_ne!(
+            protocol::layer_protocol_geometry(&rail),
+            protocol::layer_protocol_geometry(next),
+            "the change reaches the compositor"
+        );
+        layer_config_invalidates_configured(
+            &rail,
+            rail.keyboard_mode,
+            next,
+            next.keyboard_mode,
+            true,
+            (74, 1048),
+            (true, true),
+        )
+    };
+
+    let mut opposite = rail.clone();
+    opposite.edge = Some(Edge::Right);
+    assert!(!waits(&opposite), "Hyprland answers no configure of the same size");
+
+    let mut inset = rail.clone();
+    inset.margin_left += 16;
+    assert!(!waits(&inset));
+
+    let mut wider = opposite.clone();
+    set_requested_size(&mut wider, (96, 0), SurfacePadding::default());
+    assert!(waits(&wider), "a new size is still granted by the compositor");
+}
