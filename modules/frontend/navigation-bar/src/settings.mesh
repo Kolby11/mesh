@@ -7,18 +7,23 @@
 
 <template>
     <column class="settings-section">
-        <text class="settings-section-title">Navigation bar</text>
-        <text class="settings-section-copy">This module contributes its own settings surface.</text>
-        <text class="settings-card-meta">{settingsRevision()}</text>
+        <text class="settings-section-title">{heading}</text>
+        <text class="settings-section-copy">{copy}</text>
     </column>
 </template>
 
 <script lang="luau">
-local settings = require("mesh.settings")
-
-local function settingsRevision()
-    return tostring(settings.revision or "")
+-- `locale.read` is optional for the bar, and without it there is no `t`.
+local function translated(key, fallback)
+    return t and t(key) or fallback
 end
+
+heading = computed(function()
+    return translated("settings.title", "Navigation bar")
+end)
+copy = computed(function()
+    return translated("settings.copy", "Blur, background and corner radius are listed with the module's other preferences. Items are arranged in the layout editor.")
+end)
 </script>
 
 <style>
@@ -30,8 +35,7 @@ end
     }
 
     .settings-section-title,
-    .settings-section-copy,
-    .settings-card-meta {
+    .settings-section-copy {
         height: auto;
         flex-shrink: 0;
         color: var(--color-on-surface-variant);
