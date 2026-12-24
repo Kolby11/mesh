@@ -11,6 +11,7 @@
   "stats.memory": "Pamäť",
   "stats.disk": "Disk",
   "stats.temperature": "Teplota",
+  "stats.temperature_short": "Teplota",
   "stats.history": "Procesor, posledná minúta",
   "stats.unavailable": "Údaje o systéme nie sú dostupné",
   "stats.network": "↓ {down}  ↑ {up}",

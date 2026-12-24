@@ -64,10 +64,13 @@ local last_track = ""
 local direction = "next"
 local swipe_count = 0
 local swipe_task
-local seek_dragging = false
-local seek_track
-local pending_seek
-local seek_timeout
+
+-- What the seek control shows while the player has not yet reported a seek.
+local seek = media.seeker()
+local dragging = false
+-- A seek the player never reports is given up after this long; see the seeker.
+local SEEK_SETTLE_MS = 5000
+local settle = nil
 
 local function clock(seconds)
     seconds = math.max(0, math.floor(seconds or 0))
@@ -75,15 +78,7 @@ local function clock(seconds)
 end
 
 local function update_progress()
-    if seek_dragging then return end
-    local actual = media.position()
-    if pending_seek then
-        if math.abs(actual - pending_seek) > 2 then return end
-        pending_seek = nil
-        if seek_timeout then task.cancel(seek_timeout) end
-        seek_timeout = nil
-    end
-    position = math.floor(actual)
+    position = math.min(length, seek.position())
     position_text = clock(position)
 end
 
@@ -106,10 +101,6 @@ effect(function()
     local now = media.now_playing()
     local track = table.concat({ now.player, now.title, now.artist, now.album }, "\t")
     if track ~= last_track then
-        seek_dragging = false
-        pending_seek = nil
-        if seek_timeout then task.cancel(seek_timeout) end
-        seek_timeout = nil
         if last_track ~= "" and now.title ~= "" then
             swipe_count += 1
             swipe = direction .. (swipe_count % 2 == 0 and "-a" or "-b")
@@ -131,50 +122,37 @@ effect(function()
     if playing then tick_while_playing() end
 end)
 
-local function seek_value(value)
-    local target = tonumber(type(value) == "table" and value.value or value)
-    if not target or target ~= target then return nil end
-    return math.clamp(target, 0, length)
-end
-
-local function commit_seek(target)
-    pending_seek = target
-    position = target
-    position_text = clock(target)
-    if seek_timeout then task.cancel(seek_timeout) end
-    seek_timeout = task.delay(2500, function()
-        pending_seek = nil
-        seek_timeout = nil
+local function commit_seek(value)
+    if not seek.commit(value) then return end
+    -- A paused card has no ticker to notice that the request expired.
+    if settle then task.cancel(settle) end
+    settle = task.delay(SEEK_SETTLE_MS, function()
+        settle = nil
         update_progress()
     end)
-    media.seek(target)
 end
 
 function onSeekStart()
-    seek_dragging = true
-    seek_track = last_track
-    pending_seek = nil
-    if seek_timeout then task.cancel(seek_timeout) end
-    seek_timeout = nil
+    dragging = true
+    seek.begin()
 end
 
 function onSeek(value)
-    local target = seek_value(value)
-    if not target then return end
-    position = target
-    position_text = clock(target)
-    if not seek_dragging then commit_seek(target) end
+    if dragging then
+        seek.preview(value)
+    else
+        commit_seek(value)
+    end
+    update_progress()
 end
 
+-- A keyboard step also releases, after its change has sent the seek.
 function onSeekRelease(value)
-    local was_dragging = seek_dragging
-    seek_dragging = false
-    local target = seek_value(value)
-    if was_dragging and seek_track == last_track and target then
-        commit_seek(target)
-    else
-        update_progress()
+    if dragging then
+        dragging = false
+        commit_seek(value)
     end
+    update_progress()
 end
 
 -- The card lays itself out for the size its host gives it: artwork beside the

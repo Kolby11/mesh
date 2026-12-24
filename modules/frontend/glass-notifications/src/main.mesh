@@ -368,7 +368,7 @@ end
         background-image: var(--glass-surface-pill);
         box-shadow: var(--glass-shadow-card);
         backdrop-filter: var(--glass-backdrop-card);
-        animation: toast-in 560ms var(--animation-curves-bezier-emphasized-decelerate);
+        animation: toast-in var(--animation-duration-long) var(--animation-curves-bezier-emphasized-decelerate);
         transition: border-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
     }
 
@@ -547,8 +547,6 @@ end
         transform: scale(var(--animation-scale-press));
     }
 
-    /* Animation durations are literal: a unitless theme duration token in
-    the `animation` shorthand parses as an iteration count. */
     @keyframes toast-in {
         0% { opacity: 0; transform: translateY(-64px) scale(0.96); }
         100% { opacity: 1; transform: translateY(0px) scale(1); }

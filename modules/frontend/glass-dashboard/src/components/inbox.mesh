@@ -26,7 +26,7 @@
                                 <image class="item-image" src={item.picture} alt="" hidden={item.picture == ""} />
                                 <icon class="item-glyph" name="notifications" size="16" hidden={item.picture ~= ""} />
                             </box>
-                            <button class="item-copy" onclick={onOpen(item.id, item.default_action)} disabled={not available} aria-label={item.summary}>
+                            <button class="item-copy" onclick={onOpen(item.id, item.default_action)} disabled={not available or not item.default_action} aria-label={item.summary}>
                                 <text class="item-app">{item.app}</text>
                                 <text class="item-summary">{item.summary}</text>
                                 <text class="item-body" hidden={item.body == ""}>{item.body}</text>
