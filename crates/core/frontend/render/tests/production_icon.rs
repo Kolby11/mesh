@@ -558,3 +558,86 @@ fn large_background_image_stays_visible_on_independent_paints() {
     std::fs::rename(next, path).unwrap();
     settle([255, 0, 0, 255]);
 }
+
+/// A file whose raster fails settles on the missing-icon marker: one job, one
+/// repaint, and nothing queued by the paints after it.
+#[test]
+fn a_corrupt_icon_file_paints_the_missing_marker_and_stops_queuing_jobs() {
+    let _guard = test_guard();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("corrupt.svg");
+    std::fs::write(&path, "<svg this is not xml").unwrap();
+    let mut icon = named_icon("unused");
+    icon.attributes.remove(Prop::Name);
+    icon.attributes
+        .insert(Prop::Src, path.to_str().unwrap().into());
+    let consumer = mesh_core_render::ResourcePaintConsumer::default();
+
+    paint_icon(&icon, &consumer);
+    wait_for_icon(&consumer);
+    assert!(consumer.take_ready());
+
+    for _ in 0..32 {
+        let painted = paint_icon(&icon, &consumer);
+        assert!(
+            painted.data().chunks_exact(4).any(|pixel| pixel[3] != 0),
+            "the missing-icon marker is drawn"
+        );
+        mesh_core_render::poll_icon_raster_jobs();
+        assert!(!mesh_core_render::icon_raster_jobs_pending());
+        assert!(!consumer.take_ready());
+    }
+}
+
+#[test]
+fn two_consumers_with_different_background_images_both_settle() {
+    let _guard = test_guard();
+    let dir = tempfile::tempdir().unwrap();
+    let image_box = |name: &str, colour: [u8; 4]| {
+        let path = dir.path().join(name);
+        image::RgbaImage::from_pixel(3000, 2000, image::Rgba(colour))
+            .save(&path)
+            .unwrap();
+        let mut node = WidgetNode::new("box");
+        node.id = 1;
+        node.layout = LayoutRect {
+            x: 0.0,
+            y: 0.0,
+            width: 16.0,
+            height: 16.0,
+        };
+        node.computed_style.background_paint = mesh_core_elements::style::BackgroundPaint::Image(
+            mesh_core_elements::style::StyleImageSource {
+                path: path.to_str().unwrap().into(),
+            },
+        );
+        node
+    };
+    let boxes = [
+        (image_box("red.png", [255, 0, 0, 255]), [0, 0, 255, 255]),
+        (image_box("blue.png", [0, 0, 255, 255]), [255, 0, 0, 255]),
+    ];
+    let consumers = [
+        mesh_core_render::ResourcePaintConsumer::default(),
+        mesh_core_render::ResourcePaintConsumer::default(),
+    ];
+    let mut settled = [false; 2];
+    for ((node, _), consumer) in boxes.iter().zip(&consumers) {
+        paint_icon(node, consumer);
+    }
+    // Repaint only on request, as the shell does.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while settled != [true; 2] {
+        mesh_core_render::poll_image_decode_jobs();
+        for (index, (node, expected)) in boxes.iter().enumerate() {
+            if consumers[index].take_ready() {
+                settled[index] = has_colour(&paint_icon(node, &consumers[index]), *expected);
+            }
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "an image never settled: {settled:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}

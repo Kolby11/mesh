@@ -50,6 +50,38 @@ fn selection_input_contract_debug_shortcuts_remain_global() {
 }
 
 #[test]
+fn holding_a_shell_shortcut_acts_once() {
+    use mesh_core_presentation::{KeyMods, WindowEvent, WindowKeyEvent};
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    let state = Arc::new(Mutex::new(PopoverHarnessState {
+        open: false,
+        ..PopoverHarnessState::default()
+    }));
+    shell.register_component(Box::new(PopoverHarnessComponent::new(state)));
+    shell.render_components().unwrap();
+    let mods = KeyMods {
+        ctrl: true,
+        shift: true,
+        alt: false,
+    };
+    let mut send = |event| {
+        shell.presentation_engine.testing_push_event(WindowEvent::Key {
+            surface_id: "@test/popover-host".into(),
+            event,
+        });
+        shell.dispatch_wayland().unwrap();
+        shell.debug.enabled
+    };
+
+    assert!(send(WindowKeyEvent::Pressed("d".into(), mods.clone())));
+    assert!(send(WindowKeyEvent::Repeated("d".into(), mods.clone())));
+    assert!(send(WindowKeyEvent::Repeated("d".into(), mods.clone())));
+    assert!(!send(WindowKeyEvent::Pressed("d".into(), mods)));
+}
+
+#[test]
 fn the_shell_switch_chord_requests_the_next_profile_from_any_surface() {
     assert!(matches!(
         shell_global_shortcut_request("p", true, true),

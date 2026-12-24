@@ -230,7 +230,10 @@ publishes; it is rasterized on the frame only when no worker can run it. GPU
 scenes draw box shadows and rounded gradients natively; the cached CPU images
 behind them serve CPU raster only.
 An icon lookup whose job also finds nothing is remembered for the resource
-revision and repaints nothing.
+revision and repaints nothing. A file whose raster or decode fails is remembered
+until the file changes: an icon repaints once with the missing marker and no
+later paint queues the job again. Decoded images have their own in-flight
+budget, and one no paint takes is dropped after five seconds.
 Editing an input's text re-projects that field's value, caret and selection on
 the retained tree; only the bindings that read the handler's state changes are
 patched, so typing does not rebuild the surface.
@@ -329,6 +332,9 @@ Durable writes remain serialized through the control-plane transaction.
 The private shell control socket serves at most 64 clients concurrently and
 reaps completed client tasks during service. Additional connections wait in
 the socket backlog until a slot is available; idle clients have no timeout.
+A starting shell replaces a stale socket but waits two seconds for a live one
+and then exits, so a second shell cannot take over the first one's socket. A
+shell removes only the socket it bound.
 
 During the profile migration, absence of `config/active-profile` preserves the
 legacy root-graph decisions. When it exists, `config/profiles/<id>.json` owns

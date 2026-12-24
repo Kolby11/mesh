@@ -3,6 +3,8 @@
 
 use std::io::Write;
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 /// Continuous axis units per standard wheel detent, following libinput's
 /// 15-degree default. Fractional and coalesced motion retain their magnitude.
@@ -142,15 +144,69 @@ pub trait ClipboardWriter: Send {
     fn write_text(&mut self, text: &str) -> Result<(), ClipboardError>;
 }
 
+/// Runs another writer on its own thread, so a slow clipboard helper never
+/// holds up the caller. Writes keep their order; one still waiting when a newer
+/// one arrives is skipped. Failures are logged, not returned.
+pub struct BackgroundClipboard<W> {
+    writer: Option<W>,
+    queue: Option<mpsc::Sender<String>>,
+}
+
+impl<W> BackgroundClipboard<W> {
+    pub fn new(writer: W) -> Self {
+        Self {
+            writer: Some(writer),
+            queue: None,
+        }
+    }
+}
+
+impl<W: ClipboardWriter + 'static> ClipboardWriter for BackgroundClipboard<W> {
+    fn write_text(&mut self, text: &str) -> Result<(), ClipboardError> {
+        if let Some(mut writer) = self.writer.take() {
+            let (sender, receiver) = mpsc::channel::<String>();
+            std::thread::Builder::new()
+                .name("mesh-clipboard".into())
+                .spawn(move || {
+                    while let Ok(mut text) = receiver.recv() {
+                        while let Ok(newer) = receiver.try_recv() {
+                            text = newer;
+                        }
+                        if let Err(error) = writer.write_text(&text) {
+                            tracing::warn!(%error, "failed to write the clipboard");
+                        }
+                    }
+                })
+                .map_err(|source| ClipboardError::WriteFailed {
+                    message: format!("failed to start the clipboard thread: {source}"),
+                })?;
+            self.queue = Some(sender);
+        }
+        self.queue
+            .as_ref()
+            .and_then(|queue| queue.send(text.to_string()).ok())
+            .ok_or_else(|| ClipboardError::WriteFailed {
+                message: "the clipboard thread is not running".into(),
+            })
+    }
+}
+
+/// How long a clipboard helper may take before it is killed.
+const CLIPBOARD_HELPER_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Writes through a helper process and waits for it, up to a deadline. Wrap it
+/// in [`BackgroundClipboard`] on a thread that must not block.
 #[derive(Debug, Clone)]
 pub struct WaylandClipboard {
     command: String,
+    timeout: Duration,
 }
 
 impl Default for WaylandClipboard {
     fn default() -> Self {
         Self {
             command: "wl-copy".to_string(),
+            timeout: CLIPBOARD_HELPER_TIMEOUT,
         }
     }
 }
@@ -159,7 +215,13 @@ impl WaylandClipboard {
     pub fn with_command(command: impl Into<String>) -> Self {
         Self {
             command: command.into(),
+            ..Self::default()
         }
+    }
+
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
     }
 }
 
@@ -172,28 +234,42 @@ impl ClipboardWriter for WaylandClipboard {
                 message: format!("failed to spawn {}: {source}", self.command),
             })?;
 
-        let write_result = child
-            .stdin
-            .as_mut()
-            .expect("spawned with piped stdin")
-            .write_all(text.as_bytes());
-        // Drop stdin so the child observes EOF whether or not the write
-        // succeeded, then always reap the process below. Every exit path
-        // must call `wait()` or a write failure leaves the child running
-        // unreaped.
-        child.stdin = None;
-
-        if let Err(source) = write_result {
-            let _ = child.kill();
-            let _ = child.wait();
+        let deadline = Instant::now() + self.timeout;
+        // The helper may never read, so the payload is written off this thread.
+        // Killing the helper breaks the pipe and ends the write.
+        let mut stdin = child.stdin.take().expect("spawned with piped stdin");
+        let payload = text.as_bytes().to_vec();
+        let (written, write_result) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = stdin.write_all(&payload);
+            // The helper sees EOF only once its stdin is closed.
+            drop(stdin);
+            let _ = written.send(result);
+        });
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                outcome => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(ClipboardError::WriteFailed {
+                        message: match outcome {
+                            Err(source) => format!("failed waiting for {}: {source}", self.command),
+                            Ok(_) => format!("{} did not finish in time", self.command),
+                        },
+                    });
+                }
+            }
+        };
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if let Ok(Err(source)) = write_result.recv_timeout(remaining) {
             return Err(ClipboardError::WriteFailed {
                 message: format!("failed to write clipboard payload: {source}"),
             });
         }
-
-        let status = child.wait().map_err(|source| ClipboardError::WriteFailed {
-            message: format!("failed waiting for {}: {source}", self.command),
-        })?;
         if !status.success() {
             return Err(ClipboardError::WriteFailed {
                 message: format!("{} exited with status {status}", self.command),
@@ -393,6 +469,52 @@ mod tests {
             after, before,
             "write_text left a zombie child after a write failure"
         );
+    }
+
+    #[test]
+    fn a_helper_that_never_reads_is_killed_at_the_deadline() {
+        let dir = std::env::temp_dir().join(format!("mesh-clipboard-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let helper = dir.join("stuck-helper");
+        std::fs::write(&helper, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        std::fs::set_permissions(&helper, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        let mut clipboard = WaylandClipboard::with_command(helper.to_str().unwrap())
+            .with_timeout(Duration::from_millis(100));
+
+        let started = Instant::now();
+        let result = clipboard.write_text(&"x".repeat(1024 * 1024));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(result.unwrap_err().to_string().contains("in time"));
+    }
+
+    #[test]
+    fn background_writes_return_at_once_and_keep_the_newest_text() {
+        struct Gated {
+            gate: mpsc::Receiver<()>,
+            started: mpsc::Sender<String>,
+        }
+        impl ClipboardWriter for Gated {
+            fn write_text(&mut self, text: &str) -> Result<(), ClipboardError> {
+                self.started.send(text.to_string()).unwrap();
+                let _ = self.gate.recv();
+                Ok(())
+            }
+        }
+        let (open, gate) = mpsc::channel();
+        let (started, writes) = mpsc::channel();
+        let mut clipboard = BackgroundClipboard::new(Gated { gate, started });
+
+        clipboard.write_text("first").unwrap();
+        assert_eq!(writes.recv().unwrap(), "first");
+        clipboard.write_text("second").unwrap();
+        clipboard.write_text("third").unwrap();
+        open.send(()).unwrap();
+
+        assert_eq!(writes.recv().unwrap(), "third");
+        open.send(()).unwrap();
     }
 
     #[test]

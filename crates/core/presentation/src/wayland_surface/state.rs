@@ -203,7 +203,7 @@ impl KeyboardRepeatState {
         while self.next_at <= now && emitted < MAX_REPEAT_EVENTS_PER_POLL {
             events.push(DevWindowEvent::Key {
                 surface_id: self.surface_id.clone(),
-                event: DevWindowKeyEvent::Pressed(self.key.clone(), self.mods.clone()),
+                event: DevWindowKeyEvent::Repeated(self.key.clone(), self.mods.clone()),
             });
             if let Some(text) = self.text.as_ref() {
                 events.push(DevWindowEvent::TextInput {

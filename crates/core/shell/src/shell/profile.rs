@@ -17,6 +17,7 @@ use std::hash::{Hash, Hasher};
 pub(super) struct PreparedProfileFrontend {
     component: FrontendSurfaceComponent,
     requests: VecDeque<SourcedRequest>,
+    diagnostics: mesh_core_diagnostics::Diagnostics,
 }
 
 #[cfg(test)]
@@ -581,7 +582,7 @@ pub(super) struct PendingGraphLoad {
 }
 
 pub(super) struct PendingResourcePreparation {
-    profile_id: String,
+    pub(in crate::shell) profile_id: String,
     profile: ShellProfile,
     graph: InstalledModuleGraph,
     locale: LocaleEngine,
@@ -946,7 +947,7 @@ impl Shell {
         self.reconcile_installed_graph_inner(false)
     }
 
-    fn graph_reconciliation_blocked(&self) -> bool {
+    pub(in crate::shell) fn graph_reconciliation_blocked(&self) -> bool {
         self.profile_transition_pending()
             || !self.pending_backend_runtimes.is_empty()
             || self.pending_control_plane_commit.is_some()
@@ -1202,15 +1203,12 @@ impl Shell {
         package_transaction: Option<PackageTransaction>,
         package_rollback: Option<PackageRuntimeRollback>,
     ) -> VecDeque<SourcedRequest> {
-        if !self.pending_backend_runtimes.is_empty() {
+        if let Some(reason) = self.activation_blocker() {
             abort_package_transaction(package_transaction, package_rollback, self);
             if let Some(rollback) = rollback {
                 restore_module_config(rollback);
             }
-            self.reject_profile_switch(
-                LEGACY_ACTIVATION_ID,
-                "a provider switch is already being prepared".into(),
-            );
+            self.reject_profile_switch(LEGACY_ACTIVATION_ID, reason.into());
             return VecDeque::new();
         }
         let initial_active_profile =
@@ -1313,14 +1311,14 @@ impl Shell {
         package_rollback: Option<PackageRuntimeRollback>,
         mut profile_switch_ack: Option<super::types::IpcProfileSwitchResponseSender>,
     ) -> VecDeque<SourcedRequest> {
-        if !self.pending_backend_runtimes.is_empty() {
+        if let Some(reason) = self.activation_blocker() {
             abort_package_transaction(package_transaction, package_rollback, self);
             if let Some(rollback) = rollback {
                 restore_module_config(rollback);
             }
             self.reject_profile_switch_with_ack(
                 profile_id,
-                "a provider switch is already being prepared".into(),
+                reason.into(),
                 profile_switch_ack.take(),
             );
             return VecDeque::new();
@@ -1662,6 +1660,19 @@ impl Shell {
             required_backends,
             prepared_theme,
         })
+    }
+
+    /// Why a new activation cannot be staged now. Staging replaces the pending
+    /// preparation and its candidate providers, so starting over one would lose
+    /// its rollback and never answer its caller.
+    fn activation_blocker(&self) -> Option<&'static str> {
+        if self.profile_transition_pending() {
+            Some("another activation is already being prepared")
+        } else if !self.pending_backend_runtimes.is_empty() {
+            Some("a provider switch is already being prepared")
+        } else {
+            None
+        }
     }
 
     pub(in crate::shell) fn profile_transition_pending(&self) -> bool {
@@ -2604,7 +2615,7 @@ impl Shell {
             .with_deferred_declared_icon_diagnostics();
             let diagnostics = self
                 .diagnostics
-                .register_instance(root.module.clone(), instance_id.clone());
+                .detached_instance(root.module.clone(), instance_id.clone());
             let origin = EffectOrigin {
                 module_id: root.module.clone(),
                 runtime_id: instance_id.clone(),
@@ -2612,7 +2623,7 @@ impl Shell {
             let mut requests = match component.mount(ComponentContext {
                 component_id: root.module.clone(),
                 surface_id: instance_id.clone(),
-                diagnostics,
+                diagnostics: diagnostics.clone(),
             }) {
                 Ok(requests) => origin.attribute(requests).collect::<VecDeque<_>>(),
                 Err(error) => {
@@ -2631,6 +2642,7 @@ impl Shell {
             prepared_frontends.push(PreparedProfileFrontend {
                 component,
                 requests,
+                diagnostics,
             });
         }
 
@@ -3029,6 +3041,7 @@ impl Shell {
         let mut requests = retired_effects;
         for mut prepared in pending.prepared_frontends {
             requests.extend(prepared.requests);
+            self.diagnostics.attach(prepared.diagnostics);
             let origin = EffectOrigin {
                 module_id: prepared.component.id().to_string(),
                 runtime_id: prepared.component.surface_id().to_string(),

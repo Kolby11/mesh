@@ -25,44 +25,12 @@ pub fn format_document(source: &str, indent_unit: &str) -> String {
     let mut state = State::TopLevel;
 
     for raw in source.split('\n') {
-        let trimmed = raw.trim_end();
-        let trimmed_start = trimmed.trim_start();
-
-        match &mut state {
-            State::TopLevel => {
-                if let Some(kind) = block_open_kind(trimmed_start) {
-                    out.push_str(trimmed_start);
-                    out.push('\n');
-                    if kind != BlockKind::RawScript || !closes_raw_script(trimmed_start) {
-                        state = State::InBlock(BlockState::new(kind));
-                    }
-                } else {
-                    // Stray top-level content / blank lines: keep flush-left.
-                    out.push_str(trimmed_start);
-                    out.push('\n');
-                }
-            }
-            State::InBlock(block) => {
-                if block.kind == BlockKind::RawScript && closes_raw_script(raw) {
-                    block.flush(&mut out, indent_unit);
-                    out.push_str(raw);
-                    out.push('\n');
-                    state = State::TopLevel;
-                } else if block.kind != BlockKind::RawScript
-                    && is_block_close(trimmed_start, block.kind)
-                {
-                    block.flush(&mut out, indent_unit);
-                    out.push_str(trimmed_start);
-                    out.push('\n');
-                    state = State::TopLevel;
-                } else {
-                    block.push_line(if block.kind == BlockKind::RawScript {
-                        raw
-                    } else {
-                        trimmed
-                    });
-                }
-            }
+        // Text after a block's closing tag is a top-level line of its own.
+        let mut line = raw;
+        while let Some(rest) = format_line(line, &mut state, &mut out, indent_unit)
+            && !rest.trim().is_empty()
+        {
+            line = rest;
         }
     }
 
@@ -78,6 +46,67 @@ pub fn format_document(source: &str, indent_unit: &str) -> String {
         out.push('\n');
     }
     out
+}
+
+/// Feed one line to the block state. Returns what follows a closing tag on the
+/// line, still to be formatted at the top level.
+fn format_line<'l>(
+    raw: &'l str,
+    state: &mut State,
+    out: &mut String,
+    indent_unit: &str,
+) -> Option<&'l str> {
+    let trimmed = raw.trim_end();
+    let trimmed_start = trimmed.trim_start();
+    match state {
+        State::TopLevel => {
+            // Stray top-level content and blank lines are kept flush-left.
+            let Some(kind) = block_open_kind(trimmed_start) else {
+                push_line(out, trimmed_start);
+                return None;
+            };
+            let close = find_tag_end(trimmed_start).and_then(|tag_end| {
+                let content = &trimmed_start[tag_end + 1..];
+                find_block_close(content, kind).map(|(_, end)| tag_end + 1 + end)
+            });
+            if let Some(end) = close {
+                push_line(out, &trimmed_start[..end]);
+                return Some(&trimmed_start[end..]);
+            }
+            push_line(out, trimmed_start);
+            *state = State::InBlock(BlockState::new(kind));
+            None
+        }
+        State::InBlock(block) => {
+            let kept = if block.kind == BlockKind::RawScript {
+                raw
+            } else {
+                trimmed
+            };
+            let Some((start, end)) = find_block_close(kept, block.kind) else {
+                block.push_line(kept);
+                return None;
+            };
+            let content = &kept[..start];
+            if block.kind == BlockKind::RawScript {
+                block.flush(out, indent_unit);
+                push_line(out, &kept[..end]);
+            } else {
+                if !content.trim().is_empty() {
+                    block.push_line(content.trim_end());
+                }
+                block.flush(out, indent_unit);
+                push_line(out, &kept[start..end]);
+            }
+            *state = State::TopLevel;
+            Some(&kept[end..])
+        }
+    }
+}
+
+fn push_line(out: &mut String, line: &str) {
+    out.push_str(line);
+    out.push('\n');
 }
 
 enum State {
@@ -127,12 +156,9 @@ fn block_open_kind(trimmed_start: &str) -> Option<BlockKind> {
     }
 }
 
-fn closes_raw_script(line: &str) -> bool {
-    line.match_indices("</script")
-        .any(|(start, tag)| line[start + tag.len()..].trim_start().starts_with('>'))
-}
-
-fn is_block_close(trimmed_start: &str, kind: BlockKind) -> bool {
+/// The byte range of the block's closing tag on this line. A tag name inside a
+/// quoted string or an attribute value does not close the block.
+fn find_block_close(line: &str, kind: BlockKind) -> Option<(usize, usize)> {
     let name = match kind {
         BlockKind::Template => "template",
         BlockKind::Script | BlockKind::RawScript => "script",
@@ -140,10 +166,41 @@ fn is_block_close(trimmed_start: &str, kind: BlockKind) -> bool {
         BlockKind::Style => "style",
         BlockKind::Other => "i18n",
     };
-    trimmed_start
-        .strip_prefix("</")
-        .map(|rest| rest.trim_start().starts_with(name))
-        .unwrap_or(false)
+    let close_at = |at: usize| {
+        let rest = line[at..].strip_prefix("</")?.trim_start().strip_prefix(name)?;
+        let rest = rest.trim_start().strip_prefix('>')?;
+        Some((at, line.len() - rest.len()))
+    };
+    let leading = line.len() - line.trim_start().len();
+    if kind == BlockKind::RawScript {
+        return line.match_indices("</").find_map(|(at, _)| close_at(at));
+    }
+    if let Some(close) = close_at(leading) {
+        return Some(close);
+    }
+    let mut quote = None;
+    let mut at = leading;
+    while let Some(ch) = line[at..].chars().next() {
+        if let Some(open) = quote {
+            if ch == open {
+                quote = None;
+            }
+        } else if ch == '<' {
+            if let Some(close) = close_at(at) {
+                return Some(close);
+            }
+            if kind == BlockKind::Template
+                && let Some(tag_end) = find_tag_end(&line[at..])
+            {
+                at += tag_end + 1;
+                continue;
+            }
+        } else if kind != BlockKind::Template && matches!(ch, '"' | '\'') {
+            quote = Some(ch);
+        }
+        at += ch.len_utf8();
+    }
+    None
 }
 
 struct BlockState {
@@ -265,7 +322,7 @@ fn canonicalize_template_attrs(line: &str) -> String {
         if bytes[i] == b'=' && bytes.get(i + 1) == Some(&b'"') {
             let value_start = i + 2;
             if let Some(value_end) = find_string_end(line, value_start, b'"') {
-                let value = &line[value_start..value_end];
+                let value = line[value_start..value_end].trim();
                 if is_exact_brace_expr(value) {
                     out.push_str("={");
                     out.push_str(value[1..value.len() - 1].trim());
@@ -734,6 +791,50 @@ mod tests {
     fn inline_javascript_keeps_the_following_template_in_template_mode() {
         let source = "<script lang='js'>const model=1;</script>\n<template>\n<text>{model}</text>\n</template>\n";
         assert!(fmt(source).contains("<template>\n    <text>{model}</text>"));
+    }
+
+    #[test]
+    fn padded_expression_attributes_stay_balanced() {
+        for value in [" {a}", " {a} ", "\u{a0}{a}", "{ a }"] {
+            let source = format!("<template>\n<text title=\"{value}\" />\n</template>\n");
+            let formatted = fmt(&source);
+            assert!(formatted.contains("<text title={a} />"), "{formatted}");
+            assert_eq!(fmt(&formatted), formatted);
+            mesh_core_component::parse_component(&formatted).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_block_closed_on_its_opening_line_leaves_the_next_blocks_alone() {
+        let script = "<script lang=\"luau\">\nlocal s = [[label=\"{name}\"]]\n</script>\n";
+        let template = "<template>\n    <box />\n</template>\n";
+        for block in [
+            "<template><box /></template>",
+            "<props>{ size = 1 }</props>",
+            "<style>box { color: red; }</style>",
+            "<style></style>",
+        ] {
+            let source = format!("{block}\n{script}");
+            assert_eq!(fmt(&source), source);
+        }
+        assert_eq!(
+            fmt(&format!("<script lang=\"luau\">local a = 1</script>\n{template}")),
+            format!("<script lang=\"luau\">local a = 1</script>\n{template}")
+        );
+    }
+
+    #[test]
+    fn a_closing_tag_after_content_ends_its_block() {
+        let script = "<script lang=\"luau\">\nlocal s = [[label=\"{name}\"]]\n</script>\n";
+        let source = format!(
+            "<template>\n<text title=\"</template>\" />\n<box /></template> {script}"
+        );
+        assert_eq!(
+            fmt(&source),
+            format!(
+                "<template>\n    <text title=\"</template>\" />\n    <box />\n</template>\n{script}"
+            )
+        );
     }
 
     #[test]

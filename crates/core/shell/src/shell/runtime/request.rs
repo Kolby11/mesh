@@ -96,14 +96,15 @@ struct EffectFrameBudget {
     bytes: usize,
     source_counts: HashMap<EffectSource, usize>,
     source_bytes: HashMap<EffectSource, usize>,
-    /// Sources that exceeded their budget this frame; the rest decay.
+    /// Sources that exceeded their budget this frame. They run nothing more in
+    /// it, so a small effect cannot overtake the large one that was deferred.
     over_budget: HashSet<EffectSource>,
 }
 
 #[derive(Debug, Default)]
 pub(in crate::shell) struct EffectSchedulerReport {
     deferred: usize,
-    dropped: usize,
+    pub(in crate::shell) dropped: usize,
     cycle_breaks: usize,
     transaction_budget_exceeded: usize,
     source_budget_exceeded: usize,
@@ -118,7 +119,9 @@ pub(in crate::shell) struct EffectScheduler {
     ready_sources: VecDeque<EffectSource>,
     deferred: VecDeque<ScheduledEffect>,
     next_transaction_id: u64,
-    transaction_counts: HashMap<u64, usize>,
+    /// Effects run per transaction and source: one loop turn can carry the
+    /// requests of every source in a single transaction.
+    transaction_counts: HashMap<(u64, EffectSource), usize>,
     causal_counts: HashMap<(u64, EffectSource, u64), usize>,
     source_budget_violations: HashMap<EffectSource, u32>,
     quarantined_sources: HashSet<EffectSource>,
@@ -254,10 +257,24 @@ impl EffectScheduler {
     fn begin_frame(&mut self) {
         self.frame = Some(EffectFrameBudget::default());
         self.report = EffectSchedulerReport::default();
-        let deferred = std::mem::take(&mut self.deferred);
-        for effect in deferred {
+        // Deferred effects were requested before anything queued since.
+        let mut queues = std::mem::take(&mut self.queues);
+        let ready = std::mem::take(&mut self.ready_sources);
+        for effect in std::mem::take(&mut self.deferred) {
             self.enqueue_with_context(effect);
         }
+        for source in ready {
+            for effect in queues.remove(&source).unwrap_or_default() {
+                self.enqueue_with_context(effect);
+            }
+        }
+    }
+
+    /// Let a recovered or removed runtime's sources run effects again.
+    fn lift_quarantine(&mut self, matches: impl Fn(&EffectSource) -> bool) {
+        self.quarantined_sources.retain(|source| !matches(source));
+        self.source_budget_violations
+            .retain(|source, _| !matches(source));
     }
 
     fn next_effect(&mut self) -> Option<ScheduledEffect> {
@@ -301,19 +318,20 @@ impl EffectScheduler {
                 .copied()
                 .unwrap_or_default();
             let source_bytes = frame.source_bytes.get(&source).copied().unwrap_or_default();
-            if source_count >= MAX_EFFECTS_PER_SOURCE_PER_FRAME
-                || source_bytes.saturating_add(weight) > MAX_EFFECT_BYTES_PER_SOURCE_PER_FRAME
+            // A source's first effect of a frame runs whatever its size, or
+            // one larger than the source's share could never run at all.
+            let over_bytes = source_count > 0
+                && source_bytes.saturating_add(weight) > MAX_EFFECT_BYTES_PER_SOURCE_PER_FRAME;
+            if frame.over_budget.contains(&source)
+                || source_count >= MAX_EFFECTS_PER_SOURCE_PER_FRAME
+                || over_bytes
             {
+                let first_violation = frame.over_budget.insert(source.clone());
                 self.deferred.push_back(effect);
                 self.defer_source(&source);
                 self.report.source_budget_exceeded =
                     self.report.source_budget_exceeded.saturating_add(1);
-                if source.is_core() {
-                    self.report.deferred = self.deferred.len();
-                    continue;
-                }
-                let frame = self.frame.as_mut().expect("scheduler frame must be active");
-                if !frame.over_budget.insert(source.clone()) {
+                if source.is_core() || !first_violation {
                     self.report.deferred = self.deferred.len();
                     continue;
                 }
@@ -334,7 +352,7 @@ impl EffectScheduler {
 
             let transaction_count = self
                 .transaction_counts
-                .entry(effect.context.transaction_id)
+                .entry((effect.context.transaction_id, source.clone()))
                 .or_default();
             if *transaction_count >= MAX_EFFECTS_PER_TRANSACTION {
                 self.drop_causal_chain(&effect.context);
@@ -382,7 +400,7 @@ impl EffectScheduler {
             .flat_map(|queue| queue.iter().map(|effect| effect.context.transaction_id))
             .collect::<HashSet<_>>();
         self.transaction_counts
-            .retain(|transaction_id, _| live_transactions.contains(transaction_id));
+            .retain(|(transaction_id, _), _| live_transactions.contains(transaction_id));
         self.causal_counts
             .retain(|(transaction_id, _, _), _| live_transactions.contains(transaction_id));
         self.blocked_causal_chains
@@ -443,31 +461,17 @@ impl EffectScheduler {
     }
 
     fn drop_causal_chain(&mut self, context: &EffectContext) {
-        self.ready_sources
-            .retain(|source| source != &context.source);
         if let Some(queue) = self.queues.remove(&context.source) {
-            self.report.dropped = self.report.dropped.saturating_add(
-                queue
-                    .iter()
-                    .filter(|effect| effect.context.transaction_id == context.transaction_id)
-                    .count(),
-            );
-            self.record_dropped(
-                queue
-                    .iter()
-                    .filter(|effect| effect.context.transaction_id == context.transaction_id),
-            );
-            self.deferred.extend(
-                queue
-                    .into_iter()
-                    .filter(|effect| effect.context.transaction_id != context.transaction_id),
-            );
-            if self
-                .deferred
-                .iter()
-                .any(|effect| effect.context.source == context.source)
-            {
-                self.ready_sources.push_back(context.source.clone());
+            let (dropped, kept): (VecDeque<_>, VecDeque<_>) = queue
+                .into_iter()
+                .partition(|effect| effect.context.transaction_id == context.transaction_id);
+            self.report.dropped = self.report.dropped.saturating_add(dropped.len());
+            self.record_dropped(&dropped);
+            if kept.is_empty() {
+                self.ready_sources
+                    .retain(|source| source != &context.source);
+            } else {
+                self.queues.insert(context.source.clone(), kept);
             }
         }
         let (dropped, kept): (VecDeque<_>, VecDeque<_>) = std::mem::take(&mut self.deferred)
@@ -899,8 +903,29 @@ impl Shell {
         }
     }
 
+    /// Undo [`report_effect_scheduler`](Self::report_effect_scheduler)'s
+    /// quarantine for a component that recovered. It is matched to its sources
+    /// the same way: by runtime, or by module when no mounted component has the
+    /// source's runtime id.
+    pub(in crate::shell) fn lift_effect_quarantine(&mut self, index: usize) {
+        let Some(runtime) = self.components.get(index) else {
+            return;
+        };
+        let module_id = runtime.component.id();
+        let components = &self.components;
+        self.effect_scheduler.lift_quarantine(|source| {
+            source.runtime_id == components[index].surface_id
+                || (source.module_id == module_id
+                    && !components
+                        .iter()
+                        .any(|other| other.surface_id == source.runtime_id))
+        });
+    }
+
     /// Drop queued effects issued by one runtime, answering their calls.
     pub(in crate::shell) fn discard_runtime_effects(&mut self, runtime_id: &str) {
+        self.effect_scheduler
+            .lift_quarantine(|source| source.runtime_id == runtime_id);
         for call_id in self.effect_scheduler.discard_runtime(runtime_id) {
             self.settle_core_service_call(call_id, Err("the calling component was removed".into()));
         }
@@ -1055,30 +1080,31 @@ impl Shell {
         }
     }
 
+    /// Record why a `mesh.packages` change was refused and return the refusal,
+    /// which answers the call that asked for it.
+    fn refuse_package_change(&mut self, code: &str, message: String) -> ShellRunError {
+        tracing::warn!("{message}");
+        self.diagnostics
+            .record_lifecycle_error("@mesh/settings", code, message.clone());
+        ShellRunError::Package(message)
+    }
+
     fn apply_set_module_enabled(
         &mut self,
         module_id: &str,
         enabled: bool,
-    ) -> VecDeque<SourcedRequest> {
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         if self.composition_mode.is_recovery() {
             let message = format!(
                 "cannot change module {module_id} while the shell is in configured composition recovery"
             );
-            tracing::warn!(module_id, enabled, "{message}");
-            self.diagnostics.record_lifecycle_error(
-                "@mesh/settings",
-                "configured_composition_recovery",
-                message,
-            );
-            return VecDeque::new();
+            return Err(self.refuse_package_change("configured_composition_recovery", message));
         }
         if self.profile_transition_pending() {
-            tracing::warn!(
-                module_id,
-                enabled,
-                "module change rejected during profile switch"
-            );
-            return VecDeque::new();
+            return Err(self.refuse_package_change(
+                "invalid_module_enabled_selection",
+                format!("cannot change module {module_id} during a profile switch"),
+            ));
         }
         let graph_path = self.installed_module_graph_path();
         let active_profile_id =
@@ -1096,13 +1122,7 @@ impl Shell {
             let message = format!(
                 "cannot disable {module_id} while it is being prepared as an active provider"
             );
-            tracing::warn!(module_id, enabled, "{message}");
-            self.diagnostics.record_lifecycle_error(
-                "@mesh/settings".to_string(),
-                "invalid_module_enabled_selection",
-                message,
-            );
-            return VecDeque::new();
+            return Err(self.refuse_package_change("invalid_module_enabled_selection", message));
         }
         let rejection = match self.load_installed_module_graph_cached() {
             Err(error) => Some(format!(
@@ -1144,13 +1164,7 @@ impl Shell {
             Ok(_) => None,
         };
         if let Some(message) = rejection {
-            tracing::warn!(module_id, enabled, "{message}");
-            self.diagnostics.record_lifecycle_error(
-                "@mesh/settings".to_string(),
-                "invalid_module_enabled_selection",
-                message,
-            );
-            return VecDeque::new();
+            return Err(self.refuse_package_change("invalid_module_enabled_selection", message));
         }
 
         let module_kind = self
@@ -1177,13 +1191,11 @@ impl Shell {
                 .map(DurableProfileWriteResult::Rollback)
                 .map_err(|error| error.to_string())
             }) {
-                self.diagnostics.record_lifecycle_error(
-                    "@mesh/settings",
-                    "module_enabled_write_failed",
-                    error.to_string(),
+                return Err(
+                    self.refuse_package_change("module_enabled_write_failed", error.to_string())
                 );
             }
-            return VecDeque::new();
+            return Ok(VecDeque::new());
         }
         let rollback = match crate::shell::module_config::write_composed_module_enabled(
             &graph_path,
@@ -1194,13 +1206,7 @@ impl Shell {
             Ok(rollback) => rollback,
             Err(error) => {
                 let message = format!("failed to save enabled state for {module_id}: {error}");
-                tracing::warn!(module_id, enabled, "{message}");
-                self.diagnostics.record_lifecycle_error(
-                    "@mesh/settings".to_string(),
-                    "module_enabled_write_failed",
-                    message,
-                );
-                return VecDeque::new();
+                return Err(self.refuse_package_change("module_enabled_write_failed", message));
             }
         };
 
@@ -1208,7 +1214,7 @@ impl Shell {
             // Profile-owned enablement changes are graph deltas too. Let the
             // profile coordinator rebuild the composition closure and stage
             // every affected root/provider before commit.
-            return self.begin_profile_activation(&profile_id, Some(rollback));
+            return Ok(self.begin_profile_activation(&profile_id, Some(rollback)));
         }
 
         let graph = match self.load_installed_module_graph_candidate() {
@@ -1221,16 +1227,10 @@ impl Shell {
                         .map(|error| format!("; rollback also failed: {error}"))
                         .unwrap_or_default()
                 );
-                tracing::warn!(module_id, enabled, "{message}");
-                self.diagnostics.record_lifecycle_error(
-                    "@mesh/settings".to_string(),
-                    "module_enabled_graph_reload_failed",
-                    message,
-                );
-                return VecDeque::new();
+                return Err(self.refuse_package_change("module_enabled_graph_reload_failed", message));
             }
         };
-        self.begin_legacy_graph_activation(graph, Some(rollback))
+        Ok(self.begin_legacy_graph_activation(graph, Some(rollback)))
     }
 
     /// Interfaces where `module_id` is the graph's active provider but has no
@@ -1261,14 +1261,16 @@ impl Shell {
             .collect()
     }
 
-    fn apply_set_provider(&mut self, interface: &str, provider_id: &str) {
+    fn apply_set_provider(
+        &mut self,
+        interface: &str,
+        provider_id: &str,
+    ) -> Result<(), ShellRunError> {
         if self.profile_transition_pending() {
-            tracing::warn!(
-                interface,
-                provider_id,
-                "provider change rejected during profile switch"
-            );
-            return;
+            return Err(self.refuse_package_change(
+                "invalid_provider_selection",
+                format!("cannot change the {interface} provider during a profile switch"),
+            ));
         }
         let graph_path = self.installed_module_graph_path();
         let (graph, provider) = match self.load_installed_module_graph_cached() {
@@ -1285,26 +1287,14 @@ impl Shell {
                     "cannot select provider {provider_id} for {interface}: failed to load {}: {error}",
                     graph_path.display()
                 );
-                tracing::warn!(interface, provider_id, "{message}");
-                self.diagnostics.record_lifecycle_error(
-                    "@mesh/settings".to_string(),
-                    "provider_selection_graph_load_failed",
-                    message,
-                );
-                return;
+                return Err(self.refuse_package_change("provider_selection_graph_load_failed", message));
             }
         };
         let Some(provider) = provider else {
             let message = format!(
                 "cannot select provider {provider_id}: it is not an enabled provider for {interface}"
             );
-            tracing::warn!(interface, provider_id, "{message}");
-            self.diagnostics.record_lifecycle_error(
-                "@mesh/settings".to_string(),
-                "invalid_provider_selection",
-                message,
-            );
-            return;
+            return Err(self.refuse_package_change("invalid_provider_selection", message));
         };
 
         if self
@@ -1317,7 +1307,7 @@ impl Shell {
                 provider_id,
                 "backend provider switch is already pending"
             );
-            return;
+            return Ok(());
         }
         if self
             .backend_runtimes
@@ -1340,7 +1330,7 @@ impl Shell {
                 .is_some_and(|active| active.module_id == provider_id)
             {
                 tracing::debug!(interface, provider_id, "backend provider is already active");
-                return;
+                return Ok(());
             }
             if self.file_watcher_tx.is_some() {
                 let operation = ProfileWriteOperation::ProviderSelection {
@@ -1359,13 +1349,12 @@ impl Shell {
                     .map(|()| DurableProfileWriteResult::Complete)
                     .map_err(|error| error.to_string())
                 }) {
-                    self.diagnostics.record_lifecycle_error(
-                        "@mesh/settings",
+                    return Err(self.refuse_package_change(
                         "provider_selection_write_failed",
                         error.to_string(),
-                    );
+                    ));
                 }
-                return;
+                return Ok(());
             }
             match crate::shell::module_config::write_composed_provider_selection(
                 &graph_path,
@@ -1379,24 +1368,14 @@ impl Shell {
                                 let message = format!(
                                     "provider selection for {interface} was saved but locale catalogs could not be committed: {error}"
                                 );
-                                tracing::warn!(interface, provider_id, "{message}");
-                                self.diagnostics.record_lifecycle_error(
-                                    "@mesh/settings",
-                                    "provider_selection_locale_reload_failed",
-                                    message,
-                                );
+                                return Err(self.refuse_package_change("provider_selection_locale_reload_failed", message));
                             }
                         }
                         Err(error) => {
                             let message = format!(
                                 "provider selection for {interface} was saved but the candidate graph could not be loaded: {error}"
                             );
-                            tracing::warn!(interface, provider_id, "{message}");
-                            self.diagnostics.record_lifecycle_error(
-                                "@mesh/settings".to_string(),
-                                "provider_selection_graph_reload_failed",
-                                message,
-                            );
+                            return Err(self.refuse_package_change("provider_selection_graph_reload_failed", message));
                         }
                     }
                     tracing::info!(
@@ -1408,27 +1387,16 @@ impl Shell {
                 Err(error) => {
                     let message =
                         format!("failed to save provider {provider_id} for {interface}: {error}");
-                    tracing::warn!(interface, provider_id, "{message}");
-                    self.diagnostics.record_lifecycle_error(
-                        "@mesh/settings".to_string(),
-                        "provider_selection_write_failed",
-                        message,
-                    );
+                    return Err(self.refuse_package_change("provider_selection_write_failed", message));
                 }
             }
-            return;
+            return Ok(());
         }
         let Some(ctx) = self.backend_respawn.clone() else {
             let message = format!(
                 "cannot switch provider {provider_id} for {interface}: backend runtime is unavailable"
             );
-            tracing::warn!(interface, provider_id, "{message}");
-            self.diagnostics.record_lifecycle_error(
-                "@mesh/settings".to_string(),
-                "provider_switch_runtime_unavailable",
-                message,
-            );
-            return;
+            return Err(self.refuse_package_change("provider_switch_runtime_unavailable", message));
         };
         let mut candidate =
             match crate::shell::backend::launch_candidate_for_provider_with_capabilities(
@@ -1450,13 +1418,13 @@ impl Shell {
                         BackendRuntimeStatus::from_str(status.status),
                         status.message.clone(),
                     );
-                    tracing::warn!(
-                        interface,
-                        provider_id,
-                        "provider switch rejected: {}",
-                        status.message
-                    );
-                    return;
+                    return Err(self.refuse_package_change(
+                        "provider_switch_rejected",
+                        format!(
+                            "cannot switch {interface} to {provider_id}: {}",
+                            status.message
+                        ),
+                    ));
                 }
             };
         self.apply_shell_runtime_settings(&mut candidate);
@@ -1467,6 +1435,7 @@ impl Shell {
             provider_id,
             "started provider candidate; current provider remains active until readiness"
         );
+        Ok(())
     }
 
     pub(in crate::shell) fn invalidate_debug_layout_bounds_targets(&mut self) {
@@ -2131,11 +2100,11 @@ impl Shell {
                 interface,
                 provider_id,
             } => {
-                self.apply_set_provider(&interface, &provider_id);
+                self.apply_set_provider(&interface, &provider_id)?;
                 Ok(VecDeque::new())
             }
             CoreRequest::SetModuleEnabled { module_id, enabled } => {
-                Ok(self.apply_set_module_enabled(&module_id, enabled))
+                self.apply_set_module_enabled(&module_id, enabled)
             }
             CoreRequest::InstallModule {
                 source,
@@ -2547,14 +2516,17 @@ impl Shell {
                 {
                     service_queue_full_response()
                 } else if allow_send {
-                    self.command_throttle.insert(
-                        key,
-                        CommandThrottleState {
-                            last_send: now,
-                            pending: None,
-                        },
-                    );
-                    match self.send_service_command_message(
+                    let parked = self
+                        .command_throttle
+                        .insert(
+                            key,
+                            CommandThrottleState {
+                                last_send: now,
+                                pending: None,
+                            },
+                        )
+                        .and_then(|state| state.pending);
+                    let response = match self.send_service_command_message(
                         interface, command, payload, coalesce, call_id,
                     ) {
                         Some(Ok(())) => serde_json::json!({ "ok": true, "queued": true }),
@@ -2562,7 +2534,20 @@ impl Shell {
                         Some(Err(ServiceCommandSendError::Closed)) | None => {
                             service_unavailable_response()
                         }
+                    };
+                    // The window can end before the flush that sends a parked
+                    // call. When this newer call did not reach the provider
+                    // either, the parked one failed with it, which rolls its
+                    // bound state back.
+                    if let Some(parked) = parked {
+                        if response["ok"] == true {
+                            self.complete_superseded_call(parked.call_id);
+                        } else {
+                            let status = response["status"].as_str().unwrap_or("failed").to_owned();
+                            self.complete_service_call_route(parked.call_id, &status, &response);
+                        }
                     }
+                    response
                 } else {
                     let state =
                         self.command_throttle
@@ -2576,15 +2561,7 @@ impl Shell {
                         payload: payload.clone(),
                     });
                     if let Some(superseded) = superseded {
-                        self.complete_service_call_route(
-                            superseded.call_id,
-                            "superseded",
-                            &serde_json::json!({
-                                "ok": false,
-                                "status": "superseded",
-                                "error": "throttled by a newer invocation",
-                            }),
-                        );
+                        self.complete_superseded_call(superseded.call_id);
                     }
                     serde_json::json!({ "ok": true, "queued": true, "throttled": true })
                 }
@@ -2677,6 +2654,18 @@ impl Shell {
         });
 
         dispatch_result
+    }
+
+    fn complete_superseded_call(&mut self, call_id: mesh_core_backend::CallId) {
+        self.complete_service_call_route(
+            call_id,
+            "superseded",
+            &serde_json::json!({
+                "ok": false,
+                "status": "superseded",
+                "error": "throttled by a newer invocation",
+            }),
+        );
     }
 
     pub(in crate::shell) fn complete_service_call_route(
@@ -4608,6 +4597,80 @@ mod tests {
                 trigger.context.transaction_id
             );
             assert_eq!(followup.context.depth, 1);
+        }
+    }
+
+    /// A request whose budget weight is a little over `bytes`.
+    fn heavy_request(name: &str, bytes: usize) -> CoreRequest {
+        position_request(&format!("{name}{}", "x".repeat(bytes)))
+    }
+
+    fn run_frame(scheduler: &mut EffectScheduler) -> (Vec<String>, EffectSchedulerReport) {
+        scheduler.begin_frame();
+        let mut ran = Vec::new();
+        while let Some(effect) = scheduler.next_effect() {
+            if let CoreRequest::PositionSurface { surface_id, .. } = effect.request {
+                ran.push(surface_id.trim_end_matches('x').to_string());
+            }
+        }
+        (ran, scheduler.finish_frame())
+    }
+
+    #[test]
+    fn effect_scheduler_runs_an_effect_larger_than_its_sources_share() {
+        for module in ["@test/heavy", CORE_EFFECT_MODULE] {
+            let mut scheduler = EffectScheduler::default();
+            let source = scheduler_source(module, "heavy");
+            for _ in 0..MAX_SOURCE_BUDGET_VIOLATIONS + 1 {
+                scheduler.enqueue_batch([(heavy_request("big", 100 * 1024), source.clone())]);
+                let (ran, report) = run_frame(&mut scheduler);
+                assert_eq!(ran, ["big"]);
+                assert!(report.quarantined_sources.is_empty());
+                assert!(!scheduler.has_pending());
+            }
+        }
+    }
+
+    #[test]
+    fn effect_scheduler_keeps_a_sources_order_across_frames() {
+        let mut scheduler = EffectScheduler::default();
+        let source = scheduler_source("@test/order", "order");
+        scheduler.enqueue_batch([
+            (position_request("first"), source.clone()),
+            (heavy_request("show", 100 * 1024), source.clone()),
+            (position_request("small"), source.clone()),
+        ]);
+        assert_eq!(run_frame(&mut scheduler).0, ["first"]);
+        scheduler.enqueue_batch([(position_request("hide"), source)]);
+        assert_eq!(run_frame(&mut scheduler).0, ["show"]);
+        assert_eq!(run_frame(&mut scheduler).0, ["small", "hide"]);
+    }
+
+    #[test]
+    fn effect_scheduler_budgets_a_transaction_per_source() {
+        let mut scheduler = EffectScheduler::default();
+        let requests = (0..60).flat_map(|index| {
+            (0..5).map(move |source| {
+                (
+                    position_request(&format!("{source}-{index}")),
+                    scheduler_source(&format!("@test/{source}"), &source.to_string()),
+                )
+            })
+        });
+        scheduler.enqueue_batch(requests);
+        let (ran, report) = run_frame(&mut scheduler);
+        assert_eq!(ran.len(), 300);
+        assert_eq!(report.dropped, 0);
+        for source in 0..5 {
+            let own = ran
+                .iter()
+                .filter(|name| name.starts_with(&format!("{source}-")))
+                .cloned()
+                .collect::<Vec<_>>();
+            let expected = (0..60)
+                .map(|index| format!("{source}-{index}"))
+                .collect::<Vec<_>>();
+            assert_eq!(own, expected);
         }
     }
 
