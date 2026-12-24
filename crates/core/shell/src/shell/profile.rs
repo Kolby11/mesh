@@ -17,6 +17,7 @@ use std::hash::{Hash, Hasher};
 pub(super) struct PreparedProfileFrontend {
     component: FrontendSurfaceComponent,
     requests: VecDeque<SourcedRequest>,
+    diagnostics: mesh_core_diagnostics::Diagnostics,
 }
 
 #[cfg(test)]
@@ -2614,7 +2615,7 @@ impl Shell {
             .with_deferred_declared_icon_diagnostics();
             let diagnostics = self
                 .diagnostics
-                .register_instance(root.module.clone(), instance_id.clone());
+                .detached_instance(root.module.clone(), instance_id.clone());
             let origin = EffectOrigin {
                 module_id: root.module.clone(),
                 runtime_id: instance_id.clone(),
@@ -2622,7 +2623,7 @@ impl Shell {
             let mut requests = match component.mount(ComponentContext {
                 component_id: root.module.clone(),
                 surface_id: instance_id.clone(),
-                diagnostics,
+                diagnostics: diagnostics.clone(),
             }) {
                 Ok(requests) => origin.attribute(requests).collect::<VecDeque<_>>(),
                 Err(error) => {
@@ -2641,6 +2642,7 @@ impl Shell {
             prepared_frontends.push(PreparedProfileFrontend {
                 component,
                 requests,
+                diagnostics,
             });
         }
 
@@ -3039,6 +3041,7 @@ impl Shell {
         let mut requests = retired_effects;
         for mut prepared in pending.prepared_frontends {
             requests.extend(prepared.requests);
+            self.diagnostics.attach(prepared.diagnostics);
             let origin = EffectOrigin {
                 module_id: prepared.component.id().to_string(),
                 runtime_id: prepared.component.surface_id().to_string(),

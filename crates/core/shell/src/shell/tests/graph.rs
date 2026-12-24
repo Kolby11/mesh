@@ -1637,6 +1637,57 @@ fn retired_watcher_event_reconciles_current_profile() {
 }
 
 #[test]
+fn a_root_mounted_again_under_its_id_keeps_reporting_diagnostics() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    let root = |shell: &Shell| {
+        shell
+            .components
+            .iter()
+            .position(|runtime| runtime.surface_id == "@test/first#default")
+            .unwrap()
+    };
+    let reported = |shell: &Shell, message: &str| {
+        format!("{:?}", shell.diagnostics.snapshot()).contains(message)
+    };
+
+    let manifest = dir.path().join("modules/first/module.json");
+    let mut module: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    module["version"] = "1.0.1".into();
+    fs::write(&manifest, module.to_string()).unwrap();
+    let mut requests = shell.reconcile_installed_graph();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let index = root(&shell);
+    shell.contain_component_failure(index, "tick", "raised while the replacement prepares");
+    while shell.profile_transition_pending() {
+        assert!(reported(&shell, "raised while the replacement prepares"));
+        shell.drain_requests(&mut requests).unwrap();
+        requests.extend(shell.poll_pending_resource_preparation());
+        assert!(Instant::now() < deadline, "the reactivation did not settle");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    shell.drain_requests(&mut requests).unwrap();
+    assert!(
+        !reported(&shell, "raised while the replacement prepares"),
+        "the changed root was mounted again"
+    );
+
+    let index = root(&shell);
+    shell.contain_component_failure(index, "tick", "raised by the replacement");
+    assert!(reported(&shell, "raised by the replacement"));
+}
+
+#[test]
 fn package_changes_are_refused_while_an_activation_is_prepared() {
     let dir = tempfile::tempdir().unwrap();
     let _settings = isolated_settings_file(dir.path());
