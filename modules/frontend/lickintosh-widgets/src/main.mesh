@@ -32,7 +32,7 @@
                     <text class="month">{month}</text>
                 {/if}
             </column>
-            <column class="grid">
+            <column class="grid" class:long={#weeks > 6}>
                 {#for week in weeks key={week.id}}
                     <row class="week">
                         {#for cell in week.cells key={cell.index}}
@@ -101,7 +101,7 @@ task.every(60000,calendar,{align="minute"})
 <style>
     .canvas { width: 100%; padding: 20px; gap: 20px; exclusive-zone: none; color: #ffffff; }
     .tile { width: 450px; height: 214px; background: rgba(99,111,144,0.54); backdrop-filter: blur(26px); border: 1px solid rgba(255,255,255,0.18); border-radius: 30px; padding: 18px 22px; align-items: center; }
-    .left { width: 198px; height: 176px; border-right: 1px solid rgba(255,255,255,0.25); }
+    .left { width: 198px; height: 176px; gap: 2px; border-right: 1px solid rgba(255,255,255,0.25); }
     .city { font-size: 20px; font-weight: 650; height: 27px; max-width: 185px; text-overflow: ellipsis; text-wrap: none; }
     .left icon { flex-shrink: 0; }
     .degrees { height: 67px; line-height: 1.05; font-size: 62px; font-weight: 300; }
@@ -112,22 +112,24 @@ task.every(60000,calendar,{align="minute"})
     .weekday { font-weight: 750; color: #ff9a8d; font-size: 16px; }
     .number { height: 90px; font-size: 76px; line-height: 1.1; font-weight: 300; }
     .month { font-size: 17px; }
-    .grid { padding-left: 13px; }
+    .grid { padding-left: 13px; gap: 3px; }
     .week { gap: 3px; }
     .cell { width: 25px; height: 25px; align-items: center; justify-content: center; }
+    .long .cell { height: 22px; }
     .digit { font-size: 14px; font-weight: 600; }
     .today { border-radius: 13px; background: #fa685c; }
     .caption { color: #d3dbef; }
     .mountain { gap: 12px; padding-top: 178px; }
     .mountain .tile { width: 350px; height: 146px; padding: 9px 14px; background: #172335aa; border-radius: 21px; }
     .mountain .calendar { position: absolute; top: 20px; left: 20px; }
-    .mountain .left { width: 153px; height: 125px; justify-content: center; }
+    .mountain .left { width: 153px; height: 125px; gap: 1px; justify-content: center; }
     .mountain .city { height: 22px; font-size: 16px; }
     .mountain .degrees { height: 39px; font-size: 35px; }
     .mountain .week { height: 18px; }
     .mountain .description { font-size: 12px; height: 16px; }
     .mountain .hour { width: 35px; font-size: 12px; }
     .mountain .cell { width: 17px; height: 18px; }
+    .mountain .long .week, .mountain .long .cell { height: 15px; }
     .mountain .digit { font-size: 11px; }
     .stamp { font-size: 46px; font-weight: 650; }
 </style>
