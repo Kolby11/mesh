@@ -7853,6 +7853,7 @@ fn bundled_providers_pass_their_mocked_host_checks() {
         ("nmcli-network-details", "network-ssid-bytes"),
         ("hyprland-display", "display-colour-preset"),
         ("hypridle-idle", "idle-missing-daemon"),
+        ("xdg-default-apps", "default-apps-listing"),
         ("cava-visualizer", "visualizer-restarts"),
         ("pipewire-audio", "audio-volume-limit"),
         ("pulseaudio-audio", "audio-volume-limit"),
