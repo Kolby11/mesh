@@ -542,8 +542,9 @@ of payoff.
 - [ ] Extend insights usage history to 49 or more days so Orbit's activity grid can match the reference; the provider keeps 30 daily totals.
 - [ ] Component harness: remount with the same scoped storage, so persistence is tested through the component; each `h.mount()` gets a fresh state directory.
 - [ ] Component harness: `el:click()` on a native `<switch>` does not fire `onchange` (`el:tap()` and Space do). Fix it or document it.
-- [ ] Material widget grid: an edit made with the picker open stores the layout reflowed to the narrower grid. The grid now follows the work area, but the picker's width is still subtracted.
-- [ ] Material widget grid toward the 08 artboard: height resize, more widget kinds, drag from picker, undo. [Design](../.planning/todos/pending/2026-10-27-reference-shells.md).
+- [ ] Map `edit-undo` and `edit-redo` in `@mesh/icons-material-symbols`; the Material toolbar shows Undo and Redo as text only.
+- [ ] Material widget grid toward the 08 artboard: drag a widget back to the picker to remove it; device and photo widgets; a session widget needs new grants. On-grid buttons shrink to about 23 px next to the open picker at 1366 px. [Design](../.planning/todos/pending/2026-10-27-reference-shells.md).
+- [ ] A focused element scrolled out of view gets no `onkeydown` (seen in the component harness); fix it or document it.
 - [ ] Host `@mesh/volume-mixer` in the Settings audio page and `dynamic-island`.
 - [ ] Component harness: `h.mount` cannot give the height of a surface that spans its output's height, so `paper-margin`'s drawer is untested at real output heights.
 - [ ] `ics-calendar` publishes nothing when its files exceed 64 KB together; reading them in pieces needs a changed exact `sh` grant (owner decision).
