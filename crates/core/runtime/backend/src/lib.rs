@@ -901,7 +901,14 @@ async fn run_backend_service(
 
     loop {
         let task_deadline = ctx.next_task_deadline();
+        let storage_deadline = ctx.flush_storage_when_due(std::time::Instant::now());
+        for problem in ctx.drain_storage_diagnostics() {
+            tracing::warn!("{} storage: {problem}", module_id.as_ref());
+        }
         tokio::select! {
+            _ = tokio::time::sleep_until(
+                storage_deadline.unwrap_or_else(std::time::Instant::now).into()
+            ), if storage_deadline.is_some() => {}
             result = settings.changed(), if watch_settings => {
                 if result.is_ok() {
                     refresh_requested = true;
@@ -4112,6 +4119,63 @@ mod demand_tests {
             commands,
             task,
         }
+    }
+
+    #[tokio::test]
+    async fn a_running_provider_writes_changed_storage_to_disk() {
+        let root = std::env::temp_dir().join(format!(
+            "mesh-backend-flush-{}-{}",
+            std::process::id(),
+            next_runtime_generation()
+        ));
+        let (events_tx, events) = mpsc::unbounded_channel();
+        let (commands, command_rx) = mpsc::unbounded_channel();
+        let (_settings_tx, settings) = tokio::sync::watch::channel(serde_json::json!({}));
+        let mut ctx = BackendScriptContext::new_with_storage_root("@test/flush", root.clone());
+        let task = tokio::spawn(async move {
+            run_backend_service(
+                &mut ctx,
+                "@test/flush".into(),
+                "flush".into(),
+                "function start() end\n\
+                 function on_command_note(self) self.storage.note = 'kept-note' return { ok = true } end"
+                    .into(),
+                BackendEventSender::Unbounded(events_tx),
+                CommandReceiver::Unbounded(command_rx),
+                settings,
+                0,
+                Arc::new(std::sync::RwLock::new(BackendIdentity::default())),
+                None,
+            )
+            .await;
+        });
+        let mut provider = Provider {
+            events,
+            commands,
+            task,
+        };
+        assert_eq!(provider.call("note").await["ok"], true);
+
+        fn contains(dir: &std::path::Path, text: &str) -> bool {
+            std::fs::read_dir(dir).into_iter().flatten().flatten().any(|entry| {
+                let path = entry.path();
+                if path.is_dir() {
+                    contains(&path, text)
+                } else {
+                    std::fs::read_to_string(path).is_ok_and(|content| content.contains(text))
+                }
+            })
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while !contains(&root, "kept-note") {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "storage was not written while the provider runs"
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        provider.stop().await;
+        let _ = std::fs::remove_dir_all(root);
     }
 
     impl Provider {

@@ -36,6 +36,12 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
+/// The least time between two storage writes. Each one syncs a file and its
+/// directory, and a provider may change storage in every poll.
+const STORAGE_FLUSH_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
+/// How long a failed storage write waits before it is tried again.
+const STORAGE_RETRY_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Executes a backend module's Luau script.
 ///
 /// Exposes these host APIs to scripts:
@@ -73,6 +79,8 @@ pub struct BackendScriptContext {
     settings: tokio::sync::watch::Receiver<JsonValue>,
     builtin_globals: HashSet<String>,
     storage: Arc<Mutex<ScopedStorage>>,
+    /// Storage is not written again before this.
+    next_storage_flush: Option<std::time::Instant>,
     exec: ExecService,
     exec_policy: ExecutableCapabilityPolicy,
     streams: Arc<StreamState>,
@@ -287,7 +295,8 @@ impl BackendScriptContext {
         )
     }
 
-    #[cfg(test)]
+    /// A context with default settings and no capabilities whose storage lives
+    /// under `storage_root` instead of the user's state directory.
     pub fn new_with_storage_root(
         module_id: impl Into<String>,
         storage_root: impl Into<PathBuf>,
@@ -347,6 +356,7 @@ impl BackendScriptContext {
             settings,
             builtin_globals: HashSet::new(),
             storage: Arc::new(Mutex::new(storage)),
+            next_storage_flush: None,
             exec: ExecService::new(policy.budget()),
             exec_policy,
             streams: StreamState::new_with_budget(policy.budget()),
@@ -1483,8 +1493,33 @@ impl BackendScriptContext {
         std::mem::take(&mut self.runtime.lock().unwrap().storage_diagnostics)
     }
 
-    pub fn flush_storage(&self) {
+    /// Write changed storage to disk unless it was written less than
+    /// [`STORAGE_FLUSH_INTERVAL`] ago. Returns when to call again: storage is
+    /// still unwritten then. The supervisor calls this after every callback, so
+    /// a killed shell loses at most the last interval.
+    pub fn flush_storage_when_due(
+        &mut self,
+        now: std::time::Instant,
+    ) -> Option<std::time::Instant> {
+        if !self.storage.lock().unwrap().is_dirty() {
+            return None;
+        }
+        if let Some(next) = self.next_storage_flush.filter(|next| now < *next) {
+            return Some(next);
+        }
+        if self.flush_storage() {
+            self.next_storage_flush = Some(now + STORAGE_FLUSH_INTERVAL);
+            return None;
+        }
+        self.next_storage_flush = Some(now + STORAGE_RETRY_INTERVAL);
+        self.next_storage_flush
+    }
+
+    /// Write changed storage to disk now. Returns whether nothing is left
+    /// unwritten; a failure is queued as a storage diagnostic.
+    pub fn flush_storage(&self) -> bool {
         let result = self.storage.lock().unwrap().flush_if_dirty();
+        let flushed = result.is_ok();
         if let Err(error) = result {
             self.runtime
                 .lock()
@@ -1492,6 +1527,7 @@ impl BackendScriptContext {
                 .storage_diagnostics
                 .push(format!("storage persistence failed: {error}"));
         }
+        flushed
     }
 
     pub fn public_function_names(&mut self) -> Vec<String> {
