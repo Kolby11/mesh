@@ -535,7 +535,7 @@ of payoff.
 
 ## First-wave follow-ups (2026-12-24)
 
-- [ ] Add component tests for `halo-orb`, `cyanotype-sheet` and `dnd-widget`; they have none, which hid the missing notifications contract.
+- [ ] Add component tests for the modules that still have none, by priority: `language-widget`/`language-popover`, `app-launcher` (needs a host to mount in), `debug-inspector`, `folio-footnotes`, `spool-workspace`, `observatory-instruments`, `navigation-bar`, `halo-orb`. The last two rounds found 22 user-visible bugs in 25 modules.
 - [ ] A service first read inside a handler reads as unavailable until its next publication; `prompt-shell` and `amber-console` read at setup to avoid it. The core cause is not confirmed.
 - [ ] `el:click()` does nothing on links inside a Prose note popover in component tests, while `el:tap()` works. Not investigated.
 - [ ] `ledger-workspace` hides its do-not-disturb button when there are no letters, so a hold cannot be released there.
@@ -631,3 +631,9 @@ From source review only; nothing here was reproduced.
 - [ ] `glass-dock` draws a leading divider when no app is listed, and paints cream on Vector's navy desktop. Render the divider only with an app section, and give the Vector composition a dark dock surface.
 - [ ] `config/profiles/amber-crt.json` and `prompt.json` select another shell's theme (Liquid Glass, Tapedeck). Owner state; reset them or confirm.
 - [ ] `tools/headless-shell` copies the owner's `dock_side`, so galleries only show dock layouts mirrored. Capture both sides.
+- [ ] Component tests cannot press keys in a surface whose root is `height: 100%`: it measures 1 px tall, so an input clipped by `overflow: hidden` never gets `onkeydown`. Draftboard's jotted notes are untested for this reason.
+- [ ] `ui:surface_requests()` does not record `toggle_surface`, so toggles (Sorbet's settings bubble, Draftboard's tools corner) cannot be asserted.
+- [ ] Draftboard `ruler-top`: with service stand-ins mounted, the day scale (`.dt-day`) is not found by queries, while it is found without services. Cause unknown (harness or core).
+- [ ] Draftboard jotted-note ids (`os.time() .. "-" .. #jots`) can repeat when a note is removed and another added within the same second; removing one then removes both. Found by reading the code, not reproduced.
+- [ ] `navigation-bar/src/settings.mesh` has hard-coded English text and the module has no i18n catalog.
+- [ ] `app-launcher` has no standalone trigger to mount in a component test; it needs a host or a mountable `nav-item` entrypoint.
