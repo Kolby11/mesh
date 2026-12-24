@@ -39,7 +39,7 @@
         }
       ],
       "modules": {
-        "@mesh/idle-interface": "^1.1.0"
+        "@mesh/idle-interface": "^1.2.0"
       }
     },
     "i18n": {
@@ -52,7 +52,7 @@
     "implements": [
       {
         "interface": "mesh.idle",
-        "version": "1.1",
+        "version": "1.2",
         "provider": "hypridle-idle",
         "label": "hypridle",
         "priority": 100
