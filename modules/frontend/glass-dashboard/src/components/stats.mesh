@@ -10,7 +10,7 @@
                     <column class="meter">
                         <box class={"meter-fill meter-" .. gauge.id} style:transform={gauge.transform} />
                     </column>
-                    <text class="tile-label">{gauge.label}</text>
+                    <text class="tile-label">{gauge.short or gauge.label}</text>
                 </column>
             {/for}
         </row>
@@ -57,7 +57,7 @@ effect(function()
     available = snap.available
     local cpu, mem, disk, net = snap.cpu, snap.memory, snap.disk, snap.network
     local temperature = cpu.temperature
-    meters = {
+    local list = {
         meter("cpu", cpu.icon, t("stats.cpu"), string.format("%d%%", cpu.percent), cpu.ratio),
         meter("memory", mem.icon, t("stats.memory"), string.format("%d%%", mem.percent), mem.ratio),
         meter("disk", disk.icon, t("stats.disk"), string.format("%d%%", disk.percent), disk.ratio),
@@ -69,6 +69,9 @@ effect(function()
             temperature and (temperature - 25) / 75 or 0
         ),
     }
+    -- The full word is wider than its tile; the accessible name keeps it.
+    list[4].short = t("stats.temperature_short")
+    meters = list
     local points = {}
     local samples = cpu.history
     for index = 1, HISTORY_POINTS do

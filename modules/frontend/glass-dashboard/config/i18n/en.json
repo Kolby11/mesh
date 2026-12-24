@@ -11,6 +11,7 @@
   "stats.memory": "Memory",
   "stats.disk": "Disk",
   "stats.temperature": "Temperature",
+  "stats.temperature_short": "Temp",
   "stats.history": "Processor, last minute",
   "stats.unavailable": "System figures unavailable",
   "stats.network": "↓ {down}  ↑ {up}",
