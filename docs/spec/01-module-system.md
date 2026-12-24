@@ -1763,7 +1763,10 @@ Discovered → Resolved → Loaded → Initialized → Running ⇄ Suspended →
   **Shipped:** the placeholder is a card at most 420px wide: a localized title
   naming the module in readable form ("Glass widgets ran into a problem"),
   the underlying error's first line without runtime wrappers or absolute
-  paths, clipped to three lines, and a pointer to Settings → Diagnostics. Its
+  paths, clipped to three lines, and a pointer to Settings → Diagnostics. A
+  host that leaves the card less than 76px of height, such as a bar slot, gets
+  a one-line variant at most 26px tall: the badge and the title, with the cause
+  in its accessible name and its tooltip. Its
   inline styles use theme tokens with fallbacks, so it reads the same under any
   theme, and the shell re-applies its size bounds after every restyle. The full
   message stays in the diagnostic record and the log.

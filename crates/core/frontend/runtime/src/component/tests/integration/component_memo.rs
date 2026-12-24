@@ -2282,7 +2282,7 @@ label = tostring(wm.active_workspace)
 "#,
         )],
     );
-    rebuild(&mut component, 160, 60);
+    rebuild(&mut component, 160, 160);
     let failed: Vec<_> = component
         .failed_runtime_creations
         .borrow()
@@ -2297,7 +2297,7 @@ label = tostring(wm.active_workspace)
     for message in component.failed_runtime_creations.borrow_mut().values_mut() {
         *message = "remembered failure".into();
     }
-    rebuild(&mut component, 160, 60);
+    rebuild(&mut component, 160, 160);
     assert!(
         node_with_content(component.last_tree.as_ref().unwrap(), "remembered failure").is_some()
     );
