@@ -13,6 +13,11 @@ use std::sync::{Arc, Weak};
 
 const MAX_CALLBACK_BINDINGS: usize = 4096;
 static NEXT_CALLBACK_ID: AtomicU64 = AtomicU64::new(1);
+static NEXT_CALLBACK_EPOCH: AtomicU64 = AtomicU64::new(1);
+
+pub(super) fn next_callback_epoch() -> u64 {
+    NEXT_CALLBACK_EPOCH.fetch_add(1, Ordering::Relaxed)
+}
 
 #[derive(Debug)]
 pub(super) struct BoundCallback {
@@ -280,6 +285,14 @@ impl ScriptContext {
         result.map(|value| (value, local_values))
     }
 
+    /// Identifies what template handlers bound by this context resolve to.
+    /// It is unique across contexts and changes when a bound function
+    /// reference is reassigned or the bound callbacks are invalidated, so a
+    /// node built under another value may hold a stale or dead handler.
+    pub fn callback_epoch(&self) -> u64 {
+        self.callback_epoch
+    }
+
     pub(super) fn synchronize_callback_references(&mut self) {
         let watches = self
             .callbacks
@@ -324,6 +337,7 @@ impl ScriptContext {
         }
         let _ = guard.finish();
         if changed {
+            self.callback_epoch = next_callback_epoch();
             self.state.invalidate_function_binding();
             self.changed_public_members.clear();
             self.changed_list_items.clear();

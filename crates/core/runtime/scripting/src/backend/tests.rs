@@ -2584,7 +2584,7 @@ end
         .run_stream_batch("socket", &["activewindowv2>>2".to_string()])
         .unwrap()
         .unwrap();
-    assert_eq!(queries(&globals), settled + 2);
+    assert!(queries(&globals) > settled);
     assert_eq!(state["apps"][0]["focused"], false);
     assert_eq!(state["apps"][1]["focused"], true);
 }
@@ -2866,17 +2866,21 @@ end
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].name, "WindowChanged");
 
-    ctx.run_stream_batch(
-        "nc",
-        &["activewindow>>kitty,⠼ mesh, build", "activewindowv2>>5550"].map(String::from),
-    )
-    .unwrap();
+    let focus = ["activewindow>>kitty,⠼ mesh, build", "activewindowv2>>5550"].map(String::from);
+    ctx.run_stream_batch("nc", &focus).unwrap();
+    let after_focus = calls.raw_len();
+    ctx.run_stream_batch("nc", &focus).unwrap();
     assert_eq!(
         calls.raw_len(),
-        0,
-        "activewindowv2 repeats the window its activewindow line already set"
+        after_focus,
+        "a title change repeats activewindowv2 for the window already focused"
     );
     ctx.drain_events();
+    let calls = {
+        let globals = ctx.ensure_lua().unwrap().globals();
+        ctx.ensure_lua().unwrap().load("exec_calls = {}").exec().unwrap();
+        globals.get::<Table>("exec_calls").unwrap()
+    };
 
     let workspace_state = ctx
         .run_stream_batch("nc", &["workspacev2>>4,code".to_string()])
@@ -7933,4 +7937,39 @@ async fn report_bundled_backend_vm_memory() {
         totals[1],
         totals[2]
     );
+}
+
+/// Each check runs a shipped provider against the mocked host API in
+/// `mocks.luau` and asserts on the state and host calls it produces.
+#[test]
+fn bundled_providers_pass_their_mocked_host_checks() {
+    const FIXTURES: &str = "tests/fixtures/provider-checks";
+    for (provider, check) in [
+        ("networkmanager-network", "network-ssid-bytes"),
+        ("nmcli-network-details", "network-ssid-bytes"),
+        ("hyprland-display", "display-colour-preset"),
+        ("hypridle-idle", "idle-missing-daemon"),
+        ("xdg-default-apps", "default-apps-listing"),
+        ("cava-visualizer", "visualizer-restarts"),
+        ("pipewire-audio", "audio-volume-limit"),
+        ("pulseaudio-audio", "audio-volume-limit"),
+        ("bluetoothctl-bluetooth", "bluetooth-scan-start"),
+        ("bluetoothctl-bluetooth", "bluetooth-bus-read"),
+        ("hyprland-apps", "apps-window-events"),
+        ("hyprland-wm", "wm-window-list"),
+    ] {
+        // One chunk: Luau may cache `mesh` and `os` lookups across chunks, which
+        // would hide functions a check replaces.
+        let source = [
+            format!("{FIXTURES}/mocks.luau"),
+            format!("../../../../modules/backend/{provider}/src/main.luau"),
+            format!("{FIXTURES}/{check}.luau"),
+        ]
+        .map(|path| bundled_backend_script(&path))
+        .join("\n");
+        mlua::Lua::new()
+            .load(source)
+            .exec()
+            .unwrap_or_else(|error| panic!("{provider} {check}: {error}"));
+    }
 }

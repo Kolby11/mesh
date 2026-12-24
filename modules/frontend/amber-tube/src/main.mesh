@@ -13,13 +13,13 @@
 
                     <column class="crt-frame crt-media" aria-label={t("tube.media")}>
                         <text class="crt-frame-title">{t("tube.media_title")}</text>
-                        <text class="crt-line crt-track">{track_line}</text>
-                        <text class="crt-line crt-dim">{track_sub}</text>
+                        <text class="crt-line crt-track">{tape.line}</text>
+                        <text class="crt-line crt-dim">{tape.sub}</text>
                         <text class="crt-line" font-features="tnum">{track_bar}</text>
                         <row class="crt-keys">
-                            <button class="crt-key" onclick={onPrevious} disabled={not media_ready} title={t("tube.previous")} aria-label={t("tube.previous")}><text class="crt-key-label">{"[|<<]"}</text></button>
-                            <button class="crt-key crt-key-wide" onclick={onPlayPause} disabled={not media_ready} title={playing and t("tube.pause") or t("tube.play")} aria-label={playing and t("tube.pause") or t("tube.play")}><text class="crt-key-label">{playing and "[ PAUSE ]" or "[ PLAY  ]"}</text></button>
-                            <button class="crt-key" onclick={onNext} disabled={not media_ready} title={t("tube.next")} aria-label={t("tube.next")}><text class="crt-key-label">{"[>>|]"}</text></button>
+                            <button class="crt-key" onclick={onPrevious} disabled={not tape.ready} title={t("tube.previous")} aria-label={t("tube.previous")}><text class="crt-key-label">{"[|<<]"}</text></button>
+                            <button class="crt-key crt-key-wide" onclick={onPlayPause} disabled={not tape.ready} title={tape.playing and t("tube.pause") or t("tube.play")} aria-label={tape.playing and t("tube.pause") or t("tube.play")}><text class="crt-key-label">{tape.playing and "[ PAUSE ]" or "[ PLAY  ]"}</text></button>
+                            <button class="crt-key" onclick={onNext} disabled={not tape.ready} title={t("tube.next")} aria-label={t("tube.next")}><text class="crt-key-label">{"[>>|]"}</text></button>
                         </row>
                     </column>
                 </column>
@@ -29,12 +29,12 @@
                 <column class="crt-right">
                     <column class="crt-frame" aria-label={t("tube.system")}>
                         <text class="crt-frame-title">{t("tube.system_title")}</text>
-                        <text class="crt-line" font-features="tnum">{cpu_line}</text>
-                        <text class="crt-line crt-spark">{cpu_spark}</text>
-                        <text class="crt-line" font-features="tnum">{mem_line}</text>
-                        <text class="crt-line" font-features="tnum">{disk_line}</text>
+                        <text class="crt-line" font-features="tnum">{machine.cpu}</text>
+                        <text class="crt-line crt-spark">{machine.spark}</text>
+                        <text class="crt-line" font-features="tnum">{machine.memory}</text>
+                        <text class="crt-line" font-features="tnum">{machine.disk}</text>
                         <text class="crt-line" font-features="tnum">{power_line}</text>
-                        <text class="crt-line crt-dim" font-features="tnum">{temp_line}</text>
+                        <text class="crt-line crt-dim" font-features="tnum">{machine.temperature}</text>
                     </column>
 
                     <column class="crt-frame" aria-label={t("tube.jobs")}>
@@ -44,7 +44,7 @@
                                 <text class="crt-row-text" font-features="tnum">{job.line}</text>
                             </button>
                         {/for}
-                        <text class="crt-line crt-dim" hidden={has_jobs}>{t("tube.no_jobs")}</text>
+                        <text class="crt-line crt-dim" hidden={#jobs > 0}>{t("tube.no_jobs")}</text>
                     </column>
 
                     <column class="crt-frame" aria-label={t("tube.messages")}>
@@ -55,8 +55,8 @@
                                 <button class="crt-mini" onclick={onDismiss(message.id)} title={t("tube.dismiss")} aria-label={t("tube.dismiss")}><text class="crt-key-label">{"[X]"}</text></button>
                             </row>
                         {/for}
-                        <text class="crt-line crt-dim" hidden={has_messages}>{t("tube.no_messages")}</text>
-                        <button class="crt-key crt-key-clear" onclick={onClear} hidden={not many_messages} aria-label={t("tube.clear")}><text class="crt-key-label">{t("tube.clear_key")}</text></button>
+                        <text class="crt-line crt-dim" hidden={#messages > 0}>{t("tube.no_messages")}</text>
+                        <button class="crt-key crt-key-clear" onclick={onClear} hidden={#messages < 2} aria-label={t("tube.clear")}><text class="crt-key-label">{t("tube.clear_key")}</text></button>
                     </column>
                 </column>
             </row>
@@ -72,18 +72,11 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
-
-local function optional(name)
-    local ok, service = pcall(require, name)
-    return ok and service or nil
-end
-
 local system_model = require("@mesh/system/model")
 local power = require("@mesh/power/model")
 local clock_model = require("@mesh/clock/model")
 local media = require("@mesh/media/model")
-local apps = optional("mesh.apps")
+local apps = require("mesh.apps")
 local notifications = require("@mesh/notifications/model")
 
 local BAND = 240
@@ -148,63 +141,56 @@ local function clockface(seconds)
     return string.format("%02d:%02d", seconds // 60, seconds % 60)
 end
 
-clock = "00:00"
-clock_label = ""
-date_line = ""
+now = os.time()
+task.every(60000, function() now = os.time() end, { align = "minute" })
 
-local function tick()
-    local parts = clock_model.parts()
-    local date = mesh.locale.format_date(parts.now, "full")
-    clock = parts.time
-    date_line = mesh.locale.upper(date) .. "  ·  " .. t("tube.day", { day = string.format("%03d", parts.yearday) })
-    clock_label = date .. " " .. clock
-end
+clock = computed(function() return clock_model.parts(now).time end)
+clock_label = computed(function() return mesh.locale.format_date(now, "full") .. " " .. clock end)
+date_line = computed(function()
+    return mesh.locale.upper(mesh.locale.format_date(now, "full")) .. "  ·  "
+        .. t("tube.day", { day = string.format("%03d", clock_model.parts(now).yearday) })
+end)
 
-tick()
-task.every(60000, tick, { align = "minute" })
-
-cpu_line = ""
-cpu_spark = ""
-mem_line = ""
-disk_line = ""
-power_line = ""
-temp_line = ""
-
-effect(function()
+machine = computed(function()
     local cpu, mem, disk = system_model.cpu(), system_model.memory(), system_model.disk()
-    if cpu.available then
-        cpu_line = string.format("CPU %s %3d%%", meter(cpu.percent), cpu.percent)
-        cpu_spark = "HST [" .. sparkline(cpu.history, CELLS) .. "]"
-        mem_line = string.format("MEM %s %sG", meter(mem.percent), gib(mem.used))
-        disk_line = string.format("DSK %s %3d%%", meter(disk.percent), disk.percent)
-        temp_line = cpu.temperature and t("tube.temperature", { value = string.format("%d", math.floor(cpu.temperature + 0.5)) }) or t("tube.no_sensor")
-    else
-        cpu_line = "CPU " .. t("tube.offline")
-        cpu_spark = ""
-        mem_line = "MEM " .. t("tube.offline")
-        disk_line = "DSK " .. t("tube.offline")
-        temp_line = ""
+    if not cpu.available then
+        local offline = t("tube.offline")
+        return { cpu = "CPU " .. offline, spark = "", memory = "MEM " .. offline, disk = "DSK " .. offline, temperature = "" }
     end
+    return {
+        cpu = string.format("CPU %s %3d%%", meter(cpu.percent), cpu.percent),
+        spark = "HST [" .. sparkline(cpu.history, CELLS) .. "]",
+        memory = string.format("MEM %s %sG", meter(mem.percent), gib(mem.used)),
+        disk = string.format("DSK %s %3d%%", meter(disk.percent), disk.percent),
+        temperature = cpu.temperature and t("tube.temperature", { value = string.format("%d", math.floor(cpu.temperature + 0.5)) }) or t("tube.no_sensor"),
+    }
 end)
 
-effect(function()
+power_line = computed(function()
     local cell = power.battery()
-    if not cell.present then
-        power_line = "PWR " .. meter(100) .. " AC"
-        return
-    end
-    power_line = string.format("BAT %s %3d%%%s", meter(cell.percent), cell.percent, cell.charging and " +" or "")
+    if not cell.present then return "PWR " .. meter(100) .. " AC" end
+    return string.format("BAT %s %3d%%%s", meter(cell.percent), cell.percent, cell.charging and " +" or "")
 end)
 
-media_ready = false
-playing = false
-track_line = ""
-track_sub = ""
+tape = computed(function()
+    local track = media.now_playing()
+    if not track.has_track then
+        return { ready = false, playing = false, line = t("tube.no_media"), sub = t("tube.no_media_hint") }
+    end
+    local state = track.playing and "PLAY >" or track.state == "paused" and "PAUSE ‖" or "STOP ■"
+    local artist, album = track.artist, track.album
+    return {
+        ready = true,
+        playing = track.playing,
+        line = state .. "  " .. mesh.locale.upper(track.title),
+        sub = mesh.locale.upper(artist ~= "" and album ~= "" and (artist .. " / " .. album) or artist ~= "" and artist or album),
+    }
+end)
+
 track_bar = ""
-local progress_task = nil
 
 local function draw_progress()
-    if not media_ready then
+    if not tape.ready then
         track_bar = ""
         return
     end
@@ -219,57 +205,37 @@ local function draw_progress()
     end
 end
 
+-- Runs again when the player publishes a position, and ticks only while the
+-- track plays.
 effect(function()
-    local track = media.now_playing()
-    media_ready = track.has_track
-    playing = track.playing
-    if media_ready then
-        local state = playing and "PLAY >" or track.state == "paused" and "PAUSE ‖" or "STOP ■"
-        track_line = state .. "  " .. mesh.locale.upper(track.title)
-        local artist = track.artist
-        local album = track.album
-        track_sub = mesh.locale.upper(artist ~= "" and album ~= "" and (artist .. " / " .. album) or artist ~= "" and artist or album)
-    else
-        track_line = t("tube.no_media")
-        track_sub = t("tube.no_media_hint")
-    end
     draw_progress()
-    if progress_task then
-        progress_task:cancel()
-        progress_task = nil
-    end
-    if playing then
-        progress_task = task.every(1000, draw_progress)
+    if tape.playing then
+        local ticker = task.every(1000, draw_progress)
+        return function() ticker:cancel() end
     end
 end)
 
-jobs = {}
-has_jobs = false
-effect(function()
+jobs = computed(function()
     local list = {}
-    if apps ~= nil and apps.available then
-        for _, app in apps.apps do
-            if app.running then
-                local index = #list + 1
-                local windows = tonumber(app.windows) or 0
-                list[index] = {
-                    id = app.id,
-                    name = app.name or app.id,
-                    label = t("tube.job_label", { name = app.name or app.id }),
-                    line = string.format("%02d %s %s", index, pad(mesh.locale.upper(app.name or app.id or ""), 22), app.focused and "*RUN" or (windows > 1 and string.format("x%d ", windows) or " RUN")),
-                }
-                if index >= 6 then break end
-            end
+    if not apps.available then return list end
+    for _, app in apps.apps do
+        if app.running then
+            local index = #list + 1
+            local name = app.name or app.id or ""
+            local windows = tonumber(app.windows) or 0
+            list[index] = {
+                id = app.id,
+                name = name,
+                label = t("tube.job_label", { name = name }),
+                line = string.format("%02d %s %s", index, pad(mesh.locale.upper(name), 22), app.focused and "*RUN" or (windows > 1 and string.format("x%d ", windows) or " RUN")),
+            }
+            if index >= 6 then break end
         end
     end
-    jobs = list
-    has_jobs = #list > 0
+    return list
 end)
 
-messages = {}
-has_messages = false
-many_messages = false
-effect(function()
+messages = computed(function()
     local list = {}
     for _, note in notifications.list({ limit = 5 }) do
         local stamp = note.time > 0 and mesh.locale.format_time(math.floor(note.time)) or "--:--"
@@ -280,15 +246,13 @@ effect(function()
             line = stamp .. " " .. pad(source ~= "" and (source .. ": " .. summary) or summary, 34),
         }
     end
-    messages = list
-    has_messages = #list > 0
-    many_messages = #list > 1
+    return list
 end)
 
-function onPlayPause() if media_ready then media.toggle() end end
-function onNext() if media_ready then media.next() end end
-function onPrevious() if media_ready then media.previous() end end
-function onJob(id) if apps ~= nil then apps.activate(id) end end
+function onPlayPause() if tape.ready then media.toggle() end end
+function onNext() if tape.ready then media.next() end end
+function onPrevious() if tape.ready then media.previous() end end
+function onJob(id) apps.activate(id) end
 function onDismiss(id) notifications.dismiss(id) end
 function onClear() notifications.clear() end
 </script>

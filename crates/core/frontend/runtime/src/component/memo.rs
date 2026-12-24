@@ -113,7 +113,7 @@ impl MemoProps {
 }
 
 /// Snapshot of the side-effect mark counters taken before a child build.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct MemoEffectMarks {
     popover: u64,
     error: u64,
@@ -329,7 +329,11 @@ impl FrontendSurfaceComponent {
     /// Publish pre-animation projections only. Layout and runtime identities
     /// are refreshed on reuse; styles and semantics carry their own validity.
     pub(super) fn finalize_component_memo(&self, tree: &WidgetNode) {
-        fn visit(node: &WidgetNode, memo: &mut HashMap<Arc<str>, ComponentMemoEntry>) {
+        fn visit(
+            node: &WidgetNode,
+            memo: &mut HashMap<Arc<str>, ComponentMemoEntry>,
+            rows: &mut super::row_memo::KeyedRowMemo,
+        ) {
             // A queued child-prop refresh splices a rebuilt child into its
             // ancestors' live nodes, so an ancestor's entry can still hold the
             // child's older shape. Its generation stamp already rules out
@@ -340,15 +344,23 @@ impl FrontendSurfaceComponent {
             {
                 memo.remove(key);
             }
-            for child in &node.children {
-                visit(child, memo);
+            // A remembered row is finalized as a whole from its top node.
+            if !rows.retain_finalization(node) {
+                for child in &node.children {
+                    visit(child, memo, rows);
+                }
             }
         }
-        visit(tree, &mut self.component_memo.borrow_mut());
+        visit(
+            tree,
+            &mut self.component_memo.borrow_mut(),
+            &mut self.keyed_row_memo.borrow_mut(),
+        );
     }
 
     pub(super) fn clear_component_memo(&self) {
         self.component_memo.borrow_mut().clear();
+        self.keyed_row_memo.borrow_mut().clear();
         self.projection_epochs.borrow_mut().clear();
         self.projected_memo_entries_this_build.borrow_mut().clear();
     }

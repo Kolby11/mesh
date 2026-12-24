@@ -10,7 +10,7 @@
             <column class="ledger-head">
                 <row class="ledger-head-top">
                     <text class="ledger-title">{t("ledger.title")}</text>
-                    <text class="ledger-folio">{folio_label}</text>
+                    <text class="ledger-folio">{t("ledger.folio", { n = time.yearday })}</text>
                     <box class="ledger-fill" />
                     <button class="ledger-foot-key" onclick={onSettings} title={t("foot.settings")} aria-label={t("foot.settings")}>
                         <icon class="ledger-foot-glyph" name="settings" size="18" />
@@ -35,16 +35,16 @@
                 <text class="ledger-c-sub ledger-colhead-text">{t("col.unit")}</text>
             </row>
 
-            <row class="ledger-row" title={full_date}>
+            <row class="ledger-row" title={date_label}>
                 <column class="ledger-c-date ledger-datecell">
                     <text class="ledger-month">{month_label}</text>
-                    <text class="ledger-day">{day_label}</text>
+                    <text class="ledger-day">{tostring(time.day)}</text>
                 </column>
                 <column class="ledger-c-part">
                     <text class="ledger-entry">{t("entry.time")}</text>
                 </column>
                 <text class="ledger-c-ref ledger-ref">{t("ref.time")}</text>
-                <text class="ledger-c-amt ledger-figure">{hour .. ":" .. minute}</text>
+                <text class="ledger-c-amt ledger-figure">{time.hh .. ":" .. time.mm}</text>
                 <box class="ledger-c-sub" />
             </row>
 
@@ -212,7 +212,7 @@
             </column>
 
             <row class="ledger-foot">
-                <text class="ledger-carried">{carried_label}</text>
+                <text class="ledger-carried">{t("ledger.carried", { n = time.yearday + 1 })}</text>
             </row>
         </column>
 
@@ -234,17 +234,12 @@ local ProfileSwitcher = require("@mesh/profile-switcher")
 local AudioPopover = require("@mesh/audio-popover")
 local workspaces_model = require("@mesh/workspaces/model")
 
-local function optional(name)
-    local ok, service = pcall(require, name)
-    return ok and service or nil
-end
-
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
 local clock_model = require("@mesh/clock/model")
 local network = require("@mesh/network/model")
 local system_model = require("@mesh/system/model")
-local device = optional("mesh.device")
+local device = require("mesh.device")
 local media = require("@mesh/media/model")
 local notifications = require("@mesh/notifications/model")
 
@@ -256,14 +251,6 @@ for index = 1, 46 do stitches[index] = index end
 blank_lines = {}
 for index = 1, 24 do blank_lines[index] = index end
 
-hour = "00"
-minute = "00"
-day_label = ""
-month_label = ""
-date_label = ""
-full_date = ""
-folio_label = ""
-carried_label = ""
 notes_open = false
 
 workspaces = computed(function()
@@ -347,11 +334,26 @@ machine = computed(function()
 end)
 
 account_label = computed(function()
-    local host = device and device.available and device.hostname or ""
+    local host = device.available and device.hostname or ""
     return host ~= "" and t("ledger.account", { host = host }) or t("ledger.account_plain")
 end)
 
+playing = computed(function()
+    return media.now_playing().playing
+end)
+
+-- The service publishes a position only when it changes, so the elapsed time
+-- needs its own ticker.
+position_tick = 0
+effect(function()
+    if playing then
+        local ticker = task.every(1000, function() position_tick += 1 end)
+        return function() ticker:cancel() end
+    end
+end)
+
 track = computed(function()
+    local _ = position_tick
     local now = media.now_playing()
     if not now.has_track then
         return { present = false, playing = false, title = "", artist = "", elapsed = "", state = "", aria = "" }
@@ -389,20 +391,12 @@ letters = computed(function()
     }
 end)
 
-local function tick()
-    local parts = clock_model.parts()
-    hour = parts.hh
-    minute = parts.mm
-    day_label = tostring(parts.day)
-    month_label = mesh.locale.upper(parts.month_short)
-    folio_label = t("ledger.folio", { n = tostring(parts.yearday) })
-    carried_label = t("ledger.carried", { n = tostring(parts.yearday + 1) })
-    date_label = mesh.locale.format_date(parts.now, "full")
-    full_date = date_label
-end
+now = os.time()
+task.every(60000, function() now = os.time() end, { align = "minute" })
 
-tick()
-task.every(60000, tick, { align = "minute" })
+time = computed(function() return clock_model.parts(now) end)
+month_label = computed(function() return mesh.locale.upper(time.month_short) end)
+date_label = computed(function() return mesh.locale.format_date(now, "full") end)
 
 function onWorkspace(id)
     workspaces_model.focus(id)

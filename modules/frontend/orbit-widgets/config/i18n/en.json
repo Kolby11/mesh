@@ -24,7 +24,7 @@
   "market.pair": "BTC/USD",
   "market.window": "24 h",
   "market.change": "{change} · 24 h",
-  "market.off": "No quote source is running. Turn on an insights provider in Settings.",
+  "market.off": "No quote source is running",
   "market.empty": "No quote received yet",
   "market.chart": "Price over 24 hours: now {price}, low {low}, high {high}, change {change}",
   "activity.title": "ACTIVITY",

@@ -5,15 +5,15 @@
                 <box class="pp-head-led" />
                 <text class="pp-title">{t("volume.title")}</text>
                 <box class="pp-fill" />
-                <text class="pp-meta" font-features="tnum">{level_label}</text>
+                <text class="pp-meta" font-features="tnum">{output.available and string.format("%d%%", output.percent) or "--"}</text>
             </row>
-            <slider class="pp-slider" value="{level}" min="0" max="100" step="1" onchange={onLevel} disabled={not ready} aria-label={t("volume.level")} />
+            <slider class="pp-slider" value="{level}" min="0" max="100" step="1" onchange={onLevel} disabled={not output.available} aria-label={t("volume.level")} />
             <row class="pp-actions">
-                <button class="pp-chip" class:pp-chip-on={muted} onclick={onMute} disabled={not ready} aria-pressed={muted} aria-label={muted and t("volume.unmute") or t("volume.mute")}>
-                    <icon class="pp-chip-glyph" name={muted and "audio-volume-muted" or "audio-volume-high"} size="16" />
-                    <text class="pp-chip-text">{muted and t("volume.unmute") or t("volume.mute")}</text>
+                <button class="pp-chip" class:pp-chip-on={output.muted} onclick={onMute} disabled={not output.available} aria-pressed={output.muted} aria-label={output.muted and t("volume.unmute") or t("volume.mute")}>
+                    <icon class="pp-chip-glyph" name={output.muted and "audio-volume-muted" or "audio-volume-high"} size="16" />
+                    <text class="pp-chip-text">{output.muted and t("volume.unmute") or t("volume.mute")}</text>
                 </button>
-                <text class="pp-meta">{ready and "" or t("volume.offline")}</text>
+                <text class="pp-meta">{output.available and "" or t("volume.offline")}</text>
             </row>
             <scroll class="pp-mixer"><VolumeMixer accent="var(--crt-phosphor)" ink="var(--crt-phosphor-bright)" quiet_ink="var(--crt-phosphor-muted)" fill="var(--crt-screen-glow)" /></scroll>
         </column>
@@ -21,23 +21,13 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local audio = require("@mesh/audio/model")
 local VolumeMixer = require("@mesh/volume-mixer")
 
 open = false
-ready = false
-level = 0
-muted = false
-level_label = "--"
 
-effect(function()
-    local output = audio.volume()
-    ready = output.available
-    level = output.percent
-    muted = output.muted
-    level_label = ready and string.format("%d%%", level) or "--"
-end)
+output = computed(audio.volume)
+level = computed(function() return output.percent end)
 
 function onLevel(value)
     audio.set(value)

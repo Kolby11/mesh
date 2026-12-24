@@ -400,6 +400,9 @@ impl Shell {
         if let Some(deadline) = self.profile_candidate_deadline() {
             next_deadline = next_deadline.min(deadline);
         }
+        if let Some(deadline) = self.next_pending_backend_deadline() {
+            next_deadline = next_deadline.min(deadline);
+        }
         for runtime in &self.components {
             if runtime.quarantined
                 || (!runtime.component.wants_render()
@@ -756,6 +759,7 @@ impl Shell {
                 pending.extend(self.sync_session_lock()?);
                 pending.extend(self.tick_components()?);
                 pending.extend(self.complete_due_surface_transitions()?);
+                self.expire_pending_backend_runtimes(std::time::Instant::now());
                 // Ahead of preparation, so a candidate prepared this turn first
                 // drains the readiness its providers queued meanwhile.
                 pending.extend(self.commit_profile_switch_when_ready());

@@ -46,18 +46,36 @@ local function properties(path, interface)
     return values
 end
 
+-- SSIDs are arbitrary bytes, and one string that is not UTF-8 fails the whole
+-- state snapshot. Each invalid byte becomes a literal `\xNN`, which keeps
+-- different names different.
 local function ssid_text(bytes)
     if type(bytes) ~= "table" or #bytes == 0 then
         return ""
     end
-    return string.char(table.unpack(bytes))
+    local raw = string.char(table.unpack(bytes))
+    local parts, from = {}, 1
+    while true do
+        local length, invalid = utf8.len(raw, from)
+        if length then
+            parts[#parts + 1] = raw:sub(from)
+            return table.concat(parts), #parts > 1
+        end
+        parts[#parts + 1] = raw:sub(from, invalid - 1) .. string.format("\\x%02X", raw:byte(invalid))
+        from = invalid + 1
+    end
 end
+
+-- nmcli cannot be given an escaped name; it also accepts an access point's
+-- hardware address.
+local escaped_address = {}
 
 local function access_points(wireless, next_state, connected_path)
     local seen, networks, paths = {}, {}, {}
+    escaped_address = {}
     for _, path in ipairs(wireless.AccessPoints or {}) do
         local point = properties(path, ACCESS_POINT)
-        local ssid = point and ssid_text(point.Ssid) or ""
+        local ssid, escaped = ssid_text(point and point.Ssid)
         if point then
             local signal = math.clamp(tonumber(point.Strength) or 0, 0, 100)
             local connected = path == connected_path
@@ -77,6 +95,7 @@ local function access_points(wireless, next_state, connected_path)
                         or (signal == previous.signal and path < paths[index])))
                 then
                     paths[index] = path
+                    escaped_address[ssid] = escaped and point.HwAddress or nil
                     networks[index] = {
                         id = ssid, ssid = ssid, signal = signal,
                         secured = (point.Flags or 0) % 2 == 1 or (point.WpaFlags or 0) ~= 0
@@ -232,5 +251,5 @@ function on_command_connect(self)
     if id == "" then
         return { ok = false, error = "missing network id" }
     end
-    return control({ "device", "wifi", "connect", id })
+    return control({ "device", "wifi", "connect", escaped_address[id] or id })
 end

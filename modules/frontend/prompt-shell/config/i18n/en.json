@@ -119,7 +119,6 @@
   "out.memory": "{used} of {total} GB memory in use",
   "out.disk": "{used} of {total} GB used on drive C",
   "out.no_system": "System information not ready",
-  "out.no_lock": "Session lock not available",
   "power.title": "Quit",
   "power.suspend": "Suspend",
   "power.reboot": "Restart",

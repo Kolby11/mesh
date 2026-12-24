@@ -20,10 +20,13 @@ local CATEGORIES = {
     { id = "text", mimes = { "text/plain" } },
 }
 
--- Every applications directory, in XDG precedence order, printed as
--- `path:Key=value` for the keys a handler list needs. A grant for a shell may
--- hold no `*`, so the files are found by `find -regex` rather than a glob.
-local INDEX_ENTRIES = "for d in \"${XDG_DATA_HOME:-$HOME/.local/share}\" \"$HOME/.nix-profile/share\" $(printf %s \"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\" | tr : \" \"); do [ -d \"$d/applications\" ] && find -L \"$d/applications\" -maxdepth 1 -type f -regex '.+\\.desktop' -exec grep -sHE '^(Name|Icon|MimeType|Categories|NoDisplay|Hidden|Type|Exec)=' {} +; done; exit 0"
+-- Every applications directory, in XDG precedence order. Each file prints its
+-- path and then `Key=value` for the first value of each key a handler list
+-- needs. A grant for a shell may hold no `*`, so the files are found by
+-- `find -regex` rather than a glob. One command may return 64 KiB, which whole
+-- desktop entries exceed on an ordinary system, so types and categories outside
+-- CATEGORIES are dropped and Exec only says that it is set.
+local INDEX_ENTRIES = "for d in \"${XDG_DATA_HOME:-$HOME/.local/share}\" \"$HOME/.nix-profile/share\" $(printf %s \"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\" | tr : \" \"); do [ -d \"$d/applications\" ] && find -L \"$d/applications\" -maxdepth 1 -type f -regex '.+\\.desktop' -exec grep -sHE '^(Name|Icon|MimeType|Categories|NoDisplay|Hidden|Type|Exec)=' {} +; done | awk 'BEGIN { n = split(\"x-scheme-handler/http x-scheme-handler/https text/html x-scheme-handler/mailto inode/directory x-scheme-handler/terminal image/png image/jpeg image/gif image/webp image/bmp video/mp4 video/x-matroska video/webm video/quicktime video/x-msvideo audio/mpeg audio/flac audio/ogg audio/x-wav audio/mp4 text/plain TerminalEmulator\", m, \" \"); for (i = 1; i <= n; i++) want[m[i]] = 1 } { i = index($0, \".desktop:\") + 8; h = substr($0, 1, i - 1); r = substr($0, i + 1); e = index(r, \"=\"); k = substr(r, 1, e); v = substr(r, e + 1); if (v == \"\" || seen[h k]++) next; if (k == \"Exec=\") v = 1; if (k == \"MimeType=\" || k == \"Categories=\") { n = split(v, t, \";\"); v = \"\"; for (j = 1; j <= n; j++) if (t[j] in want) v = v t[j] \";\"; if (v == \"\") next } if (h != last) print h; last = h; print k v }'; exit 0"
 
 state = { available = false, categories = {} }
 
@@ -46,9 +49,12 @@ local function index_entries()
     local result = mesh.exec("sh", { "-c", INDEX_ENTRIES })
     if not result.success then return false end
     local raw, order = {}, {}
+    local dir, id = nil, nil
     for line in (result.stdout or ""):gmatch("[^\n]+") do
-        local dir, id, key, value = line:match("^(.-)/([^/]+)%.desktop:(%a+)=(.*)$")
-        if id then
+        local key, value = line:match("^(%a+)=(.*)$")
+        if not key then
+            dir, id = line:match("^(.-)/([^/]+)%.desktop:?$")
+        elseif id then
             if raw[id] == nil then
                 raw[id] = { dir = dir }
                 order[#order + 1] = id
@@ -56,7 +62,7 @@ local function index_entries()
             -- An entry in an earlier directory hides the same id in a later
             -- one. The Desktop Entry group comes first in a file, so the
             -- first value of a key is its own and later ones are an action's.
-            if raw[id].dir == dir and raw[id][key] == nil then raw[id][key] = value end
+            if raw[id].dir == dir then raw[id][key] = value end
         end
     end
     entries = {}

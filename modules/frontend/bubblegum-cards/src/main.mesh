@@ -327,9 +327,9 @@ end
 
 <style>
     .bc {
-        width: 404px;
+        width: 428px;
         height: 100%;
-        padding: prop(top_offset) 24px 24px 0;
+        padding: prop(top_offset) 24px 24px 24px;
         gap: 24px;
         exclusive-zone: none;
         background: transparent;

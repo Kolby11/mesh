@@ -54,3 +54,20 @@ test("the notes slab lists notifications and the power slab follows the session 
     h.expect(ui:query({ class = "kiln-note-summary", hidden = true })).missing()
     h.expect(ui:find({ class = "kiln-empty", hidden = true })).exists()
 end)
+
+test("every slab opens without diagnostics", function(h)
+    for _, trigger in { "kilnJar", "kilnMedia", "kilnVolume", "kilnNotes", "kilnPower" } do
+        local ui = shelf(h, {
+            ["mesh.audio"] = { percent = 42, muted = false },
+            ["mesh.media"] = { title = "Glaze", artist = "Kaolin", playback_state = "playing", length = 200 },
+            ["mesh.notifications"] = { notifications = {} },
+            ["mesh.session"] = {},
+        })
+        local by_hover = trigger == "kilnMedia" or trigger == "kilnVolume"
+        local control = ui:find({ ref = trigger })
+        if by_hover then control:hover() else control:tap() end
+        h.advance(400)
+        h.expect(ui:popups()).count(1)
+        h.expect(ui:diagnostics()).equals({})
+    end
+end)

@@ -27,11 +27,11 @@
                                 <text class="nn-text-label">{note.text}</text>
                             </button>
                             <button class={note.pinned and "nn-key nn-pin nn-pin-on" or "nn-key nn-pin"} onclick={pin(note.id)} aria-pressed={note.pinned} aria-label={t(note.pinned and "notes.unpin" or "notes.pin", { text = note.text })} title={t(note.pinned and "notes.unpin_short" or "notes.pin_short")}>
-                                <icon class="nn-key-glyph" name="go-up" size="18" />
+                                <icon class="nn-key-glyph" name={note.pinned and "unpin" or "pin"} size="18" />
                             </button>
                         {/if}
                         <button class="nn-key nn-delete" onclick={remove(note.id)} aria-label={t("notes.delete", { text = note.text })} title={t("notes.delete_short")}>
-                            <icon class="nn-key-glyph" name="window-close" size="16" />
+                            <icon class="nn-key-glyph" name="edit-delete" size="16" />
                         </button>
                     </row>
                 {/for}

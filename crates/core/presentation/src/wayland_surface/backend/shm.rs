@@ -79,10 +79,21 @@ fn invalid_shm_config(width: u32, height: u32, reason: &str) -> PresentationErro
     PresentationError::BufferAlloc(format!("SHM buffer {width}x{height} rejected: {reason}"))
 }
 
-pub(super) fn shm_pool_growth_allowed(pool_len: usize, allocation_bytes: usize) -> bool {
-    let doubled_len = pool_len.saturating_mul(2);
-    let required_len = pool_len.saturating_add(allocation_bytes);
-    doubled_len.max(required_len) <= MAX_SHM_POOL_BYTES
+/// Whether another buffer fits the shared pool's budget, which counts the
+/// bytes surfaces hold rather than the pool's length: the pool doubles when it
+/// grows and never shrinks while in use, so its length says nothing about how
+/// much of it is free. The length only matters where the next doubling would
+/// pass the largest size `wl_shm_pool.resize` can carry.
+pub(super) fn shm_allocation_allowed(
+    pool_len: usize,
+    held_bytes: usize,
+    allocation_bytes: usize,
+) -> bool {
+    let grown_len = pool_len
+        .saturating_mul(2)
+        .max(pool_len.saturating_add(allocation_bytes));
+    held_bytes.saturating_add(allocation_bytes) <= MAX_SHM_POOL_BYTES
+        && grown_len <= i32::MAX as usize
 }
 
 pub(super) fn viewport_source_dimensions(

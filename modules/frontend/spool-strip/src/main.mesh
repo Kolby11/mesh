@@ -8,9 +8,9 @@
     <row class="strip" aria-label={t("strip.label")}>
         <box class="strip-perfs" material={PERFORATIONS} aria-hidden="true" />
 
-        <button class="strip-timecode" onclick={onTimecode} title={date_label} aria-label={timecode_label}>
-            <text class="strip-timecode-label">{timecode_caption}</text>
-            <text class="strip-timecode-value">{timecode}</text>
+        <button class="strip-timecode" onclick={onTimecode} title={date_label} aria-label={timecode.label}>
+            <text class="strip-timecode-label">{timecode.caption}</text>
+            <text class="strip-timecode-value">{timecode.text}</text>
         </button>
 
 
@@ -49,24 +49,24 @@
         <box class="strip-fill" />
 
         <column class="strip-showing">
-            <text class="strip-showing-label">{showing_label}</text>
-            <text class="strip-showing-title">{track_title}</text>
-            <text class="strip-showing-artist">{track_artist}</text>
+            <text class="strip-showing-label">{showing.label}</text>
+            <text class="strip-showing-title">{showing.title}</text>
+            <text class="strip-showing-artist">{showing.artist}</text>
             <row class="strip-skip">
-                <button class="strip-skip-key" onclick={onPrevious} disabled={not media_present} title={t("strip.previous")} aria-label={t("strip.previous")}>
+                <button class="strip-skip-key" onclick={onPrevious} disabled={not showing.present} title={t("strip.previous")} aria-label={t("strip.previous")}>
                     <icon class="strip-skip-glyph" name="media-skip-backward" size="14" />
                 </button>
-                <button class="strip-skip-key" onclick={onNext} disabled={not media_present} title={t("strip.next")} aria-label={t("strip.next")}>
+                <button class="strip-skip-key" onclick={onNext} disabled={not showing.present} title={t("strip.next")} aria-label={t("strip.next")}>
                     <icon class="strip-skip-glyph" name="media-skip-forward" size="14" />
                 </button>
             </row>
         </column>
 
-        <button class="strip-reel" onclick={onPlayPause} disabled={not media_present} title={playing and t("strip.pause") or t("strip.play")} aria-label={playing and t("strip.pause") or t("strip.play")} aria-pressed={playing}>
-            <box class="strip-reel-film" style:width={reel_film} style:height={reel_film} aria-hidden="true" />
-            <shape class="strip-reel-wheel" class:strip-reel-spin={playing} type="path" fill-rule="evenodd" d={REEL_PATH} aria-hidden="true" />
+        <button class="strip-reel" onclick={onPlayPause} disabled={not showing.present} title={showing.playing and t("strip.pause") or t("strip.play")} aria-label={showing.playing and t("strip.pause") or t("strip.play")} aria-pressed={showing.playing}>
+            <box class="strip-reel-film" style:width={showing.film} style:height={showing.film} aria-hidden="true" />
+            <shape class="strip-reel-wheel" class:strip-reel-spin={showing.playing} type="path" fill-rule="evenodd" d={REEL_PATH} aria-hidden="true" />
             <box class="strip-reel-hub" aria-hidden="true">
-                <icon class="strip-reel-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="16" />
+                <icon class="strip-reel-glyph" name={showing.playing and "media-playback-pause" or "media-playback-start"} size="16" />
             </box>
         </button>
 
@@ -99,12 +99,6 @@ local clock_model = require("@mesh/clock/model")
 local BrightnessControl = require("@mesh/brightness-widget")
 local DndControl = require("@mesh/dnd-widget")
 local EndCard = require("./components/end-card.mesh")
-local t = import("mesh.i18n", "t")
-
-local function optional(name)
-    local ok, service = pcall(require, name)
-    return ok and service or nil
-end
 
 local workspaces = require("@mesh/workspaces/model")
 local media = require("@mesh/media/model")
@@ -138,27 +132,14 @@ REEL_PATH = "M 2 50 A 48 48 0 1 0 98 50 A 48 48 0 1 0 2 50 Z "
 
 STRIPES = { 1, 2, 3, 4, 5 }
 
-frames = {}
-timecode = "00:00"
-timecode_caption = ""
-timecode_label = ""
-date_label = ""
 show_date = false
-edge_top = ""
-edge_date = ""
-media_present = false
-playing = false
-showing_label = ""
-track_title = ""
-track_artist = ""
-reel_film = "70px"
 
-effect(function()
+frames = computed(function()
     local min_count = math.clamp(math.floor(tonumber(props.frames) or 6), 1, 10)
     local win = workspaces.window()
     local focused_title = win.title ~= "" and win.title or win.class
     local list = {}
-    for _, workspace in workspaces.list({ min_slots = min_count, max_slots = 10 }) do
+    for index, workspace in workspaces.list({ min_slots = min_count, max_slots = 10 }) do
         local id = workspace.id
         -- Each open window is exposed as one light bar in the frame, up to
         -- four, so a frame reads as a tiny contact print of its workspace.
@@ -166,81 +147,75 @@ effect(function()
         for n = 1, math.min(workspace.windows, 4) do
             thumbs[n] = { id = n, height = string.format("%dpx", 22 + ((id * 7 + n * 13) % 4) * 6) }
         end
-        list[id] = {
+        list[index] = {
             id = id,
             number = string.format("%dA", id),
-            label = t("strip.workspace", { id = tostring(id) }),
+            label = t("strip.workspace", { id = id }),
             active = workspace.active,
             title = workspace.active and focused_title or "",
             thumbs = thumbs,
         }
     end
-    frames = list
+    return list
 end)
 
-effect(function()
+showing = computed(function()
     local track = media.now_playing()
-    media_present = track.has_track
-    playing = track.playing
-    if media_present then
-        showing_label = playing and t("strip.now_showing") or t("strip.intermission")
-        track_title = track.title
-        track_artist = track.artist ~= "" and track.artist or track.player
-        local progress = track.length > 0 and track.progress or 0.5
-        reel_film = string.format("%dpx", math.floor(104 - 40 * progress))
-    else
-        showing_label = t("strip.dark")
-        track_title = t("strip.no_feature")
-        track_artist = ""
-        reel_film = "64px"
+    if not track.has_track then
+        return { present = false, playing = false, label = t("strip.dark"), title = t("strip.no_feature"), artist = "", film = "64px" }
     end
+    local progress = track.length > 0 and track.progress or 0.5
+    return {
+        present = true,
+        playing = track.playing,
+        label = t(track.playing and "strip.now_showing" or "strip.intermission"),
+        title = track.title,
+        artist = track.artist ~= "" and track.artist or track.player,
+        film = string.format("%dpx", math.floor(104 - 40 * progress)),
+    }
 end)
 
-effect(function()
-    local parts = {}
+edge_top = computed(function()
     local cell = power.battery()
-    if cell.present then
-        parts[#parts + 1] = (cell.charging and "CHG " or "BAT ") .. tostring(cell.percent) .. "%"
-    else
-        parts[#parts + 1] = "AC"
-    end
+    local battery = cell.present and string.format("%s %d%%", cell.charging and "CHG" or "BAT", cell.percent) or "AC"
     local link = network.status()
-    if link.connected then
-        parts[#parts + 1] = link.kind == "ethernet" and "LAN"
-            or ("WIFI " .. mesh.locale.upper(link.ssid) .. " " .. tostring(link.strength))
-    else
-        parts[#parts + 1] = "NO SIGNAL"
-    end
+    local signal = not link.connected and "NO SIGNAL"
+        or link.kind == "ethernet" and "LAN"
+        or string.format("WIFI %s %d", mesh.locale.upper(link.ssid), link.strength)
     local output = audio.volume()
-    if output.available then
-        parts[#parts + 1] = output.muted and "VOL MUTE" or ("VOL " .. tostring(output.percent))
-    else
-        parts[#parts + 1] = "NO AUDIO"
-    end
-    edge_top = "MESH 500T  ▸  " .. table.concat(parts, "  ▸  ")
+    local volume = not output.available and "NO AUDIO"
+        or output.muted and "VOL MUTE"
+        or string.format("VOL %d", output.percent)
+    return "MESH 500T  ▸  " .. table.concat({ battery, signal, volume }, "  ▸  ")
 end)
 
-local function tick()
-    local time = clock_model.parts()
-    date_label = mesh.locale.format_date(time.now, "full")
-    edge_date = mesh.locale.upper(time.weekday_short .. "  " .. mesh.locale.format_date(time.now, "month_day"))
-    if show_date then
-        timecode = time.dd .. "·" .. time.mo
-        timecode_caption = mesh.locale.upper(time.weekday_name)
-        timecode_label = t("strip.date_label", { date = date_label })
-    else
-        timecode = time.time
-        timecode_caption = t("strip.reel_time")
-        timecode_label = t("strip.time_label", { time = timecode, date = date_label })
-    end
-end
+now = os.time()
+task.every(60000, function() now = os.time() end, { align = "minute" })
 
-tick()
-task.every(60000, tick, { align = "minute" })
+date_label = computed(function() return mesh.locale.format_date(now, "full") end)
+
+edge_date = computed(function()
+    return mesh.locale.upper(clock_model.parts(now).weekday_short .. "  " .. mesh.locale.format_date(now, "month_day"))
+end)
+
+timecode = computed(function()
+    local time = clock_model.parts(now)
+    if show_date then
+        return {
+            text = time.dd .. "·" .. time.mo,
+            caption = mesh.locale.upper(time.weekday_name),
+            label = t("strip.date_label", { date = date_label }),
+        }
+    end
+    return {
+        text = time.time,
+        caption = t("strip.reel_time"),
+        label = t("strip.time_label", { time = time.time, date = date_label }),
+    }
+end)
 
 function onTimecode()
     show_date = not show_date
-    tick()
 end
 
 function onWorkspace(id)

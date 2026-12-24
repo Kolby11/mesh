@@ -607,6 +607,9 @@ pub(super) struct PendingBoundServiceState {
     pub(super) previous_call_id: Option<mesh_core_backend::CallId>,
     pub(super) previous: Option<serde_json::Value>,
     pub(super) optimistic: serde_json::Value,
+    /// The last differing value the provider reported while this write covered
+    /// the field.
+    pub(super) reported: Option<serde_json::Value>,
     pub(super) terminal_status: Option<String>,
 }
 

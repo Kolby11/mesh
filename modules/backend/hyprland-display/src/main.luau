@@ -93,6 +93,22 @@ local function eval_ok(code)
     return true
 end
 
+-- The colour preset each output last reported while enabled. A disabled output
+-- reports a default instead of its own.
+local color_presets = {}
+
+local function is_hdr(preset)
+    return preset == "hdr" or preset == "hdredid"
+end
+
+-- The preset for a monitor rule: the reported one, unless `hdr` changes
+-- whether the output is in HDR.
+local function color_preset(name, hdr)
+    local preset = color_presets[name]
+    if preset and is_hdr(preset) == hdr then return preset end
+    return hdr and "hdr" or "auto"
+end
+
 local function read_outputs()
     local text
     local reply = request_socket and mesh.socket_request(request_socket, "j/monitors all")
@@ -109,6 +125,7 @@ local function read_outputs()
     for _, m in ipairs(list) do
         local disabled = m.disabled == true
         local preset = tostring(m.colorManagementPreset or "")
+        if not disabled then color_presets[tostring(m.name or "")] = preset:match("^%w+$") end
         local scale = tonumber(m.scale) or 1
         if scale <= 0 then scale = 1 end
         local width, height = math.floor(tonumber(m.width) or 0), math.floor(tonumber(m.height) or 0)
@@ -133,7 +150,7 @@ local function read_outputs()
             y = math.floor(tonumber(m.y) or 0),
             focused = m.focused == true,
             vrr = m.vrr == true,
-            hdr = preset == "hdr" or preset == "hdredid",
+            hdr = is_hdr(preset),
             disabled = disabled,
             modes = modes,
         }
@@ -322,13 +339,13 @@ local function find_output(name)
     return nil
 end
 
--- Every rule restates the output's transform: a rule that omitted it would
--- reset a rotated output to normal.
+-- Every rule restates the output's transform and colour preset: a rule that
+-- omitted them would reset a rotated output to normal and its colours to auto.
 local function monitor_code(output, scale, hdr, mode, x, y, transform)
     return string.format(
         'hl.monitor({ output = "%s", mode = "%s", position = "%dx%d", scale = %s, transform = %d, cm = "%s" })',
         output.name, mode or string.format("%dx%d@%d", output.width, output.height, math.floor(output.refresh + 0.5)),
-        x or output.x, y or output.y, tostring(scale), transform or output.transform or 0, hdr and "hdr" or "auto")
+        x or output.x, y or output.y, tostring(scale), transform or output.transform or 0, color_preset(output.name, hdr))
 end
 
 local function monitor_disabled_code(name)
@@ -521,6 +538,7 @@ function start(self)
         elseif not output.disabled or saved_disabled == false then
             local scale = saved["scale:" .. output.name]
             local hdr = saved["hdr:" .. output.name]
+            if hdr == nil then hdr = output.hdr end
             local mode = saved["mode:" .. output.name]
             local px, py = tostring(saved["pos:" .. output.name] or ""):match("^(%-?%d+)x(%-?%d+)$")
             px, py = tonumber(px), tonumber(py)
@@ -528,7 +546,7 @@ function start(self)
             local turned = transform ~= nil and transform ~= output.transform
             local moved = px ~= nil and (px ~= output.x or py ~= output.y)
             local reenable = saved_disabled == false and output.disabled
-            if reenable or (scale ~= nil and tonumber(scale) ~= output.scale) or (hdr ~= nil and hdr ~= output.hdr) or mode ~= nil or moved or turned then
+            if reenable or (scale ~= nil and tonumber(scale) ~= output.scale) or hdr ~= output.hdr or mode ~= nil or moved or turned then
                 restore_enable[#restore_enable + 1] = monitor_code(output, tonumber(scale) or output.scale, hdr == true, mode, px, py, transform)
             end
         end

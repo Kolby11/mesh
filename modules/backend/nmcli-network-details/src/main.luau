@@ -148,26 +148,52 @@ local function ap_security(point)
     return "Open"
 end
 
+-- SSIDs are arbitrary bytes, and one string that is not UTF-8 fails the whole
+-- state snapshot. Each invalid byte becomes a literal `\xNN`, which keeps
+-- different names different.
+local function ssid_text(bytes)
+    if type(bytes) ~= "table" or #bytes == 0 then
+        return ""
+    end
+    local raw = string.char(table.unpack(bytes))
+    local parts, from = {}, 1
+    while true do
+        local length, invalid = utf8.len(raw, from)
+        if length then
+            parts[#parts + 1] = raw:sub(from)
+            return table.concat(parts), #parts > 1
+        end
+        parts[#parts + 1] = raw:sub(from, invalid - 1) .. string.format("\\x%02X", raw:byte(invalid))
+        from = invalid + 1
+    end
+end
+
+-- nmcli cannot be given an escaped name; it also accepts an access point's
+-- hardware address.
+local escaped_address = {}
+
 -- Access points of every Wi-Fi device, or nil when the bus cannot be read.
 local function bus_access_points(by_name)
     local manager = properties("/org/freedesktop/NetworkManager", NM)
     if not manager then return nil end
     local entries = {}
+    escaped_address = {}
     for _, device in ipairs(manager.Devices or {}) do
         local general = properties(device, NM .. ".Device")
         if general and tonumber(general.DeviceType) == NM_DEVICE_WIFI then
             local wireless = properties(device, NM .. ".Device.Wireless") or {}
             for _, path in ipairs(wireless.AccessPoints or {}) do
                 local point = properties(path, NM .. ".AccessPoint")
-                local bytes = point and point.Ssid
-                if type(bytes) == "table" and #bytes > 0 then
+                local ssid, escaped = ssid_text(point and point.Ssid)
+                if ssid ~= "" then
                     local mhz = tonumber(point.Frequency) or 0
+                    if escaped then escaped_address[ssid] = point.HwAddress end
                     entries[#entries + 1] = {
-                        ssid = string.char(table.unpack(bytes)), bssid = point.HwAddress or "",
+                        ssid = ssid, bssid = point.HwAddress or "",
                         frequency_mhz = mhz, channel = channel_of(mhz), band = band_of(mhz),
                         security = ap_security(point), signal = tonumber(point.Strength) or 0,
                         rate_mbps = (tonumber(point.MaxBitrate) or 0) // 1000,
-                        saved = by_name[string.char(table.unpack(bytes))] ~= nil,
+                        saved = by_name[ssid] ~= nil,
                         active = path == wireless.ActiveAccessPoint,
                     }
                 end
@@ -405,6 +431,7 @@ function on_command_connect(self)
     local payload = mesh.service.payload()
     local ssid = payload.ssid
     if not safe_arg(ssid) then return { ok = false, error = "invalid network name" } end
+    ssid = escaped_address[ssid] or ssid
     local password = tostring(payload.password or "")
     if password ~= "" then
         if password:sub(1, 1) == "-" then return { ok = false, error = "invalid password" } end

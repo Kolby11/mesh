@@ -28,23 +28,23 @@
 
             <box class="shelf-fill" />
 
-            <box class="shelf-clock" title={date_label} aria-label={clock_label}>
+            <box class="shelf-clock" title={date_label} aria-label={clock_text}>
                 <text class="shelf-clock-text">{clock_text}</text>
             </box>
 
             <box class="shelf-fill" />
 
             <row class="shelf-tags">
-                <row class="shelf-tag" title={battery_label} aria-label={battery_label}>
-                    <icon class="shelf-tag-glyph" name={battery_glyph} size="15" />
-                    <text class="shelf-tag-text">{battery_text}</text>
+                <row class="shelf-tag" title={battery.label} aria-label={battery.label}>
+                    <icon class="shelf-tag-glyph" name={battery.icon} size="15" />
+                    <text class="shelf-tag-text">{battery.text}</text>
                 </row>
                 <row class="shelf-tag" title={network_label} aria-label={network_label}>
-                    <icon class="shelf-tag-glyph" name={network_glyph} size="15" />
+                    <icon class="shelf-tag-glyph" name={link.icon} size="15" />
                 </row>
-                <row class="shelf-tag" title={volume_label} aria-label={volume_label}>
-                    <icon class="shelf-tag-glyph" name={volume_glyph} size="15" />
-                    <text class="shelf-tag-text">{volume_text}</text>
+                <row class="shelf-tag" title={volume.label} aria-label={volume.label}>
+                    <icon class="shelf-tag-glyph" name={volume.icon} size="15" />
+                    <text class="shelf-tag-text">{volume.text}</text>
                 </row>
             </row>
 
@@ -69,91 +69,69 @@ local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local Breaker = require("./components/breaker.mesh")
 local clock_model = require("@mesh/clock/model")
-local t = import("mesh.i18n", "t")
-
-local function optional(name)
-    local ok, service = pcall(require, name)
-    return ok and service or nil
-end
 
 local workspaces = require("@mesh/workspaces/model")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
 local network = require("@mesh/network/model")
 
-bins = {}
-clock_text = ""
-clock_label = ""
-date_label = ""
-battery_glyph = "battery-full"
-battery_text = ""
-battery_label = ""
-network_glyph = "network-wireless-offline"
-network_label = ""
-volume_glyph = "audio-volume-muted"
-volume_text = ""
-volume_label = ""
-
-effect(function()
+bins = computed(function()
     local min_count = math.clamp(math.floor(tonumber(props.bins) or 6), 1, 10)
     local list = {}
-    for _, workspace in workspaces.list({ min_slots = min_count, max_slots = 10 }) do
-        list[workspace.id] = {
+    for index, workspace in workspaces.list({ min_slots = min_count, max_slots = 10 }) do
+        list[index] = {
             id = workspace.id,
             number = tostring(workspace.id),
-            label = t("shelf.workspace", { id = tostring(workspace.id) }),
+            label = t("shelf.workspace", { id = workspace.id }),
             active = workspace.active,
             occupied = workspace.occupied,
         }
     end
-    bins = list
+    return list
 end)
 
-effect(function()
+battery = computed(function()
     local cell = power.battery()
     if not cell.present then
-        battery_glyph = "battery-full-charging"
-        battery_text = t("shelf.ac")
-        battery_label = t("shelf.mains")
-        return
+        return { icon = "battery-full-charging", text = t("shelf.ac"), label = t("shelf.mains") }
     end
-    local level = cell.percent
-    battery_glyph = cell.icon
-    battery_text = string.format("%d%%", level)
-    battery_label = t(cell.charging and "shelf.battery_charging" or "shelf.battery", { value = tostring(level) })
+    return {
+        icon = cell.icon,
+        text = string.format("%d%%", cell.percent),
+        label = t(cell.charging and "shelf.battery_charging" or "shelf.battery", { value = cell.percent }),
+    }
 end)
 
-effect(function()
-    local link = network.status()
-    network_glyph = link.icon
-    if not link.connected then
-        network_label = t("shelf.offline")
-    elseif link.kind == "ethernet" then
-        network_label = t("shelf.wired")
-    else
-        network_label = t("shelf.wifi", { name = link.ssid, signal = tostring(link.strength) })
-    end
+link = computed(network.status)
+
+network_label = computed(function()
+    if not link.connected then return t("shelf.offline") end
+    if link.kind == "ethernet" then return t("shelf.wired") end
+    return t("shelf.wifi", { name = link.ssid, signal = link.strength })
 end)
 
-effect(function()
+volume = computed(function()
     local output = audio.volume()
-    local present, percent, muted = output.available, output.percent, output.muted
-    volume_glyph = output.level == 0 and "audio-volume-muted"
-        or percent < 50 and "audio-volume-low"
+    local icon = output.level == 0 and "audio-volume-muted"
+        or output.percent < 50 and "audio-volume-low"
         or "audio-volume-high"
-    volume_text = present and (muted and t("shelf.muted") or string.format("%d%%", percent)) or "—"
-    volume_label = present and (muted and t("shelf.muted") or t("shelf.volume", { value = tostring(percent) })) or t("shelf.no_audio")
+    if not output.available then return { icon = icon, text = "—", label = t("shelf.no_audio") } end
+    if output.muted then return { icon = icon, text = t("shelf.muted"), label = t("shelf.muted") } end
+    return {
+        icon = icon,
+        text = string.format("%d%%", output.percent),
+        label = t("shelf.volume", { value = output.percent }),
+    }
 end)
 
-local function tick()
-    local parts = clock_model.parts()
-    clock_text = mesh.locale.upper(parts.weekday_short .. " " .. parts.dd .. " " .. parts.month_short) .. "   " .. parts.time
-    date_label = mesh.locale.format_date(parts.now, "full")
-    clock_label = clock_text
-end
+now = os.time()
+task.every(60000, function() now = os.time() end, { align = "minute" })
 
-tick()
-task.every(60000, tick, { align = "minute" })
+clock_text = computed(function()
+    local parts = clock_model.parts(now)
+    return mesh.locale.upper(parts.weekday_short .. " " .. parts.dd .. " " .. parts.month_short) .. "   " .. parts.time
+end)
+date_label = computed(function() return mesh.locale.format_date(now, "full") end)
 
 function onWorkspace(id)
     workspaces.focus(id)

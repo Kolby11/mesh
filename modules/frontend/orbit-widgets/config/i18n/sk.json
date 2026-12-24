@@ -24,7 +24,7 @@
   "market.pair": "BTC/USD",
   "market.window": "24 h",
   "market.change": "{change} · 24 h",
-  "market.off": "Nebeží žiadny zdroj kurzov. Zapnite poskytovateľa prehľadov v Nastaveniach.",
+  "market.off": "Nebeží žiadny zdroj kurzov",
   "market.empty": "Kurz ešte neprišiel",
   "market.chart": "Cena za 24 hodín: teraz {price}, minimum {low}, maximum {high}, zmena {change}",
   "activity.title": "AKTIVITA",

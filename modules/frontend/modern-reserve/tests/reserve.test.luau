@@ -1,0 +1,11 @@
+local test = require("mesh.test")
+
+test("the reserve spans the output at bar height and offers nothing to interact with", function(h)
+    local ui = h.mount({ output = { width = 1600, height = 900 }, width = 1600 })
+    local reserve = ui:find({ class = "reserve", hidden = true })
+    h.expect({ reserve.rect.width, reserve.rect.height }).equals({ 1600, 44 })
+    h.expect(reserve.focusable).equals(false)
+    h.expect(ui:all({ role = "button" })).count(0)
+    h.expect(ui:text()).count(0)
+    h.expect(ui:diagnostics()).count(0)
+end)

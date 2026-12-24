@@ -593,7 +593,8 @@ end
         width: 100%;
         flex-direction: column;
         gap: 2px;
-        padding: 0 4px 4px;
+        /* The right side keeps the items clear of the overlay scrollbar. */
+        padding: 0 18px 4px 4px;
     }
 
     .nav-group-heading {

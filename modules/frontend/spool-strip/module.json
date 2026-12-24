@@ -8,6 +8,7 @@
     "entry": "src/main.mesh",
     "uses": {
       "optionalInterfaces": {
+        "mesh.notifications": ">=1.0",
         "mesh.wm": ">=1.2",
         "mesh.media": ">=1.0",
         "mesh.audio": ">=1.0",

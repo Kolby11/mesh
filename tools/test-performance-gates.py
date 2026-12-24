@@ -3,6 +3,7 @@
 
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -84,6 +85,56 @@ for argument in sys.argv:
 
     def test_missing_budget_fails(self):
         self.assertNotEqual(self.run_gate(baseline="# no budgets\n").returncode, 0)
+
+
+class FullGate(unittest.TestCase):
+    def run_gate(self, case):
+        with tempfile.TemporaryDirectory() as directory:
+            cargo = Path(directory) / "cargo"
+            cargo.write_text('''#!/usr/bin/env python3
+import json
+import os
+import sys
+if "--no-run" in sys.argv:
+    print(json.dumps({"reason": "compiler-artifact", "target": {"name": sys.argv[sys.argv.index("-p") + 1].replace("-", "_")}, "profile": {"test": True}, "executable": os.path.abspath(sys.argv[0])}))
+    sys.exit(0)
+if "test" not in sys.argv:
+    sys.exit(0)
+missing = {
+    "missing-benchmark": "watcher_idle_wait_profile",
+    "missing-test": "scene_cache_",
+}.get(os.environ["GATE_CASE"])
+ran = 0 if missing in sys.argv else 1
+print("test result: ok. 0 passed; 0 failed;")
+print(f"test result: ok. {ran} passed; 0 failed;")
+''')
+            cargo.chmod(0o755)
+            environment = dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"], GATE_CASE=case)
+            environment["MESH_PERF_BASELINE"] = str(ROOT / "config/performance-baseline.tsv")
+            return subprocess.run([str(ROOT / "tools/check-performance")], env=environment, capture_output=True, text=True, check=False)
+
+    def test_a_filter_that_runs_no_test_fails(self):
+        self.assertNotIn("no test ran", self.run_gate("pass").stderr)
+        for case, name in [("missing-benchmark", "watcher_idle_wait_profile"), ("missing-test", "scene_cache_")]:
+            with self.subTest(case=case):
+                result = self.run_gate(case)
+                self.assertRegex(result.stderr, f"performance gate: no test ran for: .*{name}")
+                self.assertRegex(result.stderr, f"performance gate: failed: .*{name}")
+
+    def test_every_listed_benchmark_and_metric_exists(self):
+        source = "\n".join(path.read_text() for path in (ROOT / "crates").rglob("*.rs"))
+        source = re.sub(r"^\s*//.*$", "", source, flags=re.MULTILINE)
+        gate = (ROOT / "tools/check-performance").read_text()
+        benchmarks = re.findall(r"^  check run_benchmark \S+ (\S+)", gate, re.MULTILINE)
+        self.assertTrue(benchmarks)
+        for name in benchmarks:
+            with self.subTest(benchmark=name):
+                self.assertRegex(source, rf"fn \w*{name}")
+        for line in (ROOT / "config/performance-baseline.tsv").read_text().splitlines():
+            if line and not line.startswith("#"):
+                metric = line.split()[0]
+                with self.subTest(metric=metric):
+                    self.assertRegex(source, rf"\b{metric}\b")
 
 
 class GpuWorkloadGates(unittest.TestCase):

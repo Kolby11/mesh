@@ -17,6 +17,7 @@
           "optional": true
         },
         "@mesh/keybind-help": ">=0.1.0",
+        "@mesh/window-switcher": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0",
         "@mesh/hyprland-config": ">=0.1.0"
       }
@@ -43,6 +44,11 @@
         },
         "@mesh/keybind-help#default": {
           "module": "@mesh/keybind-help",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/window-switcher#default": {
+          "module": "@mesh/window-switcher",
           "entrypoint": "main",
           "active": true
         },
@@ -91,6 +97,8 @@
       "backgroundServices": [
         "@mesh/hyprland-input",
         "@mesh/timedatectl-time",
+        "@mesh/xdg-default-apps",
+        "@mesh/xdg-autostart",
         "@mesh/hypridle-idle",
         "@mesh/nmcli-network-details",
         "@mesh/sysfs-hardware",

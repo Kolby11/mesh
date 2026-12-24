@@ -148,7 +148,7 @@ end)
 test("market card explains a missing quote source", function(h)
     local ui = h.mount({ services = { ["mesh.insights"] = { available = false } } })
     h.advance(300)
-    h.expect(ui:text()).contains("No quote source is running. Turn on an insights provider in Settings.")
+    h.expect(ui:text()).contains("No quote source is running")
     h.expect(ui:query({ class = "market-chart" })).equals(nil)
 
     h.service("mesh.insights", { available = true, cards = '{"commits":[],"turns":3}' })
