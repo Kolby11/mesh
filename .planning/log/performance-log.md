@@ -13912,3 +13912,15 @@ the tree are dropped (S10-PERF-32). The live 354 MB was not reproduced.
 
 Tests on the merged code: `mesh-core-scripting` 563 passed; windowed-list tests
 19 passed. Shell `runtime::` tests, 64 passed, ran before the merge.
+
+## 2026-12-24 — The DOS prompt's cursor blinks in CSS
+
+`prompt-shell` toggled a class from a 530 ms `task.every`, which kept the shell
+busy. A stepped CSS animation replaces it. Release build, headless `prompt`
+profile at 1920x1080, 25 s settle, 15 s samples, alternating, % of a core:
+timer 6.66–7.00 (6 samples, 2 sessions), CSS 0.73–0.93 (6 samples, 2 sessions).
+Screenshots 0.4 s apart show the cursor on and off.
+
+**Rejected:** the same change in `amber-console`: timer 0.93–1.06, CSS
+0.73–0.93 (3 samples each), too small to matter. So the timer is not costly by
+itself; at 1.9 ticks a second `prompt` spent about 30 ms a tick, cause open.
