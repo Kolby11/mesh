@@ -78,11 +78,22 @@ local function clean_path(value)
     return "/" .. table.concat(segments, "/")
 end
 
+-- Whole characters only: a cut inside one leaves text no snapshot can carry.
+local function shorten(text, limit)
+    if #text <= limit then return text end
+    while limit > 0 do
+        local next_byte = string.byte(text, limit + 1)
+        if next_byte < 0x80 or next_byte >= 0xC0 then break end
+        limit -= 1
+    end
+    return string.sub(text, 1, limit)
+end
+
 local function clean_label(value)
     if type(value) ~= "string" then return nil end
     local label = value:gsub("%c+", " "):gsub("^%s+", ""):gsub("%s+$", "")
-    if label == "" then return nil end
-    return string.sub(label, 1, MAX_LABEL_LENGTH)
+    if label == "" or not utf8.len(label) then return nil end
+    return shorten(label, MAX_LABEL_LENGTH)
 end
 
 -- The value of one `XDG_<KEY>_DIR="…"` line: double-quoted, with backslash
