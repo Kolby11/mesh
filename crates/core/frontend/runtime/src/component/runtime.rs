@@ -2479,6 +2479,27 @@ impl FrontendSurfaceComponent {
         descriptor
     }
 
+    /// Give every mounted script the current `surface` global. Effects do not
+    /// record reads of host globals, so all of them run again.
+    pub(super) fn republish_surface_descriptor(&mut self) {
+        let descriptor = self.surface_descriptor();
+        let mut reseeded = false;
+        for runtime in self.runtimes.lock().unwrap().values_mut() {
+            if runtime
+                .script_ctx
+                .seed_readonly_context_global("surface", descriptor.clone())
+                .is_ok()
+            {
+                runtime.script_ctx.invalidate_reactive_effects();
+                reseeded = true;
+            }
+        }
+        if reseeded {
+            self.reactive_effects_pending = true;
+            self.invalidate_script_state();
+        }
+    }
+
     fn module_descriptor_from_manifest(
         &self,
         manifest: &mesh_core_module::Manifest,

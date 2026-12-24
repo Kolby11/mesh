@@ -3256,20 +3256,15 @@ fn glass_settings_trigger_keeps_its_icon_centered_when_popup_opens() {
     }
 }
 
-fn workspace_pill(node: &WidgetNode) -> Option<&WidgetNode> {
-    let is = |n: &WidgetNode, class: &str| {
-        n.attributes
-            .get(Prop::Class)
-            .is_some_and(|v| v.split_whitespace().any(|t| t == class))
-    };
-    if is(node, "pill") && node.children.iter().any(|c| is(c, "ws")) {
-        return Some(node);
-    }
-    node.children.iter().find_map(workspace_pill)
+/// The workspace markers of a painted bar, in order.
+fn workspace_markers(component: &FrontendSurfaceComponent) -> &[WidgetNode] {
+    let tree = component.last_tree.as_ref().unwrap();
+    &first_node_by_class(tree, "workspace-strip").unwrap().children
 }
 
-/// The glass theme lifts hovered pills by 3px. A pointer resting on the bottom
-/// edge must keep the pill hovered instead of un-hovering as it rises, then
+/// The glass theme lifts a hovered workspace dot by 3px. Its button keeps
+/// still, so a pointer resting on the dot's bottom edge, or on the button's,
+/// must stay hovered instead of un-hovering as the dot rises, then
 /// re-hovering as it drops back, every few frames.
 #[test]
 fn glass_bar_pill_hover_is_stable_at_its_lifted_edge() {
@@ -3287,11 +3282,15 @@ fn glass_bar_pill_hover_is_stable_at_its_lifted_edge() {
     );
     settle_dock(&mut component, &theme, extent, &mut pixels);
     let tree = component.last_tree.as_ref().unwrap();
-    let key = workspace_pill(tree).unwrap().mesh_key().unwrap().to_owned();
-    let (left, _, right, bottom) = find_node_bounds_by_key(tree, &key, 0.0, 0.0).unwrap();
+    let bounds = |node: &WidgetNode| {
+        find_node_bounds_by_key(tree, node.mesh_key().unwrap(), 0.0, 0.0).unwrap()
+    };
+    let marker = &workspace_markers(&component)[1];
+    let (left, _, right, button_bottom) = bounds(marker);
+    let dot_bottom = bounds(&marker.children[0]).3;
+    assert!(dot_bottom < button_bottom);
     let hovered = |component: &FrontendSurfaceComponent| {
-        workspace_pill(component.last_tree.as_ref().unwrap())
-            .unwrap()
+        workspace_markers(component)[1]
             .state
             .contains(mesh_core_elements::NodeState::HOVERED)
     };
@@ -3303,113 +3302,111 @@ fn glass_bar_pill_hover_is_stable_at_its_lifted_edge() {
             .paint_raster(&theme, extent, &mut pixels, 1.0)
             .unwrap();
     };
-    let x = (left + right) / 2.0 + 30.0;
-    let mut states = Vec::new();
-    for _ in 0..30 {
-        move_to(&mut component, x, bottom - 1.0);
-        states.push(hovered(&component));
-        std::thread::sleep(Duration::from_millis(16));
+    let x = (left + right) / 2.0;
+    for edge in [dot_bottom, button_bottom] {
+        let mut states = Vec::new();
+        for _ in 0..30 {
+            move_to(&mut component, x, edge - 1.0);
+            states.push(hovered(&component));
+            std::thread::sleep(Duration::from_millis(16));
+        }
+        assert!(states.iter().all(|&state| state), "{states:?}");
+        let lift = workspace_markers(&component)[1].children[0]
+            .computed_style
+            .transform
+            .translate_y;
+        assert!(lift < -2.0, "the dot rises under the pointer: {lift}");
     }
-    assert!(states.iter().all(|&state| state), "{states:?}");
 
-    move_to(&mut component, x, bottom + 4.0);
+    move_to(&mut component, x, button_bottom + 4.0);
     assert!(
         !hovered(&component),
         "leaving the resting box still un-hovers"
     );
 }
 
+/// The active marker is a pill and the others are circles. On a switch the new
+/// one stretches while the old one shrinks, and the strip's outer edges hold
+/// still, so the pill reads as sliding towards the new workspace.
 #[test]
 fn glass_bar_active_workspace_pill_scales_up_from_circle() {
     const WIDTH: u32 = 1440;
     const HEIGHT: u32 = 100;
+    const CIRCLE: f32 = 13.0;
+    const PILL: f32 = 42.0;
     let theme = theme();
     let mut component = host("glass-bar");
     let extent = SurfaceExtent::unpadded(WIDTH, HEIGHT);
     let mut pixels = PixelBuffer::new(WIDTH, HEIGHT);
-    update(
-        &mut component,
-        "mesh.wm",
-        serde_json::json!({
-            "available": true,
-            "active_workspace": 1,
-            "active_window": null,
-            "workspaces": [
-                {"id": 1, "name": "1", "windows": 1},
-                {"id": 2, "name": "2", "windows": 0}
-            ]
-        }),
-    );
+    let activate = |component: &mut FrontendSurfaceComponent, id: u32| {
+        update(
+            component,
+            "mesh.wm",
+            serde_json::json!({
+                "available": true,
+                "active_workspace": id,
+                "active_window": null,
+                "workspaces": [
+                    {"id": 1, "name": "1", "windows": 1},
+                    {"id": 2, "name": "2", "windows": 0}
+                ]
+            }),
+        );
+        assert!(component.wants_render());
+    };
+    let boxes = |component: &FrontendSurfaceComponent| {
+        let markers = workspace_markers(component);
+        let painted = |node: &WidgetNode| node.paint_geometry.unwrap_or(node.layout);
+        (painted(&markers[0]), painted(&markers[1]))
+    };
+    activate(&mut component, 1);
     settle_dock(&mut component, &theme, extent, &mut pixels);
-    let tree = component.last_tree.as_ref().unwrap();
-    let pill = workspace_pill(tree).unwrap();
-    assert_eq!(pill.children[0].layout.width, 42.0);
-    assert_eq!(pill.children[1].layout.width, 13.0);
+    let (first, second) = boxes(&component);
+    assert_eq!((first.width, second.width), (PILL, CIRCLE));
+    let (start, end) = (first.x, second.x + second.width);
 
-    // 1 -> 2 (higher workspace): expand left-to-right (origin: left)
-    update(
-        &mut component,
-        "mesh.wm",
-        serde_json::json!({
-            "available": true,
-            "active_workspace": 2,
-            "active_window": null,
-            "workspaces": [
-                {"id": 1, "name": "1", "windows": 1},
-                {"id": 2, "name": "2", "windows": 0}
-            ]
-        }),
-    );
-    assert!(component.wants_render());
-    component
-        .paint_raster(&theme, extent, &mut pixels, 1.0)
-        .unwrap();
-    let tree = component.last_tree.as_ref().unwrap();
-    let pill = workspace_pill(tree).unwrap();
-    let class2 = pill.children[1].attributes.get(Prop::Class).unwrap();
-    assert!(class2.contains("ws-active-right"), "class2 is {class2}");
-    assert_eq!(
-        pill.children[1]
-            .computed_style
-            .transform_origin
-            .x
-            .resolve(42.0),
-        0.0
-    );
-
-    // Settle at workspace 2
-    settle_dock(&mut component, &theme, extent, &mut pixels);
-
-    // 2 -> 1 (lower workspace): expand right-to-left (origin: right)
-    update(
-        &mut component,
-        "mesh.wm",
-        serde_json::json!({
-            "available": true,
-            "active_workspace": 1,
-            "active_window": null,
-            "workspaces": [
-                {"id": 1, "name": "1", "windows": 1},
-                {"id": 2, "name": "2", "windows": 0}
-            ]
-        }),
-    );
-    assert!(component.wants_render());
-    component
-        .paint_raster(&theme, extent, &mut pixels, 1.0)
-        .unwrap();
-    let tree = component.last_tree.as_ref().unwrap();
-    let pill = workspace_pill(tree).unwrap();
-    let class1 = pill.children[0].attributes.get(Prop::Class).unwrap();
-    assert!(class1.contains("ws-active-left"), "class1 is {class1}");
-    assert_eq!(
-        pill.children[0]
-            .computed_style
-            .transform_origin
-            .x
-            .resolve(42.0),
-        42.0
-    );
+    // A higher workspace grows from its left edge, a lower one from its right.
+    for (id, direction, origin) in [(2, "ws-active-right", 0.0), (1, "ws-active-left", PILL)] {
+        activate(&mut component, id);
+        let index = id as usize - 1;
+        let mut widths = Vec::new();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while component.wants_render() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the strip never settled"
+            );
+            component
+                .paint_raster(&theme, extent, &mut pixels, 1.0)
+                .unwrap();
+            let (first, second) = boxes(&component);
+            assert!(
+                (first.x - start).abs() <= 1.0 && (second.x + second.width - end).abs() <= 1.0,
+                "the strip's edges move: {first:?} {second:?}"
+            );
+            widths.push(if index == 0 { first.width } else { second.width });
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        assert!(
+            widths
+                .iter()
+                .any(|width| (CIRCLE + 1.0..PILL - 1.0).contains(width)),
+            "the pill grows over several frames: {widths:?}"
+        );
+        let markers = workspace_markers(&component);
+        assert_eq!(markers[index].layout.width, PILL);
+        assert_eq!(markers[1 - index].layout.width, CIRCLE);
+        let class = markers[index].attributes.get(Prop::Class).unwrap();
+        assert!(class.contains(direction), "{class}");
+        assert_eq!(
+            markers[index]
+                .computed_style
+                .transform_origin
+                .x
+                .resolve(PILL),
+            origin
+        );
+    }
 }
 
 fn first_open_report(label: &str, samples: &mut [Duration]) {

@@ -21,7 +21,8 @@
         "mesh.apps": ">=1.0",
         "mesh.system": ">=1.0",
         "mesh.weather": ">=1.0",
-        "mesh.media": ">=1.0"
+        "mesh.media": ">=1.0",
+        "mesh.settings": ">=1.0"
       },
       "capabilities": [
         "shell.surface",
@@ -32,7 +33,8 @@
         "service.system.read",
         "service.weather.read",
         "service.media.read",
-        "service.media.control"
+        "service.media.control",
+        "service.settings.read"
       ],
       "resources": {
         "icons": [

@@ -36,7 +36,8 @@ fn shelf_with_apps() -> (FrontendSurfaceComponent, PixelBuffer) {
 }
 
 /// The default shelf is one rounded glass slab, centred above the screen edge,
-/// with the apps first and both launchers after a divider at its right end.
+/// with the apps first, then Settings and the preset switcher, and both
+/// launchers after a divider at its right end.
 #[test]
 fn glass_dock_shelf_is_one_slab_with_launchers_at_the_right_end() {
     let (component, _) = shelf_with_apps();
@@ -75,20 +76,22 @@ fn glass_dock_shelf_is_one_slab_with_launchers_at_the_right_end() {
     let bounds = |node: &WidgetNode| {
         find_node_bounds_by_key(tree, node.mesh_key().unwrap(), 0.0, 0.0).unwrap()
     };
-    let refs: Vec<_> = tiles
+    let names: Vec<_> = tiles
         .iter()
-        .map(|tile| tile.attributes.get(Prop::Ref).cloned())
+        .map(|tile| tile.attributes.get_by_name("aria-label").unwrap().as_str())
         .collect();
     assert_eq!(
-        refs[..4],
+        names,
         [
-            Some("browser".to_owned()),
-            Some("terminal".to_owned()),
-            Some("editor".to_owned()),
-            Some("glassLauncher".to_owned()),
+            "Browser",
+            "Terminal",
+            "Editor",
+            "Settings",
+            "Switch preset",
+            "Applications",
+            "App grid"
         ]
     );
-    assert_eq!(tiles.len(), 5, "the radial launcher is the last item");
     for tile in &tiles[..3] {
         let (left, top, right, bottom) = bounds(tile);
         assert_eq!((right - left, bottom - top), (64.0, 64.0));
@@ -103,7 +106,7 @@ fn glass_dock_shelf_is_one_slab_with_launchers_at_the_right_end() {
 
     let divider = first_node_by_class(tree, "dock-divider").unwrap();
     let (divider_left, _, divider_right, _) = bounds(divider);
-    assert!(bounds(tiles[2]).2 < divider_left && divider_right < lefts[3]);
+    assert!(bounds(tiles[4]).2 < divider_left && divider_right < lefts[5]);
 }
 
 /// Only running apps carry the white indicator dot under their icon; the
@@ -119,7 +122,7 @@ fn glass_dock_shelf_marks_running_apps_with_a_dot() {
             find_node_bounds_by_key(tree, node.mesh_key().unwrap(), 0.0, 0.0).unwrap();
         pixels.get_pixel(((left + right) / 2.0) as u32, ((top + bottom) / 2.0) as u32)
     };
-    for (dot, running) in dots.iter().zip([true, false, true, false, false]) {
+    for (dot, running) in dots.iter().zip([true, false, true, false, false, false, false]) {
         let pixel = centre(dot);
         if running {
             assert!(pixel.a > 200 && pixel.r > 200, "{pixel:?}");
@@ -127,5 +130,5 @@ fn glass_dock_shelf_marks_running_apps_with_a_dot() {
             assert!(pixel.r < 100 || pixel.a < 100, "{pixel:?}");
         }
     }
-    assert_eq!(dots.len(), 5);
+    assert_eq!(dots.len(), 7);
 }

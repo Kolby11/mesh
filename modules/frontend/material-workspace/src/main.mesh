@@ -79,6 +79,7 @@ weather = computed(weather_model.current)
 local player = require("@mesh/media/model")
 media = computed(player.now_playing)
 local apps = require("mesh.apps")
+local settings = require("mesh.settings")
 local grid = require("@mesh/material-workspace/grid")
 -- Pointer travel, in pixels, before a press on a handle becomes a drag.
 local DRAG_SLOP = 8
@@ -107,12 +108,24 @@ for _, kind in grid.ORDER do
     choices[#choices + 1] = { kind = kind, icon = spec.icon, size = tostring(spec.w) .. " × " .. tostring(spec.h) }
 end
 
--- The canvas's inner width, from the root's published width and the
--- stylesheet's own numbers (its `@container` rules included): the canvas has
--- not been laid out at its new width when a handler opens the picker.
-local function columns()
+-- The desktop's width in CSS pixels. `refresh` observes the work area, so the
+-- grid follows its output before the first layout and when the output changes;
+-- element metrics are not observed.
+local function desktop_width()
+    local area = surface and surface.work_area
+    if area and area.width > 0 then
+        local shell = (settings.namespaces or {}).shell or {}
+        return area.width * 100 / (tonumber((shell.fonts or {}).shell_scale) or 100)
+    end
     local width = tonumber(refs.desktop.width) or 0
-    if width <= 0 then width = 1920 end
+    return width > 0 and width or 1920
+end
+
+-- The canvas's inner width, from the desktop's width and the stylesheet's own
+-- numbers (its `@container` rules included): the canvas has not been laid out
+-- at its new width when a handler opens the picker.
+local function columns()
+    local width = desktop_width()
     local narrow = width <= 1000
     local inner = width - 2 * (narrow and 12 or 20) - 2 * (narrow and 12 or 24)
     if width > 700 then
@@ -304,7 +317,7 @@ button { padding: 8px 12px; border-radius: var(--radius-full); background: var(-
 .quick-slot { width: 40px; height: 40px; justify-content: center; align-items: center; flex-shrink: 0; }
 .rail { width: 76px; height: fit-content; align-self: flex-start; padding: 8px; gap: 12px; border-radius: var(--radius-full); background: var(--color-surface-container-high); }
 .canvas { flex-grow: 1; flex-basis: 0; min-width: 0; height: 100%; padding: 24px; border-radius: 32px; background: var(--color-surface-container-low); }
-.widget-grid { position: relative; width: 100%; }
+.widget-grid { position: relative; width: 100%; flex-shrink: 0; }
 .widget { position: absolute; padding: 18px; gap: 12px; border-radius: 28px; background: var(--color-secondary-container); color: var(--color-on-secondary-container); overflow: hidden; }
 .widget-editing { outline: 1px solid var(--color-outline-variant); }
 /* Readings arrive every two seconds; gliding between them repaints the whole
