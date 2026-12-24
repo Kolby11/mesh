@@ -899,6 +899,37 @@ fn child_surface_reconcile_plays_exit_transition_before_teardown() {
 }
 
 #[test]
+fn a_popover_destroyed_mid_exit_leaves_the_other_closing_popover_painting() {
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    let state = Arc::new(Mutex::new(PopoverHarnessState {
+        hide_transition_ms: 120,
+        nested_node_key: Some("root/popover/submenu".into()),
+        ..PopoverHarnessState::default()
+    }));
+    shell.register_component(Box::new(PopoverHarnessComponent::new(state.clone())));
+    render_components_until_child_popup(&mut shell);
+    assert_eq!(shell.components[0].children.len(), 2);
+
+    {
+        let mut state = state.lock().unwrap();
+        state.open = false;
+        state.missing_nodes = vec!["root/popover".into()];
+        state.painted_nodes.clear();
+    }
+    shell.render_components().unwrap();
+
+    let remaining: Vec<&str> = shell.components[0]
+        .children
+        .iter()
+        .map(|child| child.node_key.as_str())
+        .collect();
+    assert_eq!(remaining, ["root/popover/submenu"]);
+    assert_eq!(state.lock().unwrap().painted_nodes, ["root/popover/submenu"]);
+}
+
+#[test]
 fn compositor_dismissal_mid_exit_clears_the_closing_key() {
     let mut shell = Shell::new();
     shell.presentation_engine =

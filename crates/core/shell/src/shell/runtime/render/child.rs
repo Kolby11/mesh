@@ -489,18 +489,24 @@ impl Shell {
         // still have exit-transition time left: keep painting/presenting them
         // with the exiting class applied so their CSS exit animation runs
         // before `destroy_child_surface_at` tears the popup down above.
-        let closing_indices: Vec<usize> = self.components[index]
+        // Painting destroys a popup whose node or surface is gone, which shifts
+        // the children after it, so each one is looked up by key.
+        let closing_keys: Vec<String> = self.components[index]
             .children
             .iter()
-            .enumerate()
-            .filter(|(_, child)| {
+            .filter(|child| {
                 child.kind == ChildSurfaceKind::Popover
                     && child.closing_until.is_some()
                     && !requested_keys.contains(&(child.kind, child.node_key.as_str()))
             })
-            .map(|(child_index, _)| child_index)
+            .map(|child| child.node_key.clone())
             .collect();
-        for child_index in closing_indices {
+        for node_key in closing_keys {
+            let Some(child_index) = self.components[index].children.iter().position(|child| {
+                child.kind == ChildSurfaceKind::Popover && child.node_key == node_key
+            }) else {
+                continue;
+            };
             let (width, height) = self.components[index].children[child_index]
                 .target
                 .known_surface_size
