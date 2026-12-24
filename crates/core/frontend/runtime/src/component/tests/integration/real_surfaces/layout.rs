@@ -354,32 +354,46 @@ fn shipped_orbit_widget_cards_share_the_column_through_flex_grow() {
         .unwrap();
     component.visible = true;
 
-    let mut pixels = PixelBuffer::new(1280, 800);
-    component
-        .paint_raster(
-            &default_theme(),
-            SurfaceExtent::unpadded(1280, 800),
-            &mut pixels,
-            1.0,
-        )
-        .unwrap();
-
-    let tree = component
-        .last_tree
-        .as_ref()
-        .expect("rendered orbit widgets");
-    let card = |class: &str| {
-        first_node_with_class_token(tree, class)
-            .unwrap_or_else(|| panic!("{class} rendered"))
-            .layout
+    let mut cards = |width: u32, height: u32, classes: &[&str]| {
+        component.surface_size_changed(width, height);
+        component
+            .paint_raster(
+                &default_theme(),
+                SurfaceExtent::unpadded(width, height),
+                &mut PixelBuffer::new(width, height),
+                1.0,
+            )
+            .unwrap();
+        let tree = component.last_tree.as_ref().expect("rendered orbit widgets");
+        classes
+            .iter()
+            .map(|class| {
+                first_node_with_class_token(tree, class)
+                    .unwrap_or_else(|| panic!("{class} rendered"))
+                    .layout
+            })
+            .collect::<Vec<_>>()
     };
-    let (inbox, weather, usage) = (
-        card("inbox-card"),
-        card("weather-card"),
-        card("usage-card"),
-    );
-    assert_eq!(inbox.width, 500.0);
-    assert_eq!((weather.width, usage.width), (242.0, 242.0));
-    assert_eq!(weather.x, inbox.x);
-    assert_eq!(usage.x + usage.width, inbox.x + inbox.width);
+
+    for (width, height) in [(1280, 800), (1920, 1080)] {
+        let [market, activity, usage] =
+            cards(width, height, &["market-card", "activity-card", "usage-card"])[..]
+        else {
+            unreachable!()
+        };
+        assert_eq!(market.width, 500.0);
+        assert_eq!((activity.width, usage.width), (242.0, 242.0));
+        assert_eq!(activity.x, market.x);
+        assert_eq!(usage.x + usage.width, market.x + market.width);
+    }
+
+    // The weather card grows to the whole row it has to itself.
+    let [market, inbox, weather] =
+        cards(1920, 1080, &["market-card", "inbox-card", "weather-card"])[..]
+    else {
+        unreachable!()
+    };
+    for card in [inbox, weather] {
+        assert_eq!((card.x, card.width), (market.x, 500.0));
+    }
 }
