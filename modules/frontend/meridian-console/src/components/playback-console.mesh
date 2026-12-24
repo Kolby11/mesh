@@ -1,8 +1,8 @@
 <template>
 <column class="module"><text class="label">{t("player")}</text><text class="track">{title}</text><row class="transport">
-    <button class="action" disabled={not ready} onclick={back} aria-label={t("previous")} title={t("previous")}>←</button>
-    <button class="action" disabled={not ready} onclick={toggle} aria-label={t("toggle")}>{playing and "Ⅱ" or "▷"}</button>
-    <button class="action" disabled={not ready} onclick={skip} aria-label={t("next")} title={t("next")}>→</button>
+    <button class="action" disabled={not ready} onclick={back} aria-label={t("previous")} title={t("previous")}><text aria-hidden="true">←</text></button>
+    <button class="action" disabled={not ready} onclick={toggle} aria-label={t("toggle")}><text aria-hidden="true">{playing and "Ⅱ" or "▷"}</text></button>
+    <button class="action" disabled={not ready} onclick={skip} aria-label={t("next")} title={t("next")}><text aria-hidden="true">→</text></button>
 </row></column>
 </template>
 <script>

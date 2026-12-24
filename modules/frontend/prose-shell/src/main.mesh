@@ -355,7 +355,7 @@ local function sentence_apps()
         local name = "app" .. index
         names[#names + 1] = name
         phrases[name] = {
-            text = app.name,
+            text = clip(app.name, 32),
             key = "app:" .. tostring(app.id),
             ref = "prose_app_" .. index,
             hint = t("hint.app", { name = app.name }),
@@ -575,7 +575,7 @@ local function catalog()
     for _, app in source do
         local name = app.name or ""
         if name ~= "" then
-            rows[#rows + 1] = { id = app.id, name = name, key = string.lower(name) }
+            rows[#rows + 1] = { id = app.id, name = name, key = mesh.locale.lower(name) }
         end
     end
     return rows
@@ -591,7 +591,7 @@ local function rank(entry, needle)
 end
 
 local function normalized(text)
-    return string.lower((text or ""):match("^%s*(.-)%s*$"))
+    return mesh.locale.lower((text or ""):match("^%s*(.-)%s*$"))
 end
 
 -- Best matches first: a name that starts with the text, then a word inside
@@ -650,7 +650,7 @@ ask_tokens = computed(function()
     for index, entry in best do
         local name = "a" .. index
         names[#names + 1] = name
-        phrases[name] = { text = entry.name, key = entry.id, ref = "prose_ask_" .. index, active = index == ask_pick }
+        phrases[name] = { text = clip(entry.name, 40), key = entry.id, ref = "prose_ask_" .. index, active = index == ask_pick }
     end
     local template = t(typed_any and "open.suggest" or "open.browse")
     local suggestion = string.gsub(template, "%[first%]", function() return list_template(names, t("list.or")) end)
@@ -1389,14 +1389,14 @@ end
     }
 
     /* Holds the closed notes out of the paragraph's flow; open ones are
-    promoted to popups anchored to their phrase. */
+    promoted to popups anchored to their phrase. Never clip this box: a clip
+    also makes an open note's links ineligible for keyboard focus. */
     .prose-notes {
         position: absolute;
         left: 0;
         top: 0;
         width: 0;
         height: 0;
-        overflow: hidden;
     }
 
     .prose-pop {

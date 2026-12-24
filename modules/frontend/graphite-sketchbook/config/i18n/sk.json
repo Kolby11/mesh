@@ -65,7 +65,7 @@
   "margin.battery": "Batéria {value} %",
   "margin.battery_charging": "Nabíja sa, {value} %",
   "margin.shh": "pst",
-  "margin.notes_hint": "{count} upozornení. Kliknutím zapnete ticho",
+  "margin.notes_hint": "Upozornenia: {count}. Kliknutím zapnete ticho",
   "margin.quiet_on_hint": "Ticho je zapnuté. Kliknutím povolíte upozornenia",
   "date.line": "{weekday}, {date}",
   "margin.settings": "nastavenia",

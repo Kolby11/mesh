@@ -5,7 +5,7 @@
             <button ref="toggleTrackTime" onclick={toggleTime}
                 aria-label={t(show_remaining and "remainingTime" or "elapsedTime", {time = position})}
                 title={t(show_remaining and "showElapsed" or "showRemaining")}>
-                <text class="display">{position}</text>
+                <text class="display" aria-hidden="true">{position}</text>
             </button>
         {:else}
             <text class="display">{position}</text>

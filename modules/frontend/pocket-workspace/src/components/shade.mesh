@@ -62,7 +62,7 @@
                 </row>
                 <row class="pocket-toggles">
                     <column class="pocket-toggle">
-                        <button class="pocket-round" class:pocket-round-on={not muted and audio_ready} onclick={toggleMute} disabled={not audio_ready} aria-pressed={not muted} aria-label={t("toggle.sound")}>
+                        <button class="pocket-round" class:pocket-round-on={not muted and audio_ready} onclick={toggleMute} disabled={not audio_ready} aria-pressed={audio_ready and not muted} aria-label={t("toggle.sound")}>
                             <icon class="pocket-round-glyph" name={volume_icon} size="26" />
                         </button>
                         <text class="pocket-toggle-label">{t("toggle.sound")}</text>

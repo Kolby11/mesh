@@ -4,7 +4,7 @@
         {#if armed}
             <row class="saved-cue">
                 <text class="display">{cue_time}</text>
-                <button ref="clearCue" aria-label={t("clearCue")} title={t("clearCue")} onclick={clearCue}>×</button>
+                <button ref="clearCue" aria-label={t("clearCue")} title={t("clearCue")} onclick={clearCue}><text aria-hidden="true">×</text></button>
             </row>
         {/if}
         <row><button ref="markCue" disabled={not can_mark} onclick={mark}>{t("mark")}</button><button disabled={not armed} onclick={recall}>{t("recall")}</button></row>

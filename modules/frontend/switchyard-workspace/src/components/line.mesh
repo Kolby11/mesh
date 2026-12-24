@@ -4,7 +4,7 @@
         <box class="yard-apps-anchor" ref="glassLauncher">
             <button class="yard-roundel" aria-haspopup="true" title={t("line.apps")} aria-label={t("line.apps")}>
                 <box class="yard-roundel-ring" />
-                <box class="yard-roundel-bar"><text class="yard-roundel-text">{t("line.apps_short")}</text></box>
+                <box class="yard-roundel-bar"><text aria-hidden="true" class="yard-roundel-text">{t("line.apps_short")}</text></box>
             </button>
             <Launcher side="bottom" />
         </box>
@@ -15,9 +15,9 @@
                 {#for station in stations key={station.id}}
                     <button class="yard-station" onclick={focusStation(station.id)} aria-pressed={station.active} aria-label={station.label} title={station.label}>
                         <box class="yard-stop" class:yard-stop-here={station.active} class:yard-stop-busy={station.occupied}>
-                            <text class="yard-stop-number" class:yard-stop-number-here={station.active}>{station.number}</text>
+                            <text aria-hidden="true" class="yard-stop-number" class:yard-stop-number-here={station.active}>{station.number}</text>
                         </box>
-                        <text class="yard-station-name" class:yard-station-name-here={station.active}>{station.name}</text>
+                        <text aria-hidden="true" class="yard-station-name" class:yard-station-name-here={station.active}>{station.name}</text>
                     </button>
                 {/for}
             </row>
@@ -39,7 +39,7 @@
                     <box class="yard-lamp" class:yard-lamp-green={snd_state == "green"} />
                 </column>
                 <row class="yard-signal-tag">
-                    <text class="yard-signal-label yard-signal-label-live">{t("signal.snd")}</text>
+                    <text aria-hidden="true" class="yard-signal-label yard-signal-label-live">{t("signal.snd")}</text>
                     <shape class="yard-signal-caret" type="polygon" points="0,0 100,0 50,100" aria-hidden="true" />
                 </row>
             </button>
@@ -58,7 +58,7 @@
                     <box class="yard-lamp" class:yard-lamp-green={msg_state == "green"} />
                 </column>
                 <row class="yard-signal-tag">
-                    <text class="yard-signal-label yard-signal-label-live">{t("signal.msg")}</text>
+                    <text aria-hidden="true" class="yard-signal-label yard-signal-label-live">{t("signal.msg")}</text>
                     <shape class="yard-signal-caret" type="polygon" points="0,0 100,0 50,100" aria-hidden="true" />
                 </row>
             </button>
@@ -66,7 +66,7 @@
 
         <button class="yard-tool" ref="profileButton" aria-haspopup="true" title={t("line.desk_hint")} aria-label={t("line.desk_hint")}>
             <box class="yard-tool-face"><icon class="yard-tool-glyph" name="video-display" size="18" /></box>
-            <text class="yard-signal-label yard-signal-label-live">{t("line.desk")}</text>
+            <text aria-hidden="true" class="yard-signal-label yard-signal-label-live">{t("line.desk")}</text>
         </button>
         <ProfileMenu
             side="bottom"
@@ -79,7 +79,7 @@
         />
         <button class="yard-tool" onclick={openSettings} title={t("line.settings_hint")} aria-label={t("line.settings_hint")}>
             <box class="yard-tool-face"><icon class="yard-tool-glyph" name="settings" size="18" /></box>
-            <text class="yard-signal-label yard-signal-label-live">{t("line.settings")}</text>
+            <text aria-hidden="true" class="yard-signal-label yard-signal-label-live">{t("line.settings")}</text>
         </button>
 
         <row class="yard-mini-clock" aria-label={clock_label}>
@@ -93,7 +93,7 @@
         <button class="yard-buffer" ref="yardPower" aria-haspopup="true" title={t("power.title")} aria-label={t("power.title")}>
             <box class="yard-buffer-beam" />
             <icon class="yard-buffer-glyph" name="system-shutdown" size="18" />
-            <text class="yard-signal-label yard-buffer-label">{t("line.power")}</text>
+            <text aria-hidden="true" class="yard-signal-label yard-buffer-label">{t("line.power")}</text>
         </button>
 
         <VolumePop />
