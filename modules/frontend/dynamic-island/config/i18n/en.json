@@ -133,6 +133,9 @@
   "resources.swap": "Swap",
   "resources.of": "{used} of {total} GiB",
   "resources.uptime": "Up {hours} h {minutes} min",
+  "workspaces.card": "Workspace {name}, {detail}",
+  "workspaces.window": "Switch to {title}",
+  "workspaces.window_app": "Switch to {title} ({app})",
   "workspaces.empty": "Empty",
   "workspaces.windows": {
     "_plural": true,
