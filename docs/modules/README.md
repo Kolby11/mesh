@@ -69,7 +69,7 @@ All are `ui` modules. Placement is `surface` when the module declares default
 | `@mesh/zenith-session` | surface | `src/main.mesh` | Drawer that grows out of the bar beside its power button, with large suspend, restart and power-off buttons; Escape or an outside click closes it |
 | `@mesh/zenith-osd` | surface | `src/main.mesh` | Drawer from the right frame edge with vertical volume and brightness bars, shown briefly when either level changes |
 | `@mesh/ledger-workspace` | surface | `src/main.mesh` | Ledger page on the left edge: system state as ruled ledger entries, expandable letters, an uptime balance, the launcher stamp and workspace index tabs |
-| `@mesh/ledger-desk` | surface | `src/main.mesh` | Ledger wallpaper: green felt blotter with leather corner pockets and a gold-foil emblem |
+| `@mesh/ledger-desk` | surface | `src/main.mesh` | Ledger wallpaper: green felt blotter with leather corner pockets and a gold-foil emblem, mirrored to the side `shell.layout.dock_side` leaves free |
 | `@mesh/folio-spread` | surface | `src/main.mesh` | Folio magazine spread beneath windows: masthead clock, weather desk, pull-quote media player, application contents page and letters to the editor |
 | `@mesh/folio-footnotes` | surface | `src/main.mesh` | Folio running footer: small-caps status footnotes, workspaces as page numbers, the launcher, Settings and the preset switcher |
 | `@mesh/paper-page` | surface | `src/main.mesh` | Paper desktop page: hairline clock, date and week, and an agenda with the next `mesh.calendar` events, a `mesh.tasks` to-do list, letters and the playing track |

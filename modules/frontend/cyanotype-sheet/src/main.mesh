@@ -516,4 +516,9 @@ end)
     .cy-reserve { background: transparent; pointer-events: none; }
     .cy-reserve-row { width: 100%; height: prop(margin); }
     .cy-reserve-column { width: prop(margin); height: 100%; }
+
+    /* The drawing needs 635 px between the frame and the title block. */
+    @container (max-height: 880px) {
+        .cs-drawing { transform: scale(0.72); }
+    }
 </style>

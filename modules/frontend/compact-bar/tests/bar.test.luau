@@ -22,3 +22,17 @@ for _,variant in {"minimal","forest","lickintosh"} do
         end
     end)
 end
+for _,variant in {"forest","lickintosh"} do
+    test(variant .. " islands sit in the middle of the bar",function(h)
+        local ui = h.mount({width=1440,props={variant=variant}})
+        h.advance(500)
+        local bar = ui:find({class="bar"}).rect
+        for _,island in ui:all({class="island"}) do
+            local above = island.rect.y - bar.y
+            local below = bar.y + bar.height - island.rect.y - island.rect.height
+            h.expect(above >= 1 and math.abs(above - below) <= 1).equals(true)
+        end
+        local clock = ui:find({ref="clock"}).rect
+        h.expect(clock.y >= bar.y and clock.y + clock.height <= bar.y + bar.height).equals(true)
+    end)
+end

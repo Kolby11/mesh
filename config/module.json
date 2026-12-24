@@ -230,7 +230,8 @@
       "@mesh/ledger-desk": [
         "shell.surface",
         "locale.read",
-        "theme.read"
+        "theme.read",
+        "service.settings.read"
       ],
       "@mesh/folio-spread": [
         "shell.surface",

@@ -2,7 +2,7 @@
     <box class="sorbet-cluster" aria-label={t("cluster.label")} role="toolbar">
         <row class="sorbet-bubble sorbet-b-clock" title={date_label} aria-label={t("cluster.clock", { time = clock })}>
             <column class="sorbet-face sorbet-face-clock">
-                <text class="sorbet-clock-time">{clock}</text>
+                <text class="sorbet-clock-time" class:sorbet-clock-time-long={clock_long}>{clock}</text>
                 <text class="sorbet-clock-day">{weekday}</text>
             </column>
             <column class="sorbet-detail">
@@ -116,6 +116,7 @@ local power = require("@mesh/power/model")
 local notifications = require("@mesh/notifications/model")
 
 clock = "00:00"
+clock_long = false
 weekday = ""
 month_day = ""
 year_label = ""
@@ -124,6 +125,7 @@ date_label = ""
 local function tick()
     local parts = clock_model.parts()
     clock = parts.time
+    clock_long = parts.h12
     weekday = t("day." .. tostring(parts.weekday))
     month_day = mesh.locale.format_date(parts.now, "month_day")
     year_label = tostring(parts.year)
@@ -265,6 +267,7 @@ end
     .sorbet-b-volume:hover { width: 224px; }
     .sorbet-b-status:hover { width: 176px; height: 176px; align-items: center; justify-content: center; }
     .sorbet-clock-time { height: 50px; font-size: 46px; font-weight: 900; letter-spacing: -1px; color: var(--sorbet-plum); font-features: "tnum"; }
+    .sorbet-clock-time-long { height: 40px; font-size: 33px; }
     .sorbet-clock-day { height: 22px; font-size: 17px; font-weight: 700; color: var(--sorbet-shine); }
 
     .sorbet-detail { gap: 2px; min-width: 0; flex-shrink: 0; height: 162px; justify-content: center; }
