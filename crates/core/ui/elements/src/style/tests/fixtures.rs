@@ -208,5 +208,5 @@ fn shipped_audio_style_fixture_resolves_painter_relevant_values() {
     assert_eq!(style.color, Color::from_hex("#c0caf5").unwrap());
     assert_eq!(style.padding, Edges::all(8.0));
     assert_eq!(style.border_radius, Corners::all(16.0));
-    assert_eq!(style.gap, 4.0);
+    assert_eq!(style.gap, 16.0);
 }

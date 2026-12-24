@@ -13977,3 +13977,12 @@ is off on `main`: its regression test found a frame that differs in pixels from 
 full template build. Later interleaved runs also put its gain at 0.4–1.1 ms a
 structural keystroke (8.23 to 7.16, 5.52 to 4.81, 6.88 to 6.14 ms, 6 runs each,
 overlapping ranges), less than first logged.
+
+## 2026-12-24 — Rejected: keyed row reuse and instance-scoped rebuild
+
+Both features of the keyed row entry above are removed from `main`.
+
+| Approach | Measured | Why rejected |
+| --- | --- | --- |
+| Reuse built rows of a keyed `{#for}` by key | 0.4–0.8 ms on two warmed launcher keystrokes on top of instance rebuild, nothing on `z` or cold | About 1.2 MB RSS for a second copy of live rows, whatever the retention bound |
+| Rebuild only the component instance whose own state changed | 0.4–1.1 ms on warmed structural keystrokes, ranges overlapping (8.23 to 7.16, 5.52 to 4.81, 6.88 to 6.14 ms) | The frame after adding a row and toggling a condition differed from a full build in 698 pixels, all in the child's text column; reproduced twice, cause not found |
