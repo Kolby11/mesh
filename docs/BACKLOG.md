@@ -545,8 +545,8 @@ of payoff.
 - [ ] Material widget grid toward the 08 artboard: height resize, more widget kinds, drag from picker, undo. [Design](../.planning/todos/pending/2026-10-27-reference-shells.md).
 - [ ] Host `@mesh/volume-mixer` in the Settings audio page and `dynamic-island`.
 - [ ] Component harness: `h.mount` cannot give the height of a surface that spans its output's height, so `paper-margin`'s drawer is untested at real output heights.
-- [ ] Use `@mesh/ics-calendar`, `@mesh/xdg-default-apps` and `@mesh/xdg-autostart` in a real shell with throwaway XDG directories: pick up an `.ics` file, change a default, add and disable a startup entry. They start and list cleanly headless, but no change has been made through them.
-- [ ] `ics-calendar`: interpret TZID, RECURRENCE-ID overrides and BYMONTHDAY/BYSETPOS; such times are read as local and such rules publish only the first occurrence.
+- [ ] `ics-calendar` publishes nothing when its files exceed 64 KB together; reading them in pieces needs a changed exact `sh` grant (owner decision).
+- [ ] Paper's agenda clips the time after some dates ("Sun Dec 27,") and says "Nothing in the calendar" when the calendar cannot be read.
 - [ ] Publish `mesh.keybinds` to any consumer, not only while `@mesh/keybind-help` is visible (`sync_keybind_service_state`), so the island can list shell keybinds.
 - [ ] Frontend `self.storage` flushes only on unmount, so notes written since then are lost if the shell is killed; flush dirty storage on an idle turn.
 - [ ] Backend host API has no scoped file write or directory listing; `xdg-autostart` writes through a fixed `sh` script.
@@ -610,10 +610,9 @@ From source review only; nothing here was reproduced.
 - [ ] The LSP parses any JSON file it does not recognise as a `.mesh` component and reports errors; ignore such files.
 - [ ] Run the rewritten `tools/check-performance` against real cargo: one shared build has only been tested with a stand-in, the 6 GB free-disk limit is an estimate, and all shell gates now run with the allocation counter, so baselines may need a second look.
 - [ ] `config/profiles/amber-crt.json` and `prompt.json` select another shell's theme (Liquid Glass, Tapedeck). Owner state; reset them or confirm.
-- [ ] Component tests cannot press keys in a surface whose root is `height: 100%`: it measures 1 px tall, so an input clipped by `overflow: hidden` never gets `onkeydown`. Draftboard's jotted notes are untested for this reason.
+- [ ] Component tests cannot press keys in a surface whose root is `height: 100%` unless `h.mount` gets `width` and `output`: it measures 1 px tall, so an input clipped by `overflow: hidden` never gets `onkeydown`.
 - [ ] `ui:surface_requests()` does not record `toggle_surface`, so toggles (Sorbet's settings bubble, Draftboard's tools corner) cannot be asserted.
 - [ ] Draftboard `ruler-top`: with service stand-ins mounted, the day scale (`.dt-day`) is not found by queries, while it is found without services. Cause unknown (harness or core).
-- [ ] Draftboard jotted-note ids (`os.time() .. "-" .. #jots`) can repeat when a note is removed and another added within the same second; removing one then removes both. Found by reading the code, not reproduced.
 - [ ] `navigation-bar/src/settings.mesh` has hard-coded English text and the module has no i18n catalog.
 - [ ] `app-launcher` has no standalone trigger to mount in a component test; it needs a host or a mountable `nav-item` entrypoint.
 - [ ] **Island gaps left:** live window images in the Workspaces miniatures (needs native window capture), screenshot/OCR flows, a shader reveal, one island per output, and the file shelf, which is blocked: components have no drop target or file source.
