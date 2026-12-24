@@ -312,6 +312,8 @@ pub(super) fn hash_style_fields(style: &ComputedStyle, hasher: &mut impl Hasher)
     style.backdrop_filter.dispersion.to_bits().hash(hasher);
     style.backdrop_filter.grain.to_bits().hash(hasher);
     style.backdrop_filter.reflection.to_bits().hash(hasher);
+    style.backdrop_filter.saturate.map(f32::to_bits).hash(hasher);
+    style.backdrop_filter.brightness.map(f32::to_bits).hash(hasher);
     hash_option_f32(style.inset_top, hasher);
     hash_option_f32(style.inset_right, hasher);
     hash_option_f32(style.inset_bottom, hasher);

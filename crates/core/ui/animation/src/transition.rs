@@ -1195,6 +1195,17 @@ fn lerp_visual_filter(from: VisualFilter, to: VisualFilter, progress: f32) -> Vi
         dispersion: from.dispersion.lerp(to.dispersion, progress),
         grain: from.grain.lerp(to.grain, progress),
         reflection: from.reflection.lerp(to.reflection, progress),
+        // A declared amount cannot be interpolated with a default that
+        // depends on the pane; the target wins.
+        saturate: lerp_declared(from.saturate, to.saturate, progress),
+        brightness: lerp_declared(from.brightness, to.brightness, progress),
+    }
+}
+
+fn lerp_declared(from: Option<f32>, to: Option<f32>, progress: f32) -> Option<f32> {
+    match (from, to) {
+        (Some(from), Some(to)) => Some(from.lerp(to, progress)),
+        _ => to,
     }
 }
 

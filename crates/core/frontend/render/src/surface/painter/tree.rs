@@ -2414,6 +2414,8 @@ fn scaled_visual_filter(filter: VisualFilter, scale: f32) -> VisualFilter {
         dispersion: filter.dispersion,
         grain: filter.grain,
         reflection: filter.reflection,
+        saturate: filter.saturate,
+        brightness: filter.brightness,
     }
 }
 

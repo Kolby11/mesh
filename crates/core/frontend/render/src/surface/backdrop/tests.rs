@@ -424,7 +424,7 @@ fn glass_tone_dims_light_backdrops_and_keeps_dark_ones() {
         let mut surface = surfaces::raster_n32_premul((1, 1)).unwrap();
         let mut paint = Paint::default();
         paint.set_color(color);
-        paint.set_color_filter(glass_tone());
+        paint.set_color_filter(glass_tone(VisualFilter::NONE));
         surface.canvas().draw_paint(&paint);
         let p = pixels(&mut surface);
         skia_safe::Color::from_argb(p[3], p[2], p[1], p[0])
@@ -439,6 +439,48 @@ fn glass_tone_dims_light_backdrops_and_keeps_dark_ones() {
         "dark content only gains the vibrancy lift: {} from {}",
         luma(toned),
         luma(forest)
+    );
+}
+
+/// A wallpaper lens that declares `saturate()` or `brightness()` uses them in
+/// place of its default lift; the one it leaves out keeps its default.
+#[test]
+fn declared_saturate_and_brightness_replace_the_lens_defaults() {
+    let tone = |filter: VisualFilter| {
+        let mut surface = surfaces::raster_n32_premul((1, 1)).unwrap();
+        let mut paint = Paint::default();
+        paint.set_color(skia_safe::Color::from_rgb(40, 110, 100));
+        paint.set_color_filter(glass_tone(filter));
+        surface.canvas().draw_paint(&paint);
+        let p = pixels(&mut surface);
+        [p[2], p[1], p[0]]
+    };
+    let declared = |saturate, brightness| VisualFilter {
+        saturate,
+        brightness,
+        ..VisualFilter::NONE
+    };
+    assert_eq!(
+        tone(VisualFilter::NONE),
+        tone(declared(Some(1.5), Some(1.08)))
+    );
+    // Rec. 709 luma of the source is 94.
+    let [r, g, b] = tone(declared(Some(0.0), Some(1.0)));
+    assert!(
+        r.abs_diff(94) <= 1 && g.abs_diff(94) <= 1 && b.abs_diff(94) <= 1,
+        "{r} {g} {b}"
+    );
+    let [r, g, b] = tone(declared(Some(1.0), Some(0.5)));
+    assert!(
+        r.abs_diff(20) <= 1 && g.abs_diff(55) <= 1 && b.abs_diff(50) <= 1,
+        "{r} {g} {b}"
+    );
+    // Brightness alone keeps the default saturation lift.
+    let [r, g, _] = tone(declared(None, Some(1.0)));
+    assert!(g - r > 110 - 40, "{r} {g}");
+    assert_eq!(
+        tone(declared(None, Some(1.0))),
+        tone(declared(Some(1.5), Some(1.0)))
     );
 }
 
@@ -2343,7 +2385,7 @@ fn draw_direct_refraction(canvas: &Canvas, origin: (f32, f32), draw: &LiquidDraw
             &local,
         )
         .unwrap()
-        .with_color_filter(glass_tone());
+        .with_color_filter(glass_tone(draw.filter));
     assert!(draw_backdrop(canvas, draw.rect, draw.radii, draw.filter, shader));
 }
 
