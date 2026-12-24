@@ -358,7 +358,7 @@ impl Shell {
                     target_surface_size
                 });
 
-            if let RoutedWindowEvent::KeyPressed { key, mods } = &event {
+            if let RoutedWindowEvent::KeyPressed { key, mods, repeat } = &event {
                 if let Some(request) = shell_global_shortcut_request_with(
                     &self.settings.keyboard,
                     key,
@@ -367,6 +367,11 @@ impl Shell {
                     mods.alt,
                     || self.next_profile_id(),
                 ) {
+                    // Shortcuts toggle or advance shell state, so holding the
+                    // chord must act once.
+                    if *repeat {
+                        continue;
+                    }
                     let help_surface_id = self.resolve_root_surface_id(KEYBIND_HELP_SURFACE.into());
                     if matches!(&request, CoreRequest::ToggleSurface { surface_id } if surface_id == KEYBIND_HELP_SURFACE || surface_id == &help_surface_id)
                         && self.keyboard_focus_surface.as_deref() != Some(KEYBIND_HELP_SURFACE)
@@ -598,7 +603,7 @@ impl Shell {
                 RoutedWindowEvent::TouchMove { id, x, y } => ComponentInput::TouchMove { id, x, y },
                 RoutedWindowEvent::TouchUp { id } => ComponentInput::TouchUp { id },
                 RoutedWindowEvent::TouchCancel => ComponentInput::TouchCancel,
-                RoutedWindowEvent::KeyPressed { key, mods } => {
+                RoutedWindowEvent::KeyPressed { key, mods, .. } => {
                     self.active_key_modifiers = KeyModifiers {
                         ctrl: mods.ctrl,
                         shift: mods.shift,
@@ -996,6 +1001,8 @@ enum RoutedWindowEvent {
     KeyPressed {
         key: String,
         mods: mesh_core_presentation::KeyMods,
+        /// Auto-repeat of a key that is still held.
+        repeat: bool,
     },
     KeyReleased {
         key: String,
@@ -1123,9 +1130,22 @@ fn split_window_event(event: WindowEvent) -> (std::sync::Arc<str>, RoutedWindowE
             RoutedWindowEvent::TwoFingerScroll { x, y, dx, dy },
         ),
         WindowEvent::Key { surface_id, event } => match event {
-            WindowKeyEvent::Pressed(key, mods) => {
-                (surface_id, RoutedWindowEvent::KeyPressed { key, mods })
-            }
+            WindowKeyEvent::Pressed(key, mods) => (
+                surface_id,
+                RoutedWindowEvent::KeyPressed {
+                    key,
+                    mods,
+                    repeat: false,
+                },
+            ),
+            WindowKeyEvent::Repeated(key, mods) => (
+                surface_id,
+                RoutedWindowEvent::KeyPressed {
+                    key,
+                    mods,
+                    repeat: true,
+                },
+            ),
             WindowKeyEvent::Released(key) => (surface_id, RoutedWindowEvent::KeyReleased { key }),
         },
         WindowEvent::Char { surface_id, ch } => (surface_id, RoutedWindowEvent::Char { ch }),
@@ -1380,7 +1400,8 @@ mod tests {
             event,
             RoutedWindowEvent::KeyPressed {
                 ref key,
-                ref mods
+                ref mods,
+                repeat: false,
             } if key == "Enter" && mods.ctrl && !mods.shift && mods.alt
         ));
 
