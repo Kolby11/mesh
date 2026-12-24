@@ -7,7 +7,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 ## Now
 - **Second wave (2026-12-24), in worktrees:** core performance items, memory/CPU/binary footprint, asset storage, audit bug fixes in the core and in the providers, wiring the new modules into compositions, `computed()` ports.
 - **First wave** is on `main`; see `log/2026-12.md`. Audit findings are in the backlog, unreproduced.
-- **Performance:** the full `./tools/check-performance` run is still outstanding, and its benchmark list is stale (S16-DEAD-22).
+- **Performance:** the full `./tools/check-performance` run is still outstanding.
 
 ## Next
 - Detect incompatible module updates and prompt for a runtime restart before activation.
