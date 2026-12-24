@@ -13,6 +13,17 @@ test("the button opens Settings and lets go of focus", function(h)
     h.expect(ui:diagnostics()).count(0)
 end)
 
+test("the button is named for what a press does", function(h)
+    local ui = h.mount()
+    h.expect(ui:find({ ref = "settingsButton" }).name).equals("Open Settings")
+end)
+
+test("the button reads in Slovak", function(h)
+    local ui = h.mount({ settings = { shell = { i18n = { locale = "sk" } } } })
+    h.expect(ui:find({ ref = "settingsButton" }).name).equals("Otvoriť Nastavenia")
+    h.expect(ui:diagnostics()).count(0)
+end)
+
 test("hovering the button opens quick settings instead", function(h)
     local ui = h.mount()
     h.advance(600)
