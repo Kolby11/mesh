@@ -137,7 +137,7 @@ function init(self)
     storage_missing = self.storage.removed == nil
     storage_snapshot = self.storage:snapshot()
     snapshot_theme = storage_snapshot.theme.name
-    self.storage.invalid = function() return true end
+    pcall(function() self.storage.invalid = function() return true end end)
 end
 
 function render(self)

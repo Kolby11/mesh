@@ -635,6 +635,8 @@ pub(super) fn write_taffy_layout(
 /// bottom-up after `write_taffy_layout_with_parent` has already resolved
 /// every node's absolute on-screen box. Clipping viewports stop descendant
 /// extents on their clipped axes; fixed and promoted subtrees are excluded.
+/// An absolute child hung outside the right or bottom edge does not grow the
+/// node on that axis; see [`fit_extents_of_child`].
 /// A `fit` node whose own child is also `fit` picks up that child's corrected size.
 ///
 /// This only *extends* the box Taffy already computed (`.max(...)`) — normal
@@ -651,6 +653,7 @@ fn resolve_fit_extents(node: &mut WidgetNode) -> (f32, f32) {
     crate::frame_work::visit(crate::frame_work::Pass::LayoutExtents);
     let mut max_right = node.layout.x + node.layout.width;
     let mut max_bottom = node.layout.y + node.layout.height;
+    let (mut fit_right, mut fit_bottom) = (max_right, max_bottom);
     for child in &mut node.children {
         let (right, bottom) = resolve_fit_extents(child);
         // Fixed, promoted and offscreen subtrees own different layout boundaries.
@@ -660,15 +663,63 @@ fn resolve_fit_extents(node: &mut WidgetNode) -> (f32, f32) {
         {
             max_right = max_right.max(right);
             max_bottom = max_bottom.max(bottom);
+            let fit = fit_extents_of_child(child, (right, bottom));
+            fit_right = fit_right.max(fit.0);
+            fit_bottom = fit_bottom.max(fit.1);
         }
     }
     if matches!(node.computed_style.width, Dimension::Fit) {
-        node.layout.width = (max_right - node.layout.x).max(0.0);
+        node.layout.width = (fit_right - node.layout.x).max(0.0);
     }
     if matches!(node.computed_style.height, Dimension::Fit) {
-        node.layout.height = (max_bottom - node.layout.y).max(0.0);
+        node.layout.height = (fit_bottom - node.layout.y).max(0.0);
     }
     clip_layout_extents(node, (max_right, max_bottom))
+}
+
+/// The part of a child's extents that grows its `fit` parent. An absolute
+/// child placed outside the right or bottom edge by a negative inset does not
+/// on that axis: the inset is measured from the edge the growth would move, so
+/// the parent would cover the child instead of leaving it outside.
+pub(super) fn fit_extents_of_child(child: &WidgetNode, extents: (f32, f32)) -> (f32, f32) {
+    let style = &child.computed_style;
+    if style.position != Position::Absolute {
+        return extents;
+    }
+    let percent = style.inset_percent;
+    let hangs = |near_percent: Option<f32>,
+                 near: Option<f32>,
+                 far_percent: Option<f32>,
+                 far: Option<f32>,
+                 size: Dimension| {
+        let stretched = matches!(size, Dimension::Auto | Dimension::Content | Dimension::Fit);
+        far_percent.or(far).is_some_and(|inset| inset < 0.0)
+            && (near_percent.or(near).is_none() || stretched)
+    };
+    (
+        if hangs(
+            percent.left,
+            style.inset_left,
+            percent.right,
+            style.inset_right,
+            style.width,
+        ) {
+            f32::NEG_INFINITY
+        } else {
+            extents.0
+        },
+        if hangs(
+            percent.top,
+            style.inset_top,
+            percent.bottom,
+            style.inset_bottom,
+            style.height,
+        ) {
+            f32::NEG_INFINITY
+        } else {
+            extents.1
+        },
+    )
 }
 
 pub(super) fn clip_layout_extents(node: &WidgetNode, mut extents: (f32, f32)) -> (f32, f32) {

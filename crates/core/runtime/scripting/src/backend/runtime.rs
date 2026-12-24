@@ -20,7 +20,7 @@ use crate::operation::{release_side_effect, reserve_side_effect};
 use crate::policy::RuntimePolicy;
 use crate::session::RuntimeSession;
 use crate::storage::{
-    ScopedStorage, StorageManager, StorageScope,
+    STORAGE_FLUSH_INTERVAL, STORAGE_RETRY_INTERVAL, ScopedStorage, StorageManager, StorageScope,
     create_lua_storage_table_with_write_guard_and_charge,
 };
 use crate::util::{default_runtime_storage_root, is_named_event_channel};
@@ -35,12 +35,6 @@ use std::sync::{
     Arc, Mutex, RwLock,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
-
-/// The least time between two storage writes. Each one syncs a file and its
-/// directory, and a provider may change storage in every poll.
-const STORAGE_FLUSH_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
-/// How long a failed storage write waits before it is tried again.
-const STORAGE_RETRY_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Executes a backend module's Luau script.
 ///
@@ -126,7 +120,8 @@ enum SuspendedCallback {
 pub struct BackendTaskRun {
     /// The latest successfully completed task's state snapshot.
     pub state: Option<BackendState>,
-    /// Failures of tasks the script spawned itself.
+    /// Failures of tasks the script spawned itself. A suspended callback's
+    /// failure, including its state snapshot's, is in its own field.
     pub errors: Vec<BackendScriptError>,
     /// A suspended `start(self)` finished.
     pub start: Option<Result<(), BackendScriptError>>,
@@ -947,72 +942,66 @@ impl BackendScriptContext {
                 }
                 Err(error) => Err(error.to_string()),
             };
-            let runtime_error = |message: String| BackendScriptError::Runtime {
-                module_id: self.module_id.clone(),
-                message,
+            let callback = self.suspended.remove(&id);
+            let stopping = matches!(callback, Some(SuspendedCallback::Stop));
+            let script_error = finished.as_ref().err().cloned();
+            let mut settled = match (&callback, finished) {
+                (Some(SuspendedCallback::Command { command, .. }), Ok(returned)) => {
+                    self.command_result(command, returned)
+                }
+                (_, Ok(_)) => Ok(JsonValue::Null),
+                (_, Err(message)) => Err(BackendScriptError::Runtime {
+                    module_id: self.module_id.clone(),
+                    message,
+                }),
             };
-            let mut publish = finished.is_ok();
-            match (self.suspended.remove(&id), finished) {
-                (None, Ok(_)) => {}
-                (None, Err(message)) => run.errors.push(runtime_error(message)),
-                (Some(SuspendedCallback::Start), Ok(_)) => {
-                    run.start = Some(
+            // A snapshot that fails is this callback's failure, as it is for a
+            // callback that never suspended.
+            if settled.is_ok() && !stopping {
+                match self.take_service_state_snapshot() {
+                    Ok(Some(state)) => run.state = Some(state),
+                    Ok(None) => {}
+                    Err(error) => settled = Err(error),
+                }
+            }
+            if settled.is_err() || stopping {
+                self.reset_for_call(JsonValue::Null);
+            }
+            match callback {
+                None => run.errors.extend(settled.err()),
+                Some(SuspendedCallback::Start) => {
+                    run.start = Some(if script_error.is_some() {
+                        let _ = self.session.mark_failed();
+                        settled.map(|_| ())
+                    } else {
                         self.session
                             .mark_running()
-                            .map_err(|error| runtime_error(error.to_string())),
-                    );
-                }
-                (Some(SuspendedCallback::Start), Err(message)) => {
-                    let _ = self.session.mark_failed();
-                    run.start = Some(Err(runtime_error(message)));
-                }
-                (Some(SuspendedCallback::Stop), finished) => {
-                    publish = false;
-                    run.stop = Some(finished.map(|_| ()).map_err(runtime_error));
-                }
-                (Some(SuspendedCallback::Stream), finished) => {
-                    run.streams
-                        .push(finished.map(|_| ()).map_err(runtime_error));
-                }
-                (Some(SuspendedCallback::Poll), finished) => {
-                    run.polls.push(finished.map(|_| ()).map_err(runtime_error));
-                }
-                (Some(SuspendedCallback::Demand), finished) => {
-                    run.demand.push(finished.map(|_| ()).map_err(runtime_error));
-                }
-                (Some(SuspendedCallback::Command { command, .. }), Ok(returned)) => {
-                    let outcome = self.command_result(&command, returned).map(|result| {
-                        BackendCommandOutcome {
-                            state: None,
-                            result,
-                            error: None,
-                        }
+                            .map_err(|error| BackendScriptError::Runtime {
+                                module_id: self.module_id.clone(),
+                                message: error.to_string(),
+                            })
+                            .and(settled.map(|_| ()))
                     });
-                    publish = outcome.is_ok();
-                    run.commands.push((id, outcome));
                 }
-                (Some(SuspendedCallback::Command { .. }), Err(message)) => {
-                    run.commands.push((
-                        id,
-                        Ok(BackendCommandOutcome {
+                Some(SuspendedCallback::Stop) => run.stop = Some(settled.map(|_| ())),
+                Some(SuspendedCallback::Stream) => run.streams.push(settled.map(|_| ())),
+                Some(SuspendedCallback::Poll) => run.polls.push(settled.map(|_| ())),
+                Some(SuspendedCallback::Demand) => run.demand.push(settled.map(|_| ())),
+                Some(SuspendedCallback::Command { .. }) => {
+                    let outcome = match script_error {
+                        Some(message) => Ok(BackendCommandOutcome {
                             state: None,
                             result: command_error_result(message.clone()),
                             error: Some(message),
                         }),
-                    ));
+                        None => settled.map(|result| BackendCommandOutcome {
+                            state: None,
+                            result,
+                            error: None,
+                        }),
+                    };
+                    run.commands.push((id, outcome));
                 }
-            }
-            if publish {
-                match self.take_service_state_snapshot() {
-                    Ok(Some(state)) => run.state = Some(state),
-                    Ok(None) => {}
-                    Err(error) => {
-                        self.reset_for_call(JsonValue::Null);
-                        run.errors.push(error);
-                    }
-                }
-            } else {
-                self.reset_for_call(JsonValue::Null);
             }
             let completed = self.take_publications();
             ready.events.extend(completed.events);

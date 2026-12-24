@@ -1392,3 +1392,31 @@ end
     let cycle = ctx.state.get("cycle").unwrap();
     assert!(cycle == serde_json::json!("h12") || cycle == serde_json::json!("h23"), "{cycle}");
 }
+
+#[test]
+fn a_component_script_translates_with_the_global_t() {
+    let component = mesh_core_component::parser::parse_component(
+        r#"<template><text>{label}</text></template>
+<script lang="luau">
+label = ""
+function init() label = t("nav.apps", { count = 3 }) end
+function shadowed() local t = function(key) return key end label = t("own") end
+</script>"#,
+    )
+    .unwrap();
+    let mut ctx = ScriptContext::new(
+        "@mesh/global-t",
+        CapabilitySet::from_ids(["locale.read"]),
+    )
+    .unwrap();
+    ctx.set_i18n_translations(HashMap::from([(
+        "nav.apps".to_string(),
+        "Apps: {count}".to_string(),
+    )]));
+    ctx.load_script(&component.script.as_ref().unwrap().source)
+        .unwrap();
+    ctx.call_init().unwrap();
+    assert_eq!(ctx.state.get("label"), Some(serde_json::json!("Apps: 3")));
+    ctx.call_handler("shadowed", &[]).unwrap();
+    assert_eq!(ctx.state.get("label"), Some(serde_json::json!("own")));
+}
