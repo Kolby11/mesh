@@ -1,7 +1,7 @@
 <template>
     <column class="card">
         <row class="line"><text class="heading">{t("history")}</text><text>{usage}</text></row>
-        <row class="bars" aria-hidden="true">{#for bar in bars key={bar.id}}<box class="sample" style:height={bar.height} />{/for}</row>
+        <shape class="bars" type="bars" values={bars} gap="2" style:width={bars_width} aria-hidden="true" />
     </column>
 </template>
 
@@ -14,13 +14,13 @@ effect(function()
     local samples = cpu.history
     local points = {}
     for i = math.max(1, #samples - 27), #samples do
-        table.insert(points, {id = #points + 1, height = tostring(math.max(2, math.clamp(samples[i], 0, 100) * 0.46)) .. "px"})
+        points[#points + 1] = string.format("%.4f", math.max(2, math.clamp(samples[i], 0, 100) * 0.46) / 48)
     end
-    bars = points
+    bars = table.concat(points, " ")
+    bars_width = string.format("%dpx", math.max(0, #points * 6 - 2))
 end)
 </script>
 
 <style>
-.bars { height: 48px; align-items: flex-end; gap: 2px; }
-.sample { width: 4px; transition: none; background: var(--color-primary); border-radius: 2px; }
+.bars { height: 48px; transition: none; background: var(--color-primary); border-radius: 2px; }
 </style>
