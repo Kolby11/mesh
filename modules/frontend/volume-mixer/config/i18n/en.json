@@ -1,6 +1,7 @@
 {
   "mixer.applications": "Applications",
   "mixer.outputs": "Output",
+  "mixer.unnamed": "Unknown application",
   "mixer.empty": "Nothing is playing",
   "mixer.unavailable": "Per-application volume needs PipeWire",
   "mixer.volume": "Volume of {name}",

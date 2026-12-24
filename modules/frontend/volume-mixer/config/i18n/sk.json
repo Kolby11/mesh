@@ -1,6 +1,7 @@
 {
   "mixer.applications": "Aplikácie",
   "mixer.outputs": "Výstup",
+  "mixer.unnamed": "Neznáma aplikácia",
   "mixer.empty": "Nič sa neprehráva",
   "mixer.unavailable": "Hlasitosť aplikácií vyžaduje PipeWire",
   "mixer.volume": "Hlasitosť aplikácie {name}",
