@@ -13,6 +13,15 @@ local function outputs()
     }
 end
 
+-- The overlay is `aria-hidden`, so `ui:text()` leaves its text out.
+local function shown(ui)
+    local list = {}
+    for _, node in ui:all({ tag = "text", hidden = true }) do
+        list[#list + 1] = node.attrs.content
+    end
+    return list
+end
+
 local function mount(h, connector)
     return h.mount({
         services = { ["mesh.display"] = { available = true, outputs = outputs() } },
@@ -23,19 +32,20 @@ end
 
 test("each instance shows its own number, connector and model", function(h)
     local ui = mount(h, "DP-2")
-    h.expect(ui:text()).contains("2").contains("DP-2").contains("HP U32 4K HDR")
-    h.expect(ui:text()).lacks("DP-1")
+    h.expect(shown(ui)).contains("2").contains("DP-2").contains("HP U32 4K HDR")
+    h.expect(shown(ui)).lacks("DP-1")
     h.expect(ui:diagnostics()).count(0)
 end)
 
 test("the number is the output's place in the display list", function(h)
     local ui = mount(h, "eDP-2")
-    h.expect(ui:text()).contains("3").contains("eDP-2").contains("Display")
+    h.expect(shown(ui)).contains("3").contains("eDP-2").contains("Display")
 end)
 
-test("an output the provider does not list shows a question mark", function(h)
+test("an output the provider does not list takes its number from the shell", function(h)
     local ui = mount(h, "HDMI-A-1")
-    h.expect(ui:text()).contains("?").contains("HDMI-A-1")
+    h.expect(shown(ui)[1]).equals("1")
+    h.expect(shown(ui)[2]).equals("HDMI-A-1")
 end)
 
 test("a number follows the provider's order when outputs change", function(h)
@@ -44,7 +54,7 @@ test("a number follows the provider's order when outputs change", function(h)
     reordered[1], reordered[2] = reordered[2], reordered[1]
     h.service("mesh.display", { outputs = reordered })
     h.advance(100)
-    h.expect(ui:text()).contains("1").contains("HP U32 4K HDR")
+    h.expect(shown(ui)).contains("1").contains("HP U32 4K HDR")
 end)
 
 test("the overlay is decorative and takes no pointer input", function(h)
@@ -61,6 +71,6 @@ test("disabled outputs are skipped when numbering", function(h)
         connector = "eDP-2",
         output = { width = 1920, height = 1080 },
     })
-    h.expect(ui:text()).contains("2").contains("eDP-2").lacks("3")
+    h.expect(shown(ui)).contains("2").contains("eDP-2").lacks("3")
     h.expect(ui:diagnostics()).count(0)
 end)
