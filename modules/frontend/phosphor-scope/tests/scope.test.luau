@@ -89,6 +89,44 @@ test("the position and the trace advance while a track plays", function(h)
     h.expect(ui:find({ class = "ps-trace", hidden = true }).attrs.points).differs(wave)
 end)
 
+test("spectrum frames wait for the trace's own eight frames a second", function(h)
+    local state = services()
+    state["mesh.media"].playback_state = "playing"
+    state["mesh.visualizer"] = { active = true, bars = { 0.2, 0.4, 0.6 } }
+    local ui = h.mount({ services = state })
+    h.advance(500)
+    local function points()
+        return ui:find({ class = "ps-trace", hidden = true }).attrs.points
+    end
+    local wave = points()
+    h.service("mesh.visualizer", { bars = { 0.9, 0.8, 0.1 } })
+    h.expect(points()).equals(wave)
+    -- Spectrum frames arrive faster than the trace's interval and must not
+    -- keep restarting it.
+    local changes = 0
+    for frame = 1, 60 do
+        h.service("mesh.visualizer", { bars = { frame / 60, 0.5, 1 - frame / 60 } })
+        h.advance(16)
+        if points() ~= wave then
+            wave = points()
+            changes += 1
+        end
+    end
+    h.expect(changes).above(5).below(10)
+end)
+
+test("a playing track repaints at the trace's rate", function(h)
+    local state = services()
+    state["mesh.media"].playback_state = "playing"
+    state["mesh.media"].length = 100
+    local ui = h.mount({ services = state, theme = "@mesh/phosphor" })
+    h.service("mesh.media", { updated_at = h.now() })
+    h.advance(1000)
+    -- Eight trace frames, plus the stepped radar sweep and ping.
+    local m = ui:measure("one second of playback", function() h.advance(1000) end)
+    h.expect(m.frames.max).below(17)
+end)
+
 test("the scope reads in Slovak", function(h)
     local ui = h.mount({ services = services(), settings = { shell = { i18n = { locale = "sk" } } } })
     h.expect(ui:all({ class = "ps-blip" })[1].name).differs("Workspace 1, 3 windows").contains("1").contains("3")

@@ -243,7 +243,7 @@ local function draw_wave()
     for index = 0, SAMPLES do
         local x = index / SAMPLES
         local y
-        if track.playing then
+        if playing then
             local energy = bars_amplitude(index + 1)
             local amplitude = energy and (0.15 + energy * 0.7) or 0.62
             y = math.sin(x * math.pi * 6 + phase) * 0.55 + math.sin(x * math.pi * 15 - phase * 1.7) * 0.25 + math.sin(x * math.pi * 31 + phase * 2.3) * 0.12
@@ -268,28 +268,30 @@ local function draw_time()
     trigger_left = length > 0 and string.format("%.2f%%", position / length * 100) or "0%"
 end
 
-local wave_task = nil
+playing = computed(function() return track.playing end)
+
+effect(draw_time)
+
+-- The trace only animates while a track plays, at a deliberate eight frames
+-- per second; a paused scope holds a still line and costs nothing. The effect
+-- itself must not read the spectrum, or every spectrum frame would redraw the
+-- trace and restart the timer.
 effect(function()
-    draw_time()
-    draw_wave()
-    if wave_task then
-        wave_task:cancel()
-        wave_task = nil
+    if not playing then
+        draw_wave()
+        return
     end
-    -- The trace only animates while a track plays, at a deliberate eight
-    -- frames per second; a paused scope holds a still line and costs nothing.
-    if track.playing then
-        local ticks_since_time = 0
-        wave_task = task.every(125, function()
-            phase += 0.55
-            draw_wave()
-            ticks_since_time += 1
-            if ticks_since_time >= 8 then
-                ticks_since_time = 0
-                draw_time()
-            end
-        end)
-    end
+    local ticks_since_time = 0
+    local wave_task = task.every(125, function()
+        phase += 0.55
+        draw_wave()
+        ticks_since_time += 1
+        if ticks_since_time >= 8 then
+            ticks_since_time = 0
+            draw_time()
+        end
+    end)
+    return function() wave_task:cancel() end
 end)
 
 function onWorkspace(id)
@@ -722,6 +724,8 @@ function onPrevious() if track.ready then media.previous() end end
         height: 10px;
         background: var(--crt-phosphor-bright);
         box-shadow: 0 0 6px 1px var(--crt-halo);
+        /* It steps with the time; sliding there would repaint every frame. */
+        transition: none;
     }
 
     .ps-screen-label {
