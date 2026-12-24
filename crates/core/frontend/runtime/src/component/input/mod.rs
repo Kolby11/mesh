@@ -960,7 +960,16 @@ impl FrontendSurfaceComponent {
                 }
             }
             ComponentInput::Scroll { x, y, dx, dy } => {
-                if let Some(requests) = self.dispatch_scroll_handler(tree, x, y, dx, dy)? {
+                let inner_region_moves = self.scroll_region_inside_handler_moves(
+                    tree,
+                    x,
+                    y,
+                    dx * WHEEL_PX_PER_AXIS_UNIT,
+                    dy * WHEEL_PX_PER_AXIS_UNIT,
+                );
+                if !inner_region_moves
+                    && let Some(requests) = self.dispatch_scroll_handler(tree, x, y, dx, dy)?
+                {
                     return Ok(requests);
                 }
 
@@ -997,7 +1006,11 @@ impl FrontendSurfaceComponent {
                 {
                     return Ok(requests);
                 }
-                if let Some(requests) = self.dispatch_finger_scroll_steps(tree, x, y, dx, dy)? {
+                if self.scroll_region_inside_handler_moves(tree, x, y, dx, dy) {
+                    self.finger_scroll_steps = None;
+                } else if let Some(requests) =
+                    self.dispatch_finger_scroll_steps(tree, x, y, dx, dy)?
+                {
                     return Ok(requests);
                 }
 

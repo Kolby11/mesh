@@ -910,6 +910,44 @@ impl FrontendSurfaceComponent {
             .map(Some)
     }
 
+    /// Whether the scroll region under the pointer lies inside the element
+    /// whose `onscroll` would run and still has room in the motion's direction.
+    /// The inner of the two takes the motion; the handler gets what the region
+    /// cannot use. `dx` and `dy` are in pixels.
+    pub(super) fn scroll_region_inside_handler_moves(
+        &self,
+        tree: &WidgetNode,
+        x: f32,
+        y: f32,
+        dx: f32,
+        dy: f32,
+    ) -> bool {
+        fn holds(node: &WidgetNode, id: NodeId) -> bool {
+            node.children
+                .iter()
+                .any(|child| child.id == id || holds(child, id))
+        }
+        let Some(handler) = self.pointer_handler_hit(tree, x, y, "scroll") else {
+            return false;
+        };
+        let Some(region) = find_scrollable_at_with_limits(tree, x, y) else {
+            return false;
+        };
+        if !holds(handler.node, region.node_id) {
+            return false;
+        }
+        let position = self
+            .scroll_animations
+            .get(&region.node_id)
+            .map(|animation| animation.target)
+            .or_else(|| self.scroll_offsets.get(&region.node_id).copied())
+            .unwrap_or_default();
+        let moves = |position: f32, delta: f32, max: f32| {
+            ((position - delta).clamp(0.0, max) - position).abs() > f32::EPSILON
+        };
+        moves(position.x, dx, region.max_x) || moves(position.y, dy, region.max_y)
+    }
+
     /// Deliver touchpad motion to an element that handles only `onscroll`.
     ///
     /// Finger deltas arrive as a stream of fractional pixels; a handler that
