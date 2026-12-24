@@ -38,7 +38,7 @@
                 </row>
                 <row class="mn-pair">
                     <button class="mn-btn mn-switch" class:mn-on={quiet} disabled={not available} aria-pressed={quiet} onclick={toggleQuiet} aria-label={t("quiet")} title={t("quiet")}><icon name="notifications-disabled" size="28" /></button>
-                    <button class="mn-btn mn-switch" class:mn-on={awake} disabled={not idle.available} aria-pressed={awake} onclick={toggleAwake} aria-label={t("awake")} title={t("awake")}><icon name="keep-awake" size="28" /></button>
+                    <button class="mn-btn mn-switch" class:mn-on={awake} disabled={not idle.inhibit_available} aria-pressed={awake} onclick={toggleAwake} aria-label={t("awake")} title={t("awake")}><icon name="keep-awake" size="28" /></button>
                 </row>
             </column>
         </row>

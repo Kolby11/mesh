@@ -69,7 +69,7 @@ caffeine_available = false
 caffeine = false
 caffeine_label = ""
 effect(function()
-    caffeine_available = idle.available == true
+    caffeine_available = idle.inhibit_available == true
     caffeine = caffeine_available and idle.inhibited == true
     caffeine_label = caffeine and t("status.caffeine_on") or t("status.caffeine_off")
 end)

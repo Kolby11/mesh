@@ -22,6 +22,8 @@ local stream_active = false
 local stream_program = nil
 -- Directory holding Hyprland's sockets once located.
 local socket_dir = nil
+-- That directory, kept while a natively opened event stream is closed.
+local closed_dir = nil
 -- The Hyprland instance signature. hyprctl needs one to reach a compositor,
 -- so without it the provider spawns no helpers and polls nothing.
 local instance = nil
@@ -660,6 +662,7 @@ function on_stream_closed(self, program, _success)
     log_warn("event stream closed; falling back to 500 ms poll")
     stream_active = false
     stream_program = nil
+    closed_dir = socket_dir
     socket_dir = nil
     pending_titles = {}
     publish_windows(nil)
@@ -668,7 +671,21 @@ end
 
 local unavailable_polls = 0
 
+-- Hyprland drops a subscriber that falls behind while it keeps running.
+local function reconnect()
+    if stream_active or not closed_dir then return end
+    local socket = closed_dir .. "/.socket2.sock"
+    local started = mesh.socket_stream(socket)
+    if not started then return end
+    socket_dir, closed_dir = closed_dir, nil
+    stream_program = stream_label(started, "socket:" .. socket)
+    stream_active = true
+    unavailable_polls = 0
+    mesh.service.set_poll_interval(SAFETY_POLL_MS)
+end
+
 function on_poll(self)
+    reconnect()
     refresh_state(self)
     refresh_windows()
     if stream_active or not instance then return end

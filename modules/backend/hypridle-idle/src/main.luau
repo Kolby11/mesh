@@ -10,6 +10,7 @@
 
 state = {
     available = true,
+    inhibit_available = true,
     managed = false,
     running = false,
     dim_after_min = 0,
@@ -25,6 +26,8 @@ local RESTART_MS = 5000
 local MAX_RESTART_MS = 300000
 -- hypridle that ran this long before exiting restarts promptly again.
 local STEADY_SECONDS = 60
+-- systemd-inhibit that fails this soon was refused the lock, not interrupted.
+local REFUSED_SECONDS = 2
 -- What `sh` exits with when the command it should exec does not exist.
 local NOT_FOUND = 127
 local WRITE_CONF = 'printf \'%s\' "$1" > "${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf"'
@@ -35,6 +38,7 @@ local inhibitor = nil
 local desired_config = nil
 local restart_ms = RESTART_MS
 local launched_at = 0
+local inhibited_at = 0
 
 local function log_warn(message)
     mesh.log.warn("[hypridle-idle] " .. message)
@@ -120,6 +124,8 @@ end
 local function set_inhibited(enabled)
     if enabled and not inhibitor then
         inhibitor = mesh.exec_stream("systemd-inhibit", INHIBIT_ARGS) or nil
+        inhibited_at = os.time()
+        state.inhibit_available = inhibitor ~= nil
         if not inhibitor then
             log_warn("could not start systemd-inhibit")
         end
@@ -138,6 +144,10 @@ function on_stream_event(self, event)
         elseif event.type == "exited" then
             inhibitor = nil
             state.inhibited = false
+            if event.code ~= 0 and os.time() - inhibited_at < REFUSED_SECONDS then
+                log_warn("systemd-inhibit could not take the idle lock")
+                state.inhibit_available = false
+            end
         end
         return
     end

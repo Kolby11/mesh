@@ -32,7 +32,7 @@
         {:else}
             <row class="li-line">
                 <button class="li-btn li-tile li-link" class:li-enabled={notices.dnd} aria-pressed={notices.dnd} onclick={dnd} aria-label={t("quiet")}><icon name="notifications-disabled" size="25" /><text class="li-name">{t("quiet")}</text></button>
-                <button class="li-btn li-tile li-round" class:li-enabled={idle.inhibited} disabled={not idle.available} aria-pressed={idle.inhibited} onclick={awake} aria-label={t("awake")}><icon name="keep-awake" size="30" /></button>
+                <button class="li-btn li-tile li-round" class:li-enabled={idle.inhibited} disabled={not idle.inhibit_available} aria-pressed={idle.inhibited} onclick={awake} aria-label={t("awake")}><icon name="keep-awake" size="30" /></button>
                 <button class="li-btn li-tile li-round" onclick={wallpaper} aria-label={t("walls")}><icon name="preferences-desktop-wallpaper" size="30" /></button>
             </row>
             <row class="li-line">

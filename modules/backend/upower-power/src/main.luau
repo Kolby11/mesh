@@ -170,12 +170,16 @@ local function battery_changed(signal)
     return false
 end
 
-function start(self)
-    mesh.service.set_poll_interval(POLL_MS)
+local function subscribe()
     monitor = mesh.dbus_subscribe("system", {
         sender = UPOWER,
         path_namespace = "/org/freedesktop/UPower",
-    })
+    }) or nil
+end
+
+function start(self)
+    mesh.service.set_poll_interval(POLL_MS)
+    subscribe()
     refresh_state(self)
 end
 
@@ -202,5 +206,6 @@ function on_stream_closed(self, program, _success)
 end
 
 function on_poll(self)
+    if not monitor then subscribe() end
     refresh_state(self)
 end

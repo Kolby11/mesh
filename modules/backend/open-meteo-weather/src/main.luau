@@ -145,8 +145,21 @@ local function fetch_forecast()
 end
 
 local latest_request = 0
+-- What the forecast fetched by `start` was asked for. The host polls right
+-- after `start`, and that poll must not repeat the request.
+local started_with = nil
+
+local function request_key()
+    local config = settings()
+    local parts = {}
+    for _, name in { "latitude", "longitude", "location", "unit", "forecast_step_hours", "interval_minutes" } do
+        parts[#parts + 1] = tostring(config[name])
+    end
+    return table.concat(parts, "\n")
+end
 
 local function refresh()
+    started_with = nil
     latest_request += 1
     local request = latest_request
     local forecast = fetch_forecast()
@@ -160,10 +173,16 @@ local function refresh()
 end
 
 function start(self)
+    local key = request_key()
     refresh()
+    started_with = key
 end
 
 function on_poll(self)
+    if started_with == request_key() then
+        started_with = nil
+        return
+    end
     refresh()
 end
 

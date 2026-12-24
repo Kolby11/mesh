@@ -56,7 +56,7 @@ effect(function()
     spaces = list
     local cpu_stat, mem = system_model.cpu(), system_model.memory()
     load = cpu_stat.available and cpu_stat.text or ""
-    ram = mem.available and string.format("RAM  %.1f/%.0fG", mem.used / 1073741824, mem.total / 1073741824) or ""
+    ram = mem.available and "RAM  " .. mesh.locale.format_number(string.format("%.1f", mem.used / 1073741824)) .. string.format("/%.0fG", mem.total / 1073741824) or ""
     local cell = power.battery()
     battery = cell.available and mesh.locale.format_percent(cell.percent) or ""
     local link = network.status()
