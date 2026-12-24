@@ -600,7 +600,7 @@ end
 
     .tb-last { border-right-width: 0; }
     .tb-grow { flex-grow: 1; flex-basis: 0; }
-    .tb-fixed { width: 150px; }
+    .tb-fixed { width: 172px; align-items: flex-start; }
     .tb-net { width: 170px; }
     .tb-pwr { width: 120px; }
     .tb-index { width: 112px; align-items: flex-start; border-width: 0 1px 0 0; }

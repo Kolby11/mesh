@@ -536,6 +536,7 @@ end
     .dos-key-switcher {
         flex-grow: 1;
         height: 26px;
+        padding-left: 6px;
         font-size: 18px;
         background: var(--dos-select);
     }

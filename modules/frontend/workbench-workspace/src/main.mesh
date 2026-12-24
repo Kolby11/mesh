@@ -259,4 +259,9 @@ HOLES = [[
     }
 
     .peg-button:active { transform: translate(0px, 2px); }
+
+    /* On a short board the rack would lie under the second row of tools. */
+    @container (max-height: 880px) {
+        .board-rack { display: none; }
+    }
 </style>

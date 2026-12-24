@@ -16,10 +16,10 @@ Inventory generated with `rg --files --hidden`, excluding build output, Git, pla
 | 08 — ui-element-core | 59 | Historical evidence; current reread pending |
 | 09 — interaction-and-motion | 19 | Historical evidence; current reread pending |
 | 10 — frontend-compiler-and-host | 524 | 2026-12-24: 5 full / 14 partial at the current source; November reads are historical |
-| 11 — luau-runtime-and-sandbox | 114 | 2026-12-24: 36 full / 21 partial; backend supervisor pending |
-| 12 — rendering-and-paint | 100 | 2026-12-24: about 50 full; GPU, backdrop and painter tests unread |
+| 11 — luau-runtime-and-sandbox | 114 | 2026-12-24: 38 full / 19 partial; backend supervisor read (production code), its tests unread |
+| 12 — rendering-and-paint | 100 | 2026-12-24: GPU scene, scene thread, backdrop, blur cache, crossfade and tiling read; GPU, scene-thread, backdrop and painter tests, shape_geometry and the adapters unread |
 | 13 — surface-policy-and-configuration | 5 | 2026-12-24: production code read except the settings validator; tests mostly unread |
-| 14 — wayland-platform-and-presentation | 31 | 2026-12-24: backend slice and session lock full; engine facade, state and input unread |
+| 14 — wayland-platform-and-presentation | 31 | 2026-12-24: all production code read; testing backend and test modules unread |
 | 15 — shell-core-and-orchestration | 151 | 2026-12-24: 45 full / 1 partial / 45 unread in the crate (all tests, harness and test-only integration); config checked by script; three layers on production code |
 | 16 — developer-and-authoring-tools | 69 | 2026-12-24: 40 full / 5 partial / 24 unread (LSP `knowledge/{tags,css}`, LSP tests, `profile-shell`, editor assets, flake); three layers on CLI, LSP and gate scripts |
 

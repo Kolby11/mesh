@@ -45,3 +45,14 @@ test("the shade mixer's application controls reach that application's stream", f
     h.expect(calls[2].args.muted).equals(false)
     h.expect(calls[2].status).equals("completed")
 end)
+
+test("the player keeps its title width on a short screen", function(h)
+    local widths = {}
+    for index, height in { 1080, 768 } do
+        local ui = h.mount({ props = { view = "shade" }, output = { width = 1920, height = height } })
+        h.advance(300)
+        widths[index] = ui:find({ class = "pocket-player-copy", hidden = true }).rect.width
+    end
+    h.expect(widths[1]).above(0)
+    h.expect(widths[2]).equals(widths[1])
+end)

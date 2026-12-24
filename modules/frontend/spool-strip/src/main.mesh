@@ -474,6 +474,7 @@ end
     .strip-reel {
         width: 112px;
         height: 112px;
+        flex-shrink: 0;
         padding: 0;
         justify-content: center;
         align-items: center;
@@ -547,4 +548,16 @@ end
     .strip-key:hover { background: var(--film-edge); color: var(--film-frame-ink); }
     .strip-key:expanded { background: var(--film-edge); color: var(--film-frame-ink); }
     .strip-key-glyph { width: 15px; height: 15px; color: inherit; }
+
+    @container (max-width: 1400px) {
+        .strip-frame { width: 90px; }
+        .strip-frame-title { max-width: 76px; }
+        .strip-showing { width: 170px; }
+    }
+
+    @container (max-width: 1300px) {
+        .strip-frame { width: 78px; }
+        .strip-frame-title { max-width: 64px; }
+        .strip-showing { width: 150px; }
+    }
 </style>

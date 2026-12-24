@@ -103,7 +103,6 @@
                 </column>
                 <button class="folio-archive" ref="glassLauncher" aria-haspopup="true" title={t("contents.archive")} aria-label={t("contents.archive")}>
                     <text class="folio-archive-text">{t("contents.archive")}</text>
-                    <Launcher side="left" />
                 </button>
 
                 <text class="folio-kicker folio-kicker-gap">{t("letters.kicker")}</text>
@@ -120,6 +119,9 @@
                 {/if}
             </column>
         </row>
+        <!-- Outside the scrolling page: a closed popover's box still counts
+             towards the scroll extent of the container it sits in. -->
+        <Launcher side="left" />
     </column>
 </template>
 
@@ -495,7 +497,7 @@ end
         font-style: italic;
         font-weight: 700;
         font-size: 60px;
-        line-height: 1.1;
+        line-height: 1.2;
         color: var(--folio-ink);
     }
 

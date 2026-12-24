@@ -20,10 +20,9 @@
                 {/if}
             </row>
         {/if}
+        <row class="hang">
+        {#if notch}<box class="flare flare-left" />{/if}
         <column class="capsule" class:notch={notch}>
-            {#if notch}
-                <box class="flare left" /><box class="flare right" />
-            {/if}
             <row class="line">
                 {#if cyber}
                     <box class="wire" />
@@ -80,6 +79,8 @@
                 </row>
             {/if}
         </column>
+        {#if notch}<box class="flare flare-right" />{/if}
+        </row>
     </row>
 </template>
 <script lang="luau">
@@ -135,9 +136,10 @@ function nextSong() media.next() end
     .drift .detail, .drift .transport { display: none; }
     .drift .capsule:hover .detail, .drift .capsule:hover .transport { display: flex; }
     .notch { margin-top: 0; border-radius: 0 0 19px 19px; }
-    .flare { position: absolute; width: 12px; height: 12px; background: #07070b; corner-shape: scoop; top: 0; }
-    .left { left: -12px; border-bottom-left-radius: 12px; }
-    .right { right: -12px; border-bottom-right-radius: 12px; }
+    .hang { gap: 0; align-items: flex-start; }
+    .flare { flex-shrink: 0; width: 12px; height: 12px; background: #07070b; corner-shape: scoop; }
+    .flare-left { border-bottom-left-radius: 12px; }
+    .flare-right { border-bottom-right-radius: 12px; }
     .drift .capsule:hover { width: 370px; height: 82px; padding-top: 8px; }
     .line, .detail, .wing { align-items: center; height: 31px; }
     .line { gap: 2px; }
@@ -148,6 +150,7 @@ function nextSong() media.next() end
     .title { max-width: 160px; text-overflow: ellipsis; text-wrap: none; }
     .edge { background: #07080be8; padding: 0 10px; }
     .mac { background: #18243288; backdrop-filter: blur(20px); }
+    .edge .hang { flex-grow: 1; }
     .edge .capsule { background: transparent; margin: 0; padding: 0; flex-grow: 1; align-items: stretch; }
     .wing { flex-grow: 1; flex-basis: 0; min-width: 0; }
     .end { min-width: 2px; }
