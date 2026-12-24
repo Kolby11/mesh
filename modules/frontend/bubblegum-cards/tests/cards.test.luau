@@ -160,3 +160,21 @@ test("an overdue task is marked and Slovak strings are used", function(h)
     h.expect(ui:all({ class = "bc-due-late" })).count(1)
     h.expect(ui:find({ role = "button", name = "Odstrániť Daňové priznanie" })).exists()
 end)
+
+for _, height in { 1080, 768 } do
+    test("both cards stay on a " .. height .. " px tall screen", function(h)
+        local ui = h.mount({ theme = BUBBLEGUM, output = { width = height == 768 and 1366 or 1920, height = height } })
+        h.advance(300)
+        local cards = ui:all({ class = "bc-card" })
+        h.expect(cards).count(2)
+        local calendar, tasks = cards[1].rect, cards[2].rect
+        h.expect(calendar.y + calendar.height <= height).truthy()
+        h.expect(tasks.y + tasks.height <= height).truthy()
+        if height == 768 then
+            h.expect(tasks.x >= calendar.x + calendar.width).truthy()
+        else
+            h.expect(tasks.y >= calendar.y + calendar.height).truthy()
+        end
+        h.expect(ui:diagnostics()).count(0)
+    end)
+end
