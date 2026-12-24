@@ -111,6 +111,7 @@ end
 local NM = "org.freedesktop.NetworkManager"
 local NM_DEVICE_WIFI = 2
 local AP_PRIVACY = 0x1
+local KEY_MGMT_PSK = 0x100
 local KEY_MGMT_SAE = 0x400
 
 local function properties(path, interface)
@@ -136,6 +137,18 @@ local function channel_of(mhz)
     if mhz >= 5955 then return (mhz - 5950) // 5 end
     if mhz >= 5000 then return (mhz - 5000) // 5 end
     return 0
+end
+
+-- NetworkManager's key-mgmt for joining with a password: nil for an open
+-- network, "" when a password alone cannot join it (enterprise).
+local function ap_key_mgmt(point)
+    local rsn = tonumber(point.RsnFlags) or 0
+    local flags = bit32.bor(rsn, tonumber(point.WpaFlags) or 0)
+    if bit32.band(flags, KEY_MGMT_PSK) ~= 0 then return "wpa-psk" end
+    if bit32.band(rsn, KEY_MGMT_SAE) ~= 0 then return "sae" end
+    if flags ~= 0 then return "" end
+    if bit32.band(tonumber(point.Flags) or 0, AP_PRIVACY) ~= 0 then return "none" end
+    return nil
 end
 
 local function ap_security(point)
@@ -171,6 +184,8 @@ end
 -- nmcli cannot be given an escaped name; it also accepts an access point's
 -- hardware address.
 local escaped_address = {}
+-- What joining a visible network needs, by name: its raw SSID and key-mgmt.
+local join_details = {}
 
 -- Access points of every Wi-Fi device, or nil when the bus cannot be read.
 local function bus_access_points(by_name)
@@ -178,6 +193,7 @@ local function bus_access_points(by_name)
     if not manager then return nil end
     local entries = {}
     escaped_address = {}
+    join_details = {}
     for _, device in ipairs(manager.Devices or {}) do
         local general = properties(device, NM .. ".Device")
         if general and tonumber(general.DeviceType) == NM_DEVICE_WIFI then
@@ -187,6 +203,10 @@ local function bus_access_points(by_name)
                 local ssid, escaped = ssid_text(point and point.Ssid)
                 if ssid ~= "" then
                     local mhz = tonumber(point.Frequency) or 0
+                    local known = join_details[ssid]
+                    if not known or known.key_mgmt ~= "wpa-psk" then
+                        join_details[ssid] = { ssid = point.Ssid, key_mgmt = ap_key_mgmt(point) }
+                    end
                     if escaped then escaped_address[ssid] = point.HwAddress end
                     entries[#entries + 1] = {
                         ssid = ssid, bssid = point.HwAddress or "",
@@ -427,17 +447,101 @@ function on_command_refresh(self)
     return finish(nmcli({ "device", "wifi", "rescan" }))
 end
 
+-- Profiles that carry a passphrase are written over D-Bus: every local user
+-- can read the arguments of a running nmcli.
+local SETTINGS = NM .. ".Settings"
+local SETTINGS_PATH = "/org/freedesktop/NetworkManager/Settings"
+local PROFILE = "a{sa{sv}}"
+
+local function settings_call(path, interface, member, signature, args)
+    return mesh.dbus_call("system", {
+        destination = NM, path = path, interface = interface, member = member,
+        signature = signature, args = args,
+    })
+end
+
+local function variant(signature, value)
+    return { signature = signature, value = value }
+end
+
+local function setting(profile, group, key)
+    local entry = profile[group] and profile[group][key]
+    return entry and entry.value
+end
+
+local function same_bytes(a, b)
+    return type(a) == "table" and #a == #b and table.concat(a, ",") == table.concat(b, ",")
+end
+
+-- The first saved Wi-Fi profile `matches` accepts, with its object path.
+local function find_wifi_profile(matches)
+    local listed = settings_call(SETTINGS_PATH, SETTINGS, "ListConnections")
+    if not listed.success then return nil, nil, listed.error end
+    for _, path in ipairs(listed.body[1].value) do
+        local reply = settings_call(path, SETTINGS .. ".Connection", "GetSettings")
+        local profile = reply.success and reply.body[1].value
+        if profile and profile["802-11-wireless"] and matches(profile) then
+            return path, profile
+        end
+    end
+    return nil, nil, nil
+end
+
+local function new_uuid()
+    return (("xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx"):gsub("[xy]", function(kind)
+        return string.format("%x", kind == "x" and math.random(0, 15) or math.random(8, 11))
+    end))
+end
+
+-- Updates the profile at `path`, or adds it when there is none, then brings it
+-- up. nmcli waits for the activation and reports why it failed.
+local function save_and_activate(path, profile)
+    local saved
+    if path then
+        saved = settings_call(path, SETTINGS .. ".Connection", "Update", PROFILE, { profile })
+    else
+        saved = settings_call(SETTINGS_PATH, SETTINGS, "AddConnection", PROFILE, { profile })
+    end
+    if not saved.success then return finish({ success = false, stderr = saved.error }) end
+    return finish(nmcli({ "connection", "up", "uuid", setting(profile, "connection", "uuid") }))
+end
+
+local function join_with_password(target, name, password)
+    local path, profile, failure = find_wifi_profile(function(candidate)
+        local mode = setting(candidate, "802-11-wireless", "mode")
+        return (mode == nil or mode == "infrastructure")
+            and same_bytes(setting(candidate, "802-11-wireless", "ssid"), target.ssid)
+    end)
+    if failure then return finish({ success = false, stderr = failure }) end
+    profile = profile or {
+        connection = {
+            id = variant("s", name), uuid = variant("s", new_uuid()), type = variant("s", "802-11-wireless"),
+        },
+        ["802-11-wireless"] = { ssid = variant("ay", target.ssid), mode = variant("s", "infrastructure") },
+        ipv4 = { method = variant("s", "auto") },
+        ipv6 = { method = variant("s", "auto") },
+    }
+    profile["802-11-wireless-security"] = {
+        ["key-mgmt"] = variant("s", target.key_mgmt),
+        [target.key_mgmt == "none" and "wep-key0" or "psk"] = variant("s", password),
+    }
+    return save_and_activate(path, profile)
+end
+
 function on_command_connect(self)
     local payload = mesh.service.payload()
     local ssid = payload.ssid
     if not safe_arg(ssid) then return { ok = false, error = "invalid network name" } end
-    ssid = escaped_address[ssid] or ssid
     local password = tostring(payload.password or "")
     if password ~= "" then
-        if password:sub(1, 1) == "-" then return { ok = false, error = "invalid password" } end
-        return finish(nmcli({ "device", "wifi", "connect", ssid, "password", password }))
+        local target = join_details[ssid]
+        if not target then return { ok = false, error = "the network is not in range" } end
+        if target.key_mgmt == "" then
+            return { ok = false, error = "this network needs more than a password" }
+        end
+        if target.key_mgmt then return join_with_password(target, ssid, password) end
     end
-    return finish(nmcli({ "device", "wifi", "connect", ssid }))
+    return finish(nmcli({ "device", "wifi", "connect", escaped_address[ssid] or ssid }))
 end
 
 function on_command_disconnect(self)
@@ -476,7 +580,7 @@ function on_command_set_hotspot(self)
         return finish(nmcli({ "connection", "down", HOTSPOT }))
     end
     local ssid, password = payload.ssid, tostring(payload.password or "")
-    if not safe_arg(ssid) or #password < 8 or password:sub(1, 1) == "-" then
+    if not safe_arg(ssid) or #password < 8 then
         return { ok = false, error = "a name and a password of at least 8 characters are required" }
     end
     local wifi = nil
@@ -484,5 +588,25 @@ function on_command_set_hotspot(self)
         if d.kind == "wifi" then wifi = d.device; break end
     end
     if not safe_arg(wifi) then return { ok = false, error = "no Wi-Fi device" } end
-    return finish(nmcli({ "device", "wifi", "hotspot", "ifname", wifi, "ssid", ssid, "password", password }))
+    local path, profile, failure = find_wifi_profile(function(candidate)
+        return setting(candidate, "connection", "id") == HOTSPOT
+            and setting(candidate, "802-11-wireless", "mode") == "ap"
+    end)
+    if failure then return finish({ success = false, stderr = failure }) end
+    profile = profile or {
+        connection = {
+            id = variant("s", HOTSPOT), uuid = variant("s", new_uuid()), type = variant("s", "802-11-wireless"),
+            autoconnect = variant("b", false),
+        },
+        ["802-11-wireless"] = { mode = variant("s", "ap") },
+        ipv4 = { method = variant("s", "shared") },
+        ipv6 = { method = variant("s", "ignore") },
+    }
+    profile.connection["interface-name"] = variant("s", wifi)
+    profile["802-11-wireless"].ssid = variant("ay", { string.byte(ssid, 1, -1) })
+    profile["802-11-wireless-security"] = {
+        ["key-mgmt"] = variant("s", "wpa-psk"), psk = variant("s", password),
+        proto = variant("as", { "rsn" }), pairwise = variant("as", { "ccmp" }), group = variant("as", { "ccmp" }),
+    }
+    return save_and_activate(path, profile)
 end
