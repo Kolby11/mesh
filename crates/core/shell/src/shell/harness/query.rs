@@ -84,7 +84,7 @@ impl ElementQuery {
             && self
                 .class
                 .as_deref()
-                .is_none_or(|wanted| node.class_tokens().iter().any(|class| class == wanted))
+                .is_none_or(|wanted| classes(node).any(|class| class == wanted))
             && self.tag.as_deref().is_none_or(|wanted| node.tag == wanted)
             && self
                 .key
@@ -168,7 +168,7 @@ fn snapshot(node: &WidgetNode, name: String, shown: bool) -> ElementSnapshot {
         role: role_name(node),
         name,
         text: visible_text(node).join(" "),
-        classes: node.class_tokens().to_vec(),
+        classes: classes(node).map(str::to_string).collect(),
         reference: node.attributes.get(Prop::Ref).cloned(),
         rect: Rect {
             x: node.layout.x,
@@ -193,6 +193,16 @@ fn snapshot(node: &WidgetNode, name: String, shown: bool) -> ElementSnapshot {
             .map(|(key, value)| (key.as_str().to_string(), value.clone()))
             .collect(),
     }
+}
+
+/// The node's classes as its attribute lists them. `class_tokens` is the style
+/// resolver's cache, which stays empty on a node whose style was reused.
+fn classes(node: &WidgetNode) -> impl Iterator<Item = &str> {
+    node.attributes
+        .get(Prop::Class)
+        .map(String::as_str)
+        .unwrap_or_default()
+        .split_whitespace()
 }
 
 fn role_name(node: &WidgetNode) -> String {
@@ -235,5 +245,27 @@ fn push_text(node: &WidgetNode, texts: &mut Vec<String>) {
     }
     for child in node.children.iter() {
         push_text(child, texts);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_node_the_style_resolver_never_visited_is_found_by_class() {
+        let mut node = WidgetNode::new("box");
+        node.attributes.insert(Prop::Class, "day ruler".into());
+        node.set_mesh_key("root/0");
+        assert!(node.class_tokens().is_empty());
+        let found = query_all(
+            &node,
+            &ElementQuery {
+                class: Some("ruler".into()),
+                ..ElementQuery::default()
+            },
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].classes, ["day", "ruler"]);
     }
 }
