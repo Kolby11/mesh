@@ -28,6 +28,11 @@ function input(key)
             value,op,fresh = 0,nil,true
             return
         end
+        -- A second operator in a row replaces the first.
+        if fresh and op and op ~= "=" then
+            op = key
+            return
+        end
         if op == "+" then value += n
         elseif op == "−" then value -= n
         elseif op == "×" then value *= n
