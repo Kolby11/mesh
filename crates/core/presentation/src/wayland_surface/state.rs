@@ -57,6 +57,37 @@ pub(super) struct PendingTextInput {
     pub(super) commit: Option<Arc<str>>,
     pub(super) before_bytes: usize,
     pub(super) after_bytes: usize,
+    /// The last delivered edit left a composition on screen.
+    pub(super) preedit_shown: bool,
+}
+
+/// What a seat's text-input object must be told to match the shell's state.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum TextInputUpdate<'a> {
+    Unchanged,
+    Publish(&'a TextInputState),
+    Disable,
+}
+
+/// Compare the shell's publication with what a seat last applied. A masked
+/// input counts as no input: disabling is the only form of "do not learn this"
+/// that does not depend on the input method honouring a content type.
+pub(super) fn text_input_update<'a>(
+    entered_surface: Option<&str>,
+    applied: Option<&TextInputState>,
+    published: Option<&'a (Arc<str>, TextInputState)>,
+) -> TextInputUpdate<'a> {
+    let active = published
+        .filter(|(surface_id, state)| {
+            entered_surface == Some(surface_id.as_ref()) && !state.masked
+        })
+        .map(|(_, state)| state);
+    match active {
+        Some(state) if applied == Some(state) => TextInputUpdate::Unchanged,
+        Some(state) => TextInputUpdate::Publish(state),
+        None if applied.is_some() => TextInputUpdate::Disable,
+        None => TextInputUpdate::Unchanged,
+    }
 }
 
 /// Remove text-input-v3 ownership for a surface before its compositor
@@ -103,13 +134,16 @@ impl PendingTextInput {
             && self.after_bytes == 0
     }
 
+    /// A done group without a preedit event removes the one on screen.
     pub(super) fn take_edit(&mut self, surface_id: Arc<str>) -> Option<DevWindowEvent> {
-        if self.is_empty() {
+        if self.is_empty() && !self.preedit_shown {
             return None;
         }
+        let shown = matches!(&self.preedit, Some(Some(text)) if !text.is_empty());
+        let was_shown = std::mem::replace(&mut self.preedit_shown, shown);
         Some(DevWindowEvent::TextInputEdit {
             surface_id,
-            preedit_present: self.preedit.is_some(),
+            preedit_present: self.preedit.is_some() || was_shown,
             preedit: self.preedit.take().flatten(),
             preedit_cursor_begin: self.preedit_cursor_begin,
             preedit_cursor_end: self.preedit_cursor_end,
@@ -117,6 +151,16 @@ impl PendingTextInput {
             before_bytes: std::mem::take(&mut self.before_bytes),
             after_bytes: std::mem::take(&mut self.after_bytes),
         })
+    }
+
+    /// Drop an unfinished group and return the edit that takes a visible
+    /// composition off the screen.
+    pub(super) fn cancel(&mut self, surface_id: Arc<str>) -> Option<DevWindowEvent> {
+        *self = Self {
+            preedit_shown: self.preedit_shown,
+            ..Self::default()
+        };
+        self.take_edit(surface_id)
     }
 }
 
@@ -348,37 +392,50 @@ impl State {
     }
 
     pub(super) fn apply_text_input_state(&mut self, seat_id: &SeatId) {
-        let desired = self.text_input_state.clone();
         let Some(input) = self.input_seats.get_mut(seat_id) else {
             return;
         };
         let Some(text_input) = input.text_input.as_ref() else {
             return;
         };
-
-        let active = desired.as_ref().and_then(|(surface_id, state)| {
-            (input.text_input_surface.as_deref() == Some(surface_id.as_ref())).then_some(state)
-        });
-        if let Some(state) = active {
-            if input.text_input_enabled && input.text_input_state_applied.as_ref() == Some(state) {
-                return;
+        match text_input_update(
+            input.text_input_surface.as_deref(),
+            input
+                .text_input_state_applied
+                .as_ref()
+                .filter(|_| input.text_input_enabled),
+            self.text_input_state.as_ref(),
+        ) {
+            TextInputUpdate::Unchanged => {}
+            TextInputUpdate::Publish(state) => {
+                if !input.text_input_enabled {
+                    text_input.enable();
+                }
+                text_input.set_surrounding_text(
+                    state.surrounding_text.clone(),
+                    state.cursor as i32,
+                    state.anchor as i32,
+                );
+                if let Some(caret) = state.caret {
+                    text_input.set_cursor_rectangle(caret.x, caret.y, caret.width, caret.height);
+                }
+                text_input.commit();
+                input.text_input_enabled = true;
+                input.text_input_state_applied = Some(state.clone());
             }
-            if !input.text_input_enabled {
-                text_input.enable();
+            TextInputUpdate::Disable => {
+                text_input.disable();
+                text_input.commit();
+                input.text_input_enabled = false;
+                input.text_input_state_applied = None;
+                let cleared = input
+                    .text_input_surface
+                    .clone()
+                    .and_then(|surface_id| input.text_input_pending.cancel(surface_id));
+                if let Some(cleared) = cleared {
+                    self.queue_event(seat_id, cleared);
+                }
             }
-            text_input.set_surrounding_text(
-                state.surrounding_text.clone(),
-                state.cursor as i32,
-                state.anchor as i32,
-            );
-            text_input.commit();
-            input.text_input_enabled = true;
-            input.text_input_state_applied = Some(state.clone());
-        } else if input.text_input_enabled {
-            text_input.disable();
-            text_input.commit();
-            input.text_input_enabled = false;
-            input.text_input_state_applied = None;
         }
     }
 
@@ -2100,6 +2157,7 @@ mod text_input_tests {
             commit: Some(Arc::from("候")),
             before_bytes: 3,
             after_bytes: 1,
+            preedit_shown: true,
         };
         let mut enabled = true;
         let mut applied = Some(TextInputState::new("A🙂B", 5, 5));
@@ -2173,6 +2231,7 @@ mod text_input_tests {
             commit: Some(Arc::from("候")),
             before_bytes: 4,
             after_bytes: 1,
+            preedit_shown: false,
         };
 
         let event = pending
@@ -2218,6 +2277,96 @@ mod text_input_tests {
             }
         ));
         assert!(pending.is_empty());
+    }
+
+    fn preedit_of(event: Option<DevWindowEvent>) -> Option<(bool, Option<String>)> {
+        match event? {
+            DevWindowEvent::TextInputEdit {
+                preedit_present,
+                preedit,
+                ..
+            } => Some((preedit_present, preedit.map(|text| text.to_string()))),
+            other => panic!("expected a text-input edit, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn leaving_with_a_visible_preedit_clears_it_once() {
+        let surface: Arc<str> = Arc::from("launcher");
+        let mut pending = PendingTextInput {
+            preedit: Some(Some(Arc::from("候"))),
+            ..PendingTextInput::default()
+        };
+        assert_eq!(
+            preedit_of(pending.take_edit(surface.clone())),
+            Some((true, Some("候".to_string())))
+        );
+        pending.commit = Some(Arc::from("unfinished"));
+
+        let cleared = pending.cancel(surface.clone());
+
+        assert!(matches!(
+            &cleared,
+            Some(DevWindowEvent::TextInputEdit { commit: None, .. })
+        ));
+        assert_eq!(preedit_of(cleared), Some((true, None)));
+        assert!(pending.cancel(surface).is_none());
+    }
+
+    #[test]
+    fn an_empty_done_group_clears_a_visible_preedit() {
+        let surface: Arc<str> = Arc::from("launcher");
+        let mut pending = PendingTextInput {
+            preedit: Some(Some(Arc::from("候"))),
+            ..PendingTextInput::default()
+        };
+        pending.take_edit(surface.clone());
+
+        assert_eq!(preedit_of(pending.take_edit(surface.clone())), Some((true, None)));
+        assert!(pending.take_edit(surface).is_none());
+    }
+
+    #[test]
+    fn a_masked_input_leaves_text_input_disabled() {
+        let plain = TextInputState::new("user", 4, 4);
+        let masked = (
+            Arc::from("lock") as Arc<str>,
+            TextInputState::new("", 0, 0).with_masked(true),
+        );
+        assert_eq!(
+            text_input_update(Some("lock"), None, Some(&masked)),
+            TextInputUpdate::Unchanged
+        );
+        assert_eq!(
+            text_input_update(Some("lock"), Some(&plain), Some(&masked)),
+            TextInputUpdate::Disable
+        );
+    }
+
+    #[test]
+    fn a_moved_caret_is_published_without_a_text_change() {
+        let state = TextInputState::new("user", 4, 4);
+        let moved = (
+            Arc::from("launcher") as Arc<str>,
+            state.clone().with_caret(Some(crate::TextInputCaret {
+                x: 12,
+                y: 8,
+                width: 1,
+                height: 16,
+            })),
+        );
+        assert_eq!(
+            text_input_update(Some("launcher"), Some(&state), Some(&moved)),
+            TextInputUpdate::Publish(&moved.1)
+        );
+        assert_eq!(
+            text_input_update(Some("launcher"), Some(&moved.1), Some(&moved)),
+            TextInputUpdate::Unchanged
+        );
+        assert_eq!(
+            text_input_update(Some("bar"), None, Some(&moved)),
+            TextInputUpdate::Unchanged
+        );
     }
 }
 
