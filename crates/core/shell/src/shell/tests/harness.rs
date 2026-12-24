@@ -149,3 +149,133 @@ fn a_mount_scale_multiplies_the_painted_frame() {
     let (one, two) = (shot(None), shot(Some(2.0)));
     assert_eq!((two.width, two.height), (one.width * 2, one.height * 2));
 }
+
+/// Run `source` as the one test file of the shipped module `name`.
+fn run_inline_tests(name: &str, source: &str) {
+    let _lock = settings_env_lock();
+    let root = repository();
+    let module = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(module.path().join("tests")).unwrap();
+    std::fs::write(module.path().join("tests/inline.test.luau"), source).unwrap();
+    let reports = run_module_tests(
+        &root.join("config/module.json"),
+        module.path(),
+        &format!("@mesh/{name}"),
+        None,
+    );
+    assert_eq!(reports[0].error, None);
+    assert!(!reports[0].outcomes.is_empty());
+    for outcome in &reports[0].outcomes {
+        assert!(outcome.passed, "{}: {:?}", outcome.name, outcome.message);
+    }
+}
+
+/// The rack takes its columns from `surface.work_area`, which the first
+/// render's safe-area pass recomputes.
+#[test]
+fn a_mount_keeps_its_work_area_once_the_surface_reserves_space() {
+    let _lock = settings_env_lock();
+    let root = repository();
+    let reports = run_module_tests(
+        &root.join("config/module.json"),
+        &root.join("modules/frontend/tapedeck-shelf"),
+        "@mesh/tapedeck-shelf",
+        Some("a short output gets a second column"),
+    );
+    let outcomes = reports
+        .iter()
+        .flat_map(|report| &report.outcomes)
+        .collect::<Vec<_>>();
+    assert_eq!(outcomes.len(), 1, "{reports:#?}");
+    assert!(outcomes[0].passed, "{:?}", outcomes[0].message);
+}
+
+#[test]
+fn a_full_output_root_fills_the_output_and_takes_keys() {
+    run_inline_tests(
+        "draftboard-table",
+        r#"local test = require("mesh.test")
+test("the mat ignores the space other surfaces reserve", function(h)
+    local ui = h.mount({ props = { part = "mat" }, output = { width = 1280, height = 720 }, safe_area = { top = 40 } })
+    local mat = ui:find({ ref = "dbMatRoot" }).rect
+    h.expect({ mat.width, mat.height }).equals({ 1280, 720 })
+end)
+test("a typed note is kept over a remount", function(h)
+    local ui = h.mount({ props = { part = "mat" } })
+    ui:find({ ref = "dbJot" }):type("Buy tape")
+    ui:press("Enter")
+    h.expect(ui:all({ class = "db-jot" })).count(1)
+    ui = h.remount()
+    h.expect(ui:all({ class = "db-jot" })).count(1)
+    h.expect(ui:text()).contains("Buy tape")
+    ui = h.mount({ props = { part = "mat" } })
+    h.expect(ui:all({ class = "db-jot" })).count(0)
+end)
+"#,
+    );
+}
+
+#[test]
+fn elements_with_reused_styles_are_found_by_class() {
+    run_inline_tests(
+        "draftboard-table",
+        r#"local test = require("mesh.test")
+test("the day ruler keeps its classes with every service publishing", function(h)
+    local ui = h.mount({ props = { part = "ruler-top" }, services = {
+        ["mesh.wm"] = {
+            active_workspace = 2,
+            workspaces = { { id = 1, name = "", windows = 1 }, { id = 2, name = "", windows = 0 } },
+        },
+        ["mesh.network"] = { kind = "wifi", connectivity = "full", ssid = "Attic", signal = 55, wifi_enabled = true },
+        ["mesh.power"] = { level = 64, charging = false, energy_full_watt_hours = 50 },
+        ["mesh.audio"] = { percent = 40, muted = false },
+        ["mesh.media"] = { title = "Blue Monday", artist = "New Order", player = "mpv", playback_state = "paused", position = 60, length = 240 },
+        ["mesh.notifications"] = { notifications = {
+            { id = 7, app_name = "Mail", summary = "Lunch at noon", body = "Bring the drawings" },
+        } },
+    } })
+    h.advance(600)
+    h.expect(ui:find({ class = "dt-day" }).classes).contains("dt-day")
+end)
+"#,
+    );
+}
+
+#[test]
+fn clicking_a_native_switch_fires_its_change_handler() {
+    run_inline_tests(
+        "dnd-widget",
+        r#"local test = require("mesh.test")
+test("the switch asks for do not disturb", function(h)
+    local ui = h.mount({ props = { panel = true }, services = { ["mesh.notifications"] = { dnd = false } } })
+    h.advance(600)
+    ui:find({ ref = "dndButton" }):tap()
+    ui:find({ class = "dnd-switch" }):click()
+    local calls = ui:calls("mesh.notifications")
+    h.expect(calls).count(1)
+    h.expect(calls[1].method).equals("set_dnd")
+    h.expect(calls[1].args.enabled).equals(true)
+    h.service("mesh.notifications", { available = false })
+    ui:find({ class = "dnd-switch" }):click()
+    h.expect(ui:calls("mesh.notifications")).count(1)
+end)
+"#,
+    );
+}
+
+#[test]
+fn a_full_output_root_leaves_the_reserved_space_free() {
+    run_inline_tests(
+        "monitor-identify",
+        r#"local test = require("mesh.test")
+test("the overlay covers the output less the reserved edges", function(h)
+    local ui = h.mount({
+        output = { width = 1280, height = 720 },
+        safe_area = { top = 40, left = 60 },
+    })
+    local root = ui:find({ class = "identify", hidden = true }).rect
+    h.expect({ root.width, root.height }).equals({ 1220, 680 })
+end)
+"#,
+    );
+}
