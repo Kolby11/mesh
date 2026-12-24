@@ -100,7 +100,7 @@ net = computed(function()
     end
     return {
         glyph = link.icon,
-        label = link.strength .. "%",
+        label = mesh.locale.format_percent(link.strength),
         hint = t("ruler.wifi_hint", { name = link.ssid ~= "" and link.ssid or "Wi-Fi", signal = link.strength }),
     }
 end)
@@ -112,7 +112,7 @@ speaker = computed(function()
     elseif output.muted then
         return { glyph = output.icon, label = t("ruler.muted"), hint = t("ruler.volume_muted_hint") }
     end
-    return { glyph = output.icon, label = output.percent .. "%", hint = t("ruler.volume_hint", { value = output.percent }) }
+    return { glyph = output.icon, label = mesh.locale.format_percent(output.percent), hint = t("ruler.volume_hint", { value = output.percent }) }
 end)
 
 battery = computed(function()
@@ -122,7 +122,7 @@ battery = computed(function()
     end
     return {
         glyph = cell.icon,
-        label = cell.percent .. "%",
+        label = mesh.locale.format_percent(cell.percent),
         hint = t(cell.charging and "ruler.battery_charging" or "ruler.battery", { value = cell.percent }),
         low = cell.low,
     }
