@@ -5,7 +5,7 @@
                 <box class="pp-head-led" />
                 <text class="pp-title">{t("launcher.title")}</text>
                 <box class="pp-fill" />
-                <text class="pp-meta" font-features="tnum">{count_label}</text>
+                <text class="pp-meta" font-features="tnum">{t("launcher.count", { count = #filtered })}</text>
             </row>
             <row class="pp-search">
                 <icon class="pp-search-glyph" name="system-search" size="16" />
@@ -20,7 +20,7 @@
                             <text class="pp-row-meta">{app.freq}</text>
                         </button>
                     {/for}
-                    <text class="pp-empty" hidden={has_results}>{t("launcher.empty")}</text>
+                    <text class="pp-empty" hidden={#filtered > 0}>{t("launcher.empty")}</text>
                 </column>
             </scroll>
         </column>
@@ -28,41 +28,27 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
-local ok, apps = pcall(require, "mesh.apps")
-if not ok then apps = nil end
+local apps = require("mesh.apps")
 
 open = false
 query = ""
-filtered = {}
-count_label = ""
-has_results = false
 
-local catalog = {}
-local revision = 0
-catalog_revision = 0
-
-effect(function()
+local catalog = computed(function()
+    local source = #apps.installed > 0 and apps.installed or apps.apps
     local rows = {}
-    if apps ~= nil then
-        local installed = apps.installed
-        local source = #installed > 0 and installed or apps.apps
-        for _, app in source do
-            rows[#rows + 1] = { key = string.lower(app.name or app.id or ""), id = app.id, name = app.name or app.id or "", running = app.running == true }
-        end
+    for _, app in source do
+        local name = app.name or app.id or ""
+        rows[#rows + 1] = { key = string.lower(name), id = app.id, name = name, running = app.running == true }
     end
-    catalog = rows
-    revision += 1
-    catalog_revision = revision
+    return rows
 end)
 
 -- Each entry reads as a tuned channel: a pseudo-frequency derived from its
 -- position in the list, purely decorative.
-effect(function()
-    local _ = catalog_revision
+filtered = computed(function()
     local needle = string.lower(query)
     local list = {}
-    for _, entry in catalog do
+    for _, entry in catalog() do
         if needle == "" or string.find(entry.key, needle, 1, true) then
             local index = #list + 1
             list[index] = {
@@ -74,9 +60,7 @@ effect(function()
             }
         end
     end
-    filtered = list
-    has_results = #list > 0
-    count_label = t("launcher.count", { count = tostring(#list) })
+    return list
 end)
 
 function onQuery(value)
@@ -90,7 +74,7 @@ function onKey(event)
 end
 
 function onLaunch(id)
-    if apps ~= nil and id then apps.activate(id) end
+    if id then apps.activate(id) end
     open = false
     task.delay(0, function() query = "" end)
 end

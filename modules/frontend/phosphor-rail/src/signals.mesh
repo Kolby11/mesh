@@ -5,10 +5,10 @@
                 <box class="pp-head-led" />
                 <text class="pp-title">{t("signals.title")}</text>
                 <box class="pp-fill" />
-                <button class="pp-chip" class:pp-chip-on={dnd} onclick={onDnd} disabled={not ready} aria-pressed={dnd} aria-label={t("signals.dnd")}>
+                <button class="pp-chip" class:pp-chip-on={status.dnd} onclick={onDnd} disabled={not status.available} aria-pressed={status.dnd} aria-label={t("signals.dnd")}>
                     <text class="pp-chip-text">{t("signals.dnd_short")}</text>
                 </button>
-                <button class="pp-chip" onclick={onClear} disabled={not has_items} aria-label={t("signals.clear")}>
+                <button class="pp-chip" onclick={onClear} disabled={#items == 0} aria-label={t("signals.clear")}>
                     <text class="pp-chip-text">{t("signals.clear_short")}</text>
                 </button>
             </row>
@@ -25,26 +25,20 @@
                         </button>
                     </row>
                 {/for}
-                <text class="pp-empty" hidden={has_items}>{ready and t("signals.empty") or t("signals.offline")}</text>
+                <text class="pp-empty" hidden={#items > 0}>{status.available and t("signals.empty") or t("signals.offline")}</text>
             </column>
         </column>
     </popover>
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local notifications = require("@mesh/notifications/model")
 
 open = false
-ready = false
-dnd = false
-items = {}
-has_items = false
 
-effect(function()
-    local status = notifications.status()
-    ready = status.available
-    dnd = status.dnd
+status = computed(notifications.status)
+
+items = computed(function()
     local list = {}
     for _, note in notifications.list({ limit = 6 }) do
         local stamp = note.time > 0 and mesh.locale.format_time(math.floor(note.time)) or "--:--"
@@ -55,8 +49,7 @@ effect(function()
             body = note.body,
         }
     end
-    items = list
-    has_items = #list > 0
+    return list
 end)
 
 function onDismiss(id) notifications.dismiss(id) end

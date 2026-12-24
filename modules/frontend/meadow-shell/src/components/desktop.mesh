@@ -20,23 +20,19 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
-
-local ok, apps = pcall(require, "mesh.apps")
-if not ok then apps = nil end
-
+local apps = require("mesh.apps")
 local theme = require("mesh.theme")
-has_image = false
-effect(function()
+
+has_image = computed(function()
     local image = theme.backdrop_image
-    has_image = type(image) == "string" and image ~= ""
+    return type(image) == "string" and image ~= ""
 end)
 
 local MAX_SHORTCUTS = 6
 
 shortcuts = computed(function()
     local list = {}
-    if apps ~= nil and apps.available then
+    if apps.available then
         for _, app in apps.apps do
             if app.pinned and #list < MAX_SHORTCUTS then
                 list[#list + 1] = {
@@ -53,7 +49,7 @@ shortcuts = computed(function()
 end)
 
 function onLaunch(id)
-    if apps ~= nil then apps.activate(id) end
+    apps.activate(id)
 end
 
 function onSettings()

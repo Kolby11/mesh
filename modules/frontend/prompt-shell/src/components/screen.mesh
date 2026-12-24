@@ -59,14 +59,7 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
-
-local function optional(name)
-    local ok, service = pcall(require, name)
-    return ok and service or nil
-end
-
-local apps = optional("mesh.apps")
+local apps = require("mesh.apps")
 local workspaces_model = require("@mesh/workspaces/model")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
@@ -88,11 +81,7 @@ local function base_name(name)
 end
 
 files = computed(function()
-    local source = {}
-    if apps ~= nil then
-        local installed = apps.installed
-        source = #installed > 0 and installed or apps.apps
-    end
+    local source = #apps.installed > 0 and apps.installed or apps.apps
     local running_label = t("screen.running")
     local rows = {}
     for _, app in source do
@@ -199,7 +188,7 @@ facts = computed(function()
 end)
 
 function onLaunch(id)
-    if apps ~= nil then apps.activate(id) end
+    apps.activate(id)
 end
 
 function onWorkspace(id)

@@ -31,27 +31,24 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
-local ok, session = pcall(require, "mesh.session")
-if not ok then session = nil end
+local session = require("mesh.session")
 
 open = false
-ready = false
 pending = ""
-ask_text = ""
 
-effect(function()
-    ready = session ~= nil and session.available
+ready = computed(function()
+    return session.available
+end)
+
+ask_text = computed(function()
+    return pending ~= "" and t("end.ask_" .. pending) or ""
 end)
 
 effect(function()
     if not open then pending = "" end
 end)
 
-function onAsk(action)
-    pending = action
-    ask_text = t("end.ask_" .. action)
-end
+function onAsk(action) pending = action end
 
 function onCancel() pending = "" end
 

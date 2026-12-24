@@ -119,7 +119,6 @@
   "out.memory": "Využitá pamäť: {used} z {total} GB",
   "out.disk": "Na disku C je obsadených {used} z {total} GB",
   "out.no_system": "Systémové údaje nie sú pripravené",
-  "out.no_lock": "Zámok relácie nie je dostupný",
   "power.title": "Koniec",
   "power.suspend": "Uspať",
   "power.reboot": "Reštartovať",

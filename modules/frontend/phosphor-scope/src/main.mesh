@@ -9,7 +9,7 @@
                 <row class="ps-header" aria-hidden="true">
                     <text class="ps-caption">{t("scope.header")}</text>
                     <box class="ps-rule" />
-                    <text class="ps-caption">{header_right}</text>
+                    <text class="ps-caption">{radar.header}</text>
                 </row>
 
                 <box class="ps-radar-slot">
@@ -29,15 +29,15 @@
                         <text class="ps-bearing ps-bearing-e" aria-hidden="true">090</text>
                         <text class="ps-bearing ps-bearing-s" aria-hidden="true">180</text>
                         <text class="ps-bearing ps-bearing-w" aria-hidden="true">270</text>
-                        {#for blip in blips key={blip.id}}
+                        {#for blip in radar.blips key={blip.id}}
                             <button class="ps-blip" class:ps-blip-busy={blip.occupied} class:ps-blip-on={blip.active} style:left={blip.left} style:top={blip.top} onclick={onWorkspace(blip.id)} title={blip.label} aria-label={blip.label} aria-pressed={blip.active}>
                                 <box class="ps-blip-core" class:ps-blip-core-busy={blip.occupied} />
                             </button>
                             <text class="ps-blip-tag" class:ps-blip-tag-on={blip.active} style:left={blip.tag_left} style:top={blip.tag_top} aria-hidden="true">{blip.tag}</text>
                         {/for}
                         <column class="ps-radar-hub" aria-hidden="true">
-                            <text class="ps-hub-big">{hub_big}</text>
-                            <text class="ps-hub-small">{hub_small}</text>
+                            <text class="ps-hub-big">{radar.active}</text>
+                            <text class="ps-hub-small">{radar.contacts}</text>
                         </column>
                     </box>
                 </box>
@@ -55,8 +55,8 @@
                         <row class="ps-scope-head">
                             <text class="ps-scope-brand">{t("scope.brand")}</text>
                             <box class="ps-spacer" />
-                            <box class="ps-led" class:ps-led-on={playing} />
-                            <text class="ps-scope-mode">{playing and t("scope.run") or t("scope.hold")}</text>
+                            <box class="ps-led" class:ps-led-on={track.playing} />
+                            <text class="ps-scope-mode">{track.playing and t("scope.run") or t("scope.hold")}</text>
                         </row>
                         <box class="ps-screen">
                             <box class="ps-screen-grid" style:background-image={screen_grid} aria-hidden="true" />
@@ -66,23 +66,23 @@
                             <shape class="ps-trace-cpu" type="polyline" points={cpu_points} aria-hidden="true" />
                             <shape class="ps-trace-glow" type="polyline" points={wave_points} aria-hidden="true" />
                             <shape class="ps-trace" type="polyline" points={wave_points} aria-hidden="true" />
-                            <box class="ps-trigger" style:left={trigger_left} hidden={not media_ready} aria-hidden="true" />
+                            <box class="ps-trigger" style:left={trigger_left} hidden={not track.ready} aria-hidden="true" />
                             <text class="ps-screen-label ps-screen-tl">{t("scope.ch1")}</text>
                             <text class="ps-screen-label ps-screen-tr" font-features="tnum">{time_label}</text>
                             <text class="ps-screen-label ps-screen-bl ps-screen-cpu">{cpu_label}</text>
                         </box>
                         <row class="ps-controls">
                             <column class="ps-track">
-                                <text class="ps-track-title">{track_title}</text>
-                                <text class="ps-track-artist">{track_artist}</text>
+                                <text class="ps-track-title">{track.title}</text>
+                                <text class="ps-track-artist">{track.artist}</text>
                             </column>
-                            <button class="ps-knob" onclick={onPrevious} disabled={not media_ready} title={t("scope.previous")} aria-label={t("scope.previous")}>
+                            <button class="ps-knob" onclick={onPrevious} disabled={not track.ready} title={t("scope.previous")} aria-label={t("scope.previous")}>
                                 <icon class="ps-knob-glyph" name="media-skip-backward" size="18" />
                             </button>
-                            <button class="ps-knob ps-knob-main" onclick={onPlayPause} disabled={not media_ready} title={playing and t("scope.pause") or t("scope.play")} aria-label={playing and t("scope.pause") or t("scope.play")}>
-                                <icon class="ps-knob-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="22" />
+                            <button class="ps-knob ps-knob-main" onclick={onPlayPause} disabled={not track.ready} title={track.playing and t("scope.pause") or t("scope.play")} aria-label={track.playing and t("scope.pause") or t("scope.play")}>
+                                <icon class="ps-knob-glyph" name={track.playing and "media-playback-pause" or "media-playback-start"} size="22" />
                             </button>
-                            <button class="ps-knob" onclick={onNext} disabled={not media_ready} title={t("scope.next")} aria-label={t("scope.next")}>
+                            <button class="ps-knob" onclick={onNext} disabled={not track.ready} title={t("scope.next")} aria-label={t("scope.next")}>
                                 <icon class="ps-knob-glyph" name="media-skip-forward" size="18" />
                             </button>
                         </row>
@@ -95,21 +95,17 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 
-local function optional(name)
-    local ok, service = pcall(require, name)
-    return ok and service or nil
-end
 
 local workspaces = require("@mesh/workspaces/model")
 local media = require("@mesh/media/model")
 local system_model = require("@mesh/system/model")
-local visualizer = optional("mesh.visualizer")
-local settings = optional("mesh.settings")
+local visualizer = require("mesh.visualizer")
+-- Reading settings is an optional capability, so the import can be denied.
+local has_settings, settings = pcall(require, "mesh.settings")
 
 rail_right = computed(function()
-    local layout = settings and type(settings.layout) == "table" and settings.layout or nil
+    local layout = has_settings and type(settings.layout) == "table" and settings.layout or nil
     local dock = layout and type(layout.dock_side) == "table" and layout.dock_side or nil
     return dock ~= nil and dock.value == "right"
 end)
@@ -156,16 +152,10 @@ local function tick_path()
 end
 ticks = tick_path()
 
-blips = {}
-hub_big = "--"
-hub_small = ""
-header_right = ""
-
-effect(function()
+radar = computed(function()
     local state = workspaces.status()
     local items = workspaces.list({ min_slots = SLOTS, max_slots = 10 })
     local highest = #items
-    local active = state.available and state.active or 1
     local list = {}
     local busy = 0
     for _, workspace in items do
@@ -187,44 +177,48 @@ effect(function()
             tag_left = string.format("%dpx", math.floor(x + 14)),
             tag_top = string.format("%dpx", math.floor(y - 26)),
             tag = string.format("WS%02d", id),
-            label = t(windows > 0 and "scope.workspace_busy" or "scope.workspace", { id = tostring(id), count = tostring(windows) }),
+            label = t(windows > 0 and "scope.workspace_busy" or "scope.workspace", { id = id, count = windows }),
         }
     end
-    blips = list
-    hub_big = string.format("%02d", active)
-    hub_small = state.available and t("scope.hub", { busy = tostring(busy), total = tostring(highest) }) or t("scope.hub_offline")
-    header_right = t("scope.header_right", { count = tostring(highest) })
+    return {
+        blips = list,
+        active = string.format("%02d", state.available and state.active or 1),
+        contacts = state.available and t("scope.hub", { busy = busy, total = highest }) or t("scope.hub_offline"),
+        header = t("scope.header_right", { count = highest }),
+    }
 end)
 
-cpu_points = "0,50 100,50"
-cpu_label = ""
-effect(function()
+cpu_points = computed(function()
     local cpu = system_model.cpu()
-    if not cpu.available then
-        cpu_points = "0,92 100,92"
-        cpu_label = t("scope.ch2_offline")
-        return
+    local count = #cpu.history
+    if not cpu.available or count < 2 then return "0,92 100,92" end
+    local points = {}
+    for index, value in cpu.history do
+        local x = (index - 1) / (count - 1) * 100
+        local y = 96 - math.clamp(tonumber(value) or 0, 0, 100) * 0.5
+        points[#points + 1] = string.format("%.1f,%.1f", x, y)
     end
-    local history = cpu.history
-    local count = #history
-    if count < 2 then
-        cpu_points = "0,92 100,92"
-    else
-        local points = {}
-        for index, value in history do
-            local x = (index - 1) / (count - 1) * 100
-            local y = 96 - math.clamp(tonumber(value) or 0, 0, 100) * 0.5
-            points[#points + 1] = string.format("%.1f,%.1f", x, y)
-        end
-        cpu_points = table.concat(points, " ")
-    end
-    cpu_label = t("scope.ch2", { value = tostring(cpu.percent) })
+    return table.concat(points, " ")
 end)
 
-media_ready = false
-playing = false
-track_title = ""
-track_artist = ""
+cpu_label = computed(function()
+    local cpu = system_model.cpu()
+    return cpu.available and t("scope.ch2", { value = cpu.percent }) or t("scope.ch2_offline")
+end)
+
+track = computed(function()
+    local now = media.now_playing()
+    if not now.has_track then
+        return { ready = false, playing = false, title = t("scope.no_signal"), artist = t("scope.no_signal_hint") }
+    end
+    return {
+        ready = true,
+        playing = now.playing,
+        title = now.title,
+        artist = now.artist ~= "" and now.artist or t("scope.unknown_artist"),
+    }
+end)
+
 time_label = ""
 trigger_left = "0%"
 wave_points = "0,50 100,50"
@@ -238,7 +232,7 @@ local SAMPLES = 72
 local phase = 0
 
 local function bars_amplitude(index)
-    if visualizer == nil or visualizer.active ~= true then return nil end
+    if not visualizer.active then return nil end
     local bars = visualizer.bars
     if type(bars) ~= "table" or #bars == 0 then return nil end
     return tonumber(bars[(index - 1) % #bars + 1]) or 0
@@ -249,7 +243,7 @@ local function draw_wave()
     for index = 0, SAMPLES do
         local x = index / SAMPLES
         local y
-        if playing then
+        if track.playing then
             local energy = bars_amplitude(index + 1)
             local amplitude = energy and (0.15 + energy * 0.7) or 0.62
             y = math.sin(x * math.pi * 6 + phase) * 0.55 + math.sin(x * math.pi * 15 - phase * 1.7) * 0.25 + math.sin(x * math.pi * 31 + phase * 2.3) * 0.12
@@ -263,25 +257,19 @@ local function draw_wave()
 end
 
 local function draw_time()
-    if not media_ready then
+    if not track.ready then
         time_label = "--:-- / --:--"
         trigger_left = "0%"
         return
     end
-    local track = media.now_playing()
-    local position, length = track.position, track.length
+    local now = media.now_playing()
+    local position, length = now.position, now.length
     time_label = clockface(position) .. " / " .. (length > 0 and clockface(length) or "--:--")
     trigger_left = length > 0 and string.format("%.2f%%", position / length * 100) or "0%"
 end
 
 local wave_task = nil
 effect(function()
-    local track = media.now_playing()
-    media_ready = track.has_track
-    playing = track.playing
-    track_title = media_ready and track.title or t("scope.no_signal")
-    local artist = media_ready and track.artist or ""
-    track_artist = media_ready and (artist ~= "" and artist or t("scope.unknown_artist")) or t("scope.no_signal_hint")
     draw_time()
     draw_wave()
     if wave_task then
@@ -290,7 +278,7 @@ effect(function()
     end
     -- The trace only animates while a track plays, at a deliberate eight
     -- frames per second; a paused scope holds a still line and costs nothing.
-    if playing then
+    if track.playing then
         local ticks_since_time = 0
         wave_task = task.every(125, function()
             phase += 0.55
@@ -308,9 +296,9 @@ function onWorkspace(id)
     workspaces.focus(id)
 end
 
-function onPlayPause() if media_ready then media.toggle() end end
-function onNext() if media_ready then media.next() end end
-function onPrevious() if media_ready then media.previous() end end
+function onPlayPause() if track.ready then media.toggle() end end
+function onNext() if track.ready then media.next() end end
+function onPrevious() if track.ready then media.previous() end end
 </script>
 
 <style>

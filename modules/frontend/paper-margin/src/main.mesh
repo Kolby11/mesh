@@ -31,13 +31,13 @@
                 </row>
 
                 <text class="pm-label">{t("section.sound")}</text>
-                {#if audio_present}
+                {#if output.available}
                 <row class="pm-sound">
                     <text class="pm-value pm-sound-value">{volume_label}</text>
                     <slider class="pm-slider" min="0" max="100" step="1" value="{volume_value}" onchange={onVolume} aria-label={t("sound.volume")} />
                 </row>
                 <row class="pm-links">
-                    <button class="pm-link" onclick={onMute} aria-pressed={muted}>{muted and t("sound.unmute") or t("sound.mute")}</button>
+                    <button class="pm-link" onclick={onMute} aria-pressed={output.muted}>{output.muted and t("sound.unmute") or t("sound.mute")}</button>
                 </row>
                 {:else}
                 <text class="pm-value pm-italic">{t("sound.unavailable")}</text>
@@ -45,23 +45,23 @@
                 {/if}
 
                 <text class="pm-label">{t("section.listening")}</text>
-                <text class="pm-value pm-italic pm-clip">{media_title}</text>
-                <text class="pm-small pm-clip">{media_artist}</text>
-                <row class="pm-links" hidden={not media_present}>
+                <text class="pm-value pm-italic pm-clip">{track.title}</text>
+                <text class="pm-small pm-clip">{track.artist}</text>
+                <row class="pm-links" hidden={not track.present}>
                     <button class="pm-link" onclick={onPrevious}>{t("media.previous")}</button>
-                    <button class="pm-link pm-link-strong" onclick={onPlayPause}>{media_playing and t("media.pause") or t("media.play")}</button>
+                    <button class="pm-link pm-link-strong" onclick={onPlayPause}>{track.playing and t("media.pause") or t("media.play")}</button>
                     <button class="pm-link" onclick={onNext}>{t("media.next")}</button>
                 </row>
 
                 <text class="pm-label">{t("section.state")}</text>
-                <text class="pm-small" hidden={not power_present} class:pm-alert={battery_low}>{battery_label}</text>
+                <text class="pm-small" hidden={not battery.present} class:pm-alert={battery.low}>{battery_label}</text>
                 <text class="pm-small pm-clip">{network_label}</text>
 
                 <text class="pm-label">{t("section.letters")}</text>
                 <row class="pm-links">
                     <text class="pm-small">{letters_label}</text>
                     <box class="pm-fill" />
-                    <button class="pm-link" onclick={onDnd} aria-pressed={dnd}>{dnd and t("letters.allow") or t("letters.quiet")}</button>
+                    <button class="pm-link" onclick={onDnd} aria-pressed={letters.dnd}>{letters.dnd and t("letters.allow") or t("letters.quiet")}</button>
                 </row>
 
                 <box class="pm-fill" />
@@ -82,7 +82,6 @@
 <script lang="luau">
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
-local t = import("mesh.i18n", "t")
 local clock_model = require("@mesh/clock/model")
 local workspaces = require("@mesh/workspaces/model")
 local audio = require("@mesh/audio/model")
@@ -98,95 +97,56 @@ open = false
 launcher = nil
 drawer_height = "100%"
 
-places = {}
-day_label = ""
-date_label = ""
-audio_present = false
-volume_value = 0
-volume_label = "—"
-muted = false
-media_present = false
-media_playing = false
-media_title = ""
-media_artist = ""
-power_present = false
-battery_low = false
-battery_label = ""
-network_label = ""
-letters_label = ""
-dnd = false
-
-effect(function()
+places = computed(function()
     local list = {}
     for _, workspace in workspaces.list({ min_slots = 5, max_slots = #NUMERALS }) do
         list[#list + 1] = {
             id = workspace.id,
             numeral = NUMERALS[workspace.id],
-            label = t("places.workspace", { id = tostring(workspace.id) }),
+            label = t("places.workspace", { id = workspace.id }),
             active = workspace.active,
             occupied = workspace.occupied,
         }
     end
-    places = list
+    return list
 end)
 
-effect(function()
-    local output = audio.volume()
-    audio_present = output.available
-    volume_value = output.percent
-    muted = output.muted
-    volume_label = not audio_present and "—" or muted and t("sound.muted") or string.format("%d%%", volume_value)
+output = computed(audio.volume)
+volume_value = computed(function() return output.percent end)
+volume_label = computed(function()
+    return output.muted and t("sound.muted") or string.format("%d%%", output.percent)
 end)
 
-effect(function()
-    local track = media.now_playing()
-    media_present = track.has_track
-    if not media_present then
-        media_title = t("media.none")
-        media_artist = ""
-        media_playing = false
-        return
+track = computed(function()
+    local now = media.now_playing()
+    if not now.has_track then
+        return { present = false, playing = false, title = t("media.none"), artist = "" }
     end
-    media_playing = track.playing
-    media_title = track.title
-    media_artist = track.artist ~= "" and track.artist or track.player
+    return { present = true, playing = now.playing, title = now.title, artist = now.artist ~= "" and now.artist or now.player }
 end)
 
-effect(function()
-    local cell = power.battery()
-    power_present = cell.present
-    if not power_present then return end
-    battery_low = cell.low
-    battery_label = t(cell.charging and "state.battery_charging" or "state.battery", { value = tostring(cell.percent) })
+battery = computed(power.battery)
+battery_label = computed(function()
+    return t(battery.charging and "state.battery_charging" or "state.battery", { value = battery.percent })
 end)
 
-effect(function()
+network_label = computed(function()
     local link = network.status()
-    if not link.connected then
-        network_label = t("state.offline")
-    elseif link.kind == "ethernet" then
-        network_label = t("state.wired")
-    else
-        local name = link.ssid ~= "" and link.ssid or t("state.wifi")
-        network_label = t("state.wifi_value", { name = name, signal = tostring(link.strength) })
-    end
+    if not link.connected then return t("state.offline") end
+    if link.kind == "ethernet" then return t("state.wired") end
+    return t("state.wifi_value", { name = link.ssid ~= "" and link.ssid or t("state.wifi"), signal = link.strength })
 end)
 
-effect(function()
-    local status = notifications.status()
-    local count = status.count
-    dnd = status.dnd
-    letters_label = count == 1 and t("letters.one") or t("letters.count", { count = tostring(count) })
+letters = computed(notifications.status)
+letters_label = computed(function()
+    return letters.count == 1 and t("letters.one") or t("letters.count", { count = letters.count })
 end)
 
-local function tick()
-    local parts = clock_model.parts()
-    day_label = parts.weekday_name
-    date_label = mesh.locale.format_date(parts.now, "long")
-end
+now = os.time()
+task.every(60000, function() now = os.time() end, { align = "minute" })
 
-tick()
-task.every(60000, tick, { align = "minute" })
+day_label = computed(function() return clock_model.parts(now).weekday_name end)
+date_label = computed(function() return mesh.locale.format_date(now, "long") end)
 
 local closing = nil
 

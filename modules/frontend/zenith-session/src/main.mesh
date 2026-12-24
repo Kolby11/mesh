@@ -24,28 +24,20 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
-
-local function optional(name)
-    local ok, service = pcall(require, name)
-    return ok and service or nil
-end
-
-local session = optional("mesh.session")
-local settings = optional("mesh.settings")
+local session = require("mesh.session")
+-- Reading settings is an optional capability, so the import can be denied.
+local has_settings, settings = pcall(require, "mesh.settings")
 
 local SURFACE = "@mesh/zenith-session"
 
-available = false
-
-rail_right = computed(function()
-    local layout = settings and type(settings.layout) == "table" and settings.layout or nil
-    local dock = layout and type(layout.dock_side) == "table" and layout.dock_side or nil
-    return dock ~= nil and dock.value == "right"
+available = computed(function()
+    return session.available
 end)
 
-effect(function()
-    available = session ~= nil and session.available
+rail_right = computed(function()
+    local layout = has_settings and type(settings.layout) == "table" and settings.layout or nil
+    local dock = layout and type(layout.dock_side) == "table" and layout.dock_side or nil
+    return dock ~= nil and dock.value == "right"
 end)
 
 local function run(action)
@@ -54,9 +46,9 @@ local function run(action)
     action()
 end
 
-function onSuspend() run(session and session.suspend) end
-function onReboot() run(session and session.reboot) end
-function onPoweroff() run(session and session.poweroff) end
+function onSuspend() run(session.suspend) end
+function onReboot() run(session.reboot) end
+function onPoweroff() run(session.poweroff) end
 
 function onClose()
     mesh.shell.hide_surface(SURFACE)
