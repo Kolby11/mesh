@@ -383,3 +383,24 @@ scroll::thumb {
     --tile-track: rgba(12,21,31,0.36);
   }
 }
+
+/* Menus and dialogs are panes of the same glass as the panels, with a lit top edge. */
+@module "@mesh/overlay-kit" {
+  :root {
+    --overlay-surface: var(--material-surface-panel);
+    --overlay-backdrop: var(--material-backdrop-panel);
+    --overlay-border: #ffffff2e;
+    --overlay-radius: 18px;
+    --overlay-shadow: 0 30px 80px #000000aa, inset 0 1px 0 #ffffff55;
+    --overlay-item-radius: 8px;
+    --overlay-item-hover: #ffffff22;
+    --overlay-button-radius: 12px;
+    --overlay-button-fill: #ffffff22;
+    --overlay-button-hover: #ffffff33;
+    --overlay-button-border: #ffffff2e;
+    --overlay-button-shadow: inset 0 1px 0 #ffffff33;
+    --overlay-field-fill: #0b0f1a99;
+    --overlay-field-border: #ffffff2e;
+    --overlay-field-radius: 12px;
+  }
+}

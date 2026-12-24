@@ -1,0 +1,132 @@
+<template>
+    <column class="ok-gallery" aria-label={t("gallery.title")}>
+        <text class="ok-gallery-title">{t("gallery.title")}</text>
+        <button class="ok-gallery-sample" ref="okSample" onclick={openSample} onauxdown={onSamplePress} onkeydown={onSampleKey} aria-haspopup="true" aria-label={t("gallery.sample")}>
+            <text class="ok-gallery-sample-text">{t("gallery.sample")}</text>
+        </button>
+        <text class="ok-gallery-result" role="status">{result}</text>
+        <ContextMenu bind:this={menu} label={t("gallery.menu")} items={menu_items} onpick={onPick} />
+        <OverlayDialog
+            bind:this={rename_dialog}
+            name="okGalleryRename"
+            side="right"
+            title={t("gallery.rename_title")}
+            field_label={t("gallery.rename_field")}
+            confirm_label={t("gallery.rename")}
+            error={rename_error}
+            onconfirm={onRename}
+        >
+            <text class="ok-gallery-note">{t("gallery.rename_note")}</text>
+        </OverlayDialog>
+        <OverlayDialog
+            bind:this={remove_dialog}
+            name="okGalleryRemove"
+            side="right"
+            tone="danger"
+            title={t("gallery.remove_title")}
+            message={t("gallery.remove_message")}
+            confirm_label={t("gallery.remove")}
+            onconfirm={onRemove}
+        />
+    </column>
+</template>
+
+<script lang="luau">
+-- A sample context menu and the two dialog forms, for theme authors and for
+-- the kit's own tests.
+local ContextMenu = require("./menu.mesh")
+local OverlayDialog = require("./dialog.mesh")
+
+menu = nil
+rename_dialog = nil
+remove_dialog = nil
+result = ""
+rename_error = ""
+name = "Mixtape"
+
+menu_items = computed(function()
+    return {
+        { id = "open", label = t("gallery.open"), hint = "Enter" },
+        { id = "open_with", label = t("gallery.open_with"), disabled = true },
+        { separator = true },
+        { id = "rename", label = t("gallery.rename"), hint = "F2" },
+        { id = "remove", label = t("gallery.remove"), hint = "Del", danger = true },
+    }
+end)
+
+function openSample()
+    result = t("gallery.picked", { item = "open" })
+end
+
+function openMenu()
+    menu.show("okSample")
+end
+
+function onSamplePress(event)
+    if event.pointer.button ~= 0x111 then return end
+    local bounds = event.current_target.bounds
+    menu.show("okSample", event.pointer.x - bounds.left, event.pointer.y - bounds.top)
+end
+
+function onSampleKey(event)
+    if event.key == "ContextMenu" or (event.key == "F10" and event.modifiers.shift) then openMenu() end
+end
+
+-- True tells the menu a dialog took over, so it leaves focus to the dialog.
+function onPick(id)
+    if id == "rename" then
+        rename_error = ""
+        rename_dialog.show("okSample", name)
+        return true
+    elseif id == "remove" then
+        remove_dialog.show("okSample")
+        return true
+    end
+    result = t("gallery.picked", { item = id })
+    return false
+end
+
+function onRename(value)
+    if value == "" then
+        rename_error = t("gallery.rename_empty")
+        return
+    end
+    name = value
+    result = t("gallery.renamed", { name = value })
+    rename_dialog.close()
+end
+
+function onRemove()
+    result = t("gallery.removed")
+    remove_dialog.close()
+end
+</script>
+
+<style>
+    .ok-gallery {
+        width: 320px;
+        padding: 20px;
+        gap: 12px;
+        background: var(--color-surface);
+        color: var(--color-on-surface);
+        font-family: var(--typography-family);
+    }
+
+    .ok-gallery-title { height: auto; font-size: 16px; font-weight: 700; }
+
+    .ok-gallery-sample {
+        width: 100%;
+        height: 44px;
+        padding: 0 14px;
+        align-items: center;
+        border: 1px solid var(--color-outline-variant);
+        border-radius: var(--radius-md);
+        background: var(--color-surface-container-high);
+    }
+
+    .ok-gallery-sample-text { height: auto; font-size: 14px; }
+
+    .ok-gallery-note { height: auto; font-size: 12px; color: var(--overlay-text-muted); }
+
+    .ok-gallery-result { height: auto; min-height: 18px; font-size: 12px; color: var(--color-on-surface-variant); }
+</style>

@@ -1,0 +1,41 @@
+{
+  "name": "@mesh/xdg-places",
+  "version": "0.1.0",
+  "description": "The home directory, the XDG user directories that exist and the user's own shortcuts to folders and files. Reads user-dirs.dirs and never writes it; shortcuts live in the provider's storage.",
+  "private": true,
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "backend",
+    "uses": {
+      "capabilities": [
+        "exec.argv:sh:[\"-c\",\"if [ \\\"$1\\\" = dirs ]; then\\n    printf '%s\\\\n' \\\"$HOME\\\"\\n    f=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs\\\"\\n    [ -r \\\"$f\\\" ] && head -c 16384 -- \\\"$f\\\"\\n    exit 0\\nfi\\nset -f\\nIFS='\\n'\\nfor p in $2; do\\n    if [ -d \\\"$p\\\" ]; then printf 'd\\\\n'\\n    elif [ -f \\\"$p\\\" ]; then printf 'f\\\\n'\\n    else printf 'x\\\\n'\\n    fi\\ndone\",\"sh\",\"*\",\"*\"]"
+      ],
+      "optionalCapabilities": [
+        "exec.argv:sh:[\"-c\",\"command -v xdg-open >/dev/null 2>&1 || exit 4\\nif command -v setsid >/dev/null 2>&1; then\\n    setsid -f xdg-open \\\"$1\\\" </dev/null >/dev/null 2>&1\\nelse\\n    xdg-open \\\"$1\\\" </dev/null >/dev/null 2>&1 &\\nfi\",\"sh\",\"*\"]"
+      ],
+      "binaries": [
+        {
+          "name": "xdg-open",
+          "reason": "Open a folder or file with its default application.",
+          "packages": {
+            "arch": "xdg-utils",
+            "nixos": "xdg-utils"
+          }
+        }
+      ],
+      "modules": {
+        "@mesh/places-interface": "^1.0.0"
+      }
+    },
+    "entry": "src/main.luau",
+    "implements": [
+      {
+        "interface": "mesh.places",
+        "version": "1.0",
+        "provider": "xdg",
+        "label": "XDG user directories",
+        "priority": 100
+      }
+    ]
+  }
+}
