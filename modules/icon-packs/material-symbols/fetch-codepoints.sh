@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Fetch the authoritative Material Symbols font, codepoints map, and license
 # from Google's repository. The repo map ships as `name codepoint` text; we
-# transform it to the JSON shape MESH's icon resolver expects.
+# transform it to the JSON shape MESH's icon resolver expects. The font keeps
+# every mapped glyph and all four axes; see UPSTREAM.md for what is removed.
 #
 # Usage:
 #   ./fetch-codepoints.sh
 #
-# Requires: curl, awk
+# Requires: curl, awk, and pyftsubset from fontTools, for example
+#   nix shell nixpkgs#python3Packages.fonttools -c ./fetch-codepoints.sh
 set -euo pipefail
 
 UPSTREAM_COMMIT="819d78680a849ceef4c78f863d8753e3160b7c89"
@@ -20,12 +22,18 @@ OUT="${PACK_DIR}/codepoints.json"
 FONT_OUT="${PACK_DIR}/assets/MaterialSymbolsRounded.ttf"
 LICENSE_OUT="${PACK_DIR}/LICENSE.google-material-icons"
 TMP="$(mktemp)"
-trap 'rm -f "$TMP"' EXIT
+FONT_TMP="$(mktemp)"
+trap 'rm -f "$TMP" "$FONT_TMP"' EXIT
 
 mkdir -p "${PACK_DIR}/assets"
 curl -fsSL "$CODEPOINTS_URL" -o "$TMP"
-curl -fsSL "$FONT_URL" -o "$FONT_OUT"
+curl -fsSL "$FONT_URL" -o "$FONT_TMP"
 curl -fsSL "$LICENSE_URL" -o "$LICENSE_OUT"
+
+# `--layout-features=` drops the ligature and `.fill` substitutions, which MESH
+# never applies: it draws the glyph mapped to a codepoint and sets FILL itself.
+pyftsubset "$FONT_TMP" --unicodes='*' --layout-features= --notdef-outline \
+  --name-IDs='*' --no-glyph-names --output-file="$FONT_OUT"
 
 awk '
   function hex_to_int(hex,    digits, value, i, digit) {
