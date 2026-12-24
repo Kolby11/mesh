@@ -2,17 +2,18 @@
 --
 -- Workspace records come from the compositor's ext-workspace protocol.
 -- Hyprland's request socket (.socket.sock) adds window counts and monitor
--- names, and its event socket (.socket2.sock) reports focus and window
--- changes, so the idle path spawns no processes. Without `net.socket` the
--- active window falls back to hyprctl and the event stream to socat/nc;
--- window counts are then unavailable. A safety-net poll covers events the
--- streams miss.
+-- names and the window list, and its event socket (.socket2.sock) reports
+-- focus and window changes, so the idle path spawns no processes. Without
+-- `net.socket` the active window falls back to hyprctl and the event stream
+-- to socat/nc; window counts and the window list are then unavailable. A
+-- safety-net poll covers events the streams miss.
 
 state = {
     available = false,
     active_workspace = 1,
     active_window = nil,
     workspaces = {},
+    windows = nil,
 }
 
 local stream_active = false
@@ -40,6 +41,24 @@ local EXT_HIDDEN = 4
 -- slow safety net once events arrive on their own.
 local FALLBACK_POLL_MS = 500
 local SAFETY_POLL_MS = 30000
+-- One window query answers every open, close, move and focus event of a burst.
+local WINDOW_BURST_MS = 50
+-- Terminals and browsers can retitle many times a second; a change of titles
+-- alone publishes at most this often.
+local TITLE_INTERVAL_MS = 500
+
+-- Open windows, most recently focused first; nil while they cannot be read.
+-- Kept outside `state` because stream callbacks replace that table after
+-- suspending on a query.
+local window_list = nil
+local focused_window = nil
+-- Titles from windowtitlev2 events, by window ID, that no publication has
+-- applied yet.
+local pending_titles = {}
+local window_refresh_pending = false
+local title_flush_pending = false
+local window_reads = 0
+local applied_window_read = 0
 
 local function log_info(msg)
     mesh.log.info("[hyprland-wm] " .. msg)
@@ -74,13 +93,26 @@ local function parse_active_workspace(stdout)
     return nil
 end
 
+local function clean_title(title)
+    return type(title) == "string" and (title:gsub("[\r\n]", " ")) or ""
+end
+
+-- Event payloads carry addresses without the 0x prefix that queries use.
+local function window_id(address)
+    local digits = type(address) == "string" and address:gsub("^0x", ""):match("^%x+$")
+    if digits and digits:find("[^0]") then
+        return "0x" .. digits:lower()
+    end
+    return nil
+end
+
 local function parse_active_window(stdout)
     local window = decode_record(stdout)
     if window == nil then
         return nil
     end
     local class = type(window.class) == "string" and window.class or ""
-    local title = type(window.title) == "string" and window.title:gsub("[\r\n]", " ") or ""
+    local title = clean_title(window.title)
     if class == "" and title == "" then
         return nil
     end
@@ -157,6 +189,121 @@ local function query_workspaces()
     return list
 end
 
+local function parse_windows(stdout)
+    local records = decode_record(stdout)
+    if records == nil then
+        return nil
+    end
+    local list = {}
+    for _, client in records do
+        local id = type(client) == "table" and window_id(client.address)
+        if id and client.mapped ~= false then
+            local app = type(client.class) == "string" and client.class or ""
+            local title = clean_title(client.title)
+            local workspace = type(client.workspace) == "table" and client.workspace.id
+            local history = client.focusHistoryID
+            if app ~= "" or title ~= "" then
+                list[#list + 1] = {
+                    id = id, title = title, app = app,
+                    workspace = type(workspace) == "number" and workspace % 1 == 0 and workspace or nil,
+                    -- A window that never had focus reports a negative position.
+                    focus_order = type(history) == "number" and history >= 0 and history or math.huge,
+                    focused = id == focused_window,
+                }
+            end
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.focus_order ~= b.focus_order then
+            return a.focus_order < b.focus_order
+        end
+        return a.id < b.id
+    end)
+    for index, window in list do
+        window.focus_order = index - 1
+    end
+    return list
+end
+
+local function window_lists_equal(a, b)
+    if a == nil or b == nil or #a ~= #b then
+        return a == b
+    end
+    for index, left in a do
+        local right = b[index]
+        if left.id ~= right.id or left.title ~= right.title or left.app ~= right.app
+            or left.workspace ~= right.workspace or left.focused ~= right.focused then
+            return false
+        end
+    end
+    return true
+end
+
+local function publish_windows(list)
+    if window_lists_equal(window_list, list) then
+        return
+    end
+    window_list = list
+    state.windows = state.available and list or nil
+end
+
+-- A failed query keeps the last list. Refreshes can overlap while Hyprland is
+-- slow, so an older reply never replaces a newer one.
+local function refresh_windows()
+    window_reads += 1
+    local read = window_reads
+    -- The reply includes these titles; ones that arrive during the query may
+    -- be newer than it.
+    pending_titles = {}
+    local reply = socket_query("clients")
+    local list = reply and parse_windows(reply)
+    if list and socket_dir and read > applied_window_read then
+        applied_window_read = read
+        publish_windows(list)
+    end
+end
+
+local function schedule_window_refresh()
+    if window_refresh_pending or not socket_dir then
+        return
+    end
+    window_refresh_pending = true
+    task.delay(WINDOW_BURST_MS, function()
+        window_refresh_pending = false
+        refresh_windows()
+    end)
+end
+
+local function apply_pending_titles()
+    local titles = pending_titles
+    pending_titles = {}
+    if window_list == nil or next(titles) == nil then
+        return
+    end
+    local list = {}
+    for index, window in window_list do
+        local copy = table.clone(window)
+        copy.title = titles[window.id] or window.title
+        list[index] = copy
+    end
+    publish_windows(list)
+end
+
+local function note_title(id, title)
+    if not socket_dir then
+        return
+    end
+    pending_titles[id] = clean_title(title)
+    if title_flush_pending then
+        return
+    end
+    title_flush_pending = true
+    task.delay(TITLE_INTERVAL_MS, function()
+        title_flush_pending = false
+        apply_pending_titles()
+    end)
+end
+
 -- Hyprland reports each workspace's ID as its only ext-workspace coordinate,
 -- as an unsigned value; named workspaces have negative IDs.
 local function hyprland_id(handle)
@@ -229,6 +376,8 @@ local function read_state()
     local win_result = query_active_window()
     if win_result.success then
         active_window = parse_active_window(win_result.stdout or "")
+        local record = decode_record(win_result.stdout or "")
+        focused_window = record and window_id(record.address)
     end
 
     return {
@@ -273,6 +422,7 @@ local function commit_state(self, next_state)
         }
     end
     next_state.workspaces = workspaces
+    next_state.windows = next_state.available and window_list or nil
     local previous = state
     local availability_changed = previous.available ~= next_state.available
     local workspace_changed = previous.active_workspace ~= next_state.active_workspace
@@ -431,6 +581,7 @@ function start(self)
     end
 
     refresh_state(self)
+    refresh_windows()
 end
 
 -- The event stream ended (compositor restart or socket error). Return to the
@@ -445,6 +596,7 @@ function on_stream_closed(self, program, _success)
         ext_ready = false
         ext_handles = {}
         refresh_state(self)
+        schedule_window_refresh()
         return
     end
     if program ~= stream_program then
@@ -454,6 +606,8 @@ function on_stream_closed(self, program, _success)
     stream_active = false
     stream_program = nil
     socket_dir = nil
+    pending_titles = {}
+    publish_windows(nil)
     mesh.service.set_poll_interval(FALLBACK_POLL_MS)
 end
 
@@ -461,6 +615,7 @@ local unavailable_polls = 0
 
 function on_poll(self)
     refresh_state(self)
+    refresh_windows()
     if stream_active or not instance then return end
     -- Without a compositor to answer, each poll only spawns failing helpers.
     unavailable_polls = state.available and 0 or unavailable_polls + 1
@@ -522,6 +677,33 @@ local WORKSPACE_LIST_EVENTS = {
     moveworkspace = true,
     moveworkspacev2 = true,
 }
+
+local WINDOW_LIST_EVENTS = {
+    openwindow = true,
+    closewindow = true,
+    movewindow = true,
+    movewindowv2 = true,
+}
+
+local function on_window_event(event, payload)
+    if WINDOW_LIST_EVENTS[event] then
+        schedule_window_refresh()
+    elseif event == "activewindowv2" then
+        -- Hyprland repeats this event whenever the focused window's title
+        -- changes; only a different window alters the focus order.
+        local id = window_id(payload)
+        if id ~= focused_window then
+            focused_window = id
+            schedule_window_refresh()
+        end
+    elseif event == "windowtitlev2" then
+        local address, title = payload:match("^(%x+),(.*)$")
+        local id = window_id(address)
+        if id then
+            note_title(id, title)
+        end
+    end
+end
 
 local function parse_active_window_event(payload)
     local class, title = payload:match("^(.-),(.*)$")
@@ -600,6 +782,7 @@ function on_stream_line(self, program, line)
         reapply_glass()
         return
     end
+    on_window_event(event, payload)
 
     local active_window = nil
     local has_active_window_payload = false
@@ -719,6 +902,38 @@ function on_command_focus_workspace(self)
     -- publish the old workspace and make the UI switch back. The event stream
     -- (with the polling fallback) supplies the authoritative update.
     return { ok = result.success, error = result.stderr }
+end
+
+-- Only an ID from the published list reaches the dispatcher. That list needs
+-- the request socket, so the dispatch goes there too and needs no hyprctl
+-- grant.
+function on_command_focus_window(self)
+    local id = window_id(mesh.service.payload().id)
+    local known = false
+    for _, window in window_list or {} do
+        known = known or window.id == id
+    end
+    if not id or not known or not socket_dir then
+        return { ok = false, error = "unknown window id" }
+    end
+    -- Hyprland 0.55 replaced the legacy dispatcher arguments with Lua
+    -- expressions; older versions reject the first form.
+    local reply = nil
+    for _, request in {
+        'hl.dsp.focus({ window = "address:' .. id .. '" })',
+        "focuswindow address:" .. id,
+    } do
+        reply = mesh.socket_request(socket_dir .. "/.socket.sock", "/dispatch " .. request)
+        if reply.success and trim(reply.response) == "ok" then
+            return { ok = true }
+        end
+        if not reply.success or not socket_dir then
+            break
+        end
+    end
+    local message = reply.success and trim(reply.response) or trim(reply.error)
+    log_warn("window dispatch failed: " .. message)
+    return { ok = false, error = message }
 end
 
 -- A negative value restores the presets in the Hyprland config.

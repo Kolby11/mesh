@@ -7859,6 +7859,7 @@ fn bundled_providers_pass_their_mocked_host_checks() {
         ("bluetoothctl-bluetooth", "bluetooth-scan-start"),
         ("bluetoothctl-bluetooth", "bluetooth-bus-read"),
         ("hyprland-apps", "apps-window-events"),
+        ("hyprland-wm", "wm-window-list"),
     ] {
         // One chunk: Luau may cache `mesh` and `os` lookups across chunks, which
         // would hide functions a check replaces.

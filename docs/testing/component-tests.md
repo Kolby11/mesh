@@ -33,6 +33,9 @@ test as the only root. Nothing touches the running desktop or your settings:
   `h.service` and whose calls you read with `ui:calls`. Interfaces the shell
   provides (`mesh.settings`, `mesh.theme`, `mesh.packages`, …) are the real
   ones over a private settings file.
+  `service:supports(feature)` answers for the provider the graph selects; an
+  interface the module uses optionally has one only when the root graph's
+  `mesh.providers` names it.
 - **Held time.** The clock does not move unless the test calls
   `h.advance(ms)`, which runs `task.delay`/`task.every` callbacks,
   transitions and animations frame by frame. `os.time()`, `os.date()`,

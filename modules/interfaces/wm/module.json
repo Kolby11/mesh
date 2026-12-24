@@ -1,13 +1,13 @@
 {
   "name": "@mesh/wm-interface",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Standard wm service contract, independent of its providers.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.wm",
-      "version": "1.2",
+      "version": "1.3",
       "domain": "wm",
       "relationship": "base",
       "contract": {
@@ -29,6 +29,10 @@
             "type": "Workspace[]",
             "default": [],
             "description": "List of known workspaces"
+          },
+          "windows": {
+            "type": "Window[]?",
+            "description": "Open windows, most recently focused first; nil when the provider cannot list them, empty when none are open"
           }
         },
         "methods": {
@@ -41,6 +45,9 @@
           },
           "set_glass_enabled": {
             "signature": "(enabled: boolean) -> Result"
+          },
+          "focus_window": {
+            "signature": "(id: string) -> Result"
           }
         },
         "events": {
@@ -57,11 +64,25 @@
             "visible": "boolean?",
             "focused": "boolean?",
             "urgent": "boolean?"
+          },
+          "Window": {
+            "id": "string",
+            "title": "string",
+            "app": "string",
+            "workspace": "int?",
+            "focus_order": "int",
+            "focused": "boolean"
           }
         },
         "capabilities": {
           "required": ["service.wm.read"],
           "optional": ["service.wm.control"]
+        },
+        "features": {
+          "window-list": {
+            "description": "Lists open windows and focuses one by ID",
+            "members": ["windows", "focus_window"]
+          }
         }
       }
     }

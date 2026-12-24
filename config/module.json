@@ -13,7 +13,8 @@
     "modulesDir": "../modules",
     "providers": {
       "mesh.audio": "@mesh/pipewire-audio",
-      "mesh.brightness": "@mesh/backlight-brightness"
+      "mesh.brightness": "@mesh/backlight-brightness",
+      "mesh.wm": "@mesh/hyprland-wm"
     },
     "capabilityApprovals": {
       "@mesh/glass-selector": ["shell.surface", "theme.read", "locale.read", "service.packages.read", "service.packages.control"],

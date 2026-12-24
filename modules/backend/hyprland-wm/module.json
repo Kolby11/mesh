@@ -1,6 +1,6 @@
 {
   "name": "@mesh/hyprland-wm",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Hyprland compositor backend \u2014 workspace state over ext-workspace, window state over Hyprland's IPC sockets.",
   "private": true,
   "mesh": {
@@ -56,7 +56,7 @@
         }
       ],
       "modules": {
-        "@mesh/wm-interface": "^1.2.0"
+        "@mesh/wm-interface": "^1.3.0"
       }
     },
     "i18n": {
@@ -69,10 +69,11 @@
     "implements": [
       {
         "interface": "mesh.wm",
-        "version": "1.2",
+        "version": "1.3",
         "provider": "hyprland",
         "label": "Hyprland",
-        "priority": 100
+        "priority": 100,
+        "features": ["window-list"]
       }
     ]
   }

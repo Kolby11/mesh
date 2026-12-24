@@ -144,3 +144,174 @@ test("rows are named in Slovak with plural forms", function(h)
     h.expect(names(ui)).contains("Text Editor 1 okno")
     h.expect(ui:text()).contains("Prepnúť okno")
 end)
+
+local function window(id, app_id, title, workspace, order)
+    return { id = id, app = app_id, title = title, workspace = workspace, focus_order = order, focused = order == 0 }
+end
+
+local function windowed(h, windows, options)
+    local services = {
+        ["mesh.apps"] = {
+            apps = {
+                app("firefox", "Firefox"),
+                app("kitty", "Kitty Terminal", { focused = true, windows = 2 }),
+                app("org.gnome.TextEditor", "Text Editor"),
+            },
+        },
+        ["mesh.wm"] = {
+            active_workspace = 1,
+            active_window = { title = "~/src", class = "kitty" },
+            workspaces = { { id = 1, name = "1", windows = 2 }, { id = 3, name = "code", windows = 2 } },
+            windows = windows or {
+                window("0xa", "kitty", "~/src", 1, 0),
+                window("0xb", "kitty", "logs", 3, 1),
+                window("0xc", "firefox", "MESH", 1, 2),
+                window("0xd", "TextEditor", "notes.md", 3, 3),
+            },
+        },
+    }
+    local mount = { services = services }
+    for key, value in options or {} do mount[key] = value end
+    return h.mount(mount)
+end
+
+test("each window is a row in most recently used order", function(h)
+    local ui = windowed(h)
+    h.expect(names(ui)).equals({
+        "~/src Kitty Terminal Workspace 1",
+        "logs Kitty Terminal Workspace code",
+        "MESH Firefox Workspace 1",
+        "notes.md Text Editor Workspace code",
+    })
+    h.expect(ui:find({ class = "row-current" }).name).contains("~/src")
+    h.expect(selected(ui)).contains("logs")
+    h.expect(ui:find({ class = "row-selected" }).focused).truthy()
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("the window selection wraps both ways", function(h)
+    local ui = windowed(h)
+    ui:press("ArrowUp")
+    h.expect(selected(ui)).contains("~/src")
+    ui:press("ArrowUp")
+    h.expect(selected(ui)).contains("notes.md")
+    ui:press("ArrowDown")
+    h.expect(selected(ui)).contains("~/src")
+end)
+
+-- `service.wm.control` is an optional grant. The shell answers a denied call
+-- without dispatching it, so no `mesh.wm` call means the grant is missing.
+local function expect_switched(h, ui, id, app_id)
+    local focused = ui:calls("mesh.wm")
+    if #focused > 0 then
+        h.expect(focused).count(1)
+        h.expect({ focused[1].method, focused[1].args, focused[1].status }).equals({ "focus_window", { id = id }, "completed" })
+        h.expect(ui:calls("mesh.apps")).count(0)
+    else
+        h.expect(ui:calls("mesh.apps")).count(1)
+        h.expect(ui:calls("mesh.apps")[1].args).equals({ id = app_id })
+        h.expect(names(ui)).contains("Firefox 1 window")
+    end
+    h.expect(ui:surface_requests("hide")).count(1)
+end
+
+test("Enter on open goes back to the previous window", function(h)
+    local ui = windowed(h)
+    ui:press("Enter")
+    expect_switched(h, ui, "0xb", "kitty")
+end)
+
+test("Enter focuses the window the selection moved to", function(h)
+    local ui = windowed(h)
+    ui:press("ArrowDown")
+    ui:press("Enter")
+    expect_switched(h, ui, "0xc", "firefox")
+end)
+
+test("a new title keeps the moved selection", function(h)
+    local ui = windowed(h)
+    ui:press("ArrowDown")
+    h.service("mesh.wm", { windows = {
+        window("0xa", "kitty", "make", 1, 0),
+        window("0xb", "kitty", "logs", 3, 1),
+        window("0xc", "firefox", "MESH", 1, 2),
+    } })
+    h.advance(32)
+    h.expect(names(ui)[1]).contains("make")
+    h.expect(selected(ui)).contains("MESH")
+end)
+
+test("closing the selected window selects its neighbour", function(h)
+    local ui = windowed(h)
+    ui:press("ArrowDown")
+    h.service("mesh.wm", { windows = {
+        window("0xa", "kitty", "~/src", 1, 0),
+        window("0xb", "kitty", "logs", 3, 1),
+        window("0xd", "TextEditor", "notes.md", 3, 2),
+    } })
+    h.advance(32)
+    h.expect(selected(ui)).contains("notes.md")
+    h.expect(ui:find({ class = "row-selected" }).focused).truthy()
+    ui:press("Enter")
+    expect_switched(h, ui, "0xd", "org.gnome.TextEditor")
+end)
+
+test("closing the last row while selected clamps the selection", function(h)
+    local ui = windowed(h)
+    ui:press("ArrowUp")
+    ui:press("ArrowUp")
+    h.expect(selected(ui)).contains("notes.md")
+    h.service("mesh.wm", { windows = { window("0xa", "kitty", "~/src", 1, 0), window("0xb", "kitty", "logs", 3, 1) } })
+    h.advance(32)
+    h.expect(selected(ui)).contains("logs")
+end)
+
+test("another current window starts the selection over", function(h)
+    local ui = windowed(h)
+    ui:press("ArrowDown")
+    h.service("mesh.wm", { windows = { window("0xc", "firefox", "MESH", 1, 0), window("0xa", "kitty", "~/src", 1, 1) } })
+    h.advance(32)
+    h.expect(selected(ui)).contains("~/src")
+end)
+
+test("Enter still goes back when the overlay took focus from the window", function(h)
+    local unfocused = window("0xa", "kitty", "~/src", 1, 0)
+    unfocused.focused = false
+    local ui = windowed(h, { unfocused, window("0xb", "kitty", "logs", 3, 1) })
+    h.expect(selected(ui)).contains("logs")
+end)
+
+test("on an empty workspace the most recent window is selected", function(h)
+    local recent = window("0xb", "kitty", "logs", 3, 0)
+    recent.focused = false
+    local ui = windowed(h, { recent, window("0xc", "firefox", "MESH", 3, 1) })
+    h.expect(selected(ui)).contains("logs")
+    h.expect(ui:all({ class = "row-current" })).count(0)
+end)
+
+test("a window without a known application or workspace is still listed", function(h)
+    local ui = windowed(h, { window("0xa", "mystery", "", nil, 0) })
+    h.expect(names(ui)).equals({ "mystery" })
+end)
+
+test("no windows differs from no window list", function(h)
+    local ui = windowed(h, {})
+    h.expect(ui:all({ class = "row" })).count(0)
+    h.expect(ui:text()).contains("No open windows")
+    h.service("mesh.wm", { windows = h.none })
+    h.expect(names(ui)).contains("Kitty Terminal ~/src 1")
+    h.expect(names(ui)).contains("Firefox 1 window")
+end)
+
+test("window rows are named in Slovak", function(h)
+    local ui = windowed(h, nil, { settings = { shell = { i18n = { locale = "sk" } } } })
+    h.expect(names(ui)).contains("logs Kitty Terminal Plocha code")
+end)
+
+test("closing without switching forgets the moved selection", function(h)
+    local ui = windowed(h)
+    ui:press("ArrowDown")
+    ui:press("Escape")
+    h.advance(400)
+    h.expect(selected(ui)).contains("logs")
+end)
