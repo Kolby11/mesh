@@ -83,7 +83,6 @@ local LIBRARY_WIDTH = 320
 local LIBRARY_HEIGHT = 500
 
 local saved
-local refresh_board, refresh_library
 widgets = {}
 placed = {}
 library = {}
@@ -170,8 +169,6 @@ end
 function init(self)
     saved = self.storage
     widgets = restore(saved.widgets)
-    refresh_board()
-    refresh_library()
 end
 
 -- Widgets nobody has placed yet keep the original desk composition: the
@@ -294,11 +291,8 @@ local function separate(list, width)
     return bottom
 end
 
--- Derived state is recomputed by the handlers that change the board, not
--- only by effects: a handler invoked from outside the surface (automation,
--- tests) wrote `widgets` without re-running the effects that read it.
 -- Placed widgets set the board's height; while editing it fills the output.
-refresh_board = function()
+local function refresh_board()
     home_top = offset(props.top_offset) or 180
     local list = layout(widgets)
     board_empty = #list == 0
@@ -313,7 +307,9 @@ refresh_board = function()
     board_height = home and math.max(bottom, home_top + 320) or bottom
 end
 
-refresh_library = function()
+effect(refresh_board)
+
+effect(function()
     local present = {}
     for _, widget in widgets do present[widget.kind] = true end
     local entries = {}
@@ -327,16 +323,7 @@ refresh_library = function()
         }
     end
     library = entries
-end
-
-effect(refresh_board)
-effect(refresh_library)
-
-local function set_widgets(list)
-    widgets = list
-    refresh_board()
-    refresh_library()
-end
+end)
 
 local function persist()
     if saved then saved.widgets = widgets end
@@ -380,10 +367,6 @@ local function board_limit(list)
     return math.max(1080, bottom_of(list) + 240)
 end
 
-local function reserve(_)
-    refresh_board()
-end
-
 local function overlaps(a, b)
     return a[1] < b[3] and b[1] < a[3] and a[2] < b[4] and b[2] < a[4]
 end
@@ -419,14 +402,16 @@ local function free_spot(list, width, height)
     return MARGIN, home_top
 end
 
+-- The board is separated again for the width it was last laid out at, which
+-- no effect observes.
 function onEdit()
     editing = not editing
-    if editing then reserve(widgets) else refresh_board() end
+    refresh_board()
 end
 
 function onOpenLibrary()
     editing = true
-    reserve(widgets)
+    refresh_board()
 end
 
 function onDone()
@@ -451,11 +436,8 @@ function onMove(id, x, y, done)
         widget.x = math.clamp(math.floor(x + 0.5), 0, math.max(0, board_width() - width))
         widget.y = math.clamp(math.floor(y + 0.5), 0, math.max(0, lowest))
     end
-    set_widgets(list)
-    if done then
-        persist()
-        reserve(list)
-    end
+    widgets = list
+    if done then persist() end
 end
 
 -- A widget never grows past the board's right edge: it stays as wide as the
@@ -502,11 +484,8 @@ function onResize(id, width, height, done)
     widget.height = math.clamp(math.floor(height), spec.min[2], spec.max[2])
     keep_on_board(widget)
     keep_above_bottom(widget, list)
-    set_widgets(list)
-    if done then
-        persist()
-        reserve(list)
-    end
+    widgets = list
+    if done then persist() end
 end
 
 function onPreset(id, name)
@@ -525,9 +504,8 @@ function onPreset(id, name)
     end
     keep_on_board(widget)
     keep_above_bottom(widget, list)
-    set_widgets(list)
+    widgets = list
     persist()
-    reserve(list)
 end
 
 function onRemove(id)
@@ -535,7 +513,7 @@ function onRemove(id)
     local index = index_of(list, id)
     if not index then return end
     table.remove(list, index)
-    set_widgets(list)
+    widgets = list
     persist()
 end
 
@@ -551,15 +529,13 @@ function onAdd(kind)
     local x, y = free_spot(list, spec.medium[1], spec.medium[2] + (spec.extra or 0))
     list[#list + 1] = { id = kind .. "-" .. tostring(serial), kind = kind, x = x, y = y, notes = kind == "notes" and {} or nil }
     active_id = list[#list].id
-    set_widgets(list)
+    widgets = list
     persist()
-    reserve(list)
 end
 
 function onReset()
-    set_widgets(default_board())
+    widgets = default_board()
     persist()
-    reserve(widgets)
 end
 
 function onNotes(id, notes)
@@ -568,7 +544,7 @@ function onNotes(id, notes)
     if not index then return end
     list[index] = table.clone(list[index])
     list[index].notes = clean_notes(notes)
-    set_widgets(list)
+    widgets = list
     persist()
 end
 </script>
@@ -594,13 +570,11 @@ end
         width: 100%;
         exclusive-zone: none;
         background: transparent;
-        transition: width 0ms;
+        transition: none;
     }
-    /* A zero-length geometry transition, not `transition: none`, is what makes
-    a moved or resized widget land at once: with no geometry entry the core's
-    layout animation falls back to the theme's timing, so a card and its
-    parts (the seek thumb) trailed every move. */
-    .widget-slot { position: absolute; flex-direction: column; transition: width 0ms; }
+    /* A moved or resized widget lands at once; without this the layout
+    animation trails every move with the theme's timing. */
+    .widget-slot { position: absolute; flex-direction: column; transition: none; }
     /* Default places, as fractions of the board's width less part of the card
     (insets take percentages, margins the fixed part). */
     .home-media { left: 32%; margin-left: -154px; top: prop(top_offset); }
@@ -617,7 +591,7 @@ end
         .home-media { margin-left: -180px; }
         .home-weather { margin-left: -180px; margin-top: 288px; }
     }
-    .widget-card { position: relative; transition: width 0ms; }
+    .widget-card { position: relative; transition: none; }
     .chrome-host { position: absolute; left: 0; top: 0; pointer-events: none; transition: none; }
     .library-host { position: absolute; right: 32px; top: 16px; transition: none; }
     .board-empty { position: absolute; left: 50%; margin-left: -110px; top: prop(top_offset); width: 220px; height: 40px; padding: 0 16px; gap: 8px; justify-content: center; align-items: center; border-radius: 20px; border: 1px solid var(--glass-rim); background-image: var(--glass-surface-panel); box-shadow: var(--glass-shadow-card); backdrop-filter: var(--glass-backdrop-card); transition: none; }
