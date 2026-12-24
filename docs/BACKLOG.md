@@ -613,15 +613,17 @@ From source review only; nothing here was reproduced.
 - [ ] Component tests cannot press keys in a surface whose root is `height: 100%` unless `h.mount` gets `width` and `output`: it measures 1 px tall, so an input clipped by `overflow: hidden` never gets `onkeydown`.
 - [ ] `ui:surface_requests()` does not record `toggle_surface`, so toggles (Sorbet's settings bubble, Draftboard's tools corner) cannot be asserted.
 - [ ] Draftboard `ruler-top`: with service stand-ins mounted, the day scale (`.dt-day`) is not found by queries, while it is found without services. Cause unknown (harness or core).
-- [ ] `navigation-bar/src/settings.mesh` has hard-coded English text and the module has no i18n catalog.
-- [ ] `app-launcher` has no standalone trigger to mount in a component test; it needs a host or a mountable `nav-item` entrypoint.
+- [ ] `@mesh/navigation-bar` needs a `locale.read` grant in `config/module.json` for its translated settings page (owner decision).
 - [ ] **Island gaps left:** live window images in the Workspaces miniatures (needs native window capture), screenshot/OCR flows, a shader reveal, one island per output, and the file shelf, which is blocked: components have no drop target or file source.
 - [ ] mpris-media samples straight after "playerctl position", before most players apply the seek; while paused the next sample is 10-60 s away, so a seek control falls back to the old position after 5 s. Resample about 300 ms after a seek.
 - [ ] Move media-card's seek reconciliation onto media.seeker() from @mesh/media/model (not done: glass-widgets is outside the island lane).
 - [ ] The island's compositor-glass effect called mesh.wm set_glass_enabled again after wm state publications in component tests (4 calls in one short test); each is a hyprctl eval on a real desktop. Check with a real provider and call it only when the wanted value changes.
 - [ ] Owner: approve or decline @mesh/xdg-places' optional xdg-open grant (High) in config/module.json; until then Tapedeck's tapes list and manage shortcuts but open answers open_not_permitted. Then try it on live Hyprland: right-click, focus return, a real open.
 - [ ] Host API to open a path with its default application (exec.open-path → mesh.open_path, or file arguments for mesh.launch_app). @mesh/xdg-places uses a fixed sh script around xdg-open because launch_app takes no files and mesh.dbus_call cannot pass the fd the portal's OpenFile needs.
-- [ ] Move the hand-drawn confirmations and menus (Tapedeck session menu, power menus, tray drill-down, Settings keep/revert) onto @mesh/overlay-kit and give Paper, Nocturne, Bubblegum and Liquid Glass a first consumer; only Tapedeck's rack uses the kit.
+- [ ] Move the remaining hand-drawn confirmations and menus (Tapedeck session menu, the other shells' power menus, tray drill-down, Settings keep/revert) onto @mesh/overlay-kit and give Paper and Liquid Glass a first consumer.
+- [ ] A `fit`-height box with `overflow-y: auto` and `max-height` grows back to its content height (`resolve_fit_extents` in `layout/lowering.rs`); authors must write `height: auto`.
+- [ ] A component whose template root is another component loses that component's prop defaults (`prop(width)` resolved to 0 for the overlay dialog); cause not traced.
+- [ ] Escape in a popover nested inside another picks which one to close from hash-map order (`disclosure_escape`); it should close the innermost. From source, not reproduced.
+- [ ] Bubblegum's calendar with three events should run about 45 px past the bottom of a 768 px output (calculated, not observed).
 - [ ] Accessible names: visible text outranks aria-label on every element, so a popover, menu or dialog is named by all its text. Decide whether an authored aria-label should win on containers.
 - [ ] Script-opened grab="click" popovers get no xdg_popup grab on wlroots ("without a live triggering seat/serial"); record aux-press and key serials or document the limit.
-- [ ] @mesh/bubblegum-cards roots at height: 100% on a floating side surface, which pinned the Tapedeck rack at its first measured height and clipped later content; check the cards when tasks are added.
