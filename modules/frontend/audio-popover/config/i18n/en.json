@@ -2,6 +2,7 @@
   "audio.unavailable": "Audio unavailable",
   "audio.service_unavailable": "Audio service unavailable",
   "audio.controls_unavailable": "Audio controls unavailable",
+  "audio.controls": "Audio controls",
   "audio.output": "Audio output",
   "audio.muted": "Audio muted",
   "audio.volume": "Volume",

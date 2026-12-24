@@ -2,6 +2,7 @@
   "audio.unavailable": "Zvuk nedostupný",
   "audio.service_unavailable": "Zvuková služba nedostupná",
   "audio.controls_unavailable": "Ovládanie zvuku nedostupné",
+  "audio.controls": "Ovládanie zvuku",
   "audio.output": "Zvukový výstup",
   "audio.muted": "Zvuk stlmený",
   "audio.volume": "Hlasitosť",

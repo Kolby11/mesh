@@ -20,7 +20,7 @@
         anchor={props.side}
         gravity={props.side}
         open-on="hover"
-        aria-label="Audio controls"
+        aria-label={t("audio.controls")}
     >
         <row class="audio-popover" class:audio-popover-blur={props.blur_enabled}>
             <column class="audio-level">
