@@ -5,7 +5,8 @@
 Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurements live in [`log/`](log/README.md).
 
 ## Now
-- Nothing in worktrees. The overnight waves of 2026-12-24 are on `main`; see `log/2026-12.md` and `log/performance-log.md`.
+- **Third wave (2026-12-24 evening), in 16 worktrees:** island and media, Glass, volume mixer hosts, Material grid, quotes and insights, calendar and tasks, providers, overlay kit, Settings, readout shells, accessibility sweep, docs and tools, test harness, frontend runtime, render and Wayland, shell core.
+- The overnight waves of 2026-12-24 are on `main`; see `log/2026-12.md` and `log/performance-log.md`.
 - **Performance:** the main workload gates pass on the merged tree; the other gates of `./tools/check-performance` are outstanding, since a full run needs several GB of free disk.
 
 ## Next
