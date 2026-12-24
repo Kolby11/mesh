@@ -415,6 +415,7 @@ impl FrontendSurfaceComponent {
             self.component_slots.get_mut().remove(key);
             self.projection_epochs.get_mut().remove(key);
             self.failed_runtime_creations.get_mut().remove(key);
+            self.keyed_row_memo.get_mut().forget_instance(key);
             interner.keys.remove(key);
             interner.keyed.remove(key);
         }
