@@ -39,8 +39,8 @@
 
         <row class="mw-desks" aria-label={t("bar.desks")}>
             {#for desk in desks key={desk.id}}
-                <button class="mw-desk" class:mw-desk-on={desk.active} onclick={onDesk(desk.id)} title={desk.label} aria-label={desk.label} aria-pressed={desk.active}>
-                    <text class="mw-desk-text">{desk.glyph}</text>
+                <button class="mw-desk" class:mw-desk-on={desk.active} onclick={onDesk(desk.id)} disabled={not desks_ready} title={desk.label} aria-label={desk.label} aria-pressed={desk.active}>
+                    <text aria-hidden="true" class="mw-desk-text">{desk.glyph}</text>
                 </button>
             {/for}
         </row>
@@ -51,7 +51,7 @@
             </box>
             <button class="mw-tray-item" hidden={notice_count == 0} onclick={onClearNotices} title={notice_label} aria-label={notice_label}>
                 <icon class="mw-tray-glyph" name="notifications" size="18" />
-                <text class="mw-tray-count">{tostring(notice_count)}</text>
+                <text aria-hidden="true" class="mw-tray-count">{tostring(notice_count)}</text>
             </button>
             <box class="mw-tray-item mw-tray-static" title={net.label} aria-label={net.label}>
                 <icon class="mw-tray-glyph" name={net.icon} size="18" />
@@ -61,7 +61,7 @@
             </button>
             <box class="mw-tray-item mw-tray-static" hidden={not battery.present} title={battery.label} aria-label={battery.label}>
                 <icon class="mw-tray-glyph" name={battery.icon} size="18" />
-                <text class="mw-tray-count" font-features="tnum">{battery.text}</text>
+                <text aria-hidden="true" class="mw-tray-count" font-features="tnum">{battery.text}</text>
             </box>
             <text class="mw-clock" font-features="tnum" title={date_label} aria-label={date_label}>{clock}</text>
         </row>
@@ -98,7 +98,7 @@
                             </button>
                         </row>
                         <text class="mw-off-note" hidden={session_ready}>{t("off.unavailable")}</text>
-                        <button class="mw-off-cancel" onclick={onOffCancel} aria-label={t("off.cancel")}>
+                        <button class="mw-off-cancel" ref="offCancel" onclick={onOffCancel} aria-label={t("off.cancel")}>
                             <text class="mw-off-cancel-text">{t("off.cancel")}</text>
                         </button>
                     </column>
@@ -106,7 +106,7 @@
                     <row class="mw-menu-body">
                         <column class="mw-menu-left">
                             {#if all_open}
-                                <button class="mw-item mw-item-back" onclick={onBack} aria-label={t("menu.back")}>
+                                <button class="mw-item mw-item-back" ref="menuBack" onclick={onBack} aria-label={t("menu.back")}>
                                     <box class="mw-go" aria-hidden="true"><icon class="mw-go-glyph" name="go-previous" size="14" /></box>
                                     <text class="mw-item-name mw-item-strong">{t("menu.back")}</text>
                                 </button>
@@ -154,7 +154,7 @@
                                 <text class="mw-empty" hidden={#pinned + #recent > 0}>{t("menu.empty")}</text>
                                 <box class="mw-spring" />
                                 <box class="mw-sep" aria-hidden="true" />
-                                <button class="mw-item mw-item-all" onclick={onAll} aria-label={t("menu.all")}>
+                                <button class="mw-item mw-item-all" ref="menuAll" onclick={onAll} aria-label={t("menu.all")}>
                                     <text class="mw-item-name mw-item-strong mw-item-centre">{t("menu.all")}</text>
                                     <box class="mw-go" aria-hidden="true"><icon class="mw-go-glyph" name="go-next" size="14" /></box>
                                 </button>
@@ -163,7 +163,7 @@
 
                         <column class="mw-menu-right" role="menu" aria-label={t("menu.places")}>
                             {#if shells_open}
-                                <button class="mw-place" onclick={onShellsBack} aria-label={t("menu.back")}>
+                                <button class="mw-place" ref="shellsBack" onclick={onShellsBack} aria-label={t("menu.back")}>
                                     <box class="mw-go" aria-hidden="true"><icon class="mw-go-glyph" name="go-previous" size="14" /></box>
                                     <text class="mw-place-name mw-item-strong">{t("menu.back")}</text>
                                 </button>
@@ -183,7 +183,7 @@
                                     <icon class="mw-place-glyph" name="settings" size="22" />
                                     <text class="mw-place-name mw-item-strong">{t("menu.settings")}</text>
                                 </button>
-                                <button class="mw-place" role="menuitem" onclick={onShell} aria-label={t("menu.shell")}>
+                                <button class="mw-place" role="menuitem" ref="menuShells" onclick={onShell} aria-label={t("menu.shell")}>
                                     <icon class="mw-place-glyph" name="view-dual" size="22" />
                                     <text class="mw-place-name mw-item-strong">{t("menu.shell")}</text>
                                 </button>
@@ -193,7 +193,7 @@
                                 </button>
                                 <box class="mw-sep mw-sep-right" aria-hidden="true" />
                                 {#for desk in desks key={desk.id}}
-                                    <button class="mw-place" role="menuitem" onclick={onMenuDesk(desk.id)} aria-label={desk.menu_label}>
+                                    <button class="mw-place" role="menuitem" onclick={onMenuDesk(desk.id)} disabled={not desks_ready} aria-label={desk.menu_label}>
                                         <icon class="mw-place-glyph" name="video-display" size="22" />
                                         <text class="mw-place-name">{desk.menu_label}</text>
                                     </button>
@@ -209,7 +209,7 @@
                         <box class="mw-foot-tile mw-foot-tile-lock"><icon class="mw-foot-glyph" name="lock" size="16" /></box>
                         <text class="mw-foot-name">{t("menu.lock")}</text>
                     </button>
-                    <button class="mw-foot-button" onclick={onOff} aria-label={t("menu.off")}>
+                    <button class="mw-foot-button" ref="menuOff" onclick={onOff} aria-label={t("menu.off")}>
                         <box class="mw-foot-tile mw-foot-tile-off"><icon class="mw-foot-glyph" name="system-shutdown" size="16" /></box>
                         <text class="mw-foot-name">{t("menu.off")}</text>
                     </button>
@@ -313,10 +313,12 @@ recent = computed(function()
     return list
 end)
 
+desks_ready = computed(function() return workspaces.status().available end)
+
 desks = computed(function()
     local state = workspaces.status()
     local highest = 4
-    local active = 1
+    local active = 0
     if state.available then
         active = state.active
         for _, workspace in workspaces.list() do
@@ -453,8 +455,24 @@ function onLaunch(id)
     apps.activate(id)
 end
 
-function onAll() all_open = true end
-function onBack() all_open = false end
+-- The pane swap removes the button that held focus, which would otherwise leave
+-- the menu; the replacement exists once the swap has rendered.
+local function focus_after_swap(name)
+    task.spawn(function()
+        task.sleep(60)
+        local target = refs[name]
+        if menu_open and target then target:focus() end
+    end)
+end
+
+function onAll()
+    all_open = true
+    focus_after_swap("menuBack")
+end
+function onBack()
+    all_open = false
+    focus_after_swap("menuAll")
+end
 
 function onSettings()
     menu_open = false
@@ -466,8 +484,14 @@ function onShortcuts()
     pcall(mesh.shell.toggle_surface, "@mesh/keybind-help")
 end
 
-function onShell() shells_open = true end
-function onShellsBack() shells_open = false end
+function onShell()
+    shells_open = true
+    focus_after_swap("shellsBack")
+end
+function onShellsBack()
+    shells_open = false
+    focus_after_swap("menuShells")
+end
 
 function onPickShell(id)
     menu_open = false
@@ -488,8 +512,14 @@ function onLock()
     session_lock.lock()
 end
 
-function onOff() power_open = true end
-function onOffCancel() power_open = false end
+function onOff()
+    power_open = true
+    focus_after_swap("offCancel")
+end
+function onOffCancel()
+    power_open = false
+    focus_after_swap("menuOff")
+end
 
 local function leave(action)
     menu_open = false
