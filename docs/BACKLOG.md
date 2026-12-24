@@ -533,6 +533,8 @@ of payoff.
 
 ## First-wave follow-ups (2026-12-24)
 
+- [ ] Add `@mesh/window-switcher`, `@mesh/xdg-default-apps` and `@mesh/xdg-autostart` to `@mesh/glass` (inherited by Liquid Glass and Bubblegum) and `@mesh/glass-chooser`; every other shell with Settings has the providers. Left out of the owner's live shell until they have run once.
+- [ ] Add component tests for `halo-orb`, `spool-strip`, `zenith-bar`, `cyanotype-sheet` and `dnd-widget`; they have none, which hid the missing notifications contract.
 - [ ] Finish the remaining shell artboard details: Tapedeck's file shortcuts and the context-menu and dialog treatments. [Design](../.planning/todos/pending/2026-11-08-settings-and-shell-surfaces.md).
 - [ ] **Per-window data:** `mesh.wm`/`mesh.apps` publish no window list, so `@mesh/window-switcher` shows one row per application. Add a `windows` state (id, title, app, workspace, focus order) and `focus_window(id)`, implement them in `hyprland-wm`, then list windows in most-recently-used order.
 - [ ] Give market quotes a typed `mesh.quotes` interface and move Orbit's and Dark Modern's market cards to it; `mesh.insights.cards` is an untyped JSON string that names neither instrument nor window.
