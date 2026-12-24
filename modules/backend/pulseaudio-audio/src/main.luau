@@ -9,6 +9,15 @@ local last_availability = nil
 local last_state_snapshot = nil
 local last_emitted_percent = nil
 local last_emitted_muted = nil
+-- The volume after the last read or write. Steps start from here because
+-- `state` lags behind writes the monitor has not confirmed yet.
+local current_percent = nil
+local writes = 0
+
+local function note_write(percent)
+    writes += 1
+    current_percent = percent
+end
 local stream_active = false
 
 local STREAM_SAFETY_POLL_MS = 30000
@@ -56,18 +65,21 @@ local function read_state()
     local muted = (mute.stdout or ""):match("Mute:%s+yes") ~= nil
     return {
         available = true,
-        percent = percent,
+        percent = math.min(100, percent),
         muted = muted,
     }
 end
 
 local function refresh_state()
+    local writes_before = writes
     local next_state = read_state()
     if next_state then
         state = next_state
     else
         state = { available = false, percent = 0, muted = false }
     end
+    -- A volume written while this read waited is newer than its result.
+    if writes == writes_before then current_percent = state.available and state.percent or nil end
 
     if last_availability ~= state.available then
         last_availability = state.available
@@ -166,9 +178,17 @@ function on_stream_batch(self, program, lines)
     maybe_emit_volume_changed(self)
 end
 
+-- A relative step has no upper limit, so raising writes the bounded result.
+local function raised_percent()
+    if not current_percent then refresh_state() end
+    return current_percent and math.min(100, current_percent + 5)
+end
+
 function on_command_volume_up(self)
     debug_info("received volume_up()")
-    local volume = mesh.exec("pactl", { "set-sink-volume", "@DEFAULT_SINK@", "+5%" })
+    local percent = raised_percent()
+    note_write(percent)
+    local volume = mesh.exec("pactl", { "set-sink-volume", "@DEFAULT_SINK@", percent and percent .. "%" or "+5%" })
     local mute = mesh.exec("pactl", { "set-sink-mute", "@DEFAULT_SINK@", "0" })
     local ok = volume.success and mute.success
     refresh_after_command(self, ok)
@@ -177,6 +197,7 @@ end
 
 function on_command_volume_down(self)
     debug_info("received volume_down()")
+    note_write(current_percent and math.max(0, current_percent - 5))
     local result = mesh.exec("pactl", { "set-sink-volume", "@DEFAULT_SINK@", "-5%" })
     refresh_after_command(self, result.success)
     return { ok = result.success, error = result.stderr }
@@ -186,6 +207,7 @@ function on_command_set_volume(self)
     local payload = mesh.service.payload()
     local percent = command_percent_from_payload(payload)
     debug_info("received set_volume payload percent=" .. tostring(percent))
+    note_write(percent)
     local result = mesh.exec("pactl", { "set-sink-volume", "@DEFAULT_SINK@", tostring(percent) .. "%" })
     refresh_after_command(self, result.success)
     return { ok = result.success, error = result.stderr }
