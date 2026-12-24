@@ -13873,3 +13873,42 @@ The table in [the entry above](#2026-12-24--structural-list-changes-rebuild-one-
 was taken at 01:19–01:22 with outside load on the machine; its ranges are wider
 than an earlier run at 01:04. Read the medians as direction only until the four
 interleaved configurations are repeated on a cool, idle machine.
+
+## 2026-12-24 — Idle CPU from title changes and memory after interaction
+
+`cb9df5dda`, `6a2360ab2`, `d9765afaf`, `74e04f579` · release build, headless
+Island at 2880x1800 scale 2, `tools/headless-shell`. Other builds were running
+(load 3–4), and the CPU figures predate the merge with the per-window list.
+
+**Idle CPU.** Hyprland repeats `activewindowv2` whenever the focused window's
+title changes, and `hyprland-apps` and `hyprland-wm` answered each with
+queries. They now ignore the repeats, and a stream hook may return `false` to
+skip converting an unchanged state. A fake Hyprland socket sent 10 title
+changes a second; whole process, three 20 s samples a session:
+
+| | Before (2 sessions) | After (3 sessions) |
+| --- | --- | --- |
+| 10 title changes/s, % of a core | 2.75–3.24 | 1.26–1.55 |
+| No title changes, % of a core | 0.1–0.3 | not remeasured |
+
+The live shell showed 94 `mesh-host-io` wakes a second against 94–110 in this
+setup, so title changes are the likely live cause; that is inferred.
+
+**Memory.** Idle reclaim ran only after a surface changed visibility. Island
+morphs its panels inside one visible surface and never scheduled it. It now
+also runs 10 s after the last click, key, scroll or touch, expires `mlua`
+registry slots and collects the shared Luau realm. RssAnon, MiB:
+
+| | Before (2 sessions) | After (3 sessions) |
+| --- | --- | --- |
+| Fresh | 92–94 | 92–94 |
+| After three rounds of ten panels | 168.4, 172.6 | 149.6, 150.4, 156.2 |
+
+It is flat across rounds instead of growing. Registry expiry with the
+collection frees about 1 MB a round in 3–4 ms, so S11-PERF-24 was real but
+small; the rest was not split by cause. At most four idle `mesh-host-io`
+threads remain after a burst, and measured pitches of windowed lists that left
+the tree are dropped (S10-PERF-32). The live 354 MB was not reproduced.
+
+Tests on the merged code: `mesh-core-scripting` 563 passed; windowed-list tests
+19 passed. Shell `runtime::` tests, 64 passed, ran before the merge.
