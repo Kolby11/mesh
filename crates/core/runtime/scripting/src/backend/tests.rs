@@ -8006,6 +8006,19 @@ fn bundled_providers_pass_their_mocked_host_checks() {
         ("bluetoothctl-bluetooth", "bluetooth-bus-read"),
         ("hyprland-apps", "apps-window-events"),
         ("hyprland-wm", "wm-window-list"),
+        ("hypridle-idle", "idle-caffeine-field"),
+        ("hyprland-apps", "hyprland-stream-reopens"),
+        ("hyprland-wm", "hyprland-stream-reopens"),
+        ("hyprland-input", "hyprland-stream-reopens"),
+        ("hyprland-display", "hyprland-stream-reopens"),
+        ("hyprland-display", "display-hotplug-stream-reopens"),
+        ("upower-power", "monitor-reopens"),
+        ("power-profiles-daemon", "monitor-reopens"),
+        ("pulseaudio-audio", "pulse-reconnect"),
+        ("open-meteo-weather", "first-poll-after-start"),
+        ("sysfs-hardware", "first-poll-after-start"),
+        ("wpctl-audio-devices", "first-poll-after-start"),
+        ("proc-system", "system-first-sample"),
     ] {
         // One chunk: Luau may cache `mesh` and `os` lookups across chunks, which
         // would hide functions a check replaces.

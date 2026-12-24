@@ -101,7 +101,7 @@ effect(function()
     cpu = snap.cpu.percent
     ram = snap.memory.percent
     cpu_label = snap.cpu.available and snap.cpu.text or "—"
-    ram_label = snap.memory.available and string.format("%.1f/%.0fG", snap.memory.used / 1073741824, snap.memory.total / 1073741824) or "—"
+    ram_label = snap.memory.available and mesh.locale.format_number(string.format("%.1f", snap.memory.used / 1073741824)) .. string.format("/%.0fG", snap.memory.total / 1073741824) or "—"
     -- Without a network provider the connection state is unknown, not
     -- offline: traffic counters come from mesh.system and may still move.
     local link = network.status()

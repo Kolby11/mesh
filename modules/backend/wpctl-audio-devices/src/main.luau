@@ -9,6 +9,8 @@ local IDLE_POLL_MS = 60000
 local DIRTY_POLL_MS = 250
 local monitor = nil
 local dirty = false
+-- The host polls right after `start`, which has just read everything.
+local just_started = false
 -- Without PipeWire every retry subscribes and spawns a failing wpctl, so the
 -- retry delay doubles up to IDLE_POLL_MS until a read succeeds.
 local retry_ms = POLL_MS
@@ -88,6 +90,7 @@ function start(self)
     if not mesh.service.has_consumers() then return end
     subscribe()
     refresh()
+    just_started = state.available and monitor ~= nil and not dirty
 end
 
 function on_demand(self, active)
@@ -98,9 +101,14 @@ function on_demand(self, active)
     if monitor then mesh.close_stream(monitor) end
     monitor = nil
     dirty = false
+    just_started = false
 end
 
 function on_poll(self)
+    if just_started then
+        just_started = false
+        return
+    end
     -- A native monitor that closed (PipeWire restarted, a connection error)
     -- is retried here; polling every POLL_MS without it spawns wpctl forever.
     if monitor == nil then subscribe() end
@@ -119,6 +127,7 @@ end
 function on_stream_batch(self, program, _lines, id)
     if monitor == nil or id ~= monitor.id or dirty then return end
     dirty = true
+    just_started = false
     mesh.service.set_poll_interval(DIRTY_POLL_MS)
 end
 
@@ -126,6 +135,7 @@ function on_stream_closed(self, program, _success, id)
     if monitor ~= nil and id == monitor.id then
         monitor = nil
         dirty = false
+        just_started = false
         if state.available then
             mesh.service.set_poll_interval(POLL_MS)
         else

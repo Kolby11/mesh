@@ -216,7 +216,7 @@ local display = optional("mesh.display@>=1.2")
 local input = optional("mesh.input@>=1.0")
 local profile = optional("mesh.power-profile@>=1.0")
 local clock = optional("mesh.time@>=1.0")
-local idle = optional("mesh.idle@>=1.1")
+local idle = optional("mesh.idle@>=1.2")
 local packages = optional("mesh.packages")
 
 local function published_graph()
@@ -581,9 +581,9 @@ PAGES.power = {
     } },
     { id = "idle", title = "pref.section.idle", copy = "pref.section.idle.copy", rows = {
         sw("caffeine", {
-            get = function() return usable(idle) and idle.inhibited == true end,
-            set = function(value) if usable(idle) then return idle.set_inhibited(value) end end,
-            disabled = needs(idle),
+            get = function() return idle ~= nil and idle.inhibited == true end,
+            set = function(value) if idle and idle.inhibit_available then return idle.set_inhibited(value) end end,
+            disabled = function() return not (idle and idle.inhibit_available) end,
         }),
         sw("idle_managed", {
             get = function() return usable(idle) and idle.managed end,
