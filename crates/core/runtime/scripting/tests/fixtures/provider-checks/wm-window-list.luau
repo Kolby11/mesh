@@ -39,6 +39,13 @@ requests = {}
 for i = 1, 40 do events("windowtitlev2>>b,build " .. i .. ", ok", "activewindowv2>>b") end
 eq(#timers, 1, "one title timer"); eq(state.windows, published, "titles wait")
 fire(500); eq(state.windows[1].title, "build 40, ok"); eq(requests["j/clients"], nil, "titles need no query"); eq(requests["j/activewindow"], nil); eq(#timers, 0)
+-- The active window's title waits for the same timer; a focus change does not.
+events("activewindow>>kitty,old")
+for i = 1, 5 do events("windowtitlev2>>b,step " .. i, "activewindow>>kitty,step " .. i, "activewindowv2>>b") end
+eq(state.active_window.title, "old"); eq(#timers, 1); fire(500); eq(state.active_window.title, "step 5"); eq(state.windows[1].title, "step 5")
+events("windowtitlev2>>b,late", "activewindow>>kitty,late", "activewindowv2>>b", "activewindow>>firefox,MESH")
+eq(state.active_window.title, "MESH", "focus is immediate"); fire(500); eq(state.active_window.title, "MESH")
+events("windowtitlev2>>b,step 5"); fire(500)
 -- A title that arrives while a query runs is newer than its reply.
 on_clients = function() on_clients = nil; events("windowtitlev2>>b,newest") end
 events("openwindow>>e,1,x,y"); fire(50); eq(state.windows[1].title, "logs"); fire(500); eq(state.windows[1].title, "newest")
