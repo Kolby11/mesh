@@ -8,6 +8,14 @@ import {
   TransportKind,
 } from "vscode-languageclient/node";
 
+// The server parses any other JSON file as a component, so these must stay
+// within the paths it accepts (`is_manifest_uri` and `is_settings_uri`).
+const JSON_DOCUMENTS = [
+  "**/module.json",
+  "**/{config,mesh}/settings.json",
+  "**/{config,mesh}/profiles/*.json",
+];
+
 let client: LanguageClient | undefined;
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
@@ -29,14 +37,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     documentSelector: [
       { scheme: "file", language: "mesh" },
       { scheme: "file", pattern: "**/backend/**/main.luau" },
-      { scheme: "file", language: "json", pattern: "**/module.json" },
-      { scheme: "file", language: "json", pattern: "**/package.json" },
-      { scheme: "file", language: "jsonc", pattern: "**/module.json" },
-      { scheme: "file", language: "jsonc", pattern: "**/package.json" },
+      ...JSON_DOCUMENTS.flatMap((pattern) =>
+        ["json", "jsonc"].map((language) => ({ scheme: "file", language, pattern })),
+      ),
     ],
     synchronize: {
       fileEvents: vscode.workspace.createFileSystemWatcher(
-        "**/{module.json,package.json,*.mesh}",
+        "**/{module.json,*.mesh}",
       ),
     },
   };
