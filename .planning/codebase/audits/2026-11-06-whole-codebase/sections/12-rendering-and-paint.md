@@ -22,6 +22,20 @@ limit; the lead covered only its recording cache, adapters and fixtures, so
 **that slice is still open** and the section is not complete. Exact coverage
 is in [File coverage](#file-coverage).
 
+Second pass, 2026-12-24, against `6d8a638ce` (lane audit-d, one reviewer,
+source only). It read the open GPU slice in full for production code:
+`scene_thread.rs`, `gpu.rs`, `gpu/scene.rs`, `surface/backdrop.rs` with
+`backdrop/{lens_cache,live,rim_cache}.rs` and six of the seven backdrop
+shaders, `surface/blur_cache.rs`, `surface/crossfade.rs` and
+`surface/painter/background_tiling.rs` with its caller. It found nothing that
+ends the process or loses a frame in normal operation; the findings are
+S12-LOGIC-38, S12-PERF-34 and S12-DEAD-34, and the checks that held are under
+Refuted suspicions. S12-LOGIC-32 and -35 were fixed on `main` after the first
+pass (2026-12-24 log); they were not re-read. Other lanes are changing the
+backdrop tone filter (`backdrop.rs:589-637`: `ADAPT_SKSL`, `glass_tone`,
+`vibrancy`) and allocator use, so a branch may differ there. Still open: the
+GPU, scene-thread, backdrop and painter test suites.
+
 ## Process tree
 
 Retained widget deltas update display entries and commands, replay spans and
@@ -128,6 +142,27 @@ Presentation owns buffers, protocol and commit.
   persistent command sequence (`display_list/sequence.rs:187-189` through
   `paint_commands()`).
 
+- **S12-PERF-34 — First-sight markers in the lens and rim caches count
+  against the entry cap and evict real tiles. Source-confirmed; unmeasured;
+  CPU raster path only.** `lens_cache::draw` and `rim_cache::draw` insert a
+  zero-byte `None` marker for a geometry seen once
+  (`backdrop/lens_cache.rs:98-101`, `rim_cache.rs:65-70`), so an animating
+  pane does not allocate a tile per frame. `ByteLruCache::insert` evicts by
+  entry count as well as by bytes (`ui/elements/src/lru.rs:349-353`; caps 128
+  and 64). A pane whose rect, phase or radius changes every frame adds one
+  marker per frame, so about two seconds of it push out the tiles of every
+  pane that is not being repainted; each of those then runs its lens shader
+  directly once and rasterizes its tile again on the paint after. Keep
+  markers in their own small set, or do not count zero-byte entries. Measure
+  on the CPU path: 150 frames of a moving lens pane beside four static panes
+  on another surface, then the tiles rasterized by that surface's next two
+  paints.
+
+- Smaller, unmeasured: `prepared_with_budget` holds the `prepared` mutex while
+  it blurs a whole output (`backdrop.rs:402-457`); only the paint thread and
+  `backdrop_pixel_bytes` take it. `prepare_backdrop_image` reads the whole
+  file with no size bound before decoding (`backdrop.rs:149-151`).
+
 ## Dead code and redundancy
 
 - **S12-DEAD-31 — Two build-output images are tracked in git and nothing reads
@@ -188,6 +223,15 @@ Presentation owns buffers, protocol and commit.
     code.
   Removal needs fixture migration and a pixel-equality check for the
   gradient pair.
+
+- **S12-DEAD-34 — Scene-thread API used only by tests. Repository-wide
+  search.** `SceneRenderThread::wait_completed` (`scene_thread.rs:421-446`)
+  and `shutdown` (`:533-540`) have no caller outside `#[test]` functions (the
+  `gpu/scene.rs` tests and an ignored test at
+  `presentation/src/wayland_surface/backend/gpu.rs:1125`). Production takes
+  outputs with `take_completed` and relies on `Drop`.
+  `backdrop/reference.sksl` is a test oracle (`backdrop/tests.rs:5`) and is
+  rightly in no production path.
 
 ## Logic and core mechanics
 
@@ -313,6 +357,24 @@ Presentation owns buffers, protocol and commit.
   for `<text>` (`paint_input.rs:170`), unconfirmed whether they can reach a
   text node.
 
+- **S12-LOGIC-38 — Dropping a scene worker joins its thread with no bound, on
+  the shell thread. Source-traced; it needs a driver call that never returns
+  and was not reproduced.** `impl Drop for SceneRenderThread` closes the queue
+  and calls `worker.join()` (`scene_thread.rs:542-549`); `close` cannot
+  interrupt a render in progress. The stall policy keeps a stalled worker
+  instead of dropping it
+  (`presentation/src/wayland_surface/backend/gpu.rs:395-422`, `paused`), but
+  two paths still drop the last reference on the shell thread: after a device
+  fault each canvas releases the old worker when the new one adopts it or
+  when it retires (`gpu.rs:153-162`), and shutdown drops the presenter. A
+  worker blocked in EGL or Ganesh then blocks the shell for good: a frozen
+  UI after a device fault, or a `mesh-shell` that does not exit on a shutdown
+  request. Startup has the same shape, where the first canvas request joins
+  the initialization thread (`gpu.rs:264-272`). Hand the join to a helper
+  thread with a deadline and log a worker that does not exit. Test: a
+  renderer whose `render` blocks on a channel; dropping the last handle must
+  return within the deadline. New.
+
 Interim findings re-verified as fixed:
 
 | Interim ID | Status | Evidence |
@@ -348,6 +410,46 @@ rejected experiment.
   `should_preclip_child_subtree_with_transform` requires `bounds.is_some()`
   (`build.rs:1049-1050`).
 
+Second pass, GPU slice:
+
+- The scene worker's `expect`s hold. `ready` holds a surface at most once, a
+  live queued surface always has a pending frame (`submit`, `retry_failed`
+  and `remove_surface` are the only writers; `scene_thread.rs:300-327`,
+  `:348-355`, `:394-400`), and only the worker removes map entries
+  (`:570-575`). Renders run outside the mutex, so a panicking renderer closes
+  the queue through `WorkerExit` without poisoning it (`:214-239`).
+- `GpuSceneRenderer::retry` cannot find its surface missing: only
+  `BuffersBusy` is retryable, it is raised after the state exists
+  (`gpu/scene.rs:552-554`), and a newer submission or a removal invalidates
+  the parked retry first (`scene_thread.rs:386-393`).
+- A stale release cannot unlock a reused export slot. Each export installs a
+  fresh lease (`gpu/scene.rs:573`), `release` is a compare-exchange from
+  `COMPOSITOR_OWNED`, and retired slots are dropped before a slot is chosen
+  (`:484`, `:545`). An idle target is cleared and redrawn in full before
+  reuse (`:406-414`, `:441-442`).
+- A reallocation releases its byte reservation before reserving again
+  (`gpu/scene.rs:404-416`); failed allocations drop theirs.
+- `BlurCache` accounting cannot empty the queue under the eviction loop:
+  `metrics.bytes` changes only with an entry's insertion or removal, and a
+  request over `SURFACE_BYTES` returns before the loop
+  (`blur_cache.rs:115-117`, `:176-179`). Row slices use the subset pixmap's
+  own row bytes (`:136`, `:206-214`).
+- A tiled background is one picture-shader draw, not a loop over tiles, so a
+  tiny `background-size` cannot hang the painter
+  (`painter/backend.rs:2666-2715`).
+- The lens shaders divide by `depth` and raise to `curve`, but the live and
+  raster lens paths run only when `refraction_reach() > 0`, which requires
+  `refract_depth > 0` (`ui/elements/src/style/types.rs:2686-2689`,
+  `painter/backend.rs:2009`), and `refract_curve` is one of two constants
+  (`ui/elements/src/style/parse.rs:1076-1077`).
+- GL objects are deleted on the thread that owns their context: targets live
+  in the renderer, which the worker thread owns and whose fields drop the
+  targets before the context (`gpu/scene.rs:211-216`). Outputs carry
+  descriptors and a lease only.
+- A crossfade from a GPU scene replays the old picture inside the mix layer,
+  so its backdrop reads see the old frame's own content
+  (`crossfade.rs:38-59`).
+
 ## Tests and benchmarks needed
 
 Correctness regressions, in order: the moved-row scroll selection case
@@ -359,6 +461,9 @@ across two surfaces (S12-PERF-21/22), the hover toggle on a scroll surface
 (S12-PERF-31), the icon-font colour transition (S12-PERF-32). The AT-SPI
 smoke test if publication is built (S12-LOGIC-31). None ran; no speedup is
 claimed.
+
+Second pass: a blocked renderer and a bounded drop (S12-LOGIC-38); marker
+eviction on the CPU path (S12-PERF-34). None ran.
 
 ## File coverage
 
@@ -382,14 +487,22 @@ Partial: `display_list/tests/signatures.rs` (1-380 of 404),
 `accesskit_adapter.rs` (1-60), `surface/painter/tests/common.rs` (147-160),
 `surface/backdrop.rs` (searched).
 
-Unread at this revision: `display_list/tests/entries.rs`; all of `src/gpu/`
-(`gpu.rs`, `scene.rs`, `tests.rs`, `upload_probe.rs`), `scene_thread.rs` and
-its tests, `prepared_scene/retained_tests.rs`, `shape_geometry.rs`,
-`anyrender_adapter.rs`, `parley_adapter.rs`, `library_adapters.rs`,
-`surface/backdrop.rs` with `backdrop/{tests,lens_cache,live,rim_cache}.rs` and
-the seven backdrop SkSL shaders, `surface/blur_cache.rs`,
-`surface/crossfade.rs`, `surface/painter/background_tiling.rs`, and the whole
-`surface/painter/tests/` suite.
+Second pass (audit-d), production code read in full: `scene_thread.rs`
+(1-621), `gpu.rs` (1-857), `gpu/scene.rs` (1-900; later tests by name only),
+`gpu/upload_probe.rs` (1-60, test-only), `surface/backdrop.rs` (1-1131),
+`backdrop/lens_cache.rs`, `backdrop/live.rs`, `backdrop/rim_cache.rs`, the
+shaders `optics`, `bezel`, `lens`, `rim`, `grain` and `corners` (`.sksl`),
+`surface/blur_cache.rs`, `surface/crossfade.rs` with its tests,
+`surface/painter/background_tiling.rs` with its tests, and the tiling caller
+`painter/backend.rs` 2600-2740.
+
+Unread at `6d8a638ce`: `display_list/tests/entries.rs`; `gpu/tests.rs`,
+`scene_thread/tests.rs`, `backdrop/tests.rs` and its oracle
+`backdrop/reference.sksl`; `prepared_scene/retained_tests.rs`,
+`shape_geometry.rs`, `anyrender_adapter.rs`, `parley_adapter.rs`,
+`library_adapters.rs`, and the whole `surface/painter/tests/` suite.
+`prepared_scene.rs` and `prepared_scene/node_cache.rs` stay partial as listed
+above.
 
 The 22 files missing from the inventory are: `README.md`, `shape_geometry.rs`,
 `display_list/render_sources.rs`, `display_list/tests/paint_geometry.rs`,
