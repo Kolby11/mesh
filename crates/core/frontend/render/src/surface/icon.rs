@@ -793,20 +793,47 @@ fn source_identity_cache() -> &'static Mutex<ByteLruCache<Arc<Path>, CachedSourc
 }
 
 fn decode_raster_image(path: &Path) -> Option<skia_safe::Image> {
-    use std::io::Seek;
     let reader = image::io::Reader::open(path).ok()?;
-    let format = reader.format()?;
+    match decode_opened_raster_image(reader) {
+        Ok(image) => Some(image),
+        Err(reason) => {
+            if first_decode_failure(path) {
+                tracing::warn!("cannot decode image '{}': {reason}", path.display());
+            }
+            None
+        }
+    }
+}
+
+/// A failed decode is retried on every paint, so each path is reported once.
+fn first_decode_failure(path: &Path) -> bool {
+    const MAX_REPORTED: usize = 256;
+    static REPORTED: Mutex<Option<std::collections::HashSet<std::path::PathBuf>>> = Mutex::new(None);
+    let Ok(mut reported) = REPORTED.lock() else {
+        return false;
+    };
+    let reported = reported.get_or_insert_default();
+    reported.len() < MAX_REPORTED && reported.insert(path.to_path_buf())
+}
+
+fn decode_opened_raster_image(
+    reader: image::io::Reader<std::io::BufReader<std::fs::File>>,
+) -> Result<skia_safe::Image, String> {
+    use std::io::Seek;
+    let format = reader.format().ok_or("unknown image format")?;
     let mut file = reader.into_inner();
     let (width, height) = image::io::Reader::with_format(&mut file, format)
         .into_dimensions()
-        .ok()?;
+        .map_err(|error| error.to_string())?;
     if !source_dimensions_are_bounded(width, height) {
-        return None;
+        return Err(format!("{width}x{height} exceeds the image size limit"));
     }
-    file.rewind().ok()?;
-    let decoded = image::io::Reader::with_format(file, format).decode().ok()?;
+    file.rewind().map_err(|error| error.to_string())?;
+    let decoded = image::io::Reader::with_format(file, format)
+        .decode()
+        .map_err(|error| error.to_string())?;
     if let image::DynamicImage::ImageRgb8(rgb) = decoded {
-        return super::buffer::rgb_raster(&rgb, skia_safe::AlphaType::Unpremul).ok();
+        return super::buffer::rgb_raster(&rgb, skia_safe::AlphaType::Unpremul);
     }
     let rgba = decoded.into_rgba8();
     let info = skia_safe::ImageInfo::new(
@@ -820,6 +847,7 @@ fn decode_raster_image(path: &Path) -> Option<skia_safe::Image> {
         skia_safe::Data::new_copy(rgba.as_raw()),
         info.min_row_bytes(),
     )
+    .ok_or_else(|| "its pixels could not be allocated".into())
 }
 
 pub(crate) fn with_image_mipmaps(path: &Path, image: skia_safe::Image) -> skia_safe::Image {
@@ -3348,5 +3376,17 @@ mod tests {
             .save(&source)
             .unwrap();
         assert!(decode_raster_image(&source).is_some());
+    }
+
+    #[test]
+    fn unsupported_image_formats_name_the_format_and_are_reported_once() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("scan.tiff");
+        std::fs::write(&source, b"II*\0\x08\0\0\0").unwrap();
+        let reader = image::io::Reader::open(&source).unwrap();
+        let reason = decode_opened_raster_image(reader).unwrap_err();
+        assert!(reason.contains("Tiff"), "{reason}");
+        assert!(decode_raster_image(&source).is_none());
+        assert!(!first_decode_failure(&source));
     }
 }
