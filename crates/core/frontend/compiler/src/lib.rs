@@ -111,58 +111,7 @@ pub enum FrontendRenderMode {
     Embedded,
 }
 
-/// What every row of one keyed loop build is resolved against, besides its
-/// item. Rows built under equal inputs from equal items are interchangeable.
-pub struct KeyedRowInputs<'a> {
-    /// Source offset of the `{#for}` block within its component.
-    pub loop_start: usize,
-    /// Address of the loop's template node; a recompiled component has another.
-    pub template: usize,
-    pub parent_style: &'a mesh_core_elements::ComputedStyle,
-    pub container: mesh_core_elements::StyleContext,
-    /// Fingerprint of the instance's `prop()` values.
-    pub style_props: u64,
-    /// Address of the style rules the rows match.
-    pub style_rules: usize,
-    pub namespace_handlers: bool,
-    /// A windowed build gives rows set positions and no keyed-patch
-    /// bindings, so its rows differ from those of a full build.
-    pub windowed: bool,
-}
-
 pub trait FrontendCompositionResolver {
-    /// Start a keyed loop whose rows depend only on their item. Returns
-    /// whether rows built before may be reused and new ones remembered; the
-    /// loop then ends with [`Self::end_keyed_rows`].
-    fn begin_keyed_rows(&self, _instance_key: &str, _inputs: &KeyedRowInputs<'_>) -> bool {
-        false
-    }
-
-    /// The nodes built earlier for `row` from an item equal to `item`.
-    fn reuse_keyed_row(
-        &self,
-        _instance_key: &str,
-        _loop_start: usize,
-        _row: &str,
-        _item: &serde_json::Value,
-    ) -> Option<Vec<WidgetNode>> {
-        None
-    }
-
-    /// Remember the nodes just built for `row`, after a
-    /// [`Self::reuse_keyed_row`] that found none.
-    fn store_keyed_row(
-        &self,
-        _instance_key: &str,
-        _loop_start: usize,
-        _row: &str,
-        _item: &serde_json::Value,
-        _nodes: &[WidgetNode],
-    ) {
-    }
-
-    fn end_keyed_rows(&self, _instance_key: &str, _loop_start: usize) {}
-
     fn bind_handler_expression(
         &self,
         _instance_key: &str,
@@ -390,74 +339,6 @@ fn patchable_keyed_loop(repetition: &mesh_core_component::template::ForNode) -> 
 }
 
 /// Whether a keyed loop's body repeats anything itself.
-/// What a keyed loop's rows may be remembered under: `Some` when every
-/// expression in the body reads only the loop item and calls nothing, so a
-/// built row is a function of its item and of the loop's style inputs. The
-/// returned names are the body's plain event handlers, which a build resolves
-/// through script state.
-fn item_pure_keyed_loop(
-    repetition: &mesh_core_component::template::ForNode,
-) -> Option<Vec<&str>> {
-    use mesh_core_component::template::{AttributeValue, TemplateNode};
-    fn reads_item(source: &str, item: &str) -> bool {
-        mesh_core_expression::compile_expression(source).is_ok_and(|expression| {
-            !expression.calls_function()
-                && expression
-                    .referenced_identifiers()
-                    .iter()
-                    .all(|name| name == item)
-        })
-    }
-    fn visit<'a>(nodes: &'a [TemplateNode], item: &str, handlers: &mut Vec<&'a str>) -> bool {
-        nodes.iter().all(|node| match node {
-            TemplateNode::Element(element) => {
-                // These build an open-state binding or a promoted wrapper.
-                !matches!(element.tag.as_str(), "popover" | "dialog" | "sheet" | "menu")
-                    && element.attributes.iter().all(|attribute| match &attribute.value {
-                        AttributeValue::Static(_) => true,
-                        AttributeValue::Binding(source) => {
-                            !attribute.name.starts_with("on")
-                                && reads_item(source, item)
-                        }
-                        AttributeValue::EventHandler(handler) => {
-                            handlers.push(handler);
-                            true
-                        }
-                        AttributeValue::EventHandlerCall { handler, args } => {
-                            handlers.push(handler);
-                            args.iter().all(|source| reads_item(source, item))
-                        }
-                        // A reference is bound when the row is built and its
-                        // reassignment advances the context's callback epoch;
-                        // a deferred call evaluates at dispatch.
-                        AttributeValue::EventHandlerExpression {
-                            expression,
-                            call_binding,
-                            ..
-                        } => expression.is_reference() || *call_binding,
-                        AttributeValue::TwoWayBinding(_) | AttributeValue::InstanceBinding(_) => {
-                            false
-                        }
-                    })
-                    && visit(&element.children, item, handlers)
-            }
-            TemplateNode::Text(_) => true,
-            TemplateNode::Expr(expression) => reads_item(&expression.expression, item),
-            TemplateNode::If(branch) => {
-                reads_item(&branch.condition, item)
-                    && visit(&branch.then_children, item, handlers)
-                    && visit(&branch.else_children, item, handlers)
-            }
-            TemplateNode::For(_) | TemplateNode::Component(_) | TemplateNode::Slot(_) => false,
-        })
-    }
-    let item = repetition.item_name.as_str();
-    let mut handlers = Vec::new();
-    (repetition.key.as_deref().is_some_and(|key| reads_item(key, item))
-        && visit(&repetition.children, item, &mut handlers))
-    .then_some(handlers)
-}
-
 fn keyed_loop_has_nested_loops(repetition: &mesh_core_component::template::ForNode) -> bool {
     use mesh_core_component::template::TemplateNode;
     fn any_loop(nodes: &[TemplateNode]) -> bool {

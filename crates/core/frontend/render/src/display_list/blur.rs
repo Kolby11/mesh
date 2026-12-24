@@ -494,7 +494,8 @@ pub(super) fn compute_backdrop_regions(
                     }
                 }
             });
-        if has_varying_input {
+        // A blur or lens leaves a uniform input as it is; a tone does not.
+        if has_varying_input || command.node.style.backdrop_filter.declared_tone().is_some() {
             regions.push(BackdropRegion {
                 node_id: command.node.id,
                 region,

@@ -523,6 +523,7 @@ pub(crate) fn draw_refraction(
     }
     if filter.blur_radius <= 0.0
         && is_unrefracted(filter)
+        && filter.declared_tone().is_none()
         && radii == Corners::zero()
         && local_to_surface == mesh_core_elements::AffineTransform::IDENTITY
         && source.draw_plain(canvas, rect, (output_w, output_h), frame.origin)
@@ -561,9 +562,11 @@ pub(crate) fn draw_refraction(
     };
     // Glass lifts the colour of what it shows and dims bright content so
     // light text on it stays legible; an unlensed pane is the wallpaper
-    // itself and stays exact.
+    // itself and stays exact unless it declares its own tone.
     let backdrop = if filter.refract_edge > 0.0 {
-        backdrop.with_color_filter(glass_tone())
+        backdrop.with_color_filter(glass_tone(filter))
+    } else if let Some((saturation, gain)) = filter.declared_tone() {
+        backdrop.with_color_filter(tone_matrix(saturation, gain))
     } else {
         backdrop
     };
@@ -603,29 +606,40 @@ half4 main(half4 c) {
 }
 "#;
 
-fn glass_tone() -> skia_safe::ColorFilter {
+/// Saturation and gain of a wallpaper lens that declares neither.
+const LENS_SATURATION: f32 = 1.5;
+const LENS_GAIN: f32 = 1.08;
+
+/// The tone of a wallpaper lens: `saturate()` and `brightness()`, or the
+/// lens defaults, then highlight compression.
+fn glass_tone(filter: VisualFilter) -> skia_safe::ColorFilter {
     thread_local! {
-        static TONE: skia_safe::ColorFilter = {
-            let adapt = RuntimeEffect::make_for_color_filter(ADAPT_SKSL, None)
+        static ADAPT: Option<skia_safe::ColorFilter> =
+            RuntimeEffect::make_for_color_filter(ADAPT_SKSL, None)
                 .map_err(|error| tracing::error!("glass tone filter failed to compile: {error}"))
                 .ok()
                 .and_then(|effect| effect.make_color_filter(Data::new_empty(), None));
-            match adapt {
-                Some(adapt) => skia_safe::color_filters::compose(adapt, vibrancy())
-                    .unwrap_or_else(vibrancy),
-                None => vibrancy(),
-            }
-        };
+        static DEFAULT: skia_safe::ColorFilter = compressed(tone_matrix(LENS_SATURATION, LENS_GAIN));
     }
-    TONE.with(Clone::clone)
+    fn compressed(tone: skia_safe::ColorFilter) -> skia_safe::ColorFilter {
+        match ADAPT.with(Clone::clone) {
+            Some(adapt) => skia_safe::color_filters::compose(adapt, tone.clone()).unwrap_or(tone),
+            None => tone,
+        }
+    }
+    match filter.declared_tone() {
+        None => DEFAULT.with(Clone::clone),
+        Some(_) => compressed(tone_matrix(
+            filter.saturate.unwrap_or(LENS_SATURATION),
+            filter.brightness.unwrap_or(LENS_GAIN),
+        )),
+    }
 }
 
-fn vibrancy() -> skia_safe::ColorFilter {
-    const SATURATION: f32 = 1.5;
-    const GAIN: f32 = 1.08;
-    // Rec. 709 luma keeps greys neutral under the saturation boost.
-    let [r, g, b] = [0.2126, 0.7152, 0.0722].map(|luma| luma * (1.0 - SATURATION) * GAIN);
-    let s = SATURATION * GAIN;
+/// `saturation` around Rec. 709 luma, which keeps greys neutral, then `gain`.
+pub(in crate::surface) fn tone_matrix(saturation: f32, gain: f32) -> skia_safe::ColorFilter {
+    let [r, g, b] = [0.2126, 0.7152, 0.0722].map(|luma| luma * (1.0 - saturation) * gain);
+    let s = saturation * gain;
     #[rustfmt::skip]
     let matrix = [
         r + s, g,     b,     0.0, 0.0,

@@ -1050,8 +1050,12 @@ pub(super) fn parse_filter(value: &str) -> VisualFilter {
 
 /// `backdrop-filter`: a space-separated list of `blur(<px>)`,
 /// `refract(<depth> [<edge>] [circle | squircle])`, `dispersion(<px>)`,
-/// `grain(<opacity>)` and `reflection(<amount>)`. An unknown function rejects the whole value, like an
-/// invalid `filter`.
+/// `grain(<opacity>)`, `reflection(<amount>)`, `saturate(<amount>)` and
+/// `brightness(<amount>)`; the last two take a number or a percentage. An
+/// unknown function rejects the whole value, like an invalid `filter`.
+/// Largest `saturate()` or `brightness()` amount; larger values clamp.
+const MAX_BACKDROP_TONE: f32 = 8.0;
+
 pub fn parse_backdrop_filter(value: &str) -> VisualFilter {
     let trimmed = value.trim();
     if trimmed.is_empty() || trimmed == "none" {
@@ -1106,6 +1110,25 @@ pub fn parse_backdrop_filter(value: &str) -> VisualFilter {
                     filter.grain = amount.clamp(0.0, 1.0);
                 } else {
                     filter.reflection = amount.clamp(0.0, 1.0);
+                }
+            }
+            ("saturate" | "brightness", [_]) => {
+                let raw = rest[open + 1..close].trim();
+                let amount = match raw.strip_suffix('%') {
+                    Some(percent) => percent.trim().parse::<f32>().map(|value| value / 100.0),
+                    None => raw.parse::<f32>(),
+                };
+                let Ok(amount) = amount else {
+                    return VisualFilter::NONE;
+                };
+                if !amount.is_finite() || amount < 0.0 {
+                    return VisualFilter::NONE;
+                }
+                let amount = amount.min(MAX_BACKDROP_TONE);
+                if name == "saturate" {
+                    filter.saturate = Some(amount);
+                } else {
+                    filter.brightness = Some(amount);
                 }
             }
             _ => return VisualFilter::NONE,

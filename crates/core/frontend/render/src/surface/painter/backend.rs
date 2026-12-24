@@ -2000,6 +2000,16 @@ impl SkiaPaintBackend {
         } else {
             root_input
         };
+        // The lens and its raster path read this input, so both show the
+        // declared tone.
+        let blurred = match filter.declared_tone() {
+            Some((saturation, gain)) => image_filters::color_filter(
+                crate::surface::backdrop::tone_matrix(saturation, gain),
+                blurred,
+                None,
+            ),
+            None => blurred,
+        };
         let bounds = Rect::from_xywh(
             rect.x as f32,
             rect.y as f32,

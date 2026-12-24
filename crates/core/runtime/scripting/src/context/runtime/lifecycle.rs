@@ -227,7 +227,6 @@ impl ScriptContext {
         })();
         if name == "unmount" {
             self.callback_scope = std::sync::Arc::new(());
-            self.callback_epoch = super::callbacks::next_callback_epoch();
             *self.callbacks.get_mut().unwrap() = super::callbacks::CallbackCache::default();
             self.state.invalidate_function_binding();
             self.changed_public_members.clear();
