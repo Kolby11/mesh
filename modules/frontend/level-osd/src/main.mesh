@@ -2,7 +2,7 @@
     <row class="osd">
         <icon class="level-icon" name={glyph} size="24" aria-hidden="true" />
         <progress class="level-meter" value={muted and 0 or level} max="100" aria-label={t(label)} />
-        <text class="level-value">{muted and t("muted") or tostring(level) .. "%"}</text>
+        <text class="level-value">{muted and t("muted") or text}</text>
     </row>
 </template>
 
@@ -16,10 +16,11 @@ local last_volume, last_mute, last_brightness
 glyph = "audio-volume-high"
 label = "volume"
 level = 0
+text = ""
 muted = false
 
-local function show(kind, icon, value, is_muted)
-    label, glyph, level, muted = kind, icon, value, is_muted
+local function show(kind, reading, is_muted)
+    label, glyph, level, text, muted = kind, reading.icon, reading.percent, reading.text, is_muted
     if not timer then
         mesh.shell.show_surface(SURFACE)
     else
@@ -39,7 +40,7 @@ effect(function()
     end
     local value, mute = output.percent, output.muted
     if last_volume ~= nil and (last_volume ~= value or last_mute ~= mute) then
-        show("volume", output.icon, value, mute)
+        show("volume", output, mute)
     end
     last_volume, last_mute = value, mute
 end)
@@ -52,7 +53,7 @@ effect(function()
     end
     local value = backlight.percent
     if last_brightness ~= nil and last_brightness ~= value then
-        show("brightness", "display-brightness-high", value, false)
+        show("brightness", backlight, false)
     end
     last_brightness = value
 end)
