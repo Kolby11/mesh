@@ -68,21 +68,15 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local Switcher = require("@mesh/profile-switcher")
 local Power = require("./power.mesh")
 
-local function optional(name)
-    local ok, service = pcall(require, name)
-    return ok and service or nil
-end
-
-local apps = optional("mesh.apps")
+local apps = require("mesh.apps")
 local workspaces = require("@mesh/workspaces/model")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
 local system_model = require("@mesh/system/model")
-local session_lock = optional("mesh.session-lock")
+local session_lock = require("mesh.session-lock")
 
 PROMPT = "C:\\>"
 local MAX_SCROLL = 12
@@ -104,13 +98,8 @@ switcher = nil
 -- line repaints twice a second instead of every frame.
 task.every(530, function() cursor_on = not cursor_on end)
 
-local catalog = {}
-effect(function()
-    local source = {}
-    if apps ~= nil then
-        local installed = apps.installed
-        source = #installed > 0 and installed or apps.apps
-    end
+catalog = computed(function()
+    local source = #apps.installed > 0 and apps.installed or apps.apps
     local rows = {}
     for _, app in source do
         local name = app.name or app.id or ""
@@ -123,7 +112,7 @@ effect(function()
             running = app.running == true,
         }
     end
-    catalog = rows
+    return rows
 end)
 
 local function pad(text, width)
@@ -208,7 +197,7 @@ local function clear_query()
 end
 
 local function launch(id)
-    if apps == nil or id == nil then return end
+    if id == nil then return end
     local name = id
     for _, app in catalog do
         if app.id == id then name = app.name end
@@ -264,14 +253,6 @@ end
 local function show_volume()
     local output = audio.volume()
     push(t(output.muted and "out.volume_muted" or "out.volume", { value = tostring(output.percent) }))
-end
-
-local function lock_session()
-    if session_lock == nil then
-        push(t("out.no_lock"))
-        return
-    end
-    session_lock.lock()
 end
 
 local function run(command)
@@ -333,7 +314,7 @@ local function run(command)
     elseif verb == "shell" then
         if switcher then switcher.toggle() end
     elseif verb == "lock" then
-        lock_session()
+        session_lock.lock()
     elseif verb == "exit" then
         if power_menu then power_menu.toggle() end
     else
@@ -433,7 +414,7 @@ function onShell()
 end
 
 function onLock()
-    lock_session()
+    session_lock.lock()
 end
 
 function onQuit()
