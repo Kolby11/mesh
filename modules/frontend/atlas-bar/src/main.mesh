@@ -12,7 +12,7 @@
                     <button class="extra" onclick={dashboard}><text>{t("dashboard")}</text></button>
                 {:else}
                     {#for desk in desks key={desk.id}}
-                        <button class="slot" onclick={focus(desk.id)} title={desk.label} aria-label={desk.label} aria-pressed={desk.active}>
+                        <button class="slot" onclick={focus(desk.id)} disabled={not desks_ready} title={t("desk", { id = desk.label })} aria-label={t("desk", { id = desk.label })} aria-pressed={desk.active}>
                             <box class="point" class:here={desk.active} />
                         </button>
                     {/for}
@@ -27,7 +27,7 @@
                 {#if cyber}
                     <box class="wire" />
                     {#for desk in desks key={desk.id}}
-                        <button class="tick" onclick={focus(desk.id)} title={desk.label} aria-label={desk.label} aria-pressed={desk.active}><box class="pin" class:lit={desk.active} /></button>
+                        <button class="tick" onclick={focus(desk.id)} disabled={not desks_ready} title={t("desk", { id = desk.label })} aria-label={t("desk", { id = desk.label })} aria-pressed={desk.active}><box class="pin" class:lit={desk.active} /></button>
                     {/for}
                     <box class="wire" />
                 {:else if pocket}
@@ -48,24 +48,24 @@
                     {/if}
                     {#if not pocket}
                         <button onclick={dashboard} title={t("dashboard")}><text class="bold title">{space and song.has_track and song.title or time}</text></button>
-                        <button onclick={dashboard} title={t("notices")} aria-label={t("notices")}><icon name="notifications" size="14" /><text hidden={inbox.count == 0}>{tostring(inbox.count)}</text></button>
+                        <button onclick={dashboard} title={t("notices")} aria-label={inbox.count > 0 and t("notices") .. ": " .. tostring(inbox.count) or t("notices")}><icon name="notifications" size="14" /><text aria-hidden="true" hidden={inbox.count == 0}>{tostring(inbox.count)}</text></button>
                     {/if}
                 {/if}
                 {#if eidos}
                     {#if not full}
                         {#for desk in desks key={desk.id}}
-                            <button class="slot" onclick={focus(desk.id)} title={desk.label} aria-label={desk.label} aria-pressed={desk.active}>
+                            <button class="slot" onclick={focus(desk.id)} disabled={not desks_ready} title={t("desk", { id = desk.label })} aria-label={t("desk", { id = desk.label })} aria-pressed={desk.active}>
                                 <box class="point" class:here={desk.active} />
                             </button>
                         {/for}
                     {/if}
                     <button class="layouts" onclick={cycle} aria-label={t("mode")} title={t("mode")}>
-                        <text>{mode == 1 and "▰" or mode == 2 and "●" or "▬"}</text>
+                        <text aria-hidden="true">{mode == 1 and "▰" or mode == 2 and "●" or "▬"}</text>
                     </button>
                 {/if}
                 {#if full}<box class="wing end" />{/if}
                 {#if full or retro or paper}
-                    <button ref="outputMute" onclick={mute} disabled={not volume.available} aria-pressed={volume.muted} title={t(volume.muted and "unmute" or "mute")} aria-label={t(volume.muted and "unmute" or "mute")}><icon class="output-glyph" name={volume.icon} size="16" /><text class="extra">{volume.text}</text></button>
+                    <button ref="outputMute" onclick={mute} disabled={not volume.available} aria-pressed={volume.muted} title={t(volume.muted and "unmute" or "mute")} aria-label={t(volume.muted and "unmute" or "mute")}><icon class="output-glyph" name={volume.icon} size="16" /><text class="extra" aria-hidden="true">{volume.text}</text></button>
                 {/if}
                 <button ref="profileButton" aria-haspopup="true" aria-label={t("switch")} title={t("switch")}><icon name="view-dual" size="15" /></button>
                 <ProfileMenu side={full and "bottom-end" or "bottom"} />
@@ -112,12 +112,13 @@ time = ""
 date = ""
 local function tick()
     local c = clock.parts()
-    time = c.hh .. ":" .. c.mm
+    time = c.time
     date = c.weekday_short .. " " .. c.dd .. " " .. c.month_short .. "    " .. time
 end
 tick()
 task.every(60000,tick,{align="minute"})
 function cycle() mode = mode % 3 + 1 end
+desks_ready = computed(function() return wm.status().available end)
 function focus(id) wm.focus(id) end
 function launcher() mesh.shell.toggle_surface("@mesh/launchpad") end
 function dashboard() mesh.shell.toggle_surface("@mesh/compact-controls") end

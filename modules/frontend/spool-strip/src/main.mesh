@@ -9,8 +9,8 @@
         <box class="strip-perfs" material={PERFORATIONS} aria-hidden="true" />
 
         <button class="strip-timecode" onclick={onTimecode} title={date_label} aria-label={timecode.label}>
-            <text class="strip-timecode-label">{timecode.caption}</text>
-            <text class="strip-timecode-value">{timecode.text}</text>
+            <text aria-hidden="true" class="strip-timecode-label">{timecode.caption}</text>
+            <text aria-hidden="true" class="strip-timecode-value">{timecode.text}</text>
         </button>
 
 
@@ -20,13 +20,13 @@
             <row class="strip-frames" aria-label={t("strip.workspaces")}>
                 {#for frame in frames key={frame.id}}
                     <button class="strip-frame" class:strip-frame-lit={frame.active} onclick={onWorkspace(frame.id)} title={frame.label} aria-label={frame.label} aria-pressed={frame.active}>
-                        <text class="strip-frame-title" hidden={frame.title == ""}>{frame.title}</text>
+                        <text aria-hidden="true" class="strip-frame-title" hidden={frame.title == ""}>{frame.title}</text>
                         <row class="strip-thumbs" hidden={frame.title ~= ""} aria-hidden="true">
                             {#for thumb in frame.thumbs key={thumb.id}}
                                 <box class="strip-thumb" class:strip-thumb-lit={frame.active} style:height={thumb.height} />
                             {/for}
                         </row>
-                        <text class="strip-frame-number" class:strip-frame-number-lit={frame.active}>{frame.number}</text>
+                        <text aria-hidden="true" class="strip-frame-number" class:strip-frame-number-lit={frame.active}>{frame.number}</text>
                     </button>
                 {/for}
             </row>
@@ -40,8 +40,8 @@
                 {/for}
             </row>
             <column class="strip-slate-board">
-                <text class="strip-slate-label">{t("strip.take")}</text>
-                <text class="strip-slate-title">{t("strip.apps_short")}</text>
+                <text aria-hidden="true" class="strip-slate-label">{t("strip.take")}</text>
+                <text aria-hidden="true" class="strip-slate-title">{t("strip.apps_short")}</text>
             </column>
             <Launcher side="bottom" />
         </button>
@@ -147,12 +147,14 @@ frames = computed(function()
         for n = 1, math.min(workspace.windows, 4) do
             thumbs[n] = { id = n, height = string.format("%dpx", 22 + ((id * 7 + n * 13) % 4) * 6) }
         end
+        local title = workspace.active and focused_title or ""
+        local label = t("strip.workspace", { id = id })
         list[index] = {
             id = id,
             number = string.format("%dA", id),
-            label = t("strip.workspace", { id = id }),
+            label = title ~= "" and label .. ": " .. title or label,
             active = workspace.active,
-            title = workspace.active and focused_title or "",
+            title = title,
             thumbs = thumbs,
         }
     end
@@ -256,6 +258,7 @@ end
     /* Clapperboard launcher */
     .strip-slate {
         width: 112px;
+        flex-shrink: 0;
         height: 76px;
         padding: 0;
         flex-direction: column;
@@ -314,6 +317,7 @@ end
     /* Timecode clock */
     .strip-timecode {
         height: 76px;
+        flex-shrink: 0;
         padding: 6px 14px;
         flex-direction: column;
         gap: 0;
@@ -345,7 +349,7 @@ end
     }
 
     /* Frames */
-    .strip-reel-body { gap: 3px; align-items: start; }
+    .strip-reel-body { min-width: 0; flex-shrink: 1; gap: 3px; align-items: start; }
 
     .strip-edge {
         height: 12px;
@@ -359,10 +363,13 @@ end
         opacity: 0.85;
     }
 
-    .strip-frames { gap: 10px; }
+    .strip-frames { width: 100%; gap: 10px; }
 
     .strip-frame {
         width: 150px;
+        min-width: 34px;
+        flex-shrink: 1;
+        overflow: hidden;
         height: 66px;
         padding: 6px;
         flex-direction: column;
@@ -384,6 +391,7 @@ end
     }
 
     .strip-frame-title {
+        width: 100%;
         height: 34px;
         max-width: 136px;
         font-size: 13px;
@@ -422,7 +430,7 @@ end
     }
 
     /* Now showing */
-    .strip-showing { width: 230px; gap: 0; align-items: end; }
+    .strip-showing { width: 230px; flex-shrink: 0; gap: 0; align-items: end; }
 
     .strip-showing-label {
         height: 13px;
@@ -434,7 +442,7 @@ end
 
     .strip-showing-title {
         height: 26px;
-        max-width: 230px;
+        max-width: 100%;
         font-size: 19px;
         font-weight: 800;
         line-height: 1.25;
@@ -445,7 +453,7 @@ end
 
     .strip-showing-artist {
         height: 17px;
-        max-width: 230px;
+        max-width: 100%;
         font-size: 13px;
         text-align: right;
         text-overflow: ellipsis;
@@ -530,7 +538,7 @@ end
     .strip-reel-glyph { width: 16px; height: 16px; color: inherit; }
 
     /* Tail keys */
-    .strip-tail { gap: 4px; }
+    .strip-tail { flex-shrink: 0; gap: 4px; }
 
     .strip-key {
         width: 30px;

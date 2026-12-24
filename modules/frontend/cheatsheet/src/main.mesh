@@ -1,14 +1,14 @@
 <template>
     <box class="overlay">
-        <button class="scrim" onclick={onClose} keybind="close" onkeybind={onClose} aria-label={t("sheet.title")} tabindex="-1" />
+        <button class="scrim" onclick={onClose} keybind="close" onkeybind={onClose} aria-label={t("sheet.close")} tabindex="-1" />
         <column class="sheet" aria-label={t("sheet.title")}>
             <row class="tabs">
-                <button class="arrow" ref="previous" onclick={onPrevious} keybind="previous" onkeybind={onPrevious} aria-label={t("keybind.previous")} hidden={total == 1}>‹</button>
+                <button class="arrow" ref="previous" onclick={onPrevious} keybind="previous" onkeybind={onPrevious} aria-label={t("keybind.previous")} hidden={total == 1}><text aria-hidden="true">‹</text></button>
                 <row class="tab">
                     <text class="tab-label">{t("sheet.tab")}</text>
                     <text class="tab-label" hidden={total == 1}>{tostring(page) .. " / " .. tostring(total)}</text>
                 </row>
-                <button class="arrow" ref="next" onclick={onNext} keybind="next" onkeybind={onNext} aria-label={t("keybind.next")} hidden={total == 1}>›</button>
+                <button class="arrow" ref="next" onclick={onNext} keybind="next" onkeybind={onNext} aria-label={t("keybind.next")} hidden={total == 1}><text aria-hidden="true">›</text></button>
             </row>
             <row class="columns">
                 {#for column in columns key={column.id}}

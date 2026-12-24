@@ -67,7 +67,7 @@
                     </column>
                     <row class="card">
                         <icon name={wx.icon} size="30" />
-                        <column><text>{wx.available and wx.location or t("weather")}</text><text>{wx.available and wx.temperature_short or "—"}</text></column>
+                        <column class="details"><text class="place">{wx.available and wx.location or t("weather")}</text><text>{wx.available and wx.temperature_short or "—"}</text></column>
                     </row>
                 {/if}
                 <column class="card player">
@@ -203,7 +203,8 @@ drawing = table.concat(paths," ")
     .mountain .card { background: #172335b5; border-color: #ffffff33; color: #fff; backdrop-filter: blur(26px); }
     .metadata, .transport { width: 100%; gap: 15px; align-items: center; }
     .album { width: 48px; height: 48px; border-radius: 8px; }
-    .details { flex-grow: 1; min-width: 0; }
+    .details { flex-grow: 1; flex-basis: 0; min-width: 0; }
+    .place { width: 100%; text-overflow: ellipsis; }
     .track { height: 21px; max-width: 190px; text-overflow: ellipsis; text-wrap: none; font-weight: 650; }
     .sub { font-size: 12px; font-weight: 400; opacity: 0.75; }
     .transport { justify-content: center; }
