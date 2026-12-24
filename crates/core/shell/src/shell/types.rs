@@ -866,6 +866,20 @@ pub(super) enum DurableProfileWriteResult {
 pub(super) struct ShellCoreState {
     pub(super) surfaces: HashMap<SurfaceId, SurfaceState>,
     pub(super) shutting_down: bool,
+    /// The startup sound plays if `mesh.audio` first becomes ready before
+    /// this. `None` once it was played, or before the shell runs.
+    pub(super) startup_sound_until: Option<std::time::Instant>,
+    pub(super) keybind_collection: Option<KeybindCollection>,
+}
+
+/// The last time keybinds were collected for `mesh.keybinds` consumers.
+#[derive(Debug)]
+pub(super) struct KeybindCollection {
+    pub(super) settings_revision: u64,
+    pub(super) help_context: Option<SurfaceId>,
+    pub(super) at: std::time::Instant,
+    /// A later turn skipped collecting, so one more is due.
+    pub(super) stale: bool,
 }
 
 #[derive(Debug, Clone)]

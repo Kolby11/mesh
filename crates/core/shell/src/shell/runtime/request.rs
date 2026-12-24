@@ -759,7 +759,10 @@ impl Shell {
     }
 
     /// Return parked durable writes to the scheduler once no write is pending.
+    /// A ready provider's selection goes first; the scheduler parks the
+    /// others again behind it.
     pub(in crate::shell) fn release_parked_durable_writes(&mut self) {
+        self.resume_ready_provider_selection();
         for (_, effect) in std::mem::take(&mut self.parked_durable_writes) {
             self.effect_scheduler.requeue(effect);
         }

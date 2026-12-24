@@ -903,7 +903,12 @@ impl Shell {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             let previous_interface = previous.slot.interface.clone();
             let previous_provider = previous.slot.provider_id.clone();
-            if matches!(previous.purpose, PendingBackendPurpose::SupervisedRestart) {
+            let abandons_start = matches!(previous.purpose, PendingBackendPurpose::Startup)
+                && matches!(purpose, PendingBackendPurpose::ProviderSelection(_))
+                && !self.backend_runtimes.contains_key(&interface);
+            if abandons_start
+                || matches!(previous.purpose, PendingBackendPurpose::SupervisedRestart)
+            {
                 // A failed explicit selection must leave the pending recovery attempt available.
                 self.defer_backend_restart(&interface, &previous_provider, identity);
             }
@@ -947,6 +952,13 @@ impl Shell {
             self.finish_backend_runtime_switch(interface, provider_id, pending);
             return;
         };
+
+        // Durable writes run one at a time. The ready provider stays staged,
+        // buffering its newer snapshots, until the one in flight finishes;
+        // that may be the write of this very selection.
+        if self.durable_write_pending() {
+            return;
+        }
 
         if self.file_watcher_tx.is_some() {
             let operation = ProfileWriteOperation::BackendProviderSelection {
@@ -996,6 +1008,28 @@ impl Shell {
             return;
         }
         self.finish_backend_runtime_switch(interface, provider_id, pending);
+    }
+
+    /// Save the selection of a provider that became ready while another
+    /// durable write was in flight. One per finished write: each save is a
+    /// durable write itself.
+    pub(in crate::shell) fn resume_ready_provider_selection(&mut self) {
+        if self.durable_write_pending() {
+            return;
+        }
+        let ready = self
+            .pending_backend_runtimes
+            .iter()
+            .find(|(interface, pending)| {
+                matches!(pending.purpose, PendingBackendPurpose::ProviderSelection(_))
+                    && pending.started
+                    && (pending.initial_state.is_some()
+                        || !self.service_requires_initial_state(interface))
+            })
+            .map(|(interface, pending)| (interface.clone(), pending.slot.provider_id.clone()));
+        if let Some((interface, provider_id)) = ready {
+            self.complete_backend_runtime_switch(&interface, &provider_id);
+        }
     }
 
     pub(in crate::shell) fn complete_backend_runtime_switch_after_persistence(
@@ -1079,6 +1113,7 @@ impl Shell {
             BackendRuntimeStatus::Running,
             "backend runtime ready".to_string(),
         );
+        self.play_due_startup_sound(interface);
         tracing::info!(
             interface,
             provider_id,
@@ -1236,15 +1271,15 @@ impl Shell {
                 });
         if event_provider_is_pending {
             if runtime_status == BackendRuntimeStatus::Running {
+                if let Some(pending) = self.pending_backend_runtimes.get_mut(&interface) {
+                    pending.started = true;
+                }
                 let needs_initial_state = self.service_requires_initial_state(&interface)
                     && self
                         .pending_backend_runtimes
                         .get(&interface)
                         .is_some_and(|pending| pending.initial_state.is_none());
                 if needs_initial_state {
-                    if let Some(pending) = self.pending_backend_runtimes.get_mut(&interface) {
-                        pending.started = true;
-                    }
                     tracing::info!(
                         interface,
                         provider_id,
@@ -1374,21 +1409,17 @@ impl Shell {
             .collect();
         for (interface, provider_id) in expired {
             if !self.backend_runtimes.contains_key(&interface)
-                && let Some(pending) = self.pending_backend_runtimes.get_mut(&interface)
+                && let Some(pending) = self.pending_backend_runtimes.get(&interface)
                 && matches!(pending.purpose, PendingBackendPurpose::Startup)
+                && pending.started
             {
-                if pending.started {
-                    tracing::warn!(
-                        interface,
-                        provider_id,
-                        "provider published no snapshot in time; serving contract defaults"
-                    );
-                    self.complete_backend_runtime_switch(&interface, &provider_id);
-                    continue;
-                }
-                // Nothing else serves the interface, so a hung start gets the
-                // supervised retries a crash would.
-                pending.purpose = PendingBackendPurpose::SupervisedRestart;
+                tracing::warn!(
+                    interface,
+                    provider_id,
+                    "provider published no snapshot in time; serving contract defaults"
+                );
+                self.complete_backend_runtime_switch(&interface, &provider_id);
+                continue;
             }
             self.abort_pending_backend_runtime(
                 &interface,
@@ -1406,7 +1437,7 @@ impl Shell {
     /// `None` while a durable write is in flight: a selected provider that is
     /// already ready stays staged until its selection is saved.
     pub(in crate::shell) fn next_pending_backend_deadline(&self) -> Option<std::time::Instant> {
-        if self.pending_profile_write.is_some() {
+        if self.durable_write_pending() {
             return None;
         }
         self.pending_backend_runtimes
@@ -1458,7 +1489,10 @@ impl Shell {
             return;
         }
         self.update_module_runtime_lifecycle(&provider_id, status, message);
-        if matches!(pending.purpose, PendingBackendPurpose::SupervisedRestart) {
+        // Nothing else serves the interface, so a provider that fails while
+        // starting gets the retries and failover a running one would. A failed
+        // explicit selection leaves recovery to the attempt it replaced.
+        if !matches!(pending.purpose, PendingBackendPurpose::ProviderSelection(_)) {
             self.supervise_backend_failure_at_identity(&interface, &provider_id, identity);
         }
     }

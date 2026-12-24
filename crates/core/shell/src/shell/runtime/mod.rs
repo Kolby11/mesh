@@ -414,6 +414,9 @@ impl Shell {
         if let Some(deadline) = self.profile_candidate_deadline() {
             next_deadline = next_deadline.min(deadline);
         }
+        if let Some(deadline) = self.keybind_refresh_deadline() {
+            next_deadline = next_deadline.min(deadline);
+        }
         if let Some(deadline) = self.next_pending_backend_deadline() {
             next_deadline = next_deadline.min(deadline);
         }
@@ -711,15 +714,7 @@ impl Shell {
             self.mark_startup("locale synced");
             pending.extend(self.broadcast_core_event(CoreEvent::Started)?);
             self.enqueue_effects(std::mem::take(&mut pending));
-            if let Some(sound) = shell_sound_request(SoundKind::Startup, &self.settings.sounds) {
-                let _ = self.dispatch_service_command(
-                    sound.interface,
-                    sound.command,
-                    &sound.payload,
-                    sound.source_module_id,
-                    &sound.source_capabilities,
-                );
-            }
+            self.core.startup_sound_until = Some(std::time::Instant::now() + STARTUP_SOUND_WINDOW);
 
             tracing::info!(
                 "MESH shell core is running with {} frontend component(s)",
@@ -805,6 +800,8 @@ impl Shell {
                 self.start_pending_mount_checks();
                 // Rendering records template reads, so demand follows it.
                 self.update_service_demand();
+                let keybind_requests = self.publish_first_keybind_state()?;
+                self.enqueue_effects(keybind_requests);
 
                 let mut deadline = self.next_runtime_sleep(shell_message_backlog_likely);
                 // One hidden surface per idle turn, so input arriving meanwhile
