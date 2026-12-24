@@ -1,0 +1,120 @@
+local test = require("mesh.test")
+
+local function track(h, fields)
+    local state = {
+        available = true, playback_state = "playing", player = "player", title = "Song", artist = "Artist",
+        album = "Album", art_path = "", position = 10, length = 300, updated_at = h.now(),
+    }
+    for key, value in fields or {} do state[key] = value end
+    return state
+end
+
+local function open(h, state, settings)
+    local sk = settings ~= nil
+    local ui = h.mount({ width = 1440, output = { width = 1440, height = 900 }, settings = settings,
+        services = { ["mesh.media"] = state or track(h) } })
+    h.advance(600)
+    ui:find({ name = sk and "Zobraziť všetky panely" or "Show all panels" }):click()
+    h.advance(500)
+    ui:find({ class = "st-tab", name = sk and "Médiá" or "Media" }):click()
+    h.advance(900)
+    return ui
+end
+
+local function slider(ui)
+    return ui:find({ class = "md-seek" })
+end
+
+local function shown(ui)
+    return tonumber(slider(ui).value)
+end
+
+-- A key step commits like the end of a drag. Returns the requested position.
+local function seek_forward(h, ui)
+    slider(ui):press("PageUp")
+    h.advance(50)
+    local calls = ui:calls("mesh.media")
+    local last = calls[#calls]
+    h.expect(last.method).equals("seek")
+    h.expect(last.args.position).above(30)
+    return last.args.position
+end
+
+test("the seek slider follows the playing position", function(h)
+    local ui = open(h)
+    local start = shown(ui)
+    h.expect(start).above(9).below(14)
+    h.advance(3000)
+    h.expect(shown(ui)).above(start + 2).below(start + 4)
+    h.expect(slider(ui).name).equals("Playback position")
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("a seek stays where it was dropped until the player reports it", function(h)
+    local ui = open(h)
+    local target = seek_forward(h, ui)
+    h.expect(shown(ui)).equals(math.floor(target))
+
+    -- The player has not applied the seek yet: the service still extrapolates
+    -- the old position, and a resample agrees with it.
+    h.advance(1100)
+    h.expect(shown(ui)).above(target - 1).below(target + 3)
+    h.service("mesh.media", { position = 13, updated_at = h.now() })
+    h.advance(1100)
+    h.expect(shown(ui)).above(target - 1).below(target + 4)
+
+    h.service("mesh.media", { position = target + 3, updated_at = h.now() })
+    h.advance(1100)
+    h.expect(shown(ui)).above(target + 2).below(target + 6)
+    local value = shown(ui)
+    h.expect(ui:all({ class = "md-time" })[1].text).equals(string.format("%d:%02d", value // 60, value % 60))
+end)
+
+test("a dragged seek stays where it was released", function(h)
+    local ui = open(h)
+    slider(ui):drag_by(120, 0)
+    h.advance(50)
+    local calls = ui:calls("mesh.media")
+    h.expect(calls).count(1)
+    h.expect(calls[1].method).equals("seek")
+    local target = calls[1].args.position
+    h.expect(target).above(100)
+    h.expect(shown(ui)).above(target - 1).below(target + 1)
+    h.advance(1100)
+    h.expect(shown(ui)).above(target - 1).below(target + 3)
+    h.advance(1000)
+    h.service("mesh.media", { position = target + 2, updated_at = h.now() })
+    h.advance(1100)
+    h.expect(shown(ui)).above(target + 1).below(target + 5)
+end)
+
+test("a seek the player rounds shows where it landed", function(h)
+    local ui = open(h)
+    local target = seek_forward(h, ui)
+    h.advance(1100)
+    h.service("mesh.media", { position = target - 8, updated_at = h.now() })
+    h.advance(100)
+    h.expect(shown(ui)).above(target - 9).below(target - 6)
+end)
+
+test("a seek the player ignores returns to the reported position", function(h)
+    local ui = open(h, track(h, { playback_state = "paused" }))
+    local target = seek_forward(h, ui)
+    h.advance(3000)
+    h.expect(shown(ui)).equals(math.floor(target))
+    h.advance(3000)
+    h.expect(shown(ui)).equals(10)
+end)
+
+test("a pending seek does not outlive its track", function(h)
+    local ui = open(h)
+    seek_forward(h, ui)
+    h.service("mesh.media", { title = "Next song", position = 0, length = 200, updated_at = h.now() })
+    h.advance(1100)
+    h.expect(shown(ui)).below(3)
+end)
+
+test("the seek slider is named in Slovak", function(h)
+    local ui = open(h, nil, { shell = { i18n = { locale = "sk" } } })
+    h.expect(slider(ui).name).equals("Pozícia prehrávania")
+end)
