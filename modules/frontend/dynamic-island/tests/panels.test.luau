@@ -58,6 +58,10 @@ test("Notes adds, edits, pins and deletes notes", function(h)
     h.advance(100)
     h.expect(texts(ui:all({ class = "nn-text-label" }))).equals({ "Buy milk", "Call Anna tomorrow" })
 
+    local glyphs = {}
+    for _, node in ui:all({ class = "nn-key-glyph", hidden = true }) do glyphs[#glyphs + 1] = node.attrs.name end
+    h.expect(glyphs).contains("pin").contains("unpin").contains("edit-delete")
+
     ui:find({ name = "Delete note: Buy milk" }):click()
     h.advance(100)
     h.expect(texts(ui:all({ class = "nn-text-label" }))).equals({ "Call Anna tomorrow" })

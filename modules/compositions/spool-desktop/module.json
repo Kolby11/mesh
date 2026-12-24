@@ -16,6 +16,7 @@
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/keybind-help": ">=0.1.0",
+        "@mesh/window-switcher": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0"
       }
     },
@@ -63,6 +64,11 @@
           "entrypoint": "main",
           "active": true
         },
+        "@mesh/window-switcher#default": {
+          "module": "@mesh/window-switcher",
+          "entrypoint": "main",
+          "active": true
+        },
         "@mesh/lock-screen#default": {
           "module": "@mesh/lock-screen",
           "entrypoint": "main",
@@ -106,6 +112,8 @@
         "@mesh/hyprland-input",
         "@mesh/power-profiles-daemon",
         "@mesh/timedatectl-time",
+        "@mesh/xdg-default-apps",
+        "@mesh/xdg-autostart",
         "@mesh/bluetoothctl-bluetooth",
         "@mesh/hypridle-idle",
         "@mesh/nmcli-network-details",

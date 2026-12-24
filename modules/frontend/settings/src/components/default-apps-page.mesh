@@ -34,11 +34,10 @@ end
 local has_service, service = pcall(require, "mesh.default-apps")
 if not has_service then service = nil end
 
--- The icon pack names no mail, folder or terminal glyph; those categories
--- share the generic application one.
 local ICONS = {
     browser = "language", image = "emblem-photos", video = "video-display",
-    audio = "audio-x-generic", text = "document-edit", files = "drive-harddisk",
+    audio = "audio-x-generic", text = "document-edit", files = "folder",
+    mail = "emblem-mail", terminal = "utilities-terminal",
 }
 local SEPARATOR = "\t"
 

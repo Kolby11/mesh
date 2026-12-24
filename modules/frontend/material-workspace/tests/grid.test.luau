@@ -172,3 +172,8 @@ test("Slovak names the editing controls", function(h)
     h.expect(ui:find({ class = "tool-add" }).name).equals("Pridať widget")
     h.expect(ui:find({ name = "Presunúť widget Hodiny" }).role).equals("button")
 end)
+
+test("the imported dock controls mount without diagnostics", function(h)
+    local ui = mount(h)
+    h.expect(ui:diagnostics()).equals({})
+end)

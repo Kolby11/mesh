@@ -111,6 +111,8 @@
         "@mesh/hyprland-display",
         "@mesh/hyprland-input",
         "@mesh/timedatectl-time",
+        "@mesh/xdg-default-apps",
+        "@mesh/xdg-autostart",
         "@mesh/hyprland-config"
       ]
     }
