@@ -22,12 +22,19 @@ state = {
 
 local APPLY_MS = 50
 local RESTART_MS = 5000
+local MAX_RESTART_MS = 300000
+-- hypridle that ran this long before exiting restarts promptly again.
+local STEADY_SECONDS = 60
+-- What `sh` exits with when the command it should exec does not exist.
+local NOT_FOUND = 127
 local WRITE_CONF = 'printf \'%s\' "$1" > "${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf"'
 local RUN = 'exec hypridle -c "${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf"'
 local INHIBIT_ARGS = { "--what=idle", "--who=MESH", "--why=Caffeine", "--mode=block", "sleep", "infinity" }
 local source = nil
 local inhibitor = nil
 local desired_config = nil
+local restart_ms = RESTART_MS
+local launched_at = 0
 
 local function log_warn(message)
     mesh.log.warn("[hypridle-idle] " .. message)
@@ -62,6 +69,8 @@ local function schedule_apply()
         source = nil
     end
     state.running = false
+    state.available = true
+    restart_ms = RESTART_MS
     desired_config = state.managed and build_config() or nil
     mesh.service.set_poll_interval(state.managed and APPLY_MS or 0)
 end
@@ -89,17 +98,22 @@ end
 
 function on_poll(self)
     local config = desired_config
-    if not config or source then return end
+    if not config then return end
+    if source then
+        state.available = true
+        return
+    end
     -- The host serializes polls. A settings command may still run while the
     -- config write is suspended, so launch only if the written config is current.
     local wrote = mesh.exec("sh", { "-c", WRITE_CONF, "sh", config })
     if config ~= desired_config then return end
-    mesh.service.set_poll_interval(RESTART_MS)
+    mesh.service.set_poll_interval(restart_ms)
     if not wrote.success then
         log_warn("could not write the hypridle config: " .. (wrote.stderr or "unknown error"))
         return
     end
     source = mesh.exec_stream("sh", { "-c", RUN }) or nil
+    launched_at = os.time()
     state.running = source ~= nil
 end
 
@@ -130,7 +144,15 @@ function on_stream_event(self, event)
     if event.type == "exited" and source and event.stream.id == source.id then
         source = nil
         state.running = false
-        mesh.service.set_poll_interval(state.managed and RESTART_MS or 0)
+        if event.code == NOT_FOUND then
+            if state.available then log_warn("hypridle is not installed") end
+            state.available = false
+            restart_ms = MAX_RESTART_MS
+        elseif os.time() - launched_at >= STEADY_SECONDS then
+            restart_ms = RESTART_MS
+        end
+        mesh.service.set_poll_interval(state.managed and restart_ms or 0)
+        restart_ms = math.min(restart_ms * 2, MAX_RESTART_MS)
     end
 end
 
