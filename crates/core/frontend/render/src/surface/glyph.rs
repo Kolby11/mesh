@@ -51,8 +51,9 @@ impl GlyphAxes {
     }
 }
 
-/// Raster cache key. Color is encoded so a recolor invalidates; size is
-/// quantized to integer px since fractional sizes hash poorly.
+/// Raster cache key. The mask is tinted when drawn, so its colour is not part
+/// of the key; size is quantized to integer px since fractional sizes hash
+/// poorly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct GlyphCacheKey {
     font_path: u64,
@@ -60,7 +61,6 @@ struct GlyphCacheKey {
     font_fingerprint: Option<ResourceFingerprint>,
     codepoint: u32,
     px: u32,
-    color: u32,
     fill_q: i32,
     weight_q: i32,
     grade_q: i32,
@@ -68,9 +68,9 @@ struct GlyphCacheKey {
 }
 
 /// Identifies a glyph's rasterized *shape* — everything the alpha mask
-/// actually depends on — independent of tint or variable-font axes. Used to
+/// actually depends on — independent of variable-font axes. Used to
 /// find a visually-close, already-rasterized stand-in while the exact
-/// `GlyphCacheKey` (which also varies with axes/color) is still being
+/// `GlyphCacheKey` (which also varies with the axes) is still being
 /// rasterized off-thread, so a pseudo-state change like `:hover` never
 /// blanks the icon for a frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -284,7 +284,7 @@ thread_local! {
 }
 
 // Most recently rasterized exact key per glyph shape, so a miss on a new
-// axes/color combination (e.g. entering `:hover`) can keep drawing the
+// axes combination (e.g. entering `:hover`) can keep drawing the
 // previous variant for this shape instead of blanking the icon while the
 // real one rasterizes off-thread.
 static LAST_GOOD_GLYPH_KEY: OnceLock<Mutex<ByteLruCache<GlyphShapeKey, GlyphCacheKey>>> =
@@ -469,10 +469,6 @@ fn hash_path(path: &Path) -> u64 {
     hasher.finish()
 }
 
-fn encode_color(color: Color) -> u32 {
-    ((color.r as u32) << 24) | ((color.g as u32) << 16) | ((color.b as u32) << 8) | (color.a as u32)
-}
-
 fn quantize(value: Option<f32>) -> i32 {
     match value {
         Some(v) => (v * 100.0).round() as i32,
@@ -487,7 +483,6 @@ fn glyph_cache_key_with_fingerprint(
     px: u32,
     supported_axes: SupportedAxes,
     axes: GlyphAxes,
-    tint: Color,
 ) -> GlyphCacheKey {
     GlyphCacheKey {
         font_path: hash_path(font_path),
@@ -495,7 +490,6 @@ fn glyph_cache_key_with_fingerprint(
         font_fingerprint,
         codepoint,
         px,
-        color: encode_color(tint),
         fill_q: if supported_axes.fill {
             quantize(axes.fill)
         } else {
@@ -526,7 +520,6 @@ fn glyph_cache_key(
     px: u32,
     supported_axes: SupportedAxes,
     axes: GlyphAxes,
-    tint: Color,
 ) -> GlyphCacheKey {
     glyph_cache_key_with_fingerprint(
         font_path,
@@ -535,7 +528,6 @@ fn glyph_cache_key(
         px,
         supported_axes,
         axes,
-        tint,
     )
 }
 
@@ -604,69 +596,36 @@ pub fn draw_font_glyph_on_canvas(
         px,
         supported_axes,
         axes,
-        tint,
     );
 
-    // While the exact (axes, tint) variant is missing, draw with the most
-    // recently rasterized variant of the same glyph *shape* instead of
-    // nothing, so a pseudo-state change (e.g. `:hover` flipping
-    // `--icon-fill`/`--icon-weight`) never blanks the icon for a frame while
-    // the real variant rasterizes off-thread. `effective_key` only ever
-    // diverges from `key` for this fallback lookup/draw — the real `key`
-    // is never written with substitute data, so the exact variant still
-    // lands normally once its async job completes.
     let (glyph, effective_key) = match cache_lookup(key) {
         Some(value) => (value, key),
         None => {
+            // Tests draw the exact variant, so their pixels do not depend on
+            // what was rasterized before.
             #[cfg(test)]
             {
-                let raster_started = std::time::Instant::now();
-                let value = rasterize(
+                rasterize_on_render_thread(
+                    key,
                     font_path,
-                    prepared_bytes.cloned(),
+                    prepared_bytes,
                     codepoint,
                     px,
                     axes,
                     supported_axes,
-                );
-                profiling::record_icon_image_raster(raster_started.elapsed());
-                cache_store(key, value.clone());
-                (value, key)
+                )
             }
             #[cfg(not(test))]
             {
-                let _ = schedule_glyph_raster_job(
+                stand_in_or_rasterize(
                     key,
                     font_path,
-                    prepared_bytes.cloned(),
+                    prepared_bytes,
                     codepoint,
                     px,
                     axes,
                     supported_axes,
-                );
-                match last_good_glyph_key_for_shape(GlyphShapeKey::from(key)) {
-                    Some(fallback_key) => match cache_lookup(fallback_key).flatten() {
-                        Some(glyph) => (Some(glyph), fallback_key),
-                        None => rasterize_on_render_thread(
-                            key,
-                            font_path,
-                            prepared_bytes,
-                            codepoint,
-                            px,
-                            axes,
-                            supported_axes,
-                        ),
-                    },
-                    None => rasterize_on_render_thread(
-                        key,
-                        font_path,
-                        prepared_bytes,
-                        codepoint,
-                        px,
-                        axes,
-                        supported_axes,
-                    ),
-                }
+                )
             }
         }
     };
@@ -741,7 +700,46 @@ pub fn draw_font_glyph_on_canvas(
     true
 }
 
-#[cfg(not(test))]
+/// A glyph to draw while `key` is not cached, and the key it is cached under.
+///
+/// The most recently rasterized variant of the same shape stands in while a
+/// worker prepares the exact one, so a pseudo-state change (e.g. `:hover`
+/// flipping `--icon-fill`) never blanks the icon for a frame. A shape never
+/// drawn before has no stand-in and is rasterized here instead of on a worker.
+fn stand_in_or_rasterize(
+    key: GlyphCacheKey,
+    font_path: &Path,
+    prepared_bytes: Option<&SharedBytes>,
+    codepoint: u32,
+    px: u32,
+    axes: GlyphAxes,
+    supported_axes: SupportedAxes,
+) -> (Option<CachedGlyph>, GlyphCacheKey) {
+    let stand_in = last_good_glyph_key_for_shape(GlyphShapeKey::from(key))
+        .and_then(|key| Some((cache_lookup(key).flatten()?, key)));
+    let Some((glyph, stand_in_key)) = stand_in else {
+        return rasterize_on_render_thread(
+            key,
+            font_path,
+            prepared_bytes,
+            codepoint,
+            px,
+            axes,
+            supported_axes,
+        );
+    };
+    let _ = schedule_glyph_raster_job(
+        key,
+        font_path,
+        prepared_bytes.cloned(),
+        codepoint,
+        px,
+        axes,
+        supported_axes,
+    );
+    (Some(glyph), stand_in_key)
+}
+
 fn rasterize_on_render_thread(
     key: GlyphCacheKey,
     font_path: &Path,
@@ -754,8 +752,7 @@ fn rasterize_on_render_thread(
     // A first-frame icon is much more useful than a missing-glyph marker. The
     // bundled icon fonts are already bounded by `glyph_work_bytes`, and the
     // synchronous path is only used when no exact or last-good shape is in the
-    // cache. Subsequent paints remain cache-only; queued jobs may still fill
-    // the same key in the background.
+    // cache. Subsequent paints remain cache-only.
     let started = std::time::Instant::now();
     let glyph = rasterize(
         font_path,
@@ -788,12 +785,11 @@ mod tests {
 
     fn cached_test_key(
         font_path: &Path,
-        tint: Color,
         px: u32,
         supported_axes: SupportedAxes,
         axes: GlyphAxes,
     ) -> GlyphCacheKey {
-        glyph_cache_key(font_path, 'a' as u32, px, supported_axes, axes, tint)
+        glyph_cache_key(font_path, 'a' as u32, px, supported_axes, axes)
     }
 
     #[test]
@@ -811,7 +807,7 @@ mod tests {
         };
         let supported_axes = SupportedAxes::default();
         let axes = GlyphAxes::default();
-        let key = cached_test_key(font_path, tint, 12, supported_axes, axes);
+        let key = cached_test_key(font_path, 12, supported_axes, axes);
         cache_store(
             key,
             Some(CachedGlyph {
@@ -985,13 +981,7 @@ mod tests {
             grade: Some(0.0),
             optical_size: Some(24.0),
         };
-        let tint = Color {
-            r: 32,
-            g: 96,
-            b: 180,
-            a: 255,
-        };
-        let key = glyph_cache_key(&font_path, 0xe8b8, 24, supported, axes, tint);
+        let key = glyph_cache_key(&font_path, 0xe8b8, 24, supported, axes);
 
         assert_eq!(
             schedule_glyph_raster_job(key, &font_path, None, 0xe8b8, 24, axes, supported,),
@@ -1016,23 +1006,11 @@ mod tests {
     }
 
     #[test]
-    fn cache_store_remembers_last_good_key_per_shape_across_axes_and_tint_changes() {
+    fn cache_store_remembers_last_good_key_per_shape_across_axes_changes() {
         let _guard = glyph_test_lock();
         clear_glyph_cache();
 
         let font_path = Path::new("/tmp/last-good-glyph-shape.ttf");
-        let rest_tint = Color {
-            r: 32,
-            g: 96,
-            b: 180,
-            a: 255,
-        };
-        let hover_tint = Color {
-            r: 200,
-            g: 40,
-            b: 64,
-            a: 255,
-        };
         let supported_axes = SupportedAxes {
             fill: true,
             weight: true,
@@ -1049,8 +1027,8 @@ mod tests {
             weight: Some(500.0),
             ..Default::default()
         };
-        let rest_key = cached_test_key(font_path, rest_tint, 24, supported_axes, rest_axes);
-        let hover_key = cached_test_key(font_path, hover_tint, 24, supported_axes, hover_axes);
+        let rest_key = cached_test_key(font_path, 24, supported_axes, rest_axes);
+        let hover_key = cached_test_key(font_path, 24, supported_axes, hover_axes);
         assert_eq!(
             GlyphShapeKey::from(rest_key),
             GlyphShapeKey::from(hover_key)
@@ -1092,7 +1070,7 @@ mod tests {
     }
 
     #[test]
-    fn glyph_cache_key_separates_tint_size_and_axes() {
+    fn glyph_cache_key_separates_size_and_axes() {
         let _guard = glyph_test_lock();
         clear_glyph_cache();
 
@@ -1101,12 +1079,6 @@ mod tests {
             r: 32,
             g: 96,
             b: 180,
-            a: 255,
-        };
-        let alternate_tint = Color {
-            r: 200,
-            g: 40,
-            b: 64,
             a: 255,
         };
         let supported_axes = SupportedAxes {
@@ -1120,13 +1092,10 @@ mod tests {
             weight: Some(400.0),
             ..Default::default()
         };
-        let base = cached_test_key(font_path, tint, 12, supported_axes, axes);
-        let alternate_tint_key =
-            cached_test_key(font_path, alternate_tint, 12, supported_axes, axes);
-        let alternate_size_key = cached_test_key(font_path, tint, 14, supported_axes, axes);
+        let base = cached_test_key(font_path, 12, supported_axes, axes);
+        let alternate_size_key = cached_test_key(font_path, 14, supported_axes, axes);
         let alternate_axes_key = cached_test_key(
             font_path,
-            tint,
             12,
             supported_axes,
             GlyphAxes {
@@ -1136,12 +1105,11 @@ mod tests {
             },
         );
 
-        assert_ne!(base, alternate_tint_key);
         assert_ne!(base, alternate_size_key);
         assert_ne!(base, alternate_axes_key);
 
         let mut buffer = PixelBuffer::new(16, 16);
-        assert!(cache_lookup(alternate_tint_key).is_none());
+        assert!(cache_lookup(base).is_none());
         assert!(!draw_font_glyph(
             &mut buffer,
             font_path,
@@ -1152,9 +1120,73 @@ mod tests {
             1,
             12,
             12,
-            alternate_tint,
+            tint,
         ));
-        assert!(matches!(cache_lookup(alternate_tint_key), Some(None)));
+        assert!(matches!(cache_lookup(base), Some(None)));
+    }
+
+    #[test]
+    fn a_colour_transition_reuses_one_glyph_mask() {
+        let _guard = glyph_test_lock();
+        clear_glyph_cache();
+        let font_path = Path::new("/tmp/tinted-glyph-mask.ttf");
+        let supported_axes = SupportedAxes::default();
+        let axes = GlyphAxes::default();
+        cache_store(
+            cached_test_key(font_path, 12, supported_axes, axes),
+            Some(CachedGlyph {
+                width: 12,
+                height: 12,
+                placement_left: 0,
+                pixels: vec![255; 144].into(),
+            }),
+        );
+        for (r, b) in [(200, 0), (120, 80), (0, 200)] {
+            let mut buffer = PixelBuffer::new(12, 12);
+            let tint = Color { r, g: 0, b, a: 255 };
+            assert!(
+                draw_font_glyph(
+                    &mut buffer,
+                    font_path,
+                    'a' as u32,
+                    supported_axes,
+                    axes,
+                    0,
+                    0,
+                    12,
+                    12,
+                    tint,
+                ),
+                "a new tint must draw from the cached mask"
+            );
+            let pixel = buffer.get_pixel(6, 6);
+            assert_eq!((pixel.r, pixel.g, pixel.b), (r, 0, b));
+        }
+        clear_glyph_cache();
+    }
+
+    #[test]
+    fn a_cold_glyph_is_rasterized_once() {
+        let _guard = glyph_test_lock();
+        clear_glyph_cache();
+        let font_path = Path::new(env!("CARGO_MANIFEST_DIR")).join(
+            "../../../../modules/icon-packs/material-symbols/assets/MaterialSymbolsRounded.ttf",
+        );
+        let supported = SupportedAxes::default();
+        let axes = GlyphAxes::default();
+        let key = glyph_cache_key(&font_path, 0xe88a, 37, supported, axes);
+
+        let (glyph, drawn) =
+            stand_in_or_rasterize(key, &font_path, None, 0xe88a, 37, axes, supported);
+
+        assert!(glyph.is_some());
+        assert_eq!(drawn, key);
+        assert!(matches!(cache_lookup(key), Some(Some(_))));
+        assert!(
+            !glyph_raster_queue().lock().unwrap().pending.contains(&key),
+            "the worker must not rasterize the glyph again"
+        );
+        clear_glyph_cache();
     }
 
     #[test]
