@@ -13,58 +13,63 @@
                 <text class="pm-day">{day_label}</text>
                 <text class="pm-date">{date_label}</text>
 
-                <text class="pm-label">{t("section.open")}</text>
-                <button class="pm-row-link" ref="glassLauncher" aria-haspopup="true" title={t("open.hint")} aria-label={t("open.hint")}>
-                    <text class="pm-row-link-text">{t("open.apps")}</text>
-                    <text class="pm-arrow">→</text>
-                    <Launcher bind:this={launcher} side="right" />
-                </button>
+                <scroll class="pm-body">
+                    <text class="pm-label">{t("section.open")}</text>
+                    <button class="pm-row-link" ref="glassLauncher" aria-haspopup="true" title={t("open.hint")} aria-label={t("open.hint")}>
+                        <text class="pm-row-link-text" aria-hidden="true">{t("open.apps")}</text>
+                        <text class="pm-arrow" aria-hidden="true">→</text>
+                        <Launcher bind:this={launcher} side="right" />
+                    </button>
 
-                <text class="pm-label">{t("section.places")}</text>
-                <row class="pm-places">
-                    {#for place in places key={place.id}}
-                        <button class="pm-place" class:pm-place-active={place.active} onclick={onWorkspace(place.id)}
-                            title={place.label} aria-label={place.label} aria-pressed={place.active}>
-                            <text class="pm-place-text" class:pm-place-text-active={place.active} class:pm-place-text-occupied={place.occupied}>{place.numeral}</text>
-                        </button>
-                    {/for}
-                </row>
+                    <text class="pm-label">{t("section.places")}</text>
+                    <row class="pm-places">
+                        {#for place in places key={place.id}}
+                            <button class="pm-place" class:pm-place-active={place.active} onclick={onWorkspace(place.id)}
+                                title={place.label} aria-label={place.label} aria-pressed={place.active}>
+                                <text class="pm-place-text" class:pm-place-text-active={place.active} class:pm-place-text-occupied={place.occupied} aria-hidden="true">{place.numeral}</text>
+                            </button>
+                        {/for}
+                    </row>
 
-                <text class="pm-label">{t("section.sound")}</text>
-                {#if output.available}
-                <row class="pm-sound">
-                    <text class="pm-value pm-sound-value">{volume_label}</text>
-                    <slider class="pm-slider" min="0" max="100" step="1" value="{volume_value}" onchange={onVolume} aria-label={t("sound.volume")} />
-                </row>
-                <row class="pm-links">
-                    <button class="pm-link" onclick={onMute} aria-pressed={output.muted}>{output.muted and t("sound.unmute") or t("sound.mute")}</button>
-                </row>
-                {:else}
-                <text class="pm-value pm-italic">{t("sound.unavailable")}</text>
-                <text class="pm-small">{t("sound.unavailable_hint")}</text>
-                {/if}
+                    <text class="pm-label">{t("section.sound")}</text>
+                    {#if output.available}
+                    <row class="pm-sound">
+                        <text class="pm-value pm-sound-value">{volume_label}</text>
+                        <slider class="pm-slider" min="0" max="100" step="1" value="{volume_value}" onchange={onVolume} aria-label={t("sound.volume")} />
+                    </row>
+                    <row class="pm-links">
+                        <button class="pm-link" onclick={onMute} aria-pressed={output.muted}>{output.muted and t("sound.unmute") or t("sound.mute")}</button>
+                        <button class="pm-link" onclick={onMixer} aria-expanded={mixer_open}>{t("sound.apps")}</button>
+                    </row>
+                    {#if mixer_open}
+                        <box class="pm-mixer"><VolumeMixer accent="var(--margin-accent)" ink="var(--margin-ink)" quiet_ink="var(--margin-ink-soft)" fill="var(--margin-hover)" /></box>
+                    {/if}
+                    {:else}
+                    <text class="pm-value pm-italic">{t("sound.unavailable")}</text>
+                    <text class="pm-small">{t("sound.unavailable_hint")}</text>
+                    {/if}
 
-                <text class="pm-label">{t("section.listening")}</text>
-                <text class="pm-value pm-italic pm-clip">{track.title}</text>
-                <text class="pm-small pm-clip">{track.artist}</text>
-                <row class="pm-links" hidden={not track.present}>
-                    <button class="pm-link" onclick={onPrevious}>{t("media.previous")}</button>
-                    <button class="pm-link pm-link-strong" onclick={onPlayPause}>{track.playing and t("media.pause") or t("media.play")}</button>
-                    <button class="pm-link" onclick={onNext}>{t("media.next")}</button>
-                </row>
+                    <text class="pm-label">{t("section.listening")}</text>
+                    <text class="pm-value pm-italic pm-clip">{track.title}</text>
+                    <text class="pm-small pm-clip">{track.artist}</text>
+                    <row class="pm-links" hidden={not track.present}>
+                        <button class="pm-link" onclick={onPrevious}>{t("media.previous")}</button>
+                        <button class="pm-link pm-link-strong" onclick={onPlayPause}>{track.playing and t("media.pause") or t("media.play")}</button>
+                        <button class="pm-link" onclick={onNext}>{t("media.next")}</button>
+                    </row>
 
-                <text class="pm-label">{t("section.state")}</text>
-                <text class="pm-small" hidden={not battery.present} class:pm-alert={battery.low}>{battery_label}</text>
-                <text class="pm-small pm-clip">{network_label}</text>
+                    <text class="pm-label">{t("section.state")}</text>
+                    <text class="pm-small" hidden={not battery.present} class:pm-alert={battery.low}>{battery_label}</text>
+                    <text class="pm-small pm-clip">{network_label}</text>
 
-                <text class="pm-label">{t("section.letters")}</text>
-                <row class="pm-links">
-                    <text class="pm-small">{letters_label}</text>
-                    <box class="pm-fill" />
-                    <button class="pm-link" onclick={onDnd} aria-pressed={letters.dnd}>{letters.dnd and t("letters.allow") or t("letters.quiet")}</button>
-                </row>
+                    <text class="pm-label">{t("section.letters")}</text>
+                    <row class="pm-links">
+                        <text class="pm-small">{letters_label}</text>
+                        <box class="pm-fill" />
+                        <button class="pm-link" onclick={onDnd} aria-pressed={letters.dnd}>{letters.dnd and t("letters.allow") or t("letters.quiet")}</button>
+                    </row>
+                </scroll>
 
-                <box class="pm-fill" />
                 <box class="pm-hairline" />
                 <row class="pm-foot">
                     <button class="pm-link" onclick={onSettings}>{t("foot.settings")}</button>
@@ -82,6 +87,7 @@
 <script lang="luau">
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
+local VolumeMixer = require("@mesh/volume-mixer")
 local clock_model = require("@mesh/clock/model")
 local workspaces = require("@mesh/workspaces/model")
 local audio = require("@mesh/audio/model")
@@ -94,6 +100,7 @@ local SETTINGS = "@mesh/settings"
 local NUMERALS = { "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x" }
 
 open = false
+mixer_open = false
 launcher = nil
 drawer_height = "100%"
 
@@ -200,6 +207,10 @@ function onMute()
     audio.toggle_mute()
 end
 
+function onMixer()
+    mixer_open = not mixer_open
+end
+
 function onPlayPause()
     media.toggle()
 end
@@ -233,6 +244,7 @@ end
 
     .pm-inner {
         width: 300px;
+        min-height: 640px;
         flex-shrink: 0;
         padding: 170px 30px 28px 34px;
         gap: 4px;
@@ -248,6 +260,11 @@ end
     }
 
     .pm-fill { flex-grow: 1; }
+
+    /* Reaches into the drawer's padding, which holds the scrollbar. */
+    .pm-body { width: 254px; padding-right: 18px; flex-grow: 1; flex-basis: 0; min-height: 0; gap: 4px; }
+
+    .pm-mixer { width: 100%; height: auto; margin-top: 10px; font-family: "TeX Gyre Pagella"; }
 
     .pm-day {
         height: 34px;
