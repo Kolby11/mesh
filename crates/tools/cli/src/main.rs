@@ -770,6 +770,9 @@ enum IpcCommandError {
     },
     Send(io::Error),
     Receive(io::Error),
+    /// The shell accepted the command but did not answer in time; it may
+    /// still carry it out.
+    TimedOut(std::time::Duration),
     EmptyResponse,
     Rejected(String),
 }
@@ -800,6 +803,11 @@ impl std::fmt::Display for IpcCommandError {
             ),
             Self::Send(source) => write!(formatter, "failed to send ipc command: {source}"),
             Self::Receive(source) => write!(formatter, "failed to read ipc response: {source}"),
+            Self::TimedOut(timeout) => write!(
+                formatter,
+                "the shell did not answer within {}s; the request may still complete",
+                timeout.as_secs()
+            ),
             Self::EmptyResponse => {
                 formatter.write_str("shell ipc socket closed without a response")
             }
@@ -819,6 +827,12 @@ enum ProfileSwitchAck {
         generation: u64,
         reason: String,
     },
+    /// A later switch request replaced this one before it committed.
+    #[serde(rename = "superseded")]
+    Superseded {
+        profile_id: String,
+        superseded_by: String,
+    },
 }
 
 fn parse_profile_switch_ack(
@@ -829,7 +843,8 @@ fn parse_profile_switch_ack(
         .map_err(|error| format!("expected a profile switch result, got invalid JSON: {error}"))?;
     let acknowledged_profile_id = match &ack {
         ProfileSwitchAck::Committed { profile_id, .. }
-        | ProfileSwitchAck::Rejected { profile_id, .. } => profile_id,
+        | ProfileSwitchAck::Rejected { profile_id, .. }
+        | ProfileSwitchAck::Superseded { profile_id, .. } => profile_id,
     };
     if acknowledged_profile_id != requested_profile_id {
         return Err(format!(
@@ -839,19 +854,43 @@ fn parse_profile_switch_ack(
     Ok(ack)
 }
 
+fn superseded_switch_message(profile_id: &str, superseded_by: &str) -> String {
+    format!("the switch to {profile_id} was superseded by a later switch to {superseded_by}")
+}
+
+/// How long a command waits for the shell's answer. Profile switches answer
+/// only once the candidate shell commits, so this covers preparing one.
+const IPC_RESPONSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 fn try_send_ipc_command(command: &str) -> Result<String, IpcCommandError> {
-    let socket_path = default_ipc_socket_path();
+    exchange_ipc_line(&default_ipc_socket_path(), command, IPC_RESPONSE_TIMEOUT)
+}
+
+/// Send one command line and read the one line that answers it. An `error `
+/// line is [`IpcCommandError::Rejected`].
+fn exchange_ipc_line(
+    socket_path: &std::path::Path,
+    command: &str,
+    timeout: std::time::Duration,
+) -> Result<String, IpcCommandError> {
     let mut stream =
-        UnixStream::connect(&socket_path).map_err(|source| IpcCommandError::Connect {
-            socket_path: socket_path.clone(),
+        UnixStream::connect(socket_path).map_err(|source| IpcCommandError::Connect {
+            socket_path: socket_path.to_path_buf(),
             source,
         })?;
-    writeln!(stream, "{command}").map_err(IpcCommandError::Send)?;
-    let mut reader = BufReader::new(stream);
-    let mut response = String::new();
-    let read = reader
-        .read_line(&mut response)
+    stream
+        .set_read_timeout(Some(timeout))
         .map_err(IpcCommandError::Receive)?;
+    writeln!(stream, "{command}").map_err(IpcCommandError::Send)?;
+    let mut response = String::new();
+    let read = BufReader::new(stream)
+        .read_line(&mut response)
+        .map_err(|source| match source.kind() {
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => {
+                IpcCommandError::TimedOut(timeout)
+            }
+            _ => IpcCommandError::Receive(source),
+        })?;
     if read == 0 {
         return Err(IpcCommandError::EmptyResponse);
     }
@@ -868,39 +907,15 @@ fn cmd_ipc(args: &[String]) {
         std::process::exit(1);
     }
 
-    let command = args.join(" ");
-    let socket_path = default_ipc_socket_path();
-    let mut stream = match UnixStream::connect(&socket_path) {
-        Ok(stream) => stream,
-        Err(err) => {
-            eprintln!(
-                "failed to connect to shell ipc socket {}: {err}",
-                socket_path.display()
-            );
+    match try_send_ipc_command(&args.join(" ")) {
+        Ok(response) => print!("{response}"),
+        // A rejection is the shell's answer, which scripts read from stdout.
+        Err(IpcCommandError::Rejected(response)) => {
+            println!("{response}");
             std::process::exit(1);
         }
-    };
-
-    if let Err(err) = writeln!(stream, "{command}") {
-        eprintln!("failed to send ipc command: {err}");
-        std::process::exit(1);
-    }
-
-    let mut reader = BufReader::new(stream);
-    let mut response = String::new();
-    match reader.read_line(&mut response) {
-        Ok(0) => {
-            eprintln!("shell ipc socket closed without a response");
-            std::process::exit(1);
-        }
-        Ok(_) => {
-            print!("{response}");
-            if response.starts_with("error ") {
-                std::process::exit(1);
-            }
-        }
-        Err(err) => {
-            eprintln!("failed to read ipc response: {err}");
+        Err(error) => {
+            eprintln!("{error}");
             std::process::exit(1);
         }
     }
@@ -999,6 +1014,10 @@ fn cmd_profile(args: &[String]) {
                 Ok(ProfileSwitchAck::Rejected { reason, .. }) => {
                     exit_error(format!("live profile switch rejected: {reason}"))
                 }
+                Ok(ProfileSwitchAck::Superseded {
+                    profile_id,
+                    superseded_by,
+                }) => exit_error(superseded_switch_message(&profile_id, &superseded_by)),
                 Err(error) => exit_error(format!(
                     "live profile switch returned an invalid acknowledgement: {error}"
                 )),
@@ -1023,6 +1042,9 @@ fn cmd_profile(args: &[String]) {
                     }) => exit_error(format!(
                         "live profile switch rejected for {profile_id} at activation generation {generation}: {reason}; active profile unchanged"
                     )),
+                    Ok(ProfileSwitchAck::Superseded { superseded_by, .. }) => {
+                        exit_error(superseded_switch_message(profile_id, &superseded_by))
+                    }
                     Err(error) => exit_error(format!(
                         "live profile switch returned an invalid acknowledgement: {error}; active profile unchanged"
                     )),
@@ -1032,6 +1054,9 @@ fn cmd_profile(args: &[String]) {
                         .set_active(profile_id)
                         .unwrap_or_else(|error| exit_error(error));
                     println!("active profile: {profile_id} (applies when the shell starts)");
+                }
+                Err(error @ IpcCommandError::TimedOut(_)) => {
+                    exit_error(format!("live profile switch unconfirmed: {error}"))
                 }
                 Err(error) => exit_error(format!(
                     "live profile switch failed: {error}; active profile unchanged"
@@ -1893,26 +1918,7 @@ fn parse_lock_ack(response: &str) -> Result<LockAck, IpcCommandError> {
 /// Sends `shell:lock` and waits for the shell's answer, which arrives once
 /// the compositor confirmed the lock or the lock was refused (spec 11 §4.2).
 fn request_session_lock(timeout: std::time::Duration) -> Result<LockAck, IpcCommandError> {
-    let socket_path = default_ipc_socket_path();
-    let mut stream =
-        UnixStream::connect(&socket_path).map_err(|source| IpcCommandError::Connect {
-            socket_path: socket_path.clone(),
-            source,
-        })?;
-    stream
-        .set_read_timeout(Some(timeout))
-        .map_err(IpcCommandError::Receive)?;
-    writeln!(stream, "shell:lock").map_err(IpcCommandError::Send)?;
-    let mut response = String::new();
-    let read = BufReader::new(stream)
-        .read_line(&mut response)
-        .map_err(IpcCommandError::Receive)?;
-    if read == 0 {
-        return Err(IpcCommandError::EmptyResponse);
-    }
-    if response.starts_with("error ") {
-        return Err(IpcCommandError::Rejected(response.trim().to_string()));
-    }
+    let response = exchange_ipc_line(&default_ipc_socket_path(), "shell:lock", timeout)?;
     parse_lock_ack(&response)
 }
 
@@ -1926,15 +1932,10 @@ fn cmd_lock(args: &[String]) {
             Err(error) if error.is_absent_shell() => {
                 exit_error("the MESH shell is not running; nothing locked the session")
             }
-            Err(IpcCommandError::Receive(source))
-                if matches!(
-                    source.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ) =>
-            {
+            Err(IpcCommandError::TimedOut(timeout)) => {
                 exit_error(format!(
                     "the compositor did not confirm the lock within {}s; the request stays pending",
-                    LOCK_CONFIRMATION_TIMEOUT.as_secs()
+                    timeout.as_secs()
                 ))
             }
             Err(error) => exit_error(error.to_string()),
@@ -3132,6 +3133,34 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.contains("acknowledged profile 'other'"));
+    }
+
+    #[test]
+    fn a_superseded_profile_switch_names_the_switch_that_replaced_it() {
+        let ack = parse_profile_switch_ack(
+            r#"{"ok":false,"status":"superseded","profile_id":"work","generation":4,"superseded_by":"home","reason":"superseded by a later switch to 'home'"}"#,
+            "work",
+        )
+        .unwrap();
+        assert!(matches!(
+            ack,
+            ProfileSwitchAck::Superseded { superseded_by, .. } if superseded_by == "home"
+        ));
+    }
+
+    #[test]
+    fn an_ipc_command_stops_waiting_for_a_shell_that_does_not_answer() {
+        let socket_path =
+            std::env::temp_dir().join(format!("mesh-cli-silent-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&socket_path);
+        let _listener = std::os::unix::net::UnixListener::bind(&socket_path).unwrap();
+        let timeout = std::time::Duration::from_millis(20);
+        let result = exchange_ipc_line(&socket_path, "shell:render_path", timeout);
+        std::fs::remove_file(&socket_path).unwrap();
+        assert!(matches!(
+            result,
+            Err(IpcCommandError::TimedOut(waited)) if waited == timeout
+        ));
     }
 
     #[test]
