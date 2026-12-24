@@ -36,7 +36,8 @@ test("missing apps are disabled and catalog changes resolve installed alternativ
     } })
     h.advance(500)
     h.expect(ui:text()).contains("KITTY")
-    ui:all({class = "shortcut"})[2]:tap()
+    -- The board scales down to this output, and `rect` ignores the scale.
+    ui:all({class = "shortcut"})[2]:click()
     h.expect(ui:calls("mesh.apps")[1].args).equals({ id = "kitty" })
     h.expect(ui:diagnostics()).count(0)
 end)
