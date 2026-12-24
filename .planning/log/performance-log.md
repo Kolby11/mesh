@@ -13866,3 +13866,10 @@ round: 9.96–11.62 with neither, 9.64–11.25 with both plus one 21 ms outlier,
 no measurable gain. Non-structural keystrokes are within noise. Memory of the
 retained rows was not measured. Test:
 `keyed_rows_that_read_only_their_item_are_reused_across_structural_changes`.
+
+### 2026-12-24 — Correction: the keyed-row timings above are provisional
+
+The table in [the entry above](#2026-12-24--structural-list-changes-rebuild-one-instance-and-reuse-item-pure-rows)
+was taken at 01:19–01:22 with outside load on the machine; its ranges are wider
+than an earlier run at 01:04. Read the medians as direction only until the four
+interleaved configurations are repeated on a cool, idle machine.
