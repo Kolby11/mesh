@@ -802,5 +802,7 @@ function onPrevious() if track.ready then media.previous() end end
         .ps-main { padding: 16px 28px 20px 28px; }
         .ps-radar-slot { min-height: 0; }
         .ps-radar { transform: scale(0.7); }
+        .ps-bearing, .ps-blip-tag { height: 20px; font-size: 15px; }
+        .ps-hub-small { height: 18px; font-size: 13px; }
     }
 </style>
