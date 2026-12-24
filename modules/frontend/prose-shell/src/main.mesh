@@ -78,28 +78,22 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local clock_model = require("@mesh/clock/model")
 local Line = require("./components/line.mesh")
 local Note = require("./components/note.mesh")
 local HoverNote = require("./components/hover-note.mesh")
-
-local function optional(name)
-    local ok, service = pcall(require, name)
-    return ok and service or nil
-end
 
 local workspaces = require("@mesh/workspaces/model")
 local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
-local power_profile = optional("mesh.power-profile")
-local session = optional("mesh.session")
+local power_profile = require("mesh.power-profile")
+local session = require("mesh.session")
 local weather = require("@mesh/weather/model")
 local notifications = require("@mesh/notifications/model")
-local apps = optional("mesh.apps")
-local packages = optional("mesh.packages")
+local apps = require("mesh.apps")
+local packages = require("mesh.packages")
 
 media_open = false
 power_open = false
@@ -114,7 +108,6 @@ clock = os.time()
 
 asking = false
 query = ""
-ask_tokens = {}
 -- The suggestion Enter opens; 0 before Down picks one from the unfiltered list.
 ask_pick = 0
 
@@ -344,7 +337,7 @@ end
 
 local function sentence_apps()
     local running = {}
-    if apps and apps.available then
+    if apps.available then
         for _, app in apps.apps do
             if app.running == true and (app.name or "") ~= "" then
                 running[#running + 1] = app
@@ -476,7 +469,6 @@ local function sentence_notes()
 end
 
 local function desk_choices()
-    if not packages then return {} end
     return packages.profiles or {}
 end
 
@@ -537,7 +529,7 @@ function onPhrase(key, event)
     elseif key == "settings" then
         pcall(mesh.shell.show_surface, "@mesh/settings")
     elseif string.sub(key, 1, 4) == "app:" then
-        if apps and apps.available then apps.activate(string.sub(key, 5)) end
+        if apps.available then apps.activate(string.sub(key, 5)) end
     end
 end
 
@@ -579,14 +571,11 @@ end
 
 local function catalog()
     local rows = {}
-    if apps then
-        local installed = apps.installed
-        local source = #installed > 0 and installed or apps.apps
-        for _, app in source do
-            local name = app.name or ""
-            if name ~= "" then
-                rows[#rows + 1] = { id = app.id, name = name, key = string.lower(name) }
-            end
+    local source = #apps.installed > 0 and apps.installed or apps.apps
+    for _, app in source do
+        local name = app.name or ""
+        if name ~= "" then
+            rows[#rows + 1] = { id = app.id, name = name, key = string.lower(name) }
         end
     end
     return rows
@@ -646,17 +635,16 @@ end
 
 -- The results read as the end of the sentence: a few apps by name before
 -- anything is typed, then the best matches, the first of which Enter opens.
-local ask_ids = {}
-
-effect(function()
+local suggestions = computed(function()
     local typed_any = normalized(query) ~= ""
-    local best = typed_any and ranked(query, 6) or by_name(5)
-    local ids = {}
-    for index, entry in best do ids[index] = entry.id end
-    ask_ids = ids
+    return typed_any and ranked(query, 6) or by_name(5)
+end)
+
+ask_tokens = computed(function()
+    local typed_any = normalized(query) ~= ""
+    local best = suggestions()
     if #best == 0 then
-        ask_tokens = quiet_words("ask:none", t(typed_any and "open.none" or "open.empty"))
-        return
+        return quiet_words("ask:none", t(typed_any and "open.none" or "open.empty"))
     end
     local names, phrases = {}, {}
     for index, entry in best do
@@ -666,7 +654,7 @@ effect(function()
     end
     local template = t(typed_any and "open.suggest" or "open.browse")
     local suggestion = string.gsub(template, "%[first%]", function() return list_template(names, t("list.or")) end)
-    ask_tokens = expand("ask", suggestion, phrases)
+    return expand("ask", suggestion, phrases)
 end)
 
 local typed = ""
@@ -723,7 +711,7 @@ end
 
 -- Down and Up move the pick through the suggestions, wrapping at either end.
 local function step_pick(delta)
-    local count = #ask_ids
+    local count = #suggestions()
     if count == 0 then return end
     local at = ask_pick
     if at == 0 then
@@ -751,13 +739,8 @@ function onAskKey(event)
             if best then onLaunch(best.id) end
             return
         end
-        local id = ask_ids[ask_pick]
-        if id then
-            onLaunch(id)
-        else
-            local best = first_match(typed)
-            if best then onLaunch(best.id) end
-        end
+        local best = suggestions()[ask_pick] or first_match(typed)
+        if best then onLaunch(best.id) end
     end
 end
 
@@ -777,7 +760,7 @@ function onAskFocus()
 end
 
 function onLaunch(id)
-    if apps and id then pcall(apps.activate, id) end
+    if id then apps.activate(id) end
     close_ask()
 end
 
@@ -1068,7 +1051,7 @@ power_lines = computed(function()
     else
         lines[#lines + 1] = sentence("p1", t("power.mains"))
     end
-    if power_profile and power_profile.available then
+    if power_profile.available then
         local current = power_profile.profile
         local others = {}
         for _, name in power_profile.profiles do
@@ -1082,7 +1065,7 @@ power_lines = computed(function()
             })
         end
     end
-    if session and session.available then
+    if session.available then
         if confirming ~= "" then
             lines[#lines + 1] = sentence("p3", t("power.confirm", { action = t("power.confirm." .. confirming) }), {
                 yes = { text = t("power.yes"), key = "confirm", alert = true },
@@ -1100,7 +1083,7 @@ power_lines = computed(function()
 end)
 
 desk_lines = computed(function()
-    local active = packages and packages.active_profile or ""
+    local active = packages.active_profile or ""
     local names, phrases = {}, {}
     for _, id in desk_choices() do
         local name = "d" .. (#names + 1)
@@ -1115,12 +1098,12 @@ end)
 
 function onDeskPick(id)
     close_note(desk_note)
-    if packages and id ~= packages.active_profile then packages.switch_profile(id) end
+    if id ~= packages.active_profile then packages.switch_profile(id) end
 end
 
 function onPowerPick(key)
     if string.sub(key, 1, 8) == "profile:" then
-        if power_profile and power_profile.available then power_profile.set_profile(string.sub(key, 9)) end
+        if power_profile.available then power_profile.set_profile(string.sub(key, 9)) end
     elseif string.sub(key, 1, 4) == "ask:" then
         confirming = string.sub(key, 5)
     elseif key == "cancel" then
@@ -1129,7 +1112,7 @@ function onPowerPick(key)
         local action = confirming
         confirming = ""
         close_note(power_note)
-        if session and session.available then
+        if session.available then
             if action == "suspend" then session.suspend()
             elseif action == "reboot" then session.reboot()
             elseif action == "poweroff" then session.poweroff() end
