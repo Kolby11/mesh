@@ -127,8 +127,10 @@ impl Shell {
             contract.repair_state(&mut payload);
         }
         // A command-bound field remains shell-authoritative until the provider
-        // confirms it. This keeps every observer on one reactive value even if
-        // an older provider snapshot arrives while the command is in flight.
+        // confirms it or completes the call. This keeps every observer on one
+        // reactive value even if an older provider snapshot arrives while the
+        // command is in flight, and still ends at the value the device took
+        // when that differs from the one written.
         let pending_fields: Vec<String> = self
             .pending_bound_service_state
             .keys()
@@ -140,14 +142,18 @@ impl Shell {
             let Some(expected) = self.pending_bound_service_state.get(&key).cloned() else {
                 continue;
             };
-            if payload
-                .get(&key.1)
-                .is_some_and(|actual| service_values_equivalent(actual, &expected.optimistic))
-            {
+            let reported = payload.get(&key.1);
+            let confirmed = reported
+                .is_some_and(|actual| service_values_equivalent(actual, &expected.optimistic));
+            let completed = expected.terminal_status.as_deref() == Some("completed");
+            if confirmed || completed {
                 if let Some(confirmed) = self.pending_bound_service_state.remove(&key) {
                     self.forget_bound_service_state_chain(confirmed.call_id);
                 }
             } else {
+                if let Some(pending) = self.pending_bound_service_state.get_mut(&key) {
+                    pending.reported = reported.cloned();
+                }
                 payload[key.1.as_str()] = expected.optimistic.clone();
             }
         }
@@ -318,6 +324,7 @@ impl Shell {
                 previous_call_id,
                 previous,
                 optimistic: value.clone(),
+                reported: None,
                 terminal_status: None,
             };
             self.pending_bound_service_state
@@ -361,12 +368,14 @@ impl Shell {
     }
 
     /// Apply a terminal result to the optimistic write that owns `call_id`.
-    /// Success leaves the optimistic overlay in place until the provider
-    /// snapshot confirms it. A superseded write is replaced by the newer write
-    /// that displaced it, so it publishes nothing. Every other outcome restores
-    /// the value that was visible before that write, but only when the call
-    /// still owns the field; a newer write is never overwritten by an older
-    /// completion.
+    /// Success ends the overlay with the value the provider reported during the
+    /// call. Without one, or when that value only repeats what the field held
+    /// before the write and so may predate it, the overlay stays until the
+    /// provider's next snapshot, which is authoritative. A superseded write is
+    /// replaced by the newer write that displaced it, so it publishes nothing.
+    /// Every other outcome restores the value that was visible before that
+    /// write, but only when the call still owns the field; a newer write is
+    /// never overwritten by an older completion.
     pub(in crate::shell) fn settle_bound_service_state(
         &mut self,
         call_id: mesh_core_backend::CallId,
@@ -387,6 +396,24 @@ impl Shell {
             if let Some(pending) = self.bound_service_state_transactions.get_mut(&call_id) {
                 pending.terminal_status = Some(status.to_string());
             }
+            let Some(current) = self
+                .pending_bound_service_state
+                .get_mut(&key)
+                .filter(|pending| pending.call_id == call_id)
+            else {
+                return;
+            };
+            current.terminal_status = Some(status.to_string());
+            let provider_id = current.provider_id.clone();
+            let Some(reported) = current.reported.take() else {
+                return;
+            };
+            if self.value_predates_bound_write(call_id, &reported) {
+                return;
+            }
+            self.pending_bound_service_state.remove(&key);
+            self.forget_bound_service_state_chain(call_id);
+            self.restore_bound_service_state_value(&key.0, &key.1, provider_id, reported);
             return;
         }
         if let Some(pending) = self.bound_service_state_transactions.get_mut(&call_id) {
@@ -476,6 +503,28 @@ impl Shell {
             }
         }
         self.restore_bound_service_state(&key.0, &key.1, transaction.previous);
+    }
+
+    /// Whether `value` is what the field held before `call_id` or before one of
+    /// the unconfirmed writes it replaced.
+    fn value_predates_bound_write(
+        &self,
+        call_id: mesh_core_backend::CallId,
+        value: &serde_json::Value,
+    ) -> bool {
+        std::iter::successors(
+            self.bound_service_state_transactions.get(&call_id),
+            |transaction| {
+                self.bound_service_state_transactions
+                    .get(&transaction.previous_call_id?)
+            },
+        )
+        .any(|transaction| {
+            transaction
+                .previous
+                .as_ref()
+                .is_some_and(|previous| service_values_equivalent(value, previous))
+        })
     }
 
     fn forget_bound_service_state_chain(&mut self, call_id: mesh_core_backend::CallId) {

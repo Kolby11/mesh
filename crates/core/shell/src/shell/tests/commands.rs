@@ -744,6 +744,87 @@ fn throttled_drag_publishes_each_step_once_and_rolls_back_past_superseded_writes
     assert!(shell.bound_service_state_transactions.is_empty());
 }
 
+/// A shell with an 'audio' provider whose volume write of 53 is in flight.
+fn shell_with_volume_write_in_flight(
+    runtime: &Runtime,
+) -> (Shell, mesh_core_backend::CallId) {
+    let mut shell = Shell::new();
+    let mut contract = test_contract("mesh.audio");
+    contract.methods[0].args = [("device_id", "string"), ("percent", "float")]
+        .map(|(name, arg_type)| mesh_core_service::InterfaceArgument {
+            name: name.into(),
+            arg_type: arg_type.into(),
+        })
+        .into();
+    contract.methods[0].state_binding = Some(mesh_core_service::StateBinding {
+        field: "percent".into(),
+        from_arg: Some("percent".into()),
+        toggle: false,
+    });
+    shell.interfaces.register_contract(contract);
+    register_test_provider(&shell.interfaces, "mesh.audio", "@mesh/pipewire-audio");
+    let (slot, mut rx) = backend_runtime_slot(runtime, "mesh.audio", "@mesh/pipewire-audio");
+    shell.replace_backend_runtime("mesh.audio".to_string(), slot);
+    report_volume(&mut shell, 40.0);
+    let response = shell.dispatch_service_command(
+        "mesh.audio",
+        "set_volume",
+        &serde_json::json!({ "device_id": "default", "percent": 53 }),
+        "@mesh/settings",
+        &mesh_core_capability::CapabilitySet::from_ids(["service.audio.control"]),
+    );
+    assert_eq!(response["state_bound"], true, "{response}");
+    let call_id = rx.try_recv().unwrap().call_id;
+    (shell, call_id)
+}
+
+fn report_volume(shell: &mut Shell, percent: f64) {
+    shell
+        .broadcast_service_event(service_update(
+            "mesh.audio",
+            "@mesh/pipewire-audio",
+            serde_json::json!({ "available": true, "percent": percent, "muted": false }),
+        ))
+        .unwrap();
+}
+
+fn shown_volume(shell: &Shell) -> Option<f64> {
+    shell.latest_service_state["mesh.audio"].state["percent"].as_f64()
+}
+
+#[test]
+fn a_completed_write_yields_to_the_value_the_provider_reports_next() {
+    let runtime = Runtime::new().unwrap();
+    let (mut shell, call_id) = shell_with_volume_write_in_flight(&runtime);
+    report_volume(&mut shell, 40.0);
+    shell.settle_bound_service_state(call_id, "completed");
+    assert_eq!(
+        shown_volume(&shell),
+        Some(53.0),
+        "a snapshot from before the write does not flash the old value"
+    );
+
+    report_volume(&mut shell, 55.0);
+    assert_eq!(shown_volume(&shell), Some(55.0));
+    report_volume(&mut shell, 20.0);
+    assert_eq!(shown_volume(&shell), Some(20.0), "later changes are not masked");
+    assert!(shell.pending_bound_service_state.is_empty());
+    assert!(shell.bound_service_state_transactions.is_empty());
+}
+
+#[test]
+fn a_completed_write_yields_to_the_value_the_provider_reported_during_the_call() {
+    let runtime = Runtime::new().unwrap();
+    let (mut shell, call_id) = shell_with_volume_write_in_flight(&runtime);
+    report_volume(&mut shell, 55.0);
+    assert_eq!(shown_volume(&shell), Some(53.0));
+
+    shell.settle_bound_service_state(call_id, "completed");
+    assert_eq!(shown_volume(&shell), Some(55.0));
+    assert!(shell.pending_bound_service_state.is_empty());
+    assert!(shell.bound_service_state_transactions.is_empty());
+}
+
 #[test]
 fn command_throttle_uses_contract_keys_for_arbitrary_targets() {
     let runtime = Runtime::new().unwrap();
