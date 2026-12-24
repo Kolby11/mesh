@@ -31,6 +31,7 @@ local dirty = false
 -- hyprctl cannot reach a compositor without it, so outside Hyprland the
 -- provider neither polls nor spawns helpers.
 local session = nil
+local runtime_dir = nil
 
 local function shell_value(script)
     local result = mesh.exec("sh", { "-c", script })
@@ -49,8 +50,8 @@ local function subscribe_events()
     local sig = hyprland_session()
     if not sig then return nil end
     local dirs = {}
-    local xdg = shell_value("printf '%s' \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\"")
-    if xdg then dirs[#dirs + 1] = xdg .. "/hypr/" .. sig end
+    runtime_dir = runtime_dir or shell_value("printf '%s' \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\"")
+    if runtime_dir then dirs[#dirs + 1] = runtime_dir .. "/hypr/" .. sig end
     dirs[#dirs + 1] = "/tmp/hypr/" .. sig
     for _, dir in dirs do
         local socket = dir .. "/.socket2.sock"
@@ -221,7 +222,8 @@ function on_poll(self)
         mesh.service.set_poll_interval(0)
         return
     end
-    if reopen then
+    -- Hyprland drops a subscriber that falls behind while it keeps running.
+    if reopen or not event_stream then
         reopen = false
         subscribe()
     end

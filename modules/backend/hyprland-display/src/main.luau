@@ -36,6 +36,7 @@ local dirty = false
 -- The Hyprland instance signature. hyprctl cannot reach a compositor without
 -- it, so outside Hyprland the provider neither polls nor spawns helpers.
 local session = nil
+local runtime_dir = nil
 -- A hyprsunset this provider started because none was running, and the
 -- temperature it was started with (its IPC answers only once it is up). It
 -- exits with the shell; night light is restored on the next start.
@@ -51,8 +52,8 @@ end
 local function subscribe_events()
     if not session then return nil end
     local dirs = {}
-    local xdg = shell_value("printf '%s' \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\"")
-    if xdg then dirs[#dirs + 1] = xdg .. "/hypr/" .. session end
+    runtime_dir = runtime_dir or shell_value("printf '%s' \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\"")
+    if runtime_dir then dirs[#dirs + 1] = runtime_dir .. "/hypr/" .. session end
     dirs[#dirs + 1] = "/tmp/hypr/" .. session
     for _, dir in dirs do
         local socket = dir .. "/.socket2.sock"
@@ -479,6 +480,9 @@ function on_stream_closed(self, program, _success, id)
         dirty = false
         cancel_hotplug_timer()
         mesh.service.set_poll_interval(settled_poll_ms())
+        -- Nothing polls without consumers, and automatic profiles still need
+        -- hotplug events.
+        if not mesh.service.has_consumers() then task.delay(POLL_MS, sync_event_stream) end
     end
 end
 
@@ -561,6 +565,8 @@ end
 
 function on_poll(self)
     if not session or not mesh.service.has_consumers() then return end
+    -- Hyprland drops a subscriber that falls behind while it keeps running.
+    subscribe()
     refresh(dirty)
     if dirty then
         dirty = false

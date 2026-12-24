@@ -33,6 +33,8 @@ local listed_at = 0
 -- A window's application was looked up outside the index since the last listing.
 local unindexed = false
 local socket_dir = nil
+-- Where the sockets are, kept while the event stream is closed.
+local session_dir = nil
 -- The Hyprland instance signature. hyprctl needs one to reach a compositor,
 -- so without it no query is attempted and nothing polls.
 local session = nil
@@ -350,22 +352,23 @@ local function refresh()
     state = { available = true, apps = apps, installed = installed_with(running, pins) }
 end
 
-local function try_stream()
+-- Hyprland drops a subscriber that falls behind, so a closed stream is
+-- opened again from the poll.
+local function connect()
+    if session_dir and mesh.socket_stream(session_dir .. "/.socket2.sock") then
+        socket_dir = session_dir
+    end
+end
+
+local function locate_session()
     session = shell_value("printf '%s' \"$HYPRLAND_INSTANCE_SIGNATURE\"")
     local runtime = shell_value("printf '%s' \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\"")
-    if not session or not runtime then
-        return false
-    end
-    local dir = runtime .. "/hypr/" .. session
-    if mesh.socket_stream(dir .. "/.socket2.sock") then
-        socket_dir = dir
-        return true
-    end
-    return false
+    session_dir = session and runtime and runtime .. "/hypr/" .. session or nil
 end
 
 function start(self)
-    try_stream()
+    locate_session()
+    connect()
     mesh.service.set_poll_interval(steady_interval())
     index_installed()
     refresh()
@@ -400,6 +403,7 @@ function on_stream_closed(self, _program, _success)
 end
 
 function on_poll(self)
+    if not socket_dir then connect() end
     refresh_and_index()
 end
 
