@@ -1637,6 +1637,61 @@ fn retired_watcher_event_reconciles_current_profile() {
 }
 
 #[test]
+fn package_changes_are_refused_while_an_activation_is_prepared() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    shell.hold_profile_candidate_for_test("second");
+
+    let source = tempfile::tempdir().unwrap();
+    fs::write(
+        source.path().join("module.json"),
+        serde_json::json!({"name": "@test/extra", "version": "1.0.0",
+            "mesh": {"apiVersion": "0.1", "kind": "ui", "entry": "main.mesh"}})
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(source.path().join("main.mesh"), "<template><box/></template>").unwrap();
+    let install = shell.apply_install_module(
+        source.path().to_str().unwrap(),
+        None,
+        false,
+        false,
+        false,
+    );
+    let uninstall = shell.apply_uninstall_module("@test/first", true);
+    for refused in [install, uninstall] {
+        assert!(refused.unwrap_err().to_string().contains("still being applied"));
+    }
+    shell.begin_profile_activation("first", None);
+
+    assert_eq!(
+        shell
+            .pending_resource_preparation
+            .as_ref()
+            .map(|pending| pending.profile_id.as_str()),
+        Some("second"),
+        "the prepared candidate is intact"
+    );
+    assert!(dir.path().join("modules/first/module.json").exists());
+
+    shell.pending_resource_preparation = None;
+    shell.pending_profile_write = Some(crate::shell::runtime::PendingProfileWrite {
+        worker: std::thread::spawn(|| {}),
+        call_ids: Vec::new(),
+    });
+    assert!(shell.apply_uninstall_module("@test/first", true).is_err());
+}
+
+#[test]
 fn deferred_profile_changes_survive_candidate_commit_and_abort() {
     for commit in [true, false] {
         for change in ["pointer", "remove", "profile"] {
