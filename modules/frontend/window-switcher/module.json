@@ -1,7 +1,7 @@
 {
   "name": "@mesh/window-switcher",
-  "version": "0.1.0",
-  "description": "Keyboard-driven overlay that lists open applications and switches to the chosen one.",
+  "version": "0.2.0",
+  "description": "Keyboard-driven overlay that lists open windows, most recently used first, and switches to the chosen one.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
@@ -10,7 +10,7 @@
         "mesh.apps": ">=1.0"
       },
       "optionalInterfaces": {
-        "mesh.wm": ">=1.2"
+        "mesh.wm": ">=1.3"
       },
       "capabilities": [
         "shell.surface",
@@ -19,6 +19,9 @@
         "service.apps.read",
         "service.apps.launch",
         "service.wm.read"
+      ],
+      "optionalCapabilities": [
+        "service.wm.control"
       ],
       "resources": {
         "icons": [
@@ -76,13 +79,13 @@
         },
         "next": {
           "label": { "t": "keybind.next.label", "fallback": "Next window" },
-          "description": { "t": "keybind.next.description", "fallback": "Select the next application in the list" },
+          "description": { "t": "keybind.next.description", "fallback": "Select the next window in the list" },
           "category": { "t": "keybind.category", "fallback": "Window switcher" },
           "trigger": { "kind": "shortcut", "key": "ArrowDown" }
         },
         "previous": {
           "label": { "t": "keybind.previous.label", "fallback": "Previous window" },
-          "description": { "t": "keybind.previous.description", "fallback": "Select the previous application in the list" },
+          "description": { "t": "keybind.previous.description", "fallback": "Select the previous window in the list" },
           "category": { "t": "keybind.category", "fallback": "Window switcher" },
           "trigger": { "kind": "shortcut", "key": "ArrowUp" }
         }

@@ -792,6 +792,17 @@ Hyprland's [workspace selectors](https://wiki.hypr.land/Configuring/Basics/Dispa
 require named workspaces to be addressed by name rather than their negative
 internal IDs.
 
+`mesh.wm` 1.3 adds the optional feature `window-list`: `windows`, the open
+windows with the most recently focused first, and `focus_window(id)`. A window's
+`id` is an opaque provider-local string, `app` is its application ID or class,
+`workspace` a workspace `id` (which may name one left out of `workspaces`), and
+`focus_order` its position, 0 being the most recent. `focused` is false for
+every window when none has keyboard focus. `windows` is nil when the provider
+lacks the feature or cannot read the list, and empty when no window is open.
+`focus_window` accepts only a listed ID. The Hyprland provider needs
+`net.socket` for both; it answers a burst of window events with one query after
+50 ms and publishes changes of titles alone at most every 500 ms.
+
 The optional `mesh.surface-geometry` 1.1 service reports layer rectangles in
 output-local logical pixels, with an output connector, layer namespace and
 client PID. Each rectangle may carry its layer-shell level (`background`,

@@ -8,20 +8,20 @@
                     <button
                         class="row"
                         class:row-selected={row.index == selected}
-                        class:row-current={row.focused}
+                        class:row-current={row.current}
                         ref={row.ref}
                         autofocus={row.index == selected}
-                        aria-current={row.focused}
+                        aria-current={row.current}
                         onfocus={onSelect(row.index)}
-                        onclick={onActivate(row.id)}
+                        onclick={onActivate(row.index)}
                     >
                         <image class="app-icon" src={row.icon} alt="" hidden={not row.has_file} />
                         <icon class="app-icon app-glyph" name="application-x-executable" size="40" hidden={row.has_file} />
                         <column class="row-copy">
                             <text class="row-name">{row.name}</text>
-                            <text class="row-detail">{row.detail}</text>
+                            <text class="row-detail" hidden={row.detail == ""}>{row.detail}</text>
                         </column>
-                        <text class="badge" hidden={not row.focused}>{row.badge}</text>
+                        <text class="badge" hidden={row.badge == ""}>{row.badge}</text>
                     </button>
                 {/for}
                 <text class="empty" hidden={#rows > 0}>{t("switcher.empty")}</text>
@@ -40,21 +40,94 @@ local SURFACE = "@mesh/window-switcher"
 
 rows = {}
 selected = 1
+-- Cleared when the shell denies `focus_window`, which leaves only what
+-- `mesh.apps` can switch to.
+window_control = true
+
+local selected_id = nil
+local moved = false
+local head_id = nil
+
+-- Longer than the closing animation.
+local RESET_DELAY_MS = 300
 
 local function choose(index)
     selected = index
+    selected_id = rows[index] and rows[index].id
     local target = refs["row" .. index]
     if target then target:focus() end
 end
 
--- `mesh.apps` publishes no focus history, so the focused application leads
--- and the rest keep the provider's order. The selection starts on the second
--- row: opening and pressing Enter then leaves the current application.
-effect(function()
+local function initial_index()
+    return #rows > 1 and rows[1].current and 2 or 1
+end
+
+local function index_of(list, id)
+    for index, row in list do
+        if row.id == id then return index end
+    end
+    return nil
+end
+
+local function workspace_name(id)
+    for _, item in wm.workspaces do
+        if item.id == id then return item.name end
+    end
+    return ""
+end
+
+-- `mesh.apps` publishes no window class. Desktop IDs match it whole or by
+-- their last segment (`org.gnome.Nautilus`), otherwise the name may.
+local function app_for(class)
+    local wanted = string.lower(class)
+    if wanted == "" or not apps.available then return nil end
+    local named = nil
+    for _, app in apps.apps do
+        local id = string.lower(app.id)
+        if id == wanted or string.match(id, "[^.]+$") == wanted then return app end
+        if string.lower(app.name) == wanted then named = app end
+    end
+    return named
+end
+
+local function row(index, fields)
+    local icon = fields.icon or ""
+    fields.index = index
+    fields.ref = "row" .. index
+    fields.icon = icon
+    fields.has_file = string.sub(icon, 1, 1) == "/"
+    return fields
+end
+
+-- The overlay takes keyboard focus, after which a compositor may report no
+-- focused window, so the most recent window also counts as current while it is
+-- on the active workspace. On an empty workspace nothing is current and the
+-- selection starts on the first row.
+local function window_rows()
+    local list = {}
+    for index, window in wm.windows do
+        local app = app_for(window.app)
+        local app_name = app and app.name ~= "" and app.name or window.app
+        local workspace = window.workspace and workspace_name(window.workspace) or ""
+        list[index] = row(index, {
+            id = window.id,
+            app_id = app and app.id or "",
+            is_window = true,
+            name = window.title ~= "" and window.title or app_name,
+            detail = window.title ~= "" and app_name or "",
+            icon = app and app.icon,
+            current = index == 1 and (window.focused or window.workspace == wm.active_workspace),
+            badge = workspace ~= "" and t("switcher.workspace", { name = workspace }) or "",
+        })
+    end
+    return list
+end
+
+local function app_rows()
     local running = {}
     if apps.available then
         for _, app in apps.apps do
-            if app.running or (app.windows or 0) > 0 then
+            if app.running or app.windows > 0 then
                 running[#running + 1] = app
             end
         end
@@ -66,50 +139,83 @@ effect(function()
 
     local active = wm.available and wm.active_window or nil
     local active_title = active and active.title or ""
-    local workspace = ""
-    if wm.available then
-        for _, item in wm.workspaces or {} do
-            if item.id == wm.active_workspace then workspace = item.name or "" end
-        end
-    end
-
+    local workspace = wm.available and workspace_name(wm.active_workspace) or ""
     local list = {}
     for index, app in running do
-        local name = app.name ~= "" and app.name or app.id
-        local detail = t("switcher.windows", { count = math.max(1, app.windows or 1) })
+        local detail = t("switcher.windows", { count = math.max(1, app.windows) })
         if app.focused and active_title ~= "" then detail = active_title end
-        local icon = app.icon or ""
-        list[index] = {
+        list[index] = row(index, {
             id = app.id,
-            index = index,
-            ref = "row" .. index,
-            name = name,
+            app_id = app.id,
+            is_window = false,
+            name = app.name ~= "" and app.name or app.id,
             detail = detail,
-            icon = icon,
-            has_file = string.sub(icon, 1, 1) == "/",
-            focused = app.focused == true,
-            badge = workspace ~= "" and workspace or t("switcher.current"),
-        }
+            icon = app.icon,
+            current = app.focused,
+            badge = app.focused and (workspace ~= "" and workspace or t("switcher.current")) or "",
+        })
     end
+    return list
+end
+
+-- A selection the user moved survives list changes, and falls to the
+-- neighbouring row when its own closes. It starts over once another window has
+-- become current, which happens while the switcher is hidden.
+effect(function()
+    local list = window_control and wm.available and wm:supports("window-list") and wm.windows ~= nil
+        and window_rows() or app_rows()
+    local head = list[1] and list[1].id
+    if head ~= head_id and index_of(list, head_id) then moved = false end
+    head_id = head
     rows = list
-    local initial = #list > 1 and list[1].focused and 2 or 1
-    selected = initial
-    -- Enter activates the focused row, so focus has to follow the selection
-    -- when the list is replaced under it.
-    task.delay(0, function() choose(math.min(selected, math.max(1, #rows))) end)
+
+    local target = moved and (index_of(list, selected_id) or math.min(selected, #list)) or initial_index()
+    target = math.max(1, target)
+    if target ~= selected or (list[target] and list[target].id) ~= selected_id then
+        selected = target
+        selected_id = list[target] and list[target].id
+        -- Enter activates the focused row, so focus has to follow the
+        -- selection when the list is replaced under it.
+        task.delay(0, function() choose(math.min(selected, math.max(1, #rows))) end)
+    end
 end)
 
-
-function onSelect(index) selected = index end
+function onSelect(index)
+    if index ~= selected then moved = true end
+    selected = index
+    selected_id = rows[index] and rows[index].id
+end
 function onNext()
-    if #rows > 0 then choose(selected % #rows + 1) end
+    if #rows == 0 then return end
+    moved = true
+    choose(selected % #rows + 1)
 end
 function onPrevious()
-    if #rows > 0 then choose((selected - 2) % #rows + 1) end
+    if #rows == 0 then return end
+    moved = true
+    choose((selected - 2) % #rows + 1)
 end
-function onClose() mesh.shell.hide_surface(SURFACE) end
-function onActivate(id)
-    apps.activate(id)
+function onClose()
+    mesh.shell.hide_surface(SURFACE)
+    moved = false
+    -- Moving focus at once would let the key that activated a row activate
+    -- the next one too.
+    task.delay(RESET_DELAY_MS, function()
+        if not moved and #rows > 0 then choose(initial_index()) end
+    end)
+end
+function onActivate(index)
+    local chosen = rows[index]
+    if not chosen then return end
+    if chosen.is_window then
+        if not wm.focus_window(chosen.id).ok then
+            window_control = false
+            if chosen.app_id == "" then return end
+            apps.activate(chosen.app_id)
+        end
+    else
+        apps.activate(chosen.app_id)
+    end
     onClose()
 end
 </script>
@@ -134,7 +240,7 @@ end
     .row-copy { flex-grow: 1; min-width: 0; gap: 2px; }
     .row-name { height: 20px; font-size: 14px; font-weight: 600; text-overflow: ellipsis; }
     .row-detail { height: 16px; font-size: 12px; color: var(--color-on-surface-variant); text-overflow: ellipsis; }
-    .badge { height: 22px; padding: 2px 10px; font-size: 11px; font-weight: 700; border-radius: var(--switcher-radius-badge); border: 1px solid var(--color-outline-variant); color: var(--color-on-surface-variant); }
+    .badge { height: 22px; max-width: 160px; text-overflow: ellipsis; padding: 2px 10px; font-size: 11px; font-weight: 700; border-radius: var(--switcher-radius-badge); border: 1px solid var(--color-outline-variant); color: var(--color-on-surface-variant); }
     .empty { width: 100%; height: 40px; font-size: 13px; color: var(--color-on-surface-variant); }
     .hint { width: 100%; height: 16px; font-size: 11px; color: var(--color-on-surface-variant); }
 
