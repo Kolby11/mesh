@@ -11,12 +11,19 @@ grid.MAX_WIDGETS = 24
 grid.MAX_ROWS = 48
 grid.MIN_SPAN = 2
 grid.MAX_SPAN = 4
-grid.ORDER = { "clock", "system", "weather", "media" }
+grid.MAX_HISTORY = 50
+grid.ORDER = { "clock", "calendar", "weather", "forecast", "system", "storage", "media", "water" }
+-- `w` and `h` are the size a new widget gets; `min_h` replaces MIN_SPAN for a
+-- kind whose content needs more rows.
 grid.KINDS = {
     clock = { icon = "clock", w = 2, h = 2 },
+    calendar = { icon = "x-office-calendar", w = 2, h = 3, min_h = 3 },
     system = { icon = "utilities-system-monitor", w = 2, h = 2 },
+    storage = { icon = "drive-harddisk", w = 2, h = 2 },
     weather = { icon = "weather-clear", w = 2, h = 2 },
+    forecast = { icon = "weather-few-clouds", w = 2, h = 2 },
     media = { icon = "media-playback-start", w = 3, h = 2 },
+    water = { icon = "water-drop", w = 2, h = 2 },
 }
 
 local function whole(value, low, high)
@@ -51,7 +58,7 @@ function grid.restore(value)
                 col = whole(record.col, 0, 255),
                 row = whole(record.row, 0, grid.MAX_ROWS - 1),
                 w = whole(record.w, grid.MIN_SPAN, grid.MAX_SPAN) or spec.w,
-                h = spec.h,
+                h = whole(record.h, spec.min_h or grid.MIN_SPAN, grid.MAX_SPAN) or spec.h,
             }
         end
     end
@@ -120,17 +127,61 @@ function grid.rows(list)
     return rows
 end
 
--- Adds a widget of `kind` in the first free cell. Returns the layout and the
--- new widget's id, or the same layout and nil when it cannot be added.
-function grid.add(list, kind, cols)
+local function same(a, b)
+    return a.col == b.col and a.row == b.row and a.w == b.w and a.h == b.h
+end
+
+-- The layout to keep after an edit of widget `id` made in `cols` columns.
+-- `edited` is the arranged result of the edit. Every other widget that did not
+-- move, or that a grid too narrow for the layout had already moved, keeps its
+-- record from `list`, so cells beyond a narrow grid survive. Drawing the result
+-- in `cols` columns gives `edited` again.
+function grid.adopt(list, edited, id, cols)
+    local before, stored = {}, {}
+    for index, widget in grid.arrange(list, cols) do
+        before[widget.id], stored[widget.id] = widget, list[index]
+    end
+    local out, kept = table.create(#edited), 0
+    for index, widget in edited do
+        local old = before[widget.id]
+        if old and (same(old, widget) or widget.id ~= id and not same(old, stored[widget.id])) then
+            out[index] = stored[widget.id]
+            kept += 1
+        else
+            out[index] = widget
+        end
+    end
+    while kept > 0 do
+        local differs, released = false, false
+        for index, widget in grid.arrange(out, cols) do
+            if not same(widget, edited[index]) then
+                differs = true
+                if out[index] ~= edited[index] then
+                    out[index] = edited[index]
+                    released = true
+                    kept -= 1
+                end
+            end
+        end
+        if not differs then return out end
+        -- Only edited widgets were displaced, so a kept record is in the way.
+        if not released then break end
+    end
+    return edited
+end
+
+-- Adds a widget of `kind` at a cell, or in the first free one when `col` and
+-- `row` are nil. Returns the layout and the new widget's id, or the same
+-- layout and nil when it cannot be added.
+function grid.add(list, kind, cols, col, row)
     local spec = grid.KINDS[kind]
     if not spec or #list >= grid.MAX_WIDGETS then return list, nil end
     local serial = 1
     while grid.index_of(list, kind .. "-" .. tostring(serial)) do serial += 1 end
     local out = grid.arrange(list, cols)
     local id = kind .. "-" .. tostring(serial)
-    out[#out + 1] = { id = id, kind = kind, w = spec.w, h = spec.h }
-    return grid.arrange(out, cols), id
+    out[#out + 1] = { id = id, kind = kind, col = col, row = row, w = spec.w, h = spec.h }
+    return grid.arrange(out, cols, col and id or nil), id
 end
 
 function grid.remove(list, id)
@@ -162,17 +213,24 @@ function grid.move(list, id, dcol, drow, cols)
     return grid.place(out, id, out[index].col + dcol, out[index].row + drow, cols)
 end
 
--- Changes the widget's width by `delta` columns.
-function grid.resize(list, id, delta, cols)
+-- Changes the widget's size by `dw` columns and `dh` rows, within what its
+-- kind allows.
+function grid.resize(list, id, dw, dh, cols)
     local out = grid.arrange(list, cols)
     local index = grid.index_of(out, id)
     if not index then return list, false end
     local widget = out[index]
-    local w = math.clamp(widget.w + delta, grid.MIN_SPAN, math.min(grid.MAX_SPAN, cols))
-    if w == widget.w then return out, false end
-    widget.w = w
+    local w, h = grid.clamp_size(widget.kind, widget.w + dw, widget.h + dh, cols)
+    if w == widget.w and h == widget.h then return out, false end
+    widget.w, widget.h = w, h
     widget.col = math.min(widget.col, cols - w)
+    widget.row = math.min(widget.row, grid.MAX_ROWS - h)
     return grid.arrange(out, cols, id), true
+end
+
+function grid.clamp_size(kind, w, h, cols)
+    return math.clamp(w, grid.MIN_SPAN, math.min(grid.MAX_SPAN, cols)),
+        math.clamp(h, grid.KINDS[kind].min_h or grid.MIN_SPAN, grid.MAX_SPAN)
 end
 
 return grid
