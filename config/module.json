@@ -1116,7 +1116,8 @@
         "service.system.read",
         "service.weather.read",
         "service.media.read",
-        "service.media.control"
+        "service.media.control",
+        "service.settings.read"
       ],
       "@mesh/zenith-frame": [
         "shell.surface",
