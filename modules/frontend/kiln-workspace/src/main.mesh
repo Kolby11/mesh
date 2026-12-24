@@ -24,4 +24,10 @@ local Studio = require("./components/studio.mesh")
 <style>
     .kiln-root-shelf { width: fit; height: fit; }
     .kiln-root-studio { width: 100%; height: 100%; overflow: hidden; exclusive-zone: ignore; background: var(--kiln-grout); }
+
+    /* The slabs that use this live in several components; a name missing from a component resolves here. */
+    @keyframes kiln-rise {
+        0% { opacity: 0; transform: translateY(14px) scale(0.96); }
+        100% { opacity: 1; transform: translateY(0px) scale(1); }
+    }
 </style>
