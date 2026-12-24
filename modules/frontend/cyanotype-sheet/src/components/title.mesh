@@ -245,7 +245,7 @@ meters = computed(function()
             label = t("dims.cpu"),
             width = dimension_width(cpu.percent),
             caption = cpu.available and (cpu.percent .. " %") or "—",
-            hint = t("dims.cpu_hint", { value = cpu.percent }),
+            hint = cpu.available and t("dims.cpu_hint", { value = cpu.percent }) or t("dims.cpu_unavailable"),
             alert = cpu.state == "high",
         },
     }

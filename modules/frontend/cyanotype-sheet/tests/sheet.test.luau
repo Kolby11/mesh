@@ -156,6 +156,7 @@ test("the dimension meters say what they cannot read", function(h)
     local labels = meter_labels(ui)
     h.expect(labels[1]).equals("Volume: no audio service")
     h.expect(labels[2]).equals("No battery: running on mains power")
+    h.expect(labels[3]).equals("Processor load: no system service")
     h.expect(ui:diagnostics()).count(0)
 end)
 
