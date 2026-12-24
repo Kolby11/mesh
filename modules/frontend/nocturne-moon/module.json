@@ -29,6 +29,7 @@
         "@mesh/volume-mixer": ">=0.1.0",
         "@mesh/notifications": ">=0.1.0",
         "@mesh/app-launcher": ">=0.1.0",
+        "@mesh/overlay-kit": ">=0.1.0",
         "@mesh/profile-switcher": ">=0.1.0",
         "@mesh/audio-popover": ">=0.1.0",
         "@mesh/brightness-widget": ">=0.1.0",

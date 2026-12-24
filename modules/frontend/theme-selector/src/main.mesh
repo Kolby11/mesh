@@ -1,8 +1,8 @@
 <props>
 {
-    blur_enabled = { type = "bool", default = true, label = "Backdrop blur" },
-    blur_radius = { type = "size", default = "var(--effect-backdrop-blur-popup-radius)", label = "Blur radius" },
-    blur_background = { type = "color", default = "var(--effect-backdrop-blur-popup-background)", label = "Frosted background" },
+    blur_enabled = { type = "bool", default = true, label = t("var.blur_enabled", "Backdrop blur") },
+    blur_radius = { type = "size", default = "var(--effect-backdrop-blur-popup-radius)", label = t("var.blur_radius", "Blur radius") },
+    blur_background = { type = "color", default = "var(--effect-backdrop-blur-popup-background)", label = t("var.blur_background", "Frosted background") },
 }
 </props>
 
@@ -10,7 +10,7 @@
     <popover
         open={open}
         class="theme-float-shell"
-        aria-label="Select theme"
+        aria-label={t("theme.choose")}
         anchor-ref="themeButton"
         anchor="bottom"
         gravity="bottom"
@@ -18,7 +18,7 @@
     >
         <column class="theme-picker-content">
             <BubbleOptions
-                label="Select theme"
+                label={t("theme.choose")}
                 items={items}
                 rotation={rotation}
                 onselect={onSelectTheme}

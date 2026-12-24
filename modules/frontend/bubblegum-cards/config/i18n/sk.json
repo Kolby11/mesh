@@ -32,5 +32,17 @@
   "tasks.due_tomorrow": "zajtra",
   "tasks.due_change": "Termín úlohy {title}: {due}. Zmeniť",
   "tasks.due_unset": "žiadny",
-  "tasks.clear_done": "Vymazať hotové"
+  "tasks.clear_done": "Vymazať hotové",
+  "var.top_offset": "Vzdialenosť kariet od horného okraja obrazovky",
+  "tasks.clear_ask": "Vymazať hotové úlohy ({count})?",
+  "tasks.clear_ask_one": "Vymazať 1 hotovú úlohu?",
+  "tasks.clear_note": "Zo zoznamu zmiznú natrvalo.",
+  "tasks.clear_confirm": "Vymazať",
+  "tasks.menu": "Akcie pre {title}",
+  "tasks.menu_rename": "Premenovať",
+  "tasks.menu_today": "Termín dnes",
+  "tasks.menu_tomorrow": "Termín zajtra",
+  "tasks.menu_week": "Termín o týždeň",
+  "tasks.menu_no_due": "Bez termínu",
+  "tasks.menu_remove": "Odstrániť"
 }

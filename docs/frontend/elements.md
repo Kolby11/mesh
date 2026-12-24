@@ -356,6 +356,12 @@ A menu item is `{ id, label, hint?, icon?, danger?, disabled? }` or
 the user correct the field; call `close()` when it succeeded. Enter in the field
 confirms.
 
+A closed menu or dialog ignores presses that land while it animates out, so
+`onpick` and `onconfirm` do not run after it was dismissed. Moving focus into
+a dialog closes a click-opened popover it was opened from, along with the
+button that would anchor it: close that popover and open the dialog from the
+popover's own trigger instead, as Nocturne's night panel does.
+
 Both are click-opened popovers whose trigger is the element passed to `show`,
 for as long as they are open and no longer. The core disclosure controller
 therefore closes them on Escape, on a press outside and when the compositor

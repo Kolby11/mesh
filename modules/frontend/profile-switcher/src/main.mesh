@@ -1,19 +1,19 @@
 <props>
 {
     side = { type = "enum", options = { "bottom", "top", "right", "left", "bottom-end", "top-end" }, default = "bottom" },
-    trigger_color = { type = "color", default = "var(--color-on-surface)", label = "Trigger foreground" },
-    trigger_hover = { type = "color", default = "var(--color-surface-container-high)", label = "Trigger hover background" },
-    label = { type = "string", default = "", label = "Text shown beside the trigger icon" },
-    tab_index = { type = "number", default = 0, min = 0, max = 1000, step = 1, label = "Tab order position (0 = visual order)" },
-    menu_surface = { type = "color", default = "var(--color-surface)", label = "Menu background" },
-    menu_outline = { type = "color", default = "var(--color-outline-variant)", label = "Menu border" },
-    menu_radius = { type = "size", default = "var(--radius-lg)", label = "Menu corner radius" },
-    menu_ink = { type = "color", default = "var(--color-on-surface)", label = "Row text" },
-    menu_muted_ink = { type = "color", default = "var(--color-on-surface-variant)", label = "Secondary text" },
-    menu_row_hover = { type = "color", default = "var(--color-surface-container-high)", label = "Row hover background" },
-    menu_row_radius = { type = "size", default = "var(--radius-md)", label = "Row corner radius" },
-    menu_accent = { type = "color", default = "var(--color-primary)", label = "Active row background" },
-    menu_on_accent = { type = "color", default = "var(--color-on-primary)", label = "Active row text" },
+    trigger_color = { type = "color", default = "var(--color-on-surface)", label = t("var.trigger_color", "Trigger foreground") },
+    trigger_hover = { type = "color", default = "var(--color-surface-container-high)", label = t("var.trigger_hover", "Trigger hover background") },
+    label = { type = "string", default = "", label = t("var.label", "Text shown beside the trigger icon") },
+    tab_index = { type = "number", default = 0, min = 0, max = 1000, step = 1, label = t("var.tab_index", "Tab order position (0 = visual order)") },
+    menu_surface = { type = "color", default = "var(--color-surface)", label = t("var.menu_surface", "Menu background") },
+    menu_outline = { type = "color", default = "var(--color-outline-variant)", label = t("var.menu_outline", "Menu border") },
+    menu_radius = { type = "size", default = "var(--radius-lg)", label = t("var.menu_radius", "Menu corner radius") },
+    menu_ink = { type = "color", default = "var(--color-on-surface)", label = t("var.menu_ink", "Row text") },
+    menu_muted_ink = { type = "color", default = "var(--color-on-surface-variant)", label = t("var.menu_muted_ink", "Secondary text") },
+    menu_row_hover = { type = "color", default = "var(--color-surface-container-high)", label = t("var.menu_row_hover", "Row hover background") },
+    menu_row_radius = { type = "size", default = "var(--radius-md)", label = t("var.menu_row_radius", "Row corner radius") },
+    menu_accent = { type = "color", default = "var(--color-primary)", label = t("var.menu_accent", "Active row background") },
+    menu_on_accent = { type = "color", default = "var(--color-on-primary)", label = t("var.menu_on_accent", "Active row text") },
 }
 </props>
 

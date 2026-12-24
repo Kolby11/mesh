@@ -1,11 +1,11 @@
 <props>
 {
-    top_offset = { type = "size", default = "310px", label = "Distance of the cards from the top of the screen" },
+    top_offset = { type = "size", default = "310px", label = t("var.top_offset", "Distance of the cards from the top of the screen") },
 }
 </props>
 
 <template>
-    <column class="bc">
+    <column class="bc" style={room_style}>
         <column class="bc-card" aria-label={t("calendar.title")}>
             <row class="bc-band">
                 <column class="bc-band-text">
@@ -55,7 +55,7 @@
             </column>
         </column>
 
-        <column class="bc-card" aria-label={t("tasks.title")}>
+        <column class="bc-card bc-card-tasks" aria-label={t("tasks.title")}>
             <row class="bc-todo-head">
                 <column class="bc-badge" aria-hidden="true">
                     <box class="bc-badge-line" />
@@ -65,7 +65,7 @@
                     <text class="bc-todo-title">{t("tasks.title")}</text>
                     <text class="bc-todo-count">{count_label}</text>
                 </column>
-                <button class="bc-clear" hidden={done_count == 0} onclick={onClearDone}>{t("tasks.clear_done")}</button>
+                <button class="bc-clear" ref="clearDone" hidden={done_count == 0} onclick={onClearDone}>{t("tasks.clear_done")}</button>
             </row>
             <box class="bc-rule" />
             <column class="bc-tasks" aria-label={t("tasks.title")}>
@@ -80,7 +80,8 @@
                                 onkeydown={onRenameKey(task.id)} onblur={onRenameDone}
                                 aria-label={t("tasks.rename_field", { title = task.title })} />
                         {:else}
-                            <button class="bc-task-title" onclick={onRename(task.id, task.title)}
+                            <button class="bc-task-title" ref={task.ref} onclick={onRename(task.id, task.title)}
+                                onauxdown={onTaskPress(task.id)} onkeydown={onTaskKey(task.id)} aria-haspopup="true"
                                 aria-label={t("tasks.rename", { title = task.title })} title={t("tasks.rename", { title = task.title })}>
                                 <text aria-hidden="true" class="bc-task-text" class:bc-task-done={task.done}>{task.title}</text>
                             </button>
@@ -105,6 +106,9 @@
                 </button>
             </row>
         </column>
+        <ContextMenu bind:this={task_menu} name="taskMenu" label={menu_label} items={menu_items} onpick={onTaskPick} />
+        <OverlayDialog bind:this={clear_dialog} name="clearTasks" side="left" tone="danger" title={clear_title}
+            message={t("tasks.clear_note")} confirm_label={t("tasks.clear_confirm")} onconfirm={onClearConfirmed} />
     </column>
 </template>
 
@@ -112,8 +116,17 @@
 local t = import("mesh.i18n", "t")
 local calendar = require("@mesh/calendar/model")
 local task_model = require("@mesh/tasks/model")
+local ContextMenu = require("@mesh/overlay-kit/menu")
+local OverlayDialog = require("@mesh/overlay-kit/dialog")
 
 local MAX_EVENTS = 3
+
+-- Caps the cards at the height the output leaves; the task list gives way.
+room_style = computed(function()
+    local area = surface and surface.work_area
+    if area and area.height > 0 then return "max-height: " .. math.floor(area.height) .. "px;" end
+    return ""
+end)
 
 offset = 0
 week_label = ""
@@ -130,6 +143,13 @@ tasks_empty_label = ""
 draft = ""
 rename_draft = ""
 editing_id = ""
+task_menu = nil
+clear_dialog = nil
+menu_label = ""
+menu_items = {}
+clear_title = ""
+-- The task the open menu belongs to.
+local menu_task = nil
 -- Bumped once a minute so the effects below follow the clock.
 minute = 0
 
@@ -233,6 +253,7 @@ effect(function()
         local short, long = due_label(task.due, now)
         list[#list + 1] = {
             id = task.id,
+            ref = "task_" .. task.id,
             title = task.title,
             done = task.done,
             due = task.due,
@@ -282,7 +303,64 @@ function onRemove(id)
 end
 
 function onClearDone()
+    clear_title = done_count == 1 and t("tasks.clear_ask_one") or t("tasks.clear_ask", { count = tostring(done_count) })
+    clear_dialog.show("clearDone")
+end
+
+-- The button goes away with the finished tasks, so focus moves on to the field.
+function onClearConfirmed()
+    clear_dialog.close(true)
     task_model.clear_done()
+    task.delay(16, function() refs.taskInput:focus() end)
+end
+
+local function open_task_menu(id, x, y)
+    for _, entry in tasks do
+        if entry.id == id then
+            menu_task = entry
+            menu_label = t("tasks.menu", { title = entry.title })
+            menu_items = {
+                { id = "rename", label = t("tasks.menu_rename") },
+                { separator = true },
+                { id = "due_0", label = t("tasks.menu_today") },
+                { id = "due_1", label = t("tasks.menu_tomorrow") },
+                { id = "due_7", label = t("tasks.menu_week") },
+                { id = "due_none", label = t("tasks.menu_no_due"), disabled = entry.due == "" },
+                { separator = true },
+                { id = "remove", label = t("tasks.menu_remove"), danger = true },
+            }
+            task_menu.show(entry.ref, x, y)
+            return
+        end
+    end
+end
+
+function onTaskPress(id, event)
+    if event.pointer.button ~= 0x111 then return end
+    local bounds = event.current_target.bounds
+    open_task_menu(id, event.pointer.x - bounds.left, event.pointer.y - bounds.top)
+end
+
+function onTaskKey(id, event)
+    if event.key == "ContextMenu" or (event.key == "F10" and event.modifiers.shift) then open_task_menu(id) end
+end
+
+-- True keeps the menu from returning focus to a title that has just gone.
+function onTaskPick(action)
+    local entry = menu_task
+    menu_task = nil
+    if not entry then return false end
+    if action == "rename" then
+        onRename(entry.id, entry.title)
+        return true
+    elseif action == "remove" then
+        task_model.remove(entry.id)
+        task.delay(16, function() refs.taskInput:focus() end)
+        return true
+    end
+    local days = tonumber(string.match(action, "^due_(%d+)$"))
+    task_model.set_due(entry.id, days and task_model.date_after(os.time(), days) or "")
+    return false
 end
 
 -- The chip steps a task's due date: none, today, tomorrow, in a week, none.
@@ -326,9 +404,13 @@ end
 </script>
 
 <style>
+    /* No `height: 100%`: a side surface that reserves no space is sized by its
+    content, and a percentage height pins it at its first measurement and
+    clips tasks added later. The minimum keeps the stacked cards above the
+    side-by-side breakpoint below, whose container is this surface itself. */
     .bc {
         width: 428px;
-        height: 100%;
+        min-height: 1010px;
         padding: prop(top_offset) 24px 24px 24px;
         gap: 24px;
         exclusive-zone: none;
@@ -339,6 +421,7 @@ end
 
     .bc-card {
         width: 380px;
+        flex-shrink: 0;
         padding: 14px;
         gap: 8px;
         border: 3px solid var(--color-outline);
@@ -346,6 +429,8 @@ end
         background: var(--color-surface);
         box-shadow: 6px 6px 0 var(--color-outline);
     }
+
+    .bc-card-tasks { flex-shrink: 1; min-height: 0; }
 
     .bc-band {
         width: 100%;
@@ -495,7 +580,7 @@ end
     .bc-empty-title { height: 20px; font-size: 15px; font-weight: 700; color: var(--color-on-surface-variant); }
     .bc-empty-hint { width: 100%; height: auto; font-size: 12px; text-align: center; color: var(--color-on-surface-variant); }
 
-    .bc-todo-head { width: 100%; height: 44px; gap: 12px; align-items: center; }
+    .bc-todo-head { width: 100%; height: 44px; flex-shrink: 0; gap: 12px; align-items: center; }
 
     .bc-badge {
         width: 40px;
@@ -539,9 +624,12 @@ end
 
     .bc-clear:hover { background: var(--color-primary-container); }
 
-    .bc-rule { width: 100%; height: 2px; border-radius: 1px; background: var(--color-outline-variant); }
+    .bc-rule { width: 100%; height: 2px; flex-shrink: 0; border-radius: 1px; background: var(--color-outline-variant); }
 
-    .bc-tasks { width: 100%; min-height: 84px; max-height: 190px; gap: 4px; overflow-y: auto; }
+    /* An explicit auto height: the default grows to the content past
+    `max-height`, which draws the list over the field below it. The padding
+    keeps the scrollbar off the remove buttons. */
+    .bc-tasks { width: 100%; height: auto; padding-right: 14px; flex-shrink: 1; min-height: 84px; max-height: 190px; gap: 4px; overflow-y: auto; }
 
     .bc-task { width: 100%; min-height: 34px; gap: 8px; align-items: center; flex-shrink: 0; }
 
@@ -644,6 +732,7 @@ end
     .bc-add {
         width: 100%;
         height: 42px;
+        flex-shrink: 0;
         padding: 0 6px 0 12px;
         gap: 6px;
         align-items: center;
@@ -684,6 +773,6 @@ end
 
     /* The stacked cards need about 1010 px; below that they sit side by side. */
     @container (max-height: 1000px) {
-        .bc { width: fit; flex-direction: row; align-items: flex-start; }
+        .bc { width: fit; min-height: 0; flex-direction: row; align-items: flex-start; }
     }
 </style>

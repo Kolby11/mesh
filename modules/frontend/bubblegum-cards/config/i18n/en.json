@@ -32,5 +32,17 @@
   "tasks.due_tomorrow": "tomorrow",
   "tasks.due_change": "Due date of {title}: {due}. Change",
   "tasks.due_unset": "none",
-  "tasks.clear_done": "Clear finished"
+  "tasks.clear_done": "Clear finished",
+  "var.top_offset": "Distance of the cards from the top of the screen",
+  "tasks.clear_ask": "Clear {count} finished tasks?",
+  "tasks.clear_ask_one": "Clear 1 finished task?",
+  "tasks.clear_note": "They leave the list for good.",
+  "tasks.clear_confirm": "Clear",
+  "tasks.menu": "Actions for {title}",
+  "tasks.menu_rename": "Rename",
+  "tasks.menu_today": "Due today",
+  "tasks.menu_tomorrow": "Due tomorrow",
+  "tasks.menu_week": "Due in a week",
+  "tasks.menu_no_due": "No due date",
+  "tasks.menu_remove": "Remove"
 }

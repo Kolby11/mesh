@@ -1,0 +1,76 @@
+<template>
+    <box>
+        <OverlayDialog
+            bind:this={dialog}
+            name="moonSession"
+            side="left"
+            tone="danger"
+            title={title}
+            message={message}
+            cancel_label={t("session.cancel")}
+            confirm_label={confirm_label}
+            error={error}
+            busy={busy}
+            onconfirm={onConfirm}
+            oncancel={onCancel}
+        />
+    </box>
+</template>
+
+<script lang="luau">
+-- Asks before a session action. It opens from the moon rather than from the
+-- night panel's button: keyboard focus moving into a second popup closes the
+-- panel, and the dialog would lose its trigger with it.
+-- The box is needed: with the dialog as this template's root, the dialog's
+-- `width` prop default does not apply and it collapses to its padding.
+local OverlayDialog = require("@mesh/overlay-kit/dialog")
+local found, session = pcall(require, "mesh.session")
+
+dialog = nil
+title = ""
+message = ""
+confirm_label = ""
+error = ""
+busy = false
+
+local pending = ""
+
+function ask(action)
+    if busy then return end
+    pending = action
+    title = t("session.ask_" .. action)
+    message = t("session.note_" .. action)
+    confirm_label = t("session." .. action)
+    error = ""
+    dialog.show("nocturneMoon")
+end
+
+function onCancel() pending = "" end
+
+function onConfirm()
+    local action = pending
+    if busy or action == "" then return end
+    if not found or not session.available then
+        error = t("session.failed")
+        return
+    end
+    busy = true
+    error = ""
+    local call = session[action]()
+    task.spawn(function()
+        local ok, completion = pcall(function() return call:await() end)
+        local done = ok and type(completion) == "table"
+            and (completion.status == "ok" or completion.status == "completed")
+            and not (type(completion.result) == "table" and completion.result.ok == false)
+        busy = false
+        -- Dismissed while the request was in flight.
+        if pending ~= action then return end
+        if done then
+            pending = ""
+            dialog.close()
+        else
+            error = t("session.failed")
+        end
+    end)
+end
+</script>

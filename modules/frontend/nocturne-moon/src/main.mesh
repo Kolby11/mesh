@@ -60,7 +60,8 @@
                 </box>
             </row>
         </column>
-        <NightPanel />
+        <NightPanel onsession={onSession} />
+        <SessionConfirm bind:this={session_confirm} />
     </box>
 </template>
 
@@ -68,6 +69,7 @@
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local NightPanel = require("./components/night-panel.mesh")
+local SessionConfirm = require("./components/session-confirm.mesh")
 local AudioPopover = require("@mesh/audio-popover")
 local BrightnessControl = require("@mesh/brightness-widget")
 local DndControl = require("@mesh/dnd-widget")
@@ -99,6 +101,7 @@ local function rim_path()
 end
 RIM_PATH = rim_path()
 
+session_confirm = nil
 phases = {}
 clock = "00:00"
 date_text = ""
@@ -204,6 +207,10 @@ task.every(60000, tick, { align = "minute" })
 
 function onWorkspace(id)
     workspaces.focus(id)
+end
+
+function onSession(action)
+    session_confirm.ask(action)
 end
 
 function onSettings()

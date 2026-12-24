@@ -8,5 +8,8 @@
   "launcher.no_match": "Žiadne zodpovedajúce aplikácie",
   "launcher.list": "Zoznam",
   "launcher.grid": "Mriežka",
-  "launcher.installed": "Nainštalované"
+  "launcher.installed": "Nainštalované",
+  "var.surface": "Obrázok pozadia panela; nepriehľadný prechod pre hostiteľov bez rozmazania pozadia",
+  "var.ink": "Farba tlačidla",
+  "var.surface_trigger": "Obrázok pozadia panela"
 }

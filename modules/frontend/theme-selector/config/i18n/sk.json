@@ -6,5 +6,9 @@
   "theme.current": "Téma: {name}",
   "coverage.summary": "Mení vzhľad {tuned} častí tohto shellu. Ďalších {defaults} má štandardný vzhľad.",
   "coverage.independent": "Časti s vlastným vzhľadom: {count}.",
-  "coverage.warnings": "Časti, ktoré nemusia vyzerať správne: {count}."
+  "coverage.warnings": "Časti, ktoré nemusia vyzerať správne: {count}.",
+  "var.blur_enabled": "Rozmazanie pozadia",
+  "var.blur_radius": "Polomer rozmazania",
+  "var.blur_background": "Matné pozadie",
+  "theme.choose": "Vybrať tému"
 }
