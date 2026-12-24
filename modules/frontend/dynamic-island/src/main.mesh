@@ -53,7 +53,7 @@
                         {:else if view.panel == "resources"}
                             <ResourcesPanel />
                         {:else if view.panel == "workspaces"}
-                            <WorkspacesPanel onclose={closePanel} />
+                            <WorkspacesPanel onresize={resizePanel} onclose={closePanel} />
                         {:else if view.panel == "wallpaper"}
                             <WallpaperPanel />
                         {:else if view.panel == "capture"}
@@ -116,7 +116,7 @@ local COMPACT_H = 48
 local PANELS = {
     settings = { w = 1280, h = 820 },
     home = { w = 632, h = 406 },
-    workspaces = { w = 720, h = 400 },
+    workspaces = { w = 928, h = 444 },
     media = { w = 840, h = 450 },
     notifications = { w = 620, h = 540 },
     controls = { w = 610, h = 376 },
@@ -439,7 +439,7 @@ function togglePanel(name)
 end
 
 -- A panel whose content changes size while open (Controls pages, search
--- results, the app grid) asks for its new size here.
+-- results, the app grid, the workspace cards) asks for its new size here.
 function resizePanel(name, w, h)
     if not PANELS[name] then return end
     local width = math.max(COMPACT_W, math.floor(w))

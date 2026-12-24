@@ -4,93 +4,384 @@
             <text class="ws-heading">{t("panel.workspaces")}</text>
             <text class="ws-window">{window_title}</text>
         </row>
-        <row class="ws-grid">
-            {#for card in cards key={card.id}}
-                <button class={card.class} onclick={focus(card.id)} aria-label={card.label} aria-pressed={card.active}>
-                    <text class="ws-card-number" font-features="tnum">{card.name}</text>
-                    <row class="ws-dots">
-                        {#for dot in card.dots key={dot}}
-                            <box class="ws-dot" />
-                        {/for}
-                    </row>
-                    <text class="ws-card-detail">{card.detail}</text>
-                </button>
-            {/for}
-        </row>
+        <scroll class="ws-scroll" aria-label={t("panel.workspaces")}>
+            <row class="ws-grid">
+                {#for card in cards key={card.id}}
+                    <column class={card.class}>
+                        <button class="ws-card-head" onclick={focus(card.id)} aria-label={card.label} aria-pressed={card.active}>
+                            <text class="ws-card-number" font-features="tnum" aria-hidden="true">{card.name}</text>
+                            <text class="ws-card-detail" aria-hidden="true">{card.detail}</text>
+                        </button>
+                        <box class="ws-stage" onclick={focus(card.id)}>
+                            {#for win in card.wins key={win.id}}
+                                <button class={win.class} style:left={win.left} style:top={win.top} style:width={win.width} style:height={win.height} onclick={focusWindow(win.id)} aria-label={win.label} title={win.name}>
+                                    {#if win.small}
+                                        <icon class="ws-win-icon ws-win-icon-small" name={win.icon} size="14" />
+                                    {:else}
+                                        <icon class="ws-win-icon" name={win.icon} size="24" />
+                                    {/if}
+                                    {#if win.titled}
+                                        <text class="ws-win-title" aria-hidden="true">{win.name}</text>
+                                    {/if}
+                                </button>
+                            {/for}
+                            {#if #card.chips > 0}
+                                <row class="ws-chips">
+                                    {#for chip in card.chips key={chip.id}}
+                                        <button class={chip.class} onclick={focusWindow(chip.id)} aria-label={chip.label} title={chip.name}>
+                                            <icon class="ws-win-icon" name={chip.icon} size="24" />
+                                        </button>
+                                    {/for}
+                                </row>
+                            {/if}
+                            {#if #card.dots > 0}
+                                <row class="ws-dots">
+                                    {#for dot in card.dots key={dot}}
+                                        <box class="ws-dot" />
+                                    {/for}
+                                </row>
+                            {/if}
+                        </box>
+                    </column>
+                {/for}
+            </row>
+        </scroll>
     </column>
 </template>
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local workspaces = require("@mesh/workspaces/model")
+local ok_wm, wm = pcall(require, "mesh.wm")
+local ok_apps, apps = pcall(require, "mesh.apps")
+local ok_display, display = pcall(require, "mesh.display")
 
 onclose = nil
+onresize = nil
 window_title = ""
 cards = {}
 
 local COUNT = 8
+local COLUMNS = 4
+local MAX_ROWS = 3
+local MAX_WINDOWS = 24
+local MAX_CHIPS = 10
+-- A card's miniature of its output, 16:10; other shapes are letterboxed.
+local STAGE_W = 200
+local STAGE_H = 125
+local CARD_W = 214
+local CARD_H = 173
+local GAP = 10
+-- What surrounds the grid, the panel's own margin included: the heading row
+-- above it, and beside it room for a scrollbar.
+local CHROME_H = 88
+local CHROME_W = 42
+local PANEL_W = COLUMNS * CARD_W + (COLUMNS - 1) * GAP + CHROME_W
+local TITLE_MIN_W = 64
+local TITLE_MIN_H = 46
+local SMALL_BELOW = 34
+
+-- Workspace of each drawn window, for the fallback when the shell does not
+-- let this component focus windows.
+local window_workspace = {}
+
+-- `mesh.apps` publishes no window class. Desktop IDs match it whole or by
+-- their last segment (`org.gnome.Nautilus`), otherwise the name may.
+local function app_index()
+    local by_id, by_tail, by_name = {}, {}, {}
+    if ok_apps and apps.available then
+        for _, app in apps.apps do
+            local id = string.lower(app.id)
+            by_id[id] = by_id[id] or app
+            local tail = string.match(id, "[^.]+$")
+            if tail then by_tail[tail] = by_tail[tail] or app end
+            by_name[string.lower(app.name)] = by_name[string.lower(app.name)] or app
+        end
+    end
+    return function(class)
+        local wanted = string.lower(class)
+        if wanted == "" then return nil end
+        return by_id[wanted] or by_tail[wanted] or by_name[wanted]
+    end
+end
+
+local function number(value)
+    return type(value) == "number" and value == value and value or nil
+end
+
+local function output_rects()
+    local rects, count, only = {}, 0, nil
+    if ok_display and display.available then
+        for _, output in display.outputs do
+            local width, height = number(output.logical_width), number(output.logical_height)
+            if not output.disabled and width and height and width > 0 and height > 0 then
+                only = { x = number(output.x) or 0, y = number(output.y) or 0, width = width, height = height }
+                rects[output.name] = only
+                count += 1
+            end
+        end
+    end
+    return rects, count == 1 and only or nil
+end
+
+-- Open windows by workspace, or nil when the provider lists none.
+local function windows_by_workspace()
+    if not (ok_wm and wm.available and wm:supports("window-list")) or wm.windows == nil then
+        return nil
+    end
+    local groups = {}
+    for _, window in wm.windows do
+        local id = window.workspace
+        if id ~= nil then
+            groups[id] = groups[id] or {}
+            table.insert(groups[id], window)
+        end
+    end
+    return groups
+end
+
+local function has_rect(window)
+    return number(window.x) and number(window.y) and (number(window.width) or 0) > 0 and (number(window.height) or 0) > 0
+end
+
+-- The area a workspace's windows are drawn in: its output, the only output,
+-- or else the box around the windows themselves.
+local function stage_area(workspace, windows, rects, only)
+    local area = rects[workspace.output] or only
+    if area then return area end
+    local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
+    for _, window in windows do
+        if has_rect(window) then
+            left, top = math.min(left, window.x), math.min(top, window.y)
+            right, bottom = math.max(right, window.x + window.width), math.max(bottom, window.y + window.height)
+        end
+    end
+    if right <= left or bottom <= top then return nil end
+    return { x = left, y = top, width = right - left, height = bottom - top }
+end
+
+local function describe(window, find_app)
+    local app = find_app(window.app)
+    local app_name = app and app.name ~= "" and app.name or window.app
+    local name = window.title ~= "" and window.title or app_name
+    local label = t("workspaces.window", { title = name })
+    if window.title ~= "" and app_name ~= "" and app_name ~= window.title then
+        label = t("workspaces.window_app", { title = window.title, app = app_name })
+    end
+    return name, label, app and app.icon ~= "" and app.icon or "application-x-executable"
+end
+
+local function px(value)
+    return tostring(value) .. "px"
+end
+
+-- Windows as rectangles of the stage. Tiled ones are drawn first and the most
+-- recently focused last, so what is on top on screen is on top here.
+local function miniatures(windows, area, find_app)
+    local scale = math.min(STAGE_W / area.width, STAGE_H / area.height)
+    local offset_x = (STAGE_W - area.width * scale) / 2
+    local offset_y = (STAGE_H - area.height * scale) / 2
+    local ordered = {}
+    for _, window in windows do
+        if has_rect(window) and #ordered < MAX_WINDOWS then table.insert(ordered, window) end
+    end
+    table.sort(ordered, function(a, b)
+        local a_floating, b_floating = a.floating == true, b.floating == true
+        if a_floating ~= b_floating then return b_floating end
+        if a.focus_order ~= b.focus_order then return a.focus_order > b.focus_order end
+        return a.id < b.id
+    end)
+    local list = {}
+    for _, window in ordered do
+        local left = math.clamp(math.floor(offset_x + (window.x - area.x) * scale + 0.5), 0, STAGE_W - 10)
+        local top = math.clamp(math.floor(offset_y + (window.y - area.y) * scale + 0.5), 0, STAGE_H - 10)
+        local right = math.floor(offset_x + (window.x + window.width - area.x) * scale + 0.5)
+        local bottom = math.floor(offset_y + (window.y + window.height - area.y) * scale + 0.5)
+        -- One pixel less on each axis keeps neighbours apart at this scale.
+        local width = math.clamp(right - left - 1, 10, STAGE_W - left)
+        local height = math.clamp(bottom - top - 1, 10, STAGE_H - top)
+        local name, label, icon = describe(window, find_app)
+        local class = "ws-win"
+        if window.floating == true then class ..= " ws-win-floating" end
+        if window.focused then class ..= " ws-win-focused" end
+        table.insert(list, {
+            id = window.id, class = class, name = name, label = label, icon = icon,
+            left = px(left), top = px(top), width = px(width), height = px(height),
+            small = math.min(width, height) < SMALL_BELOW,
+            titled = width >= TITLE_MIN_W and height >= TITLE_MIN_H,
+        })
+    end
+    return list
+end
+
+local function chips(windows, find_app)
+    local list = {}
+    for _, window in windows do
+        if #list >= MAX_CHIPS then break end
+        local name, label, icon = describe(window, find_app)
+        table.insert(list, {
+            id = window.id, name = name, label = label, icon = icon,
+            class = window.focused and "ws-chip ws-win-focused" or "ws-chip",
+        })
+    end
+    return list
+end
 
 effect(function()
+    local rects, only = output_rects()
+    local groups = windows_by_workspace()
+    local find_app = app_index()
     local list = {}
+    local owners = {}
     for _, workspace in workspaces.list({ min_slots = COUNT, max_slots = 20 }) do
-        local windows = workspace.windows
-        local dots = {}
-        for index = 1, math.min(windows, 6) do table.insert(dots, index) end
+        local windows = groups and groups[workspace.id] or {}
+        local count = math.max(workspace.windows, #windows)
+        local wins, chip_list, dots = {}, {}, {}
+        if #windows > 0 then
+            local area = stage_area(workspace, windows, rects, only)
+            if area then wins = miniatures(windows, area, find_app) end
+            if #wins == 0 then chip_list = chips(windows, find_app) end
+            for _, window in windows do owners[window.id] = workspace.id end
+        elseif count > 0 then
+            for index = 1, math.min(count, 6) do table.insert(dots, index) end
+        end
         local class = "ws-card"
         if workspace.active then
             class = "ws-card ws-card-active"
-        elseif workspace.occupied then
+        elseif count > 0 then
             class = "ws-card ws-card-busy"
         end
+        local detail = count == 0 and t("workspaces.empty") or t("workspaces.windows", { count = count })
         table.insert(list, {
             id = workspace.id,
             name = workspace.label,
             class = class,
             active = workspace.active,
+            wins = wins,
+            chips = chip_list,
             dots = dots,
-            detail = windows == 0 and t("workspaces.empty") or t("workspaces.windows", { count = windows }),
-            label = t("event.workspace_detail", { name = tostring(workspace.id) }),
+            detail = detail,
+            label = t("workspaces.card", { name = workspace.label, detail = detail }),
         })
     end
     cards = list
+    window_workspace = owners
     local win = workspaces.window()
     window_title = win.title ~= "" and win.title or win.class
+    local rows = math.clamp(math.ceil(#list / COLUMNS), 1, MAX_ROWS)
+    if onresize then onresize("workspaces", PANEL_W, rows * CARD_H + (rows - 1) * GAP + CHROME_H) end
 end)
 
 function focus(id)
     workspaces.focus(id)
     if onclose then onclose() end
 end
+
+-- Focusing a window needs `service.wm.control`; without it the window's
+-- workspace is as close as this component gets.
+function focusWindow(id)
+    local result = ok_wm and wm.available and wm.focus_window(id)
+    if not (result and result.ok) and window_workspace[id] ~= nil then
+        workspaces.focus(window_workspace[id])
+    end
+    if onclose then onclose() end
+end
 </script>
 
 <style>
     .ws-workspaces { width: 100%; height: 100%; gap: 12px; padding: 4px; }
-    .ws-head { height: 34px; gap: 14px; align-items: center; justify-content: space-between; }
+    .ws-head { height: 34px; flex-shrink: 0; gap: 14px; align-items: center; justify-content: space-between; }
     .ws-heading { height: auto; font-size: 18px; font-weight: 700; color: var(--island-text); }
     .ws-window { flex-shrink: 1; min-width: 0; font-size: 13px; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text-muted); }
-    .ws-grid { gap: 10px; flex-wrap: wrap; }
+    .ws-scroll { flex-grow: 1; min-height: 0; width: 100%; }
+    .ws-grid { width: 100%; gap: 10px; flex-wrap: wrap; }
 
     .ws-card {
-        width: 164px;
+        width: 214px;
         flex-shrink: 0;
-        height: 140px;
-        flex-direction: column;
-        gap: 8px;
-        padding: 14px;
-        align-items: flex-start;
-        justify-content: flex-start;
+        gap: 6px;
+        padding: 6px;
         border-radius: var(--island-tile-radius);
         border: 1px solid transparent;
         background: var(--island-tile);
         color: var(--island-text);
-        transition: background-color 160ms cubic-bezier(0.2, 0, 0, 1), border-color 160ms cubic-bezier(0.2, 0, 0, 1), transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+        transition: background-color 160ms cubic-bezier(0.2, 0, 0, 1), border-color 160ms cubic-bezier(0.2, 0, 0, 1);
     }
 
-    .ws-card:hover { background: var(--island-tile-hover); transform: scale(1.02); }
     .ws-card.ws-card-busy { background: var(--island-tile-hover); }
     .ws-card.ws-card-active { border-color: var(--island-accent); }
-    .ws-card-number { height: auto; font-size: 34px; font-weight: 300; color: inherit; }
-    .ws-dots { gap: 4px; height: 6px; }
+
+    .ws-card-head {
+        width: 100%;
+        height: 28px;
+        flex-shrink: 0;
+        padding: 0 6px;
+        gap: 8px;
+        align-items: center;
+        justify-content: space-between;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--island-text);
+        transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .ws-card-head:hover { background: var(--island-tile-hover); }
+    .ws-card-number { height: auto; font-size: 16px; font-weight: 700; color: inherit; }
+    .ws-card-detail { height: auto; font-size: 11px; color: var(--island-text-muted); }
+
+    .ws-stage {
+        position: relative;
+        width: 200px;
+        height: 125px;
+        flex-shrink: 0;
+        overflow: hidden;
+        border-radius: 8px;
+        background: color-mix(in srgb, var(--island-text) 5%, transparent);
+    }
+
+    .ws-win {
+        position: absolute;
+        flex-direction: column;
+        padding: 0;
+        gap: 3px;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        border-radius: 5px;
+        border: 1px solid color-mix(in srgb, var(--island-text) 26%, transparent);
+        background: color-mix(in srgb, var(--island-text) 14%, var(--island-fill));
+        color: var(--island-text);
+        transition: border-color 140ms cubic-bezier(0.2, 0, 0, 1), background-color 140ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .ws-win:hover { border-color: var(--island-accent); background: color-mix(in srgb, var(--island-text) 22%, var(--island-fill)); }
+    .ws-win.ws-win-floating { box-shadow: 0 2px 6px #00000066; }
+    .ws-win-icon { width: 24px; height: 24px; flex-shrink: 0; color: inherit; }
+    .ws-win-icon-small { width: 14px; height: 14px; }
+    .ws-win-title { height: auto; max-width: 100%; padding: 0 4px; font-size: 10px; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text-muted); }
+
+    .ws-chips { position: absolute; left: 0px; top: 0px; width: 100%; height: 100%; padding: 8px; gap: 6px; flex-wrap: wrap; align-content: flex-start; }
+
+    .ws-chip {
+        width: 34px;
+        height: 34px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: 9px;
+        border: 1px solid transparent;
+        background: color-mix(in srgb, var(--island-text) 12%, transparent);
+        color: var(--island-text);
+    }
+
+    .ws-chip:hover { border-color: var(--island-accent); }
+    .ws-win-focused { border-color: var(--island-accent); }
+    .ws-dots { position: absolute; left: 10px; bottom: 10px; gap: 4px; height: 6px; }
     .ws-dot { width: 14px; height: 6px; border-radius: 3px; background: var(--island-accent); }
-    .ws-card-detail { margin-top: auto; font-size: 12px; color: var(--island-text-muted); }
+
+    @context (motion: reduced) {
+        .ws-card { transition: none; }
+        .ws-card-head { transition: none; }
+        .ws-win { transition: none; }
+    }
 </style>

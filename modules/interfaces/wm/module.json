@@ -1,13 +1,13 @@
 {
   "name": "@mesh/wm-interface",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Standard wm service contract, independent of its providers.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.wm",
-      "version": "1.3",
+      "version": "1.4",
       "domain": "wm",
       "relationship": "base",
       "contract": {
@@ -32,7 +32,7 @@
           },
           "windows": {
             "type": "Window[]?",
-            "description": "Open windows, most recently focused first; nil when the provider cannot list them, empty when none are open"
+            "description": "Open windows, most recently focused first; nil when the provider cannot list them, empty when none are open. A window's x, y, width and height are its rectangle in the compositor's logical layout coordinates, the space output positions use; they and floating are absent when the provider does not know them."
           }
         },
         "methods": {
@@ -71,7 +71,12 @@
             "app": "string",
             "workspace": "int?",
             "focus_order": "int",
-            "focused": "boolean"
+            "focused": "boolean",
+            "x": "int?",
+            "y": "int?",
+            "width": "int?",
+            "height": "int?",
+            "floating": "boolean?"
           }
         },
         "capabilities": {
