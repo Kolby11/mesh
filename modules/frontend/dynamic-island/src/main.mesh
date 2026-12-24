@@ -1,8 +1,8 @@
 <template>
     <column class="stage" keybind="previous_panel" onkeybind={previousPanel}>
         <box class="edge" keybind="back" onkeybind={goBack} style:width={COMPACT_W .. "px"} onmouseenter={onEdgeEnter} onmouseleave={onEdgeLeave} aria-hidden="true" />
-        <box class={island_class} style:width={size_w .. "px"} style:height={size_h .. "px"} onscroll={onIslandScroll} keybind="close" onkeybind={goBack} aria-label={t("island.label")}>
-            <box class={face_layer_class} style:left={face_left .. "px"} keybind="next_panel" onkeybind={nextPanel}>
+        <box class={island_class} style:width={size_w .. "px"} style:height={size_h .. "px"} keybind="close" onkeybind={goBack} aria-label={t("island.label")}>
+            <box class={face_layer_class} style:left={face_left .. "px"} onscroll={onIslandScroll} keybind="next_panel" onkeybind={nextPanel}>
                 {#for slot in face_slots key={slot.key}}
                     <box class={slot.class}>
                         {#if slot.face == "event"}
