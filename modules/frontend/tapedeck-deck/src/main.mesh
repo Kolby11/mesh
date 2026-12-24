@@ -74,38 +74,38 @@
 
             <column class="deck-section deck-well">
                 <box class="deck-door">
-                    <column class="deck-cassette" class:deck-cassette-empty={not media_present}>
+                    <column class="deck-cassette" class:deck-cassette-empty={not tape.present}>
                         <column class="deck-label">
                             <box class="deck-label-stripe" aria-hidden="true" />
                             <row class="deck-label-row">
                                 <text class="deck-label-side">A</text>
                                 <column class="deck-label-copy">
-                                    <text class="deck-label-title">{track_title}</text>
-                                    <text class="deck-label-artist">{track_artist}</text>
+                                    <text class="deck-label-title">{tape.title}</text>
+                                    <text class="deck-label-artist">{tape.artist}</text>
                                 </column>
                             </row>
                         </column>
                         <row class="deck-tape-window" aria-hidden="true">
                             <stack class="deck-reel-bay">
-                                <box class="deck-pack" style:width={left_pack} style:height={left_pack} />
-                                <shape class="deck-reel" class:deck-reel-spin={playing} type="path" fill-rule="evenodd" d={REEL_PATH} />
+                                <box class="deck-pack" style:width={tape.left_pack} style:height={tape.left_pack} />
+                                <shape class="deck-reel" class:deck-reel-spin={tape.playing} type="path" fill-rule="evenodd" d={REEL_PATH} />
                             </stack>
                             <box class="deck-tape-run" />
                             <stack class="deck-reel-bay">
-                                <box class="deck-pack" style:width={right_pack} style:height={right_pack} />
-                                <shape class="deck-reel" class:deck-reel-spin={playing} type="path" fill-rule="evenodd" d={REEL_PATH} />
+                                <box class="deck-pack" style:width={tape.right_pack} style:height={tape.right_pack} />
+                                <shape class="deck-reel" class:deck-reel-spin={tape.playing} type="path" fill-rule="evenodd" d={REEL_PATH} />
                             </stack>
                         </row>
                     </column>
                 </box>
                 <row class="deck-transport" aria-label={t("deck.transport")}>
-                    <button class="deck-tkey" onclick={onPrevious} disabled={not media_present} title={t("media.previous")} aria-label={t("media.previous")}>
+                    <button class="deck-tkey" onclick={onPrevious} disabled={not tape.present} title={t("media.previous")} aria-label={t("media.previous")}>
                         <icon class="deck-tglyph" name="media-skip-backward" size="18" />
                     </button>
-                    <button class="deck-tkey deck-tkey-play" class:deck-tkey-down={playing} onclick={onPlayPause} disabled={not media_present} title={playing and t("media.pause") or t("media.play")} aria-label={playing and t("media.pause") or t("media.play")} aria-pressed={playing}>
-                        <icon class="deck-tglyph" name={playing and "media-playback-pause" or "media-playback-start"} size="18" />
+                    <button class="deck-tkey deck-tkey-play" class:deck-tkey-down={tape.playing} onclick={onPlayPause} disabled={not tape.present} title={tape.playing and t("media.pause") or t("media.play")} aria-label={tape.playing and t("media.pause") or t("media.play")} aria-pressed={tape.playing}>
+                        <icon class="deck-tglyph" name={tape.playing and "media-playback-pause" or "media-playback-start"} size="18" />
                     </button>
-                    <button class="deck-tkey" onclick={onNext} disabled={not media_present} title={t("media.next")} aria-label={t("media.next")}>
+                    <button class="deck-tkey" onclick={onNext} disabled={not tape.present} title={t("media.next")} aria-label={t("media.next")}>
                         <icon class="deck-tglyph" name="media-skip-forward" size="18" />
                     </button>
                     <button class="deck-tkey deck-tkey-eject" ref="glassLauncher" aria-haspopup="true" title={t("deck.eject")} aria-label={t("deck.eject")}>
@@ -123,20 +123,20 @@
 
             <column class="deck-section deck-counter-block">
                 <text class="deck-section-label">{t("deck.counter")}</text>
-                <button class="deck-counter" onclick={onCounter} title={date_label} aria-label={counter_label}>
-                    {#for digit in counter_digits key={digit.id}}
+                <button class="deck-counter" onclick={onCounter} title={counter.date} aria-label={counter.label}>
+                    {#for digit in counter.digits key={digit.id}}
                         <box class="deck-drum" class:deck-drum-gap={digit.gap}>
                             <text class="deck-drum-digit">{digit.value}</text>
                         </box>
                     {/for}
                 </button>
                 <row class="deck-lcd">
-                    <text class="deck-lcd-text">{lcd_text}</text>
+                    <text class="deck-lcd-text">{counter.lcd}</text>
                 </row>
-                <button class="deck-memo" ref="deckMemo" aria-haspopup="true" title={memo_label} aria-label={memo_label}>
-                    <box class="deck-lamp" class:deck-lamp-amber={note_count > 0} aria-hidden="true" />
+                <button class="deck-memo" ref="deckMemo" aria-haspopup="true" title={memo.label} aria-label={memo.label}>
+                    <box class="deck-lamp" class:deck-lamp-amber={memo.count > 0} aria-hidden="true" />
                     <text class="deck-memo-text">{t("deck.memo")}</text>
-                    <text class="deck-memo-count">{note_count_label}</text>
+                    <text class="deck-memo-count">{memo.count_label}</text>
                 </button>
                 <MemoList />
             </column>
@@ -145,7 +145,7 @@
 
             <row class="deck-section deck-meters">
                 <column class="deck-meter-col">
-                    <button class="deck-meter" onclick={onMute} onscroll={onVolumeScroll} disabled={not audio_present} title={volume_label} aria-label={volume_label} aria-pressed={muted}>
+                    <button class="deck-meter" onclick={onMute} onscroll={onVolumeScroll} disabled={not volume.present} title={volume.label} aria-label={volume.label} aria-pressed={volume.muted}>
                         <stack class="deck-meter-face">
                             <shape class="deck-meter-arc" type="arc" start="-50" end="30" aria-hidden="true" />
                             <shape class="deck-meter-arc deck-meter-arc-red" type="arc" start="30" end="50" aria-hidden="true" />
@@ -153,49 +153,49 @@
                             <text class="deck-meter-scale deck-meter-scale-mid">0</text>
                             <text class="deck-meter-scale deck-meter-scale-right">+3</text>
                             <text class="deck-meter-unit">VU</text>
-                            <box class="deck-needle" class:deck-needle-live={playing and not muted} style:transform={volume_needle} />
+                            <box class="deck-needle" class:deck-needle-live={tape.playing and not volume.muted} style:transform={volume.needle} />
                             <box class="deck-needle-cap" />
                         </stack>
                     </button>
                     <row class="deck-meter-foot">
                         <text class="deck-meter-name">{t("deck.volume")}</text>
-                        <box class="deck-lamp deck-lamp-small" class:deck-lamp-red={muted} aria-hidden="true" />
-                        <text class="deck-meter-value deck-level-value" class:deck-level-none={not audio_present}>{volume_value}</text>
-                        <button class="deck-rocker" onclick={onVolumeDown} hidden={not audio_present} title={t("deck.volume_down")} aria-label={t("deck.volume_down")}>
+                        <box class="deck-lamp deck-lamp-small" class:deck-lamp-red={volume.muted} aria-hidden="true" />
+                        <text class="deck-meter-value deck-level-value" class:deck-level-none={not volume.present}>{volume.value}</text>
+                        <button class="deck-rocker" onclick={onVolumeDown} hidden={not volume.present} title={t("deck.volume_down")} aria-label={t("deck.volume_down")}>
                             <text class="deck-rocker-text">−</text>
                         </button>
-                        <button class="deck-rocker" onclick={onVolumeUp} hidden={not audio_present} title={t("deck.volume_up")} aria-label={t("deck.volume_up")}>
+                        <button class="deck-rocker" onclick={onVolumeUp} hidden={not volume.present} title={t("deck.volume_up")} aria-label={t("deck.volume_up")}>
                             <text class="deck-rocker-text">+</text>
                         </button>
                     </row>
                 </column>
                 <column class="deck-meter-col deck-meter-col-battery">
-                    <box class="deck-meter deck-meter-static" title={battery_label} aria-label={battery_label}>
+                    <box class="deck-meter deck-meter-static" title={battery.label} aria-label={battery.label}>
                         <stack class="deck-meter-face">
                             <shape class="deck-meter-arc deck-meter-arc-red" type="arc" start="-50" end="-30" aria-hidden="true" />
                             <shape class="deck-meter-arc" type="arc" start="-30" end="50" aria-hidden="true" />
                             <text class="deck-meter-scale deck-meter-scale-left">E</text>
                             <text class="deck-meter-scale deck-meter-scale-mid">½</text>
                             <text class="deck-meter-scale deck-meter-scale-right">F</text>
-                            <text class="deck-meter-unit">{battery_unit}</text>
-                            <box class="deck-needle" style:transform={battery_needle} />
+                            <text class="deck-meter-unit">{battery.unit}</text>
+                            <box class="deck-needle" style:transform={battery.needle} />
                             <box class="deck-needle-cap" />
                         </stack>
                     </box>
                     <row class="deck-meter-foot">
                         <text class="deck-meter-name">{t("deck.battery")}</text>
-                        <box class="deck-lamp deck-lamp-small" class:deck-lamp-green={charging} class:deck-lamp-red={battery_low} aria-hidden="true" />
-                        <text class="deck-meter-value">{battery_value}</text>
+                        <box class="deck-lamp deck-lamp-small" class:deck-lamp-green={battery.charging} class:deck-lamp-red={battery.low} aria-hidden="true" />
+                        <text class="deck-meter-value">{battery.value}</text>
                     </row>
                 </column>
-                <column class="deck-signal" title={network_label} aria-label={network_label}>
+                <column class="deck-signal" title={signal.label} aria-label={signal.label}>
                     <text class="deck-section-label">{t("deck.signal")}</text>
                     <column class="deck-ladder" aria-hidden="true">
-                        {#for led in signal_leds key={led.id}}
+                        {#for led in signal.leds key={led.id}}
                             <box class="deck-ladder-led" class:deck-ladder-led-on={led.on} class:deck-ladder-led-hot={led.on and led.hot} />
                         {/for}
                     </column>
-                    <text class="deck-signal-text">{network_short}</text>
+                    <text class="deck-signal-text">{signal.short}</text>
                 </column>
             </row>
         </row>
@@ -209,7 +209,6 @@ local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local SessionMenu = require("./components/session-menu.mesh")
 local MemoList = require("./components/memo-list.mesh")
-local t = import("mesh.i18n", "t")
 
 local workspaces = require("@mesh/workspaces/model")
 local media = require("@mesh/media/model")
@@ -227,48 +226,13 @@ REEL_PATH = "M 4 50 A 46 46 0 1 0 96 50 A 46 46 0 1 0 4 50 Z "
     .. "M 16 67 A 10 10 0 1 0 36 67 A 10 10 0 1 0 16 67 Z "
     .. "M 42 50 L 46 43 L 54 43 L 58 50 L 54 57 L 46 57 Z"
 
-workspace_keys = {}
-note_count = 0
-note_count_label = "00"
-memo_label = t("notes.title")
-
-media_present = false
-playing = false
-track_title = t("media.no_tape")
-track_artist = t("media.insert")
-left_pack = "28px"
-right_pack = "28px"
-
-counter_digits = {}
-counter_label = ""
-date_label = ""
-lcd_text = ""
-show_date = false
-
-audio_present = false
-muted = false
-volume_label = t("deck.volume")
-volume_needle = "rotate(-50deg)"
-volume_value = "--"
-
-charging = false
-battery_low = false
-battery_needle = "rotate(-50deg)"
-battery_value = "--"
-battery_unit = "BATT"
-battery_label = t("deck.battery")
-
-signal_leds = {}
-network_short = "OFF"
-network_label = t("net.offline")
-
 local SWEEP = 100
 
 local function needle(fraction)
     return string.format("rotate(%.1fdeg)", -50 + SWEEP * math.clamp(fraction, 0, 1))
 end
 
-effect(function()
+workspace_keys = computed(function()
     local min_count = math.clamp(math.floor(tonumber(props.workspace_keys) or 6), 1, 10)
     local list = {}
     for _, workspace in workspaces.list({ min_slots = min_count, max_slots = 10 }) do
@@ -280,96 +244,114 @@ effect(function()
             occupied = workspace.occupied,
         }
     end
-    workspace_keys = list
+    return list
 end)
 
-effect(function()
+tape = computed(function()
     local track = media.now_playing()
-    media_present = track.has_track
-    playing = track.playing
-    if media_present then
-        track_title = track.title
-        track_artist = track.artist ~= "" and track.artist or track.player
-        local progress = track.length > 0 and track.progress or 0.3
-        left_pack = string.format("%dpx", math.floor(40 - 14 * progress))
-        right_pack = string.format("%dpx", math.floor(26 + 14 * progress))
-    else
-        track_title = t("media.no_tape")
-        track_artist = t("media.insert")
-        left_pack = "28px"
-        right_pack = "28px"
+    if not track.has_track then
+        return {
+            present = false,
+            playing = track.playing,
+            title = t("media.no_tape"),
+            artist = t("media.insert"),
+            left_pack = "28px",
+            right_pack = "28px",
+        }
     end
+    local progress = track.length > 0 and track.progress or 0.3
+    return {
+        present = true,
+        playing = track.playing,
+        title = track.title,
+        artist = track.artist ~= "" and track.artist or track.player,
+        left_pack = string.format("%dpx", math.floor(40 - 14 * progress)),
+        right_pack = string.format("%dpx", math.floor(26 + 14 * progress)),
+    }
 end)
 
-effect(function()
+volume = computed(function()
     local output = audio.volume()
-    audio_present = output.available
-    muted = output.muted
-    local percent = output.percent
-    volume_needle = needle(output.level / 100)
-    volume_value = not audio_present and t("deck.volume_none") or muted and t("deck.volume_mute_short") or (tostring(percent) .. "%")
-    if not audio_present then
-        volume_label = t("deck.volume_unavailable")
+    local present, muted, percent = output.available, output.muted, output.percent
+    local label
+    if not present then
+        label = t("deck.volume_unavailable")
     elseif muted then
-        volume_label = t("deck.volume_muted", { value = tostring(percent) })
+        label = t("deck.volume_muted", { value = tostring(percent) })
     else
-        volume_label = t("deck.volume_value", { value = tostring(percent) })
+        label = t("deck.volume_value", { value = tostring(percent) })
     end
+    return {
+        present = present,
+        muted = muted,
+        needle = needle(output.level / 100),
+        value = not present and t("deck.volume_none") or muted and t("deck.volume_mute_short") or (tostring(percent) .. "%"),
+        label = label,
+    }
 end)
 
-effect(function()
+battery = computed(function()
     local cell = power.battery()
-    charging = cell.charging
-    battery_low = cell.low
     if not cell.present then
-        battery_needle = needle(1)
-        battery_value = "AC"
-        battery_unit = "LINE"
-        battery_label = t("deck.battery_line")
-        return
+        return {
+            charging = cell.charging,
+            low = cell.low,
+            needle = needle(1),
+            value = "AC",
+            unit = "LINE",
+            label = t("deck.battery_line"),
+        }
     end
     local level = cell.percent
-    battery_needle = needle(level / 100)
-    battery_value = string.format("%d%%", level)
-    battery_unit = charging and "CHG" or "BATT"
-    battery_label = t(charging and "deck.battery_charging" or "deck.battery_value", { value = tostring(level) })
+    return {
+        charging = cell.charging,
+        low = cell.low,
+        needle = needle(level / 100),
+        value = string.format("%d%%", level),
+        unit = cell.charging and "CHG" or "BATT",
+        label = t(cell.charging and "deck.battery_charging" or "deck.battery_value", { value = tostring(level) }),
+    }
 end)
 
-effect(function()
+signal = computed(function()
     local lit = 0
+    local short, label = "OFF", t("net.offline")
     local link = network.status()
     if link.connected then
         if link.kind == "ethernet" then
             lit = 5
-            network_short = "LINE"
-            network_label = t("net.wired")
+            short = "LINE"
+            label = t("net.wired")
         else
-            local signal = link.strength
-            lit = math.clamp(math.ceil(signal / 20), 1, 5)
-            network_short = "WIFI"
+            local strength = link.strength
+            lit = math.clamp(math.ceil(strength / 20), 1, 5)
+            short = "WIFI"
             local name = link.ssid ~= "" and link.ssid or t("net.wifi")
-            network_label = t("net.wifi_value", { name = name, signal = tostring(signal) })
+            label = t("net.wifi_value", { name = name, signal = tostring(strength) })
         end
-    else
-        network_short = "OFF"
-        network_label = t("net.offline")
     end
     local leds = {}
     for index = 5, 1, -1 do
         leds[#leds + 1] = { id = index, on = index <= lit, hot = index >= 4 }
     end
-    signal_leds = leds
+    return { leds = leds, short = short, label = label }
 end)
 
-effect(function()
+memo = computed(function()
     local count = notifications.status().count
-    note_count = count
-    note_count_label = string.format("%02d", math.min(count, 99))
-    memo_label = count == 0 and t("notes.title") or t("notes.count", { count = tostring(count) })
+    return {
+        count = count,
+        count_label = string.format("%02d", math.min(count, 99)),
+        label = count == 0 and t("notes.title") or t("notes.count", { count = tostring(count) }),
+    }
 end)
 
-local function render_counter()
-    local parts = clock_model.parts()
+show_date = false
+now = os.time()
+task.every(60000, function() now = os.time() end, { align = "minute" })
+
+counter = computed(function()
+    local parts = clock_model.parts(now)
     local shown = parts.digits
     if show_date then
         shown = { string.sub(parts.mo, 1, 1), string.sub(parts.mo, 2, 2), string.sub(parts.dd, 1, 1), string.sub(parts.dd, 2, 2) }
@@ -378,19 +360,18 @@ local function render_counter()
     for index = 1, 4 do
         digits[index] = { id = index, value = shown[index], gap = index == 2 }
     end
-    counter_digits = digits
-    date_label = mesh.locale.format_date(parts.now, "full")
-    lcd_text = show_date and parts.time or mesh.locale.upper(parts.weekday_short .. " " .. parts.dd .. " " .. parts.month_short)
-    counter_label = show_date and t("deck.counter_date", { date = date_label })
-        or t("deck.counter_time", { time = parts.time, date = date_label })
-end
-
-render_counter()
-task.every(60000, render_counter, { align = "minute" })
+    local date = mesh.locale.format_date(parts.now, "full")
+    return {
+        digits = digits,
+        date = date,
+        lcd = show_date and parts.time or mesh.locale.upper(parts.weekday_short .. " " .. parts.dd .. " " .. parts.month_short),
+        label = show_date and t("deck.counter_date", { date = date })
+            or t("deck.counter_time", { time = parts.time, date = date }),
+    }
+end)
 
 function onCounter()
     show_date = not show_date
-    render_counter()
 end
 
 function onWorkspace(id)

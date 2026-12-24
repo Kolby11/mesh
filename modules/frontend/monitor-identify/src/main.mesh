@@ -11,7 +11,6 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 
 local function optional(name)
     local ok, service = pcall(require, name)

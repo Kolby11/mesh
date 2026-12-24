@@ -37,7 +37,6 @@
     </box>
 </template>
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local apps = require("mesh.apps")
 query = ""
 page = 1

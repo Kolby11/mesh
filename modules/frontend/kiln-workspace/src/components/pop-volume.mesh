@@ -17,18 +17,16 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local audio = require("@mesh/audio/model")
 local VolumeMixer = require("@mesh/volume-mixer")
 volume_open = false
 
-effect(function()
-    local output = audio.volume()
-    audio_ready = output.available
-    volume = output.percent
-    muted = output.muted
-    volume_figure = audio_ready and output.text or "—"
-end)
+local output = computed(audio.volume)
+
+audio_ready = computed(function() return output().available end)
+volume = computed(function() return output().percent end)
+muted = computed(function() return output().muted end)
+volume_figure = computed(function() return output().available and output().text or "—" end)
 
 function onVolumeOpen() end
 function toggleMute() audio.toggle_mute() end

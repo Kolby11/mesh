@@ -232,7 +232,6 @@
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local AudioPopover = require("@mesh/audio-popover")
-local t = import("mesh.i18n", "t")
 local workspaces_model = require("@mesh/workspaces/model")
 
 local function optional(name)

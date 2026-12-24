@@ -37,7 +37,6 @@
 <script lang="luau">
 local theme = require("mesh.theme")
 local BubbleOptions = require("@mesh/bubble-options")
-local t = import("mesh.i18n", "t")
 
 coverage_label = ""
 current_label = ""

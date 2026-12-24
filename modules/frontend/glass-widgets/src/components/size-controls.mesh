@@ -12,7 +12,6 @@
     </box>
 </template>
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 label = ""
 preset = ""
 -- "media" or "weather" while that card has its default size, else "".

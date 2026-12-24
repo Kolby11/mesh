@@ -71,7 +71,6 @@ local NightPanel = require("./components/night-panel.mesh")
 local AudioPopover = require("@mesh/audio-popover")
 local BrightnessControl = require("@mesh/brightness-widget")
 local DndControl = require("@mesh/dnd-widget")
-local t = import("mesh.i18n", "t")
 
 local workspaces = require("@mesh/workspaces/model")
 local media = require("@mesh/media/model")

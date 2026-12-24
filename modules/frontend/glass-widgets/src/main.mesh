@@ -60,7 +60,6 @@ local NotesCard = require("./components/notes-card.mesh")
 local Spectrum = require("./components/spectrum.mesh")
 local WidgetChrome = require("./components/widget-chrome.mesh")
 local WidgetLibrary = require("./components/widget-library.mesh")
-local t = import("mesh.i18n", "t")
 
 -- Medium is each kind's default size: a widget without a stored size uses it,
 -- and the media and weather cards then keep their stylesheet defaults.

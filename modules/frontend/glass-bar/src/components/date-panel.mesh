@@ -53,12 +53,10 @@
 <script lang="luau">
 local NotificationCenter = require("./notification-center.mesh")
 local clock_model = require("@mesh/clock/model")
-local t = import("mesh.i18n", "t")
-local settings_ok, settings_service = pcall(require, "mesh.settings")
-if not settings_ok then settings_service = nil end
+local settings_service = require("mesh.settings")
 -- Preferences the Settings module stores under its own namespace.
 local function pref(name, fallback)
-    local ns = settings_service and settings_service.namespaces and settings_service.namespaces["@mesh/settings"]
+    local ns = settings_service.namespaces and settings_service.namespaces["@mesh/settings"]
     local global = ns and ns.props and ns.props.global
     if global and global[name] ~= nil then return global[name] end
     return fallback

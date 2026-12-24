@@ -115,7 +115,6 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local lock = require("mesh.session-lock")
 local media = require("@mesh/media/model")
 local notifications = require("@mesh/notifications/model")
@@ -163,7 +162,7 @@ function minutes() return os.date("%M",clock_now) end
 function previousTrack() media.previous() end
 function nextTrack() media.next() end
 if props.modern then
-    local ok, source = pcall(require, "mesh.insights")
+    local source = require("mesh.insights")
     local cached, data
     local function refresh()
         local song = media.now_playing()
@@ -171,7 +170,7 @@ if props.modern then
         progress = tostring(math.floor(song.progress * 100)) .. "%"
         elapsed = media.duration(song.position)
         duration = media.duration(song.length)
-        local payload = ok and source.lyrics or ""
+        local payload = source.lyrics or ""
         if cached ~= payload then
             cached = payload
             local valid, decoded = pcall(mesh.json.decode, payload)

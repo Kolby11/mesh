@@ -35,18 +35,15 @@
 <script lang="luau">
 -- The power key's menu. It opens up and to the right of the key, which sits
 -- at the deck's left edge, and asks once more before acting.
-local t = import("mesh.i18n", "t")
-local ok, session = pcall(require, "mesh.session")
-if not ok then session = nil end
+local session = require("mesh.session")
 
 GLYPHS = { suspend = "system-suspend", reboot = "system-reboot", poweroff = "system-shutdown" }
 
 session_open = false
-session_available = false
 pending = ""
 
-effect(function()
-    session_available = session ~= nil and session.available
+session_available = computed(function()
+    return session.available
 end)
 
 function onOpenChange(event)
@@ -60,7 +57,7 @@ function confirm()
     local action = pending
     pending = ""
     session_open = false
-    if not session_available or not session then return end
+    if not session_available then return end
     if action == "suspend" then session.suspend()
     elseif action == "reboot" then session.reboot()
     elseif action == "poweroff" then session.poweroff() end

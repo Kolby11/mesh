@@ -164,7 +164,6 @@
 <script lang="luau">
 local Launcher = require("./launcher.mesh")
 local ProfileMenu = require("@mesh/profile-menu")
-local t = import("mesh.i18n", "t")
 local media = require("@mesh/media/model")
 local audio = require("@mesh/audio/model")
 local VolumeMixer = require("@mesh/volume-mixer")

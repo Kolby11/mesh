@@ -27,7 +27,6 @@
     </column>
 </template>
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 -- { kind, icon, name, about, placed }; placed marks a one-per-board widget
 -- that is already on the board.
 entries = {}

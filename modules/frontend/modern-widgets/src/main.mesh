@@ -33,8 +33,7 @@
     </row>
 </template>
 <script lang="luau">
-local t = import("mesh.i18n", "t")
-local ok, service = pcall(require, "mesh.insights")
+local service = require("mesh.insights")
 local palette = {"#35373b","#184934","#147043","#269849","#40ba5a"}
 price = "—"
 change = "24 h"
@@ -44,7 +43,7 @@ weeks = {}
 summary = ""
 points = {}
 effect(function()
-    local valid, payload = pcall(mesh.json.decode, ok and service.cards or "")
+    local valid, payload = pcall(mesh.json.decode, service.cards or "")
     local info = valid and payload or {}
     price = info.price or "—"
     change = info.change and info.change .. " · 24 h" or "24 h"

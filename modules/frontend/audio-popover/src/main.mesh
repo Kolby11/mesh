@@ -51,7 +51,6 @@
 <script lang="luau">
 local audio = require("@mesh/audio/model")
 local VolumeMixer = require("@mesh/volume-mixer")
-local t = import("mesh.i18n", "t")
 
 open = false
 available = false

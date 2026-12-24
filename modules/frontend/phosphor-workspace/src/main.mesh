@@ -31,7 +31,6 @@
 </template>
 
 <script>
-local t = import("mesh.i18n", "t")
 local UrlTool = require("./components/url-tool.mesh")
 local EpochDecoder = require("./components/epoch-decoder.mesh")
 local RadixView = require("./components/radix-view.mesh")

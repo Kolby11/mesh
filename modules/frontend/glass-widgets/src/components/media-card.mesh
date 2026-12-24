@@ -47,7 +47,6 @@
 <script lang="luau">
 
 local media = require("@mesh/media/model")
-local t = import("mesh.i18n", "t")
 
 
 has_track = false

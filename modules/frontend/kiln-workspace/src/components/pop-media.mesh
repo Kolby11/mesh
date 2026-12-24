@@ -14,17 +14,15 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local media = require("@mesh/media/model")
 media_open = false
 
-effect(function()
-    local track = media.now_playing()
-    media_ready = track.has_track
-    playing = track.playing
-    track_title = media_ready and track.title or t("media.silent")
-    track_artist = media_ready and track.artist or t("media.silent_hint")
-end)
+local track = computed(media.now_playing)
+
+media_ready = computed(function() return track().has_track end)
+playing = computed(function() return track().playing end)
+track_title = computed(function() return track().has_track and track().title or t("media.silent") end)
+track_artist = computed(function() return track().has_track and track().artist or t("media.silent_hint") end)
 
 function onMediaOpen() end
 function previous() if media_ready then media.previous() end end

@@ -246,20 +246,14 @@ local DEFAULTS = {
 -- Pages that sit inside another page draw no page head and start without a
 -- leading gap; every other page is a full page.
 local EMBEDDED = { appearance = true, appearance_windows = true }
-kit_embedded = false
 -- Groups whose folded rows are shown; `open_revision` makes the view rebuild.
 open_sections = {}
 open_revision = 0
 -- The slider being dragged and its formatted value, shown before the write.
 sliding = { id = "", text = "" }
-kit_view = {}
-page_title = ""
-page_subtitle = ""
-empty_icon = "dialog-warning"
-empty_title = ""
-empty_copy = ""
-detail_title = ""
 detail = ""
+-- The header title a detail view's `back()` section sets while the view builds.
+local built_detail_title = ""
 field_text = ""
 secret_text = ""
 
@@ -1063,7 +1057,7 @@ end
 
 -- A detail view shows its title in the header next to the Back button.
 local function back(title)
-    detail_title = tostring(title or "")
+    built_detail_title = tostring(title or "")
     return { id = "detail_back", title = "", copy = "", rows = {} }
 end
 
@@ -1917,20 +1911,22 @@ local MISSING = {
 
 local function build_view(page)
     row_index = {}
-    detail_title = ""
+    built_detail_title = ""
     local missing = MISSING[page]
     local title_key, copy_key
     if missing then title_key, copy_key = missing() end
-    empty_title = title_key and t(title_key) or ""
-    empty_icon = EMPTY_ICONS[page] or "dialog-warning"
-    empty_copy = copy_key and t(copy_key) or ""
     local sections = {}
     local source = {}
+    -- A detail whose subject is gone builds its page's list instead, and the
+    -- effect below clears `detail`.
+    local in_detail = false
     if detail ~= "" and DETAIL[page] then
         for _, section in ipairs(DETAIL[page](detail)) do source[#source + 1] = section end
-        if #source == 0 then detail = "" end
+        in_detail = #source > 0
     end
-    if detail == "" or not DETAIL[page] then
+    local detail_gone = detail ~= "" and DETAIL[page] ~= nil and not in_detail
+    local listing = detail == "" or detail_gone
+    if listing or not DETAIL[page] then
         if LISTS[page] then
             for _, section in ipairs(LISTS[page]()) do source[#source + 1] = section end
         end
@@ -2007,7 +2003,7 @@ local function build_view(page)
             }
         end
     end
-    if page == "display" and detail == "" and usable(display) and #display.outputs > 0 then
+    if page == "display" and listing and usable(display) and #display.outputs > 0 then
         -- The arrangement lists enabled monitors and opens each one's settings;
         -- keep the separate list only for disabled outputs so they stay reachable.
         local disabled_names = {}
@@ -2037,10 +2033,7 @@ local function build_view(page)
         table.insert(sections, 1, { id = "arrangement", kind = "arrangement" })
         if type(display.profiles) == "table" then table.insert(sections, 2, { id = "display_profiles", kind = "display_profiles" }) end
     end
-    if page == "audio" and detail == "" then table.insert(sections, 1, { id = "master", kind = "master" }) end
-    kit_embedded = embedded
-    page_title = embedded and "" or t("page." .. page .. ".title")
-    page_subtitle = embedded and "" or tc("page." .. page .. ".subtitle")
+    if page == "audio" and listing then table.insert(sections, 1, { id = "master", kind = "master" }) end
     local list = {}
     for _, section in ipairs(sections) do
         section.title_text = section.title_text or ""
@@ -2048,7 +2041,17 @@ local function build_view(page)
         section.first = #list == 0 and not embedded
         list[#list + 1] = section
     end
-    kit_view = list
+    return {
+        embedded = embedded,
+        sections = list,
+        title = embedded and "" or t("page." .. page .. ".title"),
+        subtitle = embedded and "" or tc("page." .. page .. ".subtitle"),
+        empty_icon = EMPTY_ICONS[page] or "dialog-warning",
+        empty_title = title_key and t(title_key) or "",
+        empty_copy = copy_key and t(copy_key) or "",
+        detail_title = built_detail_title,
+        detail_gone = detail_gone,
+    }
 end
 
 -- Sources that change often (scans, per-second counters, PipeWire streams),
@@ -2077,7 +2080,12 @@ local PAGE_SOURCES = {
     end,
 }
 
-effect(function()
+local last_view = {
+    embedded = false, sections = {}, title = "", subtitle = "", empty_icon = "dialog-warning",
+    empty_title = "", empty_copy = "", detail_title = "", detail_gone = false,
+}
+
+local view = computed(function()
     local page = props.page
     local bat = power.battery()
     local backlight = brightness.level()
@@ -2094,16 +2102,39 @@ effect(function()
         idle and idle.suspend_after_min, idle and idle.lock_on_suspend, field_text, secret_text, detail, open_revision,
         PAGE_SOURCES[page] and PAGE_SOURCES[page](),
     }
+    local ok, built = pcall(build_view, page)
+    if ok then
+        last_view = built
+        return built
+    end
+    mesh.log.warn("settings page '" .. tostring(page) .. "' failed: " .. tostring(built))
+    local broken = table.clone(last_view)
+    broken.detail_title = built_detail_title
+    broken.empty_icon = EMPTY_ICONS[page] or "dialog-warning"
+    broken.empty_title = t("pref.page_failed")
+    broken.empty_copy = tostring(built)
+    broken.detail_gone = detail ~= ""
+    return broken
+end)
+
+kit_embedded = computed(function() return view().embedded end)
+kit_view = computed(function() return view().sections end)
+page_title = computed(function() return view().title end)
+page_subtitle = computed(function() return view().subtitle end)
+empty_icon = computed(function() return view().empty_icon end)
+empty_title = computed(function() return view().empty_title end)
+empty_copy = computed(function() return view().empty_copy end)
+detail_title = computed(function() return view().detail_title end)
+
+effect(function()
+    if view().detail_gone then detail = "" end
+end)
+
+effect(function()
+    local page = props.page
     if page ~= notice_page then
         notice_page = page
         write_notice = ""
-    end
-    local ok, failure = pcall(build_view, page)
-    if not ok then
-        mesh.log.warn("settings page '" .. tostring(page) .. "' failed: " .. tostring(failure))
-        detail = ""
-        empty_title = t("pref.page_failed")
-        empty_copy = tostring(failure)
     end
 end)
 

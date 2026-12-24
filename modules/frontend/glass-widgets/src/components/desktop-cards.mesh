@@ -26,7 +26,6 @@
 local MediaCard = require("./media-card.mesh")
 local WeatherCard = require("./weather-card.mesh")
 local weather = require("@mesh/weather/model")
-local t = import("mesh.i18n", "t")
 
 clock = ""
 date = ""

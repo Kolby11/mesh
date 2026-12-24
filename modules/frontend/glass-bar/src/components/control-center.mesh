@@ -50,7 +50,6 @@
     </popover>
 </template>
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local audio = require("@mesh/audio/model")
 local brightness = require("@mesh/brightness/model")
 local network = require("@mesh/network/model")

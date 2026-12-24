@@ -125,7 +125,6 @@
 
 <script lang="luau">
 local Launcher = require("@mesh/app-launcher")
-local t = import("mesh.i18n", "t")
 local clock_model = require("@mesh/clock/model")
 
 local function optional(name)
