@@ -40,6 +40,15 @@ impl SurfaceCanvas {
         }
     }
 
+    /// Drops recordings of nodes the last frame did not paint. Returns the
+    /// bytes released.
+    pub fn release_unpainted_recordings(&mut self) -> usize {
+        match self {
+            Self::Raster(_) => 0,
+            Self::Scene(scene) => scene.release_unpainted_recordings(),
+        }
+    }
+
     /// See [`RasterCanvas::set_deferred`]. Scenes are always recorded.
     pub fn set_deferred_raster(&mut self, deferred: bool) {
         if let Self::Raster(raster) = self {

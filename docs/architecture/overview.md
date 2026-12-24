@@ -247,7 +247,9 @@ not painted ahead; their scripts are compiled and their literal `<icon>` names
 resolved at the authored size off the shell thread, so the first shown frame
 finds those icons cached.
 On glibc, the shell caps malloc at two arenas, so memory freed by one thread
-serves the next allocation on another; startup, hidden-surface prewarm and
+serves the next allocation on another, and pins the mapping threshold at
+256 KiB, so decoded images and rasters are mapped apart from the arenas and go
+back to the OS when freed; startup, hidden-surface prewarm and
 surface visibility changes schedule a worker to return free heap pages to the OS. Memory reclamation
 waits until those changes have settled and the event loop has an idle turn.
 It also runs ten seconds after the last click, key press or scroll, because a
@@ -256,8 +258,9 @@ It first expires the shared Luau realm's dropped registry slots and collects
 its garbage, then drops cached decoded images and raster variants that no scene,
 recording or upload still holds, and Skia's resource cache; a surface that
 finishes hiding releases its canvas, so its recordings stop pinning images.
-The painting thread likewise drops the box-shadow, rounded-gradient and glass
-rasters nothing still draws, and keeps only the most recent theme revision in
+Scene canvases drop recordings of nodes the last frame did not paint. The
+painting thread likewise drops the box-shadow, rounded-gradient, rounded-clip
+and glass rasters nothing still draws, and keeps only the most recent theme revision in
 its shared style caches, so a profile switch does not keep the previous
 theme's resolved values. When a glyph fallback scan has left more than 32
 file-backed font faces loaded, it also rebuilds its font system from the

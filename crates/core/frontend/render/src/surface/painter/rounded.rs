@@ -69,6 +69,18 @@ thread_local! {
     ).expect("valid compact rounded coverage shader");
 }
 
+/// Drop clip masks and gradient masks that no recording or scene still draws.
+/// A clip mask is as large as the box it clips, so the sizes a panel passes
+/// through while it morphs add up to tens of megabytes. Returns the bytes
+/// released.
+pub(super) fn release_unreferenced_masks() -> usize {
+    use crate::surface::icon::{image_is_unique, shader_is_unique};
+    CLIP_SHADERS
+        .with(|cache| cache.borrow_mut().retain(|_, (shader, _)| !shader_is_unique(shader)))
+        + GRADIENT_MASKS
+            .with(|cache| cache.borrow_mut().retain(|_, image| !image_is_unique(image)))
+}
+
 /// Small rounded gradients reuse the raster coverage mask. Larger gradients
 /// clip the destination analytically without allocating a full-size mask.
 pub(super) fn clip_gradient(canvas: &Canvas, rect: ClipRect, radii: Corners) {
@@ -1129,6 +1141,51 @@ mod tests {
     use super::*;
 
     const SIZE: i32 = 64;
+
+    #[test]
+    fn idle_release_drops_only_clip_masks_no_recording_draws() {
+        let clip_box = |canvas: &Canvas, width| {
+            clip(
+                canvas,
+                ClipRect::new(0, 0, width, 100),
+                Corners::all(12.0),
+                CornerShapes::default(),
+            );
+        };
+        release_unreferenced_masks();
+        let mut recorder = PictureRecorder::new();
+        clip_box(recorder.begin_recording(Rect::from_wh(200.0, 100.0), false), 200);
+        let held = recorder.finish_recording_as_picture(None);
+        let mut surface = surfaces::raster_n32_premul((300, 100)).unwrap();
+        surface.canvas().save();
+        clip_box(surface.canvas(), 300);
+        surface.canvas().restore();
+        assert_eq!(release_unreferenced_masks(), 300 * 100);
+        drop(held);
+        drop(recorder);
+        assert_eq!(release_unreferenced_masks(), 200 * 100);
+    }
+
+    #[test]
+    #[ignore = "release-only cost of rasterizing one panel clip mask"]
+    fn panel_clip_mask_profile() {
+        let mut surface = surfaces::raster_n32_premul((16, 16)).unwrap();
+        let mut times = Vec::new();
+        for width in 1400..1430 {
+            surface.canvas().save();
+            let started = std::time::Instant::now();
+            clip(
+                surface.canvas(),
+                ClipRect::new(0, 0, width, 1200),
+                Corners::all(40.0),
+                CornerShapes::default(),
+            );
+            times.push(started.elapsed());
+            surface.canvas().restore();
+        }
+        times.sort();
+        println!("MESH_PERF panel_clip_mask p50={:?} max={:?}", times[15], times[29]);
+    }
 
     /// Paint `shape` with the canvas translated by `(0, offset)` under
     /// `clip`, returning the RGBA pixels.
