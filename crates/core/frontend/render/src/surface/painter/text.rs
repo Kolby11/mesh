@@ -1456,12 +1456,6 @@ impl FrontendRenderEngine {
                 height: draw_h,
             },
         );
-        let text_clip = (
-            text_clip.x.max(0) as u32,
-            text_clip.y.max(0) as u32,
-            (text_clip.x + text_clip.width).max(0) as u32,
-            (text_clip.y + text_clip.height).max(0) as u32,
-        );
         session.with_canvas(|canvas| {
             self.text_renderer.render_clipped_on_canvas(
                 text,
@@ -1476,7 +1470,7 @@ impl FrontendRenderEngine {
                 // centered expand clip reveals it.
                 (tx_full + pad_h) as u32,
                 (ty_full + pad_v) as u32,
-                text_clip,
+                clip_to_tuple(text_clip),
                 Some(max_text_w),
             );
         });
@@ -1699,12 +1693,6 @@ impl FrontendRenderEngine {
                 paint_clip,
             );
             self.execute_painter_commands_in_session(session, &commands);
-            let text_clip = (
-                visible.x.max(0) as u32,
-                visible.y.max(0) as u32,
-                (visible.x + visible.width).max(0) as u32,
-                (visible.y + visible.height).max(0) as u32,
-            );
             session.with_canvas(|canvas| {
                 self.text_renderer.render_clipped_on_canvas(
                     &hint.label,
@@ -1717,7 +1705,7 @@ impl FrontendRenderEngine {
                     canvas,
                     (x + pad_h) as u32,
                     (y + pad_v) as u32,
-                    text_clip,
+                    clip_to_tuple(visible),
                     None,
                 );
             });
