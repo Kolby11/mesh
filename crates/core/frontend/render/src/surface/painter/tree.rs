@@ -1201,6 +1201,7 @@ impl FrontendRenderEngine {
                         ),
                         origin,
                         module: module_id.map(str::to_owned),
+                        font_aliases: self.text_renderer.font_alias_fingerprint(),
                     };
                     let cached = cache.borrow_mut().get(&command.node, &key);
                     let (recording, offset) = cached.unwrap_or_else(|| {
