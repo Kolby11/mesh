@@ -20,6 +20,7 @@
   "volume.mute": "Mute",
   "volume.unmute": "Unmute",
   "volume.value": "Volume {value}",
+  "volume.apps": "App volumes",
   "volume.none": "No audio device",
   "notes.title": "Notifications",
   "notes.dnd": "Do not disturb",

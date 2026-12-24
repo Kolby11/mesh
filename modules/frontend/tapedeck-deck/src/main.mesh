@@ -63,7 +63,7 @@
                         <column class="deck-ws-col">
                             <box class="deck-ws-led" class:deck-ws-led-on={key.active} class:deck-ws-led-busy={key.occupied and not key.active} aria-hidden="true" />
                             <button class="deck-ws-key" class:deck-ws-key-down={key.active} onclick={onWorkspace(key.id)} title={key.label} aria-label={key.label} aria-pressed={key.active}>
-                                <text class="deck-ws-num">{key.number}</text>
+                                <text class="deck-ws-num" aria-hidden="true">{key.number}</text>
                             </button>
                         </column>
                     {/for}
@@ -125,7 +125,7 @@
                 <text class="deck-section-label">{t("deck.counter")}</text>
                 <button class="deck-counter" onclick={onCounter} title={counter.date} aria-label={counter.label}>
                     {#for digit in counter.digits key={digit.id}}
-                        <box class="deck-drum" class:deck-drum-gap={digit.gap}>
+                        <box class="deck-drum" class:deck-drum-gap={digit.gap} aria-hidden="true">
                             <text class="deck-drum-digit">{digit.value}</text>
                         </box>
                     {/for}
@@ -135,8 +135,8 @@
                 </row>
                 <button class="deck-memo" ref="deckMemo" aria-haspopup="true" title={memo.label} aria-label={memo.label}>
                     <box class="deck-lamp" class:deck-lamp-amber={memo.count > 0} aria-hidden="true" />
-                    <text class="deck-memo-text">{t("deck.memo")}</text>
-                    <text class="deck-memo-count">{memo.count_label}</text>
+                    <text class="deck-memo-text" aria-hidden="true">{t("deck.memo")}</text>
+                    <text class="deck-memo-count" aria-hidden="true">{memo.count_label}</text>
                 </button>
                 <MemoList />
             </column>
@@ -146,7 +146,7 @@
             <row class="deck-section deck-meters">
                 <column class="deck-meter-col">
                     <button class="deck-meter" onclick={onMute} onscroll={onVolumeScroll} disabled={not volume.present} title={volume.label} aria-label={volume.label} aria-pressed={volume.muted}>
-                        <stack class="deck-meter-face">
+                        <stack class="deck-meter-face" aria-hidden="true">
                             <shape class="deck-meter-arc" type="arc" start="-50" end="30" aria-hidden="true" />
                             <shape class="deck-meter-arc deck-meter-arc-red" type="arc" start="30" end="50" aria-hidden="true" />
                             <text class="deck-meter-scale deck-meter-scale-left">-20</text>
@@ -158,20 +158,23 @@
                         </stack>
                     </button>
                     <row class="deck-meter-foot">
-                        <text class="deck-meter-name">{t("deck.volume")}</text>
+                        <button class="deck-level-key" ref="deckLevel" aria-haspopup="true" title={t("deck.mixer")} aria-label={t("deck.mixer")}>
+                            <text class="deck-meter-name" aria-hidden="true">{t("deck.volume")}</text>
+                        </button>
                         <box class="deck-lamp deck-lamp-small" class:deck-lamp-red={volume.muted} aria-hidden="true" />
                         <text class="deck-meter-value deck-level-value" class:deck-level-none={not volume.present}>{volume.value}</text>
                         <button class="deck-rocker" onclick={onVolumeDown} hidden={not volume.present} title={t("deck.volume_down")} aria-label={t("deck.volume_down")}>
-                            <text class="deck-rocker-text">−</text>
+                            <text class="deck-rocker-text" aria-hidden="true">−</text>
                         </button>
                         <button class="deck-rocker" onclick={onVolumeUp} hidden={not volume.present} title={t("deck.volume_up")} aria-label={t("deck.volume_up")}>
-                            <text class="deck-rocker-text">+</text>
+                            <text class="deck-rocker-text" aria-hidden="true">+</text>
                         </button>
                     </row>
+                    <LevelMixer />
                 </column>
                 <column class="deck-meter-col deck-meter-col-battery">
                     <box class="deck-meter deck-meter-static" title={battery.label} aria-label={battery.label}>
-                        <stack class="deck-meter-face">
+                        <stack class="deck-meter-face" aria-hidden="true">
                             <shape class="deck-meter-arc deck-meter-arc-red" type="arc" start="-50" end="-30" aria-hidden="true" />
                             <shape class="deck-meter-arc" type="arc" start="-30" end="50" aria-hidden="true" />
                             <text class="deck-meter-scale deck-meter-scale-left">E</text>
@@ -189,13 +192,13 @@
                     </row>
                 </column>
                 <column class="deck-signal" title={signal.label} aria-label={signal.label}>
-                    <text class="deck-section-label">{t("deck.signal")}</text>
+                    <text class="deck-section-label" aria-hidden="true">{t("deck.signal")}</text>
                     <column class="deck-ladder" aria-hidden="true">
                         {#for led in signal.leds key={led.id}}
                             <box class="deck-ladder-led" class:deck-ladder-led-on={led.on} class:deck-ladder-led-hot={led.on and led.hot} />
                         {/for}
                     </column>
-                    <text class="deck-signal-text">{signal.short}</text>
+                    <text class="deck-signal-text" aria-hidden="true">{signal.short}</text>
                 </column>
             </row>
         </row>
@@ -209,6 +212,7 @@ local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local SessionMenu = require("./components/session-menu.mesh")
 local MemoList = require("./components/memo-list.mesh")
+local LevelMixer = require("./components/level-mixer.mesh")
 
 local workspaces = require("@mesh/workspaces/model")
 local media = require("@mesh/media/model")
@@ -984,6 +988,8 @@ end
         box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
     }
 
+    .deck-mixer { width: 320px; font-family: "TeX Gyre Heros Cn"; }
+
     .deck-notes-head { gap: 8px; align-items: center; }
 
     .deck-notes-title {
@@ -1017,7 +1023,7 @@ end
         color: var(--deck-ink);
     }
 
-    .deck-notes-scroll { height: fit-content; max-height: 300px; }
+    .deck-notes-scroll { width: 100%; height: auto; max-height: 300px; padding-right: 14px; }
     .deck-notes-list { gap: 6px; }
 
     .deck-note {
@@ -1191,6 +1197,7 @@ end
     .deck-level-value { width: 34px; text-align: center; }
     .deck-level-none { width: auto; color: var(--deck-meter-red); }
 
+    .deck-level-key,
     .deck-rocker {
         width: 30px;
         height: 24px;
@@ -1206,7 +1213,12 @@ end
         transition: transform 80ms ease-out, background-color 120ms ease-out;
     }
 
+    .deck-level-key { width: fit; padding: 0 5px; }
+
+    .deck-level-key:hover,
     .deck-rocker:hover { background: var(--deck-key-pressed); }
+    .deck-level-key:active,
+    .deck-level-key:expanded,
     .deck-rocker:active { transform: translate(0px, 2px); }
     .deck-rocker:disabled { opacity: 0.55; }
 

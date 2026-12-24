@@ -73,7 +73,7 @@ end
 
 local DEVICES = "mesh.audio-devices"
 
-for _, variant in { "forest" } do
+for _, variant in { "minimal", "forest", "lickintosh" } do
     test(variant .. " dashboard reaches each playing application's volume and mute", function(h)
         local ui = h.mount({ width = 1280, output = { width = 1280, height = 850 }, props = { variant = variant }, services = {
             ["mesh.audio"] = { available = true, percent = 43, muted = false },
@@ -105,3 +105,45 @@ for _, variant in { "forest" } do
         h.expect(ui:diagnostics()).count(0)
     end)
 end
+
+local function mixer_open(h, variant, height)
+    local streams = {}
+    for index = 1, 12 do
+        streams[index] = { id = index, name = "Player " .. index, default = false, volume = 50, muted = false }
+    end
+    local ui = h.mount({ width = 1280, output = { width = 1280, height = height }, props = { variant = variant }, services = {
+        ["mesh.audio"] = { available = true, percent = 43, muted = false },
+        ["mesh.wallpapers"] = { available = true, wallpapers = { { name = "A", path = "/a.jpg", thumbnail = "" } } },
+        [DEVICES] = { available = true, sinks = {}, sources = {}, streams = streams },
+    } })
+    h.advance(500)
+    ui:find({ role = "button", name = "Per-application volume" }):click()
+    h.advance(300)
+    return ui
+end
+
+test("the lickintosh mixer leaves the drawer's height alone and gives the tiles back", function(h)
+    local ui = mixer_open(h, "lickintosh", 850)
+    local drawer = ui:find({ class = "drawer-clip" }).rect
+    local last = ui:find({ class = "li-edit" }).rect
+    h.expect(last.y + last.height <= drawer.y + drawer.height).truthy()
+    h.expect(ui:query({ role = "slider", name = "Brightness" })).missing()
+    ui:find({ role = "button", name = "Per-application volume" }):click()
+    h.advance(100)
+    h.expect(ui:find({ role = "slider", name = "Brightness" })).exists()
+    h.expect(ui:query({ role = "slider", name = "Volume of Player 1" })).missing()
+end)
+
+test("the minimal deck opens one drawer at a time and stays on a short output", function(h)
+    local ui = mixer_open(h, "minimal", 768)
+    local deck = ui:find({ class = "mn-deck" }).rect
+    h.expect(deck.y).above(0)
+    h.expect(deck.y + deck.height).below(768)
+    ui:find({ ref = "wallpapers" }):tap()
+    h.advance(300)
+    h.expect(ui:query({ class = "mn-mixer" })).missing()
+    h.expect(ui:find({ class = "mn-film" })).exists()
+    ui:find({ role = "button", name = "Per-application volume" }):click()
+    h.advance(100)
+    h.expect(ui:query({ class = "mn-film" })).missing()
+end)

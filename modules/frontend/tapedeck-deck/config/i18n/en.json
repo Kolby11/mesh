@@ -16,6 +16,8 @@
   "deck.counter_date": "{date}. Show the time",
   "deck.memo": "ALERTS",
   "deck.volume": "LEVEL",
+  "deck.mixer": "Per-application volume",
+  "deck.mixer_title": "APPLICATION LEVELS",
   "deck.volume_up": "Volume up",
   "deck.volume_down": "Volume down",
   "deck.volume_value": "Volume {value}%, click to mute",
