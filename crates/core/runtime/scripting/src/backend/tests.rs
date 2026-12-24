@@ -7998,6 +7998,7 @@ fn bundled_providers_pass_their_mocked_host_checks() {
         ("local-tasks", "tasks-long-title"),
         ("local-tasks", "task-records"),
         ("ics-calendar", "calendar-times"),
+        ("mpris-media", "media-seek-sample"),
         ("cava-visualizer", "visualizer-restarts"),
         ("pipewire-audio", "audio-volume-limit"),
         ("pulseaudio-audio", "audio-volume-limit"),
