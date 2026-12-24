@@ -37,18 +37,18 @@
                         </column>
                     </row>
                     <row class="card weather">
-                        <icon class="weather-glyph" name={weather_glyph} size="38" />
+                        <icon class="weather-glyph" name={forecast.icon} size="38" />
                         <column class="weather-copy">
-                            <text class="weather-temp">{weather_temp}</text>
-                            <text class="muted">{weather_label}</text>
+                            <text class="weather-temp">{forecast.temp}</text>
+                            <text class="muted">{forecast.label}</text>
                         </column>
                     </row>
                 </column>
 
                 <column class="card clock">
-                    <text class="clock-digits">{hour}</text>
+                    <text class="clock-digits">{time.hh}</text>
                     <box class="clock-dot" />
-                    <text class="clock-digits clock-minutes">{minute}</text>
+                    <text class="clock-digits clock-minutes">{time.mm}</text>
                     <text class="clock-date">{short_date}</text>
                 </column>
 
@@ -81,19 +81,19 @@
 
                 <column class="card media" aria-label={t("media.title")}>
                     <box class="art">
-                        <image class="art-image" src={art} alt="" hidden={art == ""} />
-                        <icon class="art-glyph" name="audio-x-generic" size="30" hidden={art ~= ""} />
+                        <image class="art-image" src={track.art} alt="" hidden={track.art == ""} />
+                        <icon class="art-glyph" name="audio-x-generic" size="30" hidden={track.art ~= ""} />
                     </box>
-                    <text class="media-title">{track_title}</text>
-                    <text class="muted media-artist">{track_artist}</text>
+                    <text class="media-title">{track.title}</text>
+                    <text class="muted media-artist">{track.artist}</text>
                     <row class="controls">
-                        <button class="control" onclick={onPrevious} disabled={not media_ready} aria-label={t("media.previous")} title={t("media.previous")}>
+                        <button class="control" onclick={onPrevious} disabled={not track.ready} aria-label={t("media.previous")} title={t("media.previous")}>
                             <icon class="control-glyph" name="media-skip-backward" size="20" />
                         </button>
-                        <button class="control control-main" onclick={onPlayPause} disabled={not media_ready} aria-label={playing and t("media.pause") or t("media.play")} title={playing and t("media.pause") or t("media.play")}>
-                            <icon class="control-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="22" />
+                        <button class="control control-main" onclick={onPlayPause} disabled={not track.ready} aria-label={track.playing and t("media.pause") or t("media.play")} title={track.playing and t("media.pause") or t("media.play")}>
+                            <icon class="control-glyph" name={track.playing and "media-playback-pause" or "media-playback-start"} size="22" />
                         </button>
-                        <button class="control" onclick={onNext} disabled={not media_ready} aria-label={t("media.next")} title={t("media.next")}>
+                        <button class="control" onclick={onNext} disabled={not track.ready} aria-label={t("media.next")} title={t("media.next")}>
                             <icon class="control-glyph" name="media-skip-forward" size="20" />
                         </button>
                     </row>
@@ -102,28 +102,28 @@
             {:else if page == "media"}
             <row class="grid">
                 <box class="art art-large">
-                    <image class="art-image" src={art} alt="" hidden={art == ""} />
-                    <icon class="art-glyph" name="audio-x-generic" size="56" hidden={art ~= ""} />
+                    <image class="art-image" src={track.art} alt="" hidden={track.art == ""} />
+                    <icon class="art-glyph" name="audio-x-generic" size="56" hidden={track.art ~= ""} />
                 </box>
                 <column class="card now-playing">
-                    <text class="muted">{player_label}</text>
-                    <text class="now-title">{track_title}</text>
-                    <text class="now-artist">{track_artist}</text>
-                    <text class="muted" hidden={track_album == ""}>{track_album}</text>
-                    <progress class="progress" value={progress} max="1000" aria-label={t("media.progress")} />
+                    <text class="muted">{track.player}</text>
+                    <text class="now-title">{track.title}</text>
+                    <text class="now-artist">{track.artist}</text>
+                    <text class="muted" hidden={track.album == ""}>{track.album}</text>
+                    <progress class="progress" value={track.progress} max="1000" aria-label={t("media.progress")} />
                     <row class="times">
-                        <text class="muted">{elapsed_label}</text>
+                        <text class="muted">{track.elapsed}</text>
                         <box class="tabs-spacer" />
-                        <text class="muted">{length_label}</text>
+                        <text class="muted">{track.length}</text>
                     </row>
                     <row class="controls controls-large">
-                        <button class="control" onclick={onPrevious} disabled={not media_ready} aria-label={t("media.previous")} title={t("media.previous")}>
+                        <button class="control" onclick={onPrevious} disabled={not track.ready} aria-label={t("media.previous")} title={t("media.previous")}>
                             <icon class="control-glyph" name="media-skip-backward" size="24" />
                         </button>
-                        <button class="control control-main" onclick={onPlayPause} disabled={not media_ready} aria-label={playing and t("media.pause") or t("media.play")} title={playing and t("media.pause") or t("media.play")}>
-                            <icon class="control-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="26" />
+                        <button class="control control-main" onclick={onPlayPause} disabled={not track.ready} aria-label={track.playing and t("media.pause") or t("media.play")} title={track.playing and t("media.pause") or t("media.play")}>
+                            <icon class="control-glyph" name={track.playing and "media-playback-pause" or "media-playback-start"} size="26" />
                         </button>
-                        <button class="control" onclick={onNext} disabled={not media_ready} aria-label={t("media.next")} title={t("media.next")}>
+                        <button class="control" onclick={onNext} disabled={not track.ready} aria-label={t("media.next")} title={t("media.next")}>
                             <icon class="control-glyph" name="media-skip-forward" size="24" />
                         </button>
                     </row>
@@ -152,42 +152,17 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local clock_model = require("@mesh/clock/model")
 local system_model = require("@mesh/system/model")
 local media = require("@mesh/media/model")
 local weather = require("@mesh/weather/model")
-local device_ok, device = pcall(require, "mesh.device")
-if not device_ok then device = nil end
+local device = require("mesh.device")
 
 local SURFACE = "@mesh/zenith-dashboard"
 local METER = 96
 local BAR = 160
 
 page = "home"
-greeting = ""
-host_label = ""
-uptime_label = ""
-hour = "00"
-minute = "00"
-short_date = ""
-month_label = ""
-weekdays = {}
-weeks = {}
-gauges = {}
-weather_glyph = "weather-few-clouds"
-weather_temp = "--"
-weather_label = ""
-art = ""
-track_title = ""
-track_artist = ""
-track_album = ""
-player_label = ""
-playing = false
-media_ready = false
-progress = 0
-elapsed_label = "0:00"
-length_label = "0:00"
 
 function onTab(id)
     page = id
@@ -204,17 +179,41 @@ local function noon(year, month, day)
     return os.time({ year = year, month = month, day = day, hour = 12 })
 end
 
-local function build_calendar(now)
+now = os.time()
+task.every(60000, function() now = os.time() end, { align = "minute" })
+
+time = computed(function() return clock_model.parts(now) end)
+
+greeting = computed(function()
+    return t("dashboard." .. (time.day_part == "late" and "evening" or time.day_part))
+end)
+
+short_date = computed(function()
+    return mesh.locale.format_date(now, "month_day")
+end)
+
+month_label = computed(function()
+    return t("calendar.month", { month = t("month." .. tostring(time.month)), year = tostring(time.year) })
+end)
+
+weekdays = computed(function()
+    local names = {}
+    for index, key in { "day.mo", "day.tu", "day.we", "day.th", "day.fr", "day.sa", "day.su" } do
+        names[index] = { key = index, label = t(key) }
+    end
+    return names
+end)
+
+weeks = computed(function()
     local today = os.date("*t", now)
-    local first = os.date("*t", noon(today.year, today.month, 1))
-    local offset = (first.wday + 5) % 7
-    local start = noon(today.year, today.month, 1) - offset * 86400
+    local first_noon = noon(today.year, today.month, 1)
+    local first = os.date("*t", first_noon)
+    local start = first_noon - (first.wday + 5) % 7 * 86400
     local list = {}
     for week = 1, 6 do
         local days = {}
         for column = 1, 7 do
-            local stamp = start + ((week - 1) * 7 + column - 1) * 86400
-            local day = os.date("*t", stamp)
+            local day = os.date("*t", start + ((week - 1) * 7 + column - 1) * 86400)
             days[column] = {
                 key = column,
                 label = tostring(day.day),
@@ -226,33 +225,16 @@ local function build_calendar(now)
             list[#list + 1] = { key = week, days = days }
         end
     end
-    weeks = list
-    month_label = t("calendar.month", { month = t("month." .. tostring(today.month)), year = tostring(today.year) })
-end
+    return list
+end)
 
-local function tick()
-    local parts = clock_model.parts()
-    hour = parts.hh
-    minute = parts.mm
-    greeting = t("dashboard." .. (parts.day_part == "late" and "evening" or parts.day_part))
-    short_date = mesh.locale.format_date(parts.now, "month_day")
-    build_calendar(parts.now)
-end
+host_label = computed(function()
+    return device.available and device.hostname ~= "" and device.hostname or t("dashboard.host")
+end)
 
-local names = {}
-for index, key in { "day.mo", "day.tu", "day.we", "day.th", "day.fr", "day.sa", "day.su" } do
-    names[index] = { key = index, label = t(key) }
-end
-weekdays = names
-
-tick()
-task.every(60000, tick, { align = "minute" })
-
-effect(function()
-    local name = device and device.available and device.hostname or ""
-    host_label = name ~= "" and name or t("dashboard.host")
+uptime_label = computed(function()
     local up = system_model.uptime()
-    uptime_label = up.available and duration(up) or ""
+    return up.available and duration(up) or ""
 end)
 
 local function gib(bytes)
@@ -272,10 +254,10 @@ local function make_gauge(id, glyph, label, fraction, detail)
     }
 end
 
-effect(function()
+gauges = computed(function()
     local cpu, mem, disk = system_model.cpu(), system_model.memory(), system_model.disk()
     local ready = cpu.available
-    gauges = {
+    return {
         make_gauge("cpu", cpu.icon, t("performance.cpu"), cpu.ratio,
             ready and cpu.temperature and t("performance.temperature", { value = string.format("%d", math.floor(cpu.temperature + 0.5)) }) or ""),
         make_gauge("memory", mem.icon, t("performance.memory"), mem.ratio,
@@ -285,31 +267,43 @@ effect(function()
     }
 end)
 
-effect(function()
+forecast = computed(function()
     local wx = weather.current()
     if not wx.available then
-        weather_glyph = "weather-few-clouds"
-        weather_temp = "--"
-        weather_label = t("weather.unavailable")
-        return
+        return { icon = "weather-few-clouds", temp = "--", label = t("weather.unavailable") }
     end
-    weather_glyph = wx.icon
-    weather_temp = wx.temperature_text
-    weather_label = wx.location
+    return { icon = wx.icon, temp = wx.temperature_text, label = wx.location }
 end)
 
-effect(function()
-    local track = media.now_playing()
-    media_ready = track.has_track
-    playing = track.playing
-    art = media_ready and track.art or ""
-    track_title = media_ready and track.title or t("media.idle")
-    track_artist = media_ready and track.artist or ""
-    track_album = media_ready and track.album or ""
-    player_label = media_ready and track.player or t("media.title")
-    progress = media_ready and math.floor(track.progress * 1000) or 0
-    elapsed_label = media.duration(media_ready and track.position or 0)
-    length_label = media.duration(media_ready and track.length or 0)
+-- What the media cards show; an untitled player reads as nothing playing.
+track = computed(function()
+    local playing = media.now_playing()
+    if not playing.has_track then
+        return {
+            ready = false,
+            playing = false,
+            art = "",
+            title = t("media.idle"),
+            artist = "",
+            album = "",
+            player = t("media.title"),
+            progress = 0,
+            elapsed = media.duration(0),
+            length = media.duration(0),
+        }
+    end
+    return {
+        ready = true,
+        playing = playing.playing,
+        art = playing.art,
+        title = playing.title,
+        artist = playing.artist,
+        album = playing.album,
+        player = playing.player,
+        progress = math.floor(playing.progress * 1000),
+        elapsed = media.duration(playing.position),
+        length = media.duration(playing.length),
+    }
 end)
 
 function onPrevious() media.previous() end
