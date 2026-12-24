@@ -221,20 +221,16 @@
 <script lang="luau">
 local Switcher = require("@mesh/profile-switcher")
 
-local function optional(name)
-    local ok, service = pcall(require, name)
-    return ok and service or nil
-end
 
-local apps = optional("mesh.apps")
+local apps = require("mesh.apps")
 local workspaces = require("@mesh/workspaces/model")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
 local network = require("@mesh/network/model")
 local notifications = require("@mesh/notifications/model")
-local session = optional("mesh.session")
-local session_lock = optional("mesh.session-lock")
-local packages = optional("mesh.packages")
+local session = require("mesh.session")
+local session_lock = require("mesh.session-lock")
+local packages = require("mesh.packages")
 
 local MENU_PINNED = 5
 local RESULTS = 9
@@ -263,7 +259,7 @@ local function entry(app)
 end
 
 local listed = computed(function()
-    return apps ~= nil and apps.available and apps.apps or {}
+    return apps.available and apps.apps or {}
 end)
 
 pinned = computed(function()
@@ -287,11 +283,7 @@ items = computed(function()
 end)
 
 all_apps = computed(function()
-    local source = {}
-    if apps ~= nil then
-        local installed = apps.installed
-        source = #installed > 0 and installed or apps.apps
-    end
+    local source = #apps.installed > 0 and apps.installed or apps.apps
     local list = {}
     for _, app in source do list[#list + 1] = entry(app) end
     return list
@@ -334,11 +326,9 @@ recent = computed(function()
             list[#list + 1] = entry(app)
         end
     end
-    if apps ~= nil then
-        for _, app in apps.installed do
-            if #list >= room then break end
-            if not seen[app.id] then list[#list + 1] = entry(app) end
-        end
+    for _, app in apps.installed do
+        if #list >= room then break end
+        if not seen[app.id] then list[#list + 1] = entry(app) end
     end
     return list
 end)
@@ -373,7 +363,6 @@ local presets = require("@mesh/presets/model")
 
 shells = computed(function()
     local list = {}
-    if packages == nil then return list end
     local active = packages.active_profile or ""
     local details = packages.profile_details or {}
     for _, id in packages.profiles or {} do
@@ -439,11 +428,10 @@ battery = computed(function()
 end)
 
 session_ready = computed(function()
-    return session ~= nil and session.available
+    return session.available
 end)
 
 local function user()
-    if session_lock == nil then return {} end
     local record = session_lock.user
     return type(record) == "table" and record or {}
 end
@@ -465,17 +453,12 @@ user_initial = computed(function()
     return mesh.locale.upper(string.sub(user_name, 1, (first or 2) - 1))
 end)
 
-clock = ""
-date_short = ""
-date_label = ""
-local function tick()
-    local now = os.time()
-    clock = mesh.locale.format_time(now)
-    date_short = mesh.locale.format_date(now, "short")
-    date_label = mesh.locale.format_date(now, "full")
-end
-tick()
-task.every(60000, tick, { align = "minute" })
+now = os.time()
+task.every(60000, function() now = os.time() end, { align = "minute" })
+
+clock = computed(function() return mesh.locale.format_time(now) end)
+date_short = computed(function() return mesh.locale.format_date(now, "short") end)
+date_label = computed(function() return mesh.locale.format_date(now, "full") end)
 
 function onMenuOpenChange(event)
     menu_open = event ~= nil and event.open == true
@@ -489,7 +472,7 @@ end
 
 function onLaunch(id)
     menu_open = false
-    if apps ~= nil then apps.activate(id) end
+    apps.activate(id)
 end
 
 function onSearch(value)
@@ -518,7 +501,7 @@ function onShellsBack() shells_open = false end
 
 function onPickShell(id)
     menu_open = false
-    if packages ~= nil and id ~= packages.active_profile then packages.switch_profile(id) end
+    if id ~= packages.active_profile then packages.switch_profile(id) end
 end
 
 function onDesk(id)
@@ -532,7 +515,7 @@ end
 
 function onLock()
     menu_open = false
-    if session_lock ~= nil then session_lock.lock() end
+    session_lock.lock()
 end
 
 function onOff() power_open = true end
@@ -541,12 +524,12 @@ function onOffCancel() power_open = false end
 local function leave(action)
     menu_open = false
     power_open = false
-    if session_ready and action then action() end
+    if session_ready then action() end
 end
 
-function onStandby() leave(session and session.suspend) end
-function onPoweroff() leave(session and session.poweroff) end
-function onRestart() leave(session and session.reboot) end
+function onStandby() leave(session.suspend) end
+function onPoweroff() leave(session.poweroff) end
+function onRestart() leave(session.reboot) end
 
 function onMute()
     audio.toggle_mute()
