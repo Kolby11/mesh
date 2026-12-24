@@ -1780,7 +1780,11 @@ Discovered → Resolved → Loaded → Initialized → Running ⇄ Suspended →
   provider and tries the next eligible provider with a fresh retry budget.
   Automatic provider readiness preserves quarantine exclusions. An explicit
   provider switch can reset supervision on successful activation, and a failed
-  candidate leaves any current provider serving.
+  candidate leaves any current provider serving. A provider that is not ready
+  30 seconds after launch stops blocking profile switches and graph
+  reconciliation: one that started with the shell, is running and only lacks
+  its first snapshot is adopted and serves contract defaults, and any other
+  fails as a candidate.
 - **Shell shutdown:** an accepted shutdown request exits the event-loop turn
   before rendering or idle waiting, then runs component, provider, presentation,
   and worker teardown.

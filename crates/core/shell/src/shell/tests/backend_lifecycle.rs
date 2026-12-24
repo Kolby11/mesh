@@ -1430,6 +1430,80 @@ fn stateful_provider_waits_for_valid_initial_snapshot_before_activation() {
     );
 }
 
+/// Stages `@mesh/new-audio` and lets it run out of time to become ready.
+fn expire_staged_audio(shell: &mut Shell, runtime: &Runtime, reports_running: bool) {
+    let (candidate, _candidate_rx) =
+        backend_runtime_slot(runtime, "mesh.audio", "@mesh/new-audio");
+    shell.stage_backend_runtime_activation("mesh.audio".to_string(), candidate);
+    if reports_running {
+        shell.handle_backend_lifecycle(
+            "mesh.audio".to_string(),
+            "@mesh/new-audio".to_string(),
+            "runtime".to_string(),
+            "running".to_string(),
+            "backend runtime started".to_string(),
+        );
+    }
+    let deadline = shell
+        .next_pending_backend_deadline()
+        .expect("a staged provider bounds the loop's sleep");
+    shell.expire_pending_backend_runtimes(deadline - Duration::from_millis(1));
+    assert!(shell.profile_switch_must_wait());
+
+    shell.expire_pending_backend_runtimes(deadline);
+    assert!(
+        !shell.profile_switch_must_wait(),
+        "a provider that never becomes ready must not block profile switches"
+    );
+    assert_eq!(shell.next_pending_backend_deadline(), None);
+}
+
+fn active_audio_provider(shell: &Shell) -> Option<&str> {
+    shell
+        .backend_runtimes
+        .get("mesh.audio")
+        .map(|slot| slot.provider_id.as_str())
+}
+
+fn shell_with_audio_contract() -> Shell {
+    let shell = Shell::new();
+    shell
+        .interfaces
+        .register_contract(test_contract("mesh.audio"));
+    shell
+}
+
+#[test]
+fn a_provider_whose_start_hangs_is_retired_and_retried_at_the_deadline() {
+    let runtime = Runtime::new().unwrap();
+    let mut shell = shell_with_audio_contract();
+
+    expire_staged_audio(&mut shell, &runtime, false);
+
+    assert_eq!(active_audio_provider(&shell), None);
+    assert_eq!(
+        shell
+            .backend_runtime_status("mesh.audio", "@mesh/new-audio")
+            .map(|entry| entry.status),
+        Some(BackendRuntimeStatus::InitFailed)
+    );
+    assert_eq!(shell.backend_supervision["mesh.audio"].restart_count, 1);
+}
+
+#[test]
+fn a_running_provider_without_a_snapshot_is_adopted_only_when_nothing_else_serves() {
+    let runtime = Runtime::new().unwrap();
+    let mut shell = shell_with_audio_contract();
+    expire_staged_audio(&mut shell, &runtime, true);
+    assert_eq!(active_audio_provider(&shell), Some("@mesh/new-audio"));
+
+    let mut shell = shell_with_audio_contract();
+    let (old_slot, _old_rx) = backend_runtime_slot(&runtime, "mesh.audio", "@mesh/old-audio");
+    shell.replace_backend_runtime("mesh.audio".to_string(), old_slot);
+    expire_staged_audio(&mut shell, &runtime, true);
+    assert_eq!(active_audio_provider(&shell), Some("@mesh/old-audio"));
+}
+
 #[test]
 fn snapshots_queued_before_a_profile_commit_reach_the_committed_runtime() {
     let runtime = Runtime::new().unwrap();

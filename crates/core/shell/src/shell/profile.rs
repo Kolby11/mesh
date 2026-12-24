@@ -2309,7 +2309,7 @@ impl Shell {
     /// profile candidate or a provider switch is in flight; it waits for them
     /// in `queued_profile_switch`. Resource preparation is cancelled instead,
     /// stopping the candidate providers started with it.
-    fn profile_switch_must_wait(&self) -> bool {
+    pub(in crate::shell) fn profile_switch_must_wait(&self) -> bool {
         self.pending_profile_write.is_some()
             || self.pending_control_plane_commit.is_some()
             || self.pending_profile_switch.is_some()

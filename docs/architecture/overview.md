@@ -396,9 +396,9 @@ services are graph diagnostics.
 
 An active backend that terminates enters bounded recovery. The shell stages each
 restart privately until it starts and, for a stateful service, yields a valid
-snapshot. Failed candidates consume retry attempts. Readiness starts the healthy
-uptime window, and automatic failover preserves the session's quarantine
-exclusions.
+snapshot, or fails it after 30 seconds. Failed candidates consume retry
+attempts. Readiness starts the healthy uptime window, and automatic failover
+preserves the session's quarantine exclusions.
 
 ## Shell profiles
 

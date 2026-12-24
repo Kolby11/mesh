@@ -1126,6 +1126,7 @@ enum PendingBackendPurpose {
 struct PendingBackendRuntime {
     slot: BackendRuntimeSlot,
     purpose: PendingBackendPurpose,
+    staged_at: std::time::Instant,
     started: bool,
     initial_state: Option<serde_json::Value>,
 }
@@ -1255,7 +1256,6 @@ pub enum ShellRunError {
     },
 }
 
-impl From<mesh_core_frontend_runtime::FrontendCatalogError> for ShellRunError {
 impl ShellRunError {
     /// Whether the error belongs to the one component being rendered, so the
     /// shell contains it there and keeps running: the component failed, or no
@@ -1270,6 +1270,7 @@ impl ShellRunError {
     }
 }
 
+impl From<mesh_core_frontend_runtime::FrontendCatalogError> for ShellRunError {
     fn from(error: mesh_core_frontend_runtime::FrontendCatalogError) -> Self {
         match error {
             mesh_core_frontend_runtime::FrontendCatalogError::FrontendCompile {
