@@ -293,12 +293,13 @@ thread_local! {
     );
 }
 
-/// Drop cached shadow and rounded-gradient rasters that no recording or
-/// scene still draws. Returns the bytes released.
+/// Drop cached shadow, rounded-gradient and rounded-clip rasters that no
+/// recording or scene still draws. Returns the bytes released.
 pub(crate) fn release_unreferenced_effect_rasters() -> usize {
     let unreferenced = |image: &skia_safe::Image| crate::surface::icon::image_is_unique(image);
     ROUNDED_GRADIENT_CACHE.with(|cache| cache.borrow_mut().retain(|_, image| !unreferenced(image)))
         + SHADOW_RASTER_CACHE.with(|cache| cache.borrow_mut().retain(|_, image| !unreferenced(image)))
+        + super::rounded::release_unreferenced_masks()
 }
 
 #[cfg(test)]

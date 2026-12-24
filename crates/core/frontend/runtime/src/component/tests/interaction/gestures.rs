@@ -272,6 +272,56 @@ end
 }
 
 #[test]
+fn a_scroll_region_inside_an_onscroll_element_scrolls_until_it_reaches_its_end() {
+    for touchpad in [false, true] {
+        let mut component = test_frontend_component(
+            r#"
+<template><box class="outer" onscroll={onWheel}><box class="list"><box class="tall" /></box></box></template>
+<script lang="luau">
+steps = 0
+function onWheel() steps += 1 end
+</script>
+<style>
+.outer { width: 120px; height: 80px; }
+.list { width: 120px; height: 80px; overflow-y: scroll; }
+.tall { width: 100px; height: 120px; flex-shrink: 0; }
+</style>
+"#,
+        );
+        let theme = default_theme();
+        let mut buffer = PixelBuffer::new(240, 160);
+        component
+            .paint_raster(&theme, SurfaceExtent::unpadded(240, 160), &mut buffer, 1.0)
+            .unwrap();
+        let mut scroll = |component: &mut FrontendSurfaceComponent, dy: f32| {
+            for _ in 0..3 {
+                let (x, y, dx) = (80.0, 60.0, 0.0);
+                let input = if touchpad {
+                    ComponentInput::TwoFingerScroll { x, y, dx, dy: dy / 3.0 }
+                } else {
+                    ComponentInput::Scroll { x, y, dx, dy: dy / 3.0 }
+                };
+                component.handle_input(&theme, 240, 160, input).unwrap();
+            }
+            runtime_number(component, "steps")
+        };
+
+        assert_eq!(scroll(&mut component, -15.0), 0.0, "touchpad {touchpad}");
+        assert!(
+            component.scroll_offsets.values().any(|offset| offset.y > 0.0)
+                || !component.scroll_animations.is_empty()
+        );
+        let at_end = scroll(&mut component, -60.0);
+        assert!(at_end >= 1.0, "the handler gets what the list cannot use");
+        assert_eq!(
+            scroll(&mut component, 3.0),
+            at_end,
+            "scrolling back moves the list again"
+        );
+    }
+}
+
+#[test]
 fn clipped_overflow_leaves_the_wheel_to_an_ancestor_handler() {
     let mut component = test_frontend_component(
         r#"

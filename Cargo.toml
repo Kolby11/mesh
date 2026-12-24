@@ -40,6 +40,40 @@ members = [
 lto = "thin"
 codegen-units = 1
 
+# Dependencies that never run while a frame is prepared are built for size.
+[profile.release.package.rustls]
+opt-level = "s"
+[profile.release.package.rustls-webpki]
+opt-level = "s"
+[profile.release.package.swc_common]
+opt-level = "s"
+[profile.release.package.swc_ecma_ast]
+opt-level = "s"
+[profile.release.package.swc_ecma_codegen]
+opt-level = "s"
+[profile.release.package.swc_ecma_parser]
+opt-level = "s"
+[profile.release.package.swc_ecma_transforms_base]
+opt-level = "s"
+[profile.release.package.swc_ecma_transforms_react]
+opt-level = "s"
+[profile.release.package.swc_ecma_transforms_typescript]
+opt-level = "s"
+[profile.release.package.swc_ecma_utils]
+opt-level = "s"
+[profile.release.package.swc_ecma_visit]
+opt-level = "s"
+[profile.release.package.swc_ts_fast_strip]
+opt-level = "s"
+[profile.release.package.ureq]
+opt-level = "s"
+[profile.release.package.ureq-proto]
+opt-level = "s"
+[profile.release.package.zbus]
+opt-level = "s"
+[profile.release.package.zvariant]
+opt-level = "s"
+
 # Production-equivalent optimization with symbols retained for perf, flamegraph,
 # and heaptrack. Keep this separate so normal release artifacts stay lean.
 [profile.profiling]

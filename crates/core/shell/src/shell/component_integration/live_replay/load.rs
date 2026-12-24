@@ -954,7 +954,7 @@ fn live_profile_switch_memory() {
         .unwrap_or(6);
     // As `mesh-shell` does before starting; `MESH_SWITCH_ARENAS=default` measures glibc's default.
     if std::env::var("MESH_SWITCH_ARENAS").as_deref() != Ok("default") {
-        crate::limit_allocator_arenas();
+        crate::configure_allocator();
     }
     let _sandbox = Sandbox::new();
     let mut shell = new_live_shell();

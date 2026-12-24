@@ -1,5 +1,5 @@
 use super::backend::{PopupFocusGrab, WaylandRole};
-use super::state::{FrameCallbackData, GestureKind};
+use super::state::{FrameCallbackData, GestureKind, HeldKeys, clear_repeat_for_key};
 use super::state::{PendingTextInput, clear_text_input_for_surface};
 use super::*;
 use std::{borrow::Cow, sync::Arc};
@@ -953,6 +953,7 @@ impl KeyboardHandler for State {
         if let Some(input) = self.input_seats.get_mut(&seat_id) {
             input.keyboard_focus = None;
             input.keyboard_repeat = None;
+            input.held_keys = HeldKeys::default();
         }
     }
 
@@ -998,6 +999,7 @@ impl KeyboardHandler for State {
         let repeat = self.keyboard_repeat_state(
             &seat_id,
             &surface_id,
+            event.raw_code,
             name.as_ref(),
             mods.clone(),
             text.clone(),
@@ -1005,6 +1007,7 @@ impl KeyboardHandler for State {
         );
         if let Some(input) = self.input_seats.get_mut(&seat_id) {
             input.keyboard_repeat = repeat;
+            input.held_keys.press(event.raw_code, name.as_ref());
         }
         let key_surface_id = surface_id.clone();
         self.queue_event(
@@ -1037,13 +1040,19 @@ impl KeyboardHandler for State {
         else {
             return;
         };
-        let name = keysym_name(event.keysym);
-        self.clear_keyboard_repeat_for_key(&seat_id, name.as_ref());
+        let Some(input) = self.input_seats.get_mut(&seat_id) else {
+            return;
+        };
+        clear_repeat_for_key(&mut input.keyboard_repeat, event.raw_code);
+        let name = input
+            .held_keys
+            .release(event.raw_code)
+            .unwrap_or_else(|| keysym_name(event.keysym).into_owned());
         self.queue_event(
             &seat_id,
             DevWindowEvent::Key {
                 surface_id,
-                event: DevWindowKeyEvent::Released(name.into_owned()),
+                event: DevWindowKeyEvent::Released(name),
             },
         );
     }

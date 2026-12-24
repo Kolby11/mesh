@@ -2,7 +2,7 @@ mod update;
 
 use mesh_core_module::ModuleType;
 use mesh_core_shell::{
-    Shell, default_ipc_socket_path, limit_allocator_arenas, restrict_egl_vendor,
+    Shell, default_ipc_socket_path, configure_allocator, restrict_egl_vendor,
 };
 use serde::Deserialize;
 use std::io::{self, BufRead, BufReader, Write};
@@ -22,7 +22,7 @@ static GLOBAL: mesh_core_debug::allocation::CountingAllocator<std::alloc::System
     mesh_core_debug::allocation::CountingAllocator::new(std::alloc::System);
 
 fn main() {
-    limit_allocator_arenas();
+    configure_allocator();
     let args: Vec<String> = std::env::args().collect();
     // Test and doctor runs report through their structured output; a mounted
     // shell's info lines would bury or corrupt them.

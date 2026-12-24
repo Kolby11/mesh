@@ -16,6 +16,6 @@ pub use shell::{
     CoreEvent, CoreRequest, FrontendEffectRevision, FrontendFrame, FrontendFrameEffects,
     FrontendFrameError, FrontendFrameRevision, FrontendFrameRevisions, FrontendInvalidation,
     FrontendPaintMetadata, FrontendServiceSnapshot, ServiceEvent, Shell, ShellComponent,
-    ShellRunError, ShellShutdownPhase, SurfaceId, compose_theme_for_inspection, default_ipc_socket_path, limit_allocator_arenas,
+    ShellRunError, ShellShutdownPhase, SurfaceId, compose_theme_for_inspection, default_ipc_socket_path, configure_allocator,
     restrict_egl_vendor,
 };

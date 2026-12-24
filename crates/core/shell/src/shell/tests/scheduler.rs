@@ -203,11 +203,11 @@ fn component_tick_effects_are_charged_to_the_component() {
 
     shell.clear_component_failure(0);
     let requests = shell.tick_components().unwrap();
+    assert!(!shell.effect_scheduler.has_pending());
     shell.enqueue_effects(requests);
-    let report = shell.process_effects();
-    assert_eq!(
-        report.dropped, 0,
-        "a recovered component's effects run again"
+    assert!(
+        shell.effect_scheduler.has_pending(),
+        "a recovered component's effects are accepted again"
     );
 }
 

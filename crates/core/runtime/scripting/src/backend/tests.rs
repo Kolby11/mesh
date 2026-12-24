@@ -152,6 +152,51 @@ fn start_receives_backend_self_storage() {
 }
 
 #[test]
+fn changed_storage_is_written_at_once_and_then_at_most_once_per_interval() {
+    let root = temp_storage_root("flush-interval");
+    let module = "@test/flush-interval";
+    let mut ctx = BackendScriptContext::new_with_storage_root(module, root.clone());
+    ctx.load_script(
+        "function start(self) self.storage.count = 0 end\n\
+         function on_command_count(self) self.storage.count = mesh.service.payload().count end",
+    )
+    .unwrap();
+    ctx.call_init().unwrap();
+    let stored = || {
+        BackendScriptContext::new_with_storage_root(module, root.clone())
+            .storage
+            .lock()
+            .unwrap()
+            .get("count")
+            .cloned()
+    };
+    let count = |ctx: &mut BackendScriptContext, value: i64| {
+        ctx.run_command_with_result("count", &serde_json::json!({ "count": value }))
+            .unwrap();
+    };
+    let start = std::time::Instant::now();
+
+    assert_eq!(ctx.flush_storage_when_due(start), None);
+    assert_eq!(stored(), Some(serde_json::json!(0)));
+
+    count(&mut ctx, 1);
+    let due = ctx
+        .flush_storage_when_due(start + std::time::Duration::from_secs(1))
+        .expect("a second write waits");
+    assert_eq!(due, start + std::time::Duration::from_secs(5));
+    assert_eq!(stored(), Some(serde_json::json!(0)));
+    assert_eq!(ctx.flush_storage_when_due(due), None);
+    assert_eq!(stored(), Some(serde_json::json!(1)));
+
+    count(&mut ctx, 1);
+    assert_eq!(
+        ctx.flush_storage_when_due(due + std::time::Duration::from_millis(1)),
+        None,
+        "writing the stored value again changes nothing"
+    );
+}
+
+#[test]
 fn backend_lifecycle_reuses_self_storage_and_event_handles() {
     let mut ctx = BackendScriptContext::new_with_storage_root(
         "@test/stable-backend-self",

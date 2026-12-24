@@ -845,7 +845,7 @@ Common event attributes:
 | `onblur`       | element loses focus        |
 | `onmouseenter` | pointer enters element     |
 | `onmouseleave` | pointer leaves element     |
-| `onscroll`     | wheel/scroll over element; `event.delta.y` is positive when scrolling up; touchpad motion arrives in wheel-sized steps unless the element handles `ontwofingerscroll` |
+| `onscroll`     | wheel/scroll over element; `event.delta.y` is positive when scrolling up; touchpad motion arrives in wheel-sized steps unless the element handles `ontwofingerscroll`. A scroll region inside the element takes the motion first; the handler runs once that region cannot scroll further in that direction |
 | `ontwofingerscroll` | two-finger trackpad pan |
 | `onswipe`      | trackpad swipe lifecycle   |
 | `onpinch`      | trackpad pinch lifecycle   |

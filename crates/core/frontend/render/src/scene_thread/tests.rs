@@ -619,3 +619,56 @@ fn retryable_resources_retire_on_replacement_removal_and_close() {
         worker.shutdown().unwrap();
     }
 }
+
+/// Stands in for a worker blocked in a driver call.
+struct StuckRenderer {
+    started: Sender<()>,
+    release: Receiver<()>,
+    exited: Sender<()>,
+}
+
+impl SceneRenderer for StuckRenderer {
+    type Resources = Resources;
+    type Output = ();
+    type Error = &'static str;
+    fn render(&mut self, _: &SceneFrame<Resources>) -> Result<(), &'static str> {
+        self.started.send(()).unwrap();
+        let _ = self.release.recv_timeout(Duration::from_secs(5));
+        Ok(())
+    }
+    fn remove_surface(&mut self, _: SceneSurface) {}
+}
+
+impl Drop for StuckRenderer {
+    fn drop(&mut self) {
+        let _ = self.exited.send(());
+    }
+}
+
+#[test]
+fn dropping_a_stuck_worker_does_not_block_the_caller() {
+    let (started, did_start) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let (exited, did_exit) = mpsc::channel();
+    let worker = SceneRenderThread::spawn(
+        1,
+        move || {
+            Ok(StuckRenderer {
+                started,
+                release: released,
+                exited,
+            })
+        },
+        || {},
+    )
+    .unwrap();
+    worker.submit(snapshot(1, Arc::new(Resources(0)))).unwrap();
+    receive(&did_start);
+
+    let dropping = std::time::Instant::now();
+    drop(worker);
+    assert!(dropping.elapsed() < Duration::from_secs(2));
+
+    release.send(()).unwrap();
+    receive(&did_exit);
+}

@@ -330,8 +330,9 @@ impl ScopedStorage {
                 attempted: attempted.len() as u64,
             });
         }
+        let changed = candidate.get(&key) != previous.as_ref();
         self.state_mut().document = candidate;
-        self.dirty = true;
+        self.dirty |= changed;
         Ok(previous)
     }
 

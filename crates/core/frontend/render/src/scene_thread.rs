@@ -543,8 +543,31 @@ impl<B: SceneRenderer> Drop for SceneRenderThread<B> {
     fn drop(&mut self) {
         self.close();
         if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+            join_within(worker, WORKER_EXIT_WAIT);
         }
+    }
+}
+
+/// How long dropping a worker waits for it. A frame in progress normally ends
+/// well within this; a worker stuck in the driver may never exit, and the
+/// caller is the thread that runs the whole shell.
+const WORKER_EXIT_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
+
+fn join_within(worker: JoinHandle<()>, wait: std::time::Duration) {
+    let (exited, has_exited) = std::sync::mpsc::channel();
+    let reaper = thread::Builder::new()
+        .name("mesh-scene-reaper".into())
+        .spawn(move || {
+            let _ = worker.join();
+            let _ = exited.send(());
+        });
+    match reaper {
+        Ok(_) if has_exited.recv_timeout(wait).is_ok() => {}
+        Ok(_) => tracing::warn!(
+            "the scene worker did not exit within {} ms; leaving it behind",
+            wait.as_millis()
+        ),
+        Err(error) => tracing::warn!("could not wait for the scene worker to exit: {error}"),
     }
 }
 

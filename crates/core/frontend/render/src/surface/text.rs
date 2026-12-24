@@ -1786,6 +1786,11 @@ impl SharedTextMeasurer {
         RENDERER.with(|renderer| renderer.borrow().set_font_database(database));
     }
 
+    /// Estimated bytes this thread's shaped text layouts hold.
+    pub fn layout_cache_bytes(&self) -> usize {
+        RENDERER.with(|renderer| renderer.borrow().engine.borrow().layout_cache.bytes())
+    }
+
     /// See [`release_unused_fonts`](crate::release_unused_fonts).
     pub fn release_unused_fonts(&self) -> usize {
         RENDERER.with(|renderer| renderer.borrow().engine.borrow_mut().release_unused_fonts())

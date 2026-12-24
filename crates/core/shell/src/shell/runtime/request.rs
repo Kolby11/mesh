@@ -104,7 +104,7 @@ struct EffectFrameBudget {
 #[derive(Debug, Default)]
 pub(in crate::shell) struct EffectSchedulerReport {
     deferred: usize,
-    pub(in crate::shell) dropped: usize,
+    dropped: usize,
     cycle_breaks: usize,
     transaction_budget_exceeded: usize,
     source_budget_exceeded: usize,

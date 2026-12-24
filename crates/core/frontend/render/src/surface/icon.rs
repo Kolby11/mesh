@@ -625,7 +625,7 @@ fn decode_within_budget(path: &Path) -> ImageDecodeOutcome {
     let Some(reservation) = image_decode_budget().try_reserve(source.decoded_bytes()) else {
         return ImageDecodeOutcome::Deferred;
     };
-    match source.decode() {
+    match reported(path, source.decode()) {
         Some(image) => ImageDecodeOutcome::Decoded(image, reservation),
         None => ImageDecodeOutcome::Failed,
     }
@@ -865,18 +865,35 @@ pub fn release_unreferenced_images() -> usize {
     released
 }
 
-/// Whether `image` is the only reference to its `SkImage`. skia-safe keeps
-/// its reference-count accessors private; `Image` is a transparent pointer to
-/// an `SkImage`, whose first base class is `SkRefCntBase`.
+/// Whether `image` is the only reference to its `SkImage`.
 pub(crate) fn image_is_unique(image: &skia_safe::Image) -> bool {
-    const _: () = assert!(
-        std::mem::size_of::<skia_safe::Image>()
-            == std::mem::size_of::<*const skia_bindings::SkRefCntBase>()
-    );
-    // SAFETY: the handle is a live, non-null `SkImage` pointer (see above);
-    // `C_SkRefCntBase_unique` only reads its atomic count.
+    // SAFETY: `Image` is a transparent, non-null pointer to an `SkImage`,
+    // whose first base class is `SkRefCntBase`.
+    unsafe { handle_is_unique(image) }
+}
+
+/// Whether `shader` is the only reference to its `SkShader`.
+pub(crate) fn shader_is_unique(shader: &skia_safe::Shader) -> bool {
+    // SAFETY: `Shader` is a transparent, non-null pointer to an `SkShader`,
+    // whose first base class is `SkRefCntBase`.
+    unsafe { handle_is_unique(shader) }
+}
+
+/// skia-safe keeps its reference-count accessors private.
+///
+/// # Safety
+///
+/// `H` must be a transparent, non-null pointer to a live object whose first
+/// base class is `SkRefCntBase`.
+unsafe fn handle_is_unique<H>(handle: &H) -> bool {
+    const {
+        assert!(
+            std::mem::size_of::<H>() == std::mem::size_of::<*const skia_bindings::SkRefCntBase>()
+        );
+    }
+    // SAFETY: guaranteed by the caller; the call only reads an atomic count.
     unsafe {
-        let native: *const skia_bindings::SkRefCntBase = std::mem::transmute_copy(image);
+        let native: *const skia_bindings::SkRefCntBase = std::mem::transmute_copy(handle);
         skia_bindings::C_SkRefCntBase_unique(native)
     }
 }
@@ -890,6 +907,27 @@ fn source_identity_cache() -> &'static Mutex<ByteLruCache<Arc<Path>, CachedSourc
     })
 }
 
+/// A decode that failed is reported with its reason, once per path.
+fn reported<T>(path: &Path, result: Result<T, String>) -> Option<T> {
+    result
+        .inspect_err(|reason| {
+            if first_decode_failure(path) {
+                tracing::warn!("cannot decode image '{}': {reason}", path.display());
+            }
+        })
+        .ok()
+}
+
+fn first_decode_failure(path: &Path) -> bool {
+    const MAX_REPORTED: usize = 256;
+    static REPORTED: Mutex<Option<std::collections::HashSet<std::path::PathBuf>>> = Mutex::new(None);
+    let Ok(mut reported) = REPORTED.lock() else {
+        return false;
+    };
+    let reported = reported.get_or_insert_default();
+    reported.len() < MAX_REPORTED && reported.insert(path.to_path_buf())
+}
+
 /// An image file whose header names bounded dimensions.
 struct RasterSourceFile {
     file: std::io::BufReader<std::fs::File>,
@@ -900,18 +938,24 @@ struct RasterSourceFile {
 
 impl RasterSourceFile {
     fn open(path: &Path) -> Option<Self> {
-        use std::io::Seek;
         let reader = image::io::Reader::open(path).ok()?;
-        let format = reader.format()?;
+        reported(path, Self::from_reader(reader))
+    }
+
+    fn from_reader(
+        reader: image::io::Reader<std::io::BufReader<std::fs::File>>,
+    ) -> Result<Self, String> {
+        use std::io::Seek;
+        let format = reader.format().ok_or("unknown image format")?;
         let mut file = reader.into_inner();
         let (width, height) = image::io::Reader::with_format(&mut file, format)
             .into_dimensions()
-            .ok()?;
+            .map_err(|error| error.to_string())?;
         if !source_dimensions_are_bounded(width, height) {
-            return None;
+            return Err(format!("{width}x{height} exceeds the image size limit"));
         }
-        file.rewind().ok()?;
-        Some(Self {
+        file.rewind().map_err(|error| error.to_string())?;
+        Ok(Self {
             file,
             format,
             width,
@@ -923,21 +967,22 @@ impl RasterSourceFile {
         self.width as usize * self.height as usize * 4
     }
 
-    fn decode(self) -> Option<skia_safe::Image> {
+    fn decode(self) -> Result<skia_safe::Image, String> {
         let decoded = image::io::Reader::with_format(self.file, self.format)
             .decode()
-            .ok()?;
+            .map_err(|error| error.to_string())?;
         raster_from_decoded(decoded)
     }
 }
 
 fn decode_raster_image(path: &Path) -> Option<skia_safe::Image> {
-    RasterSourceFile::open(path)?.decode()
+    let source = RasterSourceFile::open(path)?;
+    reported(path, source.decode())
 }
 
-fn raster_from_decoded(decoded: image::DynamicImage) -> Option<skia_safe::Image> {
+fn raster_from_decoded(decoded: image::DynamicImage) -> Result<skia_safe::Image, String> {
     if let image::DynamicImage::ImageRgb8(rgb) = decoded {
-        return super::buffer::rgb_raster(&rgb, skia_safe::AlphaType::Unpremul).ok();
+        return super::buffer::rgb_raster(&rgb, skia_safe::AlphaType::Unpremul);
     }
     let rgba = decoded.into_rgba8();
     let info = skia_safe::ImageInfo::new(
@@ -951,6 +996,7 @@ fn raster_from_decoded(decoded: image::DynamicImage) -> Option<skia_safe::Image>
         skia_safe::Data::new_copy(rgba.as_raw()),
         info.min_row_bytes(),
     )
+    .ok_or_else(|| "its pixels could not be allocated".into())
 }
 
 pub(crate) fn with_image_mipmaps(path: &Path, image: skia_safe::Image) -> skia_safe::Image {
@@ -3536,5 +3582,17 @@ mod tests {
             .save(&source)
             .unwrap();
         assert!(decode_raster_image(&source).is_some());
+    }
+
+    #[test]
+    fn unsupported_image_formats_name_the_format_and_are_reported_once() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("scan.tiff");
+        std::fs::write(&source, b"II*\0\x08\0\0\0").unwrap();
+        let reader = image::io::Reader::open(&source).unwrap();
+        let reason = RasterSourceFile::from_reader(reader).err().unwrap();
+        assert!(reason.contains("Tiff"), "{reason}");
+        assert!(decode_raster_image(&source).is_none());
+        assert!(!first_decode_failure(&source));
     }
 }

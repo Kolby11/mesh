@@ -89,12 +89,25 @@ impl Shell {
         let started = std::time::Instant::now();
         let script_bytes = mesh_core_scripting::pool::release_unreferenced_realm_memory();
         let script_elapsed = started.elapsed();
+        // Recordings hold effect rasters and images, so they go first.
+        let recordings: usize = self
+            .components
+            .iter_mut()
+            .flat_map(|runtime| std::iter::once(&mut runtime.parent).chain(
+                runtime.children.iter_mut().map(|child| &mut child.target),
+            ))
+            .filter_map(|target| target.paint_buffer.as_mut())
+            .map(|canvas| canvas.release_unpainted_recordings())
+            .sum();
         let effect_rasters = mesh_core_render::release_unreferenced_effect_rasters();
         mesh_core_elements::retain_latest_theme_style_caches();
         let fonts = mesh_core_render::release_unused_fonts();
         tracing::debug!(
             script_bytes,
+            script_in_use = mesh_core_scripting::pool::thread_vm().used_memory(),
+            text_layouts = mesh_core_render::SharedTextMeasurer.layout_cache_bytes(),
             ?script_elapsed,
+            recordings,
             effect_rasters,
             fonts,
             "released idle script memory, effect rasters and fonts"

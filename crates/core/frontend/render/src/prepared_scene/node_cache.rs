@@ -75,12 +75,15 @@ struct Entry {
     key: NodePaintKey,
     recording: Rc<NodePicture>,
     bytes: usize,
+    /// The frame that last painted this node.
+    frame: u64,
 }
 
 #[derive(Default)]
 pub(crate) struct SceneNodeCache {
     entries: HashMap<NodeId, Entry>,
     order: VecDeque<NodeId>,
+    frame: u64,
     bytes: usize,
     images: HashMap<u32, (usize, usize)>,
     resources: Option<(u64, u64, crate::surface::ResourceCompletionSnapshot)>,
@@ -92,6 +95,7 @@ pub(crate) struct SceneNodeCache {
 impl SceneNodeCache {
     pub fn begin(&mut self, revision: u64) {
         self.metrics = ScenePreparationMetrics::default();
+        self.frame += 1;
         self.sync_resources(revision);
     }
 
@@ -143,6 +147,7 @@ impl SceneNodeCache {
             }
             entry.node = Arc::clone(node);
         }
+        entry.frame = self.frame;
         self.metrics.reused_nodes += 1;
         if offset != (0, 0) {
             self.metrics.translated_nodes += 1;
@@ -205,6 +210,7 @@ impl SceneNodeCache {
                 key,
                 recording,
                 bytes,
+                frame: self.frame,
             },
         );
         while self.bytes > MAX_BYTES || self.entries.len() > MAX_NODES {
@@ -213,6 +219,26 @@ impl SceneNodeCache {
             };
             self.remove(id);
         }
+    }
+
+    /// Drops recordings the latest frame did not use, such as those of nodes
+    /// that left the tree. Returns the bytes released.
+    pub fn release_unpainted(&mut self) -> usize {
+        let before = self.bytes;
+        let stale: Vec<_> = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.frame != self.frame)
+            .map(|(id, _)| *id)
+            .collect();
+        if stale.is_empty() {
+            return 0;
+        }
+        for id in stale {
+            self.remove(id);
+        }
+        self.order.retain(|id| self.entries.contains_key(id));
+        before - self.bytes
     }
 
     fn remove(&mut self, id: NodeId) -> bool {
@@ -288,6 +314,15 @@ mod tests {
         assert_eq!(cache.entries.len(), MAX_NODES);
         assert_eq!(cache.order.len(), MAX_NODES);
         assert_eq!(cache.images.len(), 1);
+
+        assert_eq!(cache.release_unpainted(), 0);
+        cache.begin(mesh_core_resources::resource_revision());
+        let mut kept = (*payload).clone();
+        kept.id = (MAX_NODES + 8) as u64;
+        cache.insert(&Arc::new(kept), key(), recording.clone(), epoch.clone());
+        assert!(cache.release_unpainted() > 0);
+        assert_eq!((cache.entries.len(), cache.order.len()), (1, 1));
+        assert_eq!(cache.images.len(), 1, "an image the kept recording draws stays");
         assert!(cache.bytes <= MAX_BYTES);
         assert!(!cache.entries.contains_key(&1));
         let mut pending = (*payload).clone();
