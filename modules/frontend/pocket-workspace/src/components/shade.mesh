@@ -532,6 +532,7 @@ end
     @container (max-height: 880px) {
         .pocket-stack { gap: 8px; }
         .pocket-card { padding: 10px 16px; gap: 8px; }
+        .pocket-player { padding: 10px 12px; gap: 6px; }
         .pocket-round { width: 52px; height: 52px; }
         .pocket-toggle { gap: 4px; }
         .pocket-empty { flex-direction: row; }
