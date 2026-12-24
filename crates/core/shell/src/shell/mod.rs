@@ -21,7 +21,7 @@ use mesh_core_service::{
     canonical_interface_name_owned,
 };
 use mesh_core_theme::ThemeEngine;
-use mesh_core_wayland::{ClipboardWriter, Layer, StubSurface, WaylandClipboard};
+use mesh_core_wayland::{BackgroundClipboard, ClipboardWriter, Layer, StubSurface, WaylandClipboard};
 
 use std::collections::{HashMap, VecDeque};
 use std::env;
