@@ -4,7 +4,7 @@
             <shape class="dt-corner-mark" type="path" path-fill="none" view-box="0 0 40 40" d="M 20 4 L 20 36 M 4 20 L 36 20 M 20 20 m -11 0 a 11 11 0 1 0 22 0 a 11 11 0 1 0 -22 0" />
         </button>
 
-        <stack class="dt-day" title={date_full}>
+        <stack class="dt-day" title={date_full} aria-label={time.time .. ", " .. date_full}>
             <row class="dt-hours" aria-hidden="true">
                 {#for hour in hours key={hour.id}}
                     <column class="dt-hour" class:dt-hour-night={hour.night}>
