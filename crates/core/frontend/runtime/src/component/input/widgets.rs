@@ -200,7 +200,82 @@ impl FrontendSurfaceComponent {
         let args = std::slice::from_ref(&payload);
         let mut requests = self.call_node_handler(tree, input_key, "input", args)?;
         requests.extend(self.call_node_handler(tree, input_key, "change", args)?);
+        self.record_accepted_input_value(tree, input_key, value);
         Ok(requests)
+    }
+
+    /// When the script stored the typed text in the state an input's `value`
+    /// is bound to, record it as the input's last script value. A script that
+    /// resets that state before the next paint then replaces the typed text:
+    /// comparing painted values alone would miss the round trip.
+    fn record_accepted_input_value(&mut self, tree: &WidgetNode, input_key: &str, typed: &str) {
+        let Some(node) = find_node_by_key(tree, input_key) else {
+            return;
+        };
+        let Some(bindings) = node.template_bindings() else {
+            return;
+        };
+        let accepted = bindings
+            .attributes
+            .iter()
+            .find(|(name, _)| name.prop() == Some(Prop::Value))
+            .is_some_and(|(_, source)| {
+                self.binding_yields(
+                    &bindings.instance_key,
+                    source,
+                    bindings.locals.as_ref(),
+                    typed,
+                )
+            });
+        if accepted {
+            self.input_authored_values.insert(node.id, typed.to_owned());
+        }
+    }
+
+    /// Whether `source` evaluates to `text` with the current script state. A
+    /// component's props are refreshed when its parent's template is, so a
+    /// binding that names a prop is followed to the parent's expression.
+    fn binding_yields(
+        &self,
+        instance: &str,
+        source: &str,
+        locals: Option<&std::sync::Arc<mesh_core_elements::TemplateLocals>>,
+        text: &str,
+    ) -> bool {
+        use mesh_core_frontend::FrontendCompositionResolver;
+
+        let Ok(expression) = mesh_core_expression::compile_expression(source) else {
+            return false;
+        };
+        let current = self
+            .evaluate_template_expression_in(instance, &expression, locals)
+            .filter(|result| !result.failed)
+            .is_some_and(|result| match &result.value {
+                serde_json::Value::String(value) => value == text,
+                serde_json::Value::Null => text.is_empty(),
+                value => value.to_string() == text,
+            });
+        if current {
+            return true;
+        }
+        let name = source.trim();
+        let name = name.strip_prefix("props.").unwrap_or(name);
+        if locals.is_some_and(|locals| locals.get(name).is_some()) {
+            return false;
+        }
+        let passed = self
+            .component_prop_recipes
+            .borrow()
+            .get(instance)
+            .and_then(|recipe| {
+                let (_, source) = recipe
+                    .props
+                    .bindings
+                    .iter()
+                    .find(|(prop, _)| prop.as_str() == name)?;
+                Some((recipe.parent.clone(), source.clone()))
+            });
+        passed.is_some_and(|(parent, source)| self.binding_yields(&parent, &source, None, text))
     }
 
     pub(super) fn preserve_slider_value(
