@@ -993,6 +993,9 @@ pub(super) struct PopoverHarnessState {
     pub(super) present_damage: Option<Vec<mesh_core_render::DamageRect>>,
     /// A second open popover, nested in the first, with the same placement.
     pub(super) nested_node_key: Option<String>,
+    /// Popover nodes that are no longer in the tree: they paint nothing.
+    pub(super) missing_nodes: Vec<String>,
+    pub(super) surface_size: (u32, u32),
 }
 
 impl Default for PopoverHarnessState {
@@ -1020,6 +1023,8 @@ impl Default for PopoverHarnessState {
             paint_generation: None,
             present_damage: None,
             nested_node_key: None,
+            missing_nodes: Vec::new(),
+            surface_size: (120, 36),
         }
     }
 }
@@ -1099,8 +1104,10 @@ impl super::types::ShellComponent for PopoverHarnessComponent {
         &mut self,
         surface: &mut dyn mesh_core_wayland::ShellSurface,
     ) -> Result<(), super::types::ComponentError> {
-        self.state.lock().unwrap().render_calls += 1;
-        surface.set_size(120, 36);
+        let mut state = self.state.lock().unwrap();
+        state.render_calls += 1;
+        let (width, height) = state.surface_size;
+        surface.set_size(width, height);
         Ok(())
     }
 
@@ -1177,6 +1184,9 @@ impl super::types::ShellComponent for PopoverHarnessComponent {
         exiting: bool,
     ) -> Result<bool, super::types::ComponentError> {
         let mut state = self.state.lock().unwrap();
+        if state.missing_nodes.iter().any(|missing| missing == node_key) {
+            return Ok(false);
+        }
         state.painted_nodes.push(node_key.to_string());
         state.exiting_paints.push(exiting);
         buffer

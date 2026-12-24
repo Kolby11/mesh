@@ -242,7 +242,7 @@ function toggleMute() audio.toggle_mute() end
 function onVolumeScroll(event)
     local dy = tonumber(event and event.delta and event.delta.y) or 0
     if dy == 0 then return end
-    audio.nudge(dy < 0 and 5 or -5)
+    audio.nudge(dy > 0 and 5 or -5)
 end
 </script>
 
@@ -431,10 +431,6 @@ end
         color: var(--kiln-ink);
         box-shadow: 0 14px 30px rgba(20, 8, 4, 0.6); /* mesh-allow-literal */
         animation: kiln-rise 260ms cubic-bezier(0.3, 1.4, 0.5, 1);
-    }
-    @keyframes kiln-rise {
-        0% { opacity: 0; transform: translateY(14px) scale(0.96); }
-        100% { opacity: 1; transform: translateY(0px) scale(1); }
     }
     .kiln-slab-cream { background: radial-gradient(circle at 20% 14%, var(--kiln-gloss), var(--kiln-glaze-cream) 30%, var(--kiln-glaze-cream-deep) 100%); }
     .kiln-slab-ochre { background: radial-gradient(circle at 20% 14%, var(--kiln-gloss), var(--kiln-glaze-ochre) 30%, var(--kiln-glaze-ochre-deep) 100%); }

@@ -44,6 +44,9 @@ test("the page lists each category with its handlers and marks the current one",
     h.expect(ui:all({ role = "radiogroup" })).count(2)
     h.expect(ui:find({ role = "radio", name = "Firefox" }).checked).equals(true)
     h.expect(ui:find({ role = "radio", name = "Chromium" }).checked).equals(false)
+    local icons = {}
+    for _, node in ui:all({ tag = "icon", hidden = true }) do icons[#icons + 1] = node.attrs.name end
+    h.expect(icons).contains("emblem-mail").contains("utilities-terminal")
     h.expect(calls(ui, "refresh")).count(1)
     h.expect(ui:diagnostics()).count(0)
 end)

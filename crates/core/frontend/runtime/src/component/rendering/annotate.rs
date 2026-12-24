@@ -197,7 +197,7 @@ pub(in crate::component) fn constrain_error_placeholders(node: &mut WidgetNode) 
 fn constrain_error_placeholder_node(node: &mut WidgetNode) {
     use super::super::error_placeholder::{
         ERROR_PLACEHOLDER_CAUSE_LINE_HEIGHT, ERROR_PLACEHOLDER_CAUSE_MAX_LINES,
-        ERROR_PLACEHOLDER_MAX_HEIGHT, ERROR_PLACEHOLDER_MAX_WIDTH, PlaceholderPart,
+        ERROR_PLACEHOLDER_COMPACT_MAX_HEIGHT, ERROR_PLACEHOLDER_MAX_HEIGHT, ERROR_PLACEHOLDER_MAX_WIDTH, PlaceholderPart,
         placeholder_part,
     };
     use mesh_core_elements::Dimension;
@@ -226,6 +226,9 @@ fn constrain_error_placeholder_node(node: &mut WidgetNode) {
         PlaceholderPart::SingleLine | PlaceholderPart::Other => {
             style.white_space = WhiteSpace::Nowrap;
             style.text_overflow = TextOverflow::Ellipsis;
+        }
+        PlaceholderPart::CompactRoot => {
+            style.max_height = Dimension::Px(ERROR_PLACEHOLDER_COMPACT_MAX_HEIGHT);
         }
         PlaceholderPart::Root | PlaceholderPart::Badge | PlaceholderPart::Copy => {}
     }

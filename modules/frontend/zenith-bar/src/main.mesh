@@ -31,16 +31,16 @@
 
         <box class="spacer" />
 
-        <button class="clock" ref="zenithClock" title={date_label} aria-label={t("bar.clock", { time = hour .. ":" .. minute })} aria-haspopup="true">
-            <text class="clock-hour">{hour}</text>
-            <text class="clock-minute">{minute}</text>
+        <button class="clock" ref="zenithClock" title={date_label} aria-label={t("bar.clock", { time = time.hh .. ":" .. time.mm })} aria-haspopup="true">
+            <text class="clock-hour">{time.hh}</text>
+            <text class="clock-minute">{time.mm}</text>
         </button>
         <ClockPanel side={panel_side} />
 
         <column class="status">
-            <icon class="status-glyph" name={network_glyph} size="18" title={network_label} aria-label={network_label} />
-            <icon class="status-glyph" class:status-off={not bluetooth_on} name="bluetooth" size="18" hidden={not bluetooth_present} title={bluetooth_label} aria-label={bluetooth_label} />
-            <icon class="status-glyph" class:status-low={battery_low} name={battery_glyph} size="18" hidden={not battery_present} title={battery_label} aria-label={battery_label} />
+            <icon class="status-glyph" name={link.icon} size="18" title={network_label} aria-label={network_label} />
+            <icon class="status-glyph" class:status-off={not adapter.powered} name="bluetooth" size="18" hidden={not adapter.available} title={bluetooth_label} aria-label={bluetooth_label} />
+            <icon class="status-glyph" class:status-low={battery.low} name={battery.icon} size="18" hidden={not battery.present} title={battery_label} aria-label={battery_label} />
         </column>
 
         <column class="quick">
@@ -71,7 +71,6 @@ local BrightnessControl = require("@mesh/brightness-widget")
 local Notifications = require("@mesh/dnd-widget")
 local ClockPanel = require("./clock-panel.mesh")
 local clock_model = require("@mesh/clock/model")
-local t = import("mesh.i18n", "t")
 local workspaces_model = require("@mesh/workspaces/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
@@ -86,79 +85,52 @@ end)
 
 local SESSION = "@mesh/zenith-session"
 
-workspaces = {}
-window_title = ""
-hour = "00"
-minute = "00"
-date_label = ""
-network_glyph = "network-wireless-offline"
-network_label = t("status.offline")
-bluetooth_present = false
-bluetooth_on = false
-bluetooth_label = t("status.bluetooth_off")
-battery_present = false
-battery_glyph = "battery-full"
-battery_label = t("status.battery")
-battery_low = false
-
 -- A fixed run of slots, so the active pill visibly travels between
 -- positions; occupied workspaces beyond the run extend it.
-effect(function()
+workspaces = computed(function()
     local min_slots = math.clamp(math.floor(tonumber(props.slots) or 5), 1, 10)
     local list = {}
     for _, workspace in workspaces_model.list({ min_slots = min_slots, max_slots = 10 }) do
         list[#list + 1] = {
             id = workspace.id,
-            label = t("bar.workspace", { id = tostring(workspace.id) }),
+            label = t("bar.workspace", { id = workspace.id }),
             active = workspace.active,
             occupied = workspace.occupied,
         }
     end
-    workspaces = list
+    return list
 end)
 
-effect(function()
-    window_title = props.show_window and workspaces_model.window().title or ""
+window_title = computed(function()
+    return props.show_window and workspaces_model.window().title or ""
 end)
 
-effect(function()
-    local link = network.status()
-    network_glyph = link.icon
-    if not link.connected then
-        network_label = t("status.offline")
-    elseif link.kind == "ethernet" then
-        network_label = t("status.wired")
-    else
-        local name = link.ssid ~= "" and link.ssid or t("status.wifi")
-        network_label = t("status.wifi_value", { name = name, signal = tostring(link.strength) })
-    end
+link = computed(network.status)
+
+network_label = computed(function()
+    if not link.connected then return t("status.offline") end
+    if link.kind == "ethernet" then return t("status.wired") end
+    local name = link.ssid ~= "" and link.ssid or t("status.wifi")
+    return t("status.wifi_value", { name = name, signal = link.strength })
 end)
 
-effect(function()
-    local adapter = bluetooth.status()
-    bluetooth_present = adapter.available
-    bluetooth_on = adapter.powered
-    bluetooth_label = bluetooth_on and t("status.bluetooth_on") or t("status.bluetooth_off")
+adapter = computed(bluetooth.status)
+
+bluetooth_label = computed(function()
+    return t(adapter.powered and "status.bluetooth_on" or "status.bluetooth_off")
 end)
 
-effect(function()
-    local cell = power.battery()
-    battery_present = cell.present
-    if not battery_present then return end
-    battery_low = cell.low
-    battery_glyph = cell.icon
-    battery_label = t(cell.charging and "status.battery_charging" or "status.battery_value", { value = tostring(cell.percent) })
+battery = computed(power.battery)
+
+battery_label = computed(function()
+    return t(battery.charging and "status.battery_charging" or "status.battery_value", { value = battery.percent })
 end)
 
-local function tick()
-    local parts = clock_model.parts()
-    hour = parts.hh
-    minute = parts.mm
-    date_label = mesh.locale.format_date(parts.now, "full")
-end
+now = os.time()
+task.every(60000, function() now = os.time() end, { align = "minute" })
 
-tick()
-task.every(60000, tick, { align = "minute" })
+time = computed(function() return clock_model.parts(now) end)
+date_label = computed(function() return mesh.locale.format_date(now, "full") end)
 
 function onWorkspace(id)
     workspaces_model.focus(id)

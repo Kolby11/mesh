@@ -58,6 +58,8 @@ pub(super) struct SparsePaintPatch {
     pub(super) subtrees: HashMap<NodeId, Arc<RetainedPaintSubtree>>,
     pub(super) metrics: LocalReuseMetrics,
     pub(super) damage: Vec<DamageRect>,
+    /// Bounds changed inside a retained scroll owner's content.
+    pub(super) scroll_content_moved: bool,
 }
 
 /// The coordinate space and clip a node passes to its children, as
@@ -133,6 +135,7 @@ impl RetainedDisplayList {
         };
         let mut updated: HashMap<NodeId, RetainedPaintSubtree> = HashMap::new();
         let mut moved = Vec::new();
+        let mut scroll_content_moved = false;
         let mut incoming_clips: HashMap<NodeId, DisplayListClip> = HashMap::new();
         let mut stack: Vec<PathFrame<'_>> = Vec::new();
         let mut previous: &[usize] = &[];
@@ -315,6 +318,7 @@ impl RetainedDisplayList {
                 );
             }
             if bounds != command_bounds(command) {
+                scroll_content_moved |= replacement.node.in_scroll_content;
                 moved.push(MovedCommand {
                     id,
                     bounds,
@@ -374,6 +378,7 @@ impl RetainedDisplayList {
             .collect();
         Some(SparsePaintPatch {
             damage,
+            scroll_content_moved,
             subtrees: updated
                 .into_iter()
                 .map(|(id, subtree)| (id, Arc::new(subtree)))

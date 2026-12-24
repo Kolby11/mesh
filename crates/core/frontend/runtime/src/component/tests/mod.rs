@@ -144,7 +144,7 @@ fn generated_error_placeholder_is_bounded_after_restyle_constraints() {
         "@mesh/glass-widgets",
         &message,
     );
-    let mut node = error_placeholder::error_placeholder_widget(&content);
+    let mut node = error_placeholder::error_placeholder_widget(&content, 0.0);
 
     // Simulate arbitrary host CSS winning during the normal restyle pass.
     fn unconstrain(node: &mut WidgetNode) {
@@ -198,6 +198,76 @@ fn generated_error_placeholder_is_bounded_after_restyle_constraints() {
     );
 }
 
+/// A host shorter than the full card gets the one-line variant, which keeps
+/// the cause in its accessible name and tooltip and fits the host.
+#[test]
+fn error_placeholder_is_one_line_in_a_host_shorter_than_the_card() {
+    use crate::component::testing::*;
+    use error_placeholder::{
+        CLASS_CAUSE, CLASS_HINT, CLASS_TITLE, ERROR_PLACEHOLDER_COMPACT_BELOW,
+        ERROR_PLACEHOLDER_COMPACT_MAX_HEIGHT,
+    };
+    use mesh_core_elements::Dimension;
+
+    let content = error_placeholder::ErrorPlaceholderContent::new(
+        &mesh_core_locale::LocaleSnapshot::new("en", "en"),
+        "@mesh/glass-widgets",
+        "attempt to call a nil value (global 'boom')",
+    );
+    fn classes(node: &WidgetNode) -> Vec<String> {
+        node.attributes
+            .get(Prop::Class)
+            .cloned()
+            .into_iter()
+            .chain(node.children.iter().flat_map(classes))
+            .collect()
+    }
+    for available in [0.0, ERROR_PLACEHOLDER_COMPACT_BELOW, 320.0] {
+        let full = classes(&error_placeholder::error_placeholder_widget(&content, available));
+        assert!(full.iter().any(|class| class == CLASS_CAUSE), "{available}");
+        assert!(full.iter().any(|class| class == CLASS_HINT), "{available}");
+    }
+    let mut compact = error_placeholder::error_placeholder_widget(&content, 40.0);
+    let parts = classes(&compact);
+    assert!(parts.iter().any(|class| class == CLASS_TITLE), "{parts:?}");
+    assert!(
+        !parts.iter().any(|class| class == CLASS_CAUSE || class == CLASS_HINT),
+        "{parts:?}"
+    );
+    assert!(first_node_by_class(&compact, "mesh-error-placeholder").is_some());
+    assert_eq!(compact.attributes.get(Prop::Role).map(String::as_str), Some("alert"));
+    for attribute in [Prop::AriaLabel, Prop::Title] {
+        assert!(
+            compact.attributes.get(attribute).unwrap().contains(&content.cause),
+            "{attribute:?}"
+        );
+    }
+    rendering::constrain_error_placeholders(&mut compact);
+    assert_eq!(
+        compact.computed_style.max_height,
+        Dimension::Px(ERROR_PLACEHOLDER_COMPACT_MAX_HEIGHT)
+    );
+
+    let source = "<script lang=\"luau\">\nlocal missing = nil\nlocal first = missing.field\n</script>\n<template><text>ready</text></template>";
+    let theme = default_theme();
+    for (height, one_line) in [(40, true), (200, false)] {
+        let mut component = test_frontend_component(source);
+        let mut pixels = PixelBuffer::new(480, height);
+        component
+            .paint_raster(&theme, SurfaceExtent::unpadded(480, height), &mut pixels, 1.0)
+            .unwrap();
+        let tree = component.last_tree.as_ref().unwrap();
+        let card = first_node_by_class(tree, "mesh-error-placeholder").expect("a failure card");
+        assert_eq!(
+            first_node_by_class(card, CLASS_CAUSE).is_none(),
+            one_line,
+            "{height}"
+        );
+        assert!(card.layout.height > 0.0, "{height}");
+        assert!(card.layout.height <= height as f32, "{height}: {:?}", card.layout);
+    }
+}
+
 #[test]
 fn error_placeholder_names_the_component_and_strips_internal_detail() {
     let message = "frontend runtime '@mesh/glass-widgets#default' failed during render: \
@@ -217,7 +287,7 @@ fn error_placeholder_names_the_component_and_strips_internal_detail() {
     );
     assert_eq!(content.hint, "Details in Settings → Diagnostics");
 
-    let node = error_placeholder::error_placeholder_widget(&content);
+    let node = error_placeholder::error_placeholder_widget(&content, 0.0);
     let mut rendered = Vec::new();
     fn collect(node: &WidgetNode, out: &mut Vec<String>) {
         if let Some(text) = node.attributes.get(Prop::Content) {

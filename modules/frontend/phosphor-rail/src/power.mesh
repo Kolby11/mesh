@@ -25,25 +25,21 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
-local ok, session = pcall(require, "mesh.session")
-if not ok then session = nil end
+local session = require("mesh.session")
 
 open = false
-ready = false
-
-effect(function()
-    ready = session ~= nil and session.available
+ready = computed(function()
+    return session.available
 end)
 
 local function run(action)
     open = false
-    if ready and action then action() end
+    if ready then action() end
 end
 
-function onSuspend() run(session and session.suspend) end
-function onReboot() run(session and session.reboot) end
-function onPoweroff() run(session and session.poweroff) end
+function onSuspend() run(session.suspend) end
+function onReboot() run(session.reboot) end
+function onPoweroff() run(session.poweroff) end
 </script>
 
 <style>

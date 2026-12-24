@@ -16,9 +16,9 @@
                         <text class="weekday">{weekday_label}</text>
                         <text class="date">{date_label}</text>
                     </column>
-                    <row class="weather" hidden={not weather_ready} title={weather_place} aria-label={weather_summary}>
-                        <icon class="weather-glyph" name={weather_glyph} size="22" aria-hidden="true" />
-                        <text class="weather-temp">{weather_temp}</text>
+                    <row class="weather" hidden={not wx.available} title={wx.location} aria-label={weather_summary}>
+                        <icon class="weather-glyph" name={wx.icon} size="22" aria-hidden="true" />
+                        <text class="weather-temp">{wx.temperature_text}</text>
                     </row>
                 </row>
 
@@ -61,7 +61,6 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local weather = require("@mesh/weather/model")
 
 local DASHBOARD = "@mesh/zenith-dashboard"
@@ -69,25 +68,14 @@ local DASHBOARD = "@mesh/zenith-dashboard"
 open = false
 month_offset = 0
 now = os.time()
-weekday_label = ""
-date_label = ""
-month_label = ""
-weekdays = {}
-weeks = {}
-weather_ready = false
-weather_glyph = "weather-few-clouds"
-weather_temp = ""
-weather_place = ""
-weather_summary = ""
-
 local DAYS = { "day.mo", "day.tu", "day.we", "day.th", "day.fr", "day.sa", "day.su" }
 
-effect(function()
+weekdays = computed(function()
     local names = {}
     for index, key in DAYS do
         names[index] = { key = index, label = t(key) }
     end
-    weekdays = names
+    return names
 end)
 
 -- CLDR names are lower-case in many locales; the panel sets them as headings.
@@ -101,17 +89,31 @@ local function noon(year, month, day)
     return os.time({ year = year, month = month, day = day, hour = 12 })
 end
 
-effect(function()
-    local today = os.date("*t", now)
-    weekday_label = heading(mesh.locale.format_weekday(now, "long"))
-    date_label = mesh.locale.format_date(now, "month_day_long")
+weekday_label = computed(function()
+    return heading(mesh.locale.format_weekday(now, "long"))
+end)
 
+date_label = computed(function()
+    return mesh.locale.format_date(now, "month_day_long")
+end)
+
+-- The shown month's year, month and noon of its first day.
+local function shown_month()
+    local today = os.date("*t", now)
     local total = today.year * 12 + today.month - 1 + month_offset
     local year, month = total // 12, total % 12 + 1
-    local first_noon = noon(year, month, 1)
-    local name = heading(mesh.locale.format_month(first_noon, "long"))
-    month_label = year == today.year and name or name .. " " .. tostring(year)
+    return year, month, noon(year, month, 1)
+end
 
+month_label = computed(function()
+    local year, _, first_noon = shown_month()
+    local name = heading(mesh.locale.format_month(first_noon, "long"))
+    return year == os.date("*t", now).year and name or name .. " " .. tostring(year)
+end)
+
+weeks = computed(function()
+    local today = os.date("*t", now)
+    local _, month, first_noon = shown_month()
     local first = os.date("*t", first_noon)
     local start = first_noon - ((first.wday + 5) % 7) * 86400
     local list = {}
@@ -130,17 +132,14 @@ effect(function()
             list[#list + 1] = { key = week, days = days }
         end
     end
-    weeks = list
+    return list
 end)
 
-effect(function()
-    local wx = weather.current()
-    weather_ready = wx.available
-    if not weather_ready then return end
-    weather_glyph = wx.icon
-    weather_temp = wx.temperature_text
-    weather_place = wx.location
-    weather_summary = weather_place ~= "" and t("clock.weather", { temp = weather_temp, place = weather_place }) or weather_temp
+wx = computed(weather.current)
+
+weather_summary = computed(function()
+    if wx.location == "" then return wx.temperature_text end
+    return t("clock.weather", { temp = wx.temperature_text, place = wx.location })
 end)
 
 function onOpenChange(event)

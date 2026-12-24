@@ -244,7 +244,7 @@ impl Shell {
                         any_component_presented |= presented;
                         rendered_ready_component |= presented;
                     }
-                    Err(ShellRunError::Component(error)) => {
+                    Err(error) if error.is_component_render_failure() => {
                         self.contain_component_failure(index, "build", &error);
                     }
                     Err(error) => return Err(error),
@@ -927,17 +927,20 @@ impl Shell {
                 // for gigabytes.
                 const MAX_BUFFER_BYTES: u64 = PixelBuffer::MAX_BYTES as u64;
                 let requested_bytes = (physical_w as u64) * (physical_h as u64) * 4;
+                let allocation_error = || ShellRunError::BufferAlloc {
+                    surface_id: surface_id.clone(),
+                    logical_w: paint_width,
+                    logical_h: paint_height,
+                    physical_w,
+                    physical_h,
+                    scale,
+                    requested_bytes,
+                    max_bytes: MAX_BUFFER_BYTES,
+                };
                 if requested_bytes > MAX_BUFFER_BYTES {
-                    return Err(ShellRunError::BufferAlloc {
-                        surface_id: surface_id.clone(),
-                        logical_w: paint_width,
-                        logical_h: paint_height,
-                        physical_w,
-                        physical_h,
-                        scale,
-                        requested_bytes,
-                        max_bytes: MAX_BUFFER_BYTES,
-                    });
+                    self.contain_component_failure(index, "build", allocation_error());
+                    self.components[index].parent.force_full_present = true;
+                    continue 'component;
                 }
 
                 mesh_core_render::set_shared_font_aliases(
@@ -975,19 +978,14 @@ impl Shell {
                     (physical_w, physical_h),
                     gpu,
                 ) {
-                    let buffer = self
+                    let Some(buffer) = self
                         .presentation_engine
                         .allocate_canvas(physical_w, physical_h, gpu)
-                        .ok_or_else(|| ShellRunError::BufferAlloc {
-                            surface_id: surface_id.clone(),
-                            logical_w: paint_width,
-                            logical_h: paint_height,
-                            physical_w,
-                            physical_h,
-                            scale,
-                            requested_bytes,
-                            max_bytes: MAX_BUFFER_BYTES,
-                        })?;
+                    else {
+                        self.contain_component_failure(index, "build", allocation_error());
+                        self.components[index].parent.force_full_present = true;
+                        continue 'component;
+                    };
                     self.components[index].parent.paint_buffer = Some(buffer);
                     // A resized buffer starts fully transparent; `paint()` only
                     // repaints dirty regions against the retained tree, so
@@ -1188,7 +1186,7 @@ impl Shell {
     fn present_painted_surface(&mut self, surface: &PaintedSurface) -> Result<bool, ShellRunError> {
         let index = surface.index;
         let component_id = surface.surface_id.as_str();
-        let presented = self.present_surface_target(
+        let presented = match self.present_surface_target(
             index,
             TargetRef::Parent,
             component_id,
@@ -1197,7 +1195,15 @@ impl Shell {
             surface.scale,
             surface.render_duration,
             surface.allocation_started,
-        )?;
+        ) {
+            Ok(presented) => presented,
+            Err(error) if error.is_component_render_failure() => {
+                self.contain_component_failure(index, "present", &error);
+                self.components[index].parent.force_full_present = true;
+                return Ok(false);
+            }
+            Err(error) => return Err(error),
+        };
         match self.reconcile_child_surface_requests(
             index,
             component_id,
@@ -1205,7 +1211,7 @@ impl Shell {
             surface.scale,
         ) {
             Ok(child_presented) => Ok(presented | child_presented),
-            Err(ShellRunError::Component(error)) => {
+            Err(error) if error.is_component_render_failure() => {
                 self.contain_component_failure(index, "build", &error);
                 self.components[index].parent.force_full_present = true;
                 Ok(presented)

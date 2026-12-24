@@ -78,6 +78,14 @@ test("the cassette label names the track and falls back without one", function(h
     h.expect(ui:find({ class = "deck-tkey-play" }).disabled).truthy()
 end)
 
+test("scrolling up over the volume meter raises it and scrolling down lowers it", function(h)
+    local ui = h.mount(services())
+    ui:find({ role = "button", class = "deck-meter" }):wheel(1)
+    ui:find({ role = "button", class = "deck-meter" }):wheel(-1)
+    h.expect(ui:calls("mesh.audio")[1].method).equals("volume_up")
+    h.expect(ui:calls("mesh.audio")[2].method).equals("volume_down")
+end)
+
 test("the volume meter reports level, mute and a missing service", function(h)
     local ui = h.mount(services())
     h.expect(named(ui, "deck-meter")).equals("Volume 42%, click to mute")

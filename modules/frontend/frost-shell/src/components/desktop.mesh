@@ -67,29 +67,24 @@
 </template>
 
 <script lang="luau">
-
 local theme = require("mesh.theme")
-has_wallpaper = false
-show_ribbons = false
-effect(function()
-    local path = theme.backdrop_image
-    has_wallpaper = type(path) == "string" and path ~= ""
-    show_ribbons = not has_wallpaper and props.edition ~= "aero"
-end)
-
-local function optional(name)
-    local ok, service = pcall(require, name)
-    return ok and service or nil
-end
-
-local apps = optional("mesh.apps")
+local apps = require("mesh.apps")
 local system_model = require("@mesh/system/model")
 
 local MAX_SHORTCUTS = 6
 
+has_wallpaper = computed(function()
+    local path = theme.backdrop_image
+    return type(path) == "string" and path ~= ""
+end)
+
+show_ribbons = computed(function()
+    return not has_wallpaper and props.edition ~= "aero"
+end)
+
 shortcuts = computed(function()
     local list = {}
-    if apps ~= nil and apps.available then
+    if apps.available then
         for _, app in apps.apps do
             if app.pinned and #list < MAX_SHORTCUTS then
                 list[#list + 1] = {
@@ -127,23 +122,19 @@ end)
 
 marks = {}
 for i=0,11 do marks[i+1] = "rotate(" .. tostring(i*30) .. "deg)" end
-hourAngle = ""
-minuteAngle = ""
-clock = ""
-date_label = ""
-local function tick()
-    local now = os.time()
-    local parts = os.date("*t",now)
-    hourAngle = string.format("rotate(%.1fdeg)",parts.hour*30+parts.min/2)
-    minuteAngle = string.format("rotate(%ddeg)",parts.min*6)
-    clock = mesh.locale.format_time(now)
-    date_label = mesh.locale.format_date(now, "full")
-end
-tick()
-task.every(60000, tick, { align = "minute" })
+now = os.time()
+task.every(60000, function() now = os.time() end, { align = "minute" })
+
+hourAngle = computed(function()
+    local parts = os.date("*t", now)
+    return string.format("rotate(%.1fdeg)", parts.hour * 30 + parts.min / 2)
+end)
+minuteAngle = computed(function() return string.format("rotate(%ddeg)", os.date("*t", now).min * 6) end)
+clock = computed(function() return mesh.locale.format_time(now) end)
+date_label = computed(function() return mesh.locale.format_date(now, "full") end)
 
 function onLaunch(id)
-    if apps ~= nil then apps.activate(id) end
+    apps.activate(id)
 end
 
 function onSettings()

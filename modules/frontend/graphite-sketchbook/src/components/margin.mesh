@@ -266,9 +266,9 @@ end
 
 function onVolumeScroll(event)
     local delta = event and event.delta and event.delta.y or 0
-    if delta < 0 then
+    if delta > 0 then
         audio.raise()
-    elseif delta > 0 then
+    elseif delta < 0 then
         audio.lower()
     end
 end

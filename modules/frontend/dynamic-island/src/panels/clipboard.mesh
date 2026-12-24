@@ -12,7 +12,7 @@
         </row>
         {#if #items == 0}
             <column class="cb-empty">
-                <icon class="cb-empty-glyph" name="view-list" size="40" />
+                <icon class="cb-empty-glyph" name="edit-paste" size="40" />
                 <text class="cb-empty-title">{available and t("clipboard.none") or t("clipboard.unavailable")}</text>
                 <text class="cb-empty-detail">{empty_detail}</text>
             </column>
@@ -25,7 +25,7 @@
                             <text class={item.id == copied and "cb-entry-meta cb-entry-copied" or "cb-entry-meta"}>{item.id == copied and t("clipboard.copied") or item.when}</text>
                         </button>
                         <button class="cb-remove" onclick={remove(item.id)} aria-label={t("clipboard.remove", { text = item.label })} title={t("clipboard.remove_short")}>
-                            <icon class="cb-remove-glyph" name="window-close" size="16" />
+                            <icon class="cb-remove-glyph" name="edit-delete" size="16" />
                         </button>
                     </row>
                 {/for}

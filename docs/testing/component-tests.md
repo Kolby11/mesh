@@ -33,6 +33,9 @@ test as the only root. Nothing touches the running desktop or your settings:
   `h.service` and whose calls you read with `ui:calls`. Interfaces the shell
   provides (`mesh.settings`, `mesh.theme`, `mesh.packages`, …) are the real
   ones over a private settings file.
+  `service:supports(feature)` answers for the provider the graph selects; an
+  interface the module uses optionally has one only when the root graph's
+  `mesh.providers` names it.
 - **Held time.** The clock does not move unless the test calls
   `h.advance(ms)`, which runs `task.delay`/`task.every` callbacks,
   transitions and animations frame by frame. `os.time()`, `os.date()`,
@@ -87,7 +90,7 @@ A test file may `require` only `"mesh.test"` and the libraries its module provid
 | `ui:diagnostics()` | Active diagnostics of the module: `{ code, severity, message }`. |
 | `ui:press(key, mods?)` | Presses and releases `key` on the surface's focused element, through the shell's real keyboard path. `key` is a DOM key name (`Enter`, `Tab`, `Escape`, `ArrowDown`, `a`); `mods` is `{ ctrl, shift, alt }`. |
 | `ui:type(text)` | Delivers `text` as committed text input to the focused element, as an input method does; `oninput` fires. |
-| `ui:hover(x, y, surface?)`, `ui:tap(x, y, surface?)`, `ui:wheel(x, y, dy, dx?, surface?)`, `ui:leave(surface?)` | Real pointer input at surface coordinates (the space of `rect`): a move, a primary-button press and release, a wheel turn (positive `dy` scrolls down) or the pointer leaving the surface. They go through hit testing, hover state, `open-on="hover"` and click-opened popovers, unlike `el:click()`, which activates the element directly. `surface` names a child surface (see `ui:popups()`) and the coordinates are then its own. |
+| `ui:hover(x, y, surface?)`, `ui:tap(x, y, surface?)`, `ui:wheel(x, y, dy, dx?, surface?)`, `ui:leave(surface?)` | Real pointer input at surface coordinates (the space of `rect`): a move, a primary-button press and release, a wheel turn (positive `dy` scrolls up, as in `onscroll` events) or the pointer leaving the surface. They go through hit testing, hover state, `open-on="hover"` and click-opened popovers, unlike `el:click()`, which activates the element directly. `surface` names a child surface (see `ui:popups()`) and the coordinates are then its own. |
 | `ui:popups()` | The component's child surfaces, `{ surface, node_key, kind, closing }`: promoted popovers, tooltips and windows. A popover is a child surface only while open (click or hover its trigger first). |
 
 A query is a table of fields that must all match, or a string as shorthand

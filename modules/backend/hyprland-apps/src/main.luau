@@ -3,9 +3,12 @@
 -- Pinned apps are XDG desktop entries; running state comes from Hyprland
 -- clients matched by window class. Window open/close/focus events on the
 -- socket2 stream trigger a client re-read, so the idle path spawns nothing.
--- Every launchable entry is indexed once in start, for launcher grids: the
--- snapshot that makes the provider ready already lists them, so a launcher
--- opened right after a profile switch is not empty.
+-- Every launchable entry is indexed in start, for launcher grids: the snapshot
+-- that makes the provider ready already lists them, so a launcher opened right
+-- after a profile switch is not empty. The directories are listed again when an
+-- unindexed application opens a window and every REINDEX_SECONDS, and read
+-- again only when that listing changed. They are not watched: package managers
+-- such as Nix replace the directory behind a symlink, which inotify misses.
 
 local DEFAULT_PINNED = { "kitty", "firefox", "zen", "vesktop", "spotify", "code", "steam", "blender" }
 local FALLBACK_POLL_MS = 2000
@@ -15,6 +18,7 @@ local SAFETY_POLL_MS = 30000
 -- repeated failures report Hyprland unavailable.
 local RETRY_MS = 1000
 local FAILURES_BEFORE_UNAVAILABLE = 3
+local REINDEX_SECONDS = 300
 local query_failures = 0
 
 state = { available = false, apps = {}, installed = {} }
@@ -24,6 +28,10 @@ local data_dirs = nil
 local entries = {}
 -- Lowercased window class -> desktop id.
 local class_index = {}
+local listing = nil
+local listed_at = 0
+-- A window's application was looked up outside the index since the last listing.
+local unindexed = false
 local socket_dir = nil
 -- The Hyprland instance signature. hyprctl needs one to reach a compositor,
 -- so without it no query is attempted and nothing polls.
@@ -115,11 +123,8 @@ local function parse_desktop(contents)
     return entry
 end
 
-local function load_entry(id)
-    if entries[id] ~= nil then
-        return entries[id] or nil
-    end
-    entries[id] = false
+local function read_entry(id, into, classes)
+    into[id] = false
     for _, dir in resolve_data_dirs() do
         local reply = mesh.read_file(dir .. "/" .. id .. ".desktop")
         if reply.success then
@@ -132,13 +137,20 @@ local function load_entry(id)
                 listed = raw.NoDisplay ~= "true" and raw.Hidden ~= "true"
                     and (raw.Type or "Application") == "Application" and (raw.Exec or "") ~= "",
             }
-            entries[id] = entry
-            class_index[entry.class] = id
-            class_index[string.lower(id)] = id
+            into[id] = entry
+            classes[entry.class] = id
+            classes[string.lower(id)] = id
             return entry
         end
     end
     return nil
+end
+
+local function load_entry(id)
+    if entries[id] ~= nil then
+        return entries[id] or nil
+    end
+    return read_entry(id, entries, class_index)
 end
 
 local function pinned_ids()
@@ -173,6 +185,9 @@ local function app_id_for_class(class)
     if class_index[lowered] then
         return class_index[lowered]
     end
+    if entries[lowered] == nil then
+        unindexed = true
+    end
     -- Reverse-DNS classes (org.telegram.desktop) often name their entry.
     if load_entry(class) then
         return class
@@ -187,19 +202,31 @@ local LIST_ENTRIES = "for d in \"${XDG_DATA_HOME:-$HOME/.local/share}\" \"$HOME/
 -- Installed entries without running/focus state; refresh() overlays that.
 local installed_index = {}
 
+-- Returns whether the installed applications were read again.
 local function index_installed()
+    listed_at = os.time()
+    unindexed = false
     local result = mesh.exec("sh", { "-c", LIST_ENTRIES })
+    if not result.success or result.stdout == listing then
+        return false
+    end
+    listing = result.stdout
+    -- Refreshes keep using the previous tables while this one waits.
+    local next_entries, next_classes = {}, {}
     local seen, listed, icons = {}, {}, {}
     for file in (result.stdout or ""):gmatch("[^\n]+") do
         local id = file:match("^(.+)%.desktop$")
         if id and not seen[id] then
             seen[id] = true
-            local entry = load_entry(id)
+            local entry = read_entry(id, next_entries, next_classes)
             if entry and entry.listed then
                 listed[#listed + 1] = entry
                 icons[#icons + 1] = entry.icon
             end
         end
+    end
+    for name, path in icon_paths do
+        if path == "" then icon_paths[name] = nil end
     end
     resolve_icons(icons)
     local list = {}
@@ -209,7 +236,8 @@ local function index_installed()
     table.sort(list, function(a, b)
         return string.lower(a.name) < string.lower(b.name)
     end)
-    installed_index = list
+    entries, class_index, installed_index = next_entries, next_classes, list
+    return true
 end
 
 local function installed_with(running, pins)
@@ -338,15 +366,21 @@ function start(self)
     refresh()
 end
 
-local CLIENT_EVENTS = {
-    openwindow = true, closewindow = true, activewindowv2 = true,
-    movewindowv2 = true, windowtitlev2 = false,
-}
+local CLIENT_EVENTS = { openwindow = true, closewindow = true, activewindowv2 = true }
 
-function on_stream_line(self, _program, line)
-    local event = line:match("^([%a%d]+)>>")
-    if event and CLIENT_EVENTS[event] then
+local function refresh_and_index()
+    refresh()
+    if session and (unindexed or os.time() - listed_at >= REINDEX_SECONDS) and index_installed() then
         refresh()
+    end
+end
+
+function on_stream_batch(self, _program, lines)
+    for _, line in lines do
+        if CLIENT_EVENTS[line:match("^([%a%d]+)>>") or ""] then
+            refresh_and_index()
+            return
+        end
     end
 end
 
@@ -356,7 +390,7 @@ function on_stream_closed(self, _program, _success)
 end
 
 function on_poll(self)
-    refresh()
+    refresh_and_index()
 end
 
 local function dispatch(expression)

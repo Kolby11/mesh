@@ -719,7 +719,11 @@ contract-less binding.
   `"stateBinding": { "field", "toggle": true }`: on successful dispatch the
   shell updates that field in the interface's canonical shared state,
   publishes it to every observer, retains it across stale provider snapshots,
-  and releases the pending binding when the provider confirms the value.
+  and releases the pending binding when the provider confirms the value or
+  completes the call. After completion the provider's own value wins, so a
+  volume the device rounds or clamps shows what the device took. A value that
+  only repeats what the field held before the write may predate it, so the
+  written value stays until the provider's next snapshot.
   A failed write restores the value of the last earlier write that can still
   reach the provider, or the provider's value. A coalesced write that a newer
   call supersedes publishes nothing, so observers of a drag see each step once.
@@ -791,6 +795,17 @@ contract compatibility checks; niri and Sway provider modules remain unshipped.
 Hyprland's [workspace selectors](https://wiki.hypr.land/Configuring/Basics/Dispatchers/)
 require named workspaces to be addressed by name rather than their negative
 internal IDs.
+
+`mesh.wm` 1.3 adds the optional feature `window-list`: `windows`, the open
+windows with the most recently focused first, and `focus_window(id)`. A window's
+`id` is an opaque provider-local string, `app` is its application ID or class,
+`workspace` a workspace `id` (which may name one left out of `workspaces`), and
+`focus_order` its position, 0 being the most recent. `focused` is false for
+every window when none has keyboard focus. `windows` is nil when the provider
+lacks the feature or cannot read the list, and empty when no window is open.
+`focus_window` accepts only a listed ID. The Hyprland provider needs
+`net.socket` for both; it answers a burst of window events with one query after
+50 ms and publishes changes of titles alone at most every 500 ms.
 
 The optional `mesh.surface-geometry` 1.1 service reports layer rectangles in
 output-local logical pixels, with an output connector, layer namespace and
@@ -1763,10 +1778,16 @@ Discovered → Resolved → Loaded → Initialized → Running ⇄ Suspended →
   **Shipped:** the placeholder is a card at most 420px wide: a localized title
   naming the module in readable form ("Glass widgets ran into a problem"),
   the underlying error's first line without runtime wrappers or absolute
-  paths, clipped to three lines, and a pointer to Settings → Diagnostics. Its
+  paths, clipped to three lines, and a pointer to Settings → Diagnostics. A
+  host that leaves the card less than 76px of height, such as a bar slot, gets
+  a one-line variant at most 26px tall: the badge and the title, with the cause
+  in its accessible name and its tooltip. Its
   inline styles use theme tokens with fallbacks, so it reads the same under any
   theme, and the shell re-applies its size bounds after every restyle. The full
-  message stays in the diagnostic record and the log.
+  message stays in the diagnostic record and the log. A surface or popover
+  whose buffer cannot be allocated, because it measures past the 512 MiB cap or
+  the buffer budget is spent, fails its component the same way; the other
+  surfaces keep running.
 - UI modules are compiled at startup; dev hot-reload watches sources and
   settings.
 - **Backend recovery:** an active provider that fails receives up to three
@@ -1777,7 +1798,11 @@ Discovered → Resolved → Loaded → Initialized → Running ⇄ Suspended →
   provider and tries the next eligible provider with a fresh retry budget.
   Automatic provider readiness preserves quarantine exclusions. An explicit
   provider switch can reset supervision on successful activation, and a failed
-  candidate leaves any current provider serving.
+  candidate leaves any current provider serving. A provider that is not ready
+  30 seconds after launch stops blocking profile switches and graph
+  reconciliation: one that started with the shell, is running and only lacks
+  its first snapshot is adopted and serves contract defaults, and any other
+  fails as a candidate.
 - **Shell shutdown:** an accepted shutdown request exits the event-loop turn
   before rendering or idle waiting, then runs component, provider, presentation,
   and worker teardown.

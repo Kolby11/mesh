@@ -15,6 +15,7 @@
           "optional": true
         },
         "@mesh/keybind-help": ">=0.1.0",
+        "@mesh/window-switcher": ">=0.1.0",
         "@mesh/meridian": ">=0.1.0",
         "@mesh/meridian-ribbon": ">=0.1.0",
         "@mesh/meridian-console": ">=0.1.0",
@@ -40,6 +41,10 @@
         },
         "@mesh/keybind-help#default": {
           "module": "@mesh/keybind-help",
+          "entrypoint": "main"
+        },
+        "@mesh/window-switcher#default": {
+          "module": "@mesh/window-switcher",
           "entrypoint": "main"
         },
         "@mesh/meridian-ribbon#default": {
@@ -96,6 +101,8 @@
         "@mesh/hyprland-input",
         "@mesh/power-profiles-daemon",
         "@mesh/timedatectl-time",
+        "@mesh/xdg-default-apps",
+        "@mesh/xdg-autostart",
         "@mesh/bluetoothctl-bluetooth",
         "@mesh/hypridle-idle",
         "@mesh/nmcli-network-details",

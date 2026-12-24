@@ -23,6 +23,18 @@ local function playing(h)
     return ui
 end
 
+test("scrolling up over the sound signal raises the volume and scrolling down lowers it", function(h)
+    local ui = h.mount({
+        props = { view = "line" },
+        services = { ["mesh.audio"] = { percent = 40, muted = false } },
+    })
+    ui:find({ ref = "yardSound" }):wheel(1)
+    h.expect(ui:calls("mesh.audio")[1].args.percent > 40).truthy()
+    ui:find({ ref = "yardSound" }):wheel(-1)
+    local calls = ui:calls("mesh.audio")
+    h.expect(calls[#calls].args.percent < calls[1].args.percent).truthy()
+end)
+
 test("the sound panel lists each playing application with its level and mute state", function(h)
     local ui = playing(h)
     h.expect(tonumber(ui:find({ role = "slider", name = "Volume of Firefox" }).value)).equals(30)

@@ -142,6 +142,11 @@
             "default": "CTRL + SUPER + P",
             "description": "Switch to the next profile: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell profile next`."
           },
+          "bind_window_switcher": {
+            "type": "string",
+            "default": "",
+            "description": "Toggle window switcher: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell surface toggle switcher`."
+          },
           "bind_inspector": {
             "type": "string",
             "default": "",

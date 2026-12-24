@@ -5,6 +5,10 @@ use std::time::Duration;
 use tokio::task::JoinHandle;
 
 const BACKEND_STOP_DEADLINE: Duration = Duration::from_secs(2);
+/// How long a staged provider may take to start and publish its first
+/// snapshot. Generous, because providers start while the session is still
+/// coming up; its purpose is to bound how long a hung one blocks the shell.
+const BACKEND_READY_DEADLINE: Duration = Duration::from_secs(30);
 
 impl Shell {
     pub(in crate::shell) fn reap_completed_backend_tasks(&mut self) {
@@ -920,6 +924,7 @@ impl Shell {
             PendingBackendRuntime {
                 slot,
                 purpose,
+                staged_at: std::time::Instant::now(),
                 started: false,
                 initial_state: None,
             },
@@ -1327,6 +1332,7 @@ impl Shell {
             self.abort_pending_backend_runtime(
                 interface,
                 provider_id,
+                BackendRuntimeStatus::Failed,
                 "provider emitted an invalid initial service snapshot",
             );
             return true;
@@ -1350,7 +1356,72 @@ impl Shell {
         true
     }
 
-    fn abort_pending_backend_runtime(&mut self, interface: &str, provider_id: &str, message: &str) {
+    /// Stop waiting for every staged provider that is not ready
+    /// [`BACKEND_READY_DEADLINE`] after it was launched, because a staged
+    /// provider blocks profile switches, graph reconciliation and restarts.
+    /// A provider started with the shell that is running and only lacks its
+    /// first snapshot is adopted as it is, like a late profile candidate; any
+    /// other one is retired as a failed candidate.
+    pub(in crate::shell) fn expire_pending_backend_runtimes(&mut self, now: std::time::Instant) {
+        if self.next_pending_backend_deadline().is_none_or(|deadline| deadline > now) {
+            return;
+        }
+        let expired: Vec<(String, String)> = self
+            .pending_backend_runtimes
+            .iter()
+            .filter(|(_, pending)| pending.staged_at + BACKEND_READY_DEADLINE <= now)
+            .map(|(interface, pending)| (interface.clone(), pending.slot.provider_id.clone()))
+            .collect();
+        for (interface, provider_id) in expired {
+            if !self.backend_runtimes.contains_key(&interface)
+                && let Some(pending) = self.pending_backend_runtimes.get_mut(&interface)
+                && matches!(pending.purpose, PendingBackendPurpose::Startup)
+            {
+                if pending.started {
+                    tracing::warn!(
+                        interface,
+                        provider_id,
+                        "provider published no snapshot in time; serving contract defaults"
+                    );
+                    self.complete_backend_runtime_switch(&interface, &provider_id);
+                    continue;
+                }
+                // Nothing else serves the interface, so a hung start gets the
+                // supervised retries a crash would.
+                pending.purpose = PendingBackendPurpose::SupervisedRestart;
+            }
+            self.abort_pending_backend_runtime(
+                &interface,
+                &provider_id,
+                BackendRuntimeStatus::InitFailed,
+                &format!(
+                    "provider was not ready within {} s of starting",
+                    BACKEND_READY_DEADLINE.as_secs()
+                ),
+            );
+        }
+    }
+
+    /// When the earliest staged provider runs out of time to become ready.
+    /// `None` while a durable write is in flight: a selected provider that is
+    /// already ready stays staged until its selection is saved.
+    pub(in crate::shell) fn next_pending_backend_deadline(&self) -> Option<std::time::Instant> {
+        if self.pending_profile_write.is_some() {
+            return None;
+        }
+        self.pending_backend_runtimes
+            .values()
+            .map(|pending| pending.staged_at + BACKEND_READY_DEADLINE)
+            .min()
+    }
+
+    fn abort_pending_backend_runtime(
+        &mut self,
+        interface: &str,
+        provider_id: &str,
+        status: BackendRuntimeStatus,
+        message: &str,
+    ) {
         let Some(pending) = self.pending_backend_runtimes.remove(interface) else {
             return;
         };
@@ -1363,18 +1434,13 @@ impl Shell {
             interface.to_string(),
             provider_id.to_string(),
             identity,
-            BackendRuntimeStatus::Failed,
+            status,
             message.to_string(),
             true,
             false,
             false,
         );
-        self.retire_failed_backend_candidate(
-            pending,
-            identity,
-            BackendRuntimeStatus::Failed,
-            message,
-        );
+        self.retire_failed_backend_candidate(pending, identity, status, message);
         tracing::warn!(interface, provider_id, "{message}");
     }
 

@@ -214,6 +214,39 @@ impl FrontendSurfaceComponent {
 }
 
 impl FrontendCompositionResolver for FrontendSurfaceComponent {
+    fn begin_keyed_rows(
+        &self,
+        instance_key: &str,
+        inputs: &mesh_core_frontend::KeyedRowInputs<'_>,
+    ) -> bool {
+        self.begin_keyed_row_memo(instance_key, inputs)
+    }
+
+    fn reuse_keyed_row(
+        &self,
+        instance_key: &str,
+        loop_start: usize,
+        row: &str,
+        item: &serde_json::Value,
+    ) -> Option<Vec<WidgetNode>> {
+        self.reuse_keyed_row_memo(instance_key, loop_start, row, item)
+    }
+
+    fn store_keyed_row(
+        &self,
+        instance_key: &str,
+        loop_start: usize,
+        row: &str,
+        item: &serde_json::Value,
+        nodes: &[WidgetNode],
+    ) {
+        self.store_keyed_row_memo(instance_key, loop_start, row, item, nodes);
+    }
+
+    fn end_keyed_rows(&self, instance_key: &str, loop_start: usize) {
+        self.end_keyed_row_memo(instance_key, loop_start);
+    }
+
     fn bind_handler_expression(
         &self,
         instance_key: &str,
@@ -391,7 +424,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             Some((compiled, resolved)) => Some((compiled, resolved, "local")),
             None => match self.exported_component(host, owner_source_path, alias) {
                 Some(Ok((compiled, resolved))) => Some((compiled, resolved, "import")),
-                Some(Err(message)) => return Some(self.build_error_widget(&host.package.id, message)),
+                Some(Err(message)) => return Some(self.build_error_widget(container_height, &host.package.id, message)),
                 None => None,
             },
         };
@@ -483,7 +516,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                 .imported_component_module_id(host, owner_source_path, alias)
             {
                 Ok(id) => id,
-                Err(message) => return Some(self.build_error_widget(&host.package.id, message)),
+                Err(message) => return Some(self.build_error_widget(container_height, &host.package.id, message)),
             };
 
         // Surface modules are portals: their visibility is tracked via pending_surface_states
@@ -528,7 +561,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
         }
 
         let Some(entry) = self.frontend_catalog.modules.get(&module_id) else {
-            return Some(self.build_error_widget(
+            return Some(self.build_error_widget(container_height, 
                 &module_id,
                 format!("missing embedded module '{module_id}'"),
             ));
@@ -643,7 +676,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             .extension_point_contributions_for(&host.package.id, extension_point);
         let selected = if customizable {
             let Some(slot_name) = slot_name else {
-                return vec![self.build_error_widget(
+                return vec![self.build_error_widget(container_height, 
                     &host.package.id,
                     "customizable slot has no stable name",
                 )];
@@ -750,7 +783,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             let (placement_id, contribution) = match selected {
                 Ok(selected) => selected,
                 Err(message) => {
-                    nodes.push(self.build_error_widget(&host.package.id, message));
+                    nodes.push(self.build_error_widget(container_height, &host.package.id, message));
                     continue;
                 }
             };
@@ -758,7 +791,7 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                 &contribution.source_module_id,
                 &contribution.contribution_id,
             ) else {
-                nodes.push(self.build_error_widget(&contribution.source_module_id, format!(
+                nodes.push(self.build_error_widget(container_height, &contribution.source_module_id, format!(
                     "extension point '{extension_point}' has no compiled entry for '{}' from '{}'",
                     contribution.contribution_id, contribution.source_module_id
                 )));

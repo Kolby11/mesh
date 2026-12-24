@@ -7842,3 +7842,37 @@ async fn report_bundled_backend_vm_memory() {
         totals[2]
     );
 }
+
+/// Each check runs a shipped provider against the mocked host API in
+/// `mocks.luau` and asserts on the state and host calls it produces.
+#[test]
+fn bundled_providers_pass_their_mocked_host_checks() {
+    const FIXTURES: &str = "tests/fixtures/provider-checks";
+    for (provider, check) in [
+        ("networkmanager-network", "network-ssid-bytes"),
+        ("nmcli-network-details", "network-ssid-bytes"),
+        ("hyprland-display", "display-colour-preset"),
+        ("hypridle-idle", "idle-missing-daemon"),
+        ("cava-visualizer", "visualizer-restarts"),
+        ("pipewire-audio", "audio-volume-limit"),
+        ("pulseaudio-audio", "audio-volume-limit"),
+        ("bluetoothctl-bluetooth", "bluetooth-scan-start"),
+        ("bluetoothctl-bluetooth", "bluetooth-bus-read"),
+        ("hyprland-apps", "apps-window-events"),
+        ("hyprland-wm", "wm-window-list"),
+    ] {
+        // One chunk: Luau may cache `mesh` and `os` lookups across chunks, which
+        // would hide functions a check replaces.
+        let source = [
+            format!("{FIXTURES}/mocks.luau"),
+            format!("../../../../modules/backend/{provider}/src/main.luau"),
+            format!("{FIXTURES}/{check}.luau"),
+        ]
+        .map(|path| bundled_backend_script(&path))
+        .join("\n");
+        mlua::Lua::new()
+            .load(source)
+            .exec()
+            .unwrap_or_else(|error| panic!("{provider} {check}: {error}"));
+    }
+}

@@ -1244,6 +1244,9 @@ fn cmd_install(args: &[String]) {
             .as_str()
     });
     let root_path = root_module_graph_path();
+    // Resolved first because it exits on failure, which must not happen while a
+    // transaction is open.
+    let profile_paths = profile_paths();
     let mut transaction = mesh_core_module::package::PackageTransaction::begin(
         root_path.parent().expect("root graph parent"),
         mesh_core_module::package::PackageOwner::Cli,
@@ -1282,7 +1285,7 @@ fn cmd_install(args: &[String]) {
     };
     if let Err(error) = installed
         .plan
-        .select_if_missing(&mut transaction, &profile_paths())
+        .select_if_missing(&mut transaction, &profile_paths)
     {
         if let Err(abort) = transaction.abort() {
             exit_error(format!("{error}; rollback failed: {abort}"));
@@ -1635,50 +1638,95 @@ fn installed_manifests(
         .unwrap_or_default()
 }
 
+/// Run `body` in a package transaction and commit it when it returns a value.
+/// `None` and an error both restore the protected state and close the journal,
+/// so the caller may exit the process: a journal left open by `exit` would make
+/// the next start restore its backups over whatever the user changed since.
+fn in_package_transaction<T>(
+    config_dir: &std::path::Path,
+    operation: mesh_core_module::package::PackageOperation,
+    body: impl FnOnce(&mut mesh_core_module::package::PackageTransaction) -> Result<Option<T>, String>,
+) -> Result<Option<T>, String> {
+    let mut transaction = mesh_core_module::package::PackageTransaction::begin(
+        config_dir,
+        mesh_core_module::package::PackageOwner::Cli,
+        operation,
+    )
+    .map_err(|error| error.to_string())?;
+    match body(&mut transaction) {
+        Ok(Some(value)) => {
+            transaction
+                .commit()
+                .map_err(|error| format!("failed to commit {operation}: {error}"))?;
+            Ok(Some(value))
+        }
+        Ok(None) => {
+            transaction
+                .abort()
+                .map_err(|error| format!("failed to close {operation} transaction: {error}"))?;
+            Ok(None)
+        }
+        Err(error) => match transaction.abort() {
+            Ok(()) => Err(error),
+            Err(abort) => Err(format!("{error}; restoring the previous state failed: {abort}")),
+        },
+    }
+}
+
 fn cmd_update(args: &[String]) {
     let options = update::UpdateOptions::parse(args).unwrap_or_else(|error| exit_error(error));
+    run_update(&root_module_graph_path(), &options).unwrap_or_else(|error| exit_error(error));
+}
 
-    let root_path = root_module_graph_path();
+fn run_update(root_path: &std::path::Path, options: &update::UpdateOptions) -> Result<(), String> {
     let config_dir = root_path
         .parent()
-        .expect("root graph path has a parent directory")
-        .to_path_buf();
-    let mut transaction = mesh_core_module::package::PackageTransaction::begin(
-        &config_dir,
-        mesh_core_module::package::PackageOwner::Cli,
+        .expect("root graph path has a parent directory");
+    let updated = in_package_transaction(
+        config_dir,
         mesh_core_module::package::PackageOperation::Update,
-    )
-    .unwrap_or_else(|error| exit_error(error));
-    let root = mesh_core_module::package::RootModuleGraphManifest::from_path(&root_path)
-        .unwrap_or_else(|error| exit_error(error));
-    let modules_dir = config_dir.join(&root.modules_dir);
-    transaction
-        .protect_package_state(&root_path, &modules_dir)
-        .unwrap_or_else(|error| exit_error(error));
-    let lock_path = config_dir.join("mesh.lock");
-    let mut lock = mesh_core_module::package::MeshLock::load_or_default(&lock_path)
-        .unwrap_or_else(|error| exit_error(error));
+        |transaction| apply_update(root_path, config_dir, options, transaction),
+    )?;
+    if let Some((updated, generation)) = updated {
+        for entry in updated {
+            println!("updated {entry}");
+        }
+        println!("lock generation {generation}");
+    }
+    Ok(())
+}
 
-    let installed = installed_manifests(&root_path);
+/// Plan and apply an update. `None` when there is nothing to change or this is
+/// a dry run.
+fn apply_update(
+    root_path: &std::path::Path,
+    config_dir: &std::path::Path,
+    options: &update::UpdateOptions,
+    transaction: &mut mesh_core_module::package::PackageTransaction,
+) -> Result<Option<(Vec<String>, u64)>, String> {
+    let root = mesh_core_module::package::RootModuleGraphManifest::from_path(root_path)
+        .map_err(|error| error.to_string())?;
+    let modules_dir = config_dir.join(&root.modules_dir);
+    let mut lock =
+        mesh_core_module::package::MeshLock::load_or_default(&config_dir.join("mesh.lock"))
+            .map_err(|error| error.to_string())?;
+
+    let installed = installed_manifests(root_path);
     let plan = update::plan_update_from_staged_graph(
-        &root_path,
+        root_path,
         &modules_dir,
         &lock,
         options.only.as_deref(),
         options.policy,
         &installed,
         &root.capability_approvals,
-        &mut transaction,
-    )
-    .unwrap_or_else(|error| exit_error(error));
+        transaction,
+    )?;
 
     let changed = plan.changed().collect::<Vec<_>>();
     if changed.is_empty() && !plan.is_refused() {
         println!("everything is already at its locked revision");
-        transaction.abort().unwrap_or_else(|error| {
-            exit_error(format!("failed to close update transaction: {error}"))
-        });
-        return;
+        return Ok(None);
     }
     for candidate in &changed {
         println!(
@@ -1716,37 +1764,21 @@ fn cmd_update(args: &[String]) {
     }
     print_graph_diff(plan.graph_diff.as_ref());
     if plan.is_refused() {
-        let _ = transaction.abort();
-        exit_error("update refused; nothing was changed");
+        return Err("update refused; nothing was changed".into());
     }
     if options.dry_run {
         println!("dry run: no source, lock, or profile was changed");
-        transaction.abort().unwrap_or_else(|error| {
-            exit_error(format!("failed to close update transaction: {error}"))
-        });
-        return;
+        return Ok(None);
     }
 
-    let updated = match update::commit_update(
-        &root,
-        &modules_dir,
-        &mut lock,
-        &plan,
-        &mut transaction,
-    ) {
-        Ok(updated) => updated,
-        Err(error) => {
-            let _ = transaction.abort();
-            exit_error(error);
-        }
-    };
+    // Planning only stages, and may wait on the network for a long time.
+    // Protecting the live state no earlier than this means an update killed
+    // while planning leaves nothing for recovery to restore.
     transaction
-        .commit()
-        .unwrap_or_else(|error| exit_error(format!("failed to commit update: {error}")));
-    for entry in updated {
-        println!("updated {entry}");
-    }
-    println!("lock generation {}", lock.generation);
+        .protect_package_state(root_path, &modules_dir)
+        .map_err(|error| error.to_string())?;
+    let updated = update::commit_update(&root, &modules_dir, &mut lock, &plan, transaction)?;
+    Ok(Some((updated, lock.generation)))
 }
 
 fn print_graph_diff(diff: Option<&mesh_core_module::package::ModuleGraphDiff>) {
@@ -1778,42 +1810,41 @@ fn print_graph_diff_list(label: &str, modules: &[String]) {
 }
 
 fn cmd_rollback(args: &[String]) {
+    let generation = parse_rollback_generation(args).unwrap_or_else(|error| exit_error(error));
     let root_path = root_module_graph_path();
     let config_dir = root_path
         .parent()
-        .expect("root graph path has a parent directory")
-        .to_path_buf();
-    let mut transaction = mesh_core_module::package::PackageTransaction::begin(
-        &config_dir,
-        mesh_core_module::package::PackageOwner::Cli,
+        .expect("root graph path has a parent directory");
+    let restored = in_package_transaction(
+        config_dir,
         mesh_core_module::package::PackageOperation::Rollback,
+        |transaction| {
+            let root = mesh_core_module::package::RootModuleGraphManifest::from_path(&root_path)
+                .map_err(|error| error.to_string())?;
+            let modules_dir = config_dir.join(&root.modules_dir);
+            transaction
+                .protect_package_state(&root_path, &modules_dir)
+                .map_err(|error| error.to_string())?;
+            update::rollback(&root_path, &modules_dir, config_dir, generation, transaction)
+                .map(Some)
+        },
     )
     .unwrap_or_else(|error| exit_error(error));
-    let root = mesh_core_module::package::RootModuleGraphManifest::from_path(&root_path)
-        .unwrap_or_else(|error| exit_error(error));
-    let modules_dir = config_dir.join(&root.modules_dir);
-    transaction
-        .protect_package_state(&root_path, &modules_dir)
-        .unwrap_or_else(|error| exit_error(error));
-    let generation = args.first().and_then(|arg| arg.parse::<u64>().ok());
-    let restored = match update::rollback(
-        &root_path,
-        &modules_dir,
-        &config_dir,
-        generation,
-        &mut transaction,
-    ) {
-        Ok(restored) => restored,
-        Err(error) => {
-            let _ = transaction.abort();
-            exit_error(error);
-        }
-    };
-    transaction
-        .commit()
-        .unwrap_or_else(|error| exit_error(format!("failed to commit rollback: {error}")));
-    for entry in restored {
+    for entry in restored.unwrap_or_default() {
         println!("{entry}");
+    }
+}
+
+/// The requested lock generation, or `None` for the most recent one.
+fn parse_rollback_generation(args: &[String]) -> Result<Option<u64>, String> {
+    const USAGE: &str = "usage: mesh-shell rollback [<generation>]";
+    match args {
+        [] => Ok(None),
+        [generation] => generation
+            .parse()
+            .map(Some)
+            .map_err(|_| format!("not a lock generation: {generation}\n{USAGE}")),
+        _ => Err(USAGE.to_string()),
     }
 }
 
@@ -3131,6 +3162,62 @@ mod tests {
             }
         );
         assert!(parse_lock_ack("ok\n").is_err());
+    }
+
+    #[test]
+    fn rollback_rejects_an_argument_that_is_not_a_generation() {
+        let parse = |args: &[&str]| {
+            parse_rollback_generation(&args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>())
+        };
+        assert_eq!(parse(&[]), Ok(None));
+        assert_eq!(parse(&["3"]), Ok(Some(3)));
+        for args in [&["abc"][..], &["v3"], &["--help"], &["-1"], &["3", "4"]] {
+            assert!(parse(args).is_err(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn a_failed_package_command_leaves_nothing_that_reverts_later_edits() {
+        use mesh_core_module::package::{PackageOperation, PackageTransaction};
+
+        let directory = std::env::temp_dir().join(format!(
+            "mesh-cli-journal-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let root_path = directory.join("module.json");
+        let profile = directory.join("profiles/desk.json");
+        std::fs::create_dir_all(directory.join("modules")).unwrap();
+        std::fs::create_dir_all(directory.join("profiles")).unwrap();
+        std::fs::write(&root_path, r#"{"mesh":{"schemaVersion":1,"modulesDir":"modules"}}"#)
+            .unwrap();
+        std::fs::write(&profile, "before").unwrap();
+        let journal = directory.join(".mesh-package-transaction.json");
+        let edit_and_recover = |edited: &str| {
+            assert!(!journal.exists(), "the command must close its journal");
+            std::fs::write(&profile, edited).unwrap();
+            PackageTransaction::recover(&directory).unwrap();
+            assert_eq!(std::fs::read_to_string(&profile).unwrap(), edited);
+        };
+
+        std::fs::write(directory.join("mesh.lock"), "not a lock").unwrap();
+        let options = update::UpdateOptions::parse(&["--all".to_string()]).unwrap();
+        run_update(&root_path, &options).expect_err("a broken lock fails the update");
+        edit_and_recover("after update");
+
+        in_package_transaction::<()>(&directory, PackageOperation::Rollback, |transaction| {
+            transaction
+                .protect_package_state(&root_path, &directory.join("modules"))
+                .unwrap();
+            Err("rollback failed".into())
+        })
+        .expect_err("the body's error is returned");
+        edit_and_recover("after rollback");
+
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]

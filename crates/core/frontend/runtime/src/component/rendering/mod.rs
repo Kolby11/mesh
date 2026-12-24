@@ -639,7 +639,7 @@ impl FrontendSurfaceComponent {
         let tree_build_started = std::time::Instant::now();
         let root_context = self.root_context_writes(theme);
         let mut tree = if let Some(runtime_failure) = self.runtime_failure.borrow().clone() {
-            self.build_error_widget(&self.compiled.manifest.package.id, runtime_failure)
+            self.build_error_widget(height as f32, &self.compiled.manifest.package.id, runtime_failure)
         } else {
             let _ambient = mesh_core_elements::style::AmbientContextGuard::enter(
                 mesh_core_theme::ContextSetId::DEFAULT.derive(root_context),
@@ -668,7 +668,7 @@ impl FrontendSurfaceComponent {
                 error = %error,
                 "rejecting invalid widget tree before shell finalization"
             );
-            tree = self.build_error_widget(
+            tree = self.build_error_widget(height as f32, 
                 &self.compiled.manifest.package.id,
                 format!("invalid widget tree: {error}"),
             );

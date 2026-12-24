@@ -74,6 +74,7 @@ ACTIONS = {
     { id = "wallpapers", label = "Toggle wallpaper picker", command = "surface toggle wallpapers", keys = "CTRL + SUPER + T" },
     { id = "bar", label = "Toggle bar", command = "surface toggle bar", keys = "SUPER + J" },
     { id = "profile_next", label = "Switch to the next profile", command = "profile next", keys = "CTRL + SUPER + P" },
+    { id = "window_switcher", label = "Toggle window switcher", command = "surface toggle switcher", keys = "" },
     { id = "inspector", label = "Toggle inspector", command = "surface toggle inspector", keys = "" },
 }
 

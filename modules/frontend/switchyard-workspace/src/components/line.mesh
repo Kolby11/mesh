@@ -179,7 +179,7 @@ function openSettings() pcall(mesh.shell.show_surface, "@mesh/settings") end
 function onVolumeScroll(event)
     local dy = tonumber(event and event.delta and event.delta.y) or 0
     if dy == 0 then return end
-    audio.nudge(dy < 0 and 5 or -5)
+    audio.nudge(dy > 0 and 5 or -5)
 end
 </script>
 

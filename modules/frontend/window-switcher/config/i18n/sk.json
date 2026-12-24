@@ -3,6 +3,7 @@
   "switcher.close": "Zavrieť",
   "switcher.empty": "Žiadne otvorené okná",
   "switcher.current": "Aktuálne",
+  "switcher.workspace": "Plocha {name}",
   "switcher.windows": {
     "_plural": true,
     "one": "{count} okno",
@@ -14,8 +15,8 @@
   "keybind.close.label": "Zavrieť prepínač",
   "keybind.close.description": "Skryť prepínač okien bez prepnutia",
   "keybind.next.label": "Ďalšie okno",
-  "keybind.next.description": "Vybrať ďalšiu aplikáciu v zozname",
+  "keybind.next.description": "Vybrať ďalšie okno v zozname",
   "keybind.previous.label": "Predchádzajúce okno",
-  "keybind.previous.description": "Vybrať predchádzajúcu aplikáciu v zozname",
+  "keybind.previous.description": "Vybrať predchádzajúce okno v zozname",
   "keybind.category": "Prepínač okien"
 }

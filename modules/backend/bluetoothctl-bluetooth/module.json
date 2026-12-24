@@ -25,6 +25,11 @@
         "exec.argv:bluetoothctl:[\"pairable\",\"*\"]",
         "exec.argv:bluetoothctl:[\"system-alias\",\"*\"]"
       ],
+      "optionalCapabilities": [
+        "dbus.read:system:org.bluez:org.bluez.Adapter1",
+        "dbus.read:system:org.bluez:org.bluez.Device1",
+        "dbus.read:system:org.bluez:org.bluez.Battery1"
+      ],
       "binaries": [
         {
           "name": "bluetoothctl",

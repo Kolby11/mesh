@@ -15,13 +15,13 @@ Inventory generated with `rg --files --hidden`, excluding build output, Git, pla
 | 07 — component-language | 18 | Historical evidence; current reread pending |
 | 08 — ui-element-core | 59 | Historical evidence; current reread pending |
 | 09 — interaction-and-motion | 19 | Historical evidence; current reread pending |
-| 10 — frontend-compiler-and-host | 206 | 24 full / 46 partial / 136 unread |
-| 11 — luau-runtime-and-sandbox | 93 | 83 full / 10 partial / 0 wholly unread |
-| 12 — rendering-and-paint | 78 | 35 full / 8 partial / 35 unread |
-| 13 — surface-policy-and-configuration | 4 | 4/4 files read; independent layers remain |
-| 14 — wayland-platform-and-presentation | 28 | 28/28 files read; independent layers remain |
-| 15 — shell-core-and-orchestration | 76 | 22 full / 10 partial / 44 unread |
-| 16 — developer-and-authoring-tools | 59 | 59/59 files read; independent layers remain |
+| 10 — frontend-compiler-and-host | 524 | 2026-12-24: 5 full / 14 partial at the current source; November reads are historical |
+| 11 — luau-runtime-and-sandbox | 114 | 2026-12-24: 36 full / 21 partial; backend supervisor pending |
+| 12 — rendering-and-paint | 100 | 2026-12-24: about 50 full; GPU, backdrop and painter tests unread |
+| 13 — surface-policy-and-configuration | 5 | 2026-12-24: production code read except the settings validator; tests mostly unread |
+| 14 — wayland-platform-and-presentation | 31 | 2026-12-24: backend slice and session lock full; engine facade, state and input unread |
+| 15 — shell-core-and-orchestration | 151 | 2026-12-24: 45 full / 1 partial / 45 unread in the crate (all tests, harness and test-only integration); config checked by script; three layers on production code |
+| 16 — developer-and-authoring-tools | 69 | 2026-12-24: 40 full / 5 partial / 24 unread (LSP `knowledge/{tags,css}`, LSP tests, `profile-shell`, editor assets, flake); three layers on CLI, LSP and gate scripts |
 
 Total assigned: 893 after adding the omitted VS Code TypeScript entrypoint on November 7. The original inventory missed that source extension; no exhaustive zero-omission claim is made. Assignment and full-file reads do not establish completion of all three audit layers. Embedded test ranges remain partial.
 

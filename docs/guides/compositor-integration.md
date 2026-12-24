@@ -29,8 +29,8 @@ hl.bind("CTRL + SUPER + P", hl.dsp.exec_cmd("mesh-shell profile next"))
 `mesh-shell surface show|hide|toggle|focus <name>` accepts an instance id
 (`@mesh/settings#default`), a module id (`@mesh/settings`) or an alias. The
 shipped aliases are `launcher`, `control-center`, `notifications`, `session`,
-`settings`, `keybinds`, `cheatsheet`, `wallpapers`, `bar`, `inspector` and
-`layout-editor`. A profile that has no surface with an alias ignores the
+`settings`, `keybinds`, `cheatsheet`, `wallpapers`, `bar`, `switcher`,
+`inspector` and `layout-editor`. A profile that has no surface with an alias ignores the
 command. `mesh-shell keys help` toggles the keybind help window.
 
 ## Generated configuration
@@ -201,6 +201,7 @@ settings, so the Settings page shows the values that will apply.
 | `bind_wallpapers` | `CTRL + SUPER + T` | `surface toggle wallpapers` |
 | `bind_bar` | `SUPER + J` | `surface toggle bar` |
 | `bind_profile_next` | `CTRL + SUPER + P` | `profile next` |
+| `bind_window_switcher` | empty | `surface toggle switcher` |
 | `bind_inspector` | empty | `surface toggle inspector` |
 
 An empty value leaves the action unbound. `extra_binds` adds more:
