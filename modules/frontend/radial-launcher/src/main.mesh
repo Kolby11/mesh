@@ -15,7 +15,7 @@
                 <shape class="wedge media-wedge" type="sector" start="197" end="231" inner="0.52" role="button" tabindex="0" onclick={previous} aria-label={t("launcher.previous")} title={t("launcher.previous")}>
                     <icon class="media-art" style="left: 116px; top: 347px;" name="media-skip-backward" size="22" />
                 </shape>
-                <shape class="wedge media-wedge" type="sector" start="163" end="197" inner="0.52" role="button" tabindex="0" onclick={toggle} aria-label={playing and t("launcher.pause") or t("launcher.play")} title={playing and t("launcher.pause") or t("launcher.play")}>
+                <shape class="wedge media-wedge" type="sector" start="163" end="197" inner="0.52" role="button" tabindex="0" onclick={toggle} aria-label={t(playing and "launcher.pause" or "launcher.play")} title={t(playing and "launcher.pause" or "launcher.play")}>
                     <icon class="media-art" style="left: 209px; top: 376px;" name={playing and "media-playback-pause" or "media-playback-start"} size="22" />
                 </shape>
                 <shape class="wedge media-wedge" type="sector" start="129" end="163" inner="0.52" role="button" tabindex="0" onclick={nextTrack} aria-label={t("launcher.next")} title={t("launcher.next")}>
@@ -35,7 +35,6 @@
 <script lang="luau">
 local DrawingCanvas = require("@mesh/drawing-canvas")
 local path = require("@mesh/drawing/path")
-local t = import("mesh.i18n", "t")
 local apps_service = require("mesh.apps")
 local media = require("@mesh/media/model")
 
@@ -48,14 +47,8 @@ local CENTRE = 260
 local ART_RADIUS = 188
 local ART_SIZE = 44
 
-ring = {}
-match_note = ""
 hint = ""
 query = ""
-clock_time = ""
-clock_date = ""
-media_ready = false
-playing = false
 
 local function sourceApps()
     if query == "" then
@@ -97,18 +90,23 @@ local function fit_label(name)
     return (word or head) .. "…"
 end
 
-effect(function()
-    local list = {}
-    local source = sourceApps()
+local matches = computed(sourceApps)
+
+match_note = computed(function()
+    local total = #matches()
     if query == "" then
-        match_note = ""
-    elseif #source == 0 then
-        match_note = t("launcher.no_match")
-    elseif #source > SLOTS then
-        match_note = t("launcher.more", { shown = tostring(SLOTS), total = tostring(#source) })
-    else
-        match_note = t("launcher.matches", { total = tostring(#source) })
+        return ""
+    elseif total == 0 then
+        return t("launcher.no_match")
+    elseif total > SLOTS then
+        return t("launcher.more", { shown = SLOTS, total = total })
     end
+    return t("launcher.matches", { total = total })
+end)
+
+ring = computed(function()
+    local list = {}
+    local source = matches()
     do
         local width = ARC_SPAN / SLOTS
         for index, app in source do
@@ -172,21 +170,17 @@ effect(function()
             }
         end
     end
-    ring = list
+    return list
 end)
 
-effect(function()
-    local track = media.now_playing()
-    media_ready = track.available
-    playing = track.state == "playing"
-end)
+player = computed(media.now_playing)
+playing = computed(function() return player.state == "playing" end)
 
-local function updateClock()
-    clock_time = mesh.locale.format_time(os.time())
-    clock_date = mesh.locale.format_date(os.time(), "month_day")
-end
-updateClock()
-task.every(60000, updateClock, { align = "minute" })
+now = os.time()
+task.every(60000, function() now = os.time() end, { align = "minute" })
+
+clock_time = computed(function() return mesh.locale.format_time(now) end)
+clock_date = computed(function() return mesh.locale.format_date(now, "month_day") end)
 
 -- The search field is the surface's first editable field, so it takes focus
 -- whenever the ring opens and typing filters the ring at once.
@@ -220,9 +214,9 @@ function onLaunch(id)
     apps_service.activate(id)
     onClose()
 end
-function previous() if media_ready then media.previous() end end
-function toggle() if media_ready then media.toggle() end end
-function nextTrack() if media_ready then media.next() end end
+function previous() if player.available then media.previous() end end
+function toggle() if player.available then media.toggle() end end
+function nextTrack() if player.available then media.next() end end
 </script>
 
 <style>
