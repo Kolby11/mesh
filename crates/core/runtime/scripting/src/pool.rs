@@ -26,6 +26,25 @@ pub fn thread_vm() -> Lua {
     THREAD_REALM.with(|realm| realm.lua.clone())
 }
 
+/// Release what retired contexts left in this thread's shared realm: registry
+/// slots of dropped keys, which otherwise pin closures until reused, and the
+/// garbage a quiet realm would hold until its next collection cycle. Blocks for
+/// full collections, so call it only while the thread is idle. Returns the
+/// bytes released.
+pub fn release_unreferenced_realm_memory() -> usize {
+    let lua = thread_vm();
+    let before = lua.used_memory();
+    // Collecting a host object can drop registry keys it owned.
+    for _ in 0..2 {
+        lua.expire_registry_values();
+        if let Err(error) = lua.gc_collect() {
+            tracing::debug!("could not collect the shared Luau realm: {error}");
+            break;
+        }
+    }
+    before.saturating_sub(lua.used_memory())
+}
+
 /// Return the global backstop policy for this thread's shared realm.
 /// Individual [`crate::ScriptContext`] instances derive independent per-context
 /// budgets from it so one component's counters do not starve unrelated ones.
@@ -55,6 +74,31 @@ mod tests {
             current_identity, other_identity,
             "different threads must own different Lua realms"
         );
+    }
+
+    #[test]
+    fn realm_release_frees_values_of_dropped_registry_keys() {
+        let lua = thread_vm();
+        let kept = lua.create_registry_value(lua.create_table().unwrap()).unwrap();
+        let weak = lua.create_table().unwrap();
+        let mode = lua.create_table().unwrap();
+        mode.set("__mode", "v").unwrap();
+        weak.set_metatable(Some(mode)).unwrap();
+        let value = lua.create_table().unwrap();
+        weak.set("value", &value).unwrap();
+        let key = lua.create_registry_value(value).unwrap();
+        release_unreferenced_realm_memory();
+        assert!(weak.get::<Option<mlua::Table>>("value").unwrap().is_some());
+
+        drop(key);
+        lua.gc_collect().unwrap();
+        assert!(
+            weak.get::<Option<mlua::Table>>("value").unwrap().is_some(),
+            "a dropped key alone leaves its value reachable"
+        );
+        release_unreferenced_realm_memory();
+        assert!(weak.get::<Option<mlua::Table>>("value").unwrap().is_none());
+        assert!(lua.registry_value::<mlua::Table>(&kept).is_ok());
     }
 
     #[test]

@@ -50,12 +50,24 @@ const SURFACE_PREWARM_DELAY: Duration = Duration::from_secs(1);
 const IDLE_MAINTENANCE_MIN_SLEEP: Duration = Duration::from_millis(50);
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 const HEAP_RECLAIM_DELAY: Duration = Duration::from_secs(2);
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const HEAP_RECLAIM_AFTER_INPUT_DELAY: Duration = Duration::from_secs(10);
 
 impl Shell {
     fn schedule_heap_reclaim(&mut self) {
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         {
             self.heap_reclaim_at = Some(std::time::Instant::now() + HEAP_RECLAIM_DELAY);
+        }
+    }
+
+    /// A surface that stays visible can build and drop whole panels in script,
+    /// so reclaim also follows interaction. Further input postpones it.
+    fn schedule_heap_reclaim_after_input(&mut self) {
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        {
+            let quiet_at = std::time::Instant::now() + HEAP_RECLAIM_AFTER_INPUT_DELAY;
+            self.heap_reclaim_at = Some(quiet_at);
         }
     }
 
@@ -72,21 +84,35 @@ impl Shell {
             return sleep.min(remaining);
         }
         self.heap_reclaim_at = None;
-        // These caches are thread-local to the painting thread, so they are
-        // trimmed here, before the worker returns the freed pages.
+        // The script realm and these caches are thread-local to the painting
+        // thread, so they are trimmed here, before the worker returns the freed pages.
+        let started = std::time::Instant::now();
+        let script_bytes = mesh_core_scripting::pool::release_unreferenced_realm_memory();
+        let script_elapsed = started.elapsed();
         let effect_rasters = mesh_core_render::release_unreferenced_effect_rasters();
         mesh_core_elements::retain_latest_theme_style_caches();
         let fonts = mesh_core_render::release_unused_fonts();
-        tracing::debug!(effect_rasters, fonts, "released idle effect rasters and fonts");
+        tracing::debug!(
+            script_bytes,
+            ?script_elapsed,
+            effect_rasters,
+            fonts,
+            "released idle script memory, effect rasters and fonts"
+        );
         runtime.spawn_blocking(|| {
             let started = std::time::Instant::now();
             mesh_core_render::release_backdrop_source_pixels();
             let images = mesh_core_render::release_unreferenced_images();
             // SAFETY: glibc's malloc_trim is thread-safe and takes no pointers.
             let released = unsafe { libc::malloc_trim(0) } != 0;
+            // SAFETY: mallinfo2 only reads allocator counters.
+            let heap = unsafe { libc::mallinfo2() };
             tracing::debug!(
                 released,
                 images,
+                heap_in_use = heap.uordblks,
+                heap_free = heap.fordblks,
+                mapped_blocks = heap.hblkhd,
                 elapsed = ?started.elapsed(),
                 "reclaimed idle heap pages"
             );
@@ -2046,6 +2072,23 @@ mod tests {
         shell
             .apply_request(CoreRequest::ToggleDebugOverlay)
             .unwrap();
+    }
+
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    #[test]
+    fn input_schedules_heap_reclaim_and_further_input_postpones_it() {
+        let runtime = Runtime::new().unwrap();
+        let mut shell = Shell::new();
+        shell.heap_reclaim_at = None;
+        shell.schedule_heap_reclaim_after_input();
+        let first = shell.heap_reclaim_at.expect("input schedules reclaim");
+        std::thread::sleep(Duration::from_millis(2));
+        shell.schedule_heap_reclaim_after_input();
+        assert!(shell.heap_reclaim_at.unwrap() > first);
+
+        shell.heap_reclaim_at = Some(std::time::Instant::now());
+        shell.reclaim_heap_when_idle(&runtime, Duration::from_secs(1));
+        assert_eq!(shell.heap_reclaim_at, None, "reclaim runs once per quiet period");
     }
 
     #[test]
