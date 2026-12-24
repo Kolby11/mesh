@@ -544,7 +544,6 @@ of payoff.
 - [ ] Map `edit-undo` and `edit-redo` in `@mesh/icons-material-symbols`; the Material toolbar shows Undo and Redo as text only.
 - [ ] Material widget grid toward the 08 artboard: drag a widget back to the picker to remove it; device and photo widgets; a session widget needs new grants. On-grid buttons shrink to about 23 px next to the open picker at 1366 px. [Design](../.planning/todos/pending/2026-10-27-reference-shells.md).
 - [ ] A focused element scrolled out of view gets no `onkeydown` (seen in the component harness); fix it or document it.
-- [ ] Host `@mesh/volume-mixer` in the Settings audio page and `dynamic-island`.
 - [ ] Component harness: `h.mount` cannot give the height of a surface that spans its output's height, so `paper-margin`'s drawer is untested at real output heights.
 - [ ] `ics-calendar` publishes nothing when its files exceed 64 KB together; reading them in pieces needs a changed exact `sh` grant (owner decision).
 - [ ] Paper's agenda clips the time after some dates ("Sun Dec 27,") and says "Nothing in the calendar" when the calendar cannot be read.
@@ -619,8 +618,12 @@ From source review only; nothing here was reproduced.
 - [ ] Draftboard `ruler-top`: with service stand-ins mounted, the day scale (`.dt-day`) is not found by queries, while it is found without services. Cause unknown (harness or core).
 - [ ] `@mesh/navigation-bar` needs a `locale.read` grant in `config/module.json` for its translated settings page (owner decision).
 - [ ] **Island gaps left:** live window images in the Workspaces miniatures (needs native window capture), screenshot/OCR flows, a shader reveal, one island per output, and the file shelf, which is blocked: components have no drop target or file source.
-- [ ] mpris-media samples straight after "playerctl position", before most players apply the seek; while paused the next sample is 10-60 s away, so a seek control falls back to the old position after 5 s. Resample about 300 ms after a seek.
-- [ ] The island's compositor-glass effect called mesh.wm set_glass_enabled again after wm state publications in component tests (4 calls in one short test); each is a hyprctl eval on a real desktop. Check with a real provider and call it only when the wanted value changes.
+- [ ] A new component's effects run before props without a `<props>` declaration are applied, and do not rerun (`ensure_runtime_for_compiled`, `component/runtime.rs`), so other modules may open with default values.
+- [ ] Test harness: `class` queries miss elements in some swapped-in components, sometimes intermittently.
+- [ ] Add a short-output Dynamic Island test once the harness keeps `surface.work_area`; its panels scroll there, checked by hand on the Clock panel only.
+- [ ] The island timer counts ticks, so it probably pauses during suspend (unverified).
+- [ ] Show `player_name` instead of the raw MPRIS player name in `zenith-dashboard`, `compact-controls` and `folio-spread`.
+- [ ] The compact island's equalizer draws about 63 frames a second while music plays; decide on a lower rate (owner decision).
 - [ ] Owner: approve or decline @mesh/xdg-places' optional xdg-open grant (High) in config/module.json; until then Tapedeck's tapes list and manage shortcuts but open answers open_not_permitted. Then try it on live Hyprland: right-click, focus return, a real open.
 - [ ] Host API to open a path with its default application (exec.open-path → mesh.open_path, or file arguments for mesh.launch_app). @mesh/xdg-places uses a fixed sh script around xdg-open because launch_app takes no files and mesh.dbus_call cannot pass the fd the portal's OpenFile needs.
 - [ ] Move the remaining hand-drawn confirmations and menus (Tapedeck session menu, the other shells' power menus, tray drill-down, Settings keep/revert) onto @mesh/overlay-kit and give Paper and Liquid Glass a first consumer.
