@@ -173,6 +173,13 @@ test("the clipboard keeps the five newest and counts the rest", function(h)
     h.expect(ui:text()).contains("Letter1").contains("Letter5").lacks("Letter6").contains("+ 2 more")
 end)
 
+test("a notification without a summary is listed by its application", function(h)
+    local ui = mount(h)
+    h.service("mesh.notifications", { notifications = { { id = 3, app_name = "Chat", summary = "", body = "" } } })
+    h.expect(ui:find({ class = "clip-summary" }).text).equals("Chat")
+    h.expect(ui:find({ class = "clip-check" }).attrs["aria-label"]).equals("Mark Chat done")
+end)
+
 test("an empty clipboard says so and hides its footer", function(h)
     local ui = mount(h)
     h.service("mesh.notifications", { notifications = {} })

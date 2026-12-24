@@ -50,7 +50,7 @@ notes = computed(function()
         local app = note.app_name ~= "" and note.app_name or t("clip.app")
         list[#list + 1] = {
             id = note.id,
-            summary = note.summary,
+            summary = note.summary ~= "" and note.summary or app,
             meta = note.body ~= "" and (app .. " — " .. note.body) or app,
         }
     end
