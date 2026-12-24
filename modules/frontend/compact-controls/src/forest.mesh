@@ -54,7 +54,7 @@
             <shape class="fr-bands fr-down" type="bars" min="0.11" values={visual.bars} />
         </column>
         <row class="fr-actions">
-            <button class="fr-btn" onclick={quiet} aria-label={t("quiet")}><icon name={dnd and "notifications-disabled" or "notifications"} size="20" /></button>
+            <button class="fr-btn" onclick={quiet} aria-pressed={dnd} aria-label={t("quiet")}><icon name={dnd and "notifications-disabled" or "notifications"} size="20" /></button>
             <button class="fr-btn" onclick={wallpaper} aria-label={t("walls")}><icon name="preferences-desktop-wallpaper" size="21" /></button>
             <button class="fr-btn" onclick={settings} aria-label={t("settings")}><icon name="settings" size="21" /></button>
             <button class="fr-btn" ref="power" aria-haspopup="true" aria-label={t("power")}><icon name="system-shutdown" size="21" /><Power /></button>

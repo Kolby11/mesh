@@ -25,25 +25,32 @@
                 </row>
             </column>
         </row>
-        <row class="li-line">
-            <button class="li-btn li-tile li-link" class:li-enabled={notices.dnd} aria-pressed={notices.dnd} onclick={dnd} aria-label={t("quiet")}><icon name="notifications-disabled" size="25" /><text class="li-name">{t("quiet")}</text></button>
-            <button class="li-btn li-tile li-round" class:li-enabled={idle.inhibited} disabled={not idle.available} onclick={awake} aria-label={t("awake")}><icon name="keep-awake" size="30" /></button>
-            <button class="li-btn li-tile li-round" onclick={wallpaper} aria-label={t("walls")}><icon name="preferences-desktop-wallpaper" size="30" /></button>
-        </row>
-        <row class="li-line">
-            <button class="li-btn li-tile li-link" onclick={screen} aria-label={t("theme")}><icon name="settings" size="28" /><column><text class="li-name">{t("theme")}</text><text class="li-sub">{themeName}</text></column></button>
-            <button class="li-btn li-tile li-round" onclick={search} aria-label={t("search")}><icon name="system-search" size="31" /></button>
-            <button class="li-btn li-tile li-round" onclick={mute} disabled={not volume.available} aria-label={t("mute")}><icon name={volume.icon} size="31" /></button>
-        </row>
-        <row class="li-tile li-strip">
-            <icon name="display-brightness-low" size="22" />
-            <slider class="li-slider" min="0" max="100" value={light.percent} onchange={setLight} disabled={not light.available} aria-label={t("light")} />
-            <icon name="display-brightness-high" size="26" />
-        </row>
+        {#if mixer_open}
+            <box class="li-tile li-mixer">
+                <scroll class="li-mixer-list"><VolumeMixer accent="var(--tile-active)" ink="var(--tile-ink)" quiet_ink="var(--tile-dim)" fill="var(--tile-badge)" /></scroll>
+            </box>
+        {:else}
+            <row class="li-line">
+                <button class="li-btn li-tile li-link" class:li-enabled={notices.dnd} aria-pressed={notices.dnd} onclick={dnd} aria-label={t("quiet")}><icon name="notifications-disabled" size="25" /><text class="li-name">{t("quiet")}</text></button>
+                <button class="li-btn li-tile li-round" class:li-enabled={idle.inhibited} disabled={not idle.available} aria-pressed={idle.inhibited} onclick={awake} aria-label={t("awake")}><icon name="keep-awake" size="30" /></button>
+                <button class="li-btn li-tile li-round" onclick={wallpaper} aria-label={t("walls")}><icon name="preferences-desktop-wallpaper" size="30" /></button>
+            </row>
+            <row class="li-line">
+                <button class="li-btn li-tile li-link" onclick={screen} aria-label={t("theme")}><icon name="settings" size="28" /><column><text class="li-name">{t("theme")}</text><text class="li-sub">{themeName}</text></column></button>
+                <button class="li-btn li-tile li-round" onclick={search} aria-label={t("search")}><icon name="system-search" size="31" /></button>
+                <button class="li-btn li-tile li-round" onclick={mute} disabled={not volume.available} aria-pressed={volume.muted} aria-label={t("mute")}><icon name={volume.icon} size="31" /></button>
+            </row>
+            <row class="li-tile li-strip">
+                <icon name="display-brightness-low" size="22" />
+                <slider class="li-slider" min="0" max="100" value={light.percent} onchange={setLight} disabled={not light.available} aria-label={t("light")} />
+                <icon name="display-brightness-high" size="26" />
+            </row>
+        {/if}
         <row class="li-tile li-strip">
             <icon name="audio-volume-low" size="22" />
             <slider class="li-slider" min="0" max="100" value={volume.percent} onchange={setVolume} disabled={not volume.available} aria-label={t("volume")} />
             <icon name="audio-volume-high" size="26" />
+            <button class="li-btn li-key" onclick={mixer} aria-expanded={mixer_open} aria-label={t("mixer")} title={t("mixer")}><icon class="li-chevron" class:li-chevron-open={mixer_open} name="go-next" size="24" /></button>
         </row>
         <button class="li-btn li-tile li-edit" onclick={screen}><text>{t("settings")}</text></button>
     </column>
@@ -57,6 +64,7 @@ local network = require("@mesh/network/model")
 local bt = require("@mesh/bluetooth/model")
 local inbox = require("@mesh/notifications/model")
 local theme = require("mesh.theme")
+local VolumeMixer = require("@mesh/volume-mixer")
 idle = require("mesh.idle")
 wifi = {}
 blue = {}
@@ -66,6 +74,8 @@ volume = {}
 song = {}
 connection = ""
 themeName = ""
+mixer_open = false
+function mixer() mixer_open = not mixer_open end
 effect(function()
     wifi,blue,notices = network.status(),bt.status(),inbox.status()
     connection = wifi.ssid ~= "" and wifi.ssid or (wifi.kind == "ethernet" and "Ethernet" or t("offline"))
@@ -114,6 +124,12 @@ function search() show("@mesh/launchpad") end
     .li-slider::track { height: 6px; border-radius: 3px; background: var(--tile-track); }
     .li-slider::fill { height: 6px; border-radius: 3px; background: var(--tile-ink); }
     .li-slider::thumb { width: 10px; height: 10px; background: var(--tile-ink); border-radius: 5px; }
+    /* The drawer's height is fixed, so the mixer takes exactly the room of the
+    three rows it stands in for. */
+    .li-mixer { width: 410px; height: 304px; padding: 22px 26px; }
+    .li-mixer-list { width: 100%; height: 100%; padding-right: 14px; }
+    .li-chevron { transform: rotate(-90deg); }
+    .li-chevron-open { transform: rotate(90deg); }
     .li-edit { padding: 8px 26px; height: 38px; }
     @container (max-height: 740px) { .li-center { transform-origin: 100% 0%; transform: scale(0.82); } }
 </style>

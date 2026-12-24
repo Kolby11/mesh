@@ -7,6 +7,7 @@
             <ProfileMenu flat={true} side="bottom" />
             <box class="mn-space" />
             <button class="mn-btn mn-tool" class:mn-selected={expanded} ref="wallpapers" onkeydown={openWithKey} onclick={more} aria-label={t("walls")} title={t("walls")} aria-pressed={expanded}><icon name="preferences-desktop-wallpaper" size="22" /></button>
+            <button class="mn-btn mn-tool" class:mn-selected={mixer_open} onclick={mixer} aria-label={t("mixer")} title={t("mixer")} aria-expanded={mixer_open}><icon name="audio-volume-high" size="22" /></button>
             <button class="mn-btn mn-tool" ref="power" aria-haspopup="true" aria-label={t("power")} title={t("power") .. " · " .. battery}>
                 <shape class="mn-ring" type="arc" start="0" end={charge} aria-hidden="true" />
                 <icon name={cell} size="21" />
@@ -53,6 +54,11 @@
                 <text class="mn-empty">{t("empty")}</text>
             {/if}
         </column>
+        {#if mixer_open}
+            <box class="mn-mixer">
+                <scroll class="mn-mixer-list"><VolumeMixer accent="var(--dial-active)" ink="var(--dial-ink)" quiet_ink="var(--dial-dim)" fill="var(--dial-key)" /></scroll>
+            </box>
+        {/if}
         {#if expanded}
             <row class="mn-film" onscroll={scroll}>
                 {#for card in cards key={card.slot}}
@@ -69,6 +75,7 @@
 local Level = require("./level.mesh")
 local Power = require("@mesh/power-flyout")
 local ProfileMenu = require("@mesh/profile-menu")
+local VolumeMixer = require("@mesh/volume-mixer")
 local clock = require("@mesh/clock/model")
 local wm = require("@mesh/workspaces/model")
 local power = require("@mesh/power/model")
@@ -93,6 +100,7 @@ summary = ""
 body = ""
 latest = 0
 expanded = false
+mixer_open = false
 cards = {}
 desktops = {}
 time = ""
@@ -165,9 +173,15 @@ local function focusCard(index)
     local card = cards[index]
     if card and refs[card.slot] then refs[card.slot]:focus() end
 end
+-- One drawer at a time, so the deck fits a short output.
+function mixer()
+    mixer_open = not mixer_open
+    if mixer_open then expanded = false end
+end
 function more()
     expanded = not expanded
     if expanded then
+        mixer_open = false
         offset = 0
         film()
         task.delay(1, function()
@@ -214,7 +228,7 @@ function settings() mesh.shell.hide_surface("@mesh/compact-controls") mesh.shell
     .mn-tools, .mn-bank, .mn-pair, .mn-switches, .mn-dots, .mn-notice, .mn-headline, .mn-film { align-items: center; gap: 14px; }
     .mn-tools, .mn-bank, .mn-headline, .mn-notice { width: 100%; }
     .mn-space { flex-grow: 1; }
-    .mn-tool, .mn-dots, .mn-dial, .mn-switches, .mn-inbox, .mn-film { background: var(--dial-panel); border: 0; }
+    .mn-tool, .mn-dots, .mn-dial, .mn-switches, .mn-inbox, .mn-film, .mn-mixer { background: var(--dial-panel); border: 0; }
     .mn-btn { padding: 0; background: transparent; color: var(--dial-ink); justify-content: center; align-items: center; }
     .mn-tool { background: var(--dial-panel); tooltip-anchor: top; width: 46px; height: 46px; border-radius: 23px; }
     .mn-ring { position: absolute; width: 38px; height: 38px; border: 2px solid var(--dial-ink); }
@@ -244,6 +258,8 @@ function settings() mesh.shell.hide_surface("@mesh/compact-controls") mesh.shell
     .mn-empty { margin-top: 14px; }
     .mn-dismiss { width: 30px; height: 30px; }
     .mn-film { width: 600px; height: 138px; border-radius: 36px; justify-content: center; }
+    .mn-mixer { width: 100%; padding: 18px 23px; border-radius: 36px; }
+    .mn-mixer-list { width: 100%; height: auto; max-height: 220px; padding-right: 14px; }
     .mn-frame { width: 170px; height: 96px; padding: 5px; border-radius: 22px; }
     .mn-chosen { background: var(--dial-active); }
     .mn-frame:hover { background: var(--dial-hover); }
