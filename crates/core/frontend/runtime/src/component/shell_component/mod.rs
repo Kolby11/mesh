@@ -1468,17 +1468,7 @@ impl ShellComponent for FrontendSurfaceComponent {
             return;
         }
         self.placed_output = output.map(str::to_string);
-        let descriptor = self.surface_descriptor();
-        let mut reseeded = false;
-        for runtime in self.runtimes.lock().unwrap().values_mut() {
-            reseeded |= runtime
-                .script_ctx
-                .seed_readonly_context_global("surface", descriptor.clone())
-                .is_ok();
-        }
-        if reseeded {
-            self.invalidate_script_state();
-        }
+        self.republish_surface_descriptor();
     }
 
     fn set_surface_safe_area(
@@ -1491,17 +1481,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         }
         self.safe_area = insets;
         self.work_area = work_area;
-        let descriptor = self.surface_descriptor();
-        let mut reseeded = false;
-        for runtime in self.runtimes.lock().unwrap().values_mut() {
-            reseeded |= runtime
-                .script_ctx
-                .seed_readonly_context_global("surface", descriptor.clone())
-                .is_ok();
-        }
-        if reseeded {
-            self.invalidate_script_state();
-        }
+        self.republish_surface_descriptor();
     }
 
     fn prepare_hidden_scripts(&self) -> bool {

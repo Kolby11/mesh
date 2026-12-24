@@ -20,6 +20,17 @@ second slice (engine facade `lib.rs`, `state.rs`, `handlers.rs`, `popup.rs`,
 `dev_window.rs`) lost its reviewer to a usage limit, so **input, seat, IME
 and popup-grab handling are still open** and the section is not complete.
 
+Second pass, 2026-12-24, against `6d8a638ce` (lane audit-d, one reviewer,
+source only). It read the open slice: `wayland_surface/{mod,state,handlers,
+popup}.rs` and `dev_window.rs` in full for production code, the production
+paths of `presentation/src/lib.rs`, the rest of `platform/wayland/src/lib.rs`,
+and again the popup, focus-grab and hide paths of the backend for the input
+traces. Its findings are S14-LOGIC-37 to -40, S14-PERF-32 and S14-DEAD-34.
+S14-LOGIC-31 and -34 were fixed on `main` after the first pass (2026-12-24
+log, "Core crash and data-loss fixes"); they were not re-read. All three
+layers are now complete for production code. The testing backend and the test
+modules were not read; see File coverage.
+
 Compositor behaviour is stated as what the code sends and what the protocol
 text requires. Nothing here was observed on sway or Hyprland.
 
@@ -75,6 +86,14 @@ handle otherwise sends `destroy`, which leaves the session locked.
 - Interim note on surface lookups by scan in input handlers: not re-read;
   remains under backlog **S14-PERF-002/003**.
 
+- **S14-PERF-32 — Every `xdg_toplevel` configure forces a full redraw.
+  Source-confirmed; unmeasured.** `WindowHandler::configure` sets
+  `entry.needs_full_redraw = true` unconditionally (`handlers.rs:294-295`),
+  also for a configure that only flips `activated`. Focusing or unfocusing a
+  MESH window (Settings) repaints and presents the whole surface even when no
+  `:activated` rule matches. Set it only when the size or a state changed.
+  Measure: frames and damage area over ten focus changes of a 1200×800 window.
+
 ## Dead code and redundancy
 
 - **S14-DEAD-31 — Unused platform contracts, and a production type named as a
@@ -110,6 +129,14 @@ handle otherwise sends `destroy`, which leaves the session locked.
   test the `cfg(test)` wrapper `scale_damage_rect_to_physical`
   (`damage.rs:189-195`), not the present path (`DeviceDamage::from_logical`,
   `present.rs:109`). Delete them or point them at the render crate's types.
+
+- **S14-DEAD-34 — Second-slice leftovers.** `CompositorHandler::frame`
+  (`handlers.rs:66-84`) and `SurfaceEntry::complete_legacy_frame_callback`
+  (`backend/entry.rs:546`) serve callbacks created with SCTK's surface user
+  data, but the crate's only `wl_surface.frame` request carries
+  `FrameCallbackData` (`entry.rs:1108`). Possibly unused: confirm that no SCTK
+  helper requests frames before deleting. `dev_window.rs:402-403` is an empty
+  `mod tests {}`.
 
 ## Logic and core mechanics
 
@@ -217,6 +244,96 @@ handle otherwise sends `destroy`, which leaves the session locked.
   backend was forced, and decide whether the unforced fallback should exist
   outside development builds.
 
+- **S14-LOGIC-37 — A held-key repeat is cancelled by keysym name, so releasing
+  Shift before the key leaves it repeating. Confirmed in MESH and SCTK source;
+  not executed.** `press_key` arms the repeat under the keysym name at press
+  time (`handlers.rs:977-1008`; `KeyboardRepeatState.key`, `state.rs:17-24`).
+  `release_key` clears it only when the released key has the same name
+  (`handlers.rs:1040-1041`, `state.rs:481-492`). SCTK computes a release's
+  keysym from the current xkb state
+  (`smithay-client-toolkit-0.19.2/src/seat/keyboard/mod.rs:629-630`); its own
+  repeat compares `raw_code` instead (`:663-670`). Sequence: Shift down, `a`
+  down (name `A`, repeat armed for `A`), Shift up (name `Shift_L`, no match,
+  then `wl_keyboard.modifiers` drops the level), `a` up (name `a`, no match).
+  The repeat stays armed. After the compositor's repeat delay the backend
+  emits `Key Pressed("A")` and `TextInput "A"` at the repeat rate
+  (`push_due_keyboard_repeats`, `state.rs:517-531`; `backend/events.rs:29-33`)
+  until another key is pressed on a MESH surface or keyboard focus leaves
+  (`handlers.rs:953-956`). No long hold is needed: the release order alone
+  arms it. Typing a capital letter, `?` or `!` as the last character and
+  pausing for the delay (600 ms by default on Hyprland) fills the focused
+  input with that character, in the launcher and in the lock screen's password
+  field. Any key whose keysym differs between press and release behaves the
+  same: AltGr levels, keypad keys across NumLock, a layout switch while held.
+  The shell loop also wakes at the repeat rate while the state is stuck
+  (`shell/src/shell/runtime/mod.rs:387-392`). The shell's press/release
+  pairing has the same mismatch (`held_key_surfaces`,
+  `shell/src/shell/runtime/wayland.rs:175-181`, `:207-215`): such a release is
+  routed by focus instead of to the surface that saw the press. Fix: identify
+  a held key by `KeyEvent::raw_code` in the repeat state and in the key events
+  the shell pairs. Test: press with keysym `A`, clear the modifiers, release
+  the same raw code with keysym `a`; `keyboard_repeat` and
+  `next_keyboard_repeat_at()` must be `None`. New.
+
+- **S14-LOGIC-38 — A password field enables the input method with no content
+  type, and no input reports its caret rectangle. Source-confirmed (the
+  requests are never sent); the effect depends on the input method and was
+  not reproduced.** `apply_text_input_state` sends `enable`,
+  `set_surrounding_text` and `commit` only (`state.rs:331-364`);
+  `set_content_type` and `set_cursor_rectangle` appear nowhere in the
+  workspace. For a masked input the frontend publishes an empty surrounding
+  text rather than no state
+  (`frontend/runtime/src/component/input/mod.rs:79-88`), so text-input stays
+  enabled on it. An active input method (fcitx5, an on-screen keyboard) then
+  composes, predicts and may learn what is typed into a password field,
+  including the lock screen's, while the painter hides the preedit of masked
+  text ([section 12](12-rendering-and-paint.md), S12-LOGIC-24), so the user
+  types blind until a commit. For ordinary inputs the candidate window has no
+  anchor. A text-input `leave` drops the pending transaction
+  (`handlers.rs:1227-1242`) but queues no edit, and the event model has no
+  keyboard-leave, so a preedit on screen when focus leaves stays drawn. Fix:
+  publish no text-input state for masked inputs (or send `content_type` with
+  `sensitive_data|hidden_text` and purpose `password`), send the caret
+  rectangle with each state, queue an empty-preedit edit on leave. Test: on
+  the testing backend a focused `type="password"` input leaves text-input
+  disabled, and a leave after a preedit clears it. New; no spec chapter
+  covers input methods.
+
+- **S14-LOGIC-39 — Losing the keyboard or the seat while a focus grab is
+  pending leaves the layer surface keyboard-exclusive. Source-traced; not
+  reproduced; rare.** A pointer press on an `on_demand` surface starts a
+  `hyprland_focus_grab_v1` and re-commits the surface as `Exclusive`
+  (`state.rs:658-677`, `:550-574`). `remove_capability(Keyboard)` and
+  `remove_seat` release the grab through
+  `release_focus_grab_for_seat_teardown`, which passes
+  `reapply_config = false` (`state.rs:765-778`; `handlers.rs:448-450`,
+  `:462-463`), so the applied mode stays `Exclusive` until the shell next
+  configures that surface, which happens on its next render. Until then the
+  compositor sends that surface all keyboard input. Window: 750 ms after the
+  press. Pass `true` there; the surface is still alive. Test: grab, remove
+  the keyboard capability, assert the applied mode is `OnDemand`.
+
+- **S14-LOGIC-40 — The dev-window fallback names keys differently, never
+  reports a pointer leave and sleeps in `pump`. Confirmed in source; it
+  matters because S14-LOGIC-32 selects this backend silently.** Keys are
+  named by `format!("{key:?}")` of minifb's enum (`dev_window.rs:382-384`):
+  `Left`, `LeftShift`, `Key1`, where the Wayland path emits `ArrowLeft`,
+  `Shift_L`, `1` (`handlers.rs:1114-1131`), so arrow navigation and keybind
+  matching do not work there. `poll_events` emits `PointerMove` while the
+  pointer is inside and never `PointerLeave` (`:249-260`), so hover and
+  tooltips stick. `pump` calls `Window::update` per window (`:239-244`), and
+  minifb sleeps up to the 60 fps frame time inside it
+  (`minifb-0.27.0/src/rate.rs:27-39`) on the shell thread. `(width * height)
+  as usize` multiplies in `u32` (`:229`, `:347`). Bring the names and the
+  leave event in line, or keep the backend out of non-development builds.
+
+- Unconfirmed, no touch device or trace: `TouchHandler::down` discards its
+  serial (`handlers.rs:1653-1682`), and only pointer presses call
+  `request_surface_focus` or carry a `PointerButtonIdentity`. A tap would
+  then neither ask for keyboard focus on an `on_demand` surface nor give a
+  click popover the serial `xdg_popup.grab` needs on a compositor without
+  the Hyprland focus grab.
+
 Interim findings re-verified:
 
 | Interim ID | Status | Evidence |
@@ -233,6 +350,9 @@ The backlog's session-lock follow-up (verify `mesh-shell lock` on live
 Hyprland) is where S14-LOGIC-31 should be checked. S14-PERF-002/003 covers
 region and input-queue work. Blocking file I/O on the shell thread is a
 backlog item; the clipboard helper is a process wait, not listed there.
+
+S14-LOGIC-37 is next to backlog S15-LOGIC-35 (shell shortcuts fire on every
+repeat event) but is a different defect: here the repeat never ends.
 
 ## Refuted suspicions
 
@@ -273,6 +393,41 @@ backlog item; the clipboard helper is a process wait, not listed there.
   exception for a window mid-resize. A stall found mid-pass fails every
   remaining frame at the end of the pass (`:1017-1020`).
 
+Second pass:
+
+- Keyboard focus loss does not leave a repeat running. `leave` clears focus
+  and repeat unconditionally, also for a surface the backend no longer knows
+  (`handlers.rs:953-956`). `enter` on another surface, `RepeatInfo::Disable`,
+  capability and seat removal and surface teardown clear it too
+  (`handlers.rs:901-905`, `:1091-1095`; `state.rs:1185-1187`, `:1235-1246`).
+- Hiding does not strand input ownership. An invisible present goes through
+  `destroy_surface`, `teardown_surface_tree` and `cancel_surface_input`
+  (`backend/present.rs:36-55`, `state.rs:912-960`), which drops queued events
+  for the id, emits one `PointerLeave`, `TouchCancel` or gesture end, and
+  clears keyboard, repeat and text-input ownership.
+- A release dispatched in the same poll as due repeats wins: `poll_events`
+  dispatches before `push_due_keyboard_repeats` (`backend/events.rs:29-33`).
+  Catch-up after a stall is capped at 64 repeats per poll (`state.rs:7`,
+  `:200-217`).
+- No handler can panic on a protocol event. The `unreachable!` dispatchers
+  are for interfaces without events, bound at fixed versions
+  (`handlers.rs:707-785`, `:1289-1452`); the two `expect`s in
+  `cancel_surface_input_state_for_seat` follow an `is_some_and` check
+  (`state.rs:1165-1196`).
+- A focus grab cannot outlive its deadline: one with no request time counts
+  as expired (`state.rs:697-699`) and the shell sleeps no longer than
+  `next_focus_grab_deadline` (`state.rs:502-515`).
+- Text-input offsets cannot cause a protocol error: state is checked against
+  4000 bytes and character boundaries before it is stored (`lib.rs:100-129`),
+  and the frontend windows longer text around the caret on boundaries
+  (`frontend/runtime/src/component/input/mod.rs:104-117`).
+- Output removal: `output_destroyed` drops lock fallbacks and output
+  membership (`session_lock.rs:399-418`). `input_output` can keep naming the
+  removed connector; the placement resolver documents an unknown active
+  output as ignored (`surface-policy/src/outputs.rs:297`; body not re-read).
+- The engine facade holds no logic of its own: the Wayland arms of
+  `lib.rs` 1300-2258 delegate one to one.
+
 ## Tests and benchmarks needed
 
 Tooltip configure arithmetic (S14-LOGIC-33). A grown-then-freed SHM pool
@@ -280,6 +435,11 @@ still allocating (S14-LOGIC-34). Locked → Finished request choice
 (S14-LOGIC-31). A stalled clipboard helper with a deadline (S14-PERF-31).
 Resume-then-late-fault strikes (S14-LOGIC-36). A forced-backend failure
 returning an error (S14-LOGIC-32). None ran.
+
+Second pass: the Shift-release-order repeat case (S14-LOGIC-37); a masked
+input leaving text-input disabled, and a leave clearing a preedit
+(S14-LOGIC-38); a grab followed by keyboard capability removal
+(S14-LOGIC-39); frames per focus change of a window (S14-PERF-32). None ran.
 
 ## File coverage
 
@@ -298,8 +458,21 @@ production code), `platform/wayland/src/lib.rs` (120-300),
 the lock was traced in `shell/src/shell/session_lock/integration.rs` (1-329)
 and `mod.rs` (28-60, 245-392).
 
-Unread at this revision: `platform/wayland/Cargo.toml` and the first 120
-lines of its `lib.rs`; `presentation/src/lib.rs` (3,693 lines) apart from the
-range above; `dev_window.rs`; and `wayland_surface/{mod,state,handlers,popup}.rs`
-apart from the ranges above. The interim report's "28/28 files read"
-described the 2026-11-07 revision and does not carry over.
+Second pass (audit-d), production code read in full: `wayland_surface/mod.rs`,
+`state.rs` (1-1505; test modules 1507-2175 skimmed), `handlers.rs` (1-1839),
+`popup.rs` (1-280; tests 281-396 not read), `dev_window.rs`,
+`platform/wayland/src/lib.rs` (1-125) and its `Cargo.toml`.
+`presentation/src/lib.rs`: 1-520, 671-712, 1244-1280, 1482-1760, 1830-1900
+and 2259-2723 read; 1300-1482 and 1900-2258 checked arm by arm as
+delegations. Re-read for the traces: `backend/surfaces.rs` 135-270, 440-670
+and 785-850, `backend/events.rs` 1-135, `backend/present.rs` 1-80,
+`backend/gpu.rs` 150-470, `session_lock.rs` 370-420. Outside the section:
+SCTK `seat/keyboard/mod.rs` 622-771, `shell/src/shell/runtime/wayland.rs`
+1-330, `shell/src/shell/runtime/mod.rs` 370-420,
+`frontend/runtime/src/component/input/mod.rs` 55-135, minifb `rate.rs`.
+
+Unread at `6d8a638ce`: the testing backend in `presentation/src/lib.rs`
+(520-670, 712-1243 and the `Testing` arms) and its tests (2724-3690), the
+test modules named above, and `backend/tests/damage.rs` outside 85-210. The
+interim report's "28/28 files read" described the 2026-11-07 revision and
+does not carry over.

@@ -275,7 +275,7 @@ fn observatory_toolbar_buttons_show_their_tooltips() {
             1.0,
         )
         .unwrap();
-    for (reference, expected) in [("settingsTool", "Settings"), ("profileButton", "Shell")] {
+    for (reference, expected) in [("settingsTool", "Settings"), ("profileButton", "Preset")] {
         let tree = surface.last_tree.as_ref().unwrap();
         let node = first_node_with_ref(tree, reference).unwrap();
         let (left, top, right, bottom) =
@@ -662,27 +662,23 @@ fn click_node(
     theme: &mesh_core_theme::Theme,
     (width, height): (u32, u32),
     find: impl Fn(&WidgetNode) -> Option<&WidgetNode>,
-) {
+) -> Vec<CoreRequest> {
+    let mut requests = Vec::new();
     let tree = surface.last_tree.as_ref().unwrap();
     let node = find(tree).expect("click target");
     let (left, top, right, bottom) =
         find_node_bounds_by_key(tree, node.mesh_key().unwrap(), 0.0, 0.0).unwrap();
     for pressed in [true, false] {
-        surface
-            .handle_input(
-                theme,
-                width,
-                height,
-                ComponentInput::PointerButton {
-                    button: mesh_core_wayland::PRIMARY_POINTER_BUTTON,
-                    x: (left + right) / 2.0,
-                    y: (top + bottom) / 2.0,
-                    pressed,
-                },
-            )
-            .unwrap();
+        let input = ComponentInput::PointerButton {
+            button: mesh_core_wayland::PRIMARY_POINTER_BUTTON,
+            x: (left + right) / 2.0,
+            y: (top + bottom) / 2.0,
+            pressed,
+        };
+        requests.extend(surface.handle_input(theme, width, height, input).unwrap());
     }
     paint_settled(surface, theme, width, height);
+    requests
 }
 
 /// Focuses the field with `reference`, types `text` and submits it with Enter.
@@ -692,8 +688,9 @@ fn submit_text(
     size: (u32, u32),
     reference: &str,
     text: &str,
-) {
-    click_node(surface, theme, size, |tree| first_node_with_ref(tree, reference));
+) -> Vec<CoreRequest> {
+    let mut requests =
+        click_node(surface, theme, size, |tree| first_node_with_ref(tree, reference));
     for input in [
         ComponentInput::TextInput { text: text.into() },
         ComponentInput::KeyPressed {
@@ -701,33 +698,126 @@ fn submit_text(
             modifiers: Default::default(),
         },
     ] {
-        surface.handle_input(theme, size.0, size.1, input).unwrap();
+        requests.extend(surface.handle_input(theme, size.0, size.1, input).unwrap());
     }
-    // Both modules clear the field from a zero-delay task after Enter.
+    // The drafting table clears the field from a zero-delay task after Enter.
     surface.tick().unwrap();
     paint_settled(surface, theme, size.0, size.1);
+    requests
 }
 
-/// The paper page's agenda keeps its items and their done state in module
-/// storage, so a remount restores both and clearing finished items sticks.
+/// Starts the shipped task provider the way a shell session does, returning it
+/// with the state it published.
+fn start_task_provider() -> (mesh_core_scripting::BackendScriptContext, serde_json::Value) {
+    let interface: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(root().join("modules/interfaces/tasks/module.json")).unwrap(),
+    )
+    .unwrap();
+    let contract = mesh_core_service::contract::parse_interface_contract(
+        "mesh.tasks",
+        "1.0",
+        &interface["mesh"]["interface"]["contract"],
+    )
+    .unwrap();
+    let mut provider = mesh_core_scripting::BackendScriptContext::new_with_settings_and_capabilities(
+        "@mesh/local-tasks",
+        serde_json::json!({}),
+        CapabilitySet::default(),
+    );
+    provider.set_command_registry(
+        mesh_core_scripting::BackendCommandRegistry::from_contract(&contract),
+    );
+    provider
+        .load_script(
+            &std::fs::read_to_string(root().join("modules/backend/local-tasks/src/main.luau"))
+                .unwrap(),
+        )
+        .unwrap();
+    let state = provider.call_init().unwrap().unwrap().into_payload();
+    (provider, state)
+}
+
+/// Runs the surface's `mesh.tasks` calls in the provider and delivers each
+/// state it publishes back to the surface. Returns the commands that ran.
+fn run_task_calls(
+    surface: &mut FrontendSurfaceComponent,
+    provider: &mut mesh_core_scripting::BackendScriptContext,
+    requests: Vec<CoreRequest>,
+) -> Vec<String> {
+    let mut commands = Vec::new();
+    for request in requests {
+        let CoreRequest::ServiceCall { interface, command, payload, .. } = request else {
+            continue;
+        };
+        assert_eq!(interface, "mesh.tasks");
+        let mesh_core_scripting::BackendCommandRun::Finished(outcome) =
+            provider.run_command_with_result(&command, &payload).unwrap()
+        else {
+            panic!("{command} suspended");
+        };
+        assert_eq!(outcome.result["ok"], true, "{command}: {outcome:?}");
+        update(surface, "mesh.tasks", outcome.state.unwrap().into_payload());
+        commands.push(command);
+    }
+    commands
+}
+
+/// The paper page's agenda is the task service's list, so a new session, with
+/// both the page and the shipped provider started again, restores the items
+/// and their done state, and clearing finished items sticks.
 #[test]
 fn paper_agenda_restores_and_clears_finished_items_across_mounts() {
     const SIZE: (u32, u32) = (1280, 720);
+    const CHILD: &str = "MESH_PAPER_AGENDA_CHILD";
+    // The provider stores its list below `XDG_STATE_HOME`. A child process
+    // gives it a directory of its own instead of the user's.
+    if std::env::var_os(CHILD).is_none() {
+        let state = tempfile::tempdir().unwrap();
+        let (_, module) = module_path!().split_once("::").unwrap();
+        let test = "paper_agenda_restores_and_clears_finished_items_across_mounts";
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("{module}::{test}"), "--nocapture"])
+            .env(CHILD, "1")
+            .env("XDG_STATE_HOME", state.path())
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && log.contains("1 passed"),
+            "{log}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
     let catalog = GlassCatalog::with_extra_modules(&["paper-page"]);
     let mut surface = catalog.mount("paper-page");
     let theme = profile_theme("paper", "theme.css", &["paper-page"]);
+    let (mut provider, state) = start_task_provider();
+    update(&mut surface, "mesh.tasks", state);
     paint_settled(&mut surface, &theme, SIZE.0, SIZE.1);
     assert!(rendered_text(&surface).contains(&"Nothing written down yet.".to_owned()));
     for item in ["Water the plants", "Post the letter"] {
-        submit_text(&mut surface, &theme, SIZE, "agendaInput", item);
+        let requests = submit_text(&mut surface, &theme, SIZE, "agendaInput", item);
+        assert_eq!(run_task_calls(&mut surface, &mut provider, requests), ["add"]);
+        paint_settled(&mut surface, &theme, SIZE.0, SIZE.1);
     }
     fn watering_check(tree: &WidgetNode) -> Option<&WidgetNode> {
         crate::component::testing::first_node_with_attr_prefix(tree, "aria-label", "Water the plants")
             .filter(|node| node.attributes.get(Prop::Class).is_some_and(|class| class.contains("pp-check")))
     }
-    click_node(&mut surface, &theme, SIZE, watering_check);
-    remount(&mut surface, "@mesh/paper-page");
-    paint_settled(&mut surface, &theme, SIZE.0, SIZE.1);
+    let requests = click_node(&mut surface, &theme, SIZE, watering_check);
+    assert_eq!(run_task_calls(&mut surface, &mut provider, requests), ["toggle"]);
+
+    let next_session = |surface: &mut FrontendSurfaceComponent, provider| {
+        drop::<mesh_core_scripting::BackendScriptContext>(provider);
+        remount(surface, "@mesh/paper-page");
+        let (provider, state) = start_task_provider();
+        update(surface, "mesh.tasks", state);
+        paint_settled(surface, &theme, SIZE.0, SIZE.1);
+        provider
+    };
+    provider = next_session(&mut surface, provider);
     let labels = rendered_text(&surface);
     for expected in ["Water the plants", "Post the letter", "1 open"] {
         assert!(labels.iter().any(|label| label == expected), "{expected}: {labels:?}");
@@ -735,9 +825,11 @@ fn paper_agenda_restores_and_clears_finished_items_across_mounts() {
     let tree = surface.last_tree.as_ref().unwrap();
     let done = watering_check(tree).unwrap();
     assert_eq!(done.attributes.get_by_name("aria-checked").map(String::as_str), Some("true"));
-    click_node(&mut surface, &theme, SIZE, |tree| first_node_by_class(tree, "pp-link"));
-    remount(&mut surface, "@mesh/paper-page");
-    paint_settled(&mut surface, &theme, SIZE.0, SIZE.1);
+    let requests =
+        click_node(&mut surface, &theme, SIZE, |tree| first_node_by_class(tree, "pp-link"));
+    assert_eq!(run_task_calls(&mut surface, &mut provider, requests), ["clear_done"]);
+
+    let _provider = next_session(&mut surface, provider);
     let labels = rendered_text(&surface);
     assert!(!labels.contains(&"Water the plants".to_owned()), "{labels:?}");
     assert!(labels.contains(&"Post the letter".to_owned()), "{labels:?}");

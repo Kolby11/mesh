@@ -25,6 +25,7 @@
         "@mesh/radial-launcher": ">=0.1.0",
         "@mesh/wallpaper-parallax": ">=0.1.0",
         "@mesh/keybind-help": ">=0.1.0",
+        "@mesh/window-switcher": ">=0.1.0",
         "@mesh/cheatsheet": ">=0.1.0",
         "@mesh/glass-power": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0",
@@ -91,6 +92,11 @@
           "entrypoint": "main",
           "active": true
         },
+        "@mesh/window-switcher#default": {
+          "module": "@mesh/window-switcher",
+          "entrypoint": "main",
+          "active": true
+        },
         "@mesh/keybind-help#default": {
           "module": "@mesh/keybind-help",
           "entrypoint": "main",
@@ -141,6 +147,8 @@
         "@mesh/hyprland-input",
         "@mesh/power-profiles-daemon",
         "@mesh/timedatectl-time",
+        "@mesh/xdg-default-apps",
+        "@mesh/xdg-autostart",
         "@mesh/bluetoothctl-bluetooth",
         "@mesh/hypridle-idle",
         "@mesh/status-notifier-tray",

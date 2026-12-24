@@ -3,7 +3,7 @@
         <row class="dos-prompt" ref="dosPrompt">
             <text class="dos-prompt-path" aria-hidden="true">{PROMPT}</text>
             <box class="dos-prompt-field">
-                <text class="dos-cursor" class:dos-cursor-off={not cursor_on} hidden={query ~= ""} aria-hidden="true">█</text>
+                <text class="dos-cursor" hidden={query ~= ""} aria-hidden="true">█</text>
                 <input class="dos-input" ref="dosCommand" value={query} oninput={onInput} onkeydown={onKey} placeholder="" aria-label={t("prompt.input")} />
             </box>
         </row>
@@ -88,15 +88,10 @@ local COMMANDS = {
 }
 
 query = ""
-cursor_on = true
 console_open = false
 output = {}
 power_menu = nil
 switcher = nil
-
--- The idle cursor blinks from a timer rather than a CSS animation, so the
--- line repaints twice a second instead of every frame.
-task.every(530, function() cursor_on = not cursor_on end)
 
 -- A service nothing has read yet looks unavailable to the handler that reads
 -- it first, so what the commands need is read at setup.
@@ -460,6 +455,7 @@ end
 
     /* A block cursor the size of one character cell. */
     .dos-cursor {
+        animation: dos-blink 1060ms step-end infinite;
         position: absolute;
         left: 0;
         top: 2px;
@@ -469,7 +465,7 @@ end
         opacity: 1;
     }
 
-    .dos-cursor-off { opacity: 0; }
+    @keyframes dos-blink { 0% { opacity: 1; } 50% { opacity: 0; } 100% { opacity: 0; } }
 
     .dos-input {
         position: absolute;

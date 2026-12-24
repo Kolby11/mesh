@@ -13912,3 +13912,60 @@ the tree are dropped (S10-PERF-32). The live 354 MB was not reproduced.
 
 Tests on the merged code: `mesh-core-scripting` 563 passed; windowed-list tests
 19 passed. Shell `runtime::` tests, 64 passed, ran before the merge.
+
+## 2026-12-24 — The DOS prompt's cursor blinks in CSS
+
+`prompt-shell` toggled a class from a 530 ms `task.every`, which kept the shell
+busy. A stepped CSS animation replaces it. Release build, headless `prompt`
+profile at 1920x1080, 25 s settle, 15 s samples, alternating, % of a core:
+timer 6.66–7.00 (6 samples, 2 sessions), CSS 0.73–0.93 (6 samples, 2 sessions).
+Screenshots 0.4 s apart show the cursor on and off.
+
+**Rejected:** the same change in `amber-console`: timer 0.93–1.06, CSS
+0.73–0.93 (3 samples each), too small to matter. So the timer is not costly by
+itself; at 1.9 ticks a second `prompt` spent about 30 ms a tick, cause open.
+
+## 2026-12-24 — Idle CPU of every profile, and meters that no longer glide
+
+**Survey.** Release build of `48236e40d` with the modules of `0137a11e1`, one
+headless process at 1920x1080, each profile switched to, settled 14 s and
+sampled for 12 s, one sample each with other builds running. Mean over 49
+profiles 0.43% of a core. Above 1%: observatory 2.58, wayhorn 1.50, material
+1.41, phosphor 1.33, nocturne 1.16, cyanotype 1.16. Island 0.16, glass 0.41.
+
+**Change.** `transition: none` on the system meters of `frost-shell`'s desktop,
+`material-workspace` and `observatory-instruments`. The theme's default
+transition slid each bar for 240–420 ms after every 2 s reading, and a moving
+box repaints its whole surface. Same setup, three samples per profile in one
+session per variant, % of a core:
+
+| Profile | Before | After |
+| --- | --- | --- |
+| wayhorn | 1.08–1.16 | 0.33–0.58 |
+| material | 1.25–1.41 | 0.41–0.50 |
+| observatory | 3.25–4.41 | 1.41–1.83 |
+
+The bars now jump to each reading.
+
+## 2026-12-24 — The per-window list undid the title-change saving; fixed
+
+Correction to [the idle CPU entry](#2026-12-24--idle-cpu-from-title-changes-and-memory-after-interaction):
+its "after" figures predate `mesh.wm`'s window list. On merged `main` ten title
+changes a second cost 3.18–3.52% of a core (1 session, 3 samples), as much as
+before the fix, because the active window's title bypassed the 500 ms title
+limit and published the whole list each time. `a9a8b67c9` holds a title-only
+change of the active window for the same timer. Same setup (headless Island,
+2880x1800 scale 2, 20 s samples, load 3–4): 1.37–1.67% (3 sessions, 8 samples),
+and 0.13–0.31% without title changes (2 sessions, 6 samples). The "with" build
+also held uncommitted size changes, so it is not a pure A/B.
+
+**Profile switching.** All 49 profiles twice in one process, one session per
+build, RssAnon in MiB: 163 to 231 over one pass before the footprint commits;
+on merged `main` 164 to 226, then 240 to 288 on Glass between the first and
+second pass. The commits recover nothing measurable here. Live heap on Glass is
+flat between passes (213, 215 MiB), so the first pass fills retained data that
+plateaus and the second-pass growth is memory glibc keeps: its free total went
+from 55 to 110 MiB.
+
+**Rejected:** dropping cached parses of inactive components: 5–12 MiB less live
+heap on many profiles, 226 against 225 at the end, no RSS gain.

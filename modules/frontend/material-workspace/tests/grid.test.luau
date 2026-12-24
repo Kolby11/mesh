@@ -166,6 +166,18 @@ test("a narrower grid reflows widgets without overlap", function(h)
     end
 end)
 
+test("the desktop lays its widgets out for the output it opens on", function(h)
+    for _, size in { { 640, 800 }, { 1366, 768 } } do
+        local ui = mount(h, { width = size[1], output = { width = size[1], height = size[2] }, safe_area = { top = 0, right = 0, bottom = 0, left = 0 } })
+        local grid_rect = ui:find({ class = "widget-grid" }).rect
+        for _, id in ids(ui) do
+            local rect = ui:find({ ref = id }).rect
+            h.expect(rect.x + rect.width <= grid_rect.x + grid_rect.width).equals(true)
+            h.expect(rect.y + rect.height <= grid_rect.y + grid_rect.height).equals(true)
+        end
+    end
+end)
+
 test("Slovak names the editing controls", function(h)
     local ui = mount(h, { settings = { shell = { i18n = { locale = "sk" } } } })
     edit(h, ui)

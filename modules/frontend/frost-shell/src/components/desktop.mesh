@@ -255,6 +255,9 @@ end
         background: var(--frost-meter);
     }
 
+    /* Readings arrive every two seconds; gliding between them repaints the
+       whole desktop surface for most of that time. */
+    .fr-meter-bar, .fr-meter-bar::fill { transition: none; }
     .fr-meter-bar::fill { border-radius: 3px; background: var(--frost-meter-fill); }
 
     .fr-desktop.meadow { background: #245edb; }
