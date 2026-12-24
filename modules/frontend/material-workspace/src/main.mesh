@@ -4,11 +4,13 @@
             <icon name="view-grid" size="22" /><text class="toolbar-title">{t("desktop")}</text>
             <button class="tool tool-edit" hidden={editing} onclick={onEdit} aria-label={t("edit")}><icon name="document-edit" size="18" /><text>{t("edit")}</text></button>
             <button class="tool tool-add" hidden={not editing} onclick={onPicker} aria-expanded={picker} aria-label={t("add")}><icon name="list-add" size="18" /><text>{t("add")}</text></button>
+            <button class="tool tool-undo" hidden={not editing} disabled={not can_undo} onclick={onUndo} keybind="undo" onkeybind={onUndo} aria-label={t("undo")} title={t("undo")}><text>{t("undo")}</text></button>
+            <button class="tool tool-redo" hidden={not editing} disabled={not can_redo} onclick={onRedo} keybind="redo" onkeybind={onRedo} aria-label={t("redo")} title={t("redo")}><text>{t("redo")}</text></button>
             <button class="tool tool-reset" hidden={not editing} onclick={onReset} aria-label={t("reset")}><icon name="view-refresh" size="18" /><text>{t("reset")}</text></button>
             <button class="tool tool-done" hidden={not editing} onclick={onDone} aria-label={t("done")}><icon name="object-select" size="18" /><text>{t("done")}</text></button>
             <text class="status" role="status" hidden={not editing}>{status}</text>
             <box class="spacer" />
-            <row class="quick">
+            <row class="quick" class:quick-editing={editing}>
                 <box class="quick-slot"><VolumeControl surface="var(--color-surface-container)" /></box>
                 <box class="quick-slot"><BrightnessControl surface="var(--color-surface-container)" /></box>
                 <box class="quick-slot"><Notifications panel={true} /></box>
@@ -20,25 +22,57 @@
                 <button class="rail-button" onclick={onEdit} aria-pressed={editing} title={t("edit")} aria-label={t("edit")}><icon name="document-edit" size="22" /><text class="rail-caption">{editing and t("done") or t("rail.edit")}</text></button>
                 <button class="rail-button" onclick={onPicker} aria-expanded={picker} title={t("widgets")} aria-label={t("widgets")}><icon name="list-add" size="22" /><text class="rail-caption">{t("widgets")}</text></button>
             </column>
-            <scroll class="canvas" aria-label={t("desktop")}>
-                <box class="widget-grid" class:editing={editing} style:height={tostring(grid_height) .. "px"}>
+            <scroll class="canvas" ref="canvas" aria-label={t("desktop")}>
+                <box class="grid-frame" style:height={tostring(grid_height * zoom) .. "px"}>
+                <box class="widget-grid" class:editing={editing} style:width={grid_width} style:height={tostring(grid_height) .. "px"} style:transform={"scale(" .. tostring(zoom) .. ")"}>
                     <box class="drop-target" hidden={not target.shown} aria-hidden="true" style:left={tostring(target.left) .. "px"} style:top={tostring(target.top) .. "px"} style:width={tostring(target.width) .. "px"} style:height={tostring(target.height) .. "px"} />
                     {#for widget in placed key={widget.id}}
                         <column class="widget" class:widget-editing={editing} class:widget-dragging={widget.dragging} ref={widget.id} aria-label={widget.name} style:left={tostring(widget.left) .. "px"} style:top={tostring(widget.top) .. "px"} style:width={tostring(widget.width) .. "px"} style:height={tostring(widget.height) .. "px"}>
                             <row class="widget-heading">
                                 <button class="chip drag-handle" hidden={not editing} onpointerdown={onDragStart(widget.id)} onpointermove={onDragMove(widget.id)} onpointerup={onDragEnd(widget.id)} onkeydown={onWidgetKey(widget.id)} aria-label={t("move", {name = widget.name})} title={t("move.title")}><icon name="view-grid" size="16" /></button>
                                 <text class="widget-title">{widget.name}</text><box class="spacer" />
-                                <button class="chip" hidden={not editing} onclick={onResize(widget.id, -1)} aria-label={t("narrower", {name = widget.name})}><text>−</text></button>
-                                <button class="chip" hidden={not editing} onclick={onResize(widget.id, 1)} aria-label={t("wider", {name = widget.name})}><text>+</text></button>
                                 <button class="chip widget-remove" hidden={not editing} onclick={onRemove(widget.id)} aria-label={t("remove", {name = widget.name})}><icon name="window-close" size="16" /></button>
                             </row>
                             <column class="clock-content" hidden={widget.kind ~= "clock"}><text class="clock-time">{clock_time}</text><text>{clock_date}</text></column>
                             <column class="widget-content" hidden={widget.kind ~= "system"}><text class="metric">{cpu.available and tostring(cpu.percent) .. "%" or "—"}</text><text>{t("cpu")}</text><progress value={cpu.percent} max="100" aria-label={t("cpu")} /><text>{t("memory") .. ": " .. memory_label}</text></column>
                             <column class="widget-content" hidden={widget.kind ~= "weather"}><icon name={weather.icon} size="48" /><text class="metric">{weather.available and weather.temperature_text or "—"}</text><text>{weather.available and weather.location or t("unavailable")}</text></column>
                             <column class="widget-content" hidden={widget.kind ~= "media"}><text class="media-title">{media.available and media.title ~= "" and media.title or t("unavailable")}</text><text>{media.artist}</text><row class="media-controls"><button onclick={onPrevious} aria-label={t("previous")}><icon name="media-skip-backward" size="20" /></button><button onclick={onPlay} aria-label={t("play")}><icon name="media-playback-start" size="20" /></button><button onclick={onNext} aria-label={t("next")}><icon name="media-skip-forward" size="20" /></button></row></column>
+                            {#if widget.kind == "calendar"}
+                                <column class="widget-content month" aria-label={clock_date}>
+                                    <text class="month-name">{month_label}</text>
+                                    {#for week in weeks key={week.key}}
+                                        <row class="week" aria-hidden="true">
+                                            {#for day in week.days key={day.key}}<box class={day.class}><text class="day-label">{day.label}</text></box>{/for}
+                                        </row>
+                                    {/for}
+                                </column>
+                            {:else if widget.kind == "forecast"}
+                                <column class="widget-content">
+                                    <text hidden={#forecast > 0}>{t("unavailable")}</text>
+                                    {#for day in forecast key={day.key}}
+                                        <row class="forecast-day" hidden={day.key > widget.lines}><text class="forecast-name">{day.name}</text><icon name={day.icon} size="24" /><box class="spacer" /><text>{day.high}</text><text class="forecast-low">{day.low}</text></row>
+                                    {/for}
+                                </column>
+                            {:else if widget.kind == "storage"}
+                                <column class="widget-content"><text class="metric">{disk.available and disk.text or "—"}</text><text>{t("storage.used")}</text><progress value={disk.percent} max="100" aria-label={t("storage.used")} /><text>{disk.available and t("storage.free", {size = disk.free_text}) or t("unavailable")}</text></column>
+                            {:else if widget.kind == "water"}
+                                <column class="widget-content"><text class="metric">{tostring(water) .. " / " .. tostring(WATER_GOAL)}</text><text>{t("water.glasses")}</text><progress value={water} max={WATER_GOAL} aria-label={t("water.glasses")} /><row class="media-controls"><button class="chip" disabled={water == 0} onclick={onWater(-1)} aria-label={t("water.less")} title={t("water.less")}><box class="minus" /></button><button class="chip" onclick={onWater(1)} aria-label={t("water.more")} title={t("water.more")}><icon name="list-add" size="16" /></button></row></column>
+                            {/if}
+                            <row class="widget-sizes" hidden={not editing}>
+                                <button class="chip" onclick={onResize(widget.id, -1, 0)} aria-label={t("narrower", {name = widget.name})} title={t("narrower", {name = widget.name})}><box class="minus" /></button>
+                                <text class="size-value" aria-label={t("columns", {count = widget.w})}>{widget.w}</text>
+                                <button class="chip" onclick={onResize(widget.id, 1, 0)} aria-label={t("wider", {name = widget.name})} title={t("wider", {name = widget.name})}><icon name="list-add" size="16" /></button>
+                                <text aria-hidden="true">×</text>
+                                <button class="chip" onclick={onResize(widget.id, 0, -1)} aria-label={t("shorter", {name = widget.name})} title={t("shorter", {name = widget.name})}><box class="minus" /></button>
+                                <text class="size-value" aria-label={t("rows", {count = widget.h})}>{widget.h}</text>
+                                <button class="chip" onclick={onResize(widget.id, 0, 1)} aria-label={t("taller", {name = widget.name})} title={t("taller", {name = widget.name})}><icon name="list-add" size="16" /></button>
+                                <box class="spacer" />
+                                <button class="chip size-handle" onpointerdown={onSizeStart(widget.id)} onpointermove={onDragMove(widget.id)} onpointerup={onDragEnd(widget.id)} onkeydown={onSizeKey(widget.id)} aria-label={t("resize", {name = widget.name})} title={t("resize.title")}><box class="size-corner" /></button>
+                            </row>
                         </column>
                     {/for}
                     <button class="empty" hidden={not empty} onclick={onPicker}>{t("empty")}</button>
+                </box>
                 </box>
             </scroll>
             <column class="picker" ref="widgetPicker" hidden={not picker} role="dialog" aria-label={t("widgets")}>
@@ -46,8 +80,8 @@
                 <text class="hint">{t("hint")}</text>
                 <input value={query} oninput={onSearch} placeholder={t("search")} aria-label={t("search")} />
                 {#for choice in choices key={choice.kind}}
-                    <row class="picker-choice" hidden={not matches(choice.kind)}>
-                        <column class="preview" aria-hidden="true"><icon name={choice.icon} size="24" /><text class="preview-size">{choice.size}</text></column>
+                    <row class="picker-choice" hidden={not matches(choice.kind)} onpointerdown={onCarryStart(choice.kind)} onpointermove={onDragMove(choice.kind)} onpointerup={onDragEnd(choice.kind)}>
+                        <button class="preview" disabled={full} onpointerdown={onCarryStart(choice.kind)} onpointermove={onDragMove(choice.kind)} onpointerup={onDragEnd(choice.kind)} onclick={onCarryDrop(choice.kind)} onkeydown={onCarryKey(choice.kind)} onblur={onCarryCancel} aria-label={t("place", {name = t(choice.kind)})} title={t("place.title")}><icon name={choice.icon} size="24" /><text class="preview-size" aria-hidden="true">{choice.size}</text></button>
                         <column class="choice-copy"><text class="choice-name">{t(choice.kind)}</text><text class="choice-about">{t(choice.kind .. ".about")}</text><text class="choice-placed" hidden={(counts[choice.kind] or 0) == 0}>{t("placed", {count = counts[choice.kind] or 0})}</text></column>
                         <button class="chip choice-add" disabled={full} onclick={onAdd(choice.kind)} aria-label={t("add.named", {name = t(choice.kind)})} title={t("add.named", {name = t(choice.kind)})}><icon name="list-add" size="18" /></button>
                     </row>
@@ -63,6 +97,7 @@
                 <button class="app" class:running={app.running} onclick={onActivate(app.id)} title={app.name} aria-label={app.name}><image class="app-image" src={app.icon} alt="" hidden={not app.has_file} /><icon name={app.has_file and "application-x-executable" or app.icon ~= "" and app.icon or "application-x-executable"} size="28" hidden={app.has_file} /></button>
             {/for}
         </row><Launcher side="top" /></row>
+        <row class="drag-ghost" hidden={not ghost.shown} aria-hidden="true" style:left={tostring(ghost.left) .. "px"} style:top={tostring(ghost.top) .. "px"}><icon name={ghost.icon} size="20" /><text>{ghost.name}</text></row>
     </column>
 </template>
 <script lang="luau">
@@ -74,6 +109,7 @@ local Notifications = require("@mesh/dnd-widget")
 local Launcher = require("@mesh/app-launcher")
 local system_model = require("@mesh/system/model")
 cpu = computed(system_model.cpu)
+disk = computed(system_model.disk)
 local weather_model = require("@mesh/weather/model")
 weather = computed(weather_model.current)
 local player = require("@mesh/media/model")
@@ -83,8 +119,16 @@ local settings = require("mesh.settings")
 local grid = require("@mesh/material-workspace/grid")
 -- Pointer travel, in pixels, before a press on a handle becomes a drag.
 local DRAG_SLOP = 8
+WATER_GOAL = 8
 local saved
+-- The pointer drag in progress: `mode` is "move", "size" or "new" (a widget
+-- carried from the picker, whose `id` is its kind until it is dropped).
 local drag
+-- The cell chosen with the arrow keys for a widget in the picker.
+local carry
+-- Set when a pointer drag ends, so the click that ends it adds nothing.
+local dragged = false
+local past, future = {}, {}
 -- Mirrors `target.shown`, so `refresh` can run as an effect without reading
 -- what it writes.
 local target_shown = false
@@ -100,7 +144,14 @@ counts = {}
 empty = true
 full = false
 status = ""
+can_undo = false
+can_redo = false
 grid_height = 0
+grid_width = "100%"
+-- Scale of the drawn grid. The open picker shrinks the picture of the desktop
+-- instead of taking columns from it, so every cell stays where it is.
+zoom = 1
+ghost = { shown = false, left = 0, top = 0, icon = "", name = "" }
 target = { shown = false, left = 0, top = 0, width = 0, height = 0 }
 choices = {}
 for _, kind in grid.ORDER do
@@ -121,17 +172,21 @@ local function desktop_width()
     return width > 0 and width or 1920
 end
 
--- The canvas's inner width, from the desktop's width and the stylesheet's own
--- numbers (its `@container` rules included): the canvas has not been laid out
--- at its new width when a handler opens the picker.
-local function columns()
+-- The canvas's padding and its inner width with the picker closed, from the
+-- desktop's width and the stylesheet's own numbers (its `@container` rules
+-- included): the canvas has not been laid out at its new width when a handler
+-- opens the picker.
+local function canvas_metrics()
     local width = desktop_width()
     local narrow = width <= 1000
-    local inner = width - 2 * (narrow and 12 or 20) - 2 * (narrow and 12 or 24)
-    if width > 700 then
-        inner -= 76 + 18
-        if picker then inner -= (narrow and 240 or 300) + 18 end
-    end
+    local pad = narrow and 12 or 24
+    local inner = width - 2 * (narrow and 12 or 20) - 2 * pad
+    if width > 700 then inner -= 76 + 18 end
+    return pad, inner, width > 700 and (narrow and 240 or 300) + 18 or 0
+end
+
+local function columns()
+    local _, inner = canvas_metrics()
     return grid.columns(inner)
 end
 
@@ -140,15 +195,25 @@ local function span(cells) return cells * grid.CELL + (cells - 1) * grid.GAP end
 -- Derived state is recomputed by the handlers that change the layout: a
 -- handler invoked from outside the surface does not re-run effects.
 local function refresh()
-    local cols = columns()
+    local _, inner, drawer = canvas_metrics()
+    local cols = grid.columns(inner)
+    local scale = picker and (inner - drawer) / inner or 1
+    zoom = scale
+    grid_width = scale < 1 and tostring(inner) .. "px" or "100%"
     local drawn = grid.arrange(widgets, cols, drag and drag.id or nil)
     local list, tally = {}, {}
     for _, widget in drawn do
         local left, top = widget.col * grid.PITCH, widget.row * grid.PITCH
         local dragging = drag ~= nil and drag.moved and drag.id == widget.id
-        if dragging then left, top = left + drag.dx, top + drag.dy end
+        local width, height = span(widget.w), span(widget.h)
+        if dragging and drag.mode == "size" then
+            width = math.clamp(width + drag.dx, span(grid.MIN_SPAN), span(grid.MAX_SPAN))
+            height = math.clamp(height + drag.dy, span(grid.KINDS[widget.kind].min_h or grid.MIN_SPAN), span(grid.MAX_SPAN))
+        elseif dragging then
+            left, top = left + drag.dx, top + drag.dy
+        end
         tally[widget.kind] = (tally[widget.kind] or 0) + 1
-        list[#list + 1] = { id = widget.id, kind = widget.kind, name = t(widget.kind), left = left, top = top, width = span(widget.w), height = span(widget.h), dragging = dragging }
+        list[#list + 1] = { id = widget.id, kind = widget.kind, name = t(widget.kind), left = left, top = top, width = width, height = height, w = widget.w, h = widget.h, lines = (widget.h - 1) * 4, dragging = dragging }
     end
     placed = list
     counts = tally
@@ -157,8 +222,11 @@ local function refresh()
     -- One spare row while editing, so a widget can be dropped below the rest.
     local rows = math.max(2, grid.rows(drawn) + (editing and 1 or 0))
     grid_height = rows * grid.PITCH - grid.GAP
-    if drag and drag.moved then
-        target = { shown = true, left = drag.col * grid.PITCH, top = drag.row * grid.PITCH, width = span(drag.w), height = span(drag.h) }
+    local aim = drag and drag.moved and drag or carry
+    if aim and aim.col then
+        rows = math.max(rows, aim.row + aim.h)
+        grid_height = rows * grid.PITCH - grid.GAP
+        target = { shown = true, left = aim.col * grid.PITCH, top = aim.row * grid.PITCH, width = span(aim.w), height = span(aim.h) }
         target_shown = true
     elseif target_shown then
         target = { shown = false, left = 0, top = 0, width = 0, height = 0 }
@@ -166,10 +234,40 @@ local function refresh()
     end
 end
 
-local function commit(list)
+local function show(list)
     widgets = list
     if saved then saved.widgets = list end
+    can_undo, can_redo = #past > 0, #future > 0
     refresh()
+end
+
+local function commit(list)
+    past[#past + 1] = widgets
+    if #past > grid.MAX_HISTORY then table.remove(past, 1) end
+    table.clear(future)
+    show(list)
+end
+
+-- Stores the arranged result of an edit without the reflow of a grid narrower
+-- than the layout was made for.
+local function commit_edit(list, id)
+    commit(grid.adopt(widgets, list, id, columns()))
+end
+
+-- Scrolls the canvas just enough to show the rows an edit put a widget in.
+local function reveal(row, rows)
+    local canvas = refs.canvas
+    local pad = canvas_metrics()
+    local view = (tonumber(canvas.height) or 0) - 2 * pad
+    if view <= 0 then return end
+    local current = tonumber(canvas.scroll_top) or 0
+    local top = row * grid.PITCH * zoom
+    local bottom = top + span(rows) * zoom
+    if top < current or bottom - top > view then
+        canvas:scroll_to(top, { smooth = true })
+    elseif bottom > current + view then
+        canvas:scroll_to(bottom - view, { smooth = true })
+    end
 end
 
 local function cell_of(list, id)
@@ -180,19 +278,29 @@ end
 function init(self)
     saved = self.storage
     widgets = grid.restore(saved.widgets)
+    local drunk = saved.water
+    if type(drunk) == "table" and drunk.day == today then
+        water = math.clamp(math.floor(tonumber(drunk.count) or 0), 0, 99)
+    end
     refresh()
 end
 effect(refresh)
 
+local function release()
+    drag, carry = nil, nil
+    if ghost.shown then ghost = { shown = false, left = 0, top = 0, icon = "", name = "" } end
+end
+
 function onEdit()
     editing = not editing
-    drag = nil
+    release()
     status = ""
     if not editing then picker = false end
     refresh()
 end
 function onDone() if editing then onEdit() end end
 function onPicker()
+    release()
     picker = not picker
     if picker then
         picker_began_editing = not editing
@@ -201,7 +309,11 @@ function onPicker()
     refresh()
 end
 function onEscape()
-    if picker then
+    if drag or carry then
+        release()
+        status = ""
+        refresh()
+    elseif picker then
         picker = false
         if picker_began_editing then onEdit() else refresh() end
     elseif editing then
@@ -210,12 +322,24 @@ function onEscape()
 end
 function onSearch(value) query = tostring(value or "") end
 function matches(kind) return string.find(string.lower(t(kind)), string.lower(query), 1, true) ~= nil end
-function onAdd(kind)
-    local list, id = grid.add(widgets, kind, columns())
+local function insert(kind, col, row)
+    local list, id = grid.add(widgets, kind, columns(), col, row)
     if not id then return end
-    commit(list)
-    status = t("status.added", cell_of(list, id))
+    commit_edit(list, id)
+    local cell = cell_of(list, id)
+    reveal(cell.row - 1, list[grid.index_of(list, id)].h)
+    status = t("status.added", cell)
 end
+function onAdd(kind) insert(kind) end
+local function step_history(from, to, message)
+    if not editing or #from == 0 then return end
+    release()
+    to[#to + 1] = widgets
+    show(table.remove(from))
+    status = t(message)
+end
+function onUndo() step_history(past, future, "status.undone") end
+function onRedo() step_history(future, past, "status.redone") end
 function onRemove(id)
     local index = grid.index_of(widgets, id)
     if not index then return end
@@ -224,12 +348,19 @@ function onRemove(id)
 end
 local function moved(list, id, changed)
     if not changed then return end
-    commit(list)
-    status = t("status.moved", cell_of(list, id))
+    commit_edit(list, id)
+    local cell = cell_of(list, id)
+    reveal(cell.row - 1, list[grid.index_of(list, id)].h)
+    status = t("status.moved", cell)
 end
-function onResize(id, delta)
-    local list, changed = grid.resize(widgets, id, delta, columns())
-    if changed then commit(list) end
+function onResize(id, dw, dh)
+    -- A click handler's event follows its bound arguments.
+    local list, changed = grid.resize(widgets, id, dw, type(dh) == "number" and dh or 0, columns())
+    if not changed then return end
+    commit_edit(list, id)
+    local widget = list[grid.index_of(list, id)]
+    reveal(widget.row, widget.h)
+    status = t("status.resized", { name = t(widget.kind), width = widget.w, height = widget.h })
 end
 local ARROWS = { ArrowLeft = { -1, 0 }, ArrowRight = { 1, 0 }, ArrowUp = { 0, -1 }, ArrowDown = { 0, 1 } }
 function onWidgetKey(id, event)
@@ -242,19 +373,56 @@ function onWidgetKey(id, event)
         onRemove(id)
     end
 end
-function onDragStart(id, event)
+function onSizeKey(id, event)
+    local step = editing and ARROWS[event.key]
+    if step then onResize(id, step[1], step[2]) end
+end
+local function start(mode, id, event)
     if not editing then return end
     local drawn = grid.arrange(widgets, columns())
     local widget = drawn[grid.index_of(drawn, id)]
     if not widget then return end
-    drag = { id = id, x = event.pointer.x, y = event.pointer.y, dx = 0, dy = 0, from_col = widget.col, from_row = widget.row, col = widget.col, row = widget.row, w = widget.w, h = widget.h, moved = false }
+    drag = { mode = mode, id = id, kind = widget.kind, x = event.pointer.x, y = event.pointer.y, dx = 0, dy = 0, from = widget, col = widget.col, row = widget.row, w = widget.w, h = widget.h, moved = false }
+end
+function onDragStart(id, event) start("move", id, event) end
+function onSizeStart(id, event) start("size", id, event) end
+function onCarryStart(kind, event)
+    carry, dragged = nil, false
+    if full then return end
+    local w, h = grid.clamp_size(kind, grid.KINDS[kind].w, grid.KINDS[kind].h, columns())
+    drag = { mode = "new", id = kind, kind = kind, x = event.pointer.x, y = event.pointer.y, dx = 0, dy = 0, w = w, h = h, moved = false }
+end
+-- Aims a widget carried from the picker at the cell that centres it under the
+-- pointer, or at none while the pointer is outside the canvas.
+local function aim(pointer, cols)
+    local canvas = refs.canvas
+    local left, top = tonumber(canvas.left) or 0, tonumber(canvas.top) or 0
+    local x, y = pointer.x - left, pointer.y - top
+    drag.col, drag.row = nil, nil
+    if x < 0 or y < 0 or x > (tonumber(canvas.width) or 0) or y > (tonumber(canvas.height) or 0) then return end
+    local pad = canvas_metrics()
+    x = (x - pad + (tonumber(canvas.scroll_left) or 0)) / zoom - span(drag.w) / 2
+    y = (y - pad + (tonumber(canvas.scroll_top) or 0)) / zoom - span(drag.h) / 2
+    drag.col = math.clamp(math.floor(x / grid.PITCH + 0.5), 0, cols - drag.w)
+    drag.row = math.clamp(math.floor(y / grid.PITCH + 0.5), 0, grid.MAX_ROWS - drag.h)
 end
 local function track(event)
-    drag.dx, drag.dy = event.pointer.x - drag.x, event.pointer.y - drag.y
-    if not drag.moved and math.abs(drag.dx) < DRAG_SLOP and math.abs(drag.dy) < DRAG_SLOP then return end
+    local dx, dy = event.pointer.x - drag.x, event.pointer.y - drag.y
+    if not drag.moved and math.abs(dx) < DRAG_SLOP and math.abs(dy) < DRAG_SLOP then return end
     drag.moved = true
-    drag.col = math.clamp(drag.from_col + math.floor(drag.dx / grid.PITCH + 0.5), 0, columns() - drag.w)
-    drag.row = math.clamp(drag.from_row + math.floor(drag.dy / grid.PITCH + 0.5), 0, grid.MAX_ROWS - drag.h)
+    drag.dx, drag.dy = dx / zoom, dy / zoom
+    local cols = columns()
+    local dcol, drow = math.floor(drag.dx / grid.PITCH + 0.5), math.floor(drag.dy / grid.PITCH + 0.5)
+    if drag.mode == "new" then
+        aim(event.pointer, cols)
+        ghost = { shown = true, left = event.pointer.x + 12, top = event.pointer.y + 12, icon = grid.KINDS[drag.kind].icon, name = t(drag.kind) }
+    elseif drag.mode == "size" then
+        drag.w, drag.h = grid.clamp_size(drag.kind, drag.from.w + dcol, drag.from.h + drow, cols)
+        drag.col = math.min(drag.from.col, cols - drag.w)
+    else
+        drag.col = math.clamp(drag.from.col + dcol, 0, cols - drag.w)
+        drag.row = math.clamp(drag.from.row + drow, 0, grid.MAX_ROWS - drag.h)
+    end
 end
 function onDragMove(id, event)
     if not drag or drag.id ~= id then return end
@@ -262,13 +430,55 @@ function onDragMove(id, event)
     if drag.moved then refresh() end
 end
 function onDragEnd(id, event)
-    local finished = drag
-    if not finished or finished.id ~= id then return end
+    if not drag or drag.id ~= id then return end
     track(event)
-    drag = nil
+    local finished = drag
+    release()
     if not finished.moved then return end
-    local list, changed = grid.place(widgets, id, finished.col, finished.row, columns())
-    if changed then moved(list, id, true) else refresh() end
+    if finished.mode == "new" then
+        dragged = true
+        if finished.col then insert(finished.kind, finished.col, finished.row) end
+    elseif finished.mode == "size" then
+        onResize(id, finished.w - finished.from.w, finished.h - finished.from.h)
+    else
+        local list, changed = grid.place(widgets, id, finished.col, finished.row, columns())
+        moved(list, id, changed)
+    end
+    refresh()
+end
+-- Keyboard form of dragging from the picker: the arrow keys choose a cell,
+-- starting from the first free one, and Enter places the widget there.
+function onCarryKey(kind, event)
+    dragged = false
+    local step = ARROWS[event.key]
+    if not step or full then return end
+    local cols = columns()
+    if not carry or carry.kind ~= kind then
+        local list, id = grid.add(widgets, kind, cols)
+        local widget = list[grid.index_of(list, id)]
+        carry = { kind = kind, col = widget.col, row = widget.row, w = widget.w, h = widget.h }
+    else
+        carry.col = math.clamp(carry.col + step[1], 0, cols - carry.w)
+        carry.row = math.clamp(carry.row + step[2], 0, grid.MAX_ROWS - carry.h)
+    end
+    status = t("status.target", { name = t(kind), column = carry.col + 1, row = carry.row + 1 })
+    refresh()
+    reveal(carry.row, carry.h)
+end
+function onCarryDrop(kind)
+    if dragged then
+        dragged = false
+        return
+    end
+    local cell = carry
+    release()
+    if cell and cell.kind == kind then insert(kind, cell.col, cell.row) else insert(kind) end
+end
+function onCarryCancel()
+    if not carry then return end
+    release()
+    status = ""
+    refresh()
 end
 function onReset()
     commit(grid.defaults())
@@ -282,8 +492,56 @@ function onNext() player.next() end
 clock_time = ""
 clock_date = ""
 clock_now = os.time()
+-- Changes once a day, so what depends on the date is not rebuilt every minute.
+today = os.date("%Y-%m-%d", clock_now)
+water = 0
 effect(function() clock_time = mesh.locale.format_time(clock_now) clock_date = mesh.locale.format_date(clock_now,"full") end)
-task.every(60000, function() clock_now = os.time() end, { align = "minute" })
+task.every(60000, function()
+    clock_now = os.time()
+    local day = os.date("%Y-%m-%d", clock_now)
+    if day ~= today then
+        today = day
+        water = 0
+    end
+end, { align = "minute" })
+function onWater(delta)
+    water = math.clamp(water + delta, 0, 99)
+    if saved then saved.water = { day = today, count = water } end
+end
+month_label = ""
+weeks = {}
+effect(function()
+    local year, month, current = string.match(today, "(%d+)-(%d+)-(%d+)")
+    year, month, current = tonumber(year), tonumber(month), tonumber(current)
+    local function noon(day) return os.time({ year = year, month = month, day = day, hour = 12 }) end
+    month_label = mesh.locale.format_month(noon(1), "long") .. " " .. tostring(year)
+    -- Weeks start on Monday; os.date's wday counts Sunday as 1.
+    local lead = (os.date("*t", noon(1)).wday + 5) % 7
+    local list = { { key = "names", days = {} } }
+    for index = 1, 7 do
+        local stamp = os.time({ year = 2024, month = 1, day = index, hour = 12 })
+        list[1].days[index] = { key = index, class = "day day-name", label = mesh.locale.format_weekday(stamp, "short") }
+    end
+    for week = 1, 6 do
+        local days = {}
+        for index = 1, 7 do
+            local number = (week - 1) * 7 + index - lead
+            local date = os.date("*t", noon(number))
+            local class = date.month ~= month and "day day-outside" or number == current and "day day-today" or "day"
+            days[index] = { key = index, class = class, label = tostring(date.day) }
+        end
+        list[#list + 1] = { key = tostring(week), days = days }
+    end
+    weeks = list
+end)
+forecast = {}
+effect(function()
+    local list = {}
+    for index, day in weather_model.daily(12) do
+        list[index] = { key = index, name = mesh.locale.format_weekday(math.floor(day.time), "short"), icon = day.icon, high = day.high_short, low = day.low_short }
+    end
+    forecast = list
+end)
 memory_label = "—"
 effect(function()
     local mem = system_model.memory()
@@ -306,7 +564,7 @@ end)
    comes before the classes that refine it. */
 text { height: auto; }
 button { padding: 8px 12px; border-radius: var(--radius-full); background: var(--color-surface-container); color: var(--color-on-surface); }
-.desktop { width: 100%; height: 100%; padding: 20px; gap: 18px; background: var(--color-surface); color: var(--color-on-surface); exclusive-zone: none; }
+.desktop { position: relative; width: 100%; height: 100%; padding: 20px; gap: 18px; background: var(--color-surface); color: var(--color-on-surface); exclusive-zone: none; }
 .toolbar { width: 100%; height: 60px; padding: 8px 18px; gap: 12px; align-items: center; border-radius: var(--radius-full); background: var(--color-surface-container-high); }
 .toolbar-title, .picker-title { font-size: 20px; font-weight: 600; }
 .spacer { flex-grow: 1; }
@@ -317,30 +575,47 @@ button { padding: 8px 12px; border-radius: var(--radius-full); background: var(-
 .quick-slot { width: 40px; height: 40px; justify-content: center; align-items: center; flex-shrink: 0; }
 .rail { width: 76px; height: fit-content; align-self: flex-start; padding: 8px; gap: 12px; border-radius: var(--radius-full); background: var(--color-surface-container-high); }
 .canvas { flex-grow: 1; flex-basis: 0; min-width: 0; height: 100%; padding: 24px; border-radius: 32px; background: var(--color-surface-container-low); }
-.widget-grid { position: relative; width: 100%; flex-shrink: 0; }
+.grid-frame { width: 100%; flex-shrink: 0; }
+.widget-grid { position: relative; flex-shrink: 0; transform-origin: 0% 0%; transition: none; }
 .widget { position: absolute; padding: 18px; gap: 12px; border-radius: 28px; background: var(--color-secondary-container); color: var(--color-on-secondary-container); overflow: hidden; }
 .widget-editing { outline: 1px solid var(--color-outline-variant); }
 /* Readings arrive every two seconds; gliding between them repaints the whole
    desktop surface for most of that time. */
 .widget progress, .widget progress::fill { transition: none; }
 .widget-dragging { transition: none; opacity: 0.86; box-shadow: var(--elevation-lg); z-index: 2; }
-.drop-target { position: absolute; border-radius: 28px; border: 2px dashed var(--color-primary); background: var(--color-primary-container); opacity: 0.4; transition: none; }
+.drop-target { position: absolute; border-radius: 28px; border: 2px dashed var(--color-primary); background: var(--color-primary-container); opacity: 0.7; transition: none; }
 .widget-title { font-weight: 600; }
 .chip { width: 32px; height: 32px; padding: 0; justify-content: center; align-items: center; flex-shrink: 0; background: var(--color-surface-container-high); }
+.widget-sizes { width: 100%; height: 32px; flex-shrink: 0; align-items: center; gap: 4px; }
+.size-value { min-width: 12px; text-align: center; font-weight: 600; }
+.minus { width: 10px; height: 2px; background: var(--color-on-surface); }
+.size-corner { width: 12px; height: 12px; border-right: 2px solid var(--color-on-surface); border-bottom: 2px solid var(--color-on-surface); border-radius: 0 0 4px 0; }
+.drag-ghost { position: absolute; z-index: 5; height: 44px; padding: 0 16px; gap: 8px; align-items: center; border-radius: var(--radius-full); background: var(--color-primary-container); color: var(--color-on-primary-container); box-shadow: var(--elevation-lg); pointer-events: none; transition: none; }
+button:disabled { opacity: 0.5; }
 .tool { height: 40px; padding: 0 16px; gap: 8px; align-items: center; }
 .tool-done { background: var(--color-primary); color: var(--color-on-primary); }
-.status { flex-shrink: 1; min-width: 0; color: var(--color-on-surface-variant); }
+.status { flex-shrink: 1; min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; color: var(--color-on-surface-variant); }
 .empty { position: absolute; left: 0; top: 0; }
 .widget-heading { width: 100%; height: 32px; align-items: center; gap: 6px; }
 .widget-content, .clock-content { width: 100%; flex-grow: 1; min-height: 0; justify-content: center; gap: 8px; }
 .media-controls { gap: 8px; }
 .clock-time { font-size: 48px; font-weight: 600; }
 .metric { font-size: 44px; font-weight: 600; }
+.month { gap: 2px; }
+.month-name { font-size: 18px; font-weight: 600; }
+.week { width: 100%; flex-grow: 1; flex-basis: 0; min-height: 0; max-height: 40px; }
+.day { flex-grow: 1; flex-basis: 0; min-width: 0; height: 100%; justify-content: center; align-items: center; border-radius: var(--radius-full); }
+.day-label { font-size: 12px; }
+.day-name, .day-outside { opacity: 0.6; }
+.day-today { background: var(--color-primary); color: var(--color-on-primary); }
+.forecast-day { width: 100%; align-items: center; gap: 8px; }
+.forecast-name { width: 48px; font-weight: 600; }
+.forecast-low { opacity: 0.7; }
 .media-title { font-size: 24px; white-space: normal; }
 .picker { width: 300px; height: 100%; padding: 20px; gap: 18px; border-radius: 28px; background: var(--color-surface-container-high); overflow-y: auto; }
 .picker-head { width: 100%; align-items: center; gap: 10px; }
 .picker-choice { width: 100%; padding: 12px; gap: 12px; align-items: center; background: var(--color-surface-container); border-radius: 20px; }
-.preview { width: 64px; height: 64px; flex-shrink: 0; justify-content: center; align-items: center; gap: 2px; border-radius: 18px; background: var(--color-secondary-container); color: var(--color-on-secondary-container); }
+.preview { width: 64px; height: 64px; padding: 0; flex-direction: column; flex-shrink: 0; justify-content: center; align-items: center; gap: 2px; border-radius: 18px; background: var(--color-secondary-container); color: var(--color-on-secondary-container); }
 .preview-size { font-size: 11px; font-weight: 600; }
 .choice-copy { flex-grow: 1; flex-basis: 0; min-width: 0; gap: 2px; }
 .choice-name { font-weight: 600; }
@@ -355,6 +630,7 @@ button { padding: 8px 12px; border-radius: var(--radius-full); background: var(-
 .running { background: var(--color-primary-container); color: var(--color-on-primary-container); }
 button:hover { background: var(--color-primary-container); color: var(--color-on-primary-container); }
 button:focus-visible { outline: 2px solid var(--color-primary); }
-@container (max-width: 1000px) { .picker { width: 240px; } .canvas { padding: 12px; } .desktop { padding: 12px; gap: 12px; } }
-@container (max-width: 700px) { .workspace { flex-direction: column; } .rail { width: 100%; height: 44px; flex-direction: row; } .picker { width: 100%; height: 240px; } .toolbar-title { display: none; } .toolbar { gap: 4px; padding: 8px; } }
+.picker input { width: 100%; height: 40px; flex-shrink: 0; }
+@container (max-width: 1000px) { .quick-editing { display: none; } .preview { width: 48px; height: 56px; } .picker-choice { gap: 8px; } .picker { width: 240px; padding: 14px; } .canvas { padding: 12px; } .desktop { padding: 12px; gap: 12px; } }
+@container (max-width: 700px) { .workspace { flex-direction: column; } .rail { width: 100%; height: 48px; flex-direction: row; } .rail-button { height: 32px; padding: 0 12px; flex-direction: row; justify-content: center; } .picker { width: 100%; height: 240px; } .toolbar-title { display: none; } .toolbar { gap: 4px; padding: 8px; } .tool { padding: 0 10px; } }
 </style>

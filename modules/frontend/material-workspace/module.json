@@ -97,6 +97,49 @@
             "kind": "shortcut",
             "key": "Escape"
           }
+        },
+        "undo": {
+          "label": {
+            "t": "keybind.undo.label",
+            "fallback": "Undo"
+          },
+          "description": {
+            "t": "keybind.undo.description",
+            "fallback": "Undo the last change to the widget layout while editing"
+          },
+          "category": {
+            "t": "keybind.category",
+            "fallback": "Desktop"
+          },
+          "trigger": {
+            "kind": "shortcut",
+            "key": "z",
+            "modifiers": [
+              "ctrl"
+            ]
+          }
+        },
+        "redo": {
+          "label": {
+            "t": "keybind.redo.label",
+            "fallback": "Redo"
+          },
+          "description": {
+            "t": "keybind.redo.description",
+            "fallback": "Repeat the undone change to the widget layout while editing"
+          },
+          "category": {
+            "t": "keybind.category",
+            "fallback": "Desktop"
+          },
+          "trigger": {
+            "kind": "shortcut",
+            "key": "z",
+            "modifiers": [
+              "ctrl",
+              "shift"
+            ]
+          }
         }
       }
     }
