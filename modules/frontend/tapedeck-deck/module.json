@@ -24,6 +24,7 @@
         "@mesh/clock": ">=0.1.0",
         "@mesh/power": ">=0.1.0",
         "@mesh/audio": ">=0.1.0",
+        "@mesh/volume-mixer": ">=0.1.0",
         "@mesh/notifications": ">=0.1.0",
         "@mesh/app-launcher": ">=0.1.0",
         "@mesh/profile-switcher": ">=0.1.0"
@@ -76,6 +77,7 @@
         "deck.tape": "#3a2417",
         "deck.reel": "#f1ece0",
         "deck.window": "linear-gradient(to bottom, #15161a, #0b0b0d)",
+        "deck.recess": "#00000018",
         "deck.lcd": "#0e1410",
         "deck.lcd.text": "#9dff6e"
       }
