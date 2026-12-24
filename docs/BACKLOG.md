@@ -540,7 +540,6 @@ of payoff.
 - [ ] `el:click()` does nothing on links inside a Prose note popover in component tests, while `el:tap()` works. Not investigated.
 - [ ] `ledger-workspace` hides its do-not-disturb button when there are no letters, so a hold cannot be released there.
 - [ ] Check that `zenith-dashboard`'s one-second track ticker stops while the dashboard is hidden.
-- [ ] Finish the remaining shell artboard details: Tapedeck's file shortcuts and the context-menu and dialog treatments. [Design](../.planning/todos/pending/2026-11-08-settings-and-shell-surfaces.md).
 - [ ] Owner approval: `service.wm.control` for `@mesh/window-switcher` in `config/module.json`; without it Enter activates the window's application instead of the exact window.
 - [ ] Check `@mesh/window-switcher` on live Hyprland: `focus_window` over the request socket, and order and selection while the overlay holds keyboard focus. Only mocked so far.
 - [ ] Give market quotes a typed `mesh.quotes` interface and move Orbit's and Dark Modern's market cards to it; `mesh.insights.cards` is an untyped JSON string that names neither instrument nor window.
@@ -641,3 +640,9 @@ From source review only; nothing here was reproduced.
 - [ ] mpris-media samples straight after "playerctl position", before most players apply the seek; while paused the next sample is 10-60 s away, so a seek control falls back to the old position after 5 s. Resample about 300 ms after a seek.
 - [ ] Move media-card's seek reconciliation onto media.seeker() from @mesh/media/model (not done: glass-widgets is outside the island lane).
 - [ ] The island's compositor-glass effect called mesh.wm set_glass_enabled again after wm state publications in component tests (4 calls in one short test); each is a hyprctl eval on a real desktop. Check with a real provider and call it only when the wanted value changes.
+- [ ] Owner: approve or decline @mesh/xdg-places' optional xdg-open grant (High) in config/module.json; until then Tapedeck's tapes list and manage shortcuts but open answers open_not_permitted. Then try it on live Hyprland: right-click, focus return, a real open.
+- [ ] Host API to open a path with its default application (exec.open-path → mesh.open_path, or file arguments for mesh.launch_app). @mesh/xdg-places uses a fixed sh script around xdg-open because launch_app takes no files and mesh.dbus_call cannot pass the fd the portal's OpenFile needs.
+- [ ] Move the hand-drawn confirmations and menus (Tapedeck session menu, power menus, tray drill-down, Settings keep/revert) onto @mesh/overlay-kit and give Paper, Nocturne, Bubblegum and Liquid Glass a first consumer; only Tapedeck's rack uses the kit.
+- [ ] Accessible names: visible text outranks aria-label on every element, so a popover, menu or dialog is named by all its text. Decide whether an authored aria-label should win on containers.
+- [ ] Script-opened grab="click" popovers get no xdg_popup grab on wlroots ("without a live triggering seat/serial"); record aux-press and key serials or document the limit.
+- [ ] @mesh/bubblegum-cards roots at height: 100% on a floating side surface, which pinned the Tapedeck rack at its first measured height and clipped later content; check the cards when tasks are added.
