@@ -126,6 +126,7 @@ impl Shell {
         if source.trim().is_empty() {
             return Err(package_error("module source cannot be empty"));
         }
+        self.require_settled_activation()?;
 
         let graph_path = self.installed_module_graph_path();
         let config_dir = graph_path
@@ -190,12 +191,25 @@ impl Shell {
         Ok(requests)
     }
 
+    /// Installing and uninstalling replace the live graph and then activate it,
+    /// which must not happen under a transition that was prepared against the
+    /// graph being replaced.
+    fn require_settled_activation(&self) -> Result<(), ShellRunError> {
+        if self.graph_reconciliation_blocked() {
+            return Err(package_error(
+                "another profile, provider or settings change is still being applied; try again when it has finished",
+            ));
+        }
+        Ok(())
+    }
+
     pub(in crate::shell) fn apply_uninstall_module(
         &mut self,
         module_id: &str,
         force: bool,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         ModuleId::parse(module_id).map_err(|error| package_error(error.to_string()))?;
+        self.require_settled_activation()?;
 
         let graph_path = self.installed_module_graph_path();
         let config_dir = graph_path

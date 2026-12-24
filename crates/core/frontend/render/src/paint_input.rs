@@ -127,6 +127,8 @@ fn hash_material(style: &ComputedStyle) -> u64 {
     backdrop.dispersion.to_bits().hash(&mut hasher);
     backdrop.grain.to_bits().hash(&mut hasher);
     backdrop.reflection.to_bits().hash(&mut hasher);
+    backdrop.saturate.map(f32::to_bits).hash(&mut hasher);
+    backdrop.brightness.map(f32::to_bits).hash(&mut hasher);
     hasher.finish()
 }
 

@@ -37,6 +37,7 @@
   "dims.vol_hint": "Hlasitosť {value} %. Kliknutím stlmíte, posúvaním upravíte",
   "dims.vol_muted_hint": "Stlmené. Kliknutím zrušíte stlmenie",
   "dims.cpu_hint": "Zaťaženie procesora {value} %",
+  "dims.cpu_unavailable": "Zaťaženie procesora: systémová služba nie je dostupná",
   "tb.label": "Popisové pole",
   "tb.project": "PROJEKT",
   "tb.project_name": "PRACOVISKO MESH",

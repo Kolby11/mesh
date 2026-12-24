@@ -5,32 +5,32 @@
             <row class="ct-note">
                 <text class="ct-note-num">1.</text>
                 <column class="ct-note-body">
-                    <text class="ct-note-text">{media_line}</text>
+                    <text class="ct-note-text">{note.line}</text>
                     <row class="ct-transport">
-                        <button class="ct-key" disabled={not media_ready} onclick={onPrevious} title={t("media.previous")} aria-label={t("media.previous")}>
+                        <button class="ct-key" disabled={not note.ready} onclick={onPrevious} title={t("media.previous")} aria-label={t("media.previous")}>
                             <icon class="ct-key-glyph" name="media-skip-backward" size="16" />
                         </button>
-                        <button class="ct-key ct-key-wide" disabled={not media_ready} onclick={onPlayPause} title={playing and t("media.pause") or t("media.play")} aria-label={playing and t("media.pause") or t("media.play")} aria-pressed={playing}>
-                            <icon class="ct-key-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="16" />
-                            <text class="ct-key-text">{playing and t("media.pause") or t("media.play")}</text>
+                        <button class="ct-key ct-key-wide" disabled={not note.ready} onclick={onPlayPause} title={note.toggle} aria-label={note.toggle} aria-pressed={note.playing}>
+                            <icon class="ct-key-glyph" name={note.icon} size="16" />
+                            <text class="ct-key-text">{note.toggle}</text>
                         </button>
-                        <button class="ct-key" disabled={not media_ready} onclick={onNext} title={t("media.next")} aria-label={t("media.next")}>
+                        <button class="ct-key" disabled={not note.ready} onclick={onNext} title={t("media.next")} aria-label={t("media.next")}>
                             <icon class="ct-key-glyph" name="media-skip-forward" size="16" />
                         </button>
-                        <row class="ct-progress" aria-hidden="true" hidden={not media_ready}>
-                            <box class="ct-progress-ext" />
-                            <box class="ct-progress-run" style:width={progress_width} />
-                            <shape class="ct-progress-tip" type="polygon" points="0,0 100,50 0,100" />
-                            <text class="ct-progress-text">{progress_label}</text>
+                        <row class="ct-progress" hidden={not note.ready}>
+                            <box class="ct-progress-ext" aria-hidden="true" />
+                            <box class="ct-progress-run" style:width={note.width} aria-hidden="true" />
+                            <shape class="ct-progress-tip" type="polygon" points="0,0 100,50 0,100" aria-hidden="true" />
+                            <text class="ct-progress-text">{note.time}</text>
                         </row>
                     </row>
                 </column>
             </row>
             <row class="ct-note">
                 <text class="ct-note-num">2.</text>
-                <button class="ct-revisions" ref="cyRevisions" class:ct-revisions-open={revisions_count > 0} aria-haspopup="true" title={t("notes.revisions_open")} aria-label={revisions_line}>
-                    <text class="ct-note-text" class:ct-alert-text={revisions_count > 0}>{revisions_line}</text>
-                    <text class="ct-cloud" hidden={revisions_count == 0}>{revisions_count}</text>
+                <button class="ct-revisions" ref="cyRevisions" class:ct-revisions-open={inbox.count > 0} aria-haspopup="true" title={t("notes.revisions_open")} aria-label={revisions_line}>
+                    <text class="ct-note-text" class:ct-alert-text={inbox.count > 0}>{revisions_line}</text>
+                    <text class="ct-cloud" hidden={inbox.count == 0}>{inbox.count}</text>
                     <Revisions />
                 </button>
             </row>
@@ -83,7 +83,7 @@
                 </column>
                 <column class="tb-cell tb-fixed tb-last" title={date_full}>
                     <text class="tb-label">{t("tb.time")}</text>
-                    <text class="tb-time">{time_label}</text>
+                    <text class="tb-time">{time.time}</text>
                 </column>
             </row>
             <row class="tb-row">
@@ -104,13 +104,13 @@
                 </column>
             </row>
             <row class="tb-row tb-row-last">
-                <button class="tb-cell tb-key tb-net" onclick={openSettings} title={network_hint .. " · " .. t("tb.settings_hint")} aria-label={t("tb.net") .. " " .. network_label .. ". " .. t("tb.settings_hint")}>
+                <button class="tb-cell tb-key tb-net" onclick={openSettings} title={net.hint .. " · " .. t("tb.settings_hint")} aria-label={t("tb.net") .. " " .. net.label .. ". " .. t("tb.settings_hint")}>
                     <text class="tb-label">{t("tb.net")}</text>
-                    <text class="tb-value">{network_label}</text>
+                    <text class="tb-value">{net.label}</text>
                 </button>
-                <button class="tb-cell tb-key tb-pwr" class:tb-alert={battery_low} onclick={openSettings} title={battery_hint .. " · " .. t("tb.settings_hint")} aria-label={t("tb.pwr") .. " " .. battery_label .. ". " .. t("tb.settings_hint")}>
+                <button class="tb-cell tb-key tb-pwr" class:tb-alert={pwr.low} onclick={openSettings} title={pwr.hint .. " · " .. t("tb.settings_hint")} aria-label={t("tb.pwr") .. " " .. pwr.label .. ". " .. t("tb.settings_hint")}>
                     <text class="tb-label">{t("tb.pwr")}</text>
-                    <text class="tb-value" class:ct-alert-text={battery_low}>{battery_label}</text>
+                    <text class="tb-value" class:ct-alert-text={pwr.low}>{pwr.label}</text>
                 </button>
                 <button class="tb-cell tb-index" ref="glassLauncher" aria-haspopup="true" title={t("tb.index_hint")} aria-label={t("tb.index_hint")}>
                     <text class="tb-label">{t("tb.index")}</text>
@@ -151,7 +151,6 @@ local clock_model = require("@mesh/clock/model")
 local AudioPopover = require("@mesh/audio-popover")
 local BrightnessControl = require("@mesh/brightness-widget")
 local DndControl = require("@mesh/dnd-widget")
-local t = import("mesh.i18n", "t")
 local workspaces = require("@mesh/workspaces/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
@@ -163,175 +162,166 @@ local system_model = require("@mesh/system/model")
 local SLOTS = 5
 local DIM_MIN, DIM_SPAN = 46, 190
 
-sheets = {}
-sheets_of = ""
-time_label = "00:00"
-date_label = ""
-date_full = ""
-network_label = ""
-network_hint = ""
-battery_label = ""
-battery_hint = ""
-battery_low = false
-meters = {}
-vol_meter = { label = "", width = "0px", caption = "", hint = "", alert = false }
-media_ready = false
-media_line = ""
-playing = false
-progress_width = "0px"
-progress_label = ""
-revisions_count = 0
-revisions_line = ""
-
 local function upper(value)
     return mesh.locale.upper(tostring(value or ""))
 end
 
-effect(function()
-    local items = workspaces.list({ min_slots = SLOTS, max_slots = 9 })
+sheets = computed(function()
     local list = {}
-    for _, workspace in items do
+    for _, workspace in workspaces.list({ min_slots = SLOTS, max_slots = 9 }) do
         list[#list + 1] = {
             id = workspace.id,
             number = string.format("%02d", workspace.id),
-            label = t("tb.sheet_n", { id = tostring(workspace.id) }),
+            label = t("tb.sheet_n", { id = workspace.id }),
             active = workspace.active,
             occupied = workspace.occupied,
         }
     end
-    sheets = list
-    sheets_of = t("tb.of", { total = string.format("%02d", #items) })
+    return list
 end)
 
-effect(function()
+sheets_of = computed(function()
+    return t("tb.of", { total = string.format("%02d", #sheets) })
+end)
+
+net = computed(function()
     local link = network.status()
     if not link.connected then
-        network_label = t("net.none")
-        network_hint = t("net.none_hint")
+        return { label = t("net.none"), hint = t("net.none_hint") }
     elseif link.kind == "ethernet" then
-        network_label = t("net.wired")
-        network_hint = link.interface
-    else
-        local name = link.ssid ~= "" and link.ssid or t("net.wifi")
-        network_label = upper(name) .. " · " .. tostring(link.strength) .. "%"
-        network_hint = t("net.wifi_hint", { name = name, signal = tostring(link.strength) })
+        return { label = t("net.wired"), hint = link.interface }
     end
+    local name = link.ssid ~= "" and link.ssid or t("net.wifi")
+    return {
+        label = upper(name) .. " · " .. mesh.locale.format_percent(link.strength),
+        hint = t("net.wifi_hint", { name = name, signal = link.strength }),
+    }
 end)
 
-effect(function()
-    local cell = power.battery()
-    battery_low = cell.low
+cell = computed(power.battery)
+
+pwr = computed(function()
     if not cell.present then
-        battery_label = t("pwr.mains")
-        battery_hint = t("pwr.mains_hint")
-        return
+        return { label = t("pwr.mains"), hint = t("pwr.mains_hint"), low = false }
     end
     local level = cell.percent
-    battery_label = tostring(level) .. "%" .. (cell.charging and (" · " .. t("pwr.charging")) or "")
-    battery_hint = t(cell.charging and "pwr.hint_charging" or "pwr.hint", { value = tostring(level) })
+    return {
+        label = mesh.locale.format_percent(level) .. (cell.charging and (" · " .. t("pwr.charging")) or ""),
+        hint = t(cell.charging and "pwr.hint_charging" or "pwr.hint", { value = level }),
+        low = cell.low,
+    }
 end)
 
 local function dimension_width(percent)
     return string.format("%dpx", math.floor(DIM_MIN + DIM_SPAN * math.clamp(percent, 0, 100) / 100 + 0.5))
 end
 
-effect(function()
-    local list = {}
+vol_meter = computed(function()
     local output = audio.volume()
     local volume, muted = output.percent, output.muted
-    vol_meter = {
+    return {
         label = t("dims.vol"),
         width = dimension_width(output.level),
-        caption = not output.available and "—" or muted and t("dims.muted") or (tostring(volume) .. " %"),
-        hint = not output.available and t("dims.vol_unavailable") or muted and t("dims.vol_muted_hint") or t("dims.vol_hint", { value = tostring(volume) }),
+        caption = not output.available and "—" or muted and t("dims.muted") or (volume .. " %"),
+        hint = not output.available and t("dims.vol_unavailable") or muted and t("dims.vol_muted_hint") or t("dims.vol_hint", { value = volume }),
         alert = muted,
     }
-    local cell = power.battery()
-    local on_battery = cell.present
-    local level = on_battery and cell.percent or 100
-    list[#list + 1] = {
-        id = "pwr",
-        label = t("dims.pwr"),
-        width = dimension_width(level),
-        caption = on_battery and (tostring(level) .. " %") or t("dims.mains"),
-        hint = battery_hint,
-        alert = cell.low,
-    }
+end)
+
+meters = computed(function()
+    local level = cell.present and cell.percent or 100
     local cpu = system_model.cpu()
-    list[#list + 1] = {
-        id = "cpu",
-        label = t("dims.cpu"),
-        width = dimension_width(cpu.percent),
-        caption = cpu.available and (tostring(cpu.percent) .. " %") or "—",
-        hint = t("dims.cpu_hint", { value = tostring(cpu.percent) }),
-        alert = cpu.state == "high",
+    return {
+        {
+            id = "pwr",
+            label = t("dims.pwr"),
+            width = dimension_width(level),
+            caption = cell.present and (level .. " %") or t("dims.mains"),
+            hint = pwr.hint,
+            alert = cell.low,
+        },
+        {
+            id = "cpu",
+            label = t("dims.cpu"),
+            width = dimension_width(cpu.percent),
+            caption = cpu.available and (cpu.percent .. " %") or "—",
+            hint = cpu.available and t("dims.cpu_hint", { value = cpu.percent }) or t("dims.cpu_unavailable"),
+            alert = cpu.state == "high",
+        },
     }
-    meters = list
 end)
 
-local function refresh_progress()
-    local track = media.now_playing()
-    local position, length = track.position, track.length
-    if not media_ready or length <= 0 then
-        progress_width = "0px"
-        progress_label = ""
-        return
-    end
-    progress_width = string.format("%dpx", math.floor(150 * position / length + 0.5))
-    progress_label = media.duration(position) .. " / " .. media.duration(length)
-end
+playing = computed(function()
+    return media.now_playing().playing
+end)
 
+-- The service publishes a position only when it changes, so the elapsed time
+-- needs its own ticker.
+position_tick = 0
 effect(function()
+    if playing then
+        local ticker = task.every(1000, function() position_tick += 1 end)
+        return function() ticker:cancel() end
+    end
+end)
+
+note = computed(function()
+    local _ = position_tick
     local track = media.now_playing()
-    media_ready = track.has_track
-    playing = track.playing
-    if media_ready then
-        local artist = track.artist ~= "" and (" — " .. upper(track.artist)) or ""
-        media_line = t("media.line", { title = upper(track.title) }) .. artist
-    else
-        media_line = t("media.silent")
+    if not track.has_track then
+        return {
+            ready = false, playing = false, icon = track.icon, toggle = t("media.play"),
+            line = t("media.silent"), time = "", width = "0px",
+        }
     end
-    refresh_progress()
+    local elapsed, width = "", "0px"
+    if track.length > 0 then
+        elapsed = media.duration(track.position) .. " / " .. media.duration(track.length)
+        width = string.format("%dpx", math.floor(150 * track.position / track.length + 0.5))
+    end
+    return {
+        ready = true,
+        playing = track.playing,
+        icon = track.icon,
+        toggle = t(track.playing and "media.pause" or "media.play"),
+        line = t("media.line", { title = upper(track.title) }) .. (track.artist ~= "" and (" — " .. upper(track.artist)) or ""),
+        time = elapsed,
+        width = width,
+    }
 end)
 
-effect(function()
-    local status = notifications.status()
-    revisions_count = status.count
-    if status.count == 0 then
-        revisions_line = t("notes.no_revisions")
-    else
-        local latest = notifications.list({ limit = 1 })[1]
-        local summary = latest and (latest.summary ~= "" and latest.summary or latest.app_name) or ""
-        revisions_line = t("notes.revisions", { count = tostring(status.count), latest = upper(summary) })
+inbox = computed(notifications.status)
+
+revisions_line = computed(function()
+    if inbox.count == 0 then
+        return t("notes.no_revisions")
     end
+    local latest = notifications.list({ limit = 1 })[1]
+    local summary = latest and (latest.summary ~= "" and latest.summary or latest.app_name) or ""
+    return t("notes.revisions", { count = inbox.count, latest = upper(summary) })
 end)
 
-local function tick()
-    local parts = clock_model.parts()
-    time_label = parts.time
-    date_label = string.format("%s.%s.%04d", parts.dd, parts.mo, parts.year)
-    date_full = mesh.locale.format_date(parts.now, "full")
-end
+now = os.time()
+task.every(60000, function() now = os.time() end, { align = "minute" })
 
-tick()
-task.every(60000, tick, { align = "minute" })
-
-task.every(1000, function() if playing then refresh_progress() end end)
+time = computed(function() return clock_model.parts(now) end)
+date_label = computed(function() return string.format("%s.%s.%04d", time.dd, time.mo, time.year) end)
+date_full = computed(function() return mesh.locale.format_date(now, "full") end)
 
 function onSheet(id)
     workspaces.focus(id)
 end
 
 function onPrevious()
-    if media_ready then media.previous() end
+    if note.ready then media.previous() end
 end
 
 function onPlayPause()
-    if media_ready then media.toggle() end
+    if note.ready then media.toggle() end
 end
 
 function onNext()
-    if media_ready then media.next() end
+    if note.ready then media.next() end
 end
 
 function openSettings()
@@ -610,7 +600,7 @@ end
 
     .tb-last { border-right-width: 0; }
     .tb-grow { flex-grow: 1; flex-basis: 0; }
-    .tb-fixed { width: 150px; }
+    .tb-fixed { width: 172px; align-items: flex-start; }
     .tb-net { width: 170px; }
     .tb-pwr { width: 120px; }
     .tb-index { width: 112px; align-items: flex-start; border-width: 0 1px 0 0; }

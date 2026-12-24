@@ -17,6 +17,7 @@ struct TileKey {
     rect: [u32; 4],
     radii: [u32; 4],
     filter: [u32; 7],
+    tone: [Option<u32>; 2],
     phase: [u32; 2],
 }
 
@@ -88,6 +89,7 @@ pub(super) fn draw(
             filter.reflection,
         ]
         .map(f32::to_bits),
+        tone: [filter.saturate, filter.brightness].map(|amount| amount.map(f32::to_bits)),
         phase: [phase.0.to_bits(), phase.1.to_bits()],
     };
     let tile = TILES.with(|tiles| {

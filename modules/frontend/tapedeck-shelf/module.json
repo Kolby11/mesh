@@ -1,0 +1,89 @@
+{
+  "name": "@mesh/tapedeck-shelf",
+  "version": "0.1.0",
+  "description": "A rack of cassettes on the desktop: each tape is a shortcut to one of the user's folders or a chosen file, opened with a click and managed from its context menu.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.places": ">=1.0"
+      },
+      "modules": {
+        "@mesh/overlay-kit": ">=0.1.0"
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.places.read",
+        "service.places.control",
+        "service.places.open"
+      ]
+    },
+    "theme": {
+      "tokens": {
+        "shelf.shell": "linear-gradient(to bottom, #3d3f44, #26272b)",
+        "shelf.shell.edge": "#0b0b0d",
+        "shelf.shell.rim": "rgba(255, 255, 255, 0.1)",
+        "shelf.shadow": "0 6px 14px rgba(0, 0, 0, 0.55)",
+        "shelf.label": "linear-gradient(to bottom, #f6efdc, #efe3c3)",
+        "shelf.ink": "#23305e",
+        "shelf.ink.soft": "#55585d",
+        "shelf.stripe": "#d1502b",
+        "shelf.stripe.media": "#2f6f8a",
+        "shelf.stripe.custom": "#3f8a3a",
+        "shelf.stripe.file": "#7a4fa0",
+        "shelf.window": "linear-gradient(to bottom, #15161a, #0b0b0d)",
+        "shelf.reel": "#f1ece0",
+        "shelf.tape": "#3a2417",
+        "shelf.focus": "#ffb347",
+        "shelf.blank": "rgba(246, 239, 220, 0.16)",
+        "shelf.blank.ink": "#f3c46a",
+        "shelf.lcd": "#0e1410",
+        "shelf.lcd.text": "#9dff6e",
+        "shelf.name.font": "TeX Gyre Chorus",
+        "shelf.code.font": "var(--typography-family)",
+        "shelf.name.style": "italic",
+        "shelf.name.size": "17px",
+        "shelf.lcd.font": "DejaVu Sans Mono"
+      }
+    },
+    "surface": {
+      "anchor": "left",
+      "layer": "bottom",
+      "keyboard_mode": "on_demand",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Cassette shortcut rack"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "region"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    }
+  }
+}

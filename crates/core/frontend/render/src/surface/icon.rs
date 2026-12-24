@@ -22,7 +22,7 @@ use mesh_core_resources::blob::{
 };
 use mesh_core_resources::frame::{FRAME_SCHEME, LiveFrame};
 use mesh_core_resources::{
-    ResourceByteReservation, ResourceFingerprint, resource_fingerprint, resource_revision,
+    ResourceByteBudget, ResourceByteReservation, ResourceFingerprint, resource_fingerprint, resource_revision,
 };
 #[cfg(not(test))]
 use skia_safe::PaintStyle;
@@ -161,23 +161,78 @@ struct IconRasterQueue {
     receiver: Receiver<RasterJobResult>,
     pending: PendingResourceConsumers<RasterCacheKey>,
     ready: HashMap<RasterCacheKey, (RasterVariant, ResourceByteReservation)>,
+    failed: FailedResources<RasterCacheKey>,
+}
+
+/// Jobs that ran and produced nothing. The key carries the source's identity
+/// and freshness, so a changed file is a different key and is tried again;
+/// without this every paint of a broken file resubmits its job.
+struct FailedResources<K>(HashSet<K>);
+
+const FAILED_RESOURCE_CAPACITY: usize = 256;
+
+impl<K> Default for FailedResources<K> {
+    fn default() -> Self {
+        Self(HashSet::new())
+    }
+}
+
+impl<K: Eq + std::hash::Hash> FailedResources<K> {
+    fn insert(&mut self, key: K) {
+        if self.0.len() >= FAILED_RESOURCE_CAPACITY {
+            self.0.clear();
+        }
+        self.0.insert(key);
+    }
+
+    #[cfg_attr(test, allow(dead_code))]
+    fn contains(&self, key: &K) -> bool {
+        self.0.contains(key)
+    }
 }
 
 static ICON_RASTER_QUEUE: OnceLock<Mutex<IconRasterQueue>> = OnceLock::new();
 static ICON_RASTER_RESULTS_READY: AtomicBool = AtomicBool::new(false);
 
+enum ImageDecodeOutcome {
+    /// Holds its share of the decode budget until the result is published.
+    Decoded(skia_safe::Image, ResourceByteReservation),
+    /// The file has no usable pixels.
+    Failed,
+    /// Unpublished results fill the decode budget; the consumer asks again.
+    Deferred,
+    Cancelled,
+}
+
 struct ImageDecodeJobResult {
     key: ImageDecodeKey,
-    image: Option<skia_safe::Image>,
-    cancelled: bool,
-    _budget: ResourceByteReservation,
+    outcome: ImageDecodeOutcome,
+}
+
+struct ReadyImage {
+    image: skia_safe::Image,
+    published: std::time::Instant,
+}
+
+/// How long a decoded image waits for the paint that asked for it. The node
+/// may have been removed or hidden meanwhile, and nothing else would release
+/// the pixels.
+const READY_IMAGE_LIFETIME: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Decoded pixels in flight between the worker and publication. Kept apart
+/// from the broker's budget so a large picture cannot keep icons and glyphs
+/// from being prepared.
+fn image_decode_budget() -> &'static ResourceByteBudget {
+    static BUDGET: OnceLock<ResourceByteBudget> = OnceLock::new();
+    BUDGET.get_or_init(|| ResourceByteBudget::new(MAX_SOURCE_IMAGE_BYTES))
 }
 
 struct ImageDecodeQueue {
     result_sender: Sender<ImageDecodeJobResult>,
     receiver: Receiver<ImageDecodeJobResult>,
     pending: PendingResourceConsumers<ImageDecodeKey>,
-    ready: HashMap<ImageDecodeKey, (skia_safe::Image, ResourceByteReservation)>,
+    ready: HashMap<ImageDecodeKey, ReadyImage>,
+    failed: FailedResources<ImageDecodeKey>,
 }
 
 static IMAGE_DECODE_QUEUE: OnceLock<Mutex<ImageDecodeQueue>> = OnceLock::new();
@@ -224,6 +279,7 @@ fn icon_raster_queue() -> &'static Mutex<IconRasterQueue> {
             receiver: result_receiver,
             pending: PendingResourceConsumers::default(),
             ready: HashMap::new(),
+            failed: FailedResources::default(),
         })
     })
 }
@@ -236,6 +292,7 @@ fn image_decode_queue() -> &'static Mutex<ImageDecodeQueue> {
             receiver: result_receiver,
             pending: PendingResourceConsumers::default(),
             ready: HashMap::new(),
+            failed: FailedResources::default(),
         })
     })
 }
@@ -438,7 +495,9 @@ fn icon_raster_bytes(width: u32, height: u32) -> Option<usize> {
     (bytes <= MAX_ICON_RASTER_BYTES).then_some(bytes)
 }
 
-const IMAGE_DECODE_WORK_BYTES: usize = MAX_SOURCE_IMAGE_BYTES;
+/// The broker's charge for a queued decode; the decoded pixels are charged to
+/// [`image_decode_budget`] once their size is known.
+const IMAGE_DECODE_WORK_BYTES: usize = 64 * 1024;
 
 fn drain_image_decode_jobs() {
     let results = {
@@ -448,6 +507,9 @@ fn drain_image_decode_jobs() {
         let Ok(mut queue) = queue.lock() else {
             return;
         };
+        queue
+            .ready
+            .retain(|_, ready| ready.published.elapsed() < READY_IMAGE_LIFETIME);
         let mut results = Vec::new();
         while let Ok(result) = queue.receiver.try_recv() {
             let waiters = queue.pending.remove(&result.key);
@@ -461,17 +523,24 @@ fn drain_image_decode_jobs() {
         && let Ok(mut queue) = queue.lock()
     {
         for (result, waiters) in results {
-            if result.cancelled
-                || result.image.is_none()
-                || resource_fingerprint(&result.key.path) != Some(result.key.freshness)
-            {
-                continue;
+            match result.outcome {
+                ImageDecodeOutcome::Cancelled => continue,
+                ImageDecodeOutcome::Deferred => {}
+                // A file that changed during the decode is asked for again
+                // under its new freshness.
+                _ if resource_fingerprint(&result.key.path) != Some(result.key.freshness) => {}
+                ImageDecodeOutcome::Failed => queue.failed.insert(result.key),
+                ImageDecodeOutcome::Decoded(image, _budget) => {
+                    queue.ready.insert(
+                        result.key,
+                        ReadyImage {
+                            image,
+                            published: std::time::Instant::now(),
+                        },
+                    );
+                }
             }
             waiters.notify();
-            queue.ready.insert(
-                result.key,
-                (result.image.expect("image checked above"), result._budget),
-            );
             completed = true;
         }
     }
@@ -487,8 +556,8 @@ fn take_ready_image(key: &ImageDecodeKey) -> Option<skia_safe::Image> {
         .ok()?
         .ready
         .remove(key)
-        .and_then(|(image, _budget)| {
-            (resource_fingerprint(&key.path) == Some(key.freshness)).then_some(image)
+        .and_then(|ready| {
+            (resource_fingerprint(&key.path) == Some(key.freshness)).then_some(ready.image)
         })
 }
 
@@ -511,26 +580,26 @@ fn schedule_image_decode_job(key: ImageDecodeKey) -> Option<bool> {
     let scheduled = broker.submit(
         IMAGE_DECODE_WORK_BYTES,
         move |context: ResourceBrokerContext| {
-            let image = if context.is_current() {
-                decode_raster_image(&job_path)
+            let outcome = if context.is_current() {
+                decode_within_budget(&job_path)
             } else {
-                None
+                ImageDecodeOutcome::Cancelled
             };
-            let cancelled = !context.is_current();
-            let reservation = context.into_reservation();
+            let outcome = if context.is_current() {
+                outcome
+            } else {
+                ImageDecodeOutcome::Cancelled
+            };
+            let _reservation = context.into_reservation();
             let _ = result_sender.send(ImageDecodeJobResult {
                 key: result_key,
-                image: if cancelled { None } else { image },
-                cancelled,
-                _budget: reservation,
+                outcome,
             });
         },
-        move |reservation| {
+        move |_reservation| {
             let _ = cancellation_sender.send(ImageDecodeJobResult {
                 key: cancellation_key,
-                image: None,
-                cancelled: true,
-                _budget: reservation,
+                outcome: ImageDecodeOutcome::Cancelled,
             });
         },
     );
@@ -538,12 +607,27 @@ fn schedule_image_decode_job(key: ImageDecodeKey) -> Option<bool> {
         Some(true) => Some(true),
         Some(false) => {
             queue.pending.remove(&key);
+            drop(queue);
+            broker.retry_after_next_completion();
             Some(false)
         }
         None => {
             queue.pending.remove(&key);
             None
         }
+    }
+}
+
+fn decode_within_budget(path: &Path) -> ImageDecodeOutcome {
+    let Some(source) = RasterSourceFile::open(path) else {
+        return ImageDecodeOutcome::Failed;
+    };
+    let Some(reservation) = image_decode_budget().try_reserve(source.decoded_bytes()) else {
+        return ImageDecodeOutcome::Deferred;
+    };
+    match reported(path, source.decode()) {
+        Some(image) => ImageDecodeOutcome::Decoded(image, reservation),
+        None => ImageDecodeOutcome::Failed,
     }
 }
 
@@ -602,6 +686,11 @@ fn drain_icon_raster_jobs() {
         profiling::record_icon_image_raster(result.elapsed);
         let Some(variant) = result.variant else {
             tracing::debug!(target: "mesh_icon_trace", icon = %result.key.source_identity.display(), width = result.key.width, height = result.key.height, "raster job produced no pixels");
+            if let Ok(mut queue) = icon_raster_queue().lock() {
+                queue.failed.insert(result.key);
+            }
+            waiters.notify();
+            completed = true;
             continue;
         };
         waiters.notify();
@@ -764,6 +853,15 @@ pub fn release_unreferenced_images() -> usize {
     {
         released += cache.retain(|_, variant| !image_is_unique(&variant.image));
     }
+    if let Some(queue) = IMAGE_DECODE_QUEUE.get()
+        && let Ok(mut queue) = queue.lock()
+    {
+        released += queue
+            .ready
+            .drain()
+            .map(|(_, ready)| super::rgba_residency_bytes(&ready.image))
+            .sum::<usize>();
+    }
     released
 }
 
@@ -809,20 +907,17 @@ fn source_identity_cache() -> &'static Mutex<ByteLruCache<Arc<Path>, CachedSourc
     })
 }
 
-fn decode_raster_image(path: &Path) -> Option<skia_safe::Image> {
-    let reader = image::io::Reader::open(path).ok()?;
-    match decode_opened_raster_image(reader) {
-        Ok(image) => Some(image),
-        Err(reason) => {
+/// A decode that failed is reported with its reason, once per path.
+fn reported<T>(path: &Path, result: Result<T, String>) -> Option<T> {
+    result
+        .inspect_err(|reason| {
             if first_decode_failure(path) {
                 tracing::warn!("cannot decode image '{}': {reason}", path.display());
             }
-            None
-        }
-    }
+        })
+        .ok()
 }
 
-/// A failed decode is retried on every paint, so each path is reported once.
 fn first_decode_failure(path: &Path) -> bool {
     const MAX_REPORTED: usize = 256;
     static REPORTED: Mutex<Option<std::collections::HashSet<std::path::PathBuf>>> = Mutex::new(None);
@@ -833,22 +928,59 @@ fn first_decode_failure(path: &Path) -> bool {
     reported.len() < MAX_REPORTED && reported.insert(path.to_path_buf())
 }
 
-fn decode_opened_raster_image(
-    reader: image::io::Reader<std::io::BufReader<std::fs::File>>,
-) -> Result<skia_safe::Image, String> {
-    use std::io::Seek;
-    let format = reader.format().ok_or("unknown image format")?;
-    let mut file = reader.into_inner();
-    let (width, height) = image::io::Reader::with_format(&mut file, format)
-        .into_dimensions()
-        .map_err(|error| error.to_string())?;
-    if !source_dimensions_are_bounded(width, height) {
-        return Err(format!("{width}x{height} exceeds the image size limit"));
+/// An image file whose header names bounded dimensions.
+struct RasterSourceFile {
+    file: std::io::BufReader<std::fs::File>,
+    format: image::ImageFormat,
+    width: u32,
+    height: u32,
+}
+
+impl RasterSourceFile {
+    fn open(path: &Path) -> Option<Self> {
+        let reader = image::io::Reader::open(path).ok()?;
+        reported(path, Self::from_reader(reader))
     }
-    file.rewind().map_err(|error| error.to_string())?;
-    let decoded = image::io::Reader::with_format(file, format)
-        .decode()
-        .map_err(|error| error.to_string())?;
+
+    fn from_reader(
+        reader: image::io::Reader<std::io::BufReader<std::fs::File>>,
+    ) -> Result<Self, String> {
+        use std::io::Seek;
+        let format = reader.format().ok_or("unknown image format")?;
+        let mut file = reader.into_inner();
+        let (width, height) = image::io::Reader::with_format(&mut file, format)
+            .into_dimensions()
+            .map_err(|error| error.to_string())?;
+        if !source_dimensions_are_bounded(width, height) {
+            return Err(format!("{width}x{height} exceeds the image size limit"));
+        }
+        file.rewind().map_err(|error| error.to_string())?;
+        Ok(Self {
+            file,
+            format,
+            width,
+            height,
+        })
+    }
+
+    fn decoded_bytes(&self) -> usize {
+        self.width as usize * self.height as usize * 4
+    }
+
+    fn decode(self) -> Result<skia_safe::Image, String> {
+        let decoded = image::io::Reader::with_format(self.file, self.format)
+            .decode()
+            .map_err(|error| error.to_string())?;
+        raster_from_decoded(decoded)
+    }
+}
+
+fn decode_raster_image(path: &Path) -> Option<skia_safe::Image> {
+    let source = RasterSourceFile::open(path)?;
+    reported(path, source.decode())
+}
+
+fn raster_from_decoded(decoded: image::DynamicImage) -> Result<skia_safe::Image, String> {
     if let image::DynamicImage::ImageRgb8(rgb) = decoded {
         return super::buffer::rgb_raster(&rgb, skia_safe::AlphaType::Unpremul);
     }
@@ -946,7 +1078,12 @@ fn get_or_load(path: &Path) -> Option<skia_safe::Image> {
         }
         return Some(image);
     }
-    let _ = schedule_image_decode_job(key);
+    let failed = image_decode_queue()
+        .lock()
+        .is_ok_and(|queue| queue.failed.contains(&key));
+    if !failed {
+        let _ = schedule_image_decode_job(key);
+    }
     None
 }
 
@@ -1413,6 +1550,10 @@ fn resolve_blob_variant(
         profiling::record_raster_cache_hit(variant.fully_opaque);
         return FileVariant::Ready(variant);
     }
+    #[cfg(not(test))]
+    if icon_raster_job_failed(&key) {
+        return FileVariant::Unavailable;
+    }
     let Some(blob) = lookup_blob(handle) else {
         return FileVariant::Unavailable;
     };
@@ -1823,6 +1964,10 @@ fn resolve_file_variant_async(
         return FileVariant::Ready(variant);
     }
 
+    if icon_raster_job_failed(&key) {
+        return FileVariant::Unavailable;
+    }
+
     let source = RasterSource::File {
         path: path.to_path_buf(),
         kind,
@@ -1853,6 +1998,13 @@ fn resolve_file_variant_async(
     profiling::record_raster_cache_miss();
     store_variant(key, variant.clone());
     FileVariant::Ready(variant)
+}
+
+#[cfg(not(test))]
+fn icon_raster_job_failed(key: &RasterCacheKey) -> bool {
+    icon_raster_queue()
+        .lock()
+        .is_ok_and(|queue| queue.failed.contains(key))
 }
 
 #[cfg(not(test))]
@@ -2507,6 +2659,43 @@ mod tests {
         );
         assert!(poll_image_decode_jobs());
         assert!(!image_decode_jobs_pending());
+    }
+
+    /// The node that asked for a picture can be removed before it paints.
+    #[test]
+    fn a_decode_nobody_paints_does_not_block_later_resource_jobs() {
+        if crate::isolate_resource_state_test(
+            "surface::icon::tests::a_decode_nobody_paints_does_not_block_later_resource_jobs",
+        ) {
+            return;
+        }
+        let _guard = icon_test_lock();
+        clear_icon_caches();
+        let td = tempfile::tempdir().unwrap();
+        let settle = |name: &str| {
+            let path = td.path().join(name);
+            ImageBuffer::from_pixel(4, 4, Rgba([10_u8, 20, 30, 255]))
+                .save(&path)
+                .unwrap();
+            let key = ImageDecodeKey {
+                path: Arc::from(path.as_path()),
+                freshness: resource_fingerprint(&path).unwrap(),
+            };
+            assert_eq!(schedule_image_decode_job(key.clone()), Some(true), "{name}");
+            let deadline = Instant::now() + WORKER_WAIT;
+            while !poll_image_decode_jobs() {
+                assert!(Instant::now() < deadline, "{name} was not decoded");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            key
+        };
+        let abandoned = settle("abandoned.png");
+        let wanted = settle("wanted.png");
+        assert!(take_ready_image(&wanted).is_some());
+
+        assert_eq!(image_decode_budget().used_bytes(), 0);
+        release_unreferenced_images();
+        assert!(take_ready_image(&abandoned).is_none());
     }
 
     #[test]
@@ -3401,7 +3590,7 @@ mod tests {
         let source = temp.path().join("scan.tiff");
         std::fs::write(&source, b"II*\0\x08\0\0\0").unwrap();
         let reader = image::io::Reader::open(&source).unwrap();
-        let reason = decode_opened_raster_image(reader).unwrap_err();
+        let reason = RasterSourceFile::from_reader(reader).err().unwrap();
         assert!(reason.contains("Tiff"), "{reason}");
         assert!(decode_raster_image(&source).is_none());
         assert!(!first_decode_failure(&source));

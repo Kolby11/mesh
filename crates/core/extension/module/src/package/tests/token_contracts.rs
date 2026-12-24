@@ -520,7 +520,8 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                 };
                 let backdrop = style.backdrop_filter;
                 if let Some((from, to, blur, curve, reflection)) = match declaration_id.as_str() {
-                    "liquid-glass" => Some((
+                    // Ink and Midnight extend Liquid Glass and keep its material.
+                    "liquid-glass" | "ink" | "midnight" => Some((
                         "#1c222e4d",
                         "#0e121a5c",
                         14.0,
@@ -542,7 +543,11 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                         "{}",
                         declaration_id
                     );
-                    assert_eq!(style.color, Color::from_hex("#ffffff").unwrap());
+                    let text = match declaration_id.as_str() {
+                        "midnight" => "#e2e2f4",
+                        _ => "#ffffff",
+                    };
+                    assert_eq!(style.color, Color::from_hex(text).unwrap());
                     assert!(backdrop.refract);
                     assert_eq!(backdrop.blur_radius, blur, "{}", declaration_id);
                     assert_eq!(backdrop.refract_curve, curve, "{}", declaration_id);

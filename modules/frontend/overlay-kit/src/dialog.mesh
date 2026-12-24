@@ -1,0 +1,286 @@
+<props>
+{
+    width = { type = "size", default = "360px", label = t("var.dialog_width", "Dialog width") },
+    side = { type = "enum", options = { "bottom", "right", "top", "left" }, default = "bottom", label = t("var.dialog_side", "Side of the trigger the dialog opens on") },
+}
+</props>
+
+<template>
+    <popover
+        class="ok-pop"
+        open={open}
+        anchor-ref={anchor}
+        anchor={ANCHORS[props.side]}
+        gravity={GRAVITIES[props.side]}
+        offset-x={OFFSETS_X[props.side]}
+        offset-y={OFFSETS_Y[props.side]}
+        open-on="click"
+        grab="click"
+        onopenchange={onOpenChange}
+        aria-label={title}
+    >
+        <column class="ok-dialog">
+            <text class="ok-dialog-title">{title}</text>
+            <text class="ok-dialog-message" hidden={message == ""}>{message}</text>
+            {#if field_label ~= ""}
+                <column class="ok-dialog-field">
+                    <text class="ok-dialog-field-label" aria-hidden="true">{field_label}</text>
+                    <input
+                        class="ok-dialog-input"
+                        ref={name .. "Field"}
+                        value={field_value}
+                        placeholder={field_placeholder}
+                        oninput={onFieldInput}
+                        onkeydown={onFieldKey}
+                        invalid={error ~= ""}
+                        aria-label={field_label}
+                    />
+                </column>
+            {/if}
+            <slot />
+            <text class="ok-dialog-error" role="alert" hidden={error == ""}>{error}</text>
+            <row class="ok-dialog-actions">
+                <button class="ok-button" ref={name .. "Cancel"} onclick={cancel}>
+                    <text class="ok-button-label">{cancel_label ~= "" and cancel_label or t("dialog.cancel")}</text>
+                </button>
+                <button
+                    class="ok-button"
+                    class:ok-button-primary={tone ~= "danger"}
+                    class:ok-button-danger={tone == "danger"}
+                    ref={name .. "Confirm"}
+                    disabled={busy}
+                    onclick={confirm}
+                >
+                    <text class="ok-button-label">{confirm_label ~= "" and confirm_label or t("dialog.confirm")}</text>
+                </button>
+            </row>
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+-- A confirmation or one-field prompt that opens beside its trigger. The host
+-- keeps the instance with `bind:this` and calls `show(ref, value?)`.
+-- `onconfirm(value)` decides what happens next: the dialog stays open until
+-- the host calls `close()`, so a failed action can set `error` and let the
+-- user correct the field. Markup between the tags lands above the buttons.
+--
+-- As in the menu, the element named by `ref` is the popover's trigger only
+-- while the dialog is open. Focus starts in the field, or on Cancel when the
+-- action is destructive.
+-- Ref names resolve across the whole surface, so each dialog on one surface
+-- needs its own `name`.
+
+name = "okDialog"
+title = ""
+message = ""
+confirm_label = ""
+cancel_label = ""
+tone = "default"
+field_label = ""
+field_placeholder = ""
+error = ""
+busy = false
+onconfirm = nil
+oncancel = nil
+
+open = false
+anchor = ""
+field_value = ""
+
+ANCHORS = { bottom = "bottom-left", right = "top-right", top = "top-left", left = "top-left" }
+GRAVITIES = { bottom = "bottom-right", right = "bottom-right", top = "top-right", left = "bottom-left" }
+OFFSETS_X = { bottom = 0, right = 12, top = 0, left = -12 }
+OFFSETS_Y = { bottom = 8, right = 0, top = -8, left = 0 }
+
+local FRAME_MS = 16
+local FOCUS_RETRIES = 30
+
+local function focus_when_shown(ref, tries)
+    task.delay(FRAME_MS, function()
+        if not open then return end
+        local element = refs[ref]
+        if element and element.present then
+            element:focus()
+        elseif tries > 1 then
+            focus_when_shown(ref, tries - 1)
+        end
+    end)
+end
+
+function show(ref, value)
+    anchor = ref
+    field_value = type(value) == "string" and value or ""
+    open = true
+    local start = field_label ~= "" and "Field" or tone == "danger" and "Cancel" or "Confirm"
+    focus_when_shown(name .. start, FOCUS_RETRIES)
+end
+
+-- Focus goes back to the trigger a frame later, after the press or key that
+-- closed the dialog has finished moving focus itself. `close(true)` leaves
+-- focus alone, for a host that opens another overlay or moves focus next.
+function close(keep_focus)
+    if not open then return end
+    open = false
+    local trigger = anchor
+    anchor = ""
+    if keep_focus == true or trigger == "" then return end
+    task.delay(FRAME_MS, function()
+        local element = refs[trigger]
+        if element and element.present then element:focus() end
+    end)
+end
+
+function confirm()
+    if busy then return end
+    if onconfirm then onconfirm(field_value) else close() end
+end
+
+function cancel()
+    close()
+    if oncancel then oncancel("cancel") end
+end
+
+function onFieldInput(event)
+    field_value = tostring(type(event) == "table" and event.value or event or "")
+end
+
+function onFieldKey(event)
+    if event.key == "Enter" then confirm() end
+end
+
+-- The controller closed the dialog. It returns focus to the trigger itself
+-- after Escape, and a press outside leaves focus where it landed.
+function onOpenChange(event)
+    if event and event.open == false and anchor ~= "" then
+        anchor = ""
+        if oncancel then oncancel(event.reason) end
+    end
+end
+</script>
+
+<style>
+    .ok-pop {
+        padding: 0;
+        background: transparent;
+    }
+
+    .ok-dialog {
+        flex-direction: column;
+        width: prop(width);
+        padding: var(--overlay-dialog-padding);
+        gap: var(--overlay-dialog-gap);
+        border: var(--overlay-border-width) solid var(--overlay-border);
+        border-radius: var(--overlay-radius);
+        background: var(--overlay-surface);
+        backdrop-filter: var(--overlay-backdrop);
+        box-shadow: var(--overlay-shadow);
+        color: var(--overlay-text);
+        font-family: var(--overlay-font);
+        animation: ok-dialog-in var(--animation-duration-short) var(--animation-curves-bezier-emphasized-decelerate) both;
+    }
+
+    .ok-dialog-title {
+        width: 100%;
+        height: auto;
+        white-space: normal;
+        font-family: var(--overlay-title-font);
+        font-size: var(--overlay-title-size);
+        font-weight: var(--overlay-title-weight);
+        color: var(--overlay-text);
+    }
+
+    .ok-dialog-message {
+        width: 100%;
+        height: auto;
+        white-space: normal;
+        font-size: var(--overlay-message-size);
+        color: var(--overlay-text-muted);
+    }
+
+    .ok-dialog-field { width: 100%; gap: 4px; }
+
+    .ok-dialog-field-label {
+        height: auto;
+        font-size: var(--overlay-message-size);
+        font-weight: 600;
+        color: var(--overlay-text-muted);
+    }
+
+    .ok-dialog-input {
+        width: 100%;
+        height: var(--overlay-button-height);
+        padding: 0 12px;
+        border: var(--overlay-button-border-width) solid var(--overlay-field-border);
+        border-radius: var(--overlay-field-radius);
+        background: var(--overlay-field-fill);
+        color: var(--overlay-field-text);
+        font-size: var(--overlay-item-size);
+    }
+
+    .ok-dialog-input:invalid { border-color: var(--overlay-error); }
+
+    .ok-dialog-error {
+        width: 100%;
+        height: auto;
+        white-space: normal;
+        font-size: var(--overlay-message-size);
+        font-weight: 600;
+        color: var(--overlay-error);
+    }
+
+    .ok-dialog-actions {
+        width: 100%;
+        gap: 10px;
+        justify-content: flex-end;
+        align-items: center;
+    }
+
+    .ok-button {
+        height: var(--overlay-button-height);
+        padding: 0 16px;
+        align-items: center;
+        justify-content: center;
+        border: var(--overlay-button-border-width) solid var(--overlay-button-border);
+        border-radius: var(--overlay-button-radius);
+        background: var(--overlay-button-fill);
+        box-shadow: var(--overlay-button-shadow);
+        color: var(--overlay-button-text);
+    }
+
+    .ok-button:hover { background: var(--overlay-button-hover); }
+
+    .ok-button-label {
+        height: auto;
+        font-size: var(--overlay-item-size);
+        font-weight: var(--overlay-button-weight);
+        color: inherit;
+    }
+
+    .ok-button-primary {
+        border-color: var(--overlay-button-primary);
+        background: var(--overlay-button-primary);
+        color: var(--overlay-button-primary-text);
+    }
+
+    .ok-button-primary:hover { background: var(--overlay-button-primary); opacity: 0.9; }
+
+    .ok-button-danger {
+        border-color: var(--overlay-button-danger);
+        background: var(--overlay-button-danger);
+        color: var(--overlay-button-danger-text);
+    }
+
+    .ok-button-danger:hover { background: var(--overlay-button-danger); opacity: 0.9; }
+
+    .ok-button:disabled { opacity: 0.5; }
+
+    @keyframes ok-dialog-in {
+        from { opacity: 0; transform: scale(0.97); }
+        to { opacity: 1; transform: scale(1); }
+    }
+
+    @context (motion: reduced) {
+        .ok-dialog { animation: none; }
+    }
+</style>

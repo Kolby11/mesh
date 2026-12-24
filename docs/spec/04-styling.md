@@ -449,6 +449,22 @@ The dock, rail, seek thumbs and widget size controls read `--glass-radius-dock`,
 16px, 9px, 8px, 16px, 13px, 14px). Tapedeck sets them square, and Paper and
 Gruvbox Folio set them to 0.
 
+Context menus and dialogs have a vocabulary of their own. `@mesh/overlay-kit`
+declares `--overlay-surface`, `-backdrop`, `-text`, `-text-muted`, `-border`,
+`-border-width`, `-radius`, `-shadow` and `-font` for the popup, `--overlay-menu-*`
+and `--overlay-item-*` for menu rows (height, radius, text size and weight,
+hover fill, the focused row's fill and text, the destructive colour),
+`--overlay-hint-size`, `--overlay-separator`, `--overlay-dialog-padding` and
+`-gap`, `--overlay-title-*`, `--overlay-message-size`, `--overlay-button-*`
+(height, radius, fill, hover, text, border, shadow, weight and the primary and
+danger pairs), `--overlay-field-*` and `--overlay-error`. Every default is a
+contract role, so a theme that sets none still gets a coherent menu and dialog.
+Nocturne, Paper, Tapedeck, Bubblegum and Liquid Glass set their own: Paper
+draws square hairline slips and prints the focused row in reverse; Tapedeck
+uses a brushed-metal faceplate with chrome keys; Bubblegum keeps its thick
+outline and hard offset shadow; Liquid Glass uses the panel's glass and
+backdrop; Nocturne uses its panel gradient and long shadow.
+
 The islands layout of the Glass bar keeps a compact now-playing control.
 Activating its artwork or title expands a music panel with track metadata,
 a seek control for known durations and playback controls. The bar exposes
@@ -1303,6 +1319,8 @@ Wallpaper-sampling panes with a bezel also raise the sample's saturation
 (×1.5) and brightness (×1.08), then compress its highlights: luminance above
 0.42 rises at 35% of its source rate, so glass over a light sky reads as tinted
 glass and keeps light text legible, while dark content is unchanged.
+`saturate()` and `brightness()` replace those two defaults; the highlight
+compression stays.
 
 A floating window moved under such a surface, or one sliding beneath it during
 a workspace animation, is not seen: the pane shows the wallpaper there.
@@ -1372,7 +1390,13 @@ same path refreshes the wallpaper and its prepared lens images. The
 | `refract(<depth> [<edge>] [squircle \| circle])` | A convex glass slab `depth` pixels thick with an `edge`-wide bezel (default `depth`). Inside the bezel the sample point is where a vertical ray, refracted at index 1.5 by the bezel's slope, reaches the back face; the centre stays undistorted. The bezel's height is `h(u) = (1 − (1 − u)^k)^(1/k)` across its width `u`: `squircle` (the default, k = 4) is flat almost to the outline, so content bends in a narrow band at the rim; `circle` (k = 2) is a quarter circle, like the edge of a liquid drop, so content bends and magnifies across the whole bezel, and its lighting keeps the specular line and sheen without the point glints. `refract(0px 0px)` paints the source unrefracted. |
 | `dispersion(<px>)` | Red/blue channel separation proportional to the refraction displacement (about 3% per pixel), so fringing is strongest at the bezel and absent in the centre. The fraction is per authored pixel of dispersion and stays constant across output scales. |
 | `reflection(<amount>)` | 0 to 1. Over a sampled backdrop, the bezel mirrors what lies just outside the pane: each bezel pixel blends in, lightened, the point reflected across the outline, up to 90% of `amount` at the outline, fading to nothing where the top is flat. It also multiplies the specular line by `1 + 2.5 × amount` and adds a broad reflected highlight over the steep bezel, the only part applied over compositor blur. Over a sampled backdrop, a reflecting pane's highlights also take the hue of what they light (normalised to a full brightest channel, blended halfway at `amount` 1), and its bezel samples average four rotated-grid taps spread over a footprint of 1 to 4 px that grows with the displacement, so compressed content does not alias into streaks. Reading past the outline extends the pane's reach to twice the bezel width plus 4 px. |
+| `saturate(<amount>)` | Saturation of what the pane shows behind it, around Rec. 709 luma: 1 leaves it unchanged, 0 is greyscale. A number or a percentage, clamped to 0–8; a negative amount rejects the declaration. It applies to the wallpaper sample, to the in-surface blur and to the in-surface lens on CPU and GPU, before refraction. Undeclared, a wallpaper-sampling pane with a bezel uses 1.5 and every other pane 1. |
+| `brightness(<amount>)` | Gain on what the pane shows behind it, with the same syntax, range and paths; on a wallpaper-sampling pane with a bezel it applies before highlight compression. Undeclared, such a pane uses 1.08 and every other pane 1. |
 | `grain(<opacity>)` | Stable device-pixel noise over the backdrop. The repeating 256×256 pattern stays aligned to the surface pixel grid when the element moves, scales or rotates on CPU and GPU. Opacity is clamped to 0–1. Zero disables it. Grain without a bezel adds no edge highlight. |
+
+`saturate()` and `brightness()` tone a pane that also blurs, refracts or adds
+grain; alone they paint nothing. A transition between a declared amount and an
+undeclared one switches at its start.
 
 On a source-sampling surface, an element with `refract()` is painted
 client-side under its own background and border (`ApplyBackdropRefraction`)

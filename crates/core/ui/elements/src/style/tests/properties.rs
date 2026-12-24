@@ -395,6 +395,23 @@ fn backdrop_filter_parses_blur_refraction_and_dispersion() {
     assert_eq!(parse::parse_backdrop_filter("reflection(3)").reflection, 1.0);
     assert!(parse::parse_backdrop_filter("reflection(2px)").is_none());
 
+    let toned = parse::parse_backdrop_filter("blur(12px) saturate(1.8) brightness(90%)");
+    assert_eq!(toned.blur_radius, 12.0);
+    assert_eq!((toned.saturate, toned.brightness), (Some(1.8), Some(0.9)));
+    assert_eq!(toned.declared_tone(), Some((1.8, 0.9)));
+    assert_eq!(
+        parse::parse_backdrop_filter("blur(4px) saturate(0)").declared_tone(),
+        Some((0.0, 1.0))
+    );
+    assert_eq!(parse::parse_backdrop_filter("blur(4px)").declared_tone(), None);
+    assert_eq!(
+        parse::parse_backdrop_filter("blur(4px) saturate(4000%)").saturate,
+        Some(8.0)
+    );
+    for rejected in ["blur(4px) saturate(-1)", "blur(4px) brightness(bright)", "blur(4px) saturate()"] {
+        assert_eq!(parse::parse_backdrop_filter(rejected), VisualFilter::NONE, "{rejected}");
+    }
+
     let plain = parse::parse_backdrop_filter("refract(0px 0px)");
     assert!(
         plain.has_refraction(),

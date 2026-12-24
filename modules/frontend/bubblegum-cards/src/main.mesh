@@ -681,4 +681,9 @@ end
 
     .bc-add-button:hover { background: var(--color-primary-container); }
     .bc-add-mark { height: 22px; font-size: 18px; font-weight: 800; line-height: 1.15; color: inherit; }
+
+    /* The stacked cards need about 1010 px; below that they sit side by side. */
+    @container (max-height: 1000px) {
+        .bc { width: fit; flex-direction: row; align-items: flex-start; }
+    }
 </style>

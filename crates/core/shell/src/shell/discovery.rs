@@ -1865,7 +1865,7 @@ impl Shell {
             component_by_surface: HashMap::new(),
             service_delivery_index: ServiceDeliveryIndex::default(),
             surfaces: HashMap::new(),
-            clipboard: Box::new(WaylandClipboard::default()),
+            clipboard: Box::new(BackgroundClipboard::new(WaylandClipboard::default())),
             presentation_engine,
             #[cfg(test)]
             replay: None,

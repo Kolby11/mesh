@@ -2104,6 +2104,78 @@ fn scooped_bezel_bends_wallpaper_and_lights_the_inward_arc() {
     crate::set_backdrop_image(None).unwrap();
 }
 
+/// `saturate()` and `brightness()` tone what in-surface glass shows through
+/// its blur and through its lens, and leave the pixels around the pane alone.
+#[test]
+fn live_backdrop_tone_follows_saturate_and_brightness() {
+    let engine = FrontendRenderEngine::new();
+    let ground = Color::from_hex("#1133cc").unwrap();
+    let mut root = node(
+        "box",
+        LayoutRect {
+            x: 0.0,
+            y: 0.0,
+            width: 128.0,
+            height: 96.0,
+        },
+        ground,
+    );
+    root.id = 1;
+    let mut pane = node(
+        "box",
+        LayoutRect {
+            x: 24.0,
+            y: 16.0,
+            width: 80.0,
+            height: 64.0,
+        },
+        Color::TRANSPARENT,
+    );
+    pane.id = 2;
+    pane.computed_style.border_radius = Corners::all(12.0);
+    root.children.push(pane);
+    let blur = VisualFilter::blur(2.0);
+    let lens = VisualFilter {
+        refract: true,
+        refract_depth: 12.0,
+        refract_edge: 8.0,
+        ..VisualFilter::NONE
+    };
+    for filter in [blur, lens] {
+        for (scale, gpu) in affine_test_scales() {
+            let mut paint = |saturate, brightness| {
+                root.children[0].computed_style.backdrop_filter = VisualFilter {
+                    saturate,
+                    brightness,
+                    ..filter
+                };
+                let (_, pixels) = affine_fixture_pixels(&engine, &root, scale, false, gpu);
+                let at = |x: f32, y: f32| pixels.get_pixel((x * scale) as u32, (y * scale) as u32);
+                (at(64.0, 48.0), at(8.0, 8.0))
+            };
+            let context = format!("scale={scale} gpu={gpu} filter={filter:?}");
+            let near = |a: u8, b: u8| a.abs_diff(b) <= 2;
+            let (plain, _) = paint(None, None);
+            assert!(
+                near(plain.r, ground.r) && near(plain.g, ground.g) && near(plain.b, ground.b),
+                "{context}: {plain:?}"
+            );
+            let (grey, outside) = paint(Some(0.0), None);
+            assert!(
+                near(grey.r, 55) && near(grey.g, 55) && near(grey.b, 55),
+                "{context}: {grey:?}"
+            );
+            assert_eq!(outside, ground, "{context}");
+            let (dim, outside) = paint(None, Some(0.5));
+            assert!(
+                near(dim.r, ground.r / 2) && near(dim.g, ground.g / 2) && near(dim.b, ground.b / 2),
+                "{context}: {dim:?}"
+            );
+            assert_eq!(outside, ground, "{context}");
+        }
+    }
+}
+
 #[test]
 fn retained_live_glass_tracks_its_source_and_skips_an_empty_backdrop() {
     let engine = FrontendRenderEngine::new();

@@ -30,7 +30,7 @@
             <box class="gk-anchor"><Sketch shape_kind={"frame"} span_x={440} span_y={252} seed_value={3} /></box>
             <box class="gk-tape gk-tape-a" />
             <text class="gk-script gk-clock-lead">{t("clock.lead")}</text>
-            <text class="gk-clock-time">{time_label}</text>
+            <text class="gk-clock-time">{time.time}</text>
             <box class="gk-clock-under"><box class="gk-anchor"><Sketch shape_kind={"underline"} span_x={300} span_y={10} seed_value={11} /></box></box>
             <text class="gk-script gk-clock-date">{date_label}</text>
         </column>
@@ -61,31 +61,31 @@
         <row class="gk-card gk-card-record" aria-label={t("media.label")}>
             <box class="gk-anchor"><Sketch shape_kind={"frame"} span_x={520} span_y={232} seed_value={21} /></box>
             <box class="gk-tape gk-tape-c" />
-            <box class="gk-record" class:gk-record-spinning={playing} aria-hidden="true">
+            <box class="gk-record" class:gk-record-spinning={record.playing} aria-hidden="true">
                 <shape class="gk-record-grooves" type="path" path-fill="none" view-box="0 0 160 160" d={record_grooves} />
                 <box class="gk-record-label" />
             </box>
             <column class="gk-record-copy">
-                <text class="gk-script gk-record-lead">{media_lead}</text>
-                <text class="gk-record-title">{media_title}</text>
-                <text class="gk-record-artist">{media_artist}</text>
+                <text class="gk-script gk-record-lead">{record.lead}</text>
+                <text class="gk-record-title">{record.title}</text>
+                <text class="gk-record-artist">{record.artist}</text>
                 <row class="gk-record-keys">
-                    <button class="gk-key" disabled={not media_ready} onclick={onPrevious} title={t("media.previous")} aria-label={t("media.previous")}>
+                    <button class="gk-key" disabled={not record.ready} onclick={onPrevious} title={t("media.previous")} aria-label={t("media.previous")}>
                         <box class="gk-anchor"><Sketch shape_kind={"frame"} span_x={44} span_y={34} seed_value={31} bleed={6} /></box>
                         <icon class="gk-key-glyph" name="media-skip-backward" size="18" />
                     </button>
-                    <button class="gk-key gk-key-main" disabled={not media_ready} onclick={onPlayPause} title={playing and t("media.pause") or t("media.play")} aria-label={playing and t("media.pause") or t("media.play")} aria-pressed={playing}>
+                    <button class="gk-key gk-key-main" disabled={not record.ready} onclick={onPlayPause} title={record.toggle} aria-label={record.toggle} aria-pressed={record.playing}>
                         <box class="gk-anchor"><Sketch shape_kind={"frame"} span_x={60} span_y={34} seed_value={37} bleed={6} /></box>
-                        <icon class="gk-key-glyph" name={playing and "media-playback-pause" or "media-playback-start"} size="20" />
+                        <icon class="gk-key-glyph" name={record.icon} size="20" />
                     </button>
-                    <button class="gk-key" disabled={not media_ready} onclick={onNext} title={t("media.next")} aria-label={t("media.next")}>
+                    <button class="gk-key" disabled={not record.ready} onclick={onNext} title={t("media.next")} aria-label={t("media.next")}>
                         <box class="gk-anchor"><Sketch shape_kind={"frame"} span_x={44} span_y={34} seed_value={41} bleed={6} /></box>
                         <icon class="gk-key-glyph" name="media-skip-forward" size="18" />
                     </button>
-                    <text class="gk-record-time">{progress_label}</text>
+                    <text class="gk-record-time">{record.time}</text>
                 </row>
                 <row class="gk-progress" aria-hidden="true">
-                    <box class="gk-progress-done" style:width={progress_width} />
+                    <box class="gk-progress-done" style:width={record.width} />
                     <box class="gk-progress-dot" />
                 </row>
             </column>
@@ -97,7 +97,7 @@
             <row class="gk-notes-head">
                 <text class="gk-script gk-card-title">{t("notes.title")}</text>
                 <box class="gk-grow" />
-                <text class="gk-notes-count">{notes_count_label}</text>
+                <text class="gk-notes-count">{notes_more}</text>
             </row>
             <column class="gk-notes-list">
                 {#for note in notes key={note.id}}
@@ -114,7 +114,7 @@
                     </row>
                 {/for}
             </column>
-            {#if notes_count == 0}
+            {#if inbox.count == 0}
                 <column class="gk-notes-empty">
                     <shape class="gk-doodle" type="path" path-fill="none" view-box="0 0 120 120" d={doodle_path} aria-hidden="true" />
                     <text class="gk-script gk-notes-empty-text">{t("notes.empty")}</text>
@@ -122,12 +122,12 @@
             {/if}
             <box class="gk-grow" />
             <row class="gk-notes-foot">
-                <button class="gk-link" disabled={notes_count == 0} onclick={onClearAll}>
+                <button class="gk-link" disabled={inbox.count == 0} onclick={onClearAll}>
                     <text class="gk-script gk-link-text">{t("notes.erase")}</text>
                 </button>
                 <box class="gk-grow" />
-                <button class="gk-link" class:gk-link-on={dnd} onclick={onQuiet} aria-pressed={dnd} title={t("notes.quiet_hint")}>
-                    <text class="gk-script gk-link-text">{dnd and t("notes.quiet_on") or t("notes.quiet")}</text>
+                <button class="gk-link" class:gk-link-on={inbox.dnd} onclick={onQuiet} aria-pressed={inbox.dnd} title={t("notes.quiet_hint")}>
+                    <text class="gk-script gk-link-text">{inbox.dnd and t("notes.quiet_on") or t("notes.quiet")}</text>
                 </button>
             </row>
         </column>
@@ -145,7 +145,6 @@
 local Sketch = require("./components/sketch.mesh")
 local MarginColumn = require("./components/margin.mesh")
 local clock_model = require("@mesh/clock/model")
-local t = import("mesh.i18n", "t")
 local media = require("@mesh/media/model")
 local notifications = require("@mesh/notifications/model")
 
@@ -170,25 +169,6 @@ float dark = 0.035 * smudge + 0.045 * grain + 0.02 * step(0.93, fibre);
 half4 c = source.eval(p);
 return half4(c.rgb * half(1.0 - dark), c.a);
 ]]
-
-time_label = "00:00"
-date_label = ""
-calendar_title = ""
-weekdays = {}
-calendar = {}
-
-media_ready = false
-playing = false
-media_lead = ""
-media_title = ""
-media_artist = ""
-progress_label = ""
-progress_width = "0px"
-
-notes = {}
-notes_count = 0
-notes_count_label = ""
-dnd = false
 
 local function f(n)
     return string.format("%.1f", n)
@@ -257,24 +237,34 @@ do
     doodle_path = table.concat(out)
 end
 
-local function lower(value)
-    return string.lower(tostring(value or ""))
-end
+now = os.time()
 
-local function refresh_calendar(now)
-    local today = os.date("*t", now)
-    local first = os.time({ year = today.year, month = today.month, day = 1, hour = 12 })
-    local first_parts = os.date("*t", first)
-    local lead = (first_parts.wday + 5) % 7
-    local next_month = os.time({ year = today.year + (today.month == 12 and 1 or 0), month = today.month % 12 + 1, day = 1, hour = 12 })
-    local days_in_month = math.floor((next_month - first) / 86400 + 0.5)
-    local previous_days = os.date("*t", first - 86400).day
-    calendar_title = t("month." .. tostring(today.month)) .. " " .. tostring(today.year)
+time = computed(function() return clock_model.parts(now) end)
+
+-- The locale's own day-and-month form: Slovak puts the month in the genitive.
+date_label = computed(function()
+    return mesh.locale.lower(t("date.line", { weekday = time.weekday_name, date = mesh.locale.format_date(now, "month_day_long") }))
+end)
+
+calendar_title = computed(function()
+    return t("month." .. time.month) .. " " .. time.year
+end)
+
+weekdays = computed(function()
     local names = {}
     for i = 1, 7 do
-        names[i] = { id = i, label = t("weekday." .. tostring(i)) }
+        names[i] = { id = i, label = t("weekday." .. i) }
     end
-    weekdays = names
+    return names
+end)
+
+-- Weeks from Monday, padded with the neighbouring months' days.
+calendar = computed(function()
+    local first = os.time({ year = time.year, month = time.month, day = 1, hour = 12 })
+    local lead = (os.date("*t", first).wday + 5) % 7
+    local next_month = os.time({ year = time.year + (time.month == 12 and 1 or 0), month = time.month % 12 + 1, day = 1, hour = 12 })
+    local days_in_month = math.floor((next_month - first) / 86400 + 0.5)
+    local previous_days = os.date("*t", first - 86400).day
     local weeks = {}
     local cursor = 1 - lead
     for week = 1, 6 do
@@ -288,33 +278,71 @@ local function refresh_calendar(now)
             else
                 label, current = cursor, true
             end
-            days[column] = { id = week * 10 + column, label = tostring(label), current = current, today = current and cursor == today.day }
+            days[column] = { id = week * 10 + column, label = tostring(label), current = current, today = current and cursor == time.day }
             cursor += 1
         end
         weeks[week] = { id = week, days = days }
         if cursor > days_in_month and week >= 5 then break end
     end
-    calendar = weeks
-end
+    return weeks
+end)
 
-local function tick()
-    local parts = clock_model.parts()
-    time_label = parts.time
-    refresh_calendar(parts.now)
-    date_label = t("date.line", { weekday = t("weekday_full." .. tostring(parts.weekday)), day = tostring(parts.day), month = string.lower(t("month." .. tostring(parts.month))) })
-end
+playing = computed(function()
+    return media.now_playing().playing
+end)
 
-local function refresh_progress()
+-- The service publishes a position only when it changes, so the elapsed time
+-- needs its own ticker.
+position_tick = 0
+
+record = computed(function()
+    local _ = position_tick
     local track = media.now_playing()
-    local position, length = track.position, track.length
-    if not media_ready or length <= 0 then
-        progress_width = "0px"
-        progress_label = ""
-        return
+    if not track.has_track then
+        return {
+            ready = false, playing = false, icon = track.icon, toggle = t("media.play"),
+            lead = t("media.lead_silent"), title = t("media.silent_title"), artist = t("media.silent_artist"),
+            time = "", width = "0px",
+        }
     end
-    progress_width = string.format("%dpx", math.floor(260 * position / length + 0.5))
-    progress_label = media.duration(position) .. " / " .. media.duration(length)
-end
+    local elapsed, width = "", "0px"
+    if track.length > 0 then
+        elapsed = media.duration(track.position) .. " / " .. media.duration(track.length)
+        width = string.format("%dpx", math.floor(260 * track.position / track.length + 0.5))
+    end
+    return {
+        ready = true,
+        playing = track.playing,
+        icon = track.icon,
+        toggle = t(track.playing and "media.pause" or "media.play"),
+        lead = t(track.playing and "media.lead_playing" or "media.lead_paused"),
+        title = track.title,
+        artist = track.artist ~= "" and track.artist or t("media.unknown_artist"),
+        time = elapsed,
+        width = width,
+    }
+end)
+
+inbox = computed(notifications.status)
+
+notes = computed(function()
+    local list = {}
+    for index, item in notifications.list({ limit = 5 }) do
+        local summary = item.summary ~= "" and item.summary or item.app_name
+        list[#list + 1] = {
+            id = item.id,
+            seed = 50 + index * 3,
+            summary = mesh.locale.lower(summary),
+            body = item.body,
+            app = "— " .. mesh.locale.lower(item.app_name),
+        }
+    end
+    return list
+end)
+
+notes_more = computed(function()
+    return inbox.count > 5 and t("notes.more", { count = inbox.count - 5 }) or ""
+end)
 
 local function measure()
     local page, tile = refs.gkPage, refs.gkTile
@@ -327,45 +355,14 @@ local function measure()
 end
 
 if props.part == "page" then
-    effect(function()
-        local track = media.now_playing()
-        media_ready = track.has_track
-        playing = track.playing
-        if media_ready then
-            media_lead = playing and t("media.lead_playing") or t("media.lead_paused")
-            media_title = track.title
-            media_artist = track.artist ~= "" and track.artist or t("media.unknown_artist")
-        else
-            media_lead = t("media.lead_silent")
-            media_title = t("media.silent_title")
-            media_artist = t("media.silent_artist")
-        end
-        refresh_progress()
-    end)
+    task.every(60000, function() now = os.time() end, { align = "minute" })
 
     effect(function()
-        local status = notifications.status()
-        local list = {}
-        for index, item in notifications.list({ limit = 5 }) do
-            local summary = item.summary ~= "" and item.summary or item.app_name
-            list[#list + 1] = {
-                id = item.id,
-                seed = 50 + index * 3,
-                summary = lower(summary),
-                body = item.body,
-                app = "— " .. lower(item.app_name),
-            }
+        if playing then
+            local ticker = task.every(1000, function() position_tick += 1 end)
+            return function() ticker:cancel() end
         end
-        notes = list
-        notes_count = status.count
-        notes_count_label = status.count > 5 and t("notes.more", { count = tostring(status.count - 5) }) or ""
-        dnd = status.dnd
     end)
-
-    tick()
-    task.every(60000, tick, { align = "minute" })
-
-    task.every(1000, function() if playing then refresh_progress() end end)
 
     task.spawn(function()
         for _ = 1, 40 do
@@ -380,15 +377,15 @@ if props.part == "page" then
 end
 
 function onPrevious()
-    if media_ready then media.previous() end
+    if record.ready then media.previous() end
 end
 
 function onPlayPause()
-    if media_ready then media.toggle() end
+    if record.ready then media.toggle() end
 end
 
 function onNext()
-    if media_ready then media.next() end
+    if record.ready then media.next() end
 end
 
 function onDismiss(id)

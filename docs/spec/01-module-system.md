@@ -807,6 +807,15 @@ lacks the feature or cannot read the list, and empty when no window is open.
 `net.socket` for both; it answers a burst of window events with one query after
 50 ms and publishes changes of titles alone at most every 500 ms.
 
+`mesh.wm` 1.4 adds optional geometry to a listed window: `x`, `y`, `width` and
+`height`, its rectangle in the compositor's logical layout coordinates (the
+space `mesh.display` positions outputs in), and `floating`. A provider that
+does not know them leaves them out, and consumers must cope with that. The
+Hyprland provider reads them from the same window query, so they cost no
+further request; Hyprland reports no event for a window that is only moved or
+resized, so such a rectangle is current as of the last window, focus,
+fullscreen or floating event, or the 30 s safety poll.
+
 The optional `mesh.surface-geometry` 1.1 service reports layer rectangles in
 output-local logical pixels, with an output connector, layer namespace and
 client PID. Each rectangle may carry its layer-shell level (`background`,
@@ -1398,6 +1407,11 @@ A successful switch may remove the component that requested it. Once a
 service call is applied, the shell retires its reply if there is no remaining
 recipient. This does not create an active problem. Failed replies that cannot
 reach the caller remain visible in Diagnostics.
+
+A refused `set_module_enabled` or `set_provider` call is answered as failed with
+the reason. `install` and `uninstall` are refused while a profile switch,
+provider switch or settings write is still being applied; the caller can try
+again when it has finished.
 
 `mesh.packages` 1.1 also describes each installed module in `modules`: `id`,
 `kind`, `enabled`, `root_layout` and `path`; `uses` (modules, required and

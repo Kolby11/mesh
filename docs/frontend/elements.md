@@ -311,6 +311,71 @@ Use `grab="hover"` or omit `grab` for hover-open menus. Hover popovers do not ta
 
 Popover promotion depends on the compositor protocols MESH already targets: `wlr-layer-shell-v1` plus `xdg_popup` support via layer-shell `get_popup`. This is expected on wlroots-family compositors, KDE, and Hyprland. GNOME does not expose layer-shell as a stable target, so GNOME support remains outside the current shell compatibility boundary rather than a separate popover fallback requirement.
 
+### Shared context menu and dialog
+
+`@mesh/overlay-kit` exports the context menu and the dialog the shipped shells
+share. A module that uses them gets the active theme's menu and dialog look
+and the keyboard behaviour below without styling a popover of its own. List the
+kit in `uses.modules`, import the two components and keep each instance with
+`bind:this`:
+
+```xml
+<button ref="mixes" onclick={openIt} onauxdown={onPress} onkeydown={onKey} aria-haspopup="true">Mixes</button>
+<ContextMenu bind:this={menu} label={t("actions")} items={items} onpick={onPick} />
+<OverlayDialog bind:this={confirm_remove} name="removeDialog" tone="danger"
+    title={t("remove.title")} message={t("remove.message")} confirm_label={t("remove.confirm")}
+    onconfirm={onRemove} />
+```
+
+```luau
+local ContextMenu = require("@mesh/overlay-kit/menu")
+local OverlayDialog = require("@mesh/overlay-kit/dialog")
+
+function onPress(event)
+    if event.pointer.button ~= 0x111 then return end
+    local bounds = event.current_target.bounds
+    menu.show("mixes", event.pointer.x - bounds.left, event.pointer.y - bounds.top)
+end
+
+function onKey(event)
+    if event.key == "ContextMenu" or (event.key == "F10" and event.modifiers.shift) then menu.show("mixes") end
+end
+```
+
+Bind the dialog under a name other than `Dialog`: tag names are matched without
+case, and `dialog` is the built-in element.
+
+| Component | Inputs | Calls |
+| --- | --- | --- |
+| `menu` | `label` (accessible name), `items`, `onpick(id)`, `onclose(reason)`, `name`; prop `width` | `show(ref, x?, y?)` opens at the element named `ref`: at offset `x`, `y` from its top-left corner, or below it when they are omitted. `close()` |
+| `dialog` | `title`, `message`, `confirm_label`, `cancel_label`, `tone` (`"danger"` for a destructive action), `field_label` and `field_placeholder` for one text field, `error`, `busy`, `onconfirm(value)`, `oncancel(reason)`, `name`; props `width`, `side`; markup between the tags lands above the buttons | `show(ref, value?)` opens beside the element named `ref` with the field holding `value`. `close(keep_focus?)` |
+
+A menu item is `{ id, label, hint?, icon?, danger?, disabled? }` or
+`{ separator = true }`; `hint` is the shortcut text shown at the row's end.
+`onconfirm` leaves the dialog open, so a refused action can set `error` and let
+the user correct the field; call `close()` when it succeeded. Enter in the field
+confirms.
+
+Both are click-opened popovers whose trigger is the element passed to `show`,
+for as long as they are open and no longer. The core disclosure controller
+therefore closes them on Escape, on a press outside and when the compositor
+dismisses the popup, and wraps Tab inside them, while a primary press on that
+element keeps its own meaning when they are closed. Focus moves into the popup
+when it opens: to the first enabled row of a menu, to a dialog's field, else to
+its confirm button, or to Cancel when `tone` is `"danger"`. Escape, a chosen
+row, Cancel and `close()` return focus to the element passed to `show`; a press
+outside leaves focus where it landed. A handler that opens another overlay or
+moves focus itself says so, or the returning focus would take it back: `onpick`
+returns `true`, and a dialog is closed with `close(true)`. Arrow keys, `Home`,
+`End` and typeahead move between menu rows as in any `menu`.
+
+Ref names resolve across a surface, so give each instance after the first on one
+surface its own `name`; the kit derives the refs of its rows, field and buttons
+from it. Their look comes from the kit's `--overlay-*` tokens
+([04 §4.1](../spec/04-styling.md#41-token-families)), and their entrance
+animation is dropped under reduced motion. The kit's own root is a sample of
+both, for theme authors.
+
 Tabs are an activatable group:
 
 ```xml

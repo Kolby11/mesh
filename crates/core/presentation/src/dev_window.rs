@@ -168,6 +168,8 @@ pub struct KeyMods {
 #[derive(Debug, Clone)]
 pub enum DevWindowKeyEvent {
     Pressed(String, KeyMods),
+    /// Auto-repeat of a key that is still held.
+    Repeated(String, KeyMods),
     Released(String),
 }
 
@@ -293,10 +295,16 @@ impl DevWindowBackend {
                 alt: surface.window.is_key_down(Key::LeftAlt)
                     || surface.window.is_key_down(Key::RightAlt),
             };
+            let newly_pressed = surface.window.get_keys_pressed(KeyRepeat::No);
             for key in surface.window.get_keys_pressed(KeyRepeat::Yes) {
+                let event = if newly_pressed.contains(&key) {
+                    DevWindowKeyEvent::Pressed(key_name(key), mods.clone())
+                } else {
+                    DevWindowKeyEvent::Repeated(key_name(key), mods.clone())
+                };
                 events.push(DevWindowEvent::Key {
                     surface_id: surface_id.clone(),
-                    event: DevWindowKeyEvent::Pressed(key_name(key), mods.clone()),
+                    event,
                 });
             }
 

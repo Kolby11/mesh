@@ -137,6 +137,9 @@
   "resources.swap": "Swap",
   "resources.of": "{used} z {total} GiB",
   "resources.uptime": "Beží {hours} h {minutes} min",
+  "workspaces.card": "Plocha {name}, {detail}",
+  "workspaces.window": "Prepnúť na {title}",
+  "workspaces.window_app": "Prepnúť na {title} ({app})",
   "workspaces.empty": "Prázdna",
   "workspaces.windows": {
     "_plural": true,

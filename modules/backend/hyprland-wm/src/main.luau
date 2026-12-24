@@ -2,8 +2,9 @@
 --
 -- Workspace records come from the compositor's ext-workspace protocol.
 -- Hyprland's request socket (.socket.sock) adds window counts and monitor
--- names and the window list, and its event socket (.socket2.sock) reports
--- focus and window changes, so the idle path spawns no processes. Without
+-- names and the window list with each window's rectangle, and its event
+-- socket (.socket2.sock) reports focus and window changes, so the idle path
+-- spawns no processes. Without
 -- `net.socket` the active window falls back to hyprctl and the event stream
 -- to socat/nc; window counts and the window list are then unavailable. A
 -- safety-net poll covers events the streams miss.
@@ -189,6 +190,25 @@ local function query_workspaces()
     return list
 end
 
+local function whole(value)
+    if type(value) == "number" and value == value and math.abs(value) ~= math.huge then
+        return math.floor(value + 0.5)
+    end
+    return nil
+end
+
+-- A client's `at` and `size`, in the layout coordinates monitors are placed
+-- in; nothing for a client that reports no area.
+local function window_rect(client)
+    local at = type(client.at) == "table" and client.at or {}
+    local size = type(client.size) == "table" and client.size or {}
+    local x, y, width, height = whole(at[1]), whole(at[2]), whole(size[1]), whole(size[2])
+    if x and y and width and height and width > 0 and height > 0 then
+        return x, y, width, height
+    end
+    return nil
+end
+
 local function parse_windows(stdout)
     local records = decode_record(stdout)
     if records == nil then
@@ -203,12 +223,15 @@ local function parse_windows(stdout)
             local workspace = type(client.workspace) == "table" and client.workspace.id
             local history = client.focusHistoryID
             if app ~= "" or title ~= "" then
+                local x, y, width, height = window_rect(client)
                 list[#list + 1] = {
                     id = id, title = title, app = app,
                     workspace = type(workspace) == "number" and workspace % 1 == 0 and workspace or nil,
                     -- A window that never had focus reports a negative position.
                     focus_order = type(history) == "number" and history >= 0 and history or math.huge,
                     focused = id == focused_window,
+                    x = x, y = y, width = width, height = height,
+                    floating = if type(client.floating) == "boolean" then client.floating else nil,
                 }
             end
         end
@@ -232,7 +255,9 @@ local function window_lists_equal(a, b)
     for index, left in a do
         local right = b[index]
         if left.id ~= right.id or left.title ~= right.title or left.app ~= right.app
-            or left.workspace ~= right.workspace or left.focused ~= right.focused then
+            or left.workspace ~= right.workspace or left.focused ~= right.focused
+            or left.x ~= right.x or left.y ~= right.y or left.width ~= right.width
+            or left.height ~= right.height or left.floating ~= right.floating then
             return false
         end
     end
@@ -708,11 +733,15 @@ local WORKSPACE_LIST_EVENTS = {
     moveworkspacev2 = true,
 }
 
+-- Hyprland reports no event for a window that is only moved or resized; its
+-- new rectangle arrives with the next of these or with the safety-net poll.
 local WINDOW_LIST_EVENTS = {
     openwindow = true,
     closewindow = true,
     movewindow = true,
     movewindowv2 = true,
+    fullscreen = true,
+    changefloatingmode = true,
 }
 
 local function on_window_event(event, payload)

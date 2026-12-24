@@ -9,11 +9,9 @@
 //! Those refreshes use conservative structural reconciliation. A child holding
 //! slot content is only patched in place; when that is not enough, the frame
 //! rebuilds, because the content is built with the parent's template.
-//! A member read by something a binding does not cover (a `{#if}`
-//! condition, a structural loop change, or an unkeyed loop body) rebuilds
-//! the component instance that owns it; when that is the root instance, or
-//! the instance cannot be rebuilt on its own, the frame takes the narrow
-//! rebuild path.
+//! Any member read by something a binding does not cover (a `{#if}`
+//! condition, a structural loop change, or an unkeyed loop
+//! body) leaves the frame on the narrow rebuild path.
 
 use super::*;
 use mesh_core_scripting::LocaleBoundState;
@@ -188,117 +186,10 @@ impl FrontendSurfaceComponent {
         true
     }
 
-    /// Apply pending service fields and public-member writes of `instance_keys`
-    /// without evaluating the surface template: by patching the bindings that
-    /// read them or, failing that, by rebuilding only the written component
-    /// instances. Returns `false` when a write needs the template rebuild.
+    /// Apply pending service fields and public-member writes of `instance_keys` by patching
+    /// the bindings that read them. Returns `false` without publishing a partial tree when
+    /// any write needs the template rebuild.
     pub(super) fn try_patch_template_writes(&mut self, instance_keys: &[String]) -> bool {
-        self.patch_template_bindings(instance_keys) || self.queue_instance_rebuilds(instance_keys)
-    }
-
-    /// Queue a rebuild of each component instance whose own state changed in
-    /// a way no binding patch covers, such as a `{#if}` condition or a list
-    /// whose rows were added or removed. Paint builds the instance again from
-    /// its recorded props and replaces its subtree, leaving its ancestors'
-    /// templates unevaluated. Returns `false`, queueing nothing, when a write
-    /// reaches further: the root instance, an instance with no recorded prop
-    /// recipe (repeated by a loop, or taking no bound prop), one holding slot
-    /// content, or a pending service update.
-    fn queue_instance_rebuilds(&mut self, instance_keys: &[String]) -> bool {
-        if instance_keys.is_empty()
-            || self.surface_exiting
-            || self.surface_entering
-            || self.template_patch_recovery_pending.get()
-            || self.pending_service_template_nodes.is_some()
-            || !self.pending_service_binding_readers.is_empty()
-        {
-            return false;
-        }
-        #[cfg(test)]
-        if self.force_full_template_build
-            || std::env::var_os("MESH_RESIZE_FORCE_REBUILD").is_some()
-            || std::env::var_os("MESH_INSTANCE_REBUILD_OFF").is_some()
-        {
-            return false;
-        }
-        let Some(tree) = self.last_tree.as_ref() else {
-            return false;
-        };
-        let mut instances: Vec<String> = instance_keys.to_vec();
-        {
-            let runtimes = self.runtimes.lock().unwrap();
-            for (key, runtime) in runtimes.iter() {
-                if runtime.script_ctx.state().is_dirty()
-                    && !instances.iter().any(|instance| instance == key.as_ref())
-                {
-                    instances.push(key.to_string());
-                }
-            }
-            if instances
-                .iter()
-                .any(|instance| !runtimes.contains_key(instance.as_str()))
-            {
-                return false;
-            }
-        }
-        let mut targets = Vec::with_capacity(instances.len());
-        for instance in &instances {
-            let Some((path, recipe, node)) = self
-                .template_binding_index
-                .components
-                .iter()
-                .find_map(|(path, recipe)| {
-                    let node = node_at_path(tree, path)?;
-                    (node.memo_instance() == Some(instance.as_str())).then_some((path, recipe, node))
-                })
-            else {
-                return false;
-            };
-            if recipe.projected {
-                return false;
-            }
-            targets.push((path.clone(), recipe.clone(), node.id));
-        }
-        for (path, recipe, id) in targets {
-            self.pending_component_prop_refreshes
-                .retain(|(target, _)| !target.starts_with(&path));
-            if !self
-                .pending_component_prop_refreshes
-                .iter()
-                .any(|(ancestor, _)| path.starts_with(ancestor))
-            {
-                self.pending_component_prop_refreshes.push((path, recipe));
-            }
-            self.frame_dirty.mark(
-                id,
-                mesh_core_elements::ChangeClass::LAYOUT
-                    | mesh_core_elements::ChangeClass::PAINT
-                    | mesh_core_elements::ChangeClass::HIT
-                    | mesh_core_elements::ChangeClass::A11Y,
-            );
-            self.patched_binding_nodes.insert(id);
-        }
-        self.patched_binding_layout = true;
-        self.component_subtrees_patched = true;
-        {
-            let mut runtimes = self.runtimes.lock().unwrap();
-            for instance in &instances {
-                if let Some(runtime) = runtimes.get_mut(instance.as_str()) {
-                    runtime.script_ctx.consume_template_changes();
-                }
-            }
-        }
-        self.animation_only_dirty = false;
-        self.next_frame_only_dirty = false;
-        self.dirty_types |= ComponentDirtyFlags::INTERACTION_RESTYLE;
-        self.style_only_dirty = true;
-        true
-    }
-
-    /// Apply the writes by patching the bindings that read them. Returns
-    /// `false` without publishing a partial tree when any write needs a
-    /// rebuild.
-    fn patch_template_bindings(&mut self, instance_keys: &[String]) -> bool {
         if (instance_keys.is_empty()
             && self.pending_service_template_nodes.is_none()
             && self.pending_service_binding_readers.is_empty())
@@ -716,13 +607,6 @@ impl FrontendSurfaceComponent {
             *node = next;
         });
         for (list_index, changes) in refreshed_lists {
-            if !changes.is_empty() {
-                // The live rows now differ from the remembered ones they
-                // would hand their finalized styles to.
-                self.keyed_row_memo
-                    .get_mut()
-                    .forget_instance(&self.template_binding_index.lists[list_index].instance);
-            }
             let values = &mut self.template_binding_index.lists[list_index].values;
             for (index, value) in changes {
                 values[index] = value;

@@ -331,8 +331,7 @@ mod flush_tests {
         use rustix::event::{EventfdFlags, eventfd};
         use std::os::fd::AsFd;
 
-        if std::env::var_os("WAYLAND_DISPLAY").is_none() {
-            eprintln!("skipping queued Wayland input test: WAYLAND_DISPLAY is unset");
+        if !super::super::live_compositor_tests_requested() {
             return;
         }
         let mut backend = WaylandSurfaceBackend::new().expect("Wayland layer-shell is required");

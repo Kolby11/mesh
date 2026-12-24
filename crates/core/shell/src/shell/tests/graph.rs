@@ -944,6 +944,7 @@ fn one_module_with_unresolvable_capabilities_does_not_withhold_grants_from_the_r
 #[test]
 fn live_reload_keeps_a_module_whose_manifest_is_mid_edit() {
     let root = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(root.path());
     let module_dir = root.path().join("modules/widget");
     fs::create_dir_all(module_dir.join("src")).unwrap();
     fs::write(
@@ -1634,6 +1635,112 @@ fn retired_watcher_event_reconciles_current_profile() {
         std::thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(shell.active_profile_id.as_deref(), Some("second"));
+}
+
+#[test]
+fn a_root_mounted_again_under_its_id_keeps_reporting_diagnostics() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    let root = |shell: &Shell| {
+        shell
+            .components
+            .iter()
+            .position(|runtime| runtime.surface_id == "@test/first#default")
+            .unwrap()
+    };
+    let reported = |shell: &Shell, message: &str| {
+        format!("{:?}", shell.diagnostics.snapshot()).contains(message)
+    };
+
+    let manifest = dir.path().join("modules/first/module.json");
+    let mut module: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    module["version"] = "1.0.1".into();
+    fs::write(&manifest, module.to_string()).unwrap();
+    let mut requests = shell.reconcile_installed_graph();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let index = root(&shell);
+    shell.contain_component_failure(index, "tick", "raised while the replacement prepares");
+    while shell.profile_transition_pending() {
+        assert!(reported(&shell, "raised while the replacement prepares"));
+        shell.drain_requests(&mut requests).unwrap();
+        requests.extend(shell.poll_pending_resource_preparation());
+        assert!(Instant::now() < deadline, "the reactivation did not settle");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    shell.drain_requests(&mut requests).unwrap();
+    assert!(
+        !reported(&shell, "raised while the replacement prepares"),
+        "the changed root was mounted again"
+    );
+
+    let index = root(&shell);
+    shell.contain_component_failure(index, "tick", "raised by the replacement");
+    assert!(reported(&shell, "raised by the replacement"));
+}
+
+#[test]
+fn package_changes_are_refused_while_an_activation_is_prepared() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    shell.hold_profile_candidate_for_test("second");
+
+    let source = tempfile::tempdir().unwrap();
+    fs::write(
+        source.path().join("module.json"),
+        serde_json::json!({"name": "@test/extra", "version": "1.0.0",
+            "mesh": {"apiVersion": "0.1", "kind": "ui", "entry": "main.mesh"}})
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(source.path().join("main.mesh"), "<template><box/></template>").unwrap();
+    let install = shell.apply_install_module(
+        source.path().to_str().unwrap(),
+        None,
+        false,
+        false,
+        false,
+    );
+    let uninstall = shell.apply_uninstall_module("@test/first", true);
+    for refused in [install, uninstall] {
+        assert!(refused.unwrap_err().to_string().contains("still being applied"));
+    }
+    shell.begin_profile_activation("first", None);
+
+    assert_eq!(
+        shell
+            .pending_resource_preparation
+            .as_ref()
+            .map(|pending| pending.profile_id.as_str()),
+        Some("second"),
+        "the prepared candidate is intact"
+    );
+    assert!(dir.path().join("modules/first/module.json").exists());
+
+    shell.pending_resource_preparation = None;
+    shell.pending_profile_write = Some(crate::shell::runtime::PendingProfileWrite {
+        worker: std::thread::spawn(|| {}),
+        call_ids: Vec::new(),
+    });
+    assert!(shell.apply_uninstall_module("@test/first", true).is_err());
 }
 
 #[test]

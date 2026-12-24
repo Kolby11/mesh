@@ -175,6 +175,7 @@ focus.
 
 Core declares these and resolves them before any surface; each is remappable
 under `shell.keyboard.shell_shortcuts` (`{ "help": { "key": "ctrl+/" } }`).
+Holding a shell shortcut acts once; key repeats of the chord are ignored.
 
 | Action | Default | Effect |
 | ------ | ------- | ------ |

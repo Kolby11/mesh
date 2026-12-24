@@ -155,3 +155,10 @@ test("the prompt reads in Slovak", function(h)
     h.expect(ui:text()).contains("Firefox").lacks("1 file(s)").lacks("Help")
     h.expect(ui:diagnostics()).count(0)
 end)
+
+test("the shell key keeps its icon clear of the key number", function(h)
+    local ui = mount(h, "line")
+    local glyph = ui:find({ class = "trigger-glyph" }).rect
+    local face = ui:find({ class = "dos-key-switcher" }).rect
+    h.expect(glyph.x - face.x >= 6).truthy()
+end)

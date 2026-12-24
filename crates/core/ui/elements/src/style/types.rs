@@ -2652,6 +2652,14 @@ pub struct VisualFilter {
     /// `reflection(<amount>)`, 0 to 1: how strongly the bezel mirrors what
     /// lies just outside the pane and brightens its specular edge.
     pub reflection: f32,
+    /// `saturate(<amount>)`: colour saturation of what the pane shows behind
+    /// it; 1 leaves it unchanged and 0 is greyscale. `None` keeps the
+    /// default, which lifts a wallpaper lens by half and leaves other panes.
+    pub saturate: Option<f32>,
+    /// `brightness(<amount>)`: gain on what the pane shows behind it, applied
+    /// before a wallpaper lens compresses highlights. `None` keeps the
+    /// default, 1.08 for a wallpaper lens and 1 for other panes.
+    pub brightness: Option<f32>,
 }
 
 impl VisualFilter {
@@ -2664,6 +2672,8 @@ impl VisualFilter {
         dispersion: 0.0,
         grain: 0.0,
         reflection: 0.0,
+        saturate: None,
+        brightness: None,
     };
 
     /// `refract(... squircle)`: a flat top with a steep outer edge.
@@ -2701,6 +2711,13 @@ impl VisualFilter {
     /// Whether this backdrop declares a glass lens.
     pub fn has_refraction(self) -> bool {
         self.refract
+    }
+
+    /// The declared `(saturation, gain)` of what the pane shows, when
+    /// `saturate()` or `brightness()` is declared; the undeclared one is 1.
+    pub fn declared_tone(self) -> Option<(f32, f32)> {
+        (self.saturate.is_some() || self.brightness.is_some())
+            .then(|| (self.saturate.unwrap_or(1.0), self.brightness.unwrap_or(1.0)))
     }
 }
 

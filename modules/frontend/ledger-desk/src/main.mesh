@@ -1,5 +1,5 @@
 <template>
-    <box class="desk" aria-hidden="true">
+    <box class="desk" class:desk-book-left={not book_right} class:desk-book-right={book_right} aria-hidden="true">
         <box class="desk-pad" />
         <box class="desk-corner desk-corner-tr"><box class="desk-corner-leather desk-leather-tr" /></box>
         <box class="desk-corner desk-corner-br"><box class="desk-corner-leather desk-leather-br" /></box>
@@ -15,6 +15,14 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
+-- Reading settings is an optional capability, so the import can be denied.
+local has_settings, settings = pcall(require, "mesh.settings")
+
+book_right = computed(function()
+    local layout = has_settings and type(settings.layout) == "table" and settings.layout or nil
+    local dock = layout and type(layout.dock_side) == "table" and layout.dock_side or nil
+    return dock ~= nil and dock.value == "right"
+end)
 
 local ROMAN = {
     { 1000, "M" }, { 900, "CM" }, { 500, "D" }, { 400, "CD" }, { 100, "C" }, { 90, "XC" },
@@ -47,9 +55,7 @@ volume_label = t("emblem.volume", { year = roman(tonumber(ok and year or "") or 
     /* The blotter pad: a slightly lighter felt sheet inset from the desk. */
     .desk-pad {
         position: absolute;
-        left: 150px;
         top: 70px;
-        right: 90px;
         bottom: 70px;
         border: 1px solid var(--desk-felt-dark);
         background: linear-gradient(160deg, var(--desk-felt-light) 0%, var(--desk-felt) 70%);
@@ -64,8 +70,8 @@ volume_label = t("emblem.volume", { year = roman(tonumber(ok and year or "") or 
         overflow: hidden;
     }
 
-    .desk-corner-tr { right: 90px; top: 70px; }
-    .desk-corner-br { right: 90px; bottom: 70px; }
+    .desk-corner-tr { top: 70px; }
+    .desk-corner-br { bottom: 70px; }
 
     .desk-corner-leather {
         position: absolute;
@@ -75,12 +81,11 @@ volume_label = t("emblem.volume", { year = roman(tonumber(ok and year or "") or 
         background: linear-gradient(135deg, var(--desk-leather) 0%, var(--desk-leather-dark) 100%);
     }
 
-    .desk-leather-tr { left: 54px; top: -134px; transform: rotate(45deg); }
-    .desk-leather-br { left: 54px; top: 54px; transform: rotate(45deg); }
+    .desk-leather-tr { top: -134px; transform: rotate(45deg); }
+    .desk-leather-br { top: 54px; transform: rotate(45deg); }
 
     .desk-emblem {
         position: absolute;
-        right: 320px;
         bottom: 118px;
         width: 260px;
         padding: 14px 0;
@@ -88,6 +93,17 @@ volume_label = t("emblem.volume", { year = roman(tonumber(ok and year or "") or 
         align-items: center;
         border: 1px solid var(--desk-gold-dim);
     }
+
+    /* The ledger lies along one side edge; the pad, its pockets and the emblem
+    keep to the other side. */
+    .desk-book-left .desk-pad { left: 150px; right: 90px; }
+    .desk-book-left .desk-corner { right: 90px; }
+    .desk-book-left .desk-corner-leather { left: 54px; }
+    .desk-book-left .desk-emblem { right: 320px; }
+    .desk-book-right .desk-pad { left: 90px; right: 150px; }
+    .desk-book-right .desk-corner { left: 90px; }
+    .desk-book-right .desk-corner-leather { left: -134px; }
+    .desk-book-right .desk-emblem { left: 320px; }
 
     .desk-emblem-rule { width: 200px; height: 3px; border-width: 1px 0 1px 0; border-color: var(--desk-gold); }
 

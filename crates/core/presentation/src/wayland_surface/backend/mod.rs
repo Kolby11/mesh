@@ -23,6 +23,17 @@ mod surfaces;
 #[cfg(test)]
 mod tests;
 
+/// Whether tests may map surfaces on the compositor in `WAYLAND_DISPLAY`. They
+/// cover the screen and take input, so a developer has to ask for them.
+#[cfg(test)]
+pub(super) fn live_compositor_tests_requested() -> bool {
+    let requested = std::env::var_os("MESH_LIVE_COMPOSITOR_TESTS").is_some_and(|value| value == "1");
+    if !requested {
+        eprintln!("skipping: set MESH_LIVE_COMPOSITOR_TESTS=1 to test on the live compositor");
+    }
+    requested
+}
+
 pub(in crate::wayland_surface) use blur::*;
 pub use config::*;
 use damage::*;

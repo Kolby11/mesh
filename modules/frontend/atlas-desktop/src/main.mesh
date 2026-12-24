@@ -28,7 +28,7 @@
                     </button>
                 {/for}
                 {#if retro}
-                    <button class="command" onclick={toggleCalc}><text>{t("calc")}</text></button>
+                    <button class="command" onclick={toggleCalc} aria-pressed={calculator}><icon name="view-grid" size="16" /><text>{t("calc")}</text></button>
                 {/if}
             </column>
             {#if retro and calculator}<box class="utility"><Calculator /></box>{/if}
@@ -75,7 +75,7 @@
                         {#if song.art ~= ""}<image class="album" src={song.art} alt="" />{:else}<icon name="audio-x-generic" size="32" />{/if}
                         <column class="details">
                             <text class="track">{song.has_track and song.title or t("idle")}</text>
-                            <text class="track sub">{song.has_track and song.artist or date}</text>
+                            <text class="track sub">{song.has_track and song.artist or day}</text>
                         </column>
                     </row>
                     <box class="progress"><box class="elapsed" style:width={tostring(song.progress*100).."%"} /></box>
@@ -118,9 +118,11 @@ history = computed(function()
 end)
 time = ""
 date = ""
+day = ""
 local function tick()
     time = mesh.locale.format_time(os.time())
     date = mesh.locale.format_date(os.time(),"full")
+    day = mesh.locale.format_date(os.time(),"long")
 end
 tick()
 task.every(60000,tick,{align="minute"})
@@ -231,7 +233,7 @@ drawing = table.concat(paths," ")
     .command { width: 100%; justify-content: flex-start; gap: 14px; padding: 10px; background: #07161ce6; border: 1px solid #18757b; border-radius: 2px; }
     .command:hover { background: #32e5ef; color: #140814; }
     .retro { background: linear-gradient(125deg,#49566a,#253043); }
-    .utility { position: absolute; right: 12%; top: 25%; width: 206px; height: 190px; }
+    .utility { position: absolute; right: 12%; top: 25%; width: 206px; height: fit; }
     .retro .deck { border: 1px solid #0a1222; gap: 0; background: #ced3dc; color: #181e28; width: 200px; }
     .retro .heading { font-size: 13px; color: white; background: linear-gradient(to bottom,#59769e,#283858); }
     .retro .command { background: transparent; border: 0; padding: 6px; }

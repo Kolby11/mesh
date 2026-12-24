@@ -137,4 +137,123 @@ function model.seek(position)
     return true
 end
 
+-- Seconds a requested position is shown without the service reporting it.
+-- Providers sample a playing player every two seconds.
+local SEEK_TIMEOUT = 5
+-- Seconds within which a reported position counts as the expected one.
+local SEEK_TOLERANCE = 2
+
+local function track_key()
+    return table.concat({ media.player, media.title, media.artist, media.album }, "\t")
+end
+
+local function seek_target(value)
+    local target = tonumber(value)
+    if target == nil or target ~= target or not ready() then
+        return nil
+    end
+    local length = media.length
+    return math.clamp(target, 0, length > 0 and length or math.huge)
+end
+
+-- The state of one seek control. `mesh.media` does not acknowledge a seek, and
+-- a player applies one late or lands near the requested position, so a control
+-- bound to `position()` alone jumps back to the old position and forward
+-- again. A seeker holds what the control must show meanwhile; it belongs to
+-- the view that creates it.
+--   seek.begin()         a pointer drag starts
+--   seek.preview(value)  the drag is at `value` seconds; returns it clamped
+--                        to the track, or nil while no drag is running
+--   seek.commit(value)   the drag ended, or a key stepped, at `value`: sends
+--                        the seek and returns whether it reached the service.
+--                        A drag whose track changed under it sends nothing.
+--   seek.position(now)   the position to show at `now` (the current time when
+--                        omitted): the drag's, then the requested one (which
+--                        advances while playing) until the service reports the
+--                        player there or somewhere else it jumped to, the
+--                        track changes, or five seconds pass; `position(now)`
+--                        otherwise
+function model.seeker()
+    local seeker = {}
+    local drag_track = nil
+    local drag_position = nil
+    local pending = nil
+
+    function seeker.begin()
+        pending = nil
+        drag_position = nil
+        drag_track = ready() and track_key() or nil
+    end
+
+    function seeker.preview(value)
+        if drag_track == nil or not ready() or drag_track ~= track_key() then
+            return nil
+        end
+        drag_position = seek_target(value)
+        return drag_position
+    end
+
+    function seeker.commit(value, now)
+        local dragged_track = drag_track
+        drag_track, drag_position = nil, nil
+        local target = seek_target(value)
+        if target == nil or (dragged_track ~= nil and dragged_track ~= track_key()) then
+            return false
+        end
+        pending = {
+            target = target,
+            at = now or os.time(),
+            track = track_key(),
+            sample_position = media.position,
+            sample_at = media.updated_at,
+            sample_playing = media.playback_state == "playing",
+        }
+        media.seek(target)
+        return true
+    end
+
+    function seeker.position(now)
+        now = now or os.time()
+        local reported = model.position(now)
+        if not ready() then
+            drag_track, drag_position, pending = nil, nil, nil
+            return reported
+        end
+        if drag_track ~= nil then
+            if drag_track == track_key() then
+                return drag_position or reported
+            end
+            drag_track, drag_position = nil, nil
+        end
+        if pending == nil then
+            return reported
+        end
+        if pending.track ~= track_key() or now - pending.at >= SEEK_TIMEOUT then
+            pending = nil
+            return reported
+        end
+        local playing = media.playback_state == "playing"
+        local expected = pending.target + (playing and math.max(0, now - pending.at) or 0)
+        if media.position ~= pending.sample_position or media.updated_at ~= pending.sample_at then
+            local heading = pending.sample_position
+            if pending.sample_playing then
+                heading += math.max(0, media.updated_at - pending.sample_at)
+            end
+            if math.abs(reported - expected) <= SEEK_TOLERANCE
+                or math.abs(media.position - heading) > SEEK_TOLERANCE then
+                pending = nil
+                return reported
+            end
+            -- A sample taken before the player applied the seek.
+            pending.sample_position = media.position
+            pending.sample_at = media.updated_at
+            pending.sample_playing = playing
+        end
+        local length = media.length
+        return length > 0 and math.min(expected, length) or expected
+    end
+
+    return seeker
+end
+
 return model

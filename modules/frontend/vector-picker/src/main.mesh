@@ -118,10 +118,9 @@ end
     .mark { position: absolute; left: 460px; top: 16px; width: 40px; height: 40px; background: #29394e; transition: background-color 140ms ease-out; }
     .cross { position: absolute; left: 515px; top: 61px; width: 9px; height: 9px; background: #334154; }
     .shortcut:hover .panel, .shortcut:focus-visible .panel {
-        transform: skewX(17deg) scaleX(1.115); background: #1c2a38; border-color: #b7c8e3;
+        transform: skewX(17deg) scaleX(1.115); background: #1c2a38;
     }
-    .shortcut:focus-visible { outline: none; }
-    .shortcut:focus-visible .panel { border: 2px solid #d5e7ff; }
+    .shortcut:hover .panel { border-color: #b7c8e3; }
     .shortcut:hover .copy, .shortcut:focus-visible .copy { transform: translateX(-77px); }
     .shortcut:hover .name, .shortcut:focus-visible .name { color: #a4badb; }
     .shortcut:hover .mark, .shortcut:focus-visible .mark, .shortcut:hover .cross { background: #98afd0; }

@@ -1,0 +1,68 @@
+{
+  "name": "@mesh/places-interface",
+  "version": "1.0.0",
+  "description": "Places contract: the user's standard folders and their own shortcuts to folders and files, with a request to open one.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "interface",
+    "interface": {
+      "name": "mesh.places",
+      "version": "1.0",
+      "domain": "places",
+      "relationship": "base",
+      "contract": {
+        "state": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether the places could be read"
+          },
+          "can_open": {
+            "type": "boolean",
+            "default": true,
+            "description": "False once the provider has found that it cannot open places on this host; open then fails with the reason"
+          },
+          "places": {
+            "type": "Place[]",
+            "default": [],
+            "description": "The home directory and the standard user directories that exist, then the user's own shortcuts in the order they were added"
+          }
+        },
+        "methods": {
+          "open": "(id: string) -> Result",
+          "add": "(path: string, label: string) -> Result",
+          "rename": "(id: string, label: string) -> Result",
+          "remove": "(id: string) -> Result",
+          "refresh": "() -> Result"
+        },
+        "events": {},
+        "types": {
+          "Place": {
+            "id": "string",
+            "label": "string",
+            "path": "string",
+            "kind": "string",
+            "role": "string",
+            "custom": "boolean",
+            "present": "boolean"
+          }
+        },
+        "capabilities": {
+          "required": ["service.places.read"],
+          "optional": ["service.places.control", "service.places.open"],
+          "methods": {
+            "open": ["service.places.open"],
+            "add": ["service.places.control"],
+            "rename": ["service.places.control"],
+            "remove": ["service.places.control"],
+            "refresh": ["service.places.read"]
+          },
+          "permissions": {
+            "service.places.read": "standard",
+            "service.places.control": "standard",
+            "service.places.open": "elevated"
+          }
+        }
+      }
+    }
+  }
+}

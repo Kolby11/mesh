@@ -11,14 +11,14 @@
                 <row class="clip-head">
                     <text class="clip-title">{t("clip.title")}</text>
                     <box class="clip-fill" />
-                    <button class="peg-button clip-quiet" class:clip-quiet-on={dnd} onclick={onQuiet} disabled={not ready} aria-pressed={dnd} title={t("clip.quiet_hint")} aria-label={t("clip.quiet")}>
-                        <text class="clip-quiet-text" class:clip-quiet-text-on={dnd}>{dnd and t("clip.quiet_on") or t("clip.quiet")}</text>
+                    <button class="peg-button clip-quiet" class:clip-quiet-on={inbox.dnd} onclick={onQuiet} disabled={not inbox.available} aria-pressed={inbox.dnd} title={t("clip.quiet_hint")} aria-label={t("clip.quiet")}>
+                        <text class="clip-quiet-text" class:clip-quiet-text-on={inbox.dnd}>{inbox.dnd and t("clip.quiet_on") or t("clip.quiet")}</text>
                     </button>
                 </row>
                 {#for note in notes key={note.id}}
                     <row class="clip-line">
                         <button class="clip-check" onclick={onDone(note.id)} title={t("clip.done")} aria-label={t("clip.done_named", { name = note.summary })}>
-                            <text class="clip-check-mark">✓</text>
+                            <text class="clip-check-mark" aria-hidden="true">✓</text>
                         </button>
                         <column class="clip-copy">
                             <text class="clip-summary">{note.summary}</text>
@@ -26,8 +26,8 @@
                         </column>
                     </row>
                 {/for}
-                <text class="clip-empty" hidden={total > 0}>{t("clip.empty")}</text>
-                <row class="clip-foot" hidden={total == 0}>
+                <text class="clip-empty" hidden={inbox.count > 0}>{t("clip.empty")}</text>
+                <row class="clip-foot" hidden={inbox.count == 0}>
                     <text class="clip-more">{more_text}</text>
                     <box class="clip-fill" />
                     <button class="peg-button clip-clear" onclick={onClear} aria-label={t("clip.clear")}>
@@ -40,31 +40,25 @@
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local notifications = require("@mesh/notifications/model")
 
-ready = false
-dnd = false
-notes = {}
-total = 0
-more_text = ""
+inbox = computed(notifications.status)
 
-effect(function()
-    local status = notifications.status()
-    ready = status.available
-    dnd = status.dnd
+notes = computed(function()
     local list = {}
     for _, note in notifications.list({ limit = 5 }) do
         local app = note.app_name ~= "" and note.app_name or t("clip.app")
         list[#list + 1] = {
             id = note.id,
-            summary = note.summary,
+            summary = note.summary ~= "" and note.summary or app,
             meta = note.body ~= "" and (app .. " — " .. note.body) or app,
         }
     end
-    notes = list
-    total = status.count
-    more_text = total > #list and t("clip.more", { count = tostring(total - #list) }) or ""
+    return list
+end)
+
+more_text = computed(function()
+    return inbox.count > #notes and t("clip.more", { count = inbox.count - #notes }) or ""
 end)
 
 function onDone(id) notifications.dismiss(id) end

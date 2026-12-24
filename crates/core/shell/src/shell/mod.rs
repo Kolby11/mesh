@@ -21,7 +21,7 @@ use mesh_core_service::{
     canonical_interface_name_owned,
 };
 use mesh_core_theme::ThemeEngine;
-use mesh_core_wayland::{ClipboardWriter, Layer, StubSurface, WaylandClipboard};
+use mesh_core_wayland::{BackgroundClipboard, ClipboardWriter, Layer, StubSurface, WaylandClipboard};
 
 use std::collections::{HashMap, VecDeque};
 use std::env;
@@ -1182,9 +1182,12 @@ pub fn default_ipc_socket_path() -> PathBuf {
         return runtime_dir.join("mesh.sock");
     }
 
-    let uid = std::env::var("UID").unwrap_or_else(|_| "unknown".to_string());
+    fallback_ipc_socket_path()
+}
+
+fn fallback_ipc_socket_path() -> PathBuf {
     PathBuf::from("/tmp")
-        .join(format!("mesh-{uid}"))
+        .join(format!("mesh-{}", ipc::current_uid()))
         .join("mesh.sock")
 }
 

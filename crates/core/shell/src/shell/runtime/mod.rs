@@ -218,6 +218,7 @@ impl Shell {
         let was_unhealthy = runtime.quarantined || runtime.failure_count != 0;
         runtime.clear_failure_state();
         runtime.component.clear_runtime_failure();
+        self.lift_effect_quarantine(index);
         if was_unhealthy {
             self.invalidate_debug_snapshot_cache();
             let another_instance_unhealthy = self.components.iter().any(|other| {
@@ -859,7 +860,7 @@ impl Shell {
             Ok(())
         })();
 
-        let shutdown_result = self.shutdown_runtime(&runtime, &ipc_socket_path);
+        let shutdown_result = self.shutdown_runtime(&runtime);
         match (run_result, shutdown_result) {
             (Err(error), _) => Err(error),
             (Ok(()), Err(error)) => Err(error),
@@ -873,7 +874,6 @@ impl Shell {
     fn shutdown_runtime(
         &mut self,
         runtime: &Runtime,
-        ipc_socket_path: &std::path::Path,
     ) -> Result<(), ShellRunError> {
         if self.shutdown_complete || self.shutdown_phase.is_stopped() {
             return Ok(());
@@ -985,7 +985,6 @@ impl Shell {
         mesh_core_render::set_resource_completion_waker(None);
         self.wake_handle.take();
         self.eventfd_fd.take();
-        let _ = std::fs::remove_file(ipc_socket_path);
         self.advance_shutdown_phase(ShellShutdownPhase::Stopped);
         self.shutdown_complete = true;
         tracing::info!("shell event loop stopped");
@@ -2144,13 +2143,11 @@ mod tests {
     fn shutdown_runtime_advances_all_phases_and_is_idempotent() {
         let mut shell = Shell::new();
         let runtime = Runtime::new().unwrap();
-        let socket_path =
-            std::env::temp_dir().join(format!("mesh-shell-shutdown-test-{}", std::process::id()));
 
-        shell.shutdown_runtime(&runtime, &socket_path).unwrap();
+        shell.shutdown_runtime(&runtime).unwrap();
         assert_eq!(shell.shutdown_phase(), ShellShutdownPhase::Stopped);
         assert!(shell.shutdown_complete);
-        shell.shutdown_runtime(&runtime, &socket_path).unwrap();
+        shell.shutdown_runtime(&runtime).unwrap();
         assert_eq!(shell.shutdown_phase(), ShellShutdownPhase::Stopped);
     }
 }

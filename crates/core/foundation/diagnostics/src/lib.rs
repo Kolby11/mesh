@@ -849,6 +849,34 @@ impl DiagnosticsCollector {
         diagnostics
     }
 
+    /// Diagnostics for an instance that is prepared but not mounted yet. They
+    /// are collected only once [`attach`](Self::attach)ed, so a prepared
+    /// replacement does not displace the live instance it may never replace.
+    pub fn detached_instance(
+        &self,
+        module_id: impl Into<String>,
+        instance_id: impl Into<String>,
+    ) -> Diagnostics {
+        Diagnostics::new_instance_with_generation(
+            module_id,
+            instance_id,
+            Arc::clone(&self.generation),
+        )
+    }
+
+    /// Collect `diagnostics` under its own identity, replacing what was
+    /// registered there.
+    pub fn attach(&mut self, diagnostics: Diagnostics) {
+        self.modules.insert(
+            (
+                diagnostics.module_id().to_string(),
+                diagnostics.instance_id().to_string(),
+            ),
+            diagnostics,
+        );
+        self.generation.fetch_add(1, Ordering::Relaxed);
+    }
+
     pub fn unregister(&mut self, module_id: &str, instance_id: &str) -> bool {
         let removed = self
             .modules
@@ -1012,6 +1040,22 @@ impl DiagnosticsCollector {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_detached_instance_is_collected_only_once_attached() {
+        let mut collector = DiagnosticsCollector::new();
+        let live = collector.register_instance("@test/bar", "bar");
+        let replacement = collector.detached_instance("@test/bar", "bar");
+        live.error("live fault");
+        replacement.error("replacement fault");
+        assert!(format!("{:?}", collector.snapshot()).contains("live fault"));
+
+        collector.unregister("@test/bar", "bar");
+        collector.attach(replacement);
+        let snapshot = format!("{:?}", collector.snapshot());
+        assert!(snapshot.contains("replacement fault"));
+        assert!(!snapshot.contains("live fault"));
+    }
 
     #[test]
     fn handler_errors_are_deduplicated_by_stable_issue_code() {

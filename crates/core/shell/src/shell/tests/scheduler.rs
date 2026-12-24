@@ -200,6 +200,15 @@ fn component_tick_effects_are_charged_to_the_component() {
                 .to_string()
                 .contains("effect_scheduler_quarantined")
     }));
+
+    shell.clear_component_failure(0);
+    let requests = shell.tick_components().unwrap();
+    shell.enqueue_effects(requests);
+    let report = shell.process_effects();
+    assert_eq!(
+        report.dropped, 0,
+        "a recovered component's effects run again"
+    );
 }
 
 #[test]
