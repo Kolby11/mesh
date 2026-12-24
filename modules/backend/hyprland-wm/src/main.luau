@@ -29,6 +29,8 @@ local ext_program = nil
 local ext_ready = false
 -- ext-workspace handles by connection-local id: name, coordinates, state.
 local ext_handles = {}
+-- An `activewindow` line already set the window its `activewindowv2` repeats.
+local active_window_seen = false
 -- Per Hyprland workspace id: window count and monitor from the request socket.
 local details = {}
 
@@ -610,11 +612,12 @@ function on_stream_line(self, program, line)
 
     if event == "activewindow" then
         active_window, has_active_window_payload = parse_active_window_event(payload)
-        needs_active_window_query = false
+        active_window_seen = has_active_window_payload
     elseif event == "activewindowv2" then
         -- The v2 event carries only the address. Query just this field when
         -- there is no richer activewindow line to use.
-        needs_active_window_query = true
+        needs_active_window_query = not active_window_seen
+        active_window_seen = false
     elseif event == "workspacev2" then
         active_workspace = parse_workspace_v2_event(payload)
         needs_active_workspace_query = active_workspace == nil

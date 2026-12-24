@@ -43,6 +43,11 @@ and `on_stream_closed(self, program, success, id)`. The final argument is
 the source handle's `id`. Compare it with the current handle to ignore queued
 records from a source that closed before its replacement started.
 
+A line or batch hook that returns `false` states that it left `state` unchanged:
+the runtime then skips converting and comparing the whole state for that batch.
+Return it for records the provider ignores when they arrive often. With
+`on_stream_line`, the batch is skipped only when every line returned `false`.
+
 Stream callbacks run as coroutines. They may use `task.sleep`, `mesh.exec`,
 `mesh.read_file` and `mesh.socket_request`; commands and independent tasks can
 continue while a callback waits. Later stream callbacks wait until the current

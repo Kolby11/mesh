@@ -1073,7 +1073,11 @@ impl BackendScriptContext {
                         r#"
                 return function(handler)
                     return function(self, program, lines, id)
-                        for _, line in ipairs(lines) do handler(self, program, line, id) end
+                        local changed = false
+                        for _, line in ipairs(lines) do
+                            if handler(self, program, line, id) ~= false then changed = true end
+                        end
+                        return changed
                     end
                 end
             "#,
@@ -1120,7 +1124,13 @@ impl BackendScriptContext {
         args: impl mlua::IntoLuaMulti,
     ) -> Result<Option<BackendState>, BackendScriptError> {
         match self.invoke_callback(handler, args) {
-            Ok(Driven::Finished(_)) => self.take_service_state_snapshot(),
+            Ok(Driven::Finished(values)) => {
+                // Converting `state` costs its whole size on every event.
+                if matches!(values.front(), Some(LuaValue::Boolean(false))) {
+                    return Ok(self.take_pending_emit());
+                }
+                self.take_service_state_snapshot()
+            }
             Ok(Driven::Suspended(task)) => {
                 self.suspended.insert(task, SuspendedCallback::Stream);
                 Ok(None)

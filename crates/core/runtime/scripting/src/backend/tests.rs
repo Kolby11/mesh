@@ -2510,6 +2510,86 @@ end
 }
 
 #[test]
+fn stream_hooks_that_return_false_skip_the_state_snapshot() {
+    let mut ctx = BackendScriptContext::new("@test/stream-unchanged");
+    ctx.load_script(
+        r#"
+state = { count = 0 }
+function start(self) end
+function on_stream_line(self, _program, line)
+    if line == "noise" then return false end
+    if line == "emit" then
+        mesh.service.emit({ count = 99 })
+        return false
+    end
+    state.count += 1
+end
+"#,
+    )
+    .unwrap();
+    ctx.call_init().unwrap();
+    let mut run = |lines: &[&str]| {
+        let lines: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
+        ctx.run_stream_batch("test", &lines).unwrap()
+    };
+    assert!(run(&["noise", "noise"]).is_none());
+    assert_eq!(run(&["noise", "count", "noise"]).unwrap()["count"], 1);
+    assert_eq!(run(&["emit"]).unwrap()["count"], 99);
+}
+
+#[test]
+fn hyprland_apps_ignores_repeated_focus_events_for_the_focused_window() {
+    let script = bundled_backend_script("../../../../modules/backend/hyprland-apps/src/main.luau");
+    let mut ctx = BackendScriptContext::new("@mesh/hyprland-apps");
+    ctx.load_script(&script).unwrap();
+    ctx.ensure_lua()
+        .unwrap()
+        .load(
+            r#"
+queries = 0
+active = "0x1"
+mesh.config = function() return { pinned = {} } end
+mesh.read_file = function() return { success = false } end
+mesh.socket_stream = function() return { program = "socket" } end
+mesh.socket_request = function(_path, request)
+    queries += 1
+    if request == "j/clients" then
+        return { success = true, response = '[{"class":"a","address":"0x1"},{"class":"b","address":"0x2"}]' }
+    end
+    return { success = true, response = '{"address":"' .. active .. '"}' }
+end
+mesh.exec = function(_program, args)
+    local instance = args[2]:find("HYPRLAND_INSTANCE_SIGNATURE", 1, true)
+    return { success = true, stdout = instance and "instance" or "/share" }
+end
+"#,
+        )
+        .exec()
+        .unwrap();
+    ctx.call_init().unwrap();
+    let globals = ctx.ensure_lua().unwrap().globals();
+    let queries = |globals: &Table| globals.get::<usize>("queries").unwrap();
+    let settled = queries(&globals);
+    assert_eq!(settled, 2);
+
+    let repeated = ["windowtitlev2>>1,spinner", "activewindowv2>>1"].map(String::from);
+    assert!(
+        ctx.run_stream_batch("socket", &repeated).unwrap().is_none(),
+        "an unchanged list is not converted again"
+    );
+    assert_eq!(queries(&globals), settled, "a title change repeats the focus event");
+
+    globals.set("active", "0x2").unwrap();
+    let state = ctx
+        .run_stream_batch("socket", &["activewindowv2>>2".to_string()])
+        .unwrap()
+        .unwrap();
+    assert_eq!(queries(&globals), settled + 2);
+    assert_eq!(state["apps"][0]["focused"], false);
+    assert_eq!(state["apps"][1]["focused"], true);
+}
+
+#[test]
 fn hyprland_apps_keeps_indexed_pins_and_activates_current_windows() {
     let script = bundled_backend_script("../../../../modules/backend/hyprland-apps/src/main.luau");
     let mut ctx = BackendScriptContext::new("@mesh/hyprland-apps");
@@ -2785,6 +2865,18 @@ end
     let events = ctx.drain_events();
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].name, "WindowChanged");
+
+    ctx.run_stream_batch(
+        "nc",
+        &["activewindow>>kitty,⠼ mesh, build", "activewindowv2>>5550"].map(String::from),
+    )
+    .unwrap();
+    assert_eq!(
+        calls.raw_len(),
+        0,
+        "activewindowv2 repeats the window its activewindow line already set"
+    );
+    ctx.drain_events();
 
     let workspace_state = ctx
         .run_stream_batch("nc", &["workspacev2>>4,code".to_string()])
