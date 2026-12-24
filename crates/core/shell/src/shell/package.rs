@@ -171,7 +171,7 @@ impl Shell {
             );
             return Err(error);
         }
-        self.discover_modules();
+        self.rediscover_modules(Some(manifest.name.as_str()));
         if let Err(error) = self.resolve_modules() {
             super::profile::abort_package_transaction(
                 Some(transaction),
@@ -189,6 +189,23 @@ impl Shell {
         )?;
         tracing::info!(module_id = %manifest.name, "installed module through mesh.packages");
         Ok(requests)
+    }
+
+    /// Discover modules again after a package operation. Modules it did not
+    /// change keep their lifecycle record: state, errors, health and
+    /// quarantine. `installed` starts afresh even at an unchanged version.
+    pub(super) fn rediscover_modules(&mut self, installed: Option<&str>) {
+        let mut previous = self.modules.clone();
+        self.discover_modules();
+        previous.retain(|id, module| {
+            installed != Some(id.as_str())
+                && self.modules.get(id).is_some_and(|current| {
+                    current.manifest.package.version == module.manifest.package.version
+                })
+        });
+        if let Some(graph) = self.installed_module_graph.as_ref() {
+            self.modules = super::discovery::graph_module_instances(graph, &previous);
+        }
     }
 
     /// Installing and uninstalling replace the live graph and then activate it,
@@ -240,7 +257,7 @@ impl Shell {
             return Err(error);
         }
         self.modules.remove(module_id);
-        self.discover_modules();
+        self.rediscover_modules(None);
         if let Err(error) = self.resolve_modules() {
             super::profile::abort_package_transaction(
                 transaction.take(),
