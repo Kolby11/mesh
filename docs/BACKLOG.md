@@ -606,6 +606,7 @@ From source review only; nothing here was reproduced.
 - [ ] In `atlas-bar`, an absolutely positioned child with `right: -12px` was laid out at the container's right edge and pulled the row's centring with it. The notch now uses in-flow ears; the core cause was not investigated.
 - [ ] The component harness does not stretch a top-anchored background surface to the `output` height, so `@container (max-height)` rules always match in tests.
 - [ ] `glass-dock` draws a leading divider when no app is listed, and paints cream on Vector's navy desktop. Render the divider only with an app section, and give the Vector composition a dark dock surface.
+- [ ] The component harness mounts its surface without an output, so the shell's safe-area pass clears the `safe_area` and `work_area` a test sets (output_placement.rs, harness/component.rs); `tapedeck-shelf`'s "a short output gets a second column" fails for it, though the rack does widen in a headless session. Place the harness root on its output.
 - [ ] `config/profiles/amber-crt.json` and `prompt.json` select another shell's theme (Liquid Glass, Tapedeck). Owner state; reset them or confirm.
 - [ ] `tools/headless-shell` copies the owner's `dock_side`, so galleries only show dock layouts mirrored. Capture both sides.
 - [ ] Component tests cannot press keys in a surface whose root is `height: 100%`: it measures 1 px tall, so an input clipped by `overflow: hidden` never gets `onkeydown`. Draftboard's jotted notes are untested for this reason.
