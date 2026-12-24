@@ -477,6 +477,9 @@ impl RetainedDisplayList {
         })
         .flatten();
         let patched_commands = sparse_patch.is_some();
+        let scroll_content_moved = sparse_patch
+            .as_ref()
+            .is_some_and(|patch| patch.scroll_content_moved);
         let patch_damage = sparse_patch
             .as_ref()
             .map(|patch| patch.damage.clone())
@@ -909,6 +912,9 @@ impl RetainedDisplayList {
             plan.effects.render_sources = Arc::clone(&self.render_sources);
             plan.effects.refraction_corners = Arc::clone(&self.refraction_corners);
             plan.replay.spans = Arc::clone(&self.command_spans);
+            if scroll_content_moved {
+                plan.replay.scroll_content = Default::default();
+            }
             if plan.effects.backdrop_regions.as_ref() != self.backdrop_regions.as_slice() {
                 plan.effects.backdrop_regions = self.backdrop_regions.clone().into();
             }

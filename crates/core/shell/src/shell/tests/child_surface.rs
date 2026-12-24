@@ -899,6 +899,127 @@ fn child_surface_reconcile_plays_exit_transition_before_teardown() {
 }
 
 #[test]
+fn a_popover_destroyed_mid_exit_leaves_the_other_closing_popover_painting() {
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    let state = Arc::new(Mutex::new(PopoverHarnessState {
+        hide_transition_ms: 120,
+        nested_node_key: Some("root/popover/submenu".into()),
+        ..PopoverHarnessState::default()
+    }));
+    shell.register_component(Box::new(PopoverHarnessComponent::new(state.clone())));
+    render_components_until_child_popup(&mut shell);
+    assert_eq!(shell.components[0].children.len(), 2);
+
+    {
+        let mut state = state.lock().unwrap();
+        state.open = false;
+        state.missing_nodes = vec!["root/popover".into()];
+        state.painted_nodes.clear();
+    }
+    shell.render_components().unwrap();
+
+    let remaining: Vec<&str> = shell.components[0]
+        .children
+        .iter()
+        .map(|child| child.node_key.as_str())
+        .collect();
+    assert_eq!(remaining, ["root/popover/submenu"]);
+    assert_eq!(state.lock().unwrap().painted_nodes, ["root/popover/submenu"]);
+}
+
+fn shell_with_popover_and_sibling(state: &Arc<Mutex<PopoverHarnessState>>) -> Shell {
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.register_component(Box::new(PopoverHarnessComponent::new(state.clone())));
+    shell.register_component(Box::new(PopoverHarnessComponent {
+        surface_id: "@test/sibling".into(),
+        state: Arc::new(Mutex::new(PopoverHarnessState {
+            open: false,
+            ..PopoverHarnessState::default()
+        })),
+    }));
+    shell
+}
+
+fn has_runtime_issue(shell: &Shell, module_id: &str, text: &str) -> bool {
+    shell
+        .diagnostics
+        .snapshot()
+        .iter()
+        .flat_map(|module| module.instances.iter())
+        .flat_map(|instance| instance.issues.iter())
+        .any(|issue| issue.module_id == module_id && issue.message.contains(text))
+}
+
+#[test]
+fn an_oversized_popover_fails_its_component_and_keeps_the_shell_running() {
+    let state = Arc::new(Mutex::new(PopoverHarnessState {
+        content_size: (20_000, 20_000),
+        ..PopoverHarnessState::default()
+    }));
+    let mut shell = shell_with_popover_and_sibling(&state);
+
+    for _ in 0..4 {
+        shell.render_components().expect("one popover must not end the shell");
+    }
+
+    assert!(shell.components[0].quarantined);
+    assert_eq!(shell.components[1].failure_count, 0);
+    assert!(has_runtime_issue(&shell, "@test/popover-host", "buffer allocation rejected"));
+    assert!(
+        shell
+            .presentation_engine
+            .testing_presented_surfaces()
+            .contains(&"@test/sibling".to_string())
+    );
+}
+
+#[test]
+fn an_oversized_surface_fails_its_component_and_keeps_the_shell_running() {
+    let state = Arc::new(Mutex::new(PopoverHarnessState {
+        open: false,
+        surface_size: (20_000, 20_000),
+        ..PopoverHarnessState::default()
+    }));
+    let mut shell = shell_with_popover_and_sibling(&state);
+
+    shell.render_components().expect("one surface must not end the shell");
+
+    assert_eq!(shell.components[0].failure_count, 1);
+    assert!(has_runtime_issue(&shell, "@test/popover-host", "buffer allocation rejected"));
+    assert!(
+        shell
+            .presentation_engine
+            .testing_presented_surfaces()
+            .contains(&"@test/sibling".to_string())
+    );
+}
+
+#[test]
+fn a_present_without_buffer_budget_fails_its_component_and_keeps_the_shell_running() {
+    let state = Arc::new(Mutex::new(PopoverHarnessState {
+        open: false,
+        ..PopoverHarnessState::default()
+    }));
+    let mut shell = shell_with_popover_and_sibling(&state);
+    shell
+        .presentation_engine
+        .testing_fail_next_present_allocation("SHM pool budget exceeded");
+
+    shell.render_components().expect("one present must not end the shell");
+
+    assert_eq!(shell.components[0].failure_count, 1);
+    assert!(has_runtime_issue(&shell, "@test/popover-host", "SHM pool budget exceeded"));
+    assert_eq!(
+        shell.presentation_engine.testing_presented_surfaces(),
+        ["@test/sibling"]
+    );
+}
+
+#[test]
 fn compositor_dismissal_mid_exit_clears_the_closing_key() {
     let mut shell = Shell::new();
     shell.presentation_engine =

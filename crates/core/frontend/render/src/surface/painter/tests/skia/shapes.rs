@@ -283,6 +283,49 @@ fn tooltip_clipped_repaint_does_not_mutate_pixels_outside_damage() {
     );
 }
 
+/// Pixels outside `clip` that differ between two paints of the same size.
+fn changed_outside(before: &PixelBuffer, after: &PixelBuffer, clip: (u32, u32, u32, u32)) -> usize {
+    let (x, y, width, height) = clip;
+    (0..before.height())
+        .flat_map(|py| (0..before.width()).map(move |px| (px, py)))
+        .filter(|&(px, py)| !(x..x + width).contains(&px) || !(y..y + height).contains(&py))
+        .filter(|&(px, py)| pixel(before, px, py) != pixel(after, px, py))
+        .count()
+}
+
+#[test]
+fn partial_tooltip_and_key_hint_repaints_keep_text_inside_the_clip() {
+    let engine = FrontendRenderEngine::new();
+    let underlay = Color::from_hex("#224466").unwrap();
+
+    let mut before = PixelBuffer::new(160, 60);
+    before.clear(underlay);
+    engine.render_tooltip_clipped("Audio volume", 20.0, 10.0, &mut before, 1.0, None);
+    let mut after = before.clone();
+    let clip = (22, 12, 30, 20);
+    engine.render_tooltip_clipped("Audio volume", 20.0, 10.0, &mut after, 1.0, Some(clip));
+    assert_eq!(changed_outside(&before, &after, clip), 0, "tooltip text");
+
+    let hints = [KeyHint {
+        label: "WWWWWWWW".into(),
+        x: 20.0,
+        y: 10.0,
+        width: 120.0,
+        height: 40.0,
+    }];
+    let paint = |buffer: &mut PixelBuffer, clip| {
+        let mut session = PixelCanvasSession::new(buffer);
+        engine.render_key_hints_in_session(&hints, KeyHintCorner::TopLeft, &mut session, 1.0, clip);
+    };
+    let mut before = PixelBuffer::new(160, 60);
+    before.clear(underlay);
+    paint(&mut before, None);
+    let mut after = before.clone();
+    let clip = (22, 12, 20, 6);
+    paint(&mut after, Some(clip));
+    assert_eq!(changed_outside(&before, &after, clip), 0, "key hint text");
+}
+
 #[test]
 fn skia_effect_linear_gradient_draws_top_and_bottom_colors() {
     let mut buffer = PixelBuffer::new(8, 12);

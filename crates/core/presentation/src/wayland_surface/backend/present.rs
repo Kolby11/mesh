@@ -85,6 +85,12 @@ impl WaylandSurfaceBackend {
             physical_damage,
         ) = {
             let state = &mut self.state;
+            let shm_bytes_held_by_others = state
+                .surfaces
+                .iter()
+                .filter(|(id, _)| id.as_str() != surface_id)
+                .map(|(_, entry)| entry.shm_buffer_bytes())
+                .sum();
             let Some(entry) = state.surfaces.get_mut(surface_id) else {
                 return Ok(PresentStatus::SurfaceMissing);
             };
@@ -130,6 +136,7 @@ impl WaylandSurfaceBackend {
                     entry
                         .copy_into_shm_buffer(
                             pool,
+                            shm_bytes_held_by_others,
                             buffer.data(),
                             physical_w,
                             physical_h,

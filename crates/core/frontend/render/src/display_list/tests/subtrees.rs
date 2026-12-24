@@ -77,6 +77,71 @@ fn scroll_scope_reuses_offscreen_content_commands_and_entries() {
 }
 
 #[test]
+fn a_row_moved_into_a_scroll_viewport_is_replayed() {
+    let _resources = crate::resource_state_test_lock();
+    let mut root = node(1, "scroll-area", 4.0, 6.0, 120.0, 80.0);
+    root.computed_style.overflow_y = Overflow::Hidden;
+    root.scroll_metrics = Some(mesh_core_elements::WidgetScrollMetrics {
+        max_y: 720.0,
+        content_width: 120.0,
+        content_height: 800.0,
+        ..Default::default()
+    });
+    for index in 0..40 {
+        let mut row = node(2 + index, "box", 8.0, 8.0 + index as f32 * 20.0, 40.0, 18.0);
+        row.computed_style.background_color.r = 100 + index as u8;
+        root.children.push(row);
+    }
+    let mut objects = crate::RenderObjectTree::default();
+    objects.update(&root);
+    let mut list = RetainedDisplayList::default();
+    list.update(&root, 160, 100, false, true);
+    let engine = crate::FrontendRenderEngine::new();
+    let mut partial = crate::PixelBuffer::new(160, 100);
+    let repaint = |list: &RetainedDisplayList, buffer: &mut crate::PixelBuffer| {
+        for rect in list.damage_rects().to_vec() {
+            let selected = list
+                .select_paint_commands_for_rects(&[rect], DisplayListRepaintPolicy::MinimalDamage);
+            buffer.clear_rect(rect.x, rect.y, rect.width, rect.height, Color::TRANSPARENT);
+            engine.render_selected_display_list_for_module(
+                &selected,
+                buffer,
+                1.0,
+                Some((rect.x, rect.y, rect.width, rect.height)),
+                None,
+                None,
+            );
+        }
+    };
+    repaint(&list, &mut partial);
+
+    let mut update = |root: &WidgetNode, list: &mut RetainedDisplayList, patched: bool| {
+        let dirty = objects.update(root);
+        let work = mesh_core_elements::frame_work::Scope::new(true);
+        list.update_with_dirty_nodes(root, dirty, objects.dirty_node_ids(), 160, 100, false, true);
+        if patched {
+            assert_eq!(work.snapshot()["display_build"], 1, "the frame must be patched");
+        }
+    };
+    for (row, scroll) in [(30, None), (35, Some(300.0))] {
+        if let Some(scroll) = scroll {
+            root.scroll_metrics.as_mut().unwrap().y = scroll;
+            update(&root, &mut list, false);
+            repaint(&list, &mut partial);
+        }
+        let item = &mut root.children[row];
+        item.layout.x = 60.0;
+        item.layout.y = 28.0 + scroll.unwrap_or(0.0);
+        update(&root, &mut list, true);
+        repaint(&list, &mut partial);
+
+        let mut fresh = crate::PixelBuffer::new(160, 100);
+        engine.render_tree(&root, &mut fresh, 1.0);
+        assert!(partial.data() == fresh.data(), "row {row}, scroll {scroll:?}");
+    }
+}
+
+#[test]
 fn full_surface_replay_skips_content_outside_the_scrolled_viewport() {
     let mut root = node(1, "scroll-area", 4.0, 6.0, 120.0, 80.0);
     root.computed_style.overflow_y = Overflow::Hidden;

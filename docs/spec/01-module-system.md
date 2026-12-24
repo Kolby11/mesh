@@ -719,7 +719,11 @@ contract-less binding.
   `"stateBinding": { "field", "toggle": true }`: on successful dispatch the
   shell updates that field in the interface's canonical shared state,
   publishes it to every observer, retains it across stale provider snapshots,
-  and releases the pending binding when the provider confirms the value.
+  and releases the pending binding when the provider confirms the value or
+  completes the call. After completion the provider's own value wins, so a
+  volume the device rounds or clamps shows what the device took. A value that
+  only repeats what the field held before the write may predate it, so the
+  written value stays until the provider's next snapshot.
   A failed write restores the value of the last earlier write that can still
   reach the provider, or the provider's value. A coalesced write that a newer
   call supersedes publishes nothing, so observers of a drag see each step once.
@@ -1780,7 +1784,10 @@ Discovered → Resolved → Loaded → Initialized → Running ⇄ Suspended →
   in its accessible name and its tooltip. Its
   inline styles use theme tokens with fallbacks, so it reads the same under any
   theme, and the shell re-applies its size bounds after every restyle. The full
-  message stays in the diagnostic record and the log.
+  message stays in the diagnostic record and the log. A surface or popover
+  whose buffer cannot be allocated, because it measures past the 512 MiB cap or
+  the buffer budget is spent, fails its component the same way; the other
+  surfaces keep running.
 - UI modules are compiled at startup; dev hot-reload watches sources and
   settings.
 - **Backend recovery:** an active provider that fails receives up to three
@@ -1791,7 +1798,11 @@ Discovered → Resolved → Loaded → Initialized → Running ⇄ Suspended →
   provider and tries the next eligible provider with a fresh retry budget.
   Automatic provider readiness preserves quarantine exclusions. An explicit
   provider switch can reset supervision on successful activation, and a failed
-  candidate leaves any current provider serving.
+  candidate leaves any current provider serving. A provider that is not ready
+  30 seconds after launch stops blocking profile switches and graph
+  reconciliation: one that started with the shell, is running and only lacks
+  its first snapshot is adopted and serves contract defaults, and any other
+  fails as a candidate.
 - **Shell shutdown:** an accepted shutdown request exits the event-loop turn
   before rendering or idle waiting, then runs component, provider, presentation,
   and worker teardown.

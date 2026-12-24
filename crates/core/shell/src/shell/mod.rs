@@ -1126,6 +1126,7 @@ enum PendingBackendPurpose {
 struct PendingBackendRuntime {
     slot: BackendRuntimeSlot,
     purpose: PendingBackendPurpose,
+    staged_at: std::time::Instant,
     started: bool,
     initial_state: Option<serde_json::Value>,
 }
@@ -1253,6 +1254,20 @@ pub enum ShellRunError {
         requested_bytes: u64,
         max_bytes: u64,
     },
+}
+
+impl ShellRunError {
+    /// Whether the error belongs to the one component being rendered, so the
+    /// shell contains it there and keeps running: the component failed, or no
+    /// buffer could be allocated for one of its surfaces.
+    fn is_component_render_failure(&self) -> bool {
+        matches!(
+            self,
+            Self::Component(_)
+                | Self::BufferAlloc { .. }
+                | Self::Presentation(mesh_core_presentation::PresentationError::BufferAlloc(_))
+        )
+    }
 }
 
 impl From<mesh_core_frontend_runtime::FrontendCatalogError> for ShellRunError {
