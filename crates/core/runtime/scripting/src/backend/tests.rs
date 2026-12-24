@@ -7851,7 +7851,6 @@ fn bundled_providers_pass_their_mocked_host_checks() {
     for (provider, check) in [
         ("networkmanager-network", "network-ssid-bytes"),
         ("nmcli-network-details", "network-ssid-bytes"),
-        ("nmcli-network-details", "network-passphrases"),
         ("hyprland-display", "display-colour-preset"),
         ("hypridle-idle", "idle-missing-daemon"),
         ("cava-visualizer", "visualizer-restarts"),

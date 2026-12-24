@@ -19,16 +19,13 @@
         "exec.argv:nmcli:[\"-t\",\"-f\",\"DEVICE,TYPE,STATE\",\"device\",\"status\"]",
         "exec.argv:nmcli:[\"device\",\"wifi\",\"rescan\"]",
         "exec.argv:nmcli:[\"device\",\"wifi\",\"connect\",\"*\"]",
+        "exec.argv:nmcli:[\"device\",\"wifi\",\"connect\",\"*\",\"password\",\"*\"]",
         "exec.argv:nmcli:[\"device\",\"disconnect\",\"*\"]",
         "exec.argv:nmcli:[\"connection\",\"delete\",\"id\",\"*\"]",
         "exec.argv:nmcli:[\"connection\",\"modify\",\"id\",\"*\",\"connection.autoconnect\",\"*\"]",
         "exec.argv:nmcli:[\"connection\",\"up\",\"id\",\"*\"]",
-        "exec.argv:nmcli:[\"connection\",\"down\",\"id\",\"*\"]"
-      ],
-      "optionalCapabilities": [
-        "dbus.call:system:org.freedesktop.NetworkManager:org.freedesktop.NetworkManager.Settings",
-        "dbus.call:system:org.freedesktop.NetworkManager:org.freedesktop.NetworkManager.Settings.Connection",
-        "exec.argv:nmcli:[\"connection\",\"up\",\"uuid\",\"*\"]"
+        "exec.argv:nmcli:[\"connection\",\"down\",\"id\",\"*\"]",
+        "exec.argv:nmcli:[\"device\",\"wifi\",\"hotspot\",\"ifname\",\"*\",\"ssid\",\"*\",\"password\",\"*\"]"
       ],
       "binaries": [
         {
