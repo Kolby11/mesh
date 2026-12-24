@@ -110,5 +110,5 @@ end
     .mf-action-glyph { width: 20px; height: 20px; color: inherit; }
     .mf-line { height: 2px; margin: 0 4px; }
     .mf-line::track { background: var(--island-tile); border-radius: 1px; }
-    .mf-line::fill { background: var(--island-accent); border-radius: 1px; }
+    .mf-line::fill { background: var(--island-accent); border-radius: 1px; transition: none; }
 </style>

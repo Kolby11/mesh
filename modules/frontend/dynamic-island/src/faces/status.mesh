@@ -1,6 +1,6 @@
 <template>
     <box class="st-status" onclick={openHome} title={t("face.status.open")} aria-label={t("face.status.open")}>
-        <row class={tabs_open and "st-status-row st-status-row-away" or "st-status-row"}>
+        <row class={tabs_open and "st-status-row st-status-row-away" or "st-status-row"} inert={tabs_open}>
             <row class="st-side">
                 <button class="st-glyph-button" onclick={onTabs} aria-label={t("face.tabs")} title={t("face.tabs")}>
                     <icon class="st-glyph" name="view-grid" size="20" />
@@ -14,11 +14,11 @@
                     {/for}
                 </button>
             </row>
-            <button class={has_track and "st-media-mini" or "st-media-mini st-media-mini-empty"} onclick={openMedia} aria-label={t("face.media", { title = track })}>
+            <button class={has_track and "st-media-mini" or "st-media-mini st-media-mini-empty"} inert={not has_track} onclick={openMedia} aria-label={t("face.media", { title = track })}>
                 <row class="st-eq" aria-hidden="true">
-                    <box class={playing and "st-eq-bar st-eq-bar-1 st-eq-on" or "st-eq-bar"} />
-                    <box class={playing and "st-eq-bar st-eq-bar-2 st-eq-on" or "st-eq-bar"} />
-                    <box class={playing and "st-eq-bar st-eq-bar-3 st-eq-on" or "st-eq-bar"} />
+                    <box class={dancing and "st-eq-bar st-eq-bar-1 st-eq-on" or "st-eq-bar"} />
+                    <box class={dancing and "st-eq-bar st-eq-bar-2 st-eq-on" or "st-eq-bar"} />
+                    <box class={dancing and "st-eq-bar st-eq-bar-3 st-eq-on" or "st-eq-bar"} />
                 </row>
                 <text class="st-media-text">{track}</text>
             </button>
@@ -33,7 +33,7 @@
                     <icon class="st-glyph" name={network_icon} size="20" />
                 </button>
                 {#if bluetooth_on ~= nil}
-                    <button class="st-glyph-button" class:glyph-dim={not bluetooth_on} onclick={openBluetooth} aria-label={t("face.bluetooth")} title={t("face.bluetooth")}>
+                    <button class="st-glyph-button" class:st-glyph-dim={not bluetooth_on} onclick={openBluetooth} aria-label={t("face.bluetooth")} title={t("face.bluetooth")}>
                         <icon class="st-glyph" name="bluetooth" size="20" />
                     </button>
                 {/if}
@@ -48,7 +48,7 @@
                 {/if}
             </row>
         </row>
-        <row class={tabs_open and "st-tabs" or "st-tabs st-tabs-away"} aria-hidden={not tabs_open}>
+        <row class={tabs_open and "st-tabs" or "st-tabs st-tabs-away"} inert={not tabs_open}>
             {#for tab in tab_items key={tab.id}}
                 <button class="st-tab" onclick={pick(tab.id)} aria-label={tab.label} title={tab.label}>
                     <icon class="st-tab-glyph" name={tab.icon} size="20" />
@@ -73,11 +73,14 @@ onopen = nil
 ontabs = nil
 tabs = {}
 tabs_open = false
+-- An open panel covers this face; nothing in it needs to move meanwhile.
+covered = false
 
 time_label = "00:00"
 pills = {}
 has_track = false
 playing = false
+dancing = false
 track = ""
 weather_label = ""
 weather_icon = "weather-few-clouds"
@@ -129,6 +132,10 @@ effect(function()
     has_track = now.has_track
     playing = now.playing
     track = has_track and now.title or ""
+end)
+
+effect(function()
+    dancing = playing and not covered and not tabs_open
 end)
 
 effect(function()
