@@ -169,6 +169,21 @@ warning counts, RSS and the first error. A crash restarts the shell with the
 next profile. A rejected switch leaves the previous profile on screen, so its
 screenshot shows that profile.
 
+The session copies your own `shell.layout.dock_side`, so layouts with a side
+dock normally appear only on the side you chose. `--dock-side left`, `right` or
+`layout` (as designed) overrides it for the sweep, and `--dock-side both` saves
+`<profile>-left.png` and `<profile>-right.png` for layouts whose dock sits on a
+side edge and one screenshot for the rest:
+
+```bash
+MESH_HEADLESS_NAME=sweep ./tools/headless-shell gallery --dock-side both all
+```
+
+In a session started with `up`, `headless-shell dock-side left` moves the active
+profile's dock and `dock-side restore` puts the copied choice back. Only the
+session's copy of `config/` changes. `tools/test-headless-dock-side.py` covers
+the override without starting a session.
+
 `mesh-shell lock` answers with the lock outcome, so `headless-shell ipc
 shell:lock` reports `locked` or the refusal reason rather than `ok`.
 
@@ -180,6 +195,14 @@ The repository stores workload tolerances in
 ```bash
 nix develop -c ./tools/check-performance
 ```
+
+It builds every test binary once, in one release build, and runs all gates from
+them. A failed gate, or a package that does not build, is reported at the end
+and does not stop the others. The run refuses to start with less than 6 GB free
+where the target directory lives; `MESH_PERF_MIN_FREE_GB` changes that limit,
+for example when most of the build is already there.
+`tools/test-performance-gates.py` checks this behaviour with a stand-in for
+cargo.
 
 The `Performance regression` GitHub Actions workflow runs this command for pull
 requests, pushes to `main`, and manual dispatches.

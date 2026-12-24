@@ -27,6 +27,8 @@ subscription tests, and Linux profiling tools.
 | `cargo clippy --workspace --all-targets` | Run Clippy across workspace targets |
 | `cargo test --workspace` | Run the workspace test suite |
 | `./tools/check-performance` | Compare configured performance workloads with stored tolerances |
+| `./tools/module-index` | Regenerate the module index in `docs/modules/README.md` after a manifest changes; `--check` fails when it is stale |
+| `python3 tools/test-module-index.py` | Test the generator and that the committed index is current |
 
 Prefix commands with `nix develop -c` when not already inside the development
 shell.

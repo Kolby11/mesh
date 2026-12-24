@@ -977,7 +977,7 @@ Always include accessibility attributes where they add meaning. MESH treats thes
 </button>
 ```
 
-`title` provides a tooltip and is also used by assistive technology when `aria-label` is absent. Prefer `aria-label` for screen reader text and `title` for visible tooltip text when both are needed.
+`title` provides a tooltip and the element's accessible description, never its name. Name a control that shows no text with `aria-label`; visible text wins over it. See [09 §1](../spec/09-accessibility.md#1-the-semantic-tree).
 
 ---
 

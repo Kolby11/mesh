@@ -4,8 +4,17 @@ set -euo pipefail
 readonly ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly BASELINE="${MESH_PERF_BASELINE:-$ROOT/config/performance-baseline.tsv}"
 readonly RESULTS="$(mktemp)"
-trap 'rm -f "$RESULTS"' EXIT
+readonly ARTIFACTS="$(mktemp)"
+trap 'rm -f "$RESULTS" "$ARTIFACTS"' EXIT
+# Both modes build with these, so --workloads-only measures what the full run
+# does. The allocation counter reaches only the shell's own test binary.
+readonly FEATURES=mesh-core-frontend-runtime/test-support,mesh-core-shell/allocation-profiling
+readonly WORKLOAD_PACKAGES=(mesh-core-frontend-runtime mesh-core-shell)
+readonly GATE_PACKAGES=("${WORKLOAD_PACKAGES[@]}" mesh-core-elements mesh-core-expression
+  mesh-core-frontend mesh-core-locale mesh-core-render mesh-core-resources
+  mesh-core-scripting mesh-core-theme)
 FAILURES=()
+declare -A BINARIES=() PACKAGE_DIRS=()
 
 # Runs one check and keeps going when it fails, so a single run reports every
 # broken gate rather than hiding the ones after the first.
@@ -17,37 +26,97 @@ check() {
   fi
 }
 
-run_benchmark() {
-  local package="$1"
-  local test_name="$2"
-  local features="${3:-}"
-  local output
-  local -a feature_args=()
-
-  if [[ -n "$features" ]]; then
-    feature_args=(--features "$features")
+# Fails early: a full disk otherwise kills the build long after it started. The
+# default is an estimate for an empty target directory.
+require_free_disk() {
+  local target="${CARGO_TARGET_DIR:-$ROOT/target}" need="${MESH_PERF_MIN_FREE_GB:-6}" probe free
+  if [[ ! "$need" =~ ^[0-9]+$ ]]; then
+    printf 'performance gate: MESH_PERF_MIN_FREE_GB must be a whole number, got: %s\n' "$need" >&2
+    exit 2
   fi
-  if ! output="$(cargo test -p "$package" "${feature_args[@]}" --release -- "$test_name" --ignored --nocapture --test-threads=1 2>&1)"; then
-    printf '%s\n' "$output"
-    printf '%s\n' "$output" | record_metrics
-    return 1
+  probe="$target"
+  while [[ ! -e "$probe" ]]; do
+    probe="$(dirname "$probe")"
+  done
+  free="$(df -Pk "$probe" | awk 'NR == 2 { print $4 }')"
+  if ((free < need * 1024 * 1024)); then
+    printf 'performance gate: %s has %d.%d GB free; the release test build may need %d GB. Free some space, or set MESH_PERF_MIN_FREE_GB lower when most of it is already built. Nothing was built or measured.\n' \
+      "$target" "$((free / 1048576))" "$((free % 1048576 * 10 / 1048576))" "$need" >&2
+    exit 1
   fi
-  printf '%s\n' "$output"
-  printf '%s\n' "$output" | record_metrics
-  require_executed_tests "$test_name" "$output"
 }
 
+# Builds the test binaries selected by the cargo arguments in one call, so that
+# they share dependencies built with one feature set, and fills BINARIES
+# ("package/lib" or "package/<integration test>") and PACKAGE_DIRS. Whatever
+# did build is recorded even when a package does not.
+build_test_binaries() {
+  local status=0 key directory executable
+  cargo test "$@" --features "$FEATURES" --release --lib --no-run \
+    --message-format=json-render-diagnostics >"$ARTIFACTS" || status=$?
+  while IFS=$'\t' read -r key directory executable; do
+    BINARIES["$key"]="$executable"
+    PACKAGE_DIRS["${key%%/*}"]="$directory"
+  done < <(python3 -c '
+import json
+from pathlib import Path
+import sys
+import tomllib
+for line in open(sys.argv[1]):
+    if not line.startswith("{"):
+        continue
+    item = json.loads(line)
+    if item.get("reason") != "compiler-artifact" or not item["profile"]["test"] or not item.get("executable"):
+        continue
+    manifest = Path(item["manifest_path"])
+    package = tomllib.loads(manifest.read_text())["package"]["name"]
+    target = item["target"]["name"] if "test" in item["target"]["kind"] else "lib"
+    print(f"{package}/{target}", manifest.parent, item["executable"], sep="\t")
+' "$ARTIFACTS")
+  return "$status"
+}
+
+# Runs a built test binary from its package directory, as `cargo test` does.
+# Usage: run_binary <package/target> <test arguments...>
+run_binary() {
+  local key="$1"
+  shift
+  if [[ -z "${BINARIES[$key]:-}" ]]; then
+    printf 'performance gate: no test binary was built for %s\n' "$key"
+    return 1
+  fi
+  (cd "${PACKAGE_DIRS[${key%%/*}]}" && "${BINARIES[$key]}" "$@") 2>&1
+}
+
+# Usage: run_benchmark <package> <test filter>
+run_benchmark() {
+  local output status=0
+  output="$(run_binary "$1/lib" "$2" --ignored --nocapture --test-threads=1)" || status=$?
+  printf '%s\n' "$output"
+  printf '%s\n' "$output" | record_metrics
+  ((status == 0)) || return "$status"
+  require_executed_tests "$2" "$output"
+}
+
+# Usage: run_tests <package> [test filter]; GATE_TARGET names an integration test.
 run_tests() {
   local output status=0
-  output="$("$@" 2>&1)" || status=$?
+  output="$(run_binary "$1/${GATE_TARGET:-lib}" "${@:2}")" || status=$?
   printf '%s\n' "$output"
-  if ((status != 0)); then
-    return "$status"
-  fi
+  ((status == 0)) || return "$status"
   require_executed_tests "$*" "$output"
 }
 
-# `cargo test` succeeds when its filter matches nothing.
+# The same, with the full-tree comparison that proves nothing was omitted.
+run_verified_tests() {
+  MESH_VERIFY_RETAINED=1 run_tests "$@"
+}
+
+run_production_icon_tests() {
+  GATE_TARGET=production_icon run_tests mesh-core-render
+}
+
+# A test binary succeeds when its filter matches nothing.
 require_executed_tests() {
   if ! grep -qE 'test result: ok\. [1-9][0-9]* passed;' <<< "$2"; then
     printf 'performance gate: no test ran for: %s\n' "$1" >&2
@@ -106,17 +175,15 @@ run_live_replay() {
 }
 
 run_d9_workloads() {
-  local runtime_binary shell_binary output test_name binary
-  runtime_binary="$(test_binary mesh-core-frontend-runtime test-support)"
-  shell_binary="$(test_binary mesh-core-shell)"
+  local output test_name package
   for test_name in d9_navigation_updates d9_popover_open d9_theme_switch \
       d9_settings_scroll_frame_gate d9_coalesced_reload_wakeup_profile \
       d9_glass_dashboard_open d9_glass_dock_animation d9_glass_bar_clock_tick; do
-    binary="$runtime_binary"
+    package=mesh-core-frontend-runtime
     if [[ "$test_name" == d9_coalesced_reload_wakeup_profile ]]; then
-      binary="$shell_binary"
+      package=mesh-core-shell
     fi
-    if ! output="$("$binary" "$test_name" --ignored --nocapture --test-threads=1 2>&1)"; then
+    if ! output="$(run_binary "$package/lib" "$test_name" --ignored --nocapture --test-threads=1)"; then
       FAILURES+=("$test_name")
     fi
     printf '%s\n' "$output"
@@ -132,73 +199,77 @@ case "${1:-}" in
   *) printf 'usage: %s [--workloads-only | --live]\n' "$0" >&2; exit 2 ;;
 esac
 
-if ! "$workloads_only"; then
-  python3 tools/test-profile-report.py
-  check run_tests cargo test -p mesh-core-elements --release --lib frame_work
-  check run_tests cargo test -p mesh-core-render --release --lib publishing_asset_pages_invalidates_standalone_scene_recordings
-  check run_tests cargo test -p mesh-core-render --release --lib scene_thread
-  check run_tests cargo test -p mesh-core-render --release --lib scene_preparation_records_only_changed_nodes
-  check run_tests cargo test -p mesh-core-render --release --lib scene_cache_
-  check run_tests cargo test -p mesh-core-render --release --lib scene_node_cache_bounds_shared_resources_and_rejects_inflight_results
-  check run_tests cargo test -p mesh-core-resources --release --lib frozen_font
-  check run_tests cargo test -p mesh-core-scripting --release --lib context::tests::effects
-  check run_tests cargo test -p mesh-core-frontend-runtime --features test-support --release --lib legacy_render_is_not_automatically_scheduled
-  check run_tests env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib animation_frame_visits_registered_nodes_and_full_diff_finds_no_omissions
-  check run_tests env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib transition_and_lifecycle_frames_visit_only_changed_nodes
-  check run_tests env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib child_surface_requests_visit_only_dirty_dependencies
-  check run_tests env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib closed_child_surface_requests_skip_clean_descendants
-  check run_tests cargo test -p mesh-core-frontend-runtime --features test-support --release --lib lifecycle_classes_restore_without_overwriting_binding_writes
-  check run_tests cargo test -p mesh-core-render --release --lib display_ancestors_visit_only_retained_paths
-  check run_tests cargo test -p mesh-core-render --release --lib text_command_patches_skip_siblings_and_preserve_effect_coverage
-  check run_tests cargo test -p mesh-core-render --release --lib geometry_command_patches_skip_siblings_and_match_full_build
-  check run_tests cargo test -p mesh-core-render --release --lib offset_span_branches_preserve_snapshots_and_bound_repairs
-  check run_tests cargo test -p mesh-core-render --release --test production_icon
-  check run_tests cargo test -p mesh-core-render --release --lib display_list_rebuilds_descendants_only_when_a_moved_parent_defines_their_space
-  check run_tests cargo test -p mesh-core-render --release --lib plain_wallpaper_reuses_source_pixels_and_preserves_cover_fit
-  check run_tests cargo test -p mesh-core-elements --release --lib write_back_rounding_matches_taffy_rounding
-  check run_tests cargo test -p mesh-core-elements --release --lib live_paths_step_through_shared_prefixes_once
-  check run_tests cargo test -p mesh-core-elements --release --lib retained_layout_validates_only_structure_changes
-  check run_tests cargo test -p mesh-core-elements --release --lib stable_text_patches_preserve_geometry_only_for_equal_intrinsic_probes
-  check run_tests cargo test -p mesh-core-elements --release --lib semantic_reindex_reuses_validated_structure
-  check run_tests env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib hover_frame_visits_scale_with_the_hovered_item_not_the_tree
-  check run_tests env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib keyed_list_hover_restyle_visits_scale_with_affected_items
-  check run_tests env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib keyed_list_handler_write_during_input_patches_and_rebinds_item_handlers
-  check run_tests env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib patched_frame_restyle_visits_scale_with_the_patch_not_the_tree
-  check run_tests env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib patched_frame_layout_visits_scale_with_the_patch
-  check run_tests env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib equal_size_service_text_patches_skip_layout_and_match_full_paint
-  check run_tests env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib geometry_patch_frames_scale_with_the_change
-  check run_tests cargo test -p mesh-core-frontend-runtime --features test-support --release --lib text_patch_interaction_reuse_rejects_eligibility_and_reference_changes
-  check run_tests env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib retained_change_paths_cover_geometry_and_overlapping_subtrees
-  check run_tests cargo test -p mesh-core-frontend-runtime --features test-support --release --lib retained_completeness_verifier_detects_an_omitted_layout_change
-  check run_tests env MESH_VERIFY_RETAINED=1 cargo test -p mesh-core-frontend-runtime --features test-support --release --lib animation_reports_clamped_radius_even_when_the_effective_sample_is_unchanged
-  check run_tests cargo test -p mesh-core-frontend-runtime --features test-support --release --lib template_patching
-  check run_tests cargo test -p mesh-core-frontend-runtime --features test-support --release --lib service_field_update_patches
-  check run_tests cargo test -p mesh-core-frontend-runtime --features test-support --release --lib service_fields_patch_
-  check run_tests cargo test -p mesh-core-frontend-runtime --features test-support --release --lib service_binding_failure
-  check run_tests cargo test -p mesh-core-frontend-runtime --features test-support --release --lib keyed_list_
-  check run_tests cargo test -p mesh-core-frontend-runtime --features test-support --release --lib typed_binding_setters_preserve_values_and_change_classes
-  check run_tests cargo test -p mesh-core-frontend-runtime --features test-support --release --lib binding_patch_visits_no_target_discovery
-  check run_tests cargo test -p mesh-core-frontend-runtime --features test-support --release --lib sibling_keyed_loops_with_overlapping_keys_get_distinct_node_ids
-  check run_tests cargo test -p mesh-core-elements --release --lib nested_fit_extents_visit_once
-  check run_tests cargo test -p mesh-core-frontend --release --lib compiler_normalizes_completed_tree_once
-  check run_tests cargo test -p mesh-core-frontend-runtime --features test-support --release --lib keyed_loop_bindings_capture_locals
-  check run_tests cargo test -p mesh-core-frontend-runtime --features test-support --release --lib template_function_call_patches
-  check run_tests cargo test -p mesh-core-frontend-runtime --features test-support --release --lib shared_binding_and_structural_expression
-  check run_tests cargo test -p mesh-core-shell --release --lib authoritative_theme_publication_builds_payload_once
-  check run_tests cargo test -p mesh-core-shell --release --lib settings_file_notifications_skip_authoring_graph_loads
-  check run_tests cargo test -p mesh-core-shell --release --lib profile_file_notification_waits_for_settings_commit_without_graph_load
+require_free_disk
+if "$workloads_only"; then
+  check build_test_binaries "${WORKLOAD_PACKAGES[@]/#/--package=}"
+else
+  check build_test_binaries "${GATE_PACKAGES[@]/#/--package=}" --test production_icon
+  check python3 tools/test-profile-report.py
+  check run_tests mesh-core-elements frame_work
+  check run_tests mesh-core-render publishing_asset_pages_invalidates_standalone_scene_recordings
+  check run_tests mesh-core-render scene_thread
+  check run_tests mesh-core-render scene_preparation_records_only_changed_nodes
+  check run_tests mesh-core-render scene_cache_
+  check run_tests mesh-core-render scene_node_cache_bounds_shared_resources_and_rejects_inflight_results
+  check run_tests mesh-core-resources frozen_font
+  check run_tests mesh-core-scripting context::tests::effects
+  check run_tests mesh-core-frontend-runtime legacy_render_is_not_automatically_scheduled
+  check run_verified_tests mesh-core-frontend-runtime animation_frame_visits_registered_nodes_and_full_diff_finds_no_omissions
+  check run_verified_tests mesh-core-frontend-runtime transition_and_lifecycle_frames_visit_only_changed_nodes
+  check run_verified_tests mesh-core-frontend-runtime child_surface_requests_visit_only_dirty_dependencies
+  check run_verified_tests mesh-core-frontend-runtime closed_child_surface_requests_skip_clean_descendants
+  check run_tests mesh-core-frontend-runtime lifecycle_classes_restore_without_overwriting_binding_writes
+  check run_tests mesh-core-render display_ancestors_visit_only_retained_paths
+  check run_tests mesh-core-render text_command_patches_skip_siblings_and_preserve_effect_coverage
+  check run_tests mesh-core-render geometry_command_patches_skip_siblings_and_match_full_build
+  check run_tests mesh-core-render offset_span_branches_preserve_snapshots_and_bound_repairs
+  check run_production_icon_tests
+  check run_tests mesh-core-render display_list_rebuilds_descendants_only_when_a_moved_parent_defines_their_space
+  check run_tests mesh-core-render plain_wallpaper_reuses_source_pixels_and_preserves_cover_fit
+  check run_tests mesh-core-elements write_back_rounding_matches_taffy_rounding
+  check run_tests mesh-core-elements live_paths_step_through_shared_prefixes_once
+  check run_tests mesh-core-elements retained_layout_validates_only_structure_changes
+  check run_tests mesh-core-elements stable_text_patches_preserve_geometry_only_for_equal_intrinsic_probes
+  check run_tests mesh-core-elements semantic_reindex_reuses_validated_structure
+  check run_verified_tests mesh-core-frontend-runtime hover_frame_visits_scale_with_the_hovered_item_not_the_tree
+  check run_verified_tests mesh-core-frontend-runtime keyed_list_hover_restyle_visits_scale_with_affected_items
+  check run_verified_tests mesh-core-frontend-runtime keyed_list_handler_write_during_input_patches_and_rebinds_item_handlers
+  check run_verified_tests mesh-core-frontend-runtime patched_frame_restyle_visits_scale_with_the_patch_not_the_tree
+  check run_verified_tests mesh-core-frontend-runtime patched_frame_layout_visits_scale_with_the_patch
+  check run_verified_tests mesh-core-frontend-runtime equal_size_service_text_patches_skip_layout_and_match_full_paint
+  check run_verified_tests mesh-core-frontend-runtime geometry_patch_frames_scale_with_the_change
+  check run_tests mesh-core-frontend-runtime text_patch_interaction_reuse_rejects_eligibility_and_reference_changes
+  check run_verified_tests mesh-core-frontend-runtime retained_change_paths_cover_geometry_and_overlapping_subtrees
+  check run_tests mesh-core-frontend-runtime retained_completeness_verifier_detects_an_omitted_layout_change
+  check run_verified_tests mesh-core-frontend-runtime animation_reports_clamped_radius_even_when_the_effective_sample_is_unchanged
+  check run_tests mesh-core-frontend-runtime template_patching
+  check run_tests mesh-core-frontend-runtime service_field_update_patches
+  check run_tests mesh-core-frontend-runtime service_fields_patch_
+  check run_tests mesh-core-frontend-runtime service_binding_failure
+  check run_tests mesh-core-frontend-runtime keyed_list_
+  check run_tests mesh-core-frontend-runtime typed_binding_setters_preserve_values_and_change_classes
+  check run_tests mesh-core-frontend-runtime binding_patch_visits_no_target_discovery
+  check run_tests mesh-core-frontend-runtime sibling_keyed_loops_with_overlapping_keys_get_distinct_node_ids
+  check run_tests mesh-core-elements nested_fit_extents_visit_once
+  check run_tests mesh-core-frontend compiler_normalizes_completed_tree_once
+  check run_tests mesh-core-frontend-runtime keyed_loop_bindings_capture_locals
+  check run_tests mesh-core-frontend-runtime template_function_call_patches
+  check run_tests mesh-core-frontend-runtime shared_binding_and_structural_expression
+  check run_tests mesh-core-shell authoritative_theme_publication_builds_payload_once
+  check run_tests mesh-core-shell settings_file_notifications_skip_authoring_graph_loads
+  check run_tests mesh-core-shell profile_file_notification_waits_for_settings_commit_without_graph_load
   check run_benchmark mesh-core-shell watcher_idle_wait_profile
   check run_benchmark mesh-core-scripting native_subscription_idle_profile
   check run_benchmark mesh-core-scripting validated_state_publication_profile
   check run_benchmark mesh-core-scripting settings_translation_hit_workload
   check run_benchmark mesh-core-render resource_completion_fanout_profile
-  check run_benchmark mesh-core-frontend-runtime glass_dock_cpu_raster_timing_profile test-support
+  check run_benchmark mesh-core-frontend-runtime glass_dock_cpu_raster_timing_profile
   check run_benchmark mesh-core-render glass_raster_profile
   check run_benchmark mesh-core-render frame_plan_derivation_and_visual_damage_profile
   check run_benchmark mesh-core-render label_resize_scroll_viewport_damage_profile
   check run_benchmark mesh-core-render alternating_font_alias_surfaces_profile
   check run_benchmark mesh-core-shell effect_identity_single_pass_profile
-  check run_benchmark mesh-core-frontend-runtime keyframe_animation_frame_profile test-support
+  check run_benchmark mesh-core-frontend-runtime keyframe_animation_frame_profile
   check run_benchmark mesh-core-expression cold_expression_compile_profile
   check run_benchmark mesh-core-locale cached_icu_formatter_profile
   check run_benchmark mesh-core-locale cached_date_time_formatter_workload
@@ -206,11 +277,11 @@ if ! "$workloads_only"; then
   check run_benchmark mesh-core-theme bounded_theme_projection_profile
   check run_benchmark mesh-core-elements finalized_memo_and_selector_dependency_profile
   check run_benchmark mesh-core-elements typed_keyword_declaration_profile
-  check run_benchmark mesh-core-frontend-runtime animation_scoped_retained_end_to_end_benchmark test-support
+  check run_benchmark mesh-core-frontend-runtime animation_scoped_retained_end_to_end_benchmark
   check run_benchmark mesh-core-render stable_child_id_reuse_beats_rewriting_slots
-  check run_benchmark mesh-core-shell allocation_profiler_retained_render_overhead allocation-profiling
+  check run_benchmark mesh-core-shell allocation_profiler_retained_render_overhead
   check run_benchmark mesh-core-elements shared_theme_defaults_beat_hashed_deep_clone
-  check run_benchmark mesh-core-frontend-runtime affected_template_eval_beats_full_rebuild test-support
+  check run_benchmark mesh-core-frontend-runtime affected_template_eval_beats_full_rebuild
 fi
 run_d9_workloads
 

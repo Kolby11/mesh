@@ -441,7 +441,7 @@ backend-update scenarios remain available for interaction regressions.
 
 ## D9 workload gates
 
-CI runs `nix develop -c ./tools/check-performance`. To run just the six D9
+CI runs `nix develop -c ./tools/check-performance`. To run just the D9
 budgets locally:
 
 ```bash
@@ -449,9 +449,12 @@ nix develop -c ./tools/check-performance --workloads-only
 ```
 
 The ceilings live in `config/performance-baseline.tsv`. Missing, duplicate or
-invalid measurements fail the command. The D9 runner builds one release test
-binary, then runs each workload serially in a fresh process to isolate resource
-workers and caches. Setup stays outside the timed samples. Timing gates
+invalid measurements fail the command. The runner builds the release test
+binaries once, with the same features in both modes, then runs each workload
+serially in a fresh process to isolate resource workers and caches. The shell's
+test binary counts allocations, which the allocation-profiler gate needs; the
+frontend-runtime binary, which holds every D9 workload except the idle wakeups,
+does not. Setup stays outside the timed samples. Timing gates
 use p90 rather than a single frame or the fastest sample.
 
 | Metric | Workload | Ceiling |

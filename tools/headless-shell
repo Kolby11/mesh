@@ -46,12 +46,17 @@ Usage: ./tools/headless-shell <command> [args]
   status                      session state and staleness of the sandbox and binary
   profile <id>                switch the running test shell to a profile
   wait-idle [seconds]         wait until the shell's CPU use settles
-  gallery [--check] [-o dir] <profile...|all>
+  dock-side <side>            put the dock on the left, the right or where the layout
+                              designed it (layout); restore undoes it
+  gallery [--check] [-o dir] [--dock-side <side|both>] <profile...|all>
                               screenshot each profile and collect its warnings,
                               errors and template failures; prints profile,
                               switch, seconds, errors, template_failures,
                               warnings and RSS (also written to summary.tsv);
-                              --check exits non-zero on any failure
+                              --check exits non-zero on any failure;
+                              --dock-side overrides the copied preference, and
+                              both saves <profile>-left.png and -right.png for
+                              layouts whose dock sits on a side edge
   check-profiles [-o dir]     alias for gallery --check all
   shot <file.png>             screenshot the whole headless output
   click <x> <y> [button]      move the pointer to logical x,y and click
@@ -255,7 +260,7 @@ source_fingerprint() {
 }
 
 copy_sandbox() {
-  rm -rf "$SANDBOX" "$STATE"
+  rm -rf "$SANDBOX" "$STATE" "$SANDBOX/../dock-side.json"
   mkdir -p "$SANDBOX" "$STATE"
   cp -r "$ROOT/config/." "$SANDBOX/"
   python3 - "$SANDBOX/module.json" "$ROOT/modules" <<'PY'
@@ -515,17 +520,26 @@ log_since() {
   tail -c +"$(($1 + 1))" "$LOG/mesh.log" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'
 }
 
+dock_side() {
+  python3 "$ROOT/tools/headless-dock-side.py" "$SANDBOX" "$ROOT/modules" "$@"
+}
+
 gallery() {
-  local out="" profiles=() started="" first=1 check=0 failed=0
+  local out="" profiles=() started="" first=1 check=0 failed=0 side=""
   while (($#)); do
     case "$1" in
       --check) check=1; shift ;;
       -o) out="$2"; shift 2 ;;
+      --dock-side)
+        side="${2:-}"
+        [[ "$side" =~ ^(left|right|layout|both)$ ]] || die "--dock-side takes left, right, layout or both"
+        shift 2
+        ;;
       all) profiles+=(__all__); shift ;;
       *) profiles+=("$1"); shift ;;
     esac
   done
-  ((${#profiles[@]})) || die "usage: $0 gallery [--check] [-o dir] <profile...|all>"
+  ((${#profiles[@]})) || die "usage: $0 gallery [--check] [-o dir] [--dock-side <side|both>] <profile...|all>"
   if ! mesh_pid >/dev/null; then
     prepare_sandbox
   elif [[ "$(cat "$SANDBOX/../source-fingerprint" 2>/dev/null)" != "$(source_fingerprint)" ]]; then
@@ -543,6 +557,23 @@ gallery() {
   out="${out:-$ROOT/target/headless/$NAME/gallery-$(date +%Y%m%d-%H%M%S)}"
   mkdir -p "$out"
 
+  # One entry per screenshot: profile, dock side ("" leaves it alone), file name.
+  local captures=() capture
+  for profile in "${profiles[@]}"; do
+    if [[ "$side" != both ]]; then
+      captures+=("$profile|$side|$profile")
+    elif dock_side movable "$profile"; then
+      captures+=("$profile|left|$profile-left" "$profile|right|$profile-right")
+    else
+      captures+=("$profile|layout|$profile")
+    fi
+  done
+  if [[ -n "$side" ]]; then
+    trap 'dock_side restore' EXIT
+    IFS='|' read -r _ capture _ <<<"${captures[0]}"
+    dock_side set "$capture" "${profiles[@]}"
+  fi
+
   if ! mesh_pid >/dev/null; then
     start_sway "${MESH_HEADLESS_SIZE:-1920x1080}" "${MESH_HEADLESS_SCALE:-1}"
     start_mesh "${profiles[0]}"
@@ -551,10 +582,12 @@ gallery() {
   session_env
   local summary="$out/summary.tsv"
   printf 'profile\tswitch\tseconds\terrors\ttemplate_failures\twarnings\trss_mib\tnote\n' >"$summary"
-  local profile status secs errors template_failures warnings rss offset began pid response note
-  for profile in "${profiles[@]}"; do
+  local profile label status secs errors template_failures warnings rss offset began pid response note
+  for capture in "${captures[@]}"; do
+    IFS='|' read -r profile side label <<<"$capture"
     offset="$(log_size)"
     began=$SECONDS
+    [[ -z "$side" ]] || dock_side set "$side"
     status=ok
     note=""
     if [[ -n "$started" && $first == 1 ]]; then
@@ -570,7 +603,7 @@ gallery() {
         '') status=timeout; note="no answer within ${SWITCH_TIMEOUT}s" ;;
         *)
           status=rejected
-          echo "$response" >"$out/$profile.switch.txt"
+          echo "$response" >"$out/$label.switch.txt"
           note="$(python3 -c 'import json, sys; print(json.loads(sys.argv[1]).get("reason", ""))' \
             "$response" 2>/dev/null || echo "$response")"
           ;;
@@ -584,30 +617,30 @@ gallery() {
     esac
     pid="$(mesh_pid || true)"
     if [[ -n "$pid" ]]; then
-      grim "$out/$profile.png" 2>/dev/null || status="$status,noshot"
+      grim "$out/$label.png" 2>/dev/null || status="$status,noshot"
       rss="$(rss_mib "$pid")"
     else
       status=crashed
       rss="-"
     fi
     secs=$((SECONDS - began))
-    log_since "$offset" >"$out/$profile.log"
-    errors="$(grep -c ' ERROR ' "$out/$profile.log" || true)"
-    template_failures="$(grep -c 'template expression failure contained' "$out/$profile.log" || true)"
-    warnings="$(grep -c ' WARN ' "$out/$profile.log" || true)"
-    grep -E ' (ERROR|WARN) ' "$out/$profile.log" >"$out/$profile.problems.log" || true
+    log_since "$offset" >"$out/$label.log"
+    errors="$(grep -c ' ERROR ' "$out/$label.log" || true)"
+    template_failures="$(grep -c 'template expression failure contained' "$out/$label.log" || true)"
+    warnings="$(grep -c ' WARN ' "$out/$label.log" || true)"
+    grep -E ' (ERROR|WARN) ' "$out/$label.log" >"$out/$label.problems.log" || true
     if [[ -z "$note" && "$errors" != 0 ]]; then
-      note="$(grep -m1 ' ERROR ' "$out/$profile.log" | sed 's/^[^ ]* *ERROR [^ ]* //')"
+      note="$(grep -m1 ' ERROR ' "$out/$label.log" | sed 's/^[^ ]* *ERROR [^ ]* //')"
     elif [[ -z "$note" && "$template_failures" != 0 ]]; then
-      note="$(grep -m1 'template expression failure contained' "$out/$profile.log" | sed 's/^[^ ]* *WARN [^ ]* //')"
+      note="$(grep -m1 'template expression failure contained' "$out/$label.log" | sed 's/^[^ ]* *WARN [^ ]* //')"
     fi
     note="${note:0:160}"
     if ((errors > 0 || template_failures > 0)) || [[ "$status" != ok && "$status" != started && "$status" != active ]]; then
       failed=$((failed + 1))
     fi
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$profile" "$status" "$secs" "$errors" "$template_failures" "$warnings" "$rss" "$note" >>"$summary"
-    printf '%-16s %-10s %4ss  errors %-3s template_failures %-3s warnings %-3s rss %4s MiB  %s\n' \
-      "$profile" "$status" "$secs" "$errors" "$template_failures" "$warnings" "$rss" "${note:0:80}" >&2
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$label" "$status" "$secs" "$errors" "$template_failures" "$warnings" "$rss" "$note" >>"$summary"
+    printf '%-20s %-10s %4ss  errors %-3s template_failures %-3s warnings %-3s rss %4s MiB  %s\n' \
+      "$label" "$status" "$secs" "$errors" "$template_failures" "$warnings" "$rss" "${note:0:80}" >&2
   done
   if [[ -n "$started" ]]; then
     session_down
@@ -709,6 +742,14 @@ case "$cmd" in
       1) die "still busy after ${1:-$IDLE_TIMEOUT}s" ;;
       *) die "MESH is not running" ;;
     esac
+    ;;
+  dock-side)
+    active="$(cat "$SANDBOX/active-profile")" || die "no sandbox yet; run up first"
+    if [[ "${1:-}" == restore ]]; then
+      dock_side restore
+    else
+      dock_side set "${1:-}" "$active"
+    fi
     ;;
   gallery)
     gallery "$@"

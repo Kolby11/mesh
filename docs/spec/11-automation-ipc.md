@@ -9,9 +9,17 @@ existing internals: the semantic tree ([09](09-accessibility.md)), element
 actions (the `refs.*` action set, [03 §1](03-components.md)), shell-owned
 surface channels, and the settings store ([08](08-settings.md)).
 
-**Status: target.** The building blocks are shipped (semantic tree,
-`ElementAction` routing, shell channels, settings engine); the socket, the
-protocol, and the grant flow are the work.
+**Status: target**, except where a section says otherwise. The building blocks
+are shipped (semantic tree, `ElementAction` routing, shell channels, settings
+engine); the automation socket, the JSON-RPC protocol, and the grant flow are
+the work.
+
+**Shipped:** a separate private control socket (`mesh.sock`, mode `0600`)
+speaks a raw line protocol: one `shell:<command>[:<argument>]` per line,
+answered with `ok`, `error …` or one JSON line. `mesh-shell ipc <command>`
+sends one. It has no handshake, scopes or client names; the filesystem
+permission is its only access control. §4.2 describes its surface, focus, lock
+and render-path commands.
 
 ## 1. Transport & protocol
 
@@ -125,7 +133,7 @@ cannot grab a compositor-global hotkey ([10 §2](10-keyboard.md)) — the user b
 the CLI instead:
 
 ```
-bind = SUPER, S, exec, mesh surface toggle-role @mesh/settings
+bind = SUPER, S, exec, mesh-shell ipc shell:toggle_surface_role:@mesh/settings
 ```
 
 `shell:focus_surface:<id>` (CLI `mesh-shell focus <id>`) moves the keyboard
@@ -138,10 +146,13 @@ alive; only the widget's child target changes between inline layout and an
 `xdg_toplevel` window. `node_key` is the stable retained key from the semantic
 tree, so automation targets the widget without relying on coordinates.
 
-**Status: shipped** on the raw IPC line protocol
-(`shell:promote_surface:<id>`, `shell:demote_surface:<id>`,
-`shell:toggle_surface_role:<id>`); the typed `surface.*` envelope and the `mesh`
-CLI subcommand land with the rest of this document.
+**Status: shipped** on the raw line protocol for whole surfaces:
+`shell:show_surface:<id>`, `shell:hide_surface:<id>`,
+`shell:toggle_surface:<id>` (CLI `mesh-shell surface show|hide|toggle <id>`),
+`shell:promote_surface:<id>`, `shell:demote_surface:<id>` and
+`shell:toggle_surface_role:<id>` (no CLI subcommand of their own). The widget
+forms are shipped only as `mesh.shell` calls inside the shell. The typed
+`surface.*` and `widget.*` methods and `shell.publish` are **target**.
 
 `shell:lock` (CLI `mesh-shell lock`) asks the session-lock authority to lock
 the session ([01 §5.4](01-module-system.md#session-lock)), so a compositor bind
