@@ -50,7 +50,7 @@ results = {}
 selected = 1
 
 local WIDTH = 610
-local CLOSED_HEIGHT = 48
+local CLOSED_HEIGHT = 66
 local OPEN_HEIGHT = 560
 local LIMIT = 8
 
@@ -151,12 +151,12 @@ end
 
 <style>
     .sr-search { width: 100%; height: 100%; gap: 10px; }
-    .sr-bar { height: 24px; gap: 10px; align-items: center; padding: 0 4px; flex-shrink: 0; }
+    .sr-bar { height: 32px; gap: 10px; align-items: center; padding: 0 4px; flex-shrink: 0; }
     .sr-bar-glyph { width: 20px; height: 20px; color: var(--island-text-muted); }
 
     .sr-field {
         flex-grow: 1;
-        height: 24px;
+        height: 28px;
         padding: 0;
         border-width: 0px;
         background: transparent;
@@ -212,6 +212,6 @@ end
 
     .sr-result.sr-result-on { background: var(--island-tile-hover); }
     .sr-result-icon { width: 28px; height: 28px; }
-    .sr-result-name { flex-grow: 1; font-size: 15px; font-weight: 600; color: inherit; }
+    .sr-result-name { flex-grow: 1; min-width: 0; white-space: nowrap; text-overflow: ellipsis; font-size: 15px; font-weight: 600; color: inherit; }
     .sr-result-tag { font-size: 11px; color: var(--island-accent); }
 </style>

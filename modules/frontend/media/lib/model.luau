@@ -56,6 +56,7 @@ end
 --   album      track album; "" when unknown
 --   art        absolute local path of the cover art; "" when none
 --   player     identity of the controlled player; "" when none
+--   player_name  `player` without the instance suffix MPRIS adds, to show
 --   position   `position(now)`, in seconds
 --   length     track length in seconds; 0 when unknown
 --   progress   `position` as a fraction of `length`, 0..1; 0 when the length
@@ -73,6 +74,7 @@ function model.now_playing(now)
             album = "",
             art = "",
             player = "",
+            player_name = "",
             position = 0,
             length = 0,
             progress = 0,
@@ -93,6 +95,7 @@ function model.now_playing(now)
         album = media.album,
         art = media.art_path,
         player = media.player,
+        player_name = (string.gsub(media.player, "%.instance.*$", "")),
         position = position,
         length = length,
         progress = length > 0 and math.clamp(position / length, 0, 1) or 0,

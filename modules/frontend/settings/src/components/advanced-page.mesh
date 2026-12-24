@@ -15,7 +15,7 @@
             </row>
             {#if #module_rows > 0}
             <list class="kit-group-list" label={t('advanced.installed_modules')}>
-                {#for row in module_rows}
+                {#for row in module_rows key={row.module_id}}
                     <list-item class="kit-row-frame">
                         <box class="kit-row-rule" hidden={row.first} aria-hidden="true" />
                         <row class="kit-row">
@@ -55,6 +55,9 @@
                     </list-item>
                 {/for}
             </list>
+            <row class="module-more" hidden={modules_hidden == 0}>
+                <button class="kit-button kit-button-quiet" onclick={onShowMoreModules}><text>{t('advanced.show_more_modules', { count = tostring(modules_hidden) })}</text></button>
+            </row>
             {:else}
             <column class="kit-empty">
                 <text class="kit-empty-title">{t('advanced.no_matching_modules')}</text>
@@ -72,7 +75,7 @@
             </row>
             {#if #provider_rows > 0}
             <list class="kit-group-list" label={t('advanced.active_backend_providers')}>
-                {#for row in provider_rows}
+                {#for row in provider_rows key={row.interface}}
                     <list-item class="kit-row-frame">
                         <box class="kit-row-rule" hidden={row.first} aria-hidden="true" />
                         <row class="kit-row">
@@ -112,7 +115,7 @@
             </row>
             {#if #prop_rows > 0}
             <list class="kit-group-list" label={t('advanced.module_preferences')}>
-                {#for row in prop_rows}
+                {#for row in prop_rows key={row.key}}
                     <list-item class="kit-row-frame">
                         <box class="kit-row-rule" hidden={row.first} aria-hidden="true" />
                         <row class="kit-row">
@@ -136,8 +139,8 @@
                                 </button>
                                 {:else if row.control == "number"}
                                 <slider class="kit-slider-track" min="{row.minimum}" max="{row.maximum}" step="{row.step}" value="{row.value}"
-                                    aria-label={row.label} onchange={onPropNumber(row.module_id, row.name, row.scope_instance_id)} />
-                                <text class="kit-slider-value">{row.display_value}</text>
+                                    aria-label={row.label} onchange={onPropNumberPreview(row.key)} onrelease={onPropNumber(row.module_id, row.name, row.scope_instance_id)} />
+                                <text class="kit-slider-value">{sliding.key == row.key and sliding.text or row.display_value}</text>
                                 {:else}
                                 <input class="module-filter settings-prop-control" value={row.display_value} label={row.label}
                                     onchange={onPropText(row.module_id, row.name, row.type, row.scope_instance_id)} />
@@ -175,6 +178,7 @@ hidden = false
 
 local packages = require("mesh.packages")
 local settings_service = require("mesh.settings")
+local search = require("@mesh/settings/search")
 
 local function published_graph()
     local modules = packages and packages.modules
@@ -216,6 +220,14 @@ provider_rows = {}
 module_rows = {}
 prop_rows = {}
 selected_module_id = ""
+-- Each module row and its preference rows are costly to build, so the list
+-- grows on request.
+local MODULE_PAGE = 12
+module_limit = MODULE_PAGE
+modules_hidden = 0
+sliding = { key = "", text = "" }
+
+function onShowMoreModules() module_limit += MODULE_PAGE end
 
 local provider_candidates = {}
 local pending_providers = {}
@@ -249,7 +261,7 @@ selected_prop_scope_module = ""
 selected_prop_scope_instance = ""
 
 local function lower(value)
-    return string.lower(tostring(value or ""))
+    return search.fold(value)
 end
 
 local function list_count(values)
@@ -431,7 +443,8 @@ effect(function()
 
     module_rows = {}
     prop_rows = {}
-    for i = 1, math.min(#matched, 12) do
+    modules_hidden = math.max(0, #matched - module_limit)
+    for i = 1, math.min(#matched, module_limit) do
         local entry = matched[i]
         local module_id = tostring(entry.id or "")
         local edit = pending_module_enabled[module_id]
@@ -540,6 +553,7 @@ effect(function()
             prop_rows[#prop_rows + 1] = {
                 module_id = module_id,
                 name = tostring(name),
+                key = module_id .. "/" .. tostring(name),
                 type = prop_type,
                 label = localized_text(definition.label, tostring(name)),
                 description = description == "" and "" or (" · " .. description),
@@ -649,7 +663,16 @@ function onPropEnumNext(module_id, name, current, options, instance_id)
     write_prop("set_prop", module_id, name, value, instance_id)
 end
 
+-- A write is a settings transaction, so a drag shows its value and only the
+-- release stores it.
+function onPropNumberPreview(key, event)
+    for _, row in ipairs(prop_rows) do
+        if row.key == key then sliding = { key = key, text = tostring(event_value(event)) .. row.unit } end
+    end
+end
+
 function onPropNumber(module_id, name, instance_id, event)
+    sliding = { key = "", text = "" }
     local value = tonumber(event_value(event))
     if value == nil then return end
     update_local_prop(module_id, name, value, true, instance_id)
@@ -672,6 +695,7 @@ function onPropReset(module_id, name, inherited_value, instance_id)
 end
 
 function onModuleFilterChange(value)
+    module_limit = MODULE_PAGE
     if type(value) == "table" then
         module_filter = tostring(value.value or "")
     else
@@ -764,4 +788,5 @@ end
         width: 180px;
         flex-shrink: 0;
     }
+    .module-more { width: 100%; height: auto; justify-content: center; margin-top: 6px; }
 </style>

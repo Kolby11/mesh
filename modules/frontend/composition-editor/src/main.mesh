@@ -21,14 +21,14 @@
                 <text class="slot-contract">{slot.contract}</text>
               </column>
               <spacer />
-              <button class="quiet" onclick={undoSlot(slot.key)} aria-label="Undo last slot change">
-                <text>Undo</text>
+              <button class="quiet" disabled={(undo_counts[slot.key] or 0) == 0} onclick={undoSlot(slot.key)} aria-label={"Undo last change in " .. slot.name}>
+                <text aria-hidden="true">Undo</text>
               </button>
-              <button class="quiet" onclick={redoSlot(slot.key)} aria-label="Redo last slot change">
-                <text>Redo</text>
+              <button class="quiet" disabled={(redo_counts[slot.key] or 0) == 0} onclick={redoSlot(slot.key)} aria-label={"Redo last change in " .. slot.name}>
+                <text aria-hidden="true">Redo</text>
               </button>
-              <button class="quiet" onclick={resetSlot(slot.key)}>
-                <text>Reset</text>
+              <button class="quiet" onclick={resetSlot(slot.key)} aria-label={"Reset " .. slot.name}>
+                <text aria-hidden="true">Reset</text>
               </button>
             </row>
 
@@ -40,28 +40,29 @@
                     <text class="node-id">Placement: {node.id}</text>
                   </column>
                   <spacer />
-                  <button class="quiet" onclick={selectNode(slot.key, node.id)} aria-label="Edit public properties">
-                    <text>Configure</text>
+                  <button class="quiet" onclick={selectNode(slot.key, node.id)} aria-label={"Configure " .. node.id}>
+                    <text aria-hidden="true">Configure</text>
                   </button>
-                  <button class="icon-button" onclick={moveNode(slot.key, node.id, -1)} aria-label="Move earlier">
-                    <text>←</text>
+                  <button class="icon-button" onclick={moveNode(slot.key, node.id, -1)} disabled={node.first} aria-label={"Move " .. node.id .. " earlier"}>
+                    <text aria-hidden="true">←</text>
                   </button>
-                  <button class="icon-button" onclick={moveNode(slot.key, node.id, 1)} aria-label="Move later">
-                    <text>→</text>
+                  <button class="icon-button" onclick={moveNode(slot.key, node.id, 1)} disabled={node.last} aria-label={"Move " .. node.id .. " later"}>
+                    <text aria-hidden="true">→</text>
                   </button>
-                  <button class="remove" onclick={removeNode(slot.key, node.id)} aria-label="Remove component">
-                    <text>Remove</text>
+                  <button class="remove" onclick={removeNode(slot.key, node.id)} aria-label={"Remove " .. node.id}>
+                    <text aria-hidden="true">Remove</text>
                   </button>
                 </row>
-                <row class="move-targets" hidden={selected_key ~= slot.key .. "/" .. node.id}>
+                <row class="move-targets" hidden={selected_key ~= slot.key .. "/" .. node.id or not slot.has_targets}>
                   <text class="palette-label">Move to</text>
                   {#for target in slot_rows key={target.key}}
                     <button
                       class="quiet"
                       hidden={target.contract ~= slot.contract or target.key == slot.key}
                       onclick={moveNodeToSlot(slot.key, target.key, node.id)}
+                      aria-label={"Move " .. node.id .. " to " .. target.name}
                     >
-                      <text>{target.name}</text>
+                      <text aria-hidden="true">{target.name}</text>
                     </button>
                   {/for}
                 </row>
@@ -81,15 +82,19 @@
                     class="quiet"
                     hidden={prop.type ~= "bool"}
                     onclick={toggleProp(prop.name, prop.value)}
+                    role="switch"
+                    aria-checked={prop.value == true}
+                    aria-label={prop.label}
                   >
-                    <text>{prop.value and "Enabled" or "Disabled"}</text>
+                    <text aria-hidden="true">{prop.value and "Enabled" or "Disabled"}</text>
                   </button>
                   <button
                     class="quiet"
                     hidden={(#prop.options) == 0}
                     onclick={nextPropOption(prop.name, prop.value, prop.options)}
+                    aria-label={prop.label .. ": " .. prop.display_value}
                   >
-                    <text>{prop.display_value}</text>
+                    <text aria-hidden="true">{prop.display_value}</text>
                   </button>
                   <slider
                     class="prop-slider"
@@ -97,9 +102,9 @@
                     min={prop.minimum}
                     max={prop.maximum}
                     step={prop.step}
-                    value={prop.value}
+                    value="{prop.value}"
                     label={prop.label}
-                    onchange={setNumberProp(prop.name)}
+                    onrelease={setNumberProp(prop.name)}
                   />
                   <input
                     class="prop-input"
@@ -120,8 +125,9 @@
                     class="palette-button"
                     hidden={entry.contract ~= slot.contract}
                     onclick={addNode(slot.key, entry.use)}
+                    aria-label={"Add " .. entry.use .. " to " .. slot.name}
                   >
-                    <text>{entry.use}</text>
+                    <text aria-hidden="true">{entry.use}</text>
                   </button>
                 {/for}
               </row>
@@ -137,6 +143,8 @@
 
 <script lang="luau">
 local composition = require("mesh.composition")
+local edits = require("@mesh/composition-editor/edits")
+local copy_nodes = edits.copy_nodes
 
 slot_rows = {}
 palette_rows = {}
@@ -145,21 +153,28 @@ selected_key = ""
 selected_slot_key = ""
 selected_node_id = ""
 status_text = "Loading composition…"
-local history_by_slot = {}
-local redo_by_slot = {}
+local history = edits.EMPTY
+undo_counts = {}
+redo_counts = {}
+local CHANGES_HINT = "Changes are validated and applied atomically."
 
-local function copy_nodes(nodes)
-    local copy = {}
-    for index, node in ipairs(nodes or {}) do
-        local props = {}
-        for name, value in pairs(node.props or {}) do props[name] = value end
-        copy[index] = {
-            id = node.id,
-            use = node.use,
-            props = props,
-        }
-    end
-    return copy
+local function set_history(value)
+    history = value
+    undo_counts, redo_counts = edits.counts(value)
+end
+
+-- `before` is the history to return to when the shell refuses the edit.
+local function settle(call, before)
+    task.spawn(function()
+        local succeeded, completion = pcall(function() return call:await() end)
+        local refusal = edits.refusal(succeeded and completion or nil)
+        if refusal then
+            set_history(before)
+            status_text = "The layout was not changed: " .. refusal .. "."
+        else
+            status_text = CHANGES_HINT
+        end
+    end)
 end
 
 local function slot_by_key(key)
@@ -201,7 +216,7 @@ local function rebuild_props()
             label = type(schema.label) == "string" and schema.label or name,
             type = schema.type or "string",
             value = value,
-            display_value = tostring(value or ""),
+            display_value = edits.display_value(value),
             options = options,
             number = schema.type == "number" or schema.type == "int",
             minimum = schema.minimum or 0,
@@ -213,53 +228,42 @@ local function rebuild_props()
     prop_rows = rows
 end
 
-local function publish_slot(slot, nodes, record_history)
-    if not composition or not composition.profile_id or composition.profile_id == "" then
-        status_text = "No active profile can receive this edit."
-        return
-    end
-    if record_history ~= false then
-        history_by_slot[slot.key] = history_by_slot[slot.key] or {}
-        history_by_slot[slot.key][#history_by_slot[slot.key] + 1] = copy_nodes(slot.nodes)
-        redo_by_slot[slot.key] = {}
-    end
-    composition.apply_node_slot(
+local function has_profile()
+    if composition and composition.profile_id and composition.profile_id ~= "" then return true end
+    status_text = "No active profile can receive this edit."
+    return false
+end
+
+local function apply(slot, nodes, before)
+    status_text = "Applying " .. slot.name .. "…"
+    settle(composition.apply_node_slot(
         composition.profile_id,
         slot.root_instance,
         slot.name,
         nodes,
         composition.generation
-    )
-    status_text = "Applying " .. slot.name .. "…"
+    ), before)
 end
 
-function undoSlot(slot_key)
-    local slot = slot_by_key(slot_key)
-    local history = history_by_slot[slot_key] or {}
-    if not slot or #history == 0 then
-        status_text = "Nothing to undo for this region."
-        return
-    end
-    redo_by_slot[slot_key] = redo_by_slot[slot_key] or {}
-    redo_by_slot[slot_key][#redo_by_slot[slot_key] + 1] = copy_nodes(slot.nodes)
-    local nodes = history[#history]
-    history[#history] = nil
-    publish_slot(slot, nodes, false)
+local function publish_slot(slot, nodes)
+    if not has_profile() then return end
+    local before = history
+    set_history(edits.record(history, slot.key, slot.nodes))
+    apply(slot, nodes, before)
 end
 
-function redoSlot(slot_key)
+local function step_history(direction, slot_key)
     local slot = slot_by_key(slot_key)
-    local redo = redo_by_slot[slot_key] or {}
-    if not slot or #redo == 0 then
-        status_text = "Nothing to redo for this region."
-        return
-    end
-    history_by_slot[slot_key] = history_by_slot[slot_key] or {}
-    history_by_slot[slot_key][#history_by_slot[slot_key] + 1] = copy_nodes(slot.nodes)
-    local nodes = redo[#redo]
-    redo[#redo] = nil
-    publish_slot(slot, nodes, false)
+    if not slot or not has_profile() then return end
+    local stepped, nodes = edits.step(history, direction, slot_key, slot.nodes)
+    if not stepped then return end
+    local before = history
+    set_history(stepped)
+    apply(slot, nodes, before)
 end
+
+function undoSlot(slot_key) step_history("undo", slot_key) end
+function redoSlot(slot_key) step_history("redo", slot_key) end
 
 effect(function(self)
     if not composition then
@@ -268,16 +272,7 @@ effect(function(self)
         palette_rows = {}
         return
     end
-    local next_slots = {}
-    for index, slot in ipairs(composition.slots or {}) do
-        next_slots[index] = {
-            key = tostring(slot.root_instance) .. "/" .. tostring(slot.name),
-            root_instance = slot.root_instance,
-            name = slot.name,
-            contract = slot.contract,
-            nodes = copy_nodes(slot.nodes),
-        }
-    end
+    local next_slots = edits.rows(composition.slots)
     local next_palette = {}
     for index, entry in ipairs(composition.palette or {}) do
         next_palette[index] = {
@@ -292,7 +287,7 @@ effect(function(self)
     rebuild_props()
     status_text = #next_slots == 0
         and "No active component exposes customizable regions."
-        or "Changes are validated and applied atomically."
+        or CHANGES_HINT
 end)
 
 function selectNode(slot_key, node_id)
@@ -337,25 +332,21 @@ function moveNodeToSlot(source_key, target_key, node_id)
         moved.id = base .. "-" .. tostring(suffix)
     end
     target_nodes[#target_nodes + 1] = moved
-    if not composition or not composition.profile_id or composition.profile_id == "" then
-        status_text = "No active profile can receive this edit."
-        return
-    end
+    if not has_profile() then return end
+    local before = history
     for _, slot in ipairs({ source, target }) do
-        history_by_slot[slot.key] = history_by_slot[slot.key] or {}
-        history_by_slot[slot.key][#history_by_slot[slot.key] + 1] = copy_nodes(slot.nodes)
-        redo_by_slot[slot.key] = {}
+        set_history(edits.record(history, slot.key, slot.nodes))
     end
+    status_text = "Moving to " .. target.name .. "…"
     -- One write replaces both lists, so a rejected move leaves both intact.
-    composition.apply_node_slots(
+    settle(composition.apply_node_slots(
         composition.profile_id,
         {
             { root_instance = source.root_instance, slot = source.name, nodes = copy_nodes(source_nodes) },
             { root_instance = target.root_instance, slot = target.name, nodes = target_nodes },
         },
         composition.generation
-    )
-    status_text = "Moving to " .. target.name .. "…"
+    ), before)
     selected_key = ""
     selected_slot_key = ""
     selected_node_id = ""
@@ -431,17 +422,16 @@ end
 
 function resetSlot(slot_key)
     local slot = slot_by_key(slot_key)
-    if not slot or not composition then return end
-    history_by_slot[slot.key] = history_by_slot[slot.key] or {}
-    history_by_slot[slot.key][#history_by_slot[slot.key] + 1] = copy_nodes(slot.nodes)
-    redo_by_slot[slot.key] = {}
-    composition.reset_node_slot(
+    if not slot or not has_profile() then return end
+    local before = history
+    set_history(edits.record(history, slot.key, slot.nodes))
+    status_text = "Resetting " .. slot.name .. "…"
+    settle(composition.reset_node_slot(
         composition.profile_id,
         slot.root_instance,
         slot.name,
         composition.generation
-    )
-    status_text = "Resetting " .. slot.name .. "…"
+    ), before)
 end
 
 function closeEditor()
@@ -529,5 +519,6 @@ end
     color: var(--color-on-secondary-container);
 }
 .icon-button { min-width: 36px; }
+.quiet:disabled, .icon-button:disabled { opacity: 0.5; }
 .remove { background: var(--color-error-container); color: var(--color-on-error-container); }
 </style>

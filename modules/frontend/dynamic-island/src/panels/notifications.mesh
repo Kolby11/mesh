@@ -54,23 +54,22 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
+local icons = require("@mesh/dynamic-island/icons")
 local notifications = require("@mesh/notifications/model")
 
 available = false
 dnd = false
 items = {}
 
-local function when(time)
-    local age = os.time() - (tonumber(time) or 0)
-    if age < 60 then return t("notifications.now") end
-    if age < 3600 then return t("notifications.minutes", { count = age // 60 }) end
-    return mesh.locale.format_time(time)
-end
+-- Counts minutes while the panel is open, so ages stay current.
+minute = 0
+task.every(60000, function() minute += 1 end)
 
 effect(function()
     local status = notifications.status()
     available = status.available
     dnd = status.dnd
+    local now = minute >= 0 and os.time()
     local list = {}
     for _, entry in notifications.list() do
         local actions = {}
@@ -85,7 +84,7 @@ effect(function()
             summary = entry.summary,
             body = entry.body,
             urgent = entry.critical,
-            when = when(entry.time),
+            when = icons.when(entry.time, t, now),
             actions = actions,
         })
     end
@@ -147,19 +146,21 @@ end
 
         .nt-card.nt-card-urgent { border: 1px solid var(--island-accent); }
     .nt-card-head { gap: 8px; align-items: center; }
-    .nt-card-icon { width: 20px; height: 20px; color: var(--island-accent); }
-    .nt-card-image { width: 20px; height: 20px; border-radius: 5px; }
-    .nt-card-app { flex-grow: 1; font-size: 12px; font-weight: 600; color: var(--island-text-muted); }
-    .nt-card-time { font-size: 11px; color: var(--island-text-muted); }
-    .nt-card-close { width: 24px; height: 24px; border-radius: 12px; background: transparent; }
+    .nt-card-icon { width: 20px; height: 20px; flex-shrink: 0; color: var(--island-accent); }
+    .nt-card-image { width: 20px; height: 20px; flex-shrink: 0; border-radius: 5px; }
+    .nt-card-app { flex-grow: 1; min-width: 0; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; font-weight: 600; color: var(--island-text-muted); }
+    .nt-card-time { flex-shrink: 0; font-size: 11px; color: var(--island-text-muted); }
+    .nt-card-close { width: 24px; height: 24px; flex-shrink: 0; border-radius: 12px; background: transparent; }
     .nt-card-close-glyph { width: 16px; height: 16px; color: inherit; }
     .nt-card-summary { font-size: 14px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text); }
     .nt-card-body { height: auto; font-size: 13px; color: var(--island-text-muted); }
-    .nt-card-actions { gap: 6px; padding-top: 6px; }
+    .nt-card-actions { width: 100%; flex-wrap: wrap; gap: 6px; padding-top: 6px; }
 
     .nt-card-action {
         height: 30px;
+        max-width: 100%;
         padding: 0 12px;
+        align-items: center;
         border-radius: 15px;
         background: var(--island-tile);
         color: var(--island-text);
@@ -167,5 +168,5 @@ end
     }
 
     .nt-card-action:hover { background: var(--island-accent); color: var(--island-on-accent); }
-    .nt-card-action-text { font-size: 12px; font-weight: 600; color: inherit; }
+    .nt-card-action-text { min-width: 0; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; font-weight: 600; color: inherit; }
 </style>

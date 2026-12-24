@@ -57,7 +57,7 @@ end
     .wp-wallpaper { width: 100%; height: 100%; gap: 12px; padding: 4px; }
     .wp-head { height: 34px; gap: 14px; align-items: center; justify-content: space-between; }
     .wp-heading { height: auto; font-size: 18px; font-weight: 700; color: var(--island-text); }
-    .wp-folder { font-size: 12px; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text-muted); }
+    .wp-folder { flex-shrink: 1; min-width: 0; font-size: 12px; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text-muted); }
     .wp-empty { flex-grow: 1; gap: 10px; align-items: center; justify-content: center; }
     .wp-empty-glyph { width: 40px; height: 40px; color: var(--island-text-muted); }
     .wp-empty-text { font-size: 14px; color: var(--island-text-muted); }

@@ -36,6 +36,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
+local icons = require("@mesh/dynamic-island/icons")
 local ok, clipboard = pcall(require, "mesh.clipboard")
 
 local PREVIEW = 240
@@ -60,23 +61,21 @@ local function clip(text, limit)
     return cut .. "…"
 end
 
-local function when(time)
-    local age = os.time() - (tonumber(time) or 0)
-    if age < 60 then return t("notifications.now") end
-    if age < 3600 then return t("notifications.minutes", { count = age // 60 }) end
-    return mesh.locale.format_time(time)
-end
+-- Counts minutes while the panel is open, so ages stay current.
+minute = 0
+task.every(60000, function() minute += 1 end)
 
 effect(function()
     available = ok and clipboard.available == true
     paused = available and clipboard.paused == true
+    local now = minute >= 0 and os.time()
     local list = {}
     if available then
         for _, entry in clipboard.entries or {} do
             local flat = string.gsub(string.gsub(entry.text, "%s+", " "), "^ ", "")
             local preview = clip(flat, PREVIEW)
             if entry.truncated and preview == flat then preview = preview .. "…" end
-            table.insert(list, { id = entry.id, preview = preview, label = clip(flat, LABEL), when = when(entry.time) })
+            table.insert(list, { id = entry.id, preview = preview, label = clip(flat, LABEL), when = icons.when(entry.time, t, now) })
         end
     end
     items = list

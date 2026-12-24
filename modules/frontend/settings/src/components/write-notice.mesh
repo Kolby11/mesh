@@ -1,0 +1,48 @@
+<template>
+    <row class="write-notice" role="alert" hidden={message == ""}>
+        <text class="write-notice-text">{message}</text>
+        <button class="write-notice-dismiss" aria-label={t('pref.dismiss')} title={t('pref.dismiss')} onclick={onDismiss}>
+            <icon name="window-close" size="14" />
+        </button>
+    </row>
+</template>
+
+<script lang="luau">
+-- Says why a control went back to its old value, until dismissed.
+local t = import("mesh.i18n", "t")
+message = ""
+ondismiss = nil
+
+function onDismiss()
+    if ondismiss then ondismiss() end
+end
+</script>
+
+<style>
+    .write-notice {
+        width: 100%;
+        height: auto;
+        flex-shrink: 0;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 14px;
+        padding: 10px 10px 10px 16px;
+        border-radius: var(--glass-radius-card);
+        border-width: var(--glass-border-width);
+        border-style: solid;
+        border-color: var(--color-error);
+        background: var(--glass-settings-inset);
+    }
+    .write-notice-text { flex-grow: 1; min-width: 0; height: auto; color: var(--color-error); font-size: var(--typography-size-sm); font-weight: 600; }
+    .write-notice-dismiss {
+        width: 28px;
+        height: 28px;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: var(--radius-full);
+        background: transparent;
+        color: var(--glass-settings-text-muted);
+    }
+    .write-notice-dismiss:hover { background: var(--glass-control-fill-hover); }
+</style>

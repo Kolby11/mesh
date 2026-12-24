@@ -44,6 +44,8 @@
 local SettingsGroup = require("@mesh/settings-kit/group")
 local SettingsPageHead = require("@mesh/settings-kit/page-head")
 local SettingsRow = require("@mesh/settings-kit/row")
+local outcome = require("@mesh/settings/outcome")
+local search = require("@mesh/settings/search")
 
 local raw_t = import("mesh.i18n", "t")
 -- An empty or missing key yields no text instead of the "!!" miss marker.
@@ -86,11 +88,10 @@ effect(function()
     local installed = apps and apps.installed or {}
     can_add = #installed > 0
     local found = {}
-    local needle = string.lower(query)
+    local needle = search.fold(query)
     for _, app in ipairs(installed) do
         local id, name = tostring(app.id), tostring(app.name or app.id)
-        if #found < MAX_MATCHES and not listed[id]
-            and (needle == "" or string.find(string.lower(name), needle, 1, true) ~= nil) then
+        if #found < MAX_MATCHES and not listed[id] and search.matches(name, needle) then
             found[#found + 1] = { id = id, name = name, add_label = t("startup.add_named", { name = name }) }
         end
     end
@@ -102,8 +103,7 @@ local function run(call)
     failure = ""
     task.spawn(function()
         local ok, completion = pcall(function() return call:await() end)
-        local result = ok and type(completion) == "table" and completion.result or nil
-        if not ok or (type(result) == "table" and result.ok == false) then failure = t("startup.failed") end
+        if not ok or outcome.failed(completion) then failure = t("startup.failed") end
     end)
 end
 

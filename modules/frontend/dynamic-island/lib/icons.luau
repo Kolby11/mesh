@@ -68,4 +68,19 @@ function icons.duration(seconds)
     return string.format("%d:%02d", minutes, secs)
 end
 
+-- How long before `now` something happened: minutes within the hour, the time
+-- of day today, the date before that.
+function icons.when(time, t, now)
+    time = math.floor(tonumber(time) or 0)
+    local age = now - time
+    if age < 60 then
+        return t("notifications.now")
+    elseif age < 3600 then
+        return t("notifications.minutes", { count = age // 60 })
+    elseif os.date("%Y-%j", time) == os.date("%Y-%j", now) then
+        return mesh.locale.format_time(time)
+    end
+    return mesh.locale.format_date(time, "month_day")
+end
+
 return icons
