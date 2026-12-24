@@ -832,7 +832,9 @@ impl State {
             .get(seat_id)
             .and_then(|seat| seat.focus_grab_surface_id.clone());
         if let Some(surface_id) = surface_id {
-            self.release_surface_focus_grab_for_seat(seat_id, &surface_id, false);
+            // The surface outlives the seat; without this it would stay
+            // keyboard-exclusive until its next configure.
+            self.release_surface_focus_grab_for_seat(seat_id, &surface_id, true);
         } else if let Some(seat) = self.input_seats.get_mut(seat_id)
             && let Some(grab) = seat.focus_grab.take()
         {
