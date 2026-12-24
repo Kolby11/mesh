@@ -9,7 +9,7 @@
             <icon class="cp-record-glyph" name={recording and "media-playback-stop" or "media-record"} size="22" />
             <text class="cp-record-text">{recording and t("capture.stop") or t("capture.start")}</text>
         </button>
-        <text class="cp-output">{output}</text>
+        <text class="cp-output" title={output}>{output}</text>
     </column>
 </template>
 
@@ -45,7 +45,7 @@ end
 </script>
 
 <style>
-    .cp-capture { width: 100%; height: 100%; gap: 16px; padding: 8px; align-items: center; }
+    .cp-capture { width: 100%; height: 100%; min-height: 330px; gap: 16px; padding: 8px; align-items: center; }
 
     .cp-status {
         width: 100%;
@@ -86,5 +86,5 @@ end
     .cp-record.cp-record-on { background: var(--color-error); color: var(--color-on-error); }
     .cp-record-glyph { width: 22px; height: 22px; color: inherit; }
     .cp-record-text { font-size: 15px; font-weight: 700; color: inherit; }
-    .cp-output { font-size: 12px; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text-muted); }
+    .cp-output { width: 100%; text-align: center; font-size: 12px; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text-muted); }
 </style>
