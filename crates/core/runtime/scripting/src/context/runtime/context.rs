@@ -77,6 +77,7 @@ pub struct ScriptContext {
     pub(super) budget: ResourceBudget,
     pub(super) env_table: Option<Table>,
     pub(super) callback_scope: Arc<()>,
+    pub(super) callback_epoch: u64,
     pub(super) callbacks: Mutex<super::callbacks::CallbackCache>,
     pub(super) callback_props: HashMap<String, (u64, mlua::Value)>,
     pub(super) initial_callback_props:
@@ -404,6 +405,7 @@ impl ScriptContext {
             shared_vm: None,
             env_table: None,
             callback_scope: Arc::new(()),
+            callback_epoch: super::callbacks::next_callback_epoch(),
             callbacks: Mutex::new(super::callbacks::CallbackCache::default()),
             callback_props: HashMap::new(),
             initial_callback_props: Default::default(),
@@ -646,6 +648,7 @@ impl ScriptContext {
     /// called afterward without a subsequent `ensure_initialized()`.
     pub fn uninit(&mut self) {
         self.callback_scope = Arc::new(());
+        self.callback_epoch = super::callbacks::next_callback_epoch();
         *self.template_locals_tables.get_mut().unwrap() = Default::default();
         *self.callbacks.get_mut().unwrap() = super::callbacks::CallbackCache::default();
         self.callback_props.clear();
@@ -853,6 +856,7 @@ impl ScriptContext {
         self.ensure_initialized()?;
         self.set_callback_props(&std::collections::BTreeMap::new())?;
         self.callback_scope = Arc::new(());
+        self.callback_epoch = super::callbacks::next_callback_epoch();
         *self.callbacks.get_mut().unwrap() = super::callbacks::CallbackCache::default();
 
         self.restore_proxied_scalars_to_env().map_err(lua_err)?;

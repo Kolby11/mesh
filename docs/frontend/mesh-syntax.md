@@ -440,6 +440,16 @@ Lua.
 {/if}
 ```
 
+When rows of a keyed list are added, removed or moved, the shell builds
+the list again. Rows whose expressions read nothing but the loop item are
+kept by key: a row whose item is unchanged is reused instead of built, and up
+to 64 rows that left the list stay available, so narrowing a filter and
+widening it again builds nothing. A row is built every time when it reads
+component state or `props`, calls a function in an expression (an event
+handler call such as `onclick={open(item.id)}` is fine), uses `bind:`, or
+contains a component, a `<slot>`, a popover-like element or another `{#for}`.
+Derive what a row shows into its item to keep it reusable.
+
 Blocks open only between tags, and only as `{#if` or `{#for` followed by
 whitespace. Any other brace starting with `#` is the Luau length operator:
 `<text>{#devices}</text>`, and inside a tag every brace is an attribute
