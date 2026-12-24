@@ -968,6 +968,7 @@ fn text_input_state_uses_utf8_byte_cursor() {
     component.input_cursors.insert(input_id, "A🙂".len());
 
     let state = component.text_input_state().expect("focused input state");
+    assert!(!state.masked);
     assert_eq!(state.surrounding_text, "A🙂B");
     assert_eq!(state.cursor, "A🙂".len());
     assert_eq!(state.anchor, "A🙂".len());
@@ -989,6 +990,7 @@ fn password_input_publishes_no_surrounding_text() {
     component.input_cursors.insert(input_id, "hunter2".len());
 
     let state = component.text_input_state().expect("focused input state");
+    assert!(state.masked, "no input method may be offered a password");
     assert_eq!(state.surrounding_text, "");
     assert_eq!((state.cursor, state.anchor), (0, 0));
 }

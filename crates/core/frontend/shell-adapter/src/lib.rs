@@ -159,6 +159,8 @@ pub struct TextInputState {
     pub surrounding_text: String,
     pub cursor: usize,
     pub anchor: usize,
+    /// The input hides what is typed, so no input method may be offered it.
+    pub masked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
