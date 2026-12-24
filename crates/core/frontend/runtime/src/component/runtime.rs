@@ -415,6 +415,7 @@ impl FrontendSurfaceComponent {
             self.component_slots.get_mut().remove(key);
             self.projection_epochs.get_mut().remove(key);
             self.failed_runtime_creations.get_mut().remove(key);
+            self.keyed_row_memo.get_mut().forget_instance(key);
             interner.keys.remove(key);
             interner.keyed.remove(key);
         }
@@ -1270,7 +1271,14 @@ impl FrontendSurfaceComponent {
 
     /// The bounded card shown in place of `module_id`'s failed content.
     /// `message` is the technical message already recorded as a diagnostic.
-    pub(super) fn build_error_widget(&self, module_id: &str, message: impl AsRef<str>) -> WidgetNode {
+    /// `available_height` is the height the host leaves the card, zero when
+    /// unknown; a host too short for the full card gets the one-line variant.
+    pub(super) fn build_error_widget(
+        &self,
+        available_height: f32,
+        module_id: &str,
+        message: impl AsRef<str>,
+    ) -> WidgetNode {
         self.has_error_placeholders.set(true);
         self.error_placeholder_marks
             .set(self.error_placeholder_marks.get().wrapping_add(1));
@@ -1279,7 +1287,7 @@ impl FrontendSurfaceComponent {
             module_id,
             message.as_ref(),
         );
-        super::error_placeholder::error_placeholder_widget(&content)
+        super::error_placeholder::error_placeholder_widget(&content, available_height)
     }
 
     pub(super) fn ensure_local_component_runtime(
@@ -1410,7 +1418,7 @@ impl FrontendSurfaceComponent {
         projection: Option<&dyn mesh_core_frontend::ProjectedContent>,
     ) -> WidgetNode {
         if let Some(message) = self.known_runtime_creation_failure(instance_key) {
-            return self.build_error_widget(&host.package.id, message);
+            return self.build_error_widget(container_height, &host.package.id, message);
         }
         if let Err(err) = self.ensure_local_component_runtime(
             instance_key,
@@ -1423,7 +1431,7 @@ impl FrontendSurfaceComponent {
         ) {
             let message = self.record_frontend_runtime_issue("render", instance_key, &err);
             self.remember_runtime_creation_failure(instance_key, &err, &message);
-            return self.build_error_widget(&host.package.id, message);
+            return self.build_error_widget(container_height, &host.package.id, message);
         }
 
         let theme = self.active_theme.borrow().clone();
@@ -1481,7 +1489,7 @@ impl FrontendSurfaceComponent {
         projection: Option<&dyn mesh_core_frontend::ProjectedContent>,
     ) -> WidgetNode {
         if render_stack_contains_cycle(&self.render_stack.borrow(), module_id) {
-            return self.build_error_widget(
+            return self.build_error_widget(container_height, 
                 module_id,
                 format!("composition cycle blocked for '{module_id}'"),
             );
@@ -1489,7 +1497,7 @@ impl FrontendSurfaceComponent {
 
         let Some(entry) = self.frontend_catalog.modules.get(module_id) else {
             return self
-                .build_error_widget(module_id, format!("missing embedded module '{module_id}'"));
+                .build_error_widget(container_height, module_id, format!("missing embedded module '{module_id}'"));
         };
         self.render_embedded_compiled_instance(
             instance_key,
@@ -1513,19 +1521,19 @@ impl FrontendSurfaceComponent {
         projection: Option<&dyn mesh_core_frontend::ProjectedContent>,
     ) -> WidgetNode {
         if render_stack_contains_cycle(&self.render_stack.borrow(), module_id) {
-            return self.build_error_widget(
+            return self.build_error_widget(container_height, 
                 module_id,
                 format!("composition cycle blocked for '{module_id}'"),
             );
         }
 
         if let Some(message) = self.known_runtime_creation_failure(instance_key) {
-            return self.build_error_widget(module_id, message);
+            return self.build_error_widget(container_height, module_id, message);
         }
         if let Err(err) = self.ensure_runtime_for_compiled(instance_key, compiled, props) {
             let message = self.record_frontend_runtime_issue("render", instance_key, &err);
             self.remember_runtime_creation_failure(instance_key, &err, &message);
-            return self.build_error_widget(module_id, message);
+            return self.build_error_widget(container_height, module_id, message);
         }
 
         let state = self.runtime_state(instance_key).unwrap_or_default();

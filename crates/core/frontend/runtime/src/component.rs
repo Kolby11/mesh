@@ -34,6 +34,7 @@ mod layout_animation;
 mod memo;
 mod primitives;
 mod rendering;
+mod row_memo;
 mod runtime;
 mod runtime_tree;
 mod shell_component;
@@ -1349,6 +1350,8 @@ pub struct FrontendSurfaceComponent {
     /// locale, and container size are unchanged — skipping template
     /// re-evaluation, style resolution, and prop sync for that subtree.
     component_memo: RefCell<HashMap<Arc<str>, memo::ComponentMemoEntry>>,
+    /// Built rows of keyed loops whose bodies read only their item.
+    keyed_row_memo: RefCell<row_memo::KeyedRowMemo>,
     /// The last rebuild of each instance that holds projected content.
     projection_epochs: RefCell<HashMap<Arc<str>, u64>>,
     projection_epoch: Cell<u64>,
@@ -1866,6 +1869,7 @@ impl FrontendSurfaceComponent {
             has_error_placeholders: Cell::new(false),
             failed_runtime_creations: RefCell::new(HashMap::new()),
             component_memo: RefCell::new(HashMap::new()),
+            keyed_row_memo: RefCell::default(),
             projection_epochs: RefCell::new(HashMap::new()),
             projection_epoch: Cell::new(0),
             projected_memo_entries_this_build: RefCell::new(Vec::new()),

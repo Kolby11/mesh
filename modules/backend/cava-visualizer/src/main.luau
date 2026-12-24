@@ -18,6 +18,9 @@ end
 
 local bands = 24
 local RESTART_MS = 5000
+local MAX_RESTART_MS = 300000
+-- Doubles on every failed start, such as a missing cava, until frames arrive.
+local restart_ms = RESTART_MS
 
 state = { available = false, active = false, bars = {} }
 
@@ -31,13 +34,19 @@ local function silent_bars()
     return bars
 end
 
+local function schedule_restart()
+    mesh.service.set_poll_interval(restart_ms)
+    restart_ms = math.min(restart_ms * 2, MAX_RESTART_MS)
+end
+
 local function launch()
     source = mesh.exec_stream("sh", { "-c", bands == 138 and WIDE_CAVA or CAVA })
     if not source then
         state = { available = false, active = false, bars = silent_bars() }
-        return false
+        schedule_restart()
+        return
     end
-    return true
+    mesh.service.set_poll_interval(0)
 end
 
 local function same_bars(a, b)
@@ -72,11 +81,12 @@ function start(self)
     bands = band_count()
     state = { available = false, active = false, bars = silent_bars() }
     if mesh.service.has_consumers() then
-        mesh.service.set_poll_interval(launch() and 0 or RESTART_MS)
+        launch()
     end
 end
 
 function on_demand(self, active)
+    restart_ms = RESTART_MS
     if active then return end
     if source then mesh.close_stream(source) end
     source = nil
@@ -85,6 +95,7 @@ end
 
 function on_stream_batch(self, program, lines, id)
     if source and id == source.id and #lines > 0 then
+        restart_ms = RESTART_MS
         publish(lines[#lines])
     end
 end
@@ -93,7 +104,7 @@ function on_stream_closed(self, program, _success, id)
     if not source or id ~= source.id then return end
     source = nil
     state = { available = false, active = false, bars = silent_bars() }
-    mesh.service.set_poll_interval(RESTART_MS)
+    schedule_restart()
 end
 
 function on_poll(self)
@@ -106,6 +117,6 @@ function on_poll(self)
     end
     if not mesh.service.has_consumers() then return end
     if not source then
-        mesh.service.set_poll_interval(launch() and 0 or RESTART_MS)
+        launch()
     end
 end

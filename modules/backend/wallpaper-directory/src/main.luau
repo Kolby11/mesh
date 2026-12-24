@@ -1,4 +1,6 @@
 -- Listing is one process. Thumbnails publish before the larger panoramas.
+-- Finished previews are remembered in provider storage, so a restart checks
+-- that their files still exist in one process instead of two per image.
 
 local LIST = [=[d="$1"
 [ "$d" = "~" ] && d="$HOME"
@@ -46,6 +48,18 @@ if [ ! -s "$c" ]; then
     mv -f -- "$tmp" "$c"
 fi
 printf '%s\0%s' "$jpg" "$(cat -- "$c")"]=]
+-- Prints which of the newline-separated files exist.
+local EXISTING = [=[set -f
+IFS='
+'
+for p in $1; do
+    [ -s "$p" ] && printf '%s\n' "$p"
+done
+exit 0]=]
+-- One argument is limited to 128 KiB.
+local EXISTING_BATCH = 200
+-- Each publication carries the whole list, so previews are published in groups.
+local PUBLISH_EVERY = 8
 local SAFETY_POLL_MS = 60000
 -- A listing that failed for another reason than a missing folder (a timeout
 -- or spawn failure under load) keeps the last listing and retries soon.
@@ -57,6 +71,7 @@ state = { available = false, directory = "", wallpapers = {} }
 
 local previews = {}
 local generation = 0
+local storage = nil
 
 local function directory_setting()
     local ok, config = pcall(mesh.config)
@@ -73,6 +88,56 @@ local function entry(path)
         panorama = preview.panorama or path,
         color = preview.color or "",
     }
+end
+
+-- Takes over the remembered previews of unchanged images whose files exist.
+local function recall(images, active)
+    local saved = storage and storage.previews
+    if type(saved) ~= "table" then return end
+    local wanted, files = {}, {}
+    for _, path in images do
+        local known = saved[path]
+        if known and known.revision == active[path].revision and not active[path].thumbRevision then
+            wanted[path] = known
+            files[#files + 1] = known.thumbnail
+            files[#files + 1] = known.panorama
+        end
+    end
+    local existing = {}
+    for first = 1, #files, EXISTING_BATCH do
+        local last = math.min(first + EXISTING_BATCH - 1, #files)
+        local args = { "-c", EXISTING, "sh", table.concat(files, "\n", first, last) }
+        if not mesh.service.can_exec("sh", args) then return end
+        for file in (mesh.exec("sh", args).stdout or ""):gmatch("[^\n]+") do
+            existing[file] = true
+        end
+    end
+    for path, known in wanted do
+        local preview = active[path]
+        if existing[known.thumbnail] then
+            preview.thumbnail, preview.color, preview.thumbRevision = known.thumbnail, known.color, known.revision
+        end
+        if existing[known.panorama] then
+            preview.panorama, preview.panoramaRevision = known.panorama, known.revision
+        end
+    end
+end
+
+local function remember()
+    if not storage then return end
+    local saved = {}
+    for path, preview in previews do
+        if preview.thumbRevision == preview.revision and preview.panoramaRevision == preview.revision then
+            saved[path] = {
+                revision = preview.revision, thumbnail = preview.thumbnail,
+                color = preview.color, panorama = preview.panorama,
+            }
+        end
+    end
+    -- Provider storage has a size budget; without the record a restart only
+    -- checks each preview separately.
+    local stored, problem = pcall(function() storage.previews = saved end)
+    if not stored then mesh.log.warn("[wallpaper-directory] previews not remembered: " .. tostring(problem)) end
 end
 
 local function scan()
@@ -105,6 +170,10 @@ local function scan()
             images[#images + 1] = path
         end
     end
+    recall(images, active)
+    if current ~= generation then
+        return
+    end
     previews = active
     table.sort(images, function(a, b)
         if active[a].bundled ~= active[b].bundled then return active[a].bundled end
@@ -116,45 +185,57 @@ local function scan()
     end
     state = { available = true, directory = directory, wallpapers = list }
 
-    local function publish(index, path)
-        local updated = table.clone(state.wallpapers)
-        updated[index] = entry(path)
+    local function publish()
+        local updated = {}
+        for _, path in images do updated[#updated + 1] = entry(path) end
         state = { available = true, directory = directory, wallpapers = updated }
     end
 
+    -- Makes one kind of preview for every image that lacks a current one.
+    -- `accept` stores a result and returns whether it was usable.
+    local function make(kind, revision_key, accept)
+        local unpublished, made_any = 0, false
+        for _, path in images do
+            local preview = previews[path]
+            if preview[revision_key] ~= preview.revision then
+                local made = mesh.exec("sh", { "-c", PREVIEW, "sh", path, preview.revision, kind })
+                if current ~= generation then return made_any end
+                if made.success and accept(preview, made.stdout or "") then
+                    preview[revision_key] = preview.revision
+                    made_any = true
+                    unpublished += 1
+                    if unpublished == PUBLISH_EVERY then
+                        unpublished = 0
+                        publish()
+                    end
+                end
+            end
+        end
+        if unpublished > 0 then publish() end
+        return made_any
+    end
+
     task.spawn(function()
-        for index, path in images do
-            if current ~= generation then return end
-            local preview = previews[path]
-            if preview.thumbRevision ~= preview.revision then
-                local made = mesh.exec("sh", { "-c", PREVIEW, "sh", path, preview.revision, "thumbnail" })
-                if current ~= generation then return end
-                local thumbnail, color = (made.stdout or ""):match("^([^%z]+)%z(%x%x%x%x%x%x)$")
-                if made.success and thumbnail then
-                    preview.thumbnail = thumbnail
-                    preview.color = "#" .. string.lower(color)
-                    preview.thumbRevision = preview.revision
-                    publish(index, path)
-                end
-            end
-        end
-        for index, path in images do
-            if current ~= generation then return end
-            local preview = previews[path]
-            if preview.panoramaRevision ~= preview.revision then
-                local made = mesh.exec("sh", { "-c", PREVIEW, "sh", path, preview.revision, "panorama" })
-                if current ~= generation then return end
-                if made.success and made.stdout and made.stdout ~= "" then
-                    preview.panorama = made.stdout
-                    preview.panoramaRevision = preview.revision
-                    publish(index, path)
-                end
-            end
-        end
+        if current ~= generation then return end
+        local thumbnails = make("thumbnail", "thumbRevision", function(preview, output)
+            local thumbnail, color = output:match("^([^%z]+)%z(%x%x%x%x%x%x)$")
+            if not thumbnail then return false end
+            preview.thumbnail = thumbnail
+            preview.color = "#" .. string.lower(color)
+            return true
+        end)
+        if current ~= generation then return end
+        local panoramas = make("panorama", "panoramaRevision", function(preview, output)
+            if output == "" then return false end
+            preview.panorama = output
+            return true
+        end)
+        if current == generation and (thumbnails or panoramas) then remember() end
     end)
 end
 
 function start(self)
+    storage = self.storage
     mesh.service.set_poll_interval(SAFETY_POLL_MS)
     scan()
 end
