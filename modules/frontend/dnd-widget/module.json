@@ -7,7 +7,8 @@
     "kind": "ui",
     "uses": {
       "modules": {
-        "@mesh/notifications": ">=0.1.0"
+        "@mesh/notifications": ">=0.1.0",
+        "@mesh/notifications-interface": ">=1.0.0"
       },
       "optionalInterfaces": {
         "mesh.notifications": ">=1.0"
