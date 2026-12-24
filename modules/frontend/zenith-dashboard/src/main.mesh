@@ -275,10 +275,25 @@ forecast = computed(function()
     return { icon = wx.icon, temp = wx.temperature_text, label = wx.location }
 end)
 
+playing = computed(function()
+    return media.now_playing().playing
+end)
+
+-- The service publishes a position only when it changes, so the progress on
+-- the media page needs its own ticker.
+position_tick = 0
+effect(function()
+    if page == "media" and playing then
+        local ticker = task.every(1000, function() position_tick += 1 end)
+        return function() ticker:cancel() end
+    end
+end)
+
 -- What the media cards show; an untitled player reads as nothing playing.
 track = computed(function()
-    local playing = media.now_playing()
-    if not playing.has_track then
+    local _ = position_tick
+    local now = media.now_playing()
+    if not now.has_track then
         return {
             ready = false,
             playing = false,
@@ -294,15 +309,15 @@ track = computed(function()
     end
     return {
         ready = true,
-        playing = playing.playing,
-        art = playing.art,
-        title = playing.title,
-        artist = playing.artist,
-        album = playing.album,
-        player = playing.player,
-        progress = math.floor(playing.progress * 1000),
-        elapsed = media.duration(playing.position),
-        length = media.duration(playing.length),
+        playing = now.playing,
+        art = now.art,
+        title = now.title,
+        artist = now.artist,
+        album = now.album,
+        player = now.player,
+        progress = math.floor(now.progress * 1000),
+        elapsed = media.duration(now.position),
+        length = media.duration(now.length),
     }
 end)
 
