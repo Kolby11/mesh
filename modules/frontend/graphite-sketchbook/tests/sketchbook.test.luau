@@ -254,5 +254,6 @@ test("the margin reads in Slovak", function(h)
         "Attic, signál 55 %. Otvoriť Nastavenia", "Hlasitosť 40 %. Kliknutím stlmíte, posúvaním upravíte", "Batéria 64 %",
         "2 upozornení. Kliknutím zapnete ticho", "Otvoriť Nastavenia",
     })
+    h.expect(ui:text()).contains("55 %").contains("40 %").contains("64 %")
     h.expect(ui:diagnostics()).count(0)
 end)

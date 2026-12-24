@@ -169,7 +169,7 @@ wifi = computed(function()
     end
     local signal = link.strength
     return {
-        label = signal .. "%",
+        label = mesh.locale.format_percent(signal),
         hint = t("margin.wifi_hint", { name = link.ssid ~= "" and link.ssid or "Wi-Fi", signal = signal }),
         strong = wifi_arcs(signal >= 66 and 3 or signal >= 33 and 2 or 1),
     }
@@ -184,7 +184,7 @@ speaker = computed(function()
     end
     local level = output.percent
     return {
-        label = level .. "%",
+        label = mesh.locale.format_percent(level),
         hint = t("margin.volume_hint", { value = level }),
         waves = waves(level == 0 and 0 or level < 34 and 1 or level < 67 and 2 or 3),
     }
@@ -198,7 +198,7 @@ battery = computed(function()
     local level = cell.percent
     return {
         fill = math.max(2, math.floor(30 * level / 100 + 0.5)),
-        label = level .. "%" .. (cell.charging and "+" or ""),
+        label = mesh.locale.format_percent(level) .. (cell.charging and "+" or ""),
         hint = t(cell.charging and "margin.battery_charging" or "margin.battery", { value = level }),
         low = cell.low,
     }
