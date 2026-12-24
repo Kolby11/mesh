@@ -14,7 +14,7 @@
 <template>
     <column class="picker">
         {#for item in items key={item.role}}
-            <button class="shortcut" style:left={item.x} style:top={item.y} disabled={item.id == ""}
+            <button class="shortcut" class:missing={item.id == ""} style:left={item.x} style:top={item.y} disabled={item.id == ""}
                 aria-label={item.name .. " · " .. item.detail} onclick={activate(item.id)}>
                 <box class="panel">
                     <shape type="path" class="scan" view-box="0 0 508 72" d={scanlines} aria-hidden="true" />
@@ -125,5 +125,7 @@ end
     .shortcut:hover .name, .shortcut:focus-visible .name { color: #a4badb; }
     .shortcut:hover .mark, .shortcut:focus-visible .mark, .shortcut:hover .cross { background: #98afd0; }
     .shortcut:active .panel { background: #354963; }
-    .shortcut:disabled { opacity: 0.48; }
+    /* A class, not :disabled: when the application list arrives during startup,
+    enabled buttons could keep the :disabled opacity until the next input. */
+    .missing { opacity: 0.48; }
 </style>
