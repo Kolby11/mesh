@@ -73,7 +73,14 @@ end
 -- The input boundary normalizes wheel and trackpad deltas alike: positive is
 -- up and negative is down.
 function onBrightnessScroll(event)
-    brightness.step(event and event.delta and event.delta.y, scroll_sensitivity())
+    local dy = tonumber(event and event.delta and event.delta.y) or 0
+    local amount = scroll_sensitivity()
+    -- Like the slider, the wheel stops at 1 so it cannot black out the display.
+    if dy < 0 and backlight.percent - amount < 1 then
+        if backlight.percent > 1 then brightness.set(1) end
+        return
+    end
+    brightness.step(dy, amount)
 end
 </script>
 
