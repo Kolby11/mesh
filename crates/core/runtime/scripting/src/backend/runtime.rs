@@ -78,7 +78,7 @@ pub struct BackendScriptContext {
     runtime: Arc<Mutex<BackendRuntime>>,
     settings: tokio::sync::watch::Receiver<JsonValue>,
     builtin_globals: HashSet<String>,
-    storage: Arc<Mutex<ScopedStorage>>,
+    pub(super) storage: Arc<Mutex<ScopedStorage>>,
     /// Storage is not written again before this.
     next_storage_flush: Option<std::time::Instant>,
     exec: ExecService,
