@@ -40,3 +40,19 @@ test("Rammi follows output mute changes at a constant volume", function(h)
     end
     h.expect(ui:diagnostics()).count(0)
 end)
+
+for _,variant in {"eidos","pocket-dots"} do
+    test(variant .. " notch is centred with an ear on each side",function(h)
+        local ui = h.mount({width=1920,props={variant=variant}})
+        h.advance(500)
+        local capsule = ui:find({class="capsule"}).rect
+        local left = ui:find({class="flare-left"}).rect
+        local right = ui:find({class="flare-right"}).rect
+        h.expect(left.x + left.width).equals(capsule.x)
+        h.expect(right.x).equals(capsule.x + capsule.width)
+        h.expect(left.y).equals(0)
+        h.expect(right.y).equals(0)
+        h.expect(math.abs(capsule.x + capsule.width / 2 - 960) <= 1).equals(true)
+        h.expect(ui:diagnostics()).count(0)
+    end)
+end
