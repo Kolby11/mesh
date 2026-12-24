@@ -100,7 +100,7 @@ pub enum PointerAction {
     Move,
     /// Press and release the primary button.
     Click,
-    /// Turn the wheel: positive `dy` scrolls down, positive `dx` right.
+    /// Turn the wheel: positive `dy` scrolls up, positive `dx` right.
     Scroll { dx: f32, dy: f32 },
 }
 

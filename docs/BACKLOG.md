@@ -195,7 +195,7 @@ Goal: components written as plain Luau, with the framework owning dependency
 tracking, validation and scheduling.
 [Review and evidence](../.planning/todos/pending/2026-10-10-authoring-model.md).
 
-- [ ] Authoring ergonomics plan ([design](../.planning/todos/pending/2026-12-16-authoring-ergonomics.md)): lint sweep of redundant `pcall(require)`/`import("mesh.i18n")`, the rest of P7 (4) (proxy `state`-versus-scalar comparison lint, "binary predates `mesh.x`" message), typed change payloads with `bind:value`, porting the rest of F1 to `computed()` and finishing the import sweep in modules without component tests (each needs a test first), provider handler arguments. Owner questions in its last section.
+- [ ] Authoring ergonomics plan ([design](../.planning/todos/pending/2026-12-16-authoring-ergonomics.md)): lint sweep of redundant `pcall(require)`/`import("mesh.i18n")`, the rest of P7 (4) (proxy `state`-versus-scalar comparison lint, "binary predates `mesh.x`" message), typed change payloads with `bind:value`, porting the rest of F1 to `computed()` and finishing the import sweep (158 `.mesh` files under `modules/frontend` still use `effect`, not all as derived values; modules without component tests need one first), provider handler arguments. Owner questions in its last section.
 - [ ] Narrow compound public inputs and captured template-helper dependencies;
       tables and function calls still use conservative invalidation.
 - [ ] Pending values for non-confirmable proxy methods (media seek): `stateBinding` covers confirmable ones; a `mesh.pending` helper would replace `media-card`'s ~60-line seek reconciliation.
@@ -534,7 +534,11 @@ of payoff.
 ## First-wave follow-ups (2026-12-24)
 
 - [ ] Add `@mesh/window-switcher`, `@mesh/xdg-default-apps` and `@mesh/xdg-autostart` to `@mesh/glass` (inherited by Liquid Glass and Bubblegum) and `@mesh/glass-chooser`; every other shell with Settings has the providers. Left out of the owner's live shell until they have run once.
-- [ ] Add component tests for `halo-orb`, `spool-strip`, `zenith-bar`, `cyanotype-sheet` and `dnd-widget`; they have none, which hid the missing notifications contract.
+- [ ] Add component tests for `halo-orb`, `cyanotype-sheet` and `dnd-widget`; they have none, which hid the missing notifications contract.
+- [ ] A service first read inside a handler reads as unavailable until its next publication; `prompt-shell` and `amber-console` read at setup to avoid it. The core cause is not confirmed.
+- [ ] `el:click()` does nothing on links inside a Prose note popover in component tests, while `el:tap()` works. Not investigated.
+- [ ] `ledger-workspace` hides its do-not-disturb button when there are no letters, so a hold cannot be released there.
+- [ ] Check that `zenith-dashboard`'s one-second track ticker stops while the dashboard is hidden.
 - [ ] Finish the remaining shell artboard details: Tapedeck's file shortcuts and the context-menu and dialog treatments. [Design](../.planning/todos/pending/2026-11-08-settings-and-shell-surfaces.md).
 - [ ] **Per-window data:** `mesh.wm`/`mesh.apps` publish no window list, so `@mesh/window-switcher` shows one row per application. Add a `windows` state (id, title, app, workspace, focus order) and `focus_window(id)`, implement them in `hyprland-wm`, then list windows in most-recently-used order.
 - [ ] Give market quotes a typed `mesh.quotes` interface and move Orbit's and Dark Modern's market cards to it; `mesh.insights.cards` is an untyped JSON string that names neither instrument nor window.

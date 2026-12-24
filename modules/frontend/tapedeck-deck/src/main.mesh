@@ -388,7 +388,7 @@ function onVolumeDown() audio.lower() end
 
 function onVolumeScroll(event)
     local dy = event and event.delta and event.delta.y or 0
-    if dy < 0 then audio.raise() elseif dy > 0 then audio.lower() end
+    if dy > 0 then audio.raise() elseif dy < 0 then audio.lower() end
 end
 
 function onSettings()
