@@ -240,12 +240,6 @@ end
     .sorbet-bubble:active { transform: scale(0.93); }
     .sorbet-bubble:focus-visible { outline: 3px solid var(--sorbet-plum); }
 
-    @keyframes sorbet-pop {
-        0% { opacity: 0; transform: scale(0.3); }
-        70% { opacity: 1; transform: scale(1.08); }
-        100% { opacity: 1; transform: scale(1); }
-    }
-
     .sorbet-b-clock { right: 14px; top: 12px; width: 168px; height: 168px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-strawberry) 34%, var(--sorbet-strawberry-deep) 130%); }
     .sorbet-b-music { right: 196px; top: 20px; width: 122px; height: 122px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-lilac) 36%, var(--sorbet-lilac-deep) 140%); animation-delay: 60ms; }
     .sorbet-b-spaces { right: 168px; top: 150px; width: 106px; height: 106px; background: radial-gradient(circle at 30% 24%, var(--sorbet-shine), var(--sorbet-lemon) 36%, var(--sorbet-lemon-deep) 160%); animation-delay: 120ms; }
