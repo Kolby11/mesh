@@ -13969,3 +13969,11 @@ from 55 to 110 MiB.
 
 **Rejected:** dropping cached parses of inactive components: 5–12 MiB less live
 heap on many profiles, 226 against 225 at the end, no RSS gain.
+
+### 2026-12-24 — Instance-scoped rebuild turned off
+
+The rebuild from [the keyed row entry](#2026-12-24--structural-list-changes-rebuild-one-instance-and-reuse-item-pure-rows)
+is off on `main`: its regression test found a frame that differs in pixels from a
+full template build. Later interleaved runs also put its gain at 0.4–1.1 ms a
+structural keystroke (8.23 to 7.16, 5.52 to 4.81, 6.88 to 6.14 ms, 6 runs each,
+overlapping ranges), less than first logged.
