@@ -450,7 +450,6 @@ end
     .ct-progress-run {
         height: 1px;
         background: var(--sheet-ink);
-        transition: width 900ms linear;
     }
 
     .ct-progress-tip {
@@ -458,6 +457,16 @@ end
         height: 7px;
         background: var(--sheet-ink);
     }
+
+    /* The run grows about a pixel a second and widens every box around it.
+    The theme's default transition would slide them, and the arrow and time
+    after it, repainting for a quarter of every second. */
+    .ct-note-body,
+    .ct-transport,
+    .ct-progress,
+    .ct-progress-run,
+    .ct-progress-tip,
+    .ct-progress-text { transition: none; }
 
     .ct-progress-text {
         height: 16px;

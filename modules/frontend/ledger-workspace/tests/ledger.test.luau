@@ -111,6 +111,21 @@ test("the letters entry unfolds, strikes and holds", function(h)
     h.expect(ui:text()).contains("Held: do not disturb")
 end)
 
+test("a hold on the post can be released with no letters", function(h)
+    local state = services()
+    state["mesh.notifications"] = { notifications = {}, dnd = true }
+    local ui = mount(h, { services = state })
+    h.expect(ui:text()).contains("Held: do not disturb")
+    for _, row in ui:all({ class = "ledger-row-action" }) do
+        if string.find(row.attrs["aria-label"] or "", "letters received", 1, true) then row:click() end
+    end
+    local hold = ui:find({ role = "button", name = "HOLD POST" })
+    h.expect(hold.pressed).truthy()
+    hold:click()
+    h.expect(ui:calls("mesh.notifications")).count(1)
+    h.expect(ui:text()).contains("Nothing outstanding")
+end)
+
 test("the ledger reads in Slovak", function(h)
     local ui = mount(h, { settings = { shell = { i18n = { locale = "sk" } } } })
     h.expect(ui:text()).contains("Blue Monday").lacks("Volume").lacks("Letters received")
