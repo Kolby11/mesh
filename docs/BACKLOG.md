@@ -552,7 +552,6 @@ of payoff.
 - [ ] Host `@mesh/volume-mixer` in `compact-controls` minimal and lickintosh (its fixed-height column clips additions), `sorbet-workspace`, the Settings audio page, `tapedeck-deck`, `dynamic-island` and `paper-margin`.
 - [ ] Use `@mesh/ics-calendar`, `@mesh/xdg-default-apps` and `@mesh/xdg-autostart` in a real shell with throwaway XDG directories: pick up an `.ics` file, change a default, add and disable a startup entry. They start and list cleanly headless, but no change has been made through them.
 - [ ] `ics-calendar`: interpret TZID, RECURRENCE-ID overrides and BYMONTHDAY/BYSETPOS; such times are read as local and such rules publish only the first occurrence.
-- [ ] **Island gaps left:** window-preview overview, screenshot/OCR flows, a shader reveal, one island per output, and the file shelf, which is blocked: components have no drop target or file source.
 - [ ] Publish `mesh.keybinds` to any consumer, not only while `@mesh/keybind-help` is visible (`sync_keybind_service_state`), so the island can list shell keybinds.
 - [ ] Frontend `self.storage` flushes only on unmount, so notes written since then are lost if the shell is killed; flush dirty storage on an idle turn.
 - [ ] Backend host API has no scoped file write or directory listing; `xdg-autostart` writes through a fixed `sh` script.
@@ -637,3 +636,8 @@ From source review only; nothing here was reproduced.
 - [ ] Draftboard jotted-note ids (`os.time() .. "-" .. #jots`) can repeat when a note is removed and another added within the same second; removing one then removes both. Found by reading the code, not reproduced.
 - [ ] `navigation-bar/src/settings.mesh` has hard-coded English text and the module has no i18n catalog.
 - [ ] `app-launcher` has no standalone trigger to mount in a component test; it needs a host or a mountable `nav-item` entrypoint.
+- [ ] **Island gaps left:** live window images in the Workspaces miniatures (needs native window capture), screenshot/OCR flows, a shader reveal, one island per output, and the file shelf, which is blocked: components have no drop target or file source.
+- [ ] An ancestor's onscroll handler takes the wheel and touchpad from every scroll region inside it (input/mod.rs, Scroll and TwoFingerScroll). Let the inner of the two win; the island worked around it by moving its handler.
+- [ ] mpris-media samples straight after "playerctl position", before most players apply the seek; while paused the next sample is 10-60 s away, so a seek control falls back to the old position after 5 s. Resample about 300 ms after a seek.
+- [ ] Move media-card's seek reconciliation onto media.seeker() from @mesh/media/model (not done: glass-widgets is outside the island lane).
+- [ ] The island's compositor-glass effect called mesh.wm set_glass_enabled again after wm state publications in component tests (4 calls in one short test); each is a hyprctl eval on a real desktop. Check with a real provider and call it only when the wanted value changes.
