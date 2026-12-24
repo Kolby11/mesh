@@ -2,5 +2,18 @@
   "shell": "Predvoľba",
   "active": "Predvoľba: {name}",
   "switch": "Prepnúť predvoľbu",
-  "switch-current": "Prepnúť predvoľbu, aktuálne: {name}"
+  "switch-current": "Prepnúť predvoľbu, aktuálne: {name}",
+  "var.trigger_color": "Farba tlačidla",
+  "var.trigger_hover": "Pozadie tlačidla pod kurzorom",
+  "var.label": "Text vedľa ikony tlačidla",
+  "var.tab_index": "Poradie pri prechode klávesom Tab (0 = podľa rozloženia)",
+  "var.menu_surface": "Pozadie ponuky",
+  "var.menu_outline": "Okraj ponuky",
+  "var.menu_radius": "Zaoblenie rohov ponuky",
+  "var.menu_ink": "Text riadka",
+  "var.menu_muted_ink": "Doplnkový text",
+  "var.menu_row_hover": "Pozadie riadka pod kurzorom",
+  "var.menu_row_radius": "Zaoblenie rohov riadka",
+  "var.menu_accent": "Pozadie aktívneho riadka",
+  "var.menu_on_accent": "Text aktívneho riadka"
 }

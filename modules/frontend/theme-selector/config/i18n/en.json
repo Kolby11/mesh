@@ -6,5 +6,9 @@
   "theme.current": "Theme: {name}",
   "coverage.summary": "Restyles {tuned} parts of this shell. {defaults} others use the standard look.",
   "coverage.independent": "Parts with their own look: {count}.",
-  "coverage.warnings": "Parts that may look wrong: {count}."
+  "coverage.warnings": "Parts that may look wrong: {count}.",
+  "var.blur_enabled": "Backdrop blur",
+  "var.blur_radius": "Blur radius",
+  "var.blur_background": "Frosted background",
+  "theme.choose": "Select theme"
 }

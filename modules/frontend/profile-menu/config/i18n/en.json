@@ -10,5 +10,14 @@
   "switch-kept": "The preset stayed on {name}.",
   "switch-reason-missing": "It needs a module that isn't installed.",
   "switch-reason-invalid": "Its configuration is invalid.",
-  "switch-reason-other": "Details are in the shell log."
+  "switch-reason-other": "Details are in the shell log.",
+  "var.surface": "Menu background",
+  "var.outline": "Menu border",
+  "var.radius": "Menu corner radius",
+  "var.ink": "Row text",
+  "var.muted_ink": "Secondary text",
+  "var.row_hover": "Row hover background",
+  "var.row_radius": "Row corner radius",
+  "var.accent": "Active row background",
+  "var.on_accent": "Active row text"
 }

@@ -10,5 +10,14 @@
   "switch-kept": "Prostredie zostalo na {name}.",
   "switch-reason-missing": "Vyžaduje modul, ktorý nie je nainštalovaný.",
   "switch-reason-invalid": "Jeho konfigurácia je neplatná.",
-  "switch-reason-other": "Podrobnosti sú v zázname shellu."
+  "switch-reason-other": "Podrobnosti sú v zázname shellu.",
+  "var.surface": "Pozadie ponuky",
+  "var.outline": "Okraj ponuky",
+  "var.radius": "Zaoblenie rohov ponuky",
+  "var.ink": "Text riadka",
+  "var.muted_ink": "Doplnkový text",
+  "var.row_hover": "Pozadie riadka pod kurzorom",
+  "var.row_radius": "Zaoblenie rohov riadka",
+  "var.accent": "Pozadie aktívneho riadka",
+  "var.on_accent": "Text aktívneho riadka"
 }
