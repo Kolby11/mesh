@@ -3,6 +3,7 @@
 
 local MAX_TASKS = 500
 local MAX_TITLE_LENGTH = 300
+local MONTH_DAYS = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }
 
 state = { available = false, tasks = {} }
 
@@ -29,8 +30,10 @@ end
 local function clean_due(value)
     if type(value) ~= "string" then return "" end
     local year, month, day = value:match("^(%d%d%d%d)-(%d%d)-(%d%d)$")
-    month, day = tonumber(month), tonumber(day)
-    if not year or month < 1 or month > 12 or day < 1 or day > 31 then return "" end
+    year, month, day = tonumber(year), tonumber(month), tonumber(day)
+    if not year or month < 1 or month > 12 or day < 1 then return "" end
+    local leap = year % 4 == 0 and (year % 100 ~= 0 or year % 400 == 0)
+    if day > (month == 2 and leap and 29 or MONTH_DAYS[month]) then return "" end
     return value
 end
 
@@ -62,13 +65,24 @@ end
 
 function start(self)
     local saved = self.storage
-    local tasks = {}
+    local tasks, taken = {}, {}
+    next_id = math.max(math.floor(tonumber(saved.next_id) or 1), 1)
     if type(saved.tasks) == "table" then
+        for _, record in saved.tasks do
+            local number = type(record) == "table" and tonumber(record.id)
+            if number and number < 2 ^ 53 then next_id = math.max(next_id, math.floor(number) + 1) end
+        end
         for _, record in saved.tasks do
             local title = type(record) == "table" and clean_title(record.title)
             if title and #tasks < MAX_TASKS then
+                local id = record.id ~= nil and tostring(record.id)
+                if not id or taken[id] then
+                    id = tostring(next_id)
+                    next_id += 1
+                end
+                taken[id] = true
                 tasks[#tasks + 1] = {
-                    id = tostring(record.id or #tasks + 1),
+                    id = id,
                     title = title,
                     done = record.done == true,
                     due = clean_due(record.due),
@@ -77,7 +91,6 @@ function start(self)
             end
         end
     end
-    next_id = math.max(math.floor(tonumber(saved.next_id) or 1), #tasks + 1)
     state = { available = true, tasks = tasks }
 end
 
