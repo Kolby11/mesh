@@ -6,7 +6,7 @@
         </row>
         <row class="level-bar" onscroll={onScroll}>
             <button class="peg-button level-screw" onclick={onDown} disabled={not vial.ready} title={t("level.down")} aria-label={t("level.down")}>
-                <text class="level-screw-text">−</text>
+                <text class="level-screw-text" aria-hidden="true">−</text>
             </button>
             <box class="level-fill" />
             <button class="level-vial" onclick={onMute} disabled={not vial.ready} title={vial.label} aria-label={vial.label} aria-pressed={vial.muted}>
@@ -16,7 +16,7 @@
             </button>
             <box class="level-fill" />
             <button class="peg-button level-screw" onclick={onUp} disabled={not vial.ready} title={t("level.up")} aria-label={t("level.up")}>
-                <text class="level-screw-text">+</text>
+                <text class="level-screw-text" aria-hidden="true">+</text>
             </button>
         </row>
         <box class="peg-tape peg-tilt-left level-tape">

@@ -18,7 +18,7 @@
                 {#for note in notes key={note.id}}
                     <row class="clip-line">
                         <button class="clip-check" onclick={onDone(note.id)} title={t("clip.done")} aria-label={t("clip.done_named", { name = note.summary })}>
-                            <text class="clip-check-mark">✓</text>
+                            <text class="clip-check-mark" aria-hidden="true">✓</text>
                         </button>
                         <column class="clip-copy">
                             <text class="clip-summary">{note.summary}</text>
