@@ -190,6 +190,11 @@ art_present = false
 art_src = ""
 art_caption = ""
 
+local function clip(text, limit)
+    if (utf8.len(text) or 0) <= limit then return text end
+    return string.sub(text, 1, utf8.offset(text, limit) - 1) .. "…"
+end
+
 local function hhmm(stamp)
     if type(stamp) ~= "number" or stamp <= 0 then return nil end
     local ok, text = pcall(mesh.locale.format_time, math.floor(stamp))
@@ -267,12 +272,10 @@ end)
 effect(function()
     local list = {}
     for _, note in notifications.list({ limit = 3 }) do
-        local body = note.body
-        if #body > 140 then body = string.sub(body, 1, 137) .. "…" end
         list[#list + 1] = {
             id = note.id,
             summary = note.summary ~= "" and note.summary or note.app_name,
-            body = body,
+            body = clip(note.body, 140),
             sign = t("letters.sign", { app = note.app_name }),
         }
     end
@@ -578,7 +581,9 @@ end
 
     .folio-entry-name {
         height: 32px;
+        max-width: 85%;
         flex-shrink: 0;
+        text-overflow: ellipsis;
         font-family: "TeX Gyre Bonum";
         font-size: 24px;
         color: var(--folio-ink);

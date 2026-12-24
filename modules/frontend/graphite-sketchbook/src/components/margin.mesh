@@ -3,13 +3,13 @@
         <shape class="gm-rule" type="path" path-fill="none" view-box="0 0 14 1000" d={rule_path} aria-hidden="true" />
 
         <text class="gm-hand gm-section">{t("margin.pages")}</text>
-        <column class="gm-pages" aria-label={t("margin.pages_label")}>
+        <column class="gm-pages" class:gm-pages-paired={#pages > 5} aria-label={t("margin.pages_label")}>
             {#for page in pages key={page.id}}
                 <button class="gm-page" class:gm-page-used={page.occupied} class:gm-page-on={page.active} onclick={onPage(page.id)} aria-pressed={page.active} title={page.label} aria-label={page.label}>
                     {#if page.active}
                         <box class="gm-anchor"><Sketch shape_kind={"loop"} span_x={40} span_y={34} seed_value={page.seed} bleed={8} /></box>
                     {/if}
-                    <text class="gm-page-num">{page.number}</text>
+                    <text aria-hidden="true" class="gm-page-num">{page.number}</text>
                 </button>
             {/for}
         </column>
@@ -23,7 +23,7 @@
         </button>
         <text class="gm-hand gm-apps-label">{t("margin.apps_short")}</text>
 
-        <column class="gm-time" title={date_label} aria-label={time.hh .. ":" .. time.mm .. ", " .. date_label}>
+        <column class="gm-time" title={date_label} aria-label={time.time .. ", " .. date_label}>
             <text class="gm-time-part">{time.hh .. ":" .. time.mm}</text>
             <box class="gm-time-rule" />
         </column>
@@ -34,7 +34,7 @@
                     <shape class="gm-wifi-faint" type="path" path-fill="none" view-box="0 0 40 30" d={wifi_all} />
                     <shape class="gm-wifi-strong" type="path" path-fill="none" view-box="0 0 40 30" d={wifi.strong} />
                 </box>
-                <text class="gm-hand gm-doodle-label">{wifi.label}</text>
+                <text aria-hidden="true" class="gm-hand gm-doodle-label">{wifi.label}</text>
             </button>
 
             <button class="gm-doodle gm-doodle-button" ref="volumeButton" onclick={onMute} onscroll={onVolumeScroll} aria-haspopup="true" title={speaker.hint} aria-label={speaker.hint}>
@@ -43,7 +43,7 @@
                     <shape class="gm-wifi-faint" type="path" path-fill="none" view-box="0 0 40 30" d={waves_all} />
                     <shape class="gm-wifi-strong" type="path" path-fill="none" view-box="0 0 40 30" d={speaker.waves} />
                 </box>
-                <text class="gm-hand gm-doodle-label">{speaker.label}</text>
+                <text aria-hidden="true" class="gm-hand gm-doodle-label">{speaker.label}</text>
                 <AudioPopover side="left" blur_background="var(--sketch-card)" />
             </button>
 
@@ -58,17 +58,17 @@
                 <text class="gm-hand gm-doodle-label" class:gm-low={battery.low}>{battery.label}</text>
             </column>
 
-            <button class="gm-doodle gm-doodle-button" class:gm-quiet={inbox.dnd} onclick={onQuiet} aria-pressed={inbox.dnd} title={envelope.hint} aria-label={envelope.hint}>
+            <button class="gm-doodle gm-doodle-button" class:gm-quiet={inbox.dnd} onclick={onQuiet} disabled={not inbox.available} aria-pressed={inbox.dnd} title={envelope.hint} aria-label={envelope.hint}>
                 <box class="gm-envelope">
                     <box class="gm-anchor"><Sketch shape_kind={"frame"} span_x={30} span_y={20} seed_value={43} bleed={5} /></box>
                     <shape class="gm-envelope-flap" type="path" path-fill="none" view-box="0 0 30 20" d="M 1 1 L 15 12 L 29 1" />
                 </box>
-                <text class="gm-hand gm-doodle-label">{envelope.label}</text>
+                <text aria-hidden="true" class="gm-hand gm-doodle-label">{envelope.label}</text>
             </button>
 
             <button class="gm-doodle gm-doodle-button" onclick={openSettings} title={t("margin.settings_hint")} aria-label={t("margin.settings_hint")}>
                 <icon class="gm-gear" name="settings" size="26" />
-                <text class="gm-hand gm-doodle-label">{t("margin.settings")}</text>
+                <text aria-hidden="true" class="gm-hand gm-doodle-label">{t("margin.settings")}</text>
             </button>
         </column>
 
@@ -315,6 +315,8 @@ end
 
     .gm-pages { gap: 2px; flex-direction: column; align-items: center; }
 
+    .gm-pages-paired { width: 82px; flex-direction: row; flex-wrap: wrap; }
+
     .gm-page {
         position: relative;
         width: 40px;
@@ -474,5 +476,12 @@ end
         margin-top: 10px;
         justify-content: center;
         align-items: center;
+    }
+
+    @container (max-height: 820px) {
+        .gm-margin { padding: 8px 0 8px 14px; gap: 2px; }
+        .gm-section { margin-top: 0; }
+        .gm-apps { flex-shrink: 0; }
+        .gm-apps-label { margin-bottom: 4px; }
     }
 </style>
