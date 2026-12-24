@@ -24,22 +24,21 @@
                 {/for}
             </row>
             <row class="dt-now-track" aria-hidden="true">
-                <box class="dt-now-before" style:flex-grow={day_before} />
+                <box class="dt-now-before" style:flex-grow={cursor.before} />
                 <column class="dt-now">
                     <box class="dt-now-line" />
                 </column>
                 <row class="dt-now-tag">
-                    <text class="dt-now-time">{time_label}</text>
+                    <text class="dt-now-time">{time.time}</text>
                     <text class="dt-now-date">{date_short}</text>
                 </row>
-                <box class="dt-now-after" style:flex-grow={day_after} />
+                <box class="dt-now-after" style:flex-grow={cursor.after} />
             </row>
         </stack>
     </row>
 </template>
 
 <script lang="luau">
-local t = import("mesh.i18n", "t")
 local clock_model = require("@mesh/clock/model")
 
 hours = {}
@@ -47,28 +46,26 @@ for h = 0, 23 do
     hours[#hours + 1] = { id = h, label = tostring(h), night = h < 6 or h >= 21 }
 end
 
-time_label = "00:00"
-date_short = ""
-date_full = ""
-day_before = 0
-day_after = 1
+now = os.time()
+task.every(60000, function() now = os.time() end, { align = "minute" })
 
-local function tick()
-    local parts = clock_model.parts()
-    time_label = parts.time
-    local fraction = (parts.hour24 * 60 + parts.minute) / 1440
-    day_before = math.max(0.0001, fraction)
-    day_after = math.max(0.0001, 1 - fraction)
-    date_short = mesh.locale.upper(t("weekday." .. tostring(parts.weekday))) .. " " .. tostring(parts.day) .. "." .. tostring(parts.month) .. "."
-    date_full = mesh.locale.format_date(parts.now, "full")
-end
+time = computed(function() return clock_model.parts(now) end)
+
+-- Where the day stands: the flex weights either side of the time cursor.
+cursor = computed(function()
+    local fraction = (time.hour24 * 60 + time.minute) / 1440
+    return { before = math.max(0.0001, fraction), after = math.max(0.0001, 1 - fraction) }
+end)
+
+date_short = computed(function()
+    return mesh.locale.upper(t("weekday." .. time.weekday)) .. " " .. time.day .. "." .. time.month .. "."
+end)
+
+date_full = computed(function() return mesh.locale.format_date(now, "full") end)
 
 function onTools()
     pcall(mesh.shell.toggle_surface, "@mesh/draftboard-workspace")
 end
-
-tick()
-task.every(60000, tick, { align = "minute" })
 </script>
 
 <style>
