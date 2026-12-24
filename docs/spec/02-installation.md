@@ -168,6 +168,12 @@ step before the commit can refuse without touching the running shell:
    back. The last ten generations are kept under
    `~/.local/state/mesh/lock-history/`.
 
+An `update`, `rollback`, `install` or `uninstall` that fails restores the
+previous state and closes its journal before it exits, so a later start never
+restores over edits made since. Update planning protects no live state, so one
+interrupted while fetching leaves nothing to restore. `rollback` rejects an
+argument that is not a generation number.
+
 Update, lock verification, rollback and store publication use the current root
 inventory's explicit module paths. A module without an inventory entry uses
 its standard installation path. Rollback preserves current path overrides.
