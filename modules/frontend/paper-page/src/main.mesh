@@ -244,7 +244,11 @@ end
 
 function onDraftKey(event)
     if event.key ~= "Enter" and event.key ~= "Return" then return end
-    if tasks.add(draft, "") then draft = "" end
+    if not tasks.add(draft, "") then return end
+    draft = ""
+    -- Text typed and submitted within one frame never reached the binding, so
+    -- resetting the draft alone would leave it in the field.
+    refs.agendaInput:set_value("")
 end
 
 function onToggle(id)
