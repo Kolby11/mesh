@@ -109,8 +109,7 @@ when a prop drives its structure, its parent is rebuilt with it. Binding writes 
 after all expressions succeed; failure leaves the live tree untouched without
 sharing its whole child vectors for rollback. Style diagnostics reuse that exact
 set across intervening animation frames. Structural list changes retain the rebuild
-path; a rebuilt keyed loop whose rows read only their item reuses the rows built
-before for equal items, with their finalized styles, and builds the rest. A
+path. A
 structural change in the own state of an embedded component instance rebuilds
 that instance alone and replaces its subtree, through the same queue as a child
 prop refresh; a change in the root instance, in an instance repeated by a loop,

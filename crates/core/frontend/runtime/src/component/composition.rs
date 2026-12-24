@@ -214,39 +214,6 @@ impl FrontendSurfaceComponent {
 }
 
 impl FrontendCompositionResolver for FrontendSurfaceComponent {
-    fn begin_keyed_rows(
-        &self,
-        instance_key: &str,
-        inputs: &mesh_core_frontend::KeyedRowInputs<'_>,
-    ) -> bool {
-        self.begin_keyed_row_memo(instance_key, inputs)
-    }
-
-    fn reuse_keyed_row(
-        &self,
-        instance_key: &str,
-        loop_start: usize,
-        row: &str,
-        item: &serde_json::Value,
-    ) -> Option<Vec<WidgetNode>> {
-        self.reuse_keyed_row_memo(instance_key, loop_start, row, item)
-    }
-
-    fn store_keyed_row(
-        &self,
-        instance_key: &str,
-        loop_start: usize,
-        row: &str,
-        item: &serde_json::Value,
-        nodes: &[WidgetNode],
-    ) {
-        self.store_keyed_row_memo(instance_key, loop_start, row, item, nodes);
-    }
-
-    fn end_keyed_rows(&self, instance_key: &str, loop_start: usize) {
-        self.end_keyed_row_memo(instance_key, loop_start);
-    }
-
     fn bind_handler_expression(
         &self,
         instance_key: &str,

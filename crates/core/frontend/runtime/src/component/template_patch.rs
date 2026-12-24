@@ -721,13 +721,6 @@ impl FrontendSurfaceComponent {
             *node = next;
         });
         for (list_index, changes) in refreshed_lists {
-            if !changes.is_empty() {
-                // The live rows now differ from the remembered ones they
-                // would hand their finalized styles to.
-                self.keyed_row_memo
-                    .get_mut()
-                    .forget_instance(&self.template_binding_index.lists[list_index].instance);
-            }
             let values = &mut self.template_binding_index.lists[list_index].values;
             for (index, value) in changes {
                 values[index] = value;

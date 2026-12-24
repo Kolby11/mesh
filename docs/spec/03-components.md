@@ -113,10 +113,7 @@ need the template evaluated again. When every such write is in the own state of
 component instances that take at least one bound prop and are neither the
 surface root, repeated by a loop, nor holding slot content, only those instances are built again, from their recorded
 props, and replace their subtrees; ancestors' templates are not evaluated.
-Otherwise the surface template is evaluated and the retained tree diffed. Either
-evaluation reuses the built rows of a keyed loop for unchanged items when the
-loop body reads only its item ([syntax reference](../frontend/mesh-syntax.md)).
-Service updates and reactive-effect writes patch together;
+Otherwise the surface template is evaluated and the retained tree diffed. Service updates and reactive-effect writes patch together;
 failed expressions retain the last good tree and use normal failure reporting.
 A service update whose changed fields no evaluated expression reads settles
 effects at delivery; when they write nothing a template reads, no frame is

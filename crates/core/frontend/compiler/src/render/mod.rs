@@ -739,33 +739,6 @@ fn append_for_children(
     let patchable =
         !store.in_loop() && windowing.is_none() && crate::patchable_keyed_loop(for_node);
     let list_id = windowing.map(|_| virtual_list_id(for_node, instance_key));
-    let row_memo = composition
-        .zip(parent_style)
-        .filter(|_| !store.in_loop())
-        .filter(|_| {
-            crate::item_pure_keyed_loop(for_node).is_some_and(|handlers| {
-                handlers
-                    .iter()
-                    .all(|handler| elements::resolve_event_handler_value(Some(store), handler) == **handler)
-            })
-        })
-        .and_then(|(composition, parent_style)| {
-            composition
-                .begin_keyed_rows(
-                    instance_key,
-                    &crate::KeyedRowInputs {
-                        loop_start: for_node.span.start,
-                        template: std::ptr::from_ref(for_node) as usize,
-                        parent_style,
-                        container: child_context,
-                        style_props: build_style.resolver.props_fingerprint(),
-                        style_rules: build_style.rules.as_ptr() as usize,
-                        namespace_handlers: build_style.namespace_handlers,
-                        windowed: windowing.is_some(),
-                    },
-                )
-                .then_some(composition)
-        });
     let spacer_axis = parent_style.map_or(FlexDirection::Column, |style| style.direction);
     let main_axis_gap = parent_style.map_or(0.0, ComputedStyle::main_axis_gap);
     let line_gap = parent_style.map_or(0.0, |style| style.row_gap.unwrap_or(style.gap));
@@ -911,33 +884,6 @@ fn append_for_children(
             // rather than by its position among the built siblings.
             .or_else(|| windowing.map(|_| format!("@{item_ordinal}")))
             .or_else(|| store.loop_identity().map(str::to_owned));
-        let row = row_memo.zip(item_store.loop_identity());
-        if let Some((memo, row)) = row
-            && let Some(mut nodes) =
-                memo.reuse_keyed_row(instance_key, for_node.span.start, row, item_val)
-        {
-            for node in &mut nodes {
-                if let Some(list) = &keyed_list {
-                    rebind_keyed_item(node, list, item_ordinal);
-                }
-                if windowing.is_some() {
-                    let position = (item_ordinal + 1).to_string();
-                    if node.attributes.get(Prop::AriaPosinset) != Some(&position) {
-                        node.attributes.insert(Prop::AriaPosinset, position);
-                    }
-                    let size = total.to_string();
-                    if node.attributes.get(Prop::AriaSetsize) != Some(&size) {
-                        node.attributes.insert(Prop::AriaSetsize, size);
-                    }
-                }
-                if let Some(identity) = node.loop_identity() {
-                    seen_keyed_identities.insert(identity.to_owned());
-                }
-            }
-            children.extend(nodes);
-            continue;
-        }
-        let row_start = children.len();
         for (child_index, child) in for_node.children.iter().enumerate() {
             let start = children.len();
             append_widget_nodes(
@@ -976,45 +922,9 @@ fn append_for_children(
                 }
             }
         }
-        if let Some((memo, row)) = row {
-            memo.store_keyed_row(
-                instance_key,
-                for_node.span.start,
-                row,
-                item_val,
-                &children[row_start..],
-            );
-        }
-    }
-    if let Some(memo) = row_memo {
-        memo.end_keyed_rows(instance_key, for_node.span.start);
     }
     if last < total {
         children.push(spacer(total - last, false));
-    }
-}
-
-/// Point a reused row's bindings at this build's list and position; the
-/// keyed patch path indexes a list's nodes through them.
-fn rebind_keyed_item(node: &mut WidgetNode, list: &Arc<KeyedTemplateList>, index: usize) {
-    if let Some(bindings) = node.template_bindings()
-        && bindings.keyed_item.is_some()
-    {
-        let mut next = (**bindings).clone();
-        next.keyed_item = Some(KeyedTemplateItem {
-            list: Arc::clone(list),
-            index,
-        });
-        node.set_template_bindings(Arc::new(next));
-    }
-    if node
-        .children
-        .iter()
-        .any(|child| child.template_bindings().is_some())
-    {
-        for child in node.children.iter_mut() {
-            rebind_keyed_item(child, list, index);
-        }
     }
 }
 
