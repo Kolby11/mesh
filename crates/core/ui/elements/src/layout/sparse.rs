@@ -1,7 +1,7 @@
 //! Producer-directed projection of geometry and exact retained child extents.
 
 use super::*;
-use crate::bounds_index::ChildBoundsIndex;
+use crate::bounds_index::{Bounds, ChildBoundsIndex};
 use std::collections::BTreeMap;
 
 pub(super) struct LayoutProjection {
@@ -10,13 +10,59 @@ pub(super) struct LayoutProjection {
     final_layout: LayoutRect,
     padding: Edges,
     path: Vec<usize>,
-    children: ChildBoundsIndex,
+    children: ChildExtents,
     pub(super) hidden: bool,
     pub(super) hidden_ancestor: bool,
     /// Hidden from paint by its own or an ancestor's `hidden` attribute,
     /// though still laid out. Such a node has no on-screen rect to animate.
     concealed: bool,
 }
+
+/// The extents of a node's children, as its ancestors see them and as its own
+/// `fit` size does. The two differ only when [`fit_extents_of_child`] drops an
+/// axis, so the second index exists only once a child needs it.
+struct ChildExtents {
+    all: ChildBoundsIndex,
+    fit: Option<ChildBoundsIndex>,
+}
+
+impl ChildExtents {
+    fn new(children: Vec<ExtentPair>) -> Self {
+        let fit = children
+            .iter()
+            .any(|(all, fit)| all != fit)
+            .then(|| ChildBoundsIndex::new(children.iter().map(|(_, fit)| *fit).collect()));
+        Self {
+            all: ChildBoundsIndex::new(children.into_iter().map(|(all, _)| all).collect()),
+            fit,
+        }
+    }
+
+    fn set(&mut self, index: usize, (all, fit): ExtentPair) {
+        if self.fit.is_none() && all != fit {
+            self.fit = Some(self.all.clone());
+        }
+        self.all.set(index, all);
+        if let Some(index_fit) = &mut self.fit {
+            index_fit.set(index, fit);
+        }
+    }
+
+    /// The right and bottom unions for ancestors and for the node's `fit` size.
+    fn unions(&self) -> ((f32, f32), (f32, f32)) {
+        let right_bottom = |index: &ChildBoundsIndex| {
+            index
+                .bounds()
+                .map_or((f32::NEG_INFINITY, f32::NEG_INFINITY), |bounds| {
+                    (bounds.2, bounds.3)
+                })
+        };
+        let all = right_bottom(&self.all);
+        (all, self.fit.as_ref().map_or(all, right_bottom))
+    }
+}
+
+type ExtentPair = (Option<Bounds>, Option<Bounds>);
 
 #[derive(Default)]
 struct Branches {
@@ -185,9 +231,9 @@ fn write(
     let rebuild_children = branches.is_none()
         || old
             .as_ref()
-            .is_none_or(|old| old.children.len() != node.children.len());
+            .is_none_or(|old| old.children.all.len() != node.children.len());
     let mut children = if rebuild_children {
-        ChildBoundsIndex::new(Vec::new())
+        ChildExtents::new(Vec::new())
     } else {
         old.expect("retained projection").children
     };
@@ -203,18 +249,24 @@ fn write(
             changed, complete, path,
         );
         path.pop();
-        (!child.is_promoted_popover() && !child.is_render_target() && !fixed)
-            .then_some((0.0, 0.0, extents.0, extents.1))
+        if child.is_promoted_popover() || child.is_render_target() || fixed {
+            return (None, None);
+        }
+        let fit = super::lowering::fit_extents_of_child(child, extents);
+        (
+            Some((0.0, 0.0, extents.0, extents.1)),
+            Some((0.0, 0.0, fit.0, fit.1)),
+        )
     };
     if rebuild_children {
         let mut bounds = Vec::with_capacity(child_count);
         for index in 0..child_count {
             bounds.push(update_child(index, None));
         }
-        children = ChildBoundsIndex::new(bounds);
+        children = ChildExtents::new(bounds);
     } else if propagate {
         let empty = Branches::default();
-        for index in 0..children.len() {
+        for index in 0..children.all.len() {
             let branch = branches
                 .and_then(|branch| branch.children.get(&index))
                 .unwrap_or(&empty);
@@ -225,22 +277,17 @@ fn write(
             children.set(index, update_child(index, Some(branch)));
         }
     }
-    let child_extents =
-        children
-            .bounds()
-            .unwrap_or((0.0, 0.0, f32::NEG_INFINITY, f32::NEG_INFINITY));
-    let extents = (
-        (raw.x + raw.width).max(child_extents.2),
-        (raw.y + raw.height).max(child_extents.3),
-    );
+    let (all_children, fit_children) = children.unions();
+    let own = (raw.x + raw.width, raw.y + raw.height);
+    let extents = (own.0.max(all_children.0), own.1.max(all_children.1));
     crate::frame_work::visit(crate::frame_work::Pass::LayoutFit);
     crate::frame_work::visit(crate::frame_work::Pass::LayoutExtents);
     if !hidden {
         if matches!(node.computed_style.width, Dimension::Fit) {
-            node.layout.width = (extents.0 - raw.x).max(0.0);
+            node.layout.width = (own.0.max(fit_children.0) - raw.x).max(0.0);
         }
         if matches!(node.computed_style.height, Dimension::Fit) {
-            node.layout.height = (extents.1 - raw.y).max(0.0);
+            node.layout.height = (own.1.max(fit_children.1) - raw.y).max(0.0);
         }
     }
     let extents = super::lowering::clip_layout_extents(node, extents);

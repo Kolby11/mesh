@@ -2,7 +2,7 @@
 
 pub type Bounds = (f32, f32, f32, f32);
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ChildBoundsIndex {
     len: usize,
     base: usize,
