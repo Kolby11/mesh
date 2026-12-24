@@ -1482,8 +1482,9 @@ The authority keeps these invariants:
   output shows a core fallback surface. Typing on a fallback surface reaches the
   lock UI.
 - It refuses to lock when it could not unlock: without the protocol, without
-  `libpam`, or without a PAM service file (`/etc/pam.d/mesh-lock`, else
-  `/etc/pam.d/login`). The refusal is logged and recorded as the
+  `libpam`, without a PAM service file (`/etc/pam.d/mesh-lock`, else
+  `/etc/pam.d/login`), or while the password database has no name for the
+  session's user, which each lock request looks up again. The refusal is logged and recorded as the
   `session_lock_unavailable` diagnostic.
 - Only a successful PAM authentication unlocks. A wrong password, a PAM error,
   an authenticator that has not answered after 30 s, a crashed worker, a crashed

@@ -290,3 +290,40 @@ fn pam_rejects_an_unknown_user_through_the_real_library() {
         "{outcome:?}"
     );
 }
+
+#[test]
+fn a_lock_without_a_known_user_is_refused_until_the_user_resolves() {
+    let mut authority = SessionLockAuthority::new(
+        Arc::new(FakeAuthenticator::new("pw")),
+        LockUser::default(),
+    );
+    authority.lookup_user = LockUser::default;
+    assert!(authority.request_lock(true).is_err());
+    assert_eq!(authority.phase(), LockPhase::Unlocked);
+    assert_eq!(authority.last_error(), Some(LockError::Unavailable));
+    assert_eq!(
+        authority.state_payload(true, Instant::now())["available"],
+        false
+    );
+
+    authority.lookup_user = || LockUser {
+        name: "tester".into(),
+        ..LockUser::default()
+    };
+    assert_eq!(authority.request_lock(true), Ok(LockRequest::Engage));
+    authority.compositor_locked();
+    let now = Instant::now();
+    assert_eq!(
+        attempt(&mut authority, "wrong", now),
+        Some(Resolution::StayLocked)
+    );
+    assert_eq!(attempt(&mut authority, "pw", now), Some(Resolution::Unlock));
+}
+
+#[test]
+fn pam_refuses_an_empty_user_without_a_conversation() {
+    assert!(matches!(
+        PamAuthenticator.authenticate("", &SessionSecret::new("secret")),
+        AuthOutcome::Error(_)
+    ));
+}
