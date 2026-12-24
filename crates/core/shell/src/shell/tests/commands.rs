@@ -832,6 +832,51 @@ fn a_completed_write_yields_to_the_value_the_provider_reported_during_the_call()
     assert!(shell.bound_service_state_transactions.is_empty());
 }
 
+/// The throttle window can end before the turn that flushes it, so the next
+/// call may find an earlier one still parked.
+#[test]
+fn a_parked_call_is_answered_when_a_later_call_is_sent_before_the_flush() {
+    let runtime = Runtime::new().unwrap();
+    for provider_accepts in [true, false] {
+        let (mut shell, first, mut commands) = shell_with_volume_write_in_flight(&runtime);
+        if !provider_accepts {
+            commands.close();
+        }
+        let set_volume = |shell: &mut Shell, percent: u32| {
+            shell.dispatch_service_command(
+                "mesh.audio",
+                "set_volume",
+                &serde_json::json!({ "device_id": "default", "percent": percent }),
+                "@mesh/settings",
+                &mesh_core_capability::CapabilitySet::from_ids(["service.audio.control"]),
+            )
+        };
+        let response = set_volume(&mut shell, 60);
+        assert_eq!(response["throttled"], true, "{response}");
+        let parked = response["call_id"].as_u64().unwrap();
+        shell.pending_service_call_routes.insert(
+            parked,
+            crate::shell::types::ServiceCallRoute {
+                interface: "mesh.audio".into(),
+                instance_id: "caller".into(),
+                module_id: "@mesh/settings".into(),
+                generation: 0,
+            },
+        );
+
+        std::thread::sleep(std::time::Duration::from_millis(110));
+        set_volume(&mut shell, 70);
+
+        assert!(!shell.pending_service_call_routes.contains_key(&parked));
+        assert_eq!(
+            shown_volume(&shell),
+            Some(if provider_accepts { 70.0 } else { 53.0 }),
+            "a parked write that never reached the provider is not shown"
+        );
+        assert_ne!(first.raw(), parked);
+    }
+}
+
 fn packages_call(command: &str, payload: serde_json::Value, call_id: u64) -> CoreRequest {
     CoreRequest::ServiceCall {
         interface: "mesh.packages".into(),

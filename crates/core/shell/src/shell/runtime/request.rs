@@ -2491,20 +2491,35 @@ impl Shell {
                 {
                     service_queue_full_response()
                 } else if allow_send {
-                    self.command_throttle.insert(
-                        key,
-                        CommandThrottleState {
-                            last_send: now,
-                            pending: None,
-                        },
-                    );
-                    match self.send_service_command_message(
+                    let parked = self
+                        .command_throttle
+                        .insert(
+                            key,
+                            CommandThrottleState {
+                                last_send: now,
+                                pending: None,
+                            },
+                        )
+                        .and_then(|state| state.pending);
+                    let response = match self.send_service_command_message(
                         interface, command, payload, coalesce, call_id,
                     ) {
                         Some(Ok(())) => serde_json::json!({ "ok": true, "queued": true }),
                         Some(Err(ServiceCommandSendError::Full)) => service_queue_full_response(),
                         Some(Err(ServiceCommandSendError::Closed)) | None => {
                             service_unavailable_response()
+                        }
+                    };
+                    // The window can end before the flush that sends a parked
+                    // call. When this newer call did not reach the provider
+                    // either, the parked one failed with it, which rolls its
+                    // bound state back.
+                    if let Some(parked) = parked {
+                        if response["ok"] == true {
+                            self.complete_superseded_call(parked.call_id);
+                        } else {
+                            let status = response["status"].as_str().unwrap_or("failed").to_owned();
+                            self.complete_service_call_route(parked.call_id, &status, &response);
                         }
                     }
                 } else {
@@ -2520,15 +2535,7 @@ impl Shell {
                         payload: payload.clone(),
                     });
                     if let Some(superseded) = superseded {
-                        self.complete_service_call_route(
-                            superseded.call_id,
-                            "superseded",
-                            &serde_json::json!({
-                                "ok": false,
-                                "status": "superseded",
-                                "error": "throttled by a newer invocation",
-                            }),
-                        );
+                        self.complete_superseded_call(superseded.call_id);
                     }
                     serde_json::json!({ "ok": true, "queued": true, "throttled": true })
                 }
@@ -2621,6 +2628,18 @@ impl Shell {
         });
 
         dispatch_result
+    }
+
+    fn complete_superseded_call(&mut self, call_id: mesh_core_backend::CallId) {
+        self.complete_service_call_route(
+            call_id,
+            "superseded",
+            &serde_json::json!({
+                "ok": false,
+                "status": "superseded",
+                "error": "throttled by a newer invocation",
+            }),
+        );
     }
 
     pub(in crate::shell) fn complete_service_call_route(
