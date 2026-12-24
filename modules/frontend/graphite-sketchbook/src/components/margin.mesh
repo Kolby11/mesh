@@ -23,47 +23,47 @@
         </button>
         <text class="gm-hand gm-apps-label">{t("margin.apps_short")}</text>
 
-        <column class="gm-time" title={date_label} aria-label={hour .. ":" .. minute .. ", " .. date_label}>
-            <text class="gm-time-part">{hour .. ":" .. minute}</text>
+        <column class="gm-time" title={date_label} aria-label={time.hh .. ":" .. time.mm .. ", " .. date_label}>
+            <text class="gm-time-part">{time.hh .. ":" .. time.mm}</text>
             <box class="gm-time-rule" />
         </column>
 
         <column class="gm-doodles">
-            <button class="gm-doodle gm-doodle-button" onclick={openSettings} title={network_hint .. ". " .. t("margin.settings_hint")} aria-label={network_hint .. ". " .. t("margin.settings_hint")}>
+            <button class="gm-doodle gm-doodle-button" onclick={openSettings} title={wifi.hint .. ". " .. t("margin.settings_hint")} aria-label={wifi.hint .. ". " .. t("margin.settings_hint")}>
                 <box class="gm-wifi">
                     <shape class="gm-wifi-faint" type="path" path-fill="none" view-box="0 0 40 30" d={wifi_all} />
-                    <shape class="gm-wifi-strong" type="path" path-fill="none" view-box="0 0 40 30" d={wifi_strong} />
+                    <shape class="gm-wifi-strong" type="path" path-fill="none" view-box="0 0 40 30" d={wifi.strong} />
                 </box>
-                <text class="gm-hand gm-doodle-label">{network_label}</text>
+                <text class="gm-hand gm-doodle-label">{wifi.label}</text>
             </button>
 
-            <button class="gm-doodle gm-doodle-button" ref="volumeButton" onclick={onMute} onscroll={onVolumeScroll} aria-haspopup="true" title={volume_hint} aria-label={volume_hint}>
+            <button class="gm-doodle gm-doodle-button" ref="volumeButton" onclick={onMute} onscroll={onVolumeScroll} aria-haspopup="true" title={speaker.hint} aria-label={speaker.hint}>
                 <box class="gm-speaker">
                     <shape class="gm-speaker-body" type="path" path-fill="none" view-box="0 0 40 30" d="M 6 11 L 12 11 L 19 5 L 19 25 L 12 19 L 6 19 Z" />
                     <shape class="gm-wifi-faint" type="path" path-fill="none" view-box="0 0 40 30" d={waves_all} />
-                    <shape class="gm-wifi-strong" type="path" path-fill="none" view-box="0 0 40 30" d={waves_strong} />
+                    <shape class="gm-wifi-strong" type="path" path-fill="none" view-box="0 0 40 30" d={speaker.waves} />
                 </box>
-                <text class="gm-hand gm-doodle-label">{volume_label}</text>
+                <text class="gm-hand gm-doodle-label">{speaker.label}</text>
                 <AudioPopover side="left" blur_background="var(--sketch-card)" />
             </button>
 
-            <column class="gm-doodle" title={battery_hint} aria-label={battery_hint}>
+            <column class="gm-doodle" title={battery.hint} aria-label={battery.hint}>
                 <row class="gm-battery">
                     <box class="gm-battery-body">
                         <box class="gm-anchor"><Sketch shape_kind={"frame"} span_x={34} span_y={16} seed_value={23} bleed={5} /></box>
-                        <box class="gm-anchor gm-battery-fill"><Sketch shape_kind={"hatch"} span_x={battery_fill} span_y={12} seed_value={29} bleed={2} /></box>
+                        <box class="gm-anchor gm-battery-fill"><Sketch shape_kind={"hatch"} span_x={battery.fill} span_y={12} seed_value={29} bleed={2} /></box>
                     </box>
                     <box class="gm-battery-nub" />
                 </row>
-                <text class="gm-hand gm-doodle-label" class:gm-low={battery_low}>{battery_label}</text>
+                <text class="gm-hand gm-doodle-label" class:gm-low={battery.low}>{battery.label}</text>
             </column>
 
-            <button class="gm-doodle gm-doodle-button" class:gm-quiet={dnd} onclick={onQuiet} aria-pressed={dnd} title={notes_hint} aria-label={notes_hint}>
+            <button class="gm-doodle gm-doodle-button" class:gm-quiet={inbox.dnd} onclick={onQuiet} aria-pressed={inbox.dnd} title={envelope.hint} aria-label={envelope.hint}>
                 <box class="gm-envelope">
                     <box class="gm-anchor"><Sketch shape_kind={"frame"} span_x={30} span_y={20} seed_value={43} bleed={5} /></box>
                     <shape class="gm-envelope-flap" type="path" path-fill="none" view-box="0 0 30 20" d="M 1 1 L 15 12 L 29 1" />
                 </box>
-                <text class="gm-hand gm-doodle-label">{notes_label}</text>
+                <text class="gm-hand gm-doodle-label">{envelope.label}</text>
             </button>
 
             <button class="gm-doodle gm-doodle-button" onclick={openSettings} title={t("margin.settings_hint")} aria-label={t("margin.settings_hint")}>
@@ -93,7 +93,6 @@ local Sketch = require("./sketch.mesh")
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local AudioPopover = require("@mesh/audio-popover")
-local t = import("mesh.i18n", "t")
 local workspaces = require("@mesh/workspaces/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
@@ -102,27 +101,6 @@ local audio = require("@mesh/audio/model")
 local notifications = require("@mesh/notifications/model")
 
 local SLOTS = 5
-
-pages = {}
-hour = "00"
-minute = "00"
-date_label = ""
-network_label = ""
-network_hint = ""
-wifi_all = ""
-wifi_strong = ""
-audio_ready = false
-volume_label = ""
-volume_hint = ""
-waves_all = ""
-waves_strong = ""
-battery_fill = 30
-battery_label = ""
-battery_hint = ""
-battery_low = false
-notes_label = ""
-notes_hint = ""
-dnd = false
 
 local function f(n)
     return string.format("%.1f", n)
@@ -167,94 +145,79 @@ end
 wifi_all = wifi_arcs(3)
 waves_all = waves(3)
 
-effect(function()
+pages = computed(function()
     local list = {}
     for _, workspace in workspaces.list({ min_slots = SLOTS, max_slots = 9 }) do
         list[#list + 1] = {
             id = workspace.id,
             seed = 60 + workspace.id * 7,
             number = tostring(workspace.id),
-            label = t("margin.page", { id = tostring(workspace.id) }),
+            label = t("margin.page", { id = workspace.id }),
             active = workspace.active,
             occupied = workspace.occupied,
         }
     end
-    pages = list
+    return list
 end)
 
-effect(function()
+wifi = computed(function()
     local link = network.status()
     if not link.connected then
-        network_label = t("margin.offline")
-        network_hint = t("margin.offline_hint")
-        wifi_strong = ""
+        return { label = t("margin.offline"), hint = t("margin.offline_hint"), strong = "" }
     elseif link.kind == "ethernet" then
-        network_label = t("margin.wired")
-        network_hint = t("margin.wired_hint")
-        wifi_strong = wifi_arcs(3)
-    else
-        local signal = link.strength
-        local bars = signal >= 66 and 3 or signal >= 33 and 2 or 1
-        network_label = tostring(signal) .. "%"
-        local name = link.ssid ~= "" and link.ssid or "Wi-Fi"
-        network_hint = t("margin.wifi_hint", { name = name, signal = tostring(signal) })
-        wifi_strong = wifi_arcs(bars)
+        return { label = t("margin.wired"), hint = t("margin.wired_hint"), strong = wifi_arcs(3) }
     end
+    local signal = link.strength
+    return {
+        label = signal .. "%",
+        hint = t("margin.wifi_hint", { name = link.ssid ~= "" and link.ssid or "Wi-Fi", signal = signal }),
+        strong = wifi_arcs(signal >= 66 and 3 or signal >= 33 and 2 or 1),
+    }
 end)
 
-effect(function()
+speaker = computed(function()
     local output = audio.volume()
-    audio_ready = output.available
-    if not audio_ready then
-        volume_label = "—"
-        volume_hint = t("margin.volume_unavailable")
-        waves_strong = ""
-        return
+    if not output.available then
+        return { label = "—", hint = t("margin.volume_unavailable"), waves = "" }
+    elseif output.muted then
+        return { label = t("margin.muted"), hint = t("margin.volume_muted_hint"), waves = "" }
     end
     local level = output.percent
-    if output.muted then
-        volume_label = t("margin.muted")
-        volume_hint = t("margin.volume_muted_hint")
-        waves_strong = ""
-    else
-        volume_label = tostring(level) .. "%"
-        volume_hint = t("margin.volume_hint", { value = tostring(level) })
-        waves_strong = waves(level == 0 and 0 or level < 34 and 1 or level < 67 and 2 or 3)
-    end
+    return {
+        label = level .. "%",
+        hint = t("margin.volume_hint", { value = level }),
+        waves = waves(level == 0 and 0 or level < 34 and 1 or level < 67 and 2 or 3),
+    }
 end)
 
-effect(function()
+battery = computed(function()
     local cell = power.battery()
-    battery_low = cell.low
     if not cell.present then
-        battery_fill = 30
-        battery_label = t("margin.mains")
-        battery_hint = t("margin.mains_hint")
-        return
+        return { fill = 30, label = t("margin.mains"), hint = t("margin.mains_hint"), low = false }
     end
     local level = cell.percent
-    battery_fill = math.max(2, math.floor(30 * level / 100 + 0.5))
-    battery_label = tostring(level) .. "%" .. (cell.charging and "+" or "")
-    battery_hint = t(cell.charging and "margin.battery_charging" or "margin.battery", { value = tostring(level) })
+    return {
+        fill = math.max(2, math.floor(30 * level / 100 + 0.5)),
+        label = level .. "%" .. (cell.charging and "+" or ""),
+        hint = t(cell.charging and "margin.battery_charging" or "margin.battery", { value = level }),
+        low = cell.low,
+    }
 end)
 
-effect(function()
-    local status = notifications.status()
-    local count = status.count
-    dnd = status.dnd
-    notes_label = dnd and t("margin.shh") or tostring(count)
-    notes_hint = dnd and t("margin.quiet_on_hint") or t("margin.notes_hint", { count = tostring(count) })
+inbox = computed(notifications.status)
+
+envelope = computed(function()
+    if inbox.dnd then
+        return { label = t("margin.shh"), hint = t("margin.quiet_on_hint") }
+    end
+    return { label = tostring(inbox.count), hint = t("margin.notes_hint", { count = inbox.count }) }
 end)
 
-local function tick()
-    local parts = clock_model.parts()
-    hour = parts.hh
-    minute = parts.mm
-    date_label = mesh.locale.format_date(parts.now, "full")
-end
+now = os.time()
+task.every(60000, function() now = os.time() end, { align = "minute" })
 
-tick()
-task.every(60000, tick, { align = "minute" })
+time = computed(function() return clock_model.parts(now) end)
+date_label = computed(function() return mesh.locale.format_date(now, "full") end)
 
 function onPage(id)
     workspaces.focus(id)
