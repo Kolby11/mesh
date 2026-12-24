@@ -109,11 +109,7 @@ changes refresh layout, interaction and retained indexes conservatively. This
 is a child-subtree refresh, not an element-only patch inside the child.
 Readers in structural conditions, unsupported loop sources or keys, unkeyed loop bodies,
 unrecorded component boundaries, two-way component props or handler bindings
-need the template evaluated again. When every such write is in the own state of
-component instances that take at least one bound prop and are neither the
-surface root, repeated by a loop, nor holding slot content, only those instances are built again, from their recorded
-props, and replace their subtrees; ancestors' templates are not evaluated.
-Otherwise the surface template is evaluated and the retained tree diffed. Service updates and reactive-effect writes patch together;
+use template evaluation and retained diffing instead. Service updates and reactive-effect writes patch together;
 failed expressions retain the last good tree and use normal failure reporting.
 A service update whose changed fields no evaluated expression reads settles
 effects at delivery; when they write nothing a template reads, no frame is
