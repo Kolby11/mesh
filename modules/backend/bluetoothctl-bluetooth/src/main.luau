@@ -1,9 +1,10 @@
 -- Bluetooth through bluetoothctl.
 --
 -- Discovery runs as a bounded stream so a scan never blocks commands. BlueZ
--- signals mark the state dirty and the next poll re-reads it; every refresh
--- spawns one bluetoothctl per device, so an idle adapter is only re-read on
--- the slow safety poll and after commands.
+-- signals mark the state dirty and the next poll re-reads it over D-Bus.
+-- Without the `dbus.read` grants every refresh spawns one bluetoothctl per
+-- device. An idle adapter is only re-read on the slow safety poll and after
+-- commands.
 
 state = {
     available = false,
@@ -21,6 +22,10 @@ local IDLE_POLL_MS = 60000
 local DIRTY_POLL_MS = 2000
 local UNMONITORED_POLL_MS = 4000
 local SCAN_SECONDS = "12"
+local MAX_NEARBY = 25
+local ADAPTER = "org.bluez.Adapter1"
+local DEVICE = "org.bluez.Device1"
+local BATTERY = "org.bluez.Battery1"
 local scan_stream = nil
 local monitor = nil
 local dirty = false
@@ -63,14 +68,113 @@ local function describe(device)
     }
 end
 
+local function unavailable()
+    return {
+        available = false, powered = false, scanning = scan_stream ~= nil,
+        adapter_name = "", adapter_address = "", discoverable = false, pairable = false,
+        paired_devices = {}, nearby_devices = {},
+    }
+end
+
+local function bus_call(path, interface, member, signature, args)
+    return mesh.dbus_call("system", {
+        destination = "org.bluez", path = path, interface = interface, member = member,
+        signature = signature, args = args,
+    })
+end
+
+local function properties(path, interface)
+    local reply = bus_call(path, "org.freedesktop.DBus.Properties", "GetAll", "s", { interface })
+    if not reply.success then return nil end
+    local values = {}
+    for key, entry in reply.body[1].value do values[key] = entry.value end
+    return values
+end
+
+-- Paths of the objects directly below `path`. One call for the whole tree,
+-- ObjectManager.GetManagedObjects, can exceed the host's reply limit when many
+-- devices are in range.
+local function children(path, prefix)
+    local reply = bus_call(path, "org.freedesktop.DBus.Introspectable", "Introspect")
+    if not reply.success then return nil, reply.error end
+    local paths = {}
+    for name in reply.body[1].value:gmatch('<node name="([^"]+)"') do
+        if name:sub(1, #prefix) == prefix then paths[#paths + 1] = path .. "/" .. name end
+    end
+    table.sort(paths)
+    return paths
+end
+
+local function device_entry(path, device)
+    local battery = device.Connected == true and properties(path, BATTERY) or {}
+    local modalias = device.Modalias or ""
+    return {
+        id = device.Address,
+        address = device.Address,
+        name = device.Alias or device.Address,
+        kind = device.Icon or "",
+        icon = device.Icon or "",
+        paired = device.Paired == true,
+        connected = device.Connected == true,
+        trusted = device.Trusted == true,
+        blocked = device.Blocked == true,
+        battery = battery.Percentage or -1,
+        rssi = device.RSSI or 0,
+        vendor_id = modalias:match("v(%x%x%x%x)") or "",
+        product_id = modalias:match("p(%x%x%x%x)") or "",
+    }
+end
+
+local function read_bus()
+    local adapters, problem = children("/org/bluez", "hci")
+    if not adapters then
+        log_warn("reading BlueZ failed: " .. tostring(problem))
+        return unavailable()
+    end
+    local adapter = adapters[1] and properties(adapters[1], ADAPTER)
+    if not adapter then return unavailable() end
+    local paired, nearby = {}, {}
+    if adapter.Powered == true then
+        for _, path in children(adapters[1], "dev_") or {} do
+            -- A device can disappear between the listing and this read.
+            local device = properties(path, DEVICE)
+            if device and device.Address then
+                if device.Paired == true then
+                    paired[#paired + 1] = device_entry(path, device)
+                elseif #nearby < MAX_NEARBY and device.Alias ~= device.Address:gsub(":", "-") then
+                    nearby[#nearby + 1] = device_entry(path, device)
+                end
+            end
+        end
+    end
+    return {
+        available = true,
+        powered = adapter.Powered == true,
+        scanning = scan_stream ~= nil,
+        adapter_name = adapter.Alias or adapter.Name or "",
+        adapter_address = adapter.Address or "",
+        discoverable = adapter.Discoverable == true,
+        pairable = adapter.Pairable == true,
+        paired_devices = paired,
+        nearby_devices = nearby,
+    }
+end
+
+local function can_read_bus()
+    for _, interface in { ADAPTER, DEVICE, BATTERY } do
+        if not mesh.service.has_capability("dbus.read:system:org.bluez:" .. interface) then return false end
+    end
+    return true
+end
+
 local function refresh()
+    if can_read_bus() then
+        state = read_bus()
+        return
+    end
     local show = mesh.exec("bluetoothctl", { "show" })
     if not show.success or not (show.stdout or ""):find("Controller", 1, true) then
-        state = {
-            available = false, powered = false, scanning = scan_stream ~= nil,
-            adapter_name = "", adapter_address = "", discoverable = false, pairable = false,
-            paired_devices = {}, nearby_devices = {},
-        }
+        state = unavailable()
         return
     end
     local text = show.stdout or ""
@@ -83,7 +187,7 @@ local function refresh()
             paired[#paired + 1] = describe(device)
         end
         for _, device in ipairs(parse_devices(mesh.exec("bluetoothctl", { "devices" }).stdout)) do
-            if #nearby < 25 and not paired_ids[device.id] and device.name ~= device.id:gsub(":", "-") then
+            if #nearby < MAX_NEARBY and not paired_ids[device.id] and device.name ~= device.id:gsub(":", "-") then
                 local entry = describe(device)
                 entry.paired = false
                 nearby[#nearby + 1] = entry
