@@ -17,6 +17,9 @@ local function idle_poll_ms()
     return live_streams >= 2 and STREAMED_IDLE_POLL_MS or IDLE_POLL_MS
 end
 local POSITION_TOLERANCE = 1.5
+-- Players apply a seek some time after `playerctl position` returns, so a
+-- sample taken straight after it still reads the old position.
+local SEEK_SETTLE_MS = 300
 
 local EMPTY = {
     available = false, playback_state = "stopped", player = "", title = "", artist = "",
@@ -113,9 +116,9 @@ local function keep_extrapolated_position(next_state)
     end
 end
 
-local function commit(self, next_state, url)
+local function commit(self, next_state, url, exact)
     local track_changed = next_state.title ~= state.title or next_state.artist ~= state.artist
-    keep_extrapolated_position(next_state)
+    if not exact then keep_extrapolated_position(next_state) end
     set_poll(next_state.playback_state == "playing" and POSITION_POLL_MS or idle_poll_ms())
     url = url or ""
     local file = url:match("^file://(.+)$")
@@ -149,7 +152,8 @@ local function player_args(args)
     return selected
 end
 
-local function sample(self)
+-- `exact` publishes the position read even when it is within the tolerance.
+local function sample(self, exact)
     local args = { "metadata", "--format", FORMAT }
     local selected = prefer_spotify and { "--player", "spotify,%any", "metadata", "--format", FORMAT } or player_args(args)
     local result = mesh.exec("playerctl", selected)
@@ -158,7 +162,7 @@ local function sample(self)
     end
     local line = result.success and (result.stdout or ""):gsub("\n+$", "") or ""
     local parsed, url = parse(line)
-    commit(self, parsed or table.clone(EMPTY), url)
+    commit(self, parsed or table.clone(EMPTY), url, exact)
 end
 
 function start(self)
@@ -218,10 +222,20 @@ function on_command_previous(self)
     return control(self, { "previous" })
 end
 
+local seek_task
+
 function on_command_seek(self)
     local position = tonumber(mesh.service.payload().position)
     if position == nil or position < 0 then
         return { ok = false, error = "invalid position" }
     end
-    return control(self, { "position", string.format("%.3f", position) })
+    local result = mesh.exec("playerctl", player_args({ "position", string.format("%.3f", position) }))
+    if result.success then
+        if seek_task then task.cancel(seek_task) end
+        seek_task = task.delay(SEEK_SETTLE_MS, function()
+            seek_task = nil
+            sample(self, true)
+        end)
+    end
+    return { ok = result.success, error = result.stderr }
 end
