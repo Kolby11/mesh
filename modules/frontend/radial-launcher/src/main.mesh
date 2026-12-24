@@ -12,13 +12,13 @@
                 onregionenter={onWedgeEnter}
                 onregionleave={onWedgeLeave}
             />
-                <shape class="wedge media-wedge" type="sector" start="197" end="231" inner="0.52" role="button" tabindex="0" onclick={previous} aria-label={t("launcher.previous")} title={t("launcher.previous")}>
+                <shape class="wedge media-wedge" type="sector" start="197" end="231" inner="0.52" role="button" tabindex={player.available and "0" or "-1"} aria-disabled={not player.available} onclick={previous} aria-label={t("launcher.previous")} title={t("launcher.previous")}>
                     <icon class="media-art" style="left: 116px; top: 347px;" name="media-skip-backward" size="22" />
                 </shape>
-                <shape class="wedge media-wedge" type="sector" start="163" end="197" inner="0.52" role="button" tabindex="0" onclick={toggle} aria-label={t(playing and "launcher.pause" or "launcher.play")} title={t(playing and "launcher.pause" or "launcher.play")}>
+                <shape class="wedge media-wedge" type="sector" start="163" end="197" inner="0.52" role="button" tabindex={player.available and "0" or "-1"} aria-disabled={not player.available} onclick={toggle} aria-label={t(playing and "launcher.pause" or "launcher.play")} title={t(playing and "launcher.pause" or "launcher.play")}>
                     <icon class="media-art" style="left: 209px; top: 376px;" name={playing and "media-playback-pause" or "media-playback-start"} size="22" />
                 </shape>
-                <shape class="wedge media-wedge" type="sector" start="129" end="163" inner="0.52" role="button" tabindex="0" onclick={nextTrack} aria-label={t("launcher.next")} title={t("launcher.next")}>
+                <shape class="wedge media-wedge" type="sector" start="129" end="163" inner="0.52" role="button" tabindex={player.available and "0" or "-1"} aria-disabled={not player.available} onclick={nextTrack} aria-label={t("launcher.next")} title={t("launcher.next")}>
                     <icon class="media-art" style="left: 302px; top: 347px;" name="media-skip-forward" size="22" />
                 </shape>
             <shape class="hub" type="sector">
@@ -66,10 +66,10 @@ local function sourceApps()
         end
         return pinned
     end
-    local needle = string.lower(query)
+    local needle = mesh.locale.lower(query)
     local matches = {}
     for _, app in apps_service.installed do
-        if string.find(string.lower(app.name or ""), needle, 1, true) then
+        if string.find(mesh.locale.lower(app.name or ""), needle, 1, true) then
             matches[#matches + 1] = app
         end
     end
@@ -240,6 +240,7 @@ function nextTrack() if player.available then media.next() end end
     pushes the hovered sector straight outwards without covering its neighbours. */
     .wedge:hover, .wedge:focus-visible { background-color: var(--color-surface-variant); transform: scale(1.06); }
     .media-wedge { left: 40px; top: 40px; width: 440px; height: 440px; }
+    .media-wedge:disabled { opacity: 0.4; }
     .media-art { position: absolute; width: 22px; height: 22px; }
 
     .hub { position: absolute; left: 150px; top: 150px; width: 220px; height: 220px; padding: 20px; gap: 2px; flex-direction: column; justify-content: center; align-items: center; border: 2px solid var(--color-outline-variant); background: var(--color-surface); color: var(--color-on-surface); }
