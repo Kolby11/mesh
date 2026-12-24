@@ -14,7 +14,7 @@
             {#for cup in cups key={cup.id}}
                 <box class="kiln-slot kiln-cup-slot" style:transform={cup.lift}>
                     <button class="kiln-cup" tabindex={cup.tab} class:kiln-cup-fired={cup.active} onclick={onWorkspace(cup.id)} aria-pressed={cup.active} title={cup.label} aria-label={cup.label}>
-                        <box class="kiln-cup-body" class:kiln-cup-body-used={cup.occupied} class:kiln-cup-body-fired={cup.active}><text class="kiln-cup-number" class:kiln-cup-number-fired={cup.active}>{cup.number}</text></box>
+                        <box class="kiln-cup-body" class:kiln-cup-body-used={cup.occupied} class:kiln-cup-body-fired={cup.active}><text aria-hidden="true" class="kiln-cup-number" class:kiln-cup-number-fired={cup.active}>{cup.number}</text></box>
                         <box class="kiln-cup-foot" />
                     </button>
                 </box>
@@ -24,8 +24,8 @@
                 <button class="kiln-jar" tabindex="20" ref="kilnJar" aria-haspopup="true" title={date_label} aria-label={t("shelf.clock", { time = clock })}>
                     <box class="kiln-jar-rim" />
                     <column class="kiln-jar-body">
-                        <text class="kiln-jar-time" class:long-time={utf8.len(clock) > 5}>{clock}</text>
-                        <text class="kiln-jar-date">{short_date}</text>
+                        <text aria-hidden="true" class="kiln-jar-time" class:long-time={utf8.len(clock) > 5}>{clock}</text>
+                        <text aria-hidden="true" class="kiln-jar-date">{short_date}</text>
                     </column>
                     <box class="kiln-jar-foot" />
                 </button>
@@ -75,7 +75,7 @@
                     <box class="kiln-pot-rim kiln-rim-copper" />
                     <box class="kiln-pot-body kiln-body-copper"><icon class="kiln-pot-glyph" name={dnd and "notifications-disabled" or "notifications"} size="24" /></box>
                     <box class="kiln-pot-foot" />
-                    <box class="kiln-badge" hidden={note_count == 0}><text class="kiln-badge-text">{note_count}</text></box>
+                    <box class="kiln-badge" hidden={note_count == 0}><text aria-hidden="true" class="kiln-badge-text">{note_count}</text></box>
                 </button>
                 <row class="kiln-name" aria-hidden="true"><text class="kiln-name-text">{t("name.notes")}</text></row>
             </box>
