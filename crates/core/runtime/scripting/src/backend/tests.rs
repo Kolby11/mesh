@@ -158,7 +158,7 @@ fn changed_storage_is_written_at_once_and_then_at_most_once_per_interval() {
     let mut ctx = BackendScriptContext::new_with_storage_root(module, root.clone());
     ctx.load_script(
         "function start(self) self.storage.count = 0 end\n\
-         function on_command_count(self, payload) self.storage.count = payload.count end",
+         function on_command_count(self) self.storage.count = mesh.service.payload().count end",
     )
     .unwrap();
     ctx.call_init().unwrap();

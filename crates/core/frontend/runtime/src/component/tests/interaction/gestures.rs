@@ -284,7 +284,7 @@ function onWheel() steps += 1 end
 <style>
 .outer { width: 120px; height: 80px; }
 .list { width: 120px; height: 80px; overflow-y: scroll; }
-.tall { width: 100px; height: 90px; flex-shrink: 0; }
+.tall { width: 100px; height: 120px; flex-shrink: 0; }
 </style>
 "#,
         );
@@ -295,7 +295,7 @@ function onWheel() steps += 1 end
             .unwrap();
         let mut scroll = |component: &mut FrontendSurfaceComponent, dy: f32| {
             for _ in 0..3 {
-                let (x, y, dx) = (50.0, 40.0, 0.0);
+                let (x, y, dx) = (80.0, 60.0, 0.0);
                 let input = if touchpad {
                     ComponentInput::TwoFingerScroll { x, y, dx, dy: dy / 3.0 }
                 } else {
@@ -311,7 +311,7 @@ function onWheel() steps += 1 end
             component.scroll_offsets.values().any(|offset| offset.y > 0.0)
                 || !component.scroll_animations.is_empty()
         );
-        let at_end = scroll(&mut component, -15.0);
+        let at_end = scroll(&mut component, -60.0);
         assert!(at_end >= 1.0, "the handler gets what the list cannot use");
         assert_eq!(
             scroll(&mut component, 3.0),
