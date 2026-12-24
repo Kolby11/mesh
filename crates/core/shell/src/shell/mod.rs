@@ -1136,13 +1136,20 @@ struct PendingBackendRuntime {
 /// into whichever arena allocated it, and with one arena per thread that free
 /// memory cannot serve the next allocation elsewhere: each profile round trip
 /// kept about 15 MiB more resident while live allocations grew by about 1 MiB.
+/// The mapping and trim thresholds are pinned because glibc otherwise raises
+/// them to the largest mapped block it has freed, after which decoded images
+/// and rasters of several megabytes come from the arenas and leave holes that
+/// `malloc_trim` cannot return: two passes over every profile kept 35-54 MiB
+/// more resident.
 /// Call before the process starts threads; later threads share the capped
 /// arenas.
-pub fn limit_allocator_arenas() {
+pub fn configure_allocator() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: mallopt only adjusts allocator tunables.
     unsafe {
         libc::mallopt(libc::M_ARENA_MAX, 2);
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 256 * 1024);
+        libc::mallopt(libc::M_TRIM_THRESHOLD, 128 * 1024);
     }
 }
 
