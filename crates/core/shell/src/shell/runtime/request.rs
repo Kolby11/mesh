@@ -1055,30 +1055,31 @@ impl Shell {
         }
     }
 
+    /// Record why a `mesh.packages` change was refused and return the refusal,
+    /// which answers the call that asked for it.
+    fn refuse_package_change(&mut self, code: &str, message: String) -> ShellRunError {
+        tracing::warn!("{message}");
+        self.diagnostics
+            .record_lifecycle_error("@mesh/settings", code, message.clone());
+        ShellRunError::Package(message)
+    }
+
     fn apply_set_module_enabled(
         &mut self,
         module_id: &str,
         enabled: bool,
-    ) -> VecDeque<SourcedRequest> {
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         if self.composition_mode.is_recovery() {
             let message = format!(
                 "cannot change module {module_id} while the shell is in configured composition recovery"
             );
-            tracing::warn!(module_id, enabled, "{message}");
-            self.diagnostics.record_lifecycle_error(
-                "@mesh/settings",
-                "configured_composition_recovery",
-                message,
-            );
-            return VecDeque::new();
+            return Err(self.refuse_package_change("configured_composition_recovery", message));
         }
         if self.profile_transition_pending() {
-            tracing::warn!(
-                module_id,
-                enabled,
-                "module change rejected during profile switch"
-            );
-            return VecDeque::new();
+            return Err(self.refuse_package_change(
+                "invalid_module_enabled_selection",
+                format!("cannot change module {module_id} during a profile switch"),
+            ));
         }
         let graph_path = self.installed_module_graph_path();
         let active_profile_id =
@@ -1096,13 +1097,7 @@ impl Shell {
             let message = format!(
                 "cannot disable {module_id} while it is being prepared as an active provider"
             );
-            tracing::warn!(module_id, enabled, "{message}");
-            self.diagnostics.record_lifecycle_error(
-                "@mesh/settings".to_string(),
-                "invalid_module_enabled_selection",
-                message,
-            );
-            return VecDeque::new();
+            return Err(self.refuse_package_change("invalid_module_enabled_selection", message));
         }
         let rejection = match self.load_installed_module_graph_cached() {
             Err(error) => Some(format!(
@@ -1144,13 +1139,7 @@ impl Shell {
             Ok(_) => None,
         };
         if let Some(message) = rejection {
-            tracing::warn!(module_id, enabled, "{message}");
-            self.diagnostics.record_lifecycle_error(
-                "@mesh/settings".to_string(),
-                "invalid_module_enabled_selection",
-                message,
-            );
-            return VecDeque::new();
+            return Err(self.refuse_package_change("invalid_module_enabled_selection", message));
         }
 
         let module_kind = self
@@ -1177,13 +1166,11 @@ impl Shell {
                 .map(DurableProfileWriteResult::Rollback)
                 .map_err(|error| error.to_string())
             }) {
-                self.diagnostics.record_lifecycle_error(
-                    "@mesh/settings",
-                    "module_enabled_write_failed",
-                    error.to_string(),
+                return Err(
+                    self.refuse_package_change("module_enabled_write_failed", error.to_string())
                 );
             }
-            return VecDeque::new();
+            return Ok(VecDeque::new());
         }
         let rollback = match crate::shell::module_config::write_composed_module_enabled(
             &graph_path,
@@ -1194,13 +1181,7 @@ impl Shell {
             Ok(rollback) => rollback,
             Err(error) => {
                 let message = format!("failed to save enabled state for {module_id}: {error}");
-                tracing::warn!(module_id, enabled, "{message}");
-                self.diagnostics.record_lifecycle_error(
-                    "@mesh/settings".to_string(),
-                    "module_enabled_write_failed",
-                    message,
-                );
-                return VecDeque::new();
+                return Err(self.refuse_package_change("module_enabled_write_failed", message));
             }
         };
 
@@ -1208,7 +1189,7 @@ impl Shell {
             // Profile-owned enablement changes are graph deltas too. Let the
             // profile coordinator rebuild the composition closure and stage
             // every affected root/provider before commit.
-            return self.begin_profile_activation(&profile_id, Some(rollback));
+            return Ok(self.begin_profile_activation(&profile_id, Some(rollback)));
         }
 
         let graph = match self.load_installed_module_graph_candidate() {
@@ -1221,16 +1202,10 @@ impl Shell {
                         .map(|error| format!("; rollback also failed: {error}"))
                         .unwrap_or_default()
                 );
-                tracing::warn!(module_id, enabled, "{message}");
-                self.diagnostics.record_lifecycle_error(
-                    "@mesh/settings".to_string(),
-                    "module_enabled_graph_reload_failed",
-                    message,
-                );
-                return VecDeque::new();
+                return Err(self.refuse_package_change("module_enabled_graph_reload_failed", message));
             }
         };
-        self.begin_legacy_graph_activation(graph, Some(rollback))
+        Ok(self.begin_legacy_graph_activation(graph, Some(rollback)))
     }
 
     /// Interfaces where `module_id` is the graph's active provider but has no
@@ -1261,14 +1236,16 @@ impl Shell {
             .collect()
     }
 
-    fn apply_set_provider(&mut self, interface: &str, provider_id: &str) {
+    fn apply_set_provider(
+        &mut self,
+        interface: &str,
+        provider_id: &str,
+    ) -> Result<(), ShellRunError> {
         if self.profile_transition_pending() {
-            tracing::warn!(
-                interface,
-                provider_id,
-                "provider change rejected during profile switch"
-            );
-            return;
+            return Err(self.refuse_package_change(
+                "invalid_provider_selection",
+                format!("cannot change the {interface} provider during a profile switch"),
+            ));
         }
         let graph_path = self.installed_module_graph_path();
         let (graph, provider) = match self.load_installed_module_graph_cached() {
@@ -1285,26 +1262,14 @@ impl Shell {
                     "cannot select provider {provider_id} for {interface}: failed to load {}: {error}",
                     graph_path.display()
                 );
-                tracing::warn!(interface, provider_id, "{message}");
-                self.diagnostics.record_lifecycle_error(
-                    "@mesh/settings".to_string(),
-                    "provider_selection_graph_load_failed",
-                    message,
-                );
-                return;
+                return Err(self.refuse_package_change("provider_selection_graph_load_failed", message));
             }
         };
         let Some(provider) = provider else {
             let message = format!(
                 "cannot select provider {provider_id}: it is not an enabled provider for {interface}"
             );
-            tracing::warn!(interface, provider_id, "{message}");
-            self.diagnostics.record_lifecycle_error(
-                "@mesh/settings".to_string(),
-                "invalid_provider_selection",
-                message,
-            );
-            return;
+            return Err(self.refuse_package_change("invalid_provider_selection", message));
         };
 
         if self
@@ -1317,7 +1282,7 @@ impl Shell {
                 provider_id,
                 "backend provider switch is already pending"
             );
-            return;
+            return Ok(());
         }
         if self
             .backend_runtimes
@@ -1340,7 +1305,7 @@ impl Shell {
                 .is_some_and(|active| active.module_id == provider_id)
             {
                 tracing::debug!(interface, provider_id, "backend provider is already active");
-                return;
+                return Ok(());
             }
             if self.file_watcher_tx.is_some() {
                 let operation = ProfileWriteOperation::ProviderSelection {
@@ -1359,13 +1324,12 @@ impl Shell {
                     .map(|()| DurableProfileWriteResult::Complete)
                     .map_err(|error| error.to_string())
                 }) {
-                    self.diagnostics.record_lifecycle_error(
-                        "@mesh/settings",
+                    return Err(self.refuse_package_change(
                         "provider_selection_write_failed",
                         error.to_string(),
-                    );
+                    ));
                 }
-                return;
+                return Ok(());
             }
             match crate::shell::module_config::write_composed_provider_selection(
                 &graph_path,
@@ -1379,24 +1343,14 @@ impl Shell {
                                 let message = format!(
                                     "provider selection for {interface} was saved but locale catalogs could not be committed: {error}"
                                 );
-                                tracing::warn!(interface, provider_id, "{message}");
-                                self.diagnostics.record_lifecycle_error(
-                                    "@mesh/settings",
-                                    "provider_selection_locale_reload_failed",
-                                    message,
-                                );
+                                return Err(self.refuse_package_change("provider_selection_locale_reload_failed", message));
                             }
                         }
                         Err(error) => {
                             let message = format!(
                                 "provider selection for {interface} was saved but the candidate graph could not be loaded: {error}"
                             );
-                            tracing::warn!(interface, provider_id, "{message}");
-                            self.diagnostics.record_lifecycle_error(
-                                "@mesh/settings".to_string(),
-                                "provider_selection_graph_reload_failed",
-                                message,
-                            );
+                            return Err(self.refuse_package_change("provider_selection_graph_reload_failed", message));
                         }
                     }
                     tracing::info!(
@@ -1408,27 +1362,16 @@ impl Shell {
                 Err(error) => {
                     let message =
                         format!("failed to save provider {provider_id} for {interface}: {error}");
-                    tracing::warn!(interface, provider_id, "{message}");
-                    self.diagnostics.record_lifecycle_error(
-                        "@mesh/settings".to_string(),
-                        "provider_selection_write_failed",
-                        message,
-                    );
+                    return Err(self.refuse_package_change("provider_selection_write_failed", message));
                 }
             }
-            return;
+            return Ok(());
         }
         let Some(ctx) = self.backend_respawn.clone() else {
             let message = format!(
                 "cannot switch provider {provider_id} for {interface}: backend runtime is unavailable"
             );
-            tracing::warn!(interface, provider_id, "{message}");
-            self.diagnostics.record_lifecycle_error(
-                "@mesh/settings".to_string(),
-                "provider_switch_runtime_unavailable",
-                message,
-            );
-            return;
+            return Err(self.refuse_package_change("provider_switch_runtime_unavailable", message));
         };
         let mut candidate =
             match crate::shell::backend::launch_candidate_for_provider_with_capabilities(
@@ -1450,13 +1393,13 @@ impl Shell {
                         BackendRuntimeStatus::from_str(status.status),
                         status.message.clone(),
                     );
-                    tracing::warn!(
-                        interface,
-                        provider_id,
-                        "provider switch rejected: {}",
-                        status.message
-                    );
-                    return;
+                    return Err(self.refuse_package_change(
+                        "provider_switch_rejected",
+                        format!(
+                            "cannot switch {interface} to {provider_id}: {}",
+                            status.message
+                        ),
+                    ));
                 }
             };
         self.apply_shell_runtime_settings(&mut candidate);
@@ -1467,6 +1410,7 @@ impl Shell {
             provider_id,
             "started provider candidate; current provider remains active until readiness"
         );
+        Ok(())
     }
 
     pub(in crate::shell) fn invalidate_debug_layout_bounds_targets(&mut self) {
@@ -2131,11 +2075,11 @@ impl Shell {
                 interface,
                 provider_id,
             } => {
-                self.apply_set_provider(&interface, &provider_id);
+                self.apply_set_provider(&interface, &provider_id)?;
                 Ok(VecDeque::new())
             }
             CoreRequest::SetModuleEnabled { module_id, enabled } => {
-                Ok(self.apply_set_module_enabled(&module_id, enabled))
+                self.apply_set_module_enabled(&module_id, enabled)
             }
             CoreRequest::InstallModule {
                 source,

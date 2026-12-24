@@ -1399,6 +1399,11 @@ service call is applied, the shell retires its reply if there is no remaining
 recipient. This does not create an active problem. Failed replies that cannot
 reach the caller remain visible in Diagnostics.
 
+A refused `set_module_enabled` or `set_provider` call is answered as failed with
+the reason. `install` and `uninstall` are refused while a profile switch,
+provider switch or settings write is still being applied; the caller can try
+again when it has finished.
+
 `mesh.packages` 1.1 also describes each installed module in `modules`: `id`,
 `kind`, `enabled`, `root_layout` and `path`; `uses` (modules, required and
 optional interfaces, the active `interface=provider` bindings, resource packs,

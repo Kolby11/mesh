@@ -747,7 +747,11 @@ fn throttled_drag_publishes_each_step_once_and_rolls_back_past_superseded_writes
 /// A shell with an 'audio' provider whose volume write of 53 is in flight.
 fn shell_with_volume_write_in_flight(
     runtime: &Runtime,
-) -> (Shell, mesh_core_backend::CallId) {
+) -> (
+    Shell,
+    mesh_core_backend::CallId,
+    tokio::sync::mpsc::Receiver<ServiceCommandMsg>,
+) {
     let mut shell = Shell::new();
     let mut contract = test_contract("mesh.audio");
     contract.methods[0].args = [("device_id", "string"), ("percent", "float")]
@@ -756,6 +760,9 @@ fn shell_with_volume_write_in_flight(
             arg_type: arg_type.into(),
         })
         .into();
+    contract.methods[0].coalesce = mesh_core_service::CommandCoalescing::Latest {
+        key: vec!["device_id".into()],
+    };
     contract.methods[0].state_binding = Some(mesh_core_service::StateBinding {
         field: "percent".into(),
         from_arg: Some("percent".into()),
@@ -775,7 +782,7 @@ fn shell_with_volume_write_in_flight(
     );
     assert_eq!(response["state_bound"], true, "{response}");
     let call_id = rx.try_recv().unwrap().call_id;
-    (shell, call_id)
+    (shell, call_id, rx)
 }
 
 fn report_volume(shell: &mut Shell, percent: f64) {
@@ -795,7 +802,7 @@ fn shown_volume(shell: &Shell) -> Option<f64> {
 #[test]
 fn a_completed_write_yields_to_the_value_the_provider_reports_next() {
     let runtime = Runtime::new().unwrap();
-    let (mut shell, call_id) = shell_with_volume_write_in_flight(&runtime);
+    let (mut shell, call_id, _commands) = shell_with_volume_write_in_flight(&runtime);
     report_volume(&mut shell, 40.0);
     shell.settle_bound_service_state(call_id, "completed");
     assert_eq!(
@@ -815,7 +822,7 @@ fn a_completed_write_yields_to_the_value_the_provider_reports_next() {
 #[test]
 fn a_completed_write_yields_to_the_value_the_provider_reported_during_the_call() {
     let runtime = Runtime::new().unwrap();
-    let (mut shell, call_id) = shell_with_volume_write_in_flight(&runtime);
+    let (mut shell, call_id, _commands) = shell_with_volume_write_in_flight(&runtime);
     report_volume(&mut shell, 55.0);
     assert_eq!(shown_volume(&shell), Some(53.0));
 
@@ -823,6 +830,47 @@ fn a_completed_write_yields_to_the_value_the_provider_reported_during_the_call()
     assert_eq!(shown_volume(&shell), Some(55.0));
     assert!(shell.pending_bound_service_state.is_empty());
     assert!(shell.bound_service_state_transactions.is_empty());
+}
+
+fn packages_call(command: &str, payload: serde_json::Value, call_id: u64) -> CoreRequest {
+    CoreRequest::ServiceCall {
+        interface: "mesh.packages".into(),
+        command: command.into(),
+        payload,
+        call_id,
+        source_instance_id: "caller".into(),
+        source_module_id: "@mesh/settings".into(),
+        source_capabilities: mesh_core_capability::CapabilitySet::from_ids([
+            "service.packages.control",
+        ]),
+    }
+}
+
+/// A result for an unmounted caller is reported with its status, which shows
+/// here how the call was answered.
+#[test]
+fn refused_package_changes_answer_their_call_as_failed() {
+    for (command, payload) in [
+        (
+            "set_module_enabled",
+            serde_json::json!({ "module_id": "@mesh/settings", "enabled": false }),
+        ),
+        (
+            "set_provider",
+            serde_json::json!({ "interface": "mesh.audio", "provider_id": "@test/none" }),
+        ),
+    ] {
+        let mut shell = Shell::new();
+        let mut requests = VecDeque::from([packages_call(command, payload, 41)]);
+        shell.drain_requests(&mut requests).unwrap();
+
+        assert!(!shell.pending_service_call_routes.contains_key(&41));
+        assert!(
+            format!("{:?}", shell.diagnostics.snapshot())
+                .contains("dropped failed result for mesh.packages call 41"),
+            "{command} was answered as applied"
+        );
+    }
 }
 
 #[test]
