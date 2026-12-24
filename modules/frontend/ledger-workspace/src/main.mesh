@@ -338,7 +338,22 @@ account_label = computed(function()
     return host ~= "" and t("ledger.account", { host = host }) or t("ledger.account_plain")
 end)
 
+playing = computed(function()
+    return media.now_playing().playing
+end)
+
+-- The service publishes a position only when it changes, so the elapsed time
+-- needs its own ticker.
+position_tick = 0
+effect(function()
+    if playing then
+        local ticker = task.every(1000, function() position_tick += 1 end)
+        return function() ticker:cancel() end
+    end
+end)
+
 track = computed(function()
+    local _ = position_tick
     local now = media.now_playing()
     if not now.has_track then
         return { present = false, playing = false, title = "", artist = "", elapsed = "", state = "", aria = "" }

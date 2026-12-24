@@ -86,6 +86,13 @@ test("the record entry shows the track and drives the player", function(h)
     h.expect(ui:query({ role = "button", name = "Next track" })).missing()
 end)
 
+test("the record entry's time runs while the track plays", function(h)
+    local ui = mount(h)
+    h.service("mesh.media", { playback_state = "playing", updated_at = h.now() })
+    h.advance(5000)
+    h.expect(ui:text()).lacks("1:00")
+end)
+
 test("the letters entry unfolds, strikes and holds", function(h)
     local ui = mount(h)
     h.expect(ui:text()).contains("Nothing outstanding")
