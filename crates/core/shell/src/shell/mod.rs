@@ -122,7 +122,7 @@ use mesh_core_presentation::{
 };
 use mesh_core_render::{DebugOverlay, PixelBuffer};
 use runtime::EffectScheduler;
-use sounds::{SoundKind, shell_sound_request};
+use sounds::STARTUP_SOUND_WINDOW;
 use surface_layout::{
     PreparedThemeState, apply_font_family, default_surface_visibility, default_theme_state,
     prepare_theme_state_for_graph, selected_theme_mode,

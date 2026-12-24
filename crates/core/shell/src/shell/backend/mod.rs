@@ -6,6 +6,8 @@ mod lifecycle;
 pub(super) mod ingress;
 mod spawn;
 mod supervision;
+#[cfg(test)]
+mod recovery_tests;
 
 #[cfg(test)]
 pub(in crate::shell) use candidates::backend_launch_candidates_from_graph;

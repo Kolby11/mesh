@@ -5,8 +5,9 @@
 //! - The session unlocks only after the authenticator reports success for a
 //!   submitted secret. Errors, panics, timeouts, a crashed lock UI and a
 //!   missing authenticator all leave it locked.
-//! - A lock is refused up front when no authenticator is available, so the
-//!   shell never locks a session it could not unlock.
+//! - A lock is refused up front when no authenticator is available or the
+//!   session's user is unknown, so the shell never locks a session it could
+//!   not unlock.
 //! - Secrets are owned by [`SessionSecret`], which zeroes its bytes on drop,
 //!   and are never logged or persisted.
 
@@ -185,6 +186,7 @@ pub(super) struct SessionLockAuthority {
     authenticator: Arc<dyn Authenticator>,
     pending: Option<PendingAuthentication>,
     user: LockUser,
+    lookup_user: fn() -> LockUser,
     /// The lock UI crashed or is missing; the core fallback takes input.
     ui_failed: bool,
     /// Typed into the core fallback surfaces.
@@ -208,6 +210,7 @@ impl SessionLockAuthority {
             authenticator,
             pending: None,
             user,
+            lookup_user: LockUser::current,
             ui_failed: false,
             fallback_secret: SessionSecret::default(),
             caps_lock: false,
@@ -246,12 +249,20 @@ impl SessionLockAuthority {
         if !protocol_supported {
             return Err("the compositor does not offer ext-session-lock-v1".into());
         }
+        if self.user.name.is_empty() {
+            return Err("the password database has no name for the current user".into());
+        }
         self.authenticator.availability()
     }
 
     pub(super) fn request_lock(&mut self, protocol_supported: bool) -> Result<LockRequest, String> {
         if self.phase != LockPhase::Unlocked {
             return Ok(LockRequest::Unchanged);
+        }
+        // The lookup can fail while the session starts, for example before a
+        // network account service answers.
+        if self.user.name.is_empty() {
+            self.user = (self.lookup_user)();
         }
         if let Err(reason) = self.availability(protocol_supported) {
             self.last_error = Some(LockError::Unavailable);

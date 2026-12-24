@@ -1482,8 +1482,9 @@ The authority keeps these invariants:
   output shows a core fallback surface. Typing on a fallback surface reaches the
   lock UI.
 - It refuses to lock when it could not unlock: without the protocol, without
-  `libpam`, or without a PAM service file (`/etc/pam.d/mesh-lock`, else
-  `/etc/pam.d/login`). The refusal is logged and recorded as the
+  `libpam`, without a PAM service file (`/etc/pam.d/mesh-lock`, else
+  `/etc/pam.d/login`), or while the password database has no name for the
+  session's user, which each lock request looks up again. The refusal is logged and recorded as the
   `session_lock_unavailable` diagnostic.
 - Only a successful PAM authentication unlocks. A wrong password, a PAM error,
   an authenticator that has not answered after 30 s, a crashed worker, a crashed
@@ -1612,7 +1613,9 @@ locks and unlocks through the core fallback.
   [Backend host events](../modules/backend-events.md).
 - Core-triggered service actions use that same declared method and generic
   dispatcher. For example, startup playback calls `mesh.audio.play_sound`
-  rather than sending directly to a known backend handler.
+  rather than sending directly to a known backend handler. It does so once,
+  when the audio provider first becomes ready, and not at all if that takes
+  more than 60 seconds.
 - Libraries wrap host APIs; host APIs stay generic. Good:
   `@mesh/backend-kit/process` wraps `mesh.exec`. Bad: Rust core adds
   `mesh.audio.get_volume()`.
@@ -1806,9 +1809,10 @@ Discovered → Resolved → Loaded → Initialized → Running ⇄ Suspended →
   surfaces keep running.
 - UI modules are compiled at startup; dev hot-reload watches sources and
   settings.
-- **Backend recovery:** an active provider that fails receives up to three
-  supervised restart attempts with exponential backoff. Failed replacement
-  initialization consumes an attempt. Readiness starts the healthy-uptime
+- **Backend recovery:** an active provider that fails, or one started with
+  the shell that fails before it is ready while nothing else serves the
+  interface, receives up to three supervised restart attempts with
+  exponential backoff. Failed replacement initialization consumes an attempt. Readiness starts the healthy-uptime
   window, and a run of at least 60 seconds resets the failure count for the
   next failure. After exhausting the attempts, the shell quarantines the
   provider and tries the next eligible provider with a fresh retry budget.

@@ -132,6 +132,11 @@ impl Authenticator for PamAuthenticator {
     }
 
     fn authenticate(&self, user: &str, secret: &SessionSecret) -> AuthOutcome {
+        // PAM asks for a missing user name, and the conversation would answer
+        // that prompt with the secret.
+        if user.is_empty() {
+            return AuthOutcome::Error("the session's user is unknown".into());
+        }
         let library = match library() {
             Ok(library) => library,
             Err(reason) => return AuthOutcome::Error(reason),

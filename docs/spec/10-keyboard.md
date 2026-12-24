@@ -217,6 +217,10 @@ key)`). It lists the surface that held the keyboard when it opened first
 description and binding, and filters by name or key. Focus-scoped actions whose
 component is not focused are dimmed.
 
+`mesh.keybinds` is published to any component that reads it while its surface
+is visible, and refreshed at most every 100 ms. A hidden surface receives the
+current state when it is shown.
+
 ## 3. Surface keyboard policy (`keyboard_mode`)
 
 **Status: shipped.**
