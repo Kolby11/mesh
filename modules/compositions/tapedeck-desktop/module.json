@@ -1,7 +1,7 @@
 {
   "name": "@mesh/tapedeck-desktop",
   "version": "0.1.0",
-  "description": "Tapedeck desktop: the bottom of the screen is a brushed-metal cassette deck faceplate with piano-key workspace selectors, a cassette well and transport keys for media, a tape-counter clock, VU meters for volume and battery and a signal ladder, over a dim walnut listening room.",
+  "description": "Tapedeck desktop: the bottom of the screen is a brushed-metal cassette deck faceplate with piano-key workspace selectors, a cassette well and transport keys for media, a tape-counter clock, VU meters for volume and battery and a signal ladder, over a dim walnut listening room with a rack of cassette shortcuts to folders and files.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
@@ -10,6 +10,7 @@
         "@mesh/tapedeck": ">=0.1.0",
         "@mesh/tapedeck-deck": ">=0.1.0",
         "@mesh/tapedeck-room": ">=0.1.0",
+        "@mesh/tapedeck-shelf": ">=0.1.0",
         "@mesh/glass-material": ">=0.1.0",
         "@mesh/glass-notifications": ">=0.1.0",
         "@mesh/level-osd": ">=0.1.0",
@@ -24,6 +25,11 @@
       "roots": {
         "@mesh/tapedeck-room#default": {
           "module": "@mesh/tapedeck-room",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/tapedeck-shelf#default": {
+          "module": "@mesh/tapedeck-shelf",
           "entrypoint": "main",
           "active": true
         },
@@ -104,7 +110,8 @@
         "mesh.sounds": "@mesh/pipewire-sounds",
         "mesh.wm-keybinds": "@mesh/hyprland-keybinds",
         "mesh.session": "@mesh/systemd-session",
-        "mesh.wallpapers": "@mesh/wallpaper-directory"
+        "mesh.wallpapers": "@mesh/wallpaper-directory",
+        "mesh.places": "@mesh/xdg-places"
       },
       "resources": {
         "theme": "@mesh/tapedeck",
