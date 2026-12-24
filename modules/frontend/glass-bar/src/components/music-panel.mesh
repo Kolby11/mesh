@@ -14,7 +14,7 @@
             </row>
             <row class="timeline" hidden={duration <= 0}>
                 <text class="time">{elapsed}</text>
-                <slider class="seek" ref="islandSeek" value={position} min="0" max={duration} onchange={onSeek} aria-label={t("media.seek")} />
+                <slider class="seek" ref="islandSeek" value={position} min="0" max={duration} onpointerdown={onSeekStart} onchange={onSeek} onrelease={onSeekRelease} aria-label={t("media.seek")} />
                 <text class="time">{total}</text>
             </row>
             <row class="transport">
@@ -47,13 +47,20 @@ duration = 0
 elapsed = ""
 total = ""
 
+-- What the seek control shows while the player has not yet reported a seek.
+local seek = media.seeker()
+local dragging = false
+-- A seek the player never reports is given up after this long; see the seeker.
+local SEEK_SETTLE_MS = 5000
+local settle = nil
+
 local function clock(seconds)
     seconds = math.max(0, math.floor(seconds or 0))
     return string.format("%02d:%02d", seconds // 60, seconds % 60)
 end
 
 local function update_position()
-    position = math.floor(media.position())
+    position = seek.position()
     elapsed = clock(position)
 end
 
@@ -89,13 +96,37 @@ end
 
 effect(render)
 
+local function commit_seek(value)
+    if not seek.commit(value) then return end
+    -- A paused player has no ticker to notice that the request expired.
+    if settle then task.cancel(settle) end
+    settle = task.delay(SEEK_SETTLE_MS, function()
+        settle = nil
+        update_position()
+    end)
+end
+
+function onSeekStart()
+    dragging = true
+    seek.begin()
+end
+
 function onSeek(value)
-    local target = tonumber(type(value) == "table" and value.value or value)
-    if target and has_track and duration > 0 then
-        position = math.clamp(target, 0, duration)
-        elapsed = clock(position)
-        media.seek(position)
+    if dragging then
+        seek.preview(value)
+    else
+        commit_seek(value)
     end
+    update_position()
+end
+
+-- A keyboard step also releases, after its change has sent the seek.
+function onSeekRelease(value)
+    if dragging then
+        dragging = false
+        commit_seek(value)
+    end
+    update_position()
 end
 
 function onPrevious()

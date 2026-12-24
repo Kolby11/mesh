@@ -22,7 +22,8 @@ effect(function()
     glyph = wx.icon
     -- Whole degrees, as the desktop weather card and the dashboard show them.
     temperature = wx.temperature_text
-    summary = t("weather.summary", { place = wx.location, condition = t("weather.condition." .. wx.condition) })
+    local condition = t("weather.condition." .. wx.condition)
+    summary = wx.location ~= "" and t("weather.summary", { place = wx.location, condition = condition }) or condition
 end)
 
 -- The dashboard holds the full forecast; its exclusive group hides the other
