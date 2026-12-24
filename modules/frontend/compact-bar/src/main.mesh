@@ -47,19 +47,19 @@
                         <button aria-label="Wi-Fi" onclick={dashboard}><icon name="wifi" size="18" /></button>
                         <button onclick={launcher} aria-label={t("search")}><icon name="system-search" size="19" /></button>
                     {/if}
-                    <button ref="outputMute" onclick={mute} disabled={not volume.available} aria-pressed={volume.muted} title={t(volume.muted and "unmute" or "mute")} aria-label={t(volume.muted and "unmute" or "mute")}><icon class="output-glyph" name={volume.icon} size="18" /><text>{volume.text}</text></button>
-                    <button aria-label={t("power")} ref="power" aria-haspopup="true">
+                    <button ref="outputMute" onclick={mute} disabled={not volume.available} aria-pressed={volume.muted} title={t(volume.muted and "unmute" or "mute")} aria-label={t(volume.muted and "unmute" or "mute") .. (volume.available and ", " .. volume.text or "")}><icon class="output-glyph" name={volume.icon} size="18" /><text aria-hidden="true">{volume.text}</text></button>
+                    <button aria-label={t("power") .. (battery.present and ", " .. battery.text or "")} ref="power" aria-haspopup="true">
                         <icon name={battery.present and battery.icon or "power-profile"} size="19" />
-                        <text hidden={not battery.present}>{battery.text}</text>
+                        <text aria-hidden="true" hidden={not battery.present}>{battery.text}</text>
                         <Power />
                     </button>
                     <button ref="profileButton" aria-haspopup="true" aria-label={t("switch")} title={t("switch")}><icon name="view-dual" size="18" /></button>
                     <ProfileMenu side="bottom-end" />
                     <button onclick={settings} title={t("settings")} aria-label={t("settings")}><icon name="settings" size="18" /></button>
-                    <button onclick={dashboard} aria-label={t("notices")}>
-                        <text hidden={props.variant == "forest"}>{date}</text>
+                    <button onclick={dashboard} aria-label={t("notices") .. ", " .. tostring(inbox.count)}>
+                        <text aria-hidden="true" hidden={props.variant == "forest"}>{date}</text>
                         <icon name={inbox.dnd and "notifications-disabled" or "notifications"} size="18" />
-                        <text>{tostring(inbox.count)}</text>
+                        <text aria-hidden="true">{tostring(inbox.count)}</text>
                     </button>
                     <button onclick={wallpaper} aria-label={t("walls")}><box class="led" class:recording={recording} /></button>
                 </row>
