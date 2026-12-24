@@ -13,6 +13,7 @@
         "mesh.power": ">=1.0"
       },
       "optionalInterfaces": {
+        "mesh.notifications": ">=1.0",
         "mesh.settings": ">=1.0",
         "mesh.apps": ">=1.0",
         "mesh.bluetooth": ">=1.0",
