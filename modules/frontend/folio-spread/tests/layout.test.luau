@@ -22,3 +22,20 @@ for _, width in {1280, 1366, 1600, 1920} do
         h.expect(attribution.y + attribution.height <= 768 - 64).equals(true)
     end)
 end
+
+test("the contents page has nothing to scroll while the archive is closed", function(h)
+    local apps = {}
+    for index = 1, 7 do
+        apps[index] = { id = "app" .. index, name = "App " .. index, icon = "", pinned = false, running = false, focused = false, windows = 0 }
+    end
+    local ui = h.mount({ width = 1920, output = { width = 1920, height = 1080 }, theme = "@mesh/gruvbox-folio", services = { ["mesh.apps"] = { installed = apps, apps = apps } } })
+    h.advance(600)
+    local before = ui:all({ class = "folio-entry" })[1].rect.y
+    ui:find({ class = "folio-contents" }):wheel(-5)
+    h.advance(400)
+    h.expect(ui:all({ class = "folio-entry" })[1].rect.y).equals(before)
+    ui:find({ class = "folio-archive" }):tap()
+    h.advance(400)
+    h.expect(ui:popups()).count(1)
+    h.expect(ui:diagnostics()).count(0)
+end)
