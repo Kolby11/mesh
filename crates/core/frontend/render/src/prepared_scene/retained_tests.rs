@@ -196,6 +196,44 @@ fn scene_cache_invalidates_external_paint_inputs() {
 }
 
 #[test]
+fn surfaces_with_different_font_aliases_keep_their_recordings() {
+    if crate::isolate_resource_state_test(
+        "prepared_scene::retained_tests::surfaces_with_different_font_aliases_keep_their_recordings",
+    ) {
+        return;
+    }
+    let _guard = crate::resource_state_test_lock();
+    let engine = FrontendRenderEngine::new();
+    let mut list = RetainedDisplayList::default();
+    list.update(&tree(16), 256, 256, true, true);
+    let aliases = |family: &str| {
+        std::collections::HashMap::from([("Inter".to_string(), family.to_string())])
+    };
+    let mut surfaces = [
+        (SceneCanvas::new(256, 256).unwrap(), aliases("DejaVu Sans Mono")),
+        (SceneCanvas::new(256, 256).unwrap(), aliases("DejaVu Serif")),
+    ];
+    for round in 0..3 {
+        for (scene, aliases) in &mut surfaces {
+            crate::set_shared_font_aliases(aliases);
+            record(&engine, &list, scene, 1.0, None);
+            assert_eq!(
+                scene.preparation_metrics().recorded_nodes,
+                if round == 0 { 17 } else { 0 },
+                "round {round}"
+            );
+        }
+    }
+    let (scene, _) = &mut surfaces[0];
+    record(&engine, &list, scene, 1.0, None);
+    assert_eq!(
+        scene.preparation_metrics().recorded_nodes,
+        17,
+        "a recording must not replay under another surface's aliases"
+    );
+}
+
+#[test]
 fn resource_completion_invalidates_only_its_consumer_scene() {
     let _guard = crate::resource_state_test_lock();
     let engine = FrontendRenderEngine::new();

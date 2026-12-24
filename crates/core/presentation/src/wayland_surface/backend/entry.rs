@@ -1,6 +1,7 @@
 use super::state::{FrameCallbackData, PresentationFeedbackData};
 use super::*;
 use mesh_core_render::DamageRect;
+use mesh_core_surface_policy::SurfacePolicyDiff;
 use smallvec::{SmallVec, smallvec};
 use std::sync::Arc;
 
@@ -109,10 +110,6 @@ impl SurfaceGenerations {
         }
         self.pending_frame = None;
         true
-    }
-
-    pub(super) fn clear_pending_frame(&mut self) {
-        self.pending_frame = None;
     }
 
     pub(super) fn has_pending_frame(&self) -> bool {
@@ -272,7 +269,7 @@ pub(super) fn layer_config_invalidates_configured(
     if !configured {
         return true;
     }
-    let change = surface_config_change(previous, previous_keyboard_mode, next, next_keyboard_mode);
+    let change = previous.semantic_diff(previous_keyboard_mode, next, next_keyboard_mode);
     if !change.requires_fresh_configure() {
         return false;
     }
@@ -389,7 +386,6 @@ pub(in crate::wayland_surface) struct SurfaceEntry {
     pub(in crate::wayland_surface) viewport: Option<WpViewport>,
     pub(in crate::wayland_surface) blur_object: Option<SurfaceBlurObject>,
     pub(in crate::wayland_surface) blur_regions: Vec<DamageRect>,
-    pub(in crate::wayland_surface) blur_committed: bool,
     pub(in crate::wayland_surface) blur_region_dirty: bool,
     /// Desired opaque region staged by the shell. It becomes committed only
     /// after the next successful wl_surface commit.
@@ -454,7 +450,6 @@ impl SurfaceEntry {
             viewport: None,
             blur_object: None,
             blur_regions: Vec::new(),
-            blur_committed: false,
             blur_region_dirty: false,
             pending_opaque_region: None,
             opaque_region_dirty: false,
@@ -542,12 +537,6 @@ impl SurfaceEntry {
         true
     }
 
-    pub(in crate::wayland_surface) fn complete_legacy_frame_callback(&mut self) {
-        self.generations.clear_pending_frame();
-        self.frame_pending_since = None;
-        self.withheld_frames = 0;
-    }
-
     pub(in crate::wayland_surface) fn destroy_auxiliary_protocol_objects(&self) {
         if let Some(viewport) = self.viewport.as_ref() {
             viewport.destroy();
@@ -629,8 +618,8 @@ impl SurfaceEntry {
         &self,
         cfg: &SurfaceConfig,
         keyboard_mode: KeyboardMode,
-    ) -> SurfaceConfigChange {
-        surface_config_change(&self.cfg, self.applied_keyboard_mode, cfg, keyboard_mode)
+    ) -> SurfacePolicyDiff {
+        self.cfg.semantic_diff(self.applied_keyboard_mode, cfg, keyboard_mode)
     }
 
     pub(super) fn apply_config(&mut self, cfg: SurfaceConfig, keyboard_mode: KeyboardMode) {
@@ -653,7 +642,7 @@ impl SurfaceEntry {
         let Some(layer_surface) = self.role.as_layer() else {
             return;
         };
-        let change = surface_config_change(&self.cfg, self.applied_keyboard_mode, &cfg, keyboard_mode);
+        let change = self.cfg.semantic_diff(self.applied_keyboard_mode, &cfg, keyboard_mode);
         let old_protocol = layer_protocol_geometry(&self.cfg);
         let new_protocol = layer_protocol_geometry(&cfg);
         let requires_fresh_configure = layer_config_invalidates_configured(

@@ -280,34 +280,6 @@ impl ClipboardWriter for WaylandClipboard {
     }
 }
 
-pub trait CompositorCapabilities {
-    fn name(&self) -> &str;
-    fn version(&self) -> &str;
-    fn supports(&self, protocol: &str) -> bool;
-    fn supported_protocols(&self) -> Vec<String>;
-}
-
-#[derive(Debug)]
-pub struct StubCompositor;
-
-impl CompositorCapabilities for StubCompositor {
-    fn name(&self) -> &str {
-        "stub"
-    }
-
-    fn version(&self) -> &str {
-        "0.0.0"
-    }
-
-    fn supports(&self, _protocol: &str) -> bool {
-        false
-    }
-
-    fn supported_protocols(&self) -> Vec<String> {
-        Vec::new()
-    }
-}
-
 #[derive(Debug)]
 pub struct StubSurface {
     pub visible: bool,
@@ -325,22 +297,6 @@ pub struct StubSurface {
     pub center: bool,
     pub role: SurfaceRole,
     pub window: WindowOptions,
-}
-
-#[derive(Debug, Default)]
-pub struct StubClipboard {
-    pub last_written: Option<String>,
-    pub fail_message: Option<String>,
-}
-
-impl ClipboardWriter for StubClipboard {
-    fn write_text(&mut self, text: &str) -> Result<(), ClipboardError> {
-        if let Some(message) = self.fail_message.clone() {
-            return Err(ClipboardError::WriteFailed { message });
-        }
-        self.last_written = Some(text.to_string());
-        Ok(())
-    }
 }
 
 impl Default for StubSurface {

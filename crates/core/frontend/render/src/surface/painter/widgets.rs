@@ -92,14 +92,13 @@ impl FrontendRenderEngine {
             });
 
         let inset = style.padding.plus(style.border_width);
-        let tx = (x + (inset.left * scale) as i32).max(0) as u32;
+        let tx = x + (inset.left * scale) as i32;
         let (text_width, text_height) = self
             .text_renderer
             .measure_text_style(text, text_style, None);
         let line_height = text_height.max((style.font_size * scale).max(8.0));
         let glyph_height = line_height as i32;
-        let ty = (y + line_box_top(node.paint_height(), inset, line_height, scale).round() as i32)
-            .max(0) as u32;
+        let ty = y + line_box_top(node.paint_height(), inset, line_height, scale).round() as i32;
 
         let selected = input.selection.and_then(|(start, end)| {
             let start = input_display_offset(&input.value, input.mask_text, start)?;
@@ -123,8 +122,8 @@ impl FrontendRenderEngine {
                 .get("selection")
                 .map_or(dim_color(style.color, 0.3), |part| part.background_color);
             let rect = ClipRect {
-                x: tx as i32 + prefix.round() as i32,
-                y: ty as i32,
+                x: tx + prefix.round() as i32,
+                y: ty,
                 width: extent.ceil() as i32,
                 height: glyph_height,
             };
@@ -186,8 +185,8 @@ impl FrontendRenderEngine {
                     None,
                 );
                 let underline_rect = ClipRect {
-                    x: tx as i32 + prefix_width.round() as i32,
-                    y: ty as i32 + glyph_height.saturating_sub(2),
+                    x: tx + prefix_width.round() as i32,
+                    y: ty + glyph_height.saturating_sub(2),
                     width: preedit_width.round().max(1.0) as i32,
                     height: scale.round().max(1.0) as i32,
                 };
@@ -228,10 +227,10 @@ impl FrontendRenderEngine {
                             },
                         )
                 });
-            let caret_x = tx + caret_width.round() as u32;
+            let caret_x = tx + caret_width.round() as i32;
             let caret_rect = ClipRect {
-                x: caret_x as i32,
-                y: ty as i32,
+                x: caret_x,
+                y: ty,
                 width: style
                     .paint_parts
                     .get("caret")

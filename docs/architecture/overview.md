@@ -57,7 +57,7 @@ inputs; previews continue to produce a complete laid-out tree.
 
 GPU frames compose a complete immutable Skia scene on the UI thread with pinned
 raster resources and explicit frame paint settings. Each surface reuses bounded
-node recordings by retained payload identity, scale, clip and module; effects and
+node recordings by retained payload identity, scale, clip, module and font aliases; effects and
 scroll scopes remain live. Resource completions, asset-page publication and font/resource changes
 invalidate recordings, while submitted scenes retain their original resources. A bounded worker owns EGL,
 retained targets and fenced dmabuf exports; Wayland receives only descriptors

@@ -314,7 +314,6 @@ impl GpuPresenter {
                     runtime.description,
                     suspension.reason
                 );
-                self.health.record_resume(now);
                 self.state = GpuState::Ready(runtime);
                 return;
             }
@@ -345,7 +344,6 @@ impl GpuPresenter {
                     runtime.description,
                     suspension.reason
                 );
-                self.health.record_resume(now);
                 self.state = GpuState::Ready(runtime);
             }
             Err(reason) => {
@@ -1082,6 +1080,7 @@ impl WaylandSurfaceBackend {
         ) {
             Ok(PresentStatus::Presented) => {
                 worker.acknowledge_presented(pending.scene, pending.commit);
+                self.gpu.health.record_presented(Instant::now());
                 true
             }
             Ok(_) => false,

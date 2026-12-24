@@ -103,6 +103,8 @@ struct TextEngine {
     /// paint in turn, so switching back must find its earlier layouts.
     alias_sets: Vec<HashMap<String, String>>,
     alias_set_id: u64,
+    /// Identifies the content of `font_aliases` in any renderer or thread.
+    alias_fingerprint: u64,
     rasterizers: GlyphRasterizers,
     layout_cache: ByteLruCache<u64, TextLayoutEntry>,
     /// The cache key last stored for each shape key, so a width change
@@ -494,6 +496,7 @@ impl TextRenderer {
                 font_aliases: HashMap::new(),
                 alias_sets: vec![HashMap::new()],
                 alias_set_id: 0,
+                alias_fingerprint: alias_fingerprint(&HashMap::new()),
                 rasterizers: GlyphRasterizers::default(),
                 parked_key: None,
                 shape_index: HashMap::new(),
@@ -543,6 +546,11 @@ impl TextRenderer {
 
     pub fn set_font_aliases(&self, aliases: HashMap<String, String>) {
         self.engine.borrow_mut().set_font_aliases(aliases);
+    }
+
+    /// Changes with the active alias map and returns with it.
+    pub(crate) fn font_alias_fingerprint(&self) -> u64 {
+        self.engine.borrow().alias_fingerprint
     }
 
     pub fn measure(
@@ -692,7 +700,7 @@ impl TextRenderer {
             shaping_features: "",
         };
         self.render_clipped_on_canvas_with_text_style(
-            text, style, align, color, canvas, x, y, clip, max_width,
+            text, style, align, color, canvas, x as i32, y as i32, clip, max_width,
         );
     }
 
@@ -704,8 +712,8 @@ impl TextRenderer {
         align: TextAlign,
         color: Color,
         canvas: &Canvas,
-        x: u32,
-        y: u32,
+        x: i32,
+        y: i32,
         clip: (u32, u32, u32, u32),
         max_width: Option<f32>,
     ) {
@@ -720,8 +728,8 @@ impl TextRenderer {
         align: TextAlign,
         color: Color,
         canvas: &Canvas,
-        x: u32,
-        y: u32,
+        x: i32,
+        y: i32,
         clip: (u32, u32, u32, u32),
         max_width: Option<f32>,
         path: Option<(&Path, TextAlign)>,
@@ -748,8 +756,6 @@ impl TextRenderer {
         );
         let cosmic = engine.take_layout(&params, metrics, width, text_align);
 
-        let base_x = x as i32;
-        let base_y = y as i32;
         let (clip_x, clip_y, clip_w, clip_h) = clip;
         let clip_rect = Rect::from_xywh(clip_x as f32, clip_y as f32, clip_w as f32, clip_h as f32);
 
@@ -773,8 +779,8 @@ impl TextRenderer {
                         atlas: &mut atlas,
                         pages: &mut pages,
                         canvas,
-                        base_x,
-                        base_y,
+                        base_x: x,
+                        base_y: y,
                         resource_revision,
                         batch: None,
                     };
@@ -1527,6 +1533,14 @@ fn glyph_atlas_storage_bytes(width: u32, height: u32, bytes_per_pixel: usize) ->
     (bytes <= GLYPH_ATLAS_MAX_BYTES).then_some(bytes)
 }
 
+fn alias_fingerprint(aliases: &HashMap<String, String>) -> u64 {
+    let mut entries: Vec<_> = aliases.iter().collect();
+    entries.sort_unstable();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    entries.hash(&mut hasher);
+    hasher.finish()
+}
+
 impl TextEngine {
     fn set_font_database(&mut self, database: fontdb::Database) {
         crate::prepared_scene::resource_completed();
@@ -1545,8 +1559,9 @@ impl TextEngine {
 
     /// Aliases only change which face a family name resolves to. Glyph
     /// images (keyed by resolved face) and named-family availability are
-    /// alias-independent, and layouts are keyed by the measurer revision, so
-    /// no cache is cleared here.
+    /// alias-independent, layouts are keyed by the measurer revision, and scene
+    /// recordings and ellipsized strings by the alias fingerprint, so no cache
+    /// is cleared here.
     fn set_font_aliases(&mut self, aliases: HashMap<String, String>) {
         if self.font_aliases == aliases {
             return;
@@ -1562,7 +1577,7 @@ impl TextEngine {
                 self.alias_sets.len() as u64 - 1
             }
         };
-        crate::prepared_scene::resource_completed();
+        self.alias_fingerprint = alias_fingerprint(&aliases);
         self.font_aliases = aliases;
         self.alias_set_id = id;
         self.refresh_measurer_revision();
@@ -1798,6 +1813,11 @@ impl SharedTextMeasurer {
 
     pub fn set_font_aliases(&self, aliases: HashMap<String, String>) {
         RENDERER.with(|renderer| renderer.borrow().set_font_aliases(aliases));
+    }
+
+    /// See [`TextRenderer::font_alias_fingerprint`].
+    pub(crate) fn font_alias_fingerprint(&self) -> u64 {
+        RENDERER.with(|renderer| renderer.borrow().font_alias_fingerprint())
     }
 
     /// [`Self::set_font_aliases`] for a map the caller keeps; it is copied
@@ -2093,8 +2113,8 @@ impl SharedTextMeasurer {
         align: TextAlign,
         color: Color,
         canvas: &Canvas,
-        x: u32,
-        y: u32,
+        x: i32,
+        y: i32,
         clip: (u32, u32, u32, u32),
         max_width: Option<f32>,
     ) {

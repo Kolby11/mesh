@@ -3,7 +3,6 @@ use mesh_core_render::DamageRect;
 use mesh_core_surface_policy::{
     SurfacePolicyDecorations, SurfacePolicyDiff, SurfacePolicyEdge, SurfacePolicyKeyboardMode,
     SurfacePolicyLayer, SurfacePolicySizePolicy, SurfacePolicySnapshot, SurfaceRoleKind,
-    SurfaceTransitionPlan,
 };
 use std::num::NonZeroU32;
 
@@ -29,13 +28,6 @@ impl UnmeasuredSize {
         Self {
             width: width.and_then(NonZeroU32::new),
             height: height.and_then(NonZeroU32::new),
-        }
-    }
-
-    pub const fn unmeasured() -> Self {
-        Self {
-            width: None,
-            height: None,
         }
     }
 
@@ -517,37 +509,6 @@ impl SurfaceConfig {
         self.policy_snapshot(previous_keyboard_mode)
             .diff(&next.policy_snapshot(next_keyboard_mode))
     }
-
-    /// Return the shared typed transition plan for this config change.
-    pub fn transition_plan(
-        &self,
-        previous_keyboard_mode: KeyboardMode,
-        next: &Self,
-        next_keyboard_mode: KeyboardMode,
-    ) -> SurfaceTransitionPlan {
-        self.semantic_diff(previous_keyboard_mode, next, next_keyboard_mode)
-            .transition_plan()
-    }
-}
-
-/// The protocol work implied by a change from one accepted surface intent to
-/// another. Keeping this classification typed prevents a newly added config
-/// field from silently disappearing from a hash and lets the caller choose the
-/// safe transition instead of treating every change as the same reconfigure.
-/// Compatibility alias for backend-local call sites. The actual diff is the
-/// shared policy contract, so shell reload and presentation cannot grow
-/// divergent field lists again.
-pub(super) type SurfaceConfigChange = SurfacePolicyDiff;
-
-/// Classify a new shell surface intent against the intent currently applied to
-/// the live compositor object.
-pub(super) fn surface_config_change(
-    previous: &SurfaceConfig,
-    previous_keyboard_mode: KeyboardMode,
-    next: &SurfaceConfig,
-    next_keyboard_mode: KeyboardMode,
-) -> SurfaceConfigChange {
-    previous.semantic_diff(previous_keyboard_mode, next, next_keyboard_mode)
 }
 
 /// Clamp a layer-surface config's size/margins to a known output's logical
