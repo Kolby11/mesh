@@ -57,6 +57,11 @@ test("the button counts the notifications that wait", function(h)
     h.expect(ui:find({ class = "dnd-count", hidden = true }).text).equals("99+")
 end)
 
+test("the button keeps its name when notifications are waiting", function(h)
+    local ui = h.mount({ services = inbox() })
+    h.expect(ui:find({ class = "dnd-button" }).name).equals("Notifications on · 2 waiting. Turn on do not disturb")
+end)
+
 test("without a notification service the button is disabled and says why", function(h)
     local ui = h.mount()
     local button = ui:find({ class = "dnd-button" })

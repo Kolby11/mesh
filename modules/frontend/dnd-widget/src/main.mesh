@@ -20,7 +20,7 @@
       aria-label={state.panel_label}
     >
       <icon class="dnd-icon" name={inbox.icon} size="18" />
-      <text class="dnd-count" hidden={inbox.count == 0}>{inbox.count_text}</text>
+      <text class="dnd-count" hidden={inbox.count == 0} aria-hidden="true">{inbox.count_text}</text>
     </button>
     <popover open={open} class="dnd-popover-shell" anchor-ref="dndButton" anchor={props.side} gravity={props.side} open-on="click" grab="click" aria-label={t("dnd.title")}>
       <column class="dnd-panel" style:background-color={props.surface}>
@@ -73,7 +73,7 @@
     aria-label={state.label}
   >
     <icon class="dnd-icon" name={inbox.icon} size="18" />
-    <text class="dnd-count" hidden={inbox.count == 0}>{inbox.count_text}</text>
+    <text class="dnd-count" hidden={inbox.count == 0} aria-hidden="true">{inbox.count_text}</text>
   </button>
   {/if}
 </template>
