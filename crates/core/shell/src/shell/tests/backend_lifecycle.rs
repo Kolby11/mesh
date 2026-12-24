@@ -706,7 +706,8 @@ fn uncommitted_provider_failure_does_not_publish_availability() {
     assert!(seen_events.lock().unwrap().is_empty());
     assert!(!shell.latest_service_state.contains_key("mesh.audio"));
     assert!(!shell.latest_service_health.contains_key("mesh.audio"));
-    assert!(!shell.backend_supervision.contains_key("mesh.audio"));
+    // The late record must not count as a second failed start.
+    assert_eq!(shell.backend_supervision["mesh.audio"].restart_count, 1);
 }
 
 #[test]

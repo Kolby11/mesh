@@ -321,10 +321,11 @@ impl ComponentHarness {
             module_id: module_id.to_string(),
             states: BTreeMap::new(),
             bound_calls: 0,
-            output_area: options.width.is_none().then_some(OutputArea {
-                size: output,
-                reserved,
-            }),
+            output_area: (options.width.is_none() && !is_embedded_contribution(module_dir))
+                .then_some(OutputArea {
+                    size: output,
+                    reserved,
+                }),
             granted: None,
             source: MountSource {
                 graph_path: graph_path.to_path_buf(),
@@ -1195,6 +1196,18 @@ fn write_private_config(
     write("settings.json", "{}".to_string())?;
     write("profiles/test.json", profile.to_string())?;
     write("active-profile", "test\n".to_string())
+}
+
+/// Whether a module only contributes to a host's extension point. Its root's
+/// `height: 100%` then means the host's slot, not the output.
+fn is_embedded_contribution(module_dir: &Path) -> bool {
+    std::fs::read_to_string(module_dir.join("module.json"))
+        .ok()
+        .and_then(|source| serde_json::from_str::<serde_json::Value>(&source).ok())
+        .is_some_and(|manifest| {
+            let mesh = &manifest["mesh"];
+            mesh["surface"].is_null() && mesh["provides"]["extensionPoints"].is_object()
+        })
 }
 
 /// The installed modules that declare an interface `manifest` uses, required

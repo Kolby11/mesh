@@ -2814,7 +2814,8 @@ fn dashboard_inbox_distinguishes_unavailable_empty_and_populated_states() {
             ("Clear all", !available || !has_item),
         ];
         if has_item {
-            controls.extend([("Build complete", false), ("Dismiss", false)]);
+            // A notification without a default action has nothing to open.
+            controls.extend([("Build complete", true), ("Dismiss", false)]);
         }
         for (label, disabled) in controls {
             let button = first_node_with_attr(tree, "aria-label", label).unwrap();
