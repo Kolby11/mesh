@@ -132,6 +132,8 @@ test("remove, rename, due date and clear call their methods", function(h)
     ui:press("Enter")
     ui:find({ role = "button", name = "Remove Old" }):click()
     ui:find({ role = "button", name = "Clear finished" }):click()
+    h.advance(300)
+    ui:find({ ref = "clearTasksConfirm" }):click()
     local calls = ui:calls("mesh.tasks")
     h.expect(calls).count(4)
     h.expect(calls[1].method).equals("set_due")
@@ -176,5 +178,33 @@ for _, height in { 1080, 768 } do
             h.expect(tasks.y >= calendar.y + calendar.height).truthy()
         end
         h.expect(ui:diagnostics()).count(0)
+    end)
+end
+
+for _, size in { { 1920, 1080 }, { 1366, 768 } } do
+    test("tasks added later stay inside the surface at " .. size[2] .. " px", function(h)
+        local ui = h.mount({
+            theme = BUBBLEGUM,
+            output = { width = size[1], height = size[2] },
+            services = { ["mesh.calendar"] = { upcoming = { event(h, "a", "Stand-up", 1) } }, ["mesh.tasks"] = { tasks = {} } },
+        })
+        h.advance(300)
+        local list = {}
+        for index = 1, 12 do
+            list[index] = task(tostring(index), "Task " .. index)
+            h.service("mesh.tasks", { tasks = list })
+            h.advance(100)
+        end
+        h.expect(ui:all({ class = "bc-task" })).count(12)
+        local root = ui:find({ class = "bc" }).rect
+        local cards = ui:all({ class = "bc-card" })
+        local list = ui:find({ class = "bc-tasks" }).rect
+        h.expect(list.y + list.height <= ui:find({ class = "bc-add" }).rect.y).truthy()
+        h.expect(cards[2].rect.y + cards[2].rect.height <= root.y + root.height).truthy()
+        if size[2] == 768 then
+            h.expect(cards[2].rect.x >= cards[1].rect.x + cards[1].rect.width).truthy()
+        else
+            h.expect(cards[2].rect.y >= cards[1].rect.y + cards[1].rect.height).truthy()
+        end
     end)
 end

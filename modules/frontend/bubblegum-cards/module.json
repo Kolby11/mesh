@@ -12,7 +12,8 @@
       },
       "modules": {
         "@mesh/calendar": ">=0.1.0",
-        "@mesh/tasks": ">=0.1.0"
+        "@mesh/tasks": ">=0.1.0",
+        "@mesh/overlay-kit": ">=0.1.0"
       },
       "capabilities": [
         "shell.surface",
