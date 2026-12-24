@@ -1998,21 +1998,10 @@ fn frontend_module_activation_mounts_shipped_surface_live() {
         .as_ref()
         .expect("settings surface should be configured through the shell renderer");
     // Before an output is reported, Settings requests its default CSS extent.
-    // Tooltips use separate popups on this backend and need no overlay reserve;
-    // the buffer grows only by the transparent room for the card's shadow.
+    // Tooltips use separate popups on this backend and need no overlay reserve,
+    // and the Settings root draws no shadow, so the buffer is the content.
     assert_eq!(config.content_size(), (1280, 880));
-    let padding = config.padding();
-    assert!(
-        padding.bottom > 0 && padding.left > 0,
-        "the root shadow gets room below and on the free side: {padding:?}"
-    );
-    assert_eq!(
-        config.surface_size(),
-        (
-            1280 + padding.left + padding.right,
-            880 + padding.top + padding.bottom
-        )
-    );
+    assert_eq!(config.surface_size(), (1280, 880), "{:?}", config.padding());
     assert_eq!(config.role, mesh_core_wayland::SurfaceRole::Layer);
 }
 
