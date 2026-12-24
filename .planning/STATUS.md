@@ -6,7 +6,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 ## Now
 - Nothing in worktrees. The overnight waves of 2026-12-24 are on `main`; see `log/2026-12.md` and `log/performance-log.md`.
-- **Performance:** the full `./tools/check-performance` run is still outstanding.
+- **Performance:** the main workload gates pass on the merged tree; the other gates of `./tools/check-performance` are outstanding, since a full run needs several GB of free disk.
 
 ## Next
 - Confirm on live Hyprland: a dock moved to another side responds, Island seek slider, window maps and scrollbars.

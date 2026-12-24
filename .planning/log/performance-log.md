@@ -14024,3 +14024,25 @@ hover; instruction counts did not change beyond noise.
 | mimalloc 3.5.3, preloaded | 353 MiB after Island panels, glibc 151–157 | More than twice the memory |
 | jemalloc 5.4.0, two arenas, 2 s decay | 164 MiB after Island panels; 270 and 276 over the profile passes | No better than glibc |
 | Stripping symbols | 10.5 MB of disk, no memory | Backtraces and core dumps lose function names |
+
+## 2026-12-24 — Main workload gates on the merged tree
+
+The D9 workloads and the Settings scroll gate, three runs each, on `1ea5f3247`
+(the tree of merge `248d4a837`), release test build, one test thread, CPU quota
+200%, no compositor, load 7–8 from other programs. All within their limits:
+
+| Gate | Runs | Limit |
+| --- | --- | --- |
+| hover p90 | 1.28–2.39 ms | 16.667 |
+| service update p90 | 3.39–4.39 ms | 16.667 |
+| scroll p90 | 2.63–3.19 ms | 16.667 |
+| Glass dock frame p90 | 4.56–5.03 ms | 16.667 |
+| Glass clock tick p90 | 1.59–2.36 ms | 16.667 |
+| popover open p90 | 2.36–2.56 ms | 100 |
+| theme switch p90 | 14.94–16.36 ms | 100 |
+| Glass dashboard open p90 | 21.07–22.95 ms | 100 |
+| idle wakeups a minute | 30 | 30 |
+
+The binaries were run directly: `tools/check-performance` builds each package
+with its own feature set and ran out of disk before measuring. Its other gates
+have not run on this tree.
