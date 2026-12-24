@@ -231,6 +231,16 @@ impl SceneCanvas {
         }
     }
 
+    /// Drops node recordings the completed scene does not draw. The scene keeps
+    /// its own. Returns the bytes released; does nothing while a recording is
+    /// open.
+    pub fn release_unpainted_recordings(&mut self) -> usize {
+        if self.recording_open() {
+            return 0;
+        }
+        self.node_cache.borrow_mut().release_unpainted()
+    }
+
     /// Return preparation work since the most recent `begin`, excluding GPU replay.
     pub fn preparation_metrics(&self) -> ScenePreparationMetrics {
         self.node_cache.borrow().metrics

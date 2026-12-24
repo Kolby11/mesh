@@ -767,18 +767,35 @@ pub fn release_unreferenced_images() -> usize {
     released
 }
 
-/// Whether `image` is the only reference to its `SkImage`. skia-safe keeps
-/// its reference-count accessors private; `Image` is a transparent pointer to
-/// an `SkImage`, whose first base class is `SkRefCntBase`.
+/// Whether `image` is the only reference to its `SkImage`.
 pub(crate) fn image_is_unique(image: &skia_safe::Image) -> bool {
-    const _: () = assert!(
-        std::mem::size_of::<skia_safe::Image>()
-            == std::mem::size_of::<*const skia_bindings::SkRefCntBase>()
-    );
-    // SAFETY: the handle is a live, non-null `SkImage` pointer (see above);
-    // `C_SkRefCntBase_unique` only reads its atomic count.
+    // SAFETY: `Image` is a transparent, non-null pointer to an `SkImage`,
+    // whose first base class is `SkRefCntBase`.
+    unsafe { handle_is_unique(image) }
+}
+
+/// Whether `shader` is the only reference to its `SkShader`.
+pub(crate) fn shader_is_unique(shader: &skia_safe::Shader) -> bool {
+    // SAFETY: `Shader` is a transparent, non-null pointer to an `SkShader`,
+    // whose first base class is `SkRefCntBase`.
+    unsafe { handle_is_unique(shader) }
+}
+
+/// skia-safe keeps its reference-count accessors private.
+///
+/// # Safety
+///
+/// `H` must be a transparent, non-null pointer to a live object whose first
+/// base class is `SkRefCntBase`.
+unsafe fn handle_is_unique<H>(handle: &H) -> bool {
+    const {
+        assert!(
+            std::mem::size_of::<H>() == std::mem::size_of::<*const skia_bindings::SkRefCntBase>()
+        );
+    }
+    // SAFETY: guaranteed by the caller; the call only reads an atomic count.
     unsafe {
-        let native: *const skia_bindings::SkRefCntBase = std::mem::transmute_copy(image);
+        let native: *const skia_bindings::SkRefCntBase = std::mem::transmute_copy(handle);
         skia_bindings::C_SkRefCntBase_unique(native)
     }
 }
