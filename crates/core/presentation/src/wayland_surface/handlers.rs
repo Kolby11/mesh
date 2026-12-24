@@ -67,20 +67,11 @@ impl CompositorHandler for State {
         &mut self,
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
-        surface: &wl_surface::WlSurface,
+        _surface: &wl_surface::WlSurface,
         _time: u32,
     ) {
-        if let Some(entry) = self
-            .surfaces
-            .values_mut()
-            .find(|entry| entry.wl_surface() == surface)
-        {
-            // This compatibility path is used only for callbacks created
-            // with the legacy surface userdata. MESH's own frame requests use
-            // `FrameCallbackData` above, which performs exact generation
-            // matching before releasing the pacing gate.
-            entry.complete_legacy_frame_callback();
-        }
+        // Every frame request carries `FrameCallbackData`, whose dispatch
+        // above matches the callback to the commit it belongs to.
     }
 
     fn surface_enter(

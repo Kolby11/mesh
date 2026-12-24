@@ -1639,28 +1639,6 @@ impl PresentationEngine {
         }
     }
 
-    /// Drain the ids of popups the compositor dismissed since the last call so
-    /// the shell can drop the matching popup targets. Always empty on dev-window.
-    pub fn take_dismissed_popups(&mut self) -> Vec<String> {
-        match &mut self.backend {
-            Backend::WaylandSurface(bridge) => bridge.take_dismissed_popups(),
-            Backend::DevWindow(_) => Vec::new(),
-            Backend::Testing(backend) => {
-                let events = std::mem::take(&mut backend.lifecycle_events);
-                let mut dismissed = Vec::new();
-                for event in events {
-                    match event {
-                        SurfaceLifecycleEvent::Dismissed { surface_id } => {
-                            dismissed.push(surface_id)
-                        }
-                        other => backend.lifecycle_events.push(other),
-                    }
-                }
-                dismissed
-            }
-        }
-    }
-
     /// Allocate the retained canvas for a surface of `width`×`height` device
     /// pixels: a GPU target when `allow_gpu` and this backend presents GPU
     /// buffers, otherwise a CPU buffer. `None` when the allocation fails.

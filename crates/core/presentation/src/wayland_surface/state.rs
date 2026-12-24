@@ -1031,18 +1031,6 @@ impl State {
         std::mem::take(&mut self.lifecycle_events)
     }
 
-    pub(super) fn take_dismissed_popups(&mut self) -> Vec<String> {
-        let events = self.take_surface_lifecycle_events();
-        let mut dismissed = Vec::new();
-        for event in events {
-            match event {
-                SurfaceLifecycleEvent::Dismissed { surface_id } => dismissed.push(surface_id),
-                other => self.lifecycle_events.push(other),
-            }
-        }
-        dismissed
-    }
-
     pub(super) fn connection_lost_error(&self) -> Option<PresentationError> {
         self.connection_lost
             .as_ref()

@@ -530,7 +530,8 @@ impl<B: SceneRenderer> SceneRenderThread<B> {
         self.shared.changed.notify_all();
     }
 
-    pub fn shutdown(mut self) -> thread::Result<()> {
+    #[cfg(test)]
+    pub(crate) fn shutdown(mut self) -> thread::Result<()> {
         self.close();
         self.worker
             .take()

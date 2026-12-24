@@ -113,7 +113,6 @@ pub(in crate::wayland_surface) fn stage_blur_region(
         if let Some(object) = entry.blur_object.take() {
             object.release(protocols, &wl_surface);
         }
-        entry.blur_committed = false;
         entry.blur_region_dirty = true;
         staged = true;
     }
@@ -167,17 +166,14 @@ pub(in crate::wayland_surface) fn stage_blur_region(
                 blur.commit();
             }
         }
-        entry.blur_committed = true;
         return true;
     }
 
     if let Some(object) = entry.blur_object.take() {
         let wl_surface = entry.wl_surface().clone();
         object.release(protocols, &wl_surface);
-        entry.blur_committed = false;
         return true;
     }
-    entry.blur_committed = false;
     entry.blur_region_dirty = false;
     staged
 }

@@ -140,8 +140,7 @@ pub(super) fn map_anchor(cfg: &SurfaceConfig) -> Anchor {
 ///
 /// Zeros are resolved here as follows:
 /// - Top/bottom surfaces: width `0` is the intended output-wide bar span
-///   (their horizontal both-edge anchor is unconditional); height `0` falls
-///   back to the exclusive zone.
+///   (their horizontal both-edge anchor is unconditional).
 /// - Left/right surfaces with a positive exclusive zone are docked rails:
 ///   width falls back to the exclusive zone and height `0` spans — intended.
 /// - Left/right (and unanchored) surfaces WITHOUT an exclusive zone are
