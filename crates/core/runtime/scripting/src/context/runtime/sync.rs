@@ -652,6 +652,7 @@ impl ScriptContext {
             changed.drain().collect::<HashSet<_>>()
         };
         if !changed_storage_keys.is_empty() {
+            self.schedule_storage_write();
             let tracked_storage_keys = self.tracked_storage_keys.lock().unwrap();
             if changed_storage_keys
                 .iter()

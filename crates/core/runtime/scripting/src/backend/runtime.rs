@@ -20,7 +20,7 @@ use crate::operation::{release_side_effect, reserve_side_effect};
 use crate::policy::RuntimePolicy;
 use crate::session::RuntimeSession;
 use crate::storage::{
-    ScopedStorage, StorageManager, StorageScope,
+    STORAGE_FLUSH_INTERVAL, STORAGE_RETRY_INTERVAL, ScopedStorage, StorageManager, StorageScope,
     create_lua_storage_table_with_write_guard_and_charge,
 };
 use crate::util::{default_runtime_storage_root, is_named_event_channel};
@@ -35,12 +35,6 @@ use std::sync::{
     Arc, Mutex, RwLock,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
-
-/// The least time between two storage writes. Each one syncs a file and its
-/// directory, and a provider may change storage in every poll.
-const STORAGE_FLUSH_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
-/// How long a failed storage write waits before it is tried again.
-const STORAGE_RETRY_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Executes a backend module's Luau script.
 ///

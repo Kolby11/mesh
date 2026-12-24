@@ -1519,9 +1519,11 @@ locks and unlocks through the core fallback.
 - `self.meta` = instance identity/diagnostics; `self.storage` = shell-backed
   persistent JSON-like document scoped to the module/component/provider
   instance (loads before lifecycle code; flushes on unmount/stop; tracked
-  reads rerender only affected components). A provider's changed storage is
-  also written after the callback that changed it, at most once every five
-  seconds, so a killed shell loses no more than that.
+  reads rerender only affected components). Changed storage is also written
+  after the callback that changed it, at most once every five seconds per
+  instance, so a killed shell loses no more than that; a component's is written
+  off the shell thread. Assigning a value or key that JSON cannot hold raises
+  and leaves the stored value unchanged.
 - `require`/`import` are the single resolver for builtin `mesh.*` libraries,
   interface proxies, Luau libraries (`@scope/kit/file`), and component
   definitions (`./x.mesh`, `@scope/name`, and `@scope/name/export` for a

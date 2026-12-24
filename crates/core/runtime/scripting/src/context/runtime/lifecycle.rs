@@ -267,6 +267,28 @@ impl ScriptContext {
         }
     }
 
+    fn storage_diagnostic_sink(&self) -> crate::storage::StorageDiagnosticSink {
+        let diagnostics = Arc::clone(&self.shared_diagnostics);
+        let pending = Arc::clone(&self.pending_side_channels);
+        let module_id = self.module_id.clone();
+        Arc::new(move |reason| {
+            diagnostics.lock().unwrap().push(ScriptDiagnostic {
+                module_id: module_id.clone(),
+                category: ScriptDiagnosticCategory::Storage,
+                interface: "self.storage".to_string(),
+                requested_version: None,
+                reason,
+            });
+            pending.store(true, Ordering::Release);
+        })
+    }
+
+    /// Hand changed storage to the storage writer thread, so a killed shell
+    /// loses at most the last interval and no disk sync runs on this thread.
+    pub(super) fn schedule_storage_write(&self) {
+        crate::storage::schedule_write(&self.storage, self.storage_diagnostic_sink());
+    }
+
     pub(super) fn current_self_table(&mut self) -> Result<Table, ScriptError> {
         if let Some(table) = &self.cached_self_table {
             return Ok(table.clone());
@@ -290,26 +312,14 @@ impl ScriptContext {
         .map_err(lua_err)?;
         meta.set("generation", self.generation).map_err(lua_err)?;
         current_self.set("meta", meta).map_err(lua_err)?;
-        let storage_diagnostics = Arc::clone(&self.shared_diagnostics);
-        let storage_module_id = self.module_id.clone();
         let tracked_storage_keys = Arc::clone(&self.tracked_storage_keys);
         let tracking_storage_reads = Arc::clone(&self.tracking_storage_reads);
         let changed_storage_keys = Arc::clone(&self.changed_storage_keys);
         let pending_storage_side_channels = Arc::clone(&self.pending_side_channels);
-        let pending_storage_diagnostics = Arc::clone(&self.pending_side_channels);
         let storage = create_lua_storage_table(
             self.lua(),
             Arc::clone(&self.storage),
-            Arc::new(move |reason| {
-                pending_storage_diagnostics.store(true, Ordering::Release);
-                storage_diagnostics.lock().unwrap().push(ScriptDiagnostic {
-                    module_id: storage_module_id.clone(),
-                    category: ScriptDiagnosticCategory::Storage,
-                    interface: "self.storage".to_string(),
-                    requested_version: None,
-                    reason,
-                });
-            }),
+            self.storage_diagnostic_sink(),
             Arc::new(move |key| {
                 if tracking_storage_reads.load(Ordering::Acquire) {
                     tracked_storage_keys.lock().unwrap().insert(key.to_string());
@@ -422,8 +432,11 @@ impl ScriptContext {
         actions
     }
 
+    /// Write changed storage to disk now, on the calling thread. While the
+    /// component runs, [`Self::schedule_storage_write`] does it in the
+    /// background instead.
     pub fn flush_storage(&mut self) {
-        let result = self.storage.lock().unwrap().flush_if_dirty();
+        let result = crate::storage::flush_shared(&self.storage);
         if let Err(error) = result {
             self.diagnostics.push(ScriptDiagnostic {
                 module_id: self.module_id.clone(),
