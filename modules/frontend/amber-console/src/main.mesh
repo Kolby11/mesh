@@ -67,6 +67,12 @@ busy = false
 -- strip repaints twice a second instead of every frame.
 task.every(530, function() cursor_on = not cursor_on end)
 
+-- A service nothing has read yet looks unavailable to the handler that reads
+-- it first, so what the commands need is read at setup.
+desks = computed(workspaces.status)
+sound = computed(audio.volume)
+player = computed(media.now_playing)
+
 catalog = computed(function()
     local source = #apps.installed > 0 and apps.installed or apps.apps
     local rows = {}
@@ -210,20 +216,22 @@ local function run(command)
     elseif verb == "ws" then
         local id = tonumber(rest)
         if not id then return fail(t("prompt.bad_ws")) end
-        if not workspaces.focus(id) then return fail(t("prompt.no_wm")) end
+        if not desks.available then return fail(t("prompt.no_wm")) end
+        workspaces.focus(id)
         console_open = false
     elseif verb == "vol" then
         local level = tonumber(rest)
         if not level then return fail(t("prompt.bad_vol")) end
-        if not audio.set(level) then return fail(t("prompt.no_audio")) end
+        if not sound.available then return fail(t("prompt.no_audio")) end
+        audio.set(level)
         show_lines(t("prompt.vol_title"), { t("prompt.vol_set", { value = tostring(math.clamp(level, 0, 100)) }) })
     elseif verb == "mute" then
-        if not audio.toggle_mute() then return fail(t("prompt.no_audio")) end
+        if not sound.available then return fail(t("prompt.no_audio")) end
+        audio.toggle_mute()
         console_open = false
     elseif verb == "play" or verb == "pause" or verb == "next" or verb == "prev" then
-        local reached
-        if verb == "next" then reached = media.next() elseif verb == "prev" then reached = media.previous() else reached = media.toggle() end
-        if not reached then return fail(t("prompt.no_media")) end
+        if not player.available then return fail(t("prompt.no_media")) end
+        if verb == "next" then media.next() elseif verb == "prev" then media.previous() else media.toggle() end
         console_open = false
     else
         local target = verb == "run" and (rest or "") or command
