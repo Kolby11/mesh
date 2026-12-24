@@ -205,6 +205,7 @@ impl Shell {
         let was_unhealthy = runtime.quarantined || runtime.failure_count != 0;
         runtime.clear_failure_state();
         runtime.component.clear_runtime_failure();
+        self.lift_effect_quarantine(index);
         if was_unhealthy {
             self.invalidate_debug_snapshot_cache();
             let another_instance_unhealthy = self.components.iter().any(|other| {

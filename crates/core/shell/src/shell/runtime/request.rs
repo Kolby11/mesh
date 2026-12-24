@@ -96,14 +96,15 @@ struct EffectFrameBudget {
     bytes: usize,
     source_counts: HashMap<EffectSource, usize>,
     source_bytes: HashMap<EffectSource, usize>,
-    /// Sources that exceeded their budget this frame; the rest decay.
+    /// Sources that exceeded their budget this frame. They run nothing more in
+    /// it, so a small effect cannot overtake the large one that was deferred.
     over_budget: HashSet<EffectSource>,
 }
 
 #[derive(Debug, Default)]
 pub(in crate::shell) struct EffectSchedulerReport {
     deferred: usize,
-    dropped: usize,
+    pub(in crate::shell) dropped: usize,
     cycle_breaks: usize,
     transaction_budget_exceeded: usize,
     source_budget_exceeded: usize,
@@ -118,7 +119,9 @@ pub(in crate::shell) struct EffectScheduler {
     ready_sources: VecDeque<EffectSource>,
     deferred: VecDeque<ScheduledEffect>,
     next_transaction_id: u64,
-    transaction_counts: HashMap<u64, usize>,
+    /// Effects run per transaction and source: one loop turn can carry the
+    /// requests of every source in a single transaction.
+    transaction_counts: HashMap<(u64, EffectSource), usize>,
     causal_counts: HashMap<(u64, EffectSource, u64), usize>,
     source_budget_violations: HashMap<EffectSource, u32>,
     quarantined_sources: HashSet<EffectSource>,
@@ -254,10 +257,24 @@ impl EffectScheduler {
     fn begin_frame(&mut self) {
         self.frame = Some(EffectFrameBudget::default());
         self.report = EffectSchedulerReport::default();
-        let deferred = std::mem::take(&mut self.deferred);
-        for effect in deferred {
+        // Deferred effects were requested before anything queued since.
+        let mut queues = std::mem::take(&mut self.queues);
+        let ready = std::mem::take(&mut self.ready_sources);
+        for effect in std::mem::take(&mut self.deferred) {
             self.enqueue_with_context(effect);
         }
+        for source in ready {
+            for effect in queues.remove(&source).unwrap_or_default() {
+                self.enqueue_with_context(effect);
+            }
+        }
+    }
+
+    /// Let a recovered or removed runtime's sources run effects again.
+    fn lift_quarantine(&mut self, matches: impl Fn(&EffectSource) -> bool) {
+        self.quarantined_sources.retain(|source| !matches(source));
+        self.source_budget_violations
+            .retain(|source, _| !matches(source));
     }
 
     fn next_effect(&mut self) -> Option<ScheduledEffect> {
@@ -301,19 +318,20 @@ impl EffectScheduler {
                 .copied()
                 .unwrap_or_default();
             let source_bytes = frame.source_bytes.get(&source).copied().unwrap_or_default();
-            if source_count >= MAX_EFFECTS_PER_SOURCE_PER_FRAME
-                || source_bytes.saturating_add(weight) > MAX_EFFECT_BYTES_PER_SOURCE_PER_FRAME
+            // A source's first effect of a frame runs whatever its size, or
+            // one larger than the source's share could never run at all.
+            let over_bytes = source_count > 0
+                && source_bytes.saturating_add(weight) > MAX_EFFECT_BYTES_PER_SOURCE_PER_FRAME;
+            if frame.over_budget.contains(&source)
+                || source_count >= MAX_EFFECTS_PER_SOURCE_PER_FRAME
+                || over_bytes
             {
+                let first_violation = frame.over_budget.insert(source.clone());
                 self.deferred.push_back(effect);
                 self.defer_source(&source);
                 self.report.source_budget_exceeded =
                     self.report.source_budget_exceeded.saturating_add(1);
-                if source.is_core() {
-                    self.report.deferred = self.deferred.len();
-                    continue;
-                }
-                let frame = self.frame.as_mut().expect("scheduler frame must be active");
-                if !frame.over_budget.insert(source.clone()) {
+                if source.is_core() || !first_violation {
                     self.report.deferred = self.deferred.len();
                     continue;
                 }
@@ -334,7 +352,7 @@ impl EffectScheduler {
 
             let transaction_count = self
                 .transaction_counts
-                .entry(effect.context.transaction_id)
+                .entry((effect.context.transaction_id, source.clone()))
                 .or_default();
             if *transaction_count >= MAX_EFFECTS_PER_TRANSACTION {
                 self.drop_causal_chain(&effect.context);
@@ -382,7 +400,7 @@ impl EffectScheduler {
             .flat_map(|queue| queue.iter().map(|effect| effect.context.transaction_id))
             .collect::<HashSet<_>>();
         self.transaction_counts
-            .retain(|transaction_id, _| live_transactions.contains(transaction_id));
+            .retain(|(transaction_id, _), _| live_transactions.contains(transaction_id));
         self.causal_counts
             .retain(|(transaction_id, _, _), _| live_transactions.contains(transaction_id));
         self.blocked_causal_chains
@@ -443,31 +461,17 @@ impl EffectScheduler {
     }
 
     fn drop_causal_chain(&mut self, context: &EffectContext) {
-        self.ready_sources
-            .retain(|source| source != &context.source);
         if let Some(queue) = self.queues.remove(&context.source) {
-            self.report.dropped = self.report.dropped.saturating_add(
-                queue
-                    .iter()
-                    .filter(|effect| effect.context.transaction_id == context.transaction_id)
-                    .count(),
-            );
-            self.record_dropped(
-                queue
-                    .iter()
-                    .filter(|effect| effect.context.transaction_id == context.transaction_id),
-            );
-            self.deferred.extend(
-                queue
-                    .into_iter()
-                    .filter(|effect| effect.context.transaction_id != context.transaction_id),
-            );
-            if self
-                .deferred
-                .iter()
-                .any(|effect| effect.context.source == context.source)
-            {
-                self.ready_sources.push_back(context.source.clone());
+            let (dropped, kept): (VecDeque<_>, VecDeque<_>) = queue
+                .into_iter()
+                .partition(|effect| effect.context.transaction_id == context.transaction_id);
+            self.report.dropped = self.report.dropped.saturating_add(dropped.len());
+            self.record_dropped(&dropped);
+            if kept.is_empty() {
+                self.ready_sources
+                    .retain(|source| source != &context.source);
+            } else {
+                self.queues.insert(context.source.clone(), kept);
             }
         }
         let (dropped, kept): (VecDeque<_>, VecDeque<_>) = std::mem::take(&mut self.deferred)
@@ -899,8 +903,29 @@ impl Shell {
         }
     }
 
+    /// Undo [`report_effect_scheduler`](Self::report_effect_scheduler)'s
+    /// quarantine for a component that recovered. It is matched to its sources
+    /// the same way: by runtime, or by module when no mounted component has the
+    /// source's runtime id.
+    pub(in crate::shell) fn lift_effect_quarantine(&mut self, index: usize) {
+        let Some(runtime) = self.components.get(index) else {
+            return;
+        };
+        let module_id = runtime.component.id();
+        let components = &self.components;
+        self.effect_scheduler.lift_quarantine(|source| {
+            source.runtime_id == components[index].surface_id
+                || (source.module_id == module_id
+                    && !components
+                        .iter()
+                        .any(|other| other.surface_id == source.runtime_id))
+        });
+    }
+
     /// Drop queued effects issued by one runtime, answering their calls.
     pub(in crate::shell) fn discard_runtime_effects(&mut self, runtime_id: &str) {
+        self.effect_scheduler
+            .lift_quarantine(|source| source.runtime_id == runtime_id);
         for call_id in self.effect_scheduler.discard_runtime(runtime_id) {
             self.settle_core_service_call(call_id, Err("the calling component was removed".into()));
         }
@@ -2522,6 +2547,7 @@ impl Shell {
                             self.complete_service_call_route(parked.call_id, &status, &response);
                         }
                     }
+                    response
                 } else {
                     let state =
                         self.command_throttle
@@ -4571,6 +4597,80 @@ mod tests {
                 trigger.context.transaction_id
             );
             assert_eq!(followup.context.depth, 1);
+        }
+    }
+
+    /// A request whose budget weight is a little over `bytes`.
+    fn heavy_request(name: &str, bytes: usize) -> CoreRequest {
+        position_request(&format!("{name}{}", "x".repeat(bytes)))
+    }
+
+    fn run_frame(scheduler: &mut EffectScheduler) -> (Vec<String>, EffectSchedulerReport) {
+        scheduler.begin_frame();
+        let mut ran = Vec::new();
+        while let Some(effect) = scheduler.next_effect() {
+            if let CoreRequest::PositionSurface { surface_id, .. } = effect.request {
+                ran.push(surface_id.trim_end_matches('x').to_string());
+            }
+        }
+        (ran, scheduler.finish_frame())
+    }
+
+    #[test]
+    fn effect_scheduler_runs_an_effect_larger_than_its_sources_share() {
+        for module in ["@test/heavy", CORE_EFFECT_MODULE] {
+            let mut scheduler = EffectScheduler::default();
+            let source = scheduler_source(module, "heavy");
+            for _ in 0..MAX_SOURCE_BUDGET_VIOLATIONS + 1 {
+                scheduler.enqueue_batch([(heavy_request("big", 100 * 1024), source.clone())]);
+                let (ran, report) = run_frame(&mut scheduler);
+                assert_eq!(ran, ["big"]);
+                assert!(report.quarantined_sources.is_empty());
+                assert!(!scheduler.has_pending());
+            }
+        }
+    }
+
+    #[test]
+    fn effect_scheduler_keeps_a_sources_order_across_frames() {
+        let mut scheduler = EffectScheduler::default();
+        let source = scheduler_source("@test/order", "order");
+        scheduler.enqueue_batch([
+            (position_request("first"), source.clone()),
+            (heavy_request("show", 100 * 1024), source.clone()),
+            (position_request("small"), source.clone()),
+        ]);
+        assert_eq!(run_frame(&mut scheduler).0, ["first"]);
+        scheduler.enqueue_batch([(position_request("hide"), source)]);
+        assert_eq!(run_frame(&mut scheduler).0, ["show"]);
+        assert_eq!(run_frame(&mut scheduler).0, ["small", "hide"]);
+    }
+
+    #[test]
+    fn effect_scheduler_budgets_a_transaction_per_source() {
+        let mut scheduler = EffectScheduler::default();
+        let requests = (0..60).flat_map(|index| {
+            (0..5).map(move |source| {
+                (
+                    position_request(&format!("{source}-{index}")),
+                    scheduler_source(&format!("@test/{source}"), &source.to_string()),
+                )
+            })
+        });
+        scheduler.enqueue_batch(requests);
+        let (ran, report) = run_frame(&mut scheduler);
+        assert_eq!(ran.len(), 300);
+        assert_eq!(report.dropped, 0);
+        for source in 0..5 {
+            let own = ran
+                .iter()
+                .filter(|name| name.starts_with(&format!("{source}-")))
+                .cloned()
+                .collect::<Vec<_>>();
+            let expected = (0..60)
+                .map(|index| format!("{source}-{index}"))
+                .collect::<Vec<_>>();
+            assert_eq!(own, expected);
         }
     }
 
