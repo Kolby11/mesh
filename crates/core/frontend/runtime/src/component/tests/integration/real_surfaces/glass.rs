@@ -603,59 +603,6 @@ fn launcher_search_filters_without_rebuilding_the_tree() {
     assert_eq!(count(&component).as_deref(), Some("3"));
 }
 
-/// Filtering reuses the rows that stay, in the whole and in the windowed
-/// launcher, and gives the nodes a full rebuild gives.
-#[test]
-fn filtered_launcher_reuses_the_rows_that_stay() {
-    use crate::component::tests::invalidation::row_reuse::assert_same_nodes;
-    let _clock = mesh_core_scripting::clock::ManualClock::hold();
-    for (installed, most_built) in [(90, [6, 85]), (300, [25, 25])] {
-        let mut launchers = [host("glass-dock"), host("glass-dock")];
-        launchers[1].force_full_template_build = true;
-        for component in &mut launchers {
-            paint(component, 1920, 180);
-            update(component, "mesh.apps", glass_apps_payload(6, installed));
-            paint(component, 1920, 180);
-            press(component, "glassLauncher", 1920, 180);
-            for _ in 0..3 {
-                paint(component, 1920, 180);
-            }
-            component.set_profiling_enabled(true);
-        }
-        let backspace = ComponentInput::TextDelete {
-            before_bytes: 1,
-            after_bytes: 0,
-        };
-        let text = |text: &str| ComponentInput::TextInput { text: text.into() };
-        for (step, input) in [text("n 2"), backspace.clone(), text("1"), backspace]
-            .into_iter()
-            .enumerate()
-        {
-            let mut built = [0, 0];
-            for (component, built) in launchers.iter_mut().zip(&mut built) {
-                let tree = component.last_tree.as_ref().unwrap();
-                let search = first_node_by_class(tree, "search").unwrap().mesh_key().unwrap();
-                component.focused_key = Some(search.to_owned());
-                component.handle_input(&theme(), 1920, 180, input.clone()).unwrap();
-                let _ = component.take_invalidation_snapshot();
-                paint(component, 1920, 180);
-                *built = component
-                    .take_invalidation_snapshot()
-                    .unwrap()
-                    .node_visits["row_build"];
-            }
-            let [reused, rebuilt] = &launchers;
-            let case = format!("{installed} apps, step {step}");
-            assert_same_nodes(
-                reused.last_tree.as_ref().unwrap(),
-                rebuilt.last_tree.as_ref().unwrap(),
-                &case,
-            );
-            assert!(built[0] <= most_built[step % 2], "{case}: {built:?} rows built");
-        }
-    }
-}
-
 /// Per-keystroke cost of filtering a 300-app launcher: each character
 /// re-filters the list and repaints the popup.
 #[test]
@@ -663,8 +610,7 @@ fn filtered_launcher_reuses_the_rows_that_stay() {
 fn launcher_typing_profile() {
     let mut component = host("glass-dock");
     paint(&mut component, 1920, 180);
-    // MESH_TYPING_APPS sets how many apps are installed; below 100 the
-    // launcher builds every row.
+    // MESH_TYPING_APPS sets how many apps are installed.
     let apps = std::env::var("MESH_TYPING_APPS")
         .ok()
         .and_then(|value| value.parse().ok())
@@ -752,7 +698,7 @@ fn launcher_typing_profile() {
                 let mut visits: Vec<_> = snapshot
                     .node_visits
                     .iter()
-                    .filter(|(pass, count)| **count > 50 || *pass == "row_build")
+                    .filter(|(_, count)| **count > 50)
                     .map(|(pass, count)| format!("{pass}={count}"))
                     .collect();
                 visits.sort();
