@@ -32,6 +32,10 @@ pub(super) enum DisclosureReason {
     Focus,
     /// The compositor dismissed the popup surface.
     Dismiss,
+    /// The text of a combobox field changed.
+    Input,
+    /// A combobox committed an option or its text.
+    Commit,
 }
 
 impl DisclosureReason {
@@ -45,6 +49,8 @@ impl DisclosureReason {
             Self::Outside => "outside",
             Self::Focus => "focus",
             Self::Dismiss => "dismiss",
+            Self::Input => "input",
+            Self::Commit => "commit",
         }
     }
 }
@@ -210,9 +216,31 @@ impl DisclosureRegistry {
             .remove(&(trigger_key.to_owned(), key.to_owned()))
     }
 
+    /// A combobox field is not a button: its keys belong to
+    /// [`super::input::ComboboxKey`] handling, so it is never returned here.
     fn trigger_disclosure(&self, trigger_key: &str) -> Option<(&String, &Disclosure)> {
-        self.managed()
-            .find(|(_, disclosure)| disclosure.trigger_key == trigger_key)
+        self.managed().find(|(_, disclosure)| {
+            disclosure.trigger_key == trigger_key && disclosure.open_on != PopoverOpenOn::Combobox
+        })
+    }
+
+    pub(super) fn popover_for_trigger(
+        &self,
+        trigger_key: &str,
+        open_on: PopoverOpenOn,
+    ) -> Option<String> {
+        self.entries
+            .iter()
+            .find(|(_, disclosure)| {
+                disclosure.trigger_key == trigger_key && disclosure.open_on == open_on
+            })
+            .map(|(key, _)| key.clone())
+    }
+
+    pub(super) fn is_open(&self, popover_key: &str) -> bool {
+        self.entries
+            .get(popover_key)
+            .is_some_and(|disclosure| disclosure.open)
     }
 }
 
@@ -246,7 +274,7 @@ pub(super) fn node_matches_reference(node: &WidgetNode, reference: &str) -> bool
         })
 }
 
-fn find_key_by_reference<'a>(node: &'a WidgetNode, reference: &str) -> Option<&'a str> {
+pub(super) fn find_key_by_reference<'a>(node: &'a WidgetNode, reference: &str) -> Option<&'a str> {
     if node_matches_reference(node, reference) {
         return node.mesh_key();
     }
@@ -263,8 +291,15 @@ fn subtree_contains_key(node: &WidgetNode, key: &str) -> bool {
             .any(|child| subtree_contains_key(child, key))
 }
 
-fn collect_popovers<'a>(node: &'a WidgetNode, out: &mut Vec<&'a WidgetNode>) {
+fn collect_popovers<'a>(
+    node: &'a WidgetNode,
+    out: &mut Vec<&'a WidgetNode>,
+    comboboxes: &mut Vec<&'a WidgetNode>,
+) {
     mesh_core_elements::frame_work::visit(mesh_core_elements::frame_work::Pass::DisclosureRefresh);
+    if node.attributes.contains_key(Prop::Listbox) {
+        comboboxes.push(node);
+    }
     let hover_menu = source_element_tag(node) == "menu"
         && node
             .attributes
@@ -275,7 +310,7 @@ fn collect_popovers<'a>(node: &'a WidgetNode, out: &mut Vec<&'a WidgetNode>) {
         out.push(node);
     }
     for child in &node.children {
-        collect_popovers(child, out);
+        collect_popovers(child, out, comboboxes);
     }
 }
 
@@ -284,7 +319,8 @@ impl FrontendSurfaceComponent {
     /// built or patched tree. Pointer and deadline state carries over.
     pub(super) fn refresh_disclosures(&mut self, tree: &WidgetNode) {
         let mut popovers = Vec::new();
-        collect_popovers(tree, &mut popovers);
+        let mut comboboxes = Vec::new();
+        collect_popovers(tree, &mut popovers, &mut comboboxes);
         let mut previous = std::mem::take(&mut self.disclosures.entries);
         let mut newly_open_triggers = Vec::new();
         for popover in popovers {
@@ -351,6 +387,7 @@ impl FrontendSurfaceComponent {
         for trigger_key in newly_open_triggers {
             self.hide_trigger_tooltip(&trigger_key);
         }
+        self.refresh_comboboxes(tree, comboboxes);
     }
 
     fn hide_trigger_tooltip(&mut self, trigger_key: &str) {
@@ -605,8 +642,10 @@ impl FrontendSurfaceComponent {
         let Some((popover_key, trigger_key)) = target else {
             return Ok(None);
         };
-        self.embedded_popover_return_focus = Some(trigger_key);
-        self.pending_embedded_popover_focus_restore = Some(self.focus_visible_key.is_some());
+        if focused != trigger_key {
+            self.embedded_popover_return_focus = Some(trigger_key);
+            self.pending_embedded_popover_focus_restore = Some(self.focus_visible_key.is_some());
+        }
         self.set_disclosure_open(tree, &popover_key, false, DisclosureReason::Escape)
             .map(Some)
     }
@@ -723,6 +762,7 @@ impl FrontendSurfaceComponent {
         let Some(popover) = find_node_by_key(tree, popover_key) else {
             return Ok(Vec::new());
         };
+        let mut combobox = false;
         if let Some(disclosure) = self.disclosures.entries.get_mut(popover_key) {
             disclosure.close_at = None;
             disclosure.open_at = None;
@@ -730,14 +770,16 @@ impl FrontendSurfaceComponent {
                 return Ok(Vec::new());
             }
             disclosure.open = open;
+            combobox = disclosure.open_on == PopoverOpenOn::Combobox;
             if open {
                 let trigger_key = disclosure.trigger_key.clone();
                 self.hide_trigger_tooltip(&trigger_key);
             }
         }
         // A popover the user opens takes focus however they opened it; one
-        // that hover reveals leaves focus where it is.
-        if open {
+        // that hover reveals leaves focus where it is, and a combobox popup
+        // never takes it from the field.
+        if open && !combobox {
             let visible = match reason {
                 DisclosureReason::Trigger => Some(false),
                 DisclosureReason::Keyboard => Some(true),
@@ -767,6 +809,9 @@ impl FrontendSurfaceComponent {
             "reason": reason.as_str(),
         });
         requests.extend(self.call_resolved_node_handler(popover, "openchange", &[event])?);
+        if combobox && !open {
+            requests.extend(self.combobox_popup_closed(popover_key, reason)?);
+        }
         Ok(requests)
     }
 }

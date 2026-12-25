@@ -169,7 +169,7 @@ Text and numeric controls use one native runtime input path. Source tags configu
 | `number-input` | Input with numeric `min`, `max`, `step`, and `value` diagnostics. |
 | `stepper` | Numeric input with stepper source semantics and default step metadata. |
 
-Text inputs support `value`, `placeholder`, `disabled`, `readonly`, `required`, `invalid`, `oninput`, and `onchange`. Runtime edits dispatch `oninput` for immediate value updates and keep `onchange` compatibility for committed/current value handlers. When the script stores the typed text in the state `value` is bound to and later changes that state, the new value replaces the typed text, even if both happen before the next paint. Text the script does not store stays in the field.
+Text inputs support `value`, `placeholder`, `disabled`, `readonly`, `required`, `invalid`, `oninput`, and `onchange`, plus `listbox`, `must-match`, `autoselect` and `onselect` when used as an [editable combobox](#editable-combobox). Runtime edits dispatch `oninput` for immediate value updates and keep `onchange` compatibility for committed/current value handlers. When the script stores the typed text in the state `value` is bound to and later changes that state, the new value replaces the typed text, even if both happen before the next paint. Text the script does not store stays in the field.
 Masked inputs interpret selection and caret offsets in source UTF-8 bytes, then
 map valid character boundaries to displayed mask positions; invalid offsets
 are ignored.
@@ -277,6 +277,7 @@ popover in different components need no forwarded events:
 | `manual` (default) | script writes `open` | script writes `open` |
 | `hover` | pointer enters the trigger | 400 ms after the pointer leaves trigger and popup; re-entering either cancels |
 | `click` | press on the trigger | press on the trigger again |
+| `combobox` | typing or an arrow key in the anchored text field | a commit; see [Editable combobox](#editable-combobox) |
 
 Both managed modes also:
 
@@ -298,7 +299,8 @@ pointer motion came before it.
 The controller never keeps its own copy of `open`. It writes a bare
 `open={variable}` binding in the owning component, then dispatches
 `openchange` with `{ open, reason }`, where `reason` is one of `hover`, `leave`,
-`trigger`, `keyboard`, `escape`, `outside`, `focus` or `dismiss`. Any other `open`
+`trigger`, `keyboard`, `escape`, `outside`, `focus`, `dismiss`, `input` or `commit`
+(the last two from a combobox). Any other `open`
 expression is left alone, so `onopenchange` is then the only channel. Scripts
 may still write `open` directly; the controller picks the change up on the next
 frame.
@@ -310,6 +312,74 @@ not maintain `aria-expanded` or `data-tooltip-disabled` themselves.
 Use `grab="hover"` or omit `grab` for hover-open menus. Hover popovers do not take a compositor grab because an `xdg_popup` grab requires a recent click serial; `open-on="hover"` handles dismissal while the pointer crosses from trigger to popup. Use `grab="click"` only for click-open popovers that should use compositor outside-click dismissal and keyboard focus ownership. On Hyprland the grab is a `hyprland_focus_grab_v1` whitelisting the popup and its parent rather than an `xdg_popup` grab: Hyprland does not return pointer focus to the parent after a grabbed popup closes, so the next click on the trigger would be lost. A press outside both surfaces dismisses the popup; presses on the parent reach it, and the core closes the popover as for any outside press.
 
 Popover promotion depends on the compositor protocols MESH already targets: `wlr-layer-shell-v1` plus `xdg_popup` support via layer-shell `get_popup`. This is expected on wlroots-family compositors, KDE, and Hyprland. GNOME does not expose layer-shell as a stable target, so GNOME support remains outside the current shell compatibility boundary rather than a separate popover fallback requirement.
+
+### Editable combobox
+
+A text field that filters and picks from a list is a combobox. Point the field
+at a list box and core supplies the keyboard, input-method, focus and semantic
+behaviour ([10 §1.1](../spec/10-keyboard.md#11-editable-combobox)); the script
+only filters and reacts to the choice.
+
+```xml
+<search ref="city" listbox="cityResults" must-match="true" autoselect="true"
+    value={query} oninput={onQuery} onselect={onCity} aria-label={t("city.search")} />
+<popover open={open} anchor-ref="city" open-on="combobox" anchor="bottom-left" gravity="bottom-right"
+    aria-label={t("city.results")}>
+  <scroll class="city-scroll">
+    <list ref="cityResults" role="listbox" busy={loading} aria-label={t("city.results")}>
+      {#for city in results key={city.id} window=30}
+        <list-item class="city-row" value={city.id} label={city.name} disabled={city.closed}>
+          <text>{city.name}</text>
+          <text class="city-country" aria-hidden="true">{city.country}</text>
+        </list-item>
+      {/for}
+      <empty-state hidden={loading or #results > 0}>{t("city.none")}</empty-state>
+    </list>
+  </scroll>
+</popover>
+```
+
+```luau
+function onQuery(text)      -- committed text only; never preedit
+    query = text
+    loading = true
+    search(text)            -- results may arrive later and replace the list
+end
+
+function onCity(event)      -- { value, label, text, reason }
+    if event.value then choose(event.value) end
+end
+```
+
+```css
+list-item { border-radius: 8px; }
+.city-row:hover { background: var(--color-surface-container-high); }
+.city-row:focus-visible { outline: 2px solid var(--color-primary); }
+```
+
+| Attribute | On | Meaning |
+| --- | --- | --- |
+| `listbox` | any text field | `ref` (or `id`) of the list box; makes the field a combobox |
+| `must-match` | the field | Only an option can be committed; Enter commits no free text, and uncommitted text reverts on Escape or when the field is left. Default: free text |
+| `autoselect` | the field | The first enabled option is active whenever none is (type, then Enter picks the top result) |
+| `role="listbox"` | the list | Marks the list box; its `list-item`s become options, counted and positioned |
+| `value` | each option | Stable identity: the active option follows it when results change. Defaults to the option's accessible name |
+| `label` | each option | Text written into the field on commit. Defaults to the option's accessible name |
+| `busy` | the list box | Results are loading: `autoselect` waits and Enter does not commit a result it picked earlier |
+| `open-on="combobox"` | a popover anchored to the field | The popup opens on typing and arrows and closes on commit, Escape, outside press and focus leaving |
+
+The active option matches `:focus-visible` but not `:focus`, so give rows one
+focus style and it serves both Tab focus and the combobox. Put the base
+`list-item {}` rule before class rules: MESH has no specificity. An option may
+keep its own `onactivate`/`onclick`; it runs for a click and for Enter alike,
+before `onselect`.
+
+Without a popover the list box is always shown, which suits a launcher or
+command palette whose field and results share one panel (`@mesh/phosphor-rail`'s
+launcher). `event.reason` is `enter`, `tab` or `click`. A free-text field also
+calls `onselect` with `value = nil` when Enter commits its text. Set
+`selected` on the option that is the current value; it is independent of the
+active option.
 
 ### Shared context menu and dialog
 

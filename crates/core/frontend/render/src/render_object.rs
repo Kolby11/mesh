@@ -663,6 +663,9 @@ fn accessibility_role_slot(
         AccessibilityRole::Separator => 19,
         AccessibilityRole::TabList => 20,
         AccessibilityRole::Heading => 21,
+        AccessibilityRole::Combobox => 22,
+        AccessibilityRole::ListBox => 23,
+        AccessibilityRole::Option => 24,
         AccessibilityRole::Custom(value) => {
             let previous = match previous {
                 Some(AccessibilityRoleSlot::Custom(value)) => Some(value),

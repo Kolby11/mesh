@@ -23,7 +23,7 @@ pub(super) struct PressedHandlerSnapshot {
 }
 
 impl PressedHandlerSnapshot {
-    fn from_node(node: &WidgetNode, event_name: &str) -> Option<Self> {
+    pub(super) fn from_node(node: &WidgetNode, event_name: &str) -> Option<Self> {
         if let Some(call) = node.event_handler_calls.get(event_name) {
             return Some(Self {
                 handler: call.handler.clone(),
@@ -190,7 +190,20 @@ impl FrontendSurfaceComponent {
         self.call_resolved_node_handler(node, name, &[event])
     }
 
+    /// Tell an input's handlers its text changed. A combobox field opens its
+    /// popup first, so the handlers may close it again.
     pub(super) fn dispatch_text_input_value_handlers(
+        &mut self,
+        tree: &WidgetNode,
+        input_key: &str,
+        value: &str,
+    ) -> Result<Vec<CoreRequest>, ComponentError> {
+        let mut requests = self.combobox_text_edited(tree, input_key)?;
+        requests.extend(self.dispatch_input_value_handlers(tree, input_key, value)?);
+        Ok(requests)
+    }
+
+    fn dispatch_input_value_handlers(
         &mut self,
         tree: &WidgetNode,
         input_key: &str,
@@ -531,7 +544,7 @@ impl FrontendSurfaceComponent {
             .unwrap_or_else(|| Ok(Vec::new()))
     }
 
-    fn call_pressed_handler(
+    pub(super) fn call_pressed_handler(
         &mut self,
         handler: &PressedHandlerSnapshot,
         event_arg: serde_json::Value,

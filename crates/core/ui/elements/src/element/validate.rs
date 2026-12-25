@@ -70,7 +70,8 @@ pub(super) fn validate_known_attribute_value(
         }
         (
             "input" | "textarea" | "search" | "password" | "number-input" | "stepper",
-            "disabled" | "readonly" | "required" | "invalid" | "multiline" | "masked",
+            "disabled" | "readonly" | "required" | "invalid" | "multiline" | "masked"
+            | "must-match" | "autoselect",
         ) => validate_bool_attribute(tag, name, value),
         (
             "select" | "option" | "checkbox" | "switch" | "radio" | "radio-group" | "menu"

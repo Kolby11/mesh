@@ -3032,6 +3032,9 @@ impl FrontendSurfaceComponent {
         if structure_rebuilt || disclosure_change {
             self.refresh_disclosures(&tree);
         }
+        if !self.comboboxes.is_empty() {
+            self.reconcile_combobox(&tree);
+        }
         #[cfg(test)]
         {
             self.style_animation_passes += u64::from(run_style_animation_pass);

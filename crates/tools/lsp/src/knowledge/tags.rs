@@ -260,6 +260,21 @@ const TEXT_INPUT_ELEMENT_ATTRS: &[AttrDef] = &[
         description: "Input type: text | password | number | email | url | search",
         values: &["text", "password", "number", "email", "url", "search"],
     },
+    AttrDef {
+        name: "listbox",
+        description: "Makes the field an editable combobox: the ref of the list (role=\"listbox\") whose list-item options it navigates and commits while focus stays in the field",
+        values: &[],
+    },
+    AttrDef {
+        name: "must-match",
+        description: "Combobox only: the field accepts one of its options; Enter commits no free text and uncommitted text reverts on Escape or when the field is left",
+        values: BOOL_VALUES,
+    },
+    AttrDef {
+        name: "autoselect",
+        description: "Combobox only: the first enabled option becomes the active one whenever none is, unless the list box is busy",
+        values: BOOL_VALUES,
+    },
 ];
 
 const RANGE_ELEMENT_ATTRS: &[AttrDef] = &[
@@ -847,8 +862,8 @@ static POPOVER_ATTRS: &[AttrDef] = &[
     },
     AttrDef {
         name: "open-on",
-        description: "Core disclosure behavior: hover (hover intent) or click (press toggles, outside press closes); manual leaves `open` to scripts",
-        values: &["manual", "hover", "click"],
+        description: "Core disclosure behavior: hover (hover intent), click (press toggles, outside press closes) or combobox (the anchor is a text field with `listbox`: typing and arrows open, focus stays in the field); manual leaves `open` to scripts",
+        values: &["manual", "hover", "click", "combobox"],
     },
     AttrDef {
         name: "constrain",

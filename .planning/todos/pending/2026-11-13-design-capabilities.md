@@ -32,7 +32,6 @@ render regressions. Keep all open tasks in docs/BACKLOG.md.
 | Safe area | Popup constraints and output geometry exist; no general component-facing safe-area contract was identified. | Expose authoritative surface-local usable insets, distinguishing compositor work area from occlusions; specify unsupported-data fallback, multi-output/rotation/scale and live invalidation without guessing global coordinates. |
 | Affordance | Native controls and theme state styling exist. | Module/theme examples and checks for hover/focus/pressed/disabled/busy, keyboard discoverability, contrast and non-color cues; no new affordance element. |
 | Optimistic updates | Existing backlog records Settings pending overrides masking snapshots indefinitely. | Extend that item with correlated requests, authoritative reconciliation, rollback/error, rapid edits, out-of-order responses and profile/unmount cancellation; keep domain optimism in modules. |
-| Combobox | `select` maps to ChoiceMenu; menus and popovers support navigation/typeahead. No editable combobox contract was identified. | Define an editable input plus listbox behavior contract: IME-safe filtering, active vs selected option, arrows/Enter/Escape/Tab, popup focus, async results, accessible relationships and virtualization. Reuse primitives where they enforce the contract. |
 | Progressive disclosure | `details`, popovers and managed open/close/focus behavior exist. | Verify collapsed descendants leave focus/semantic traversal correctly and lazy content cleans up safely; document nested disclosure and advanced-settings patterns rather than add a special DSL. |
 | Origin-aware animation | `transform-origin` and anchor-based popover placement exist. | Derive optional origin from resolved trigger/interaction geometry after edge constraints, including promoted popups, RTL, scaling and output changes; explicit authored origins remain supported. |
 | Stagger | Keyframe delays already exist. | Document stable-key list sequencing using ordinary expressions; fill any index/delay API gap and specify insertion/removal, cancellation, bounded delay and reduced motion. |
@@ -49,7 +48,7 @@ Evidence roots: `crates/core/ui/elements/src/{prop.rs,layout/lowering.rs,style/t
 ## Suggested dependency order
 
 Verify existing typography and interaction contracts first; add text metrics,
-wrapping and target/safe-area primitives next. Build combobox behavior and repair
-optimistic reconciliation independently. Establish animation cancellation and
+wrapping and target/safe-area primitives next. Repair optimistic reconciliation
+independently. Establish animation cancellation and
 resolved origins before shared-element coordination. Ship module/theme examples
 with each capability, with keyboard, reduced-motion, localization and scale checks.

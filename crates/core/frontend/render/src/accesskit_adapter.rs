@@ -184,6 +184,9 @@ fn role_for(role: &AccessibilityRole) -> Role {
         AccessibilityRole::TabPanel => Role::TabPanel,
         AccessibilityRole::Separator => Role::Splitter,
         AccessibilityRole::Heading => Role::Heading,
+        AccessibilityRole::Combobox => Role::EditableComboBox,
+        AccessibilityRole::ListBox => Role::ListBox,
+        AccessibilityRole::Option => Role::ListBoxOption,
         AccessibilityRole::Custom(_) => Role::GenericContainer,
     }
 }

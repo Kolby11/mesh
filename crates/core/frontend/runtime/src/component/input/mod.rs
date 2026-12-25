@@ -6,6 +6,8 @@ pub(in crate::component) use deferred_focus::DeferredScriptFocus;
 pub(in crate::component) use focus::FocusReveal;
 mod keyboard;
 pub(in crate::component) use keyboard::KeyHintState;
+mod combobox;
+pub(in crate::component) use combobox::{ComboboxKey, ComboboxRegistry};
 mod widgets;
 #[cfg(test)]
 mod behavior_tests;
@@ -345,8 +347,28 @@ impl FrontendSurfaceComponent {
             requests.extend(primitive);
             return Ok(requests);
         }
+        if let ComponentInput::KeyPressed { key, modifiers } = &input {
+            match self.combobox_key_pressed(tree, key, *modifiers)? {
+                ComboboxKey::Pass => {}
+                ComboboxKey::Done(handled) => {
+                    requests.extend(handled);
+                    self.clear_selection();
+                    self.invalidate_interaction_restyle();
+                    return Ok(requests);
+                }
+                ComboboxKey::Then(handled) => requests.extend(handled),
+            }
+        }
+        // Only real pointer motion moves a combobox's active option, so a
+        // list scrolling under a resting pointer leaves it alone.
+        let combobox_hover = (matches!(input, ComponentInput::PointerMove { .. })
+            && !self.comboboxes.is_empty())
+        .then(|| self.hovered_event_path.clone());
         if !self.disclosures.has_entries() {
             requests.extend(self.dispatch_component_input_with_tree(tree, input)?);
+            if combobox_hover.is_some_and(|path| path != self.hovered_event_path) {
+                self.combobox_pointer_moved(tree);
+            }
             return Ok(requests);
         }
         let primary = mesh_core_wayland::PRIMARY_POINTER_BUTTON;
@@ -421,6 +443,9 @@ impl FrontendSurfaceComponent {
         requests.extend(self.dispatch_component_input_with_tree(tree, input)?);
         if released {
             self.disclosure_pointer_released();
+        }
+        if combobox_hover.is_some_and(|path| path != self.hovered_event_path) {
+            self.combobox_pointer_moved(tree);
         }
         if let Some(previous_path) = previous_path
             && (previous_path != self.hovered_event_path || (previous_pos != self.hovered_pos && self.disclosures.pending_menu_open()))
@@ -548,9 +573,15 @@ impl FrontendSurfaceComponent {
                             .as_ref()
                             .map(|extents| extents as &dyn mesh_core_interaction::PaintedExtents),
                     );
+                    // A press in a combobox's list box leaves focus in its field.
+                    let keeps_focus = self.combobox_press_keeps_focus();
                     if let Some(target) = press_hit.target {
                         let node_key = target.key.to_owned();
-                        let focusable_key = press_hit.focusable.map(|hit| hit.key.to_owned());
+                        let focusable_key = if keeps_focus {
+                            self.focused_key.clone()
+                        } else {
+                            press_hit.focusable.map(|hit| hit.key.to_owned())
+                        };
                         self.pointer_down_id = Some(target.node.id);
                         self.pointer_down_bounds = Some(target.bounds);
                         self.pointer_down_target = Some(self.pressed_target_snapshot(
@@ -558,12 +589,20 @@ impl FrontendSurfaceComponent {
                             target.node,
                             target.bounds,
                         ));
-                        let focus_id = focusable_key
-                            .as_deref()
-                            .and_then(|key| find_node_by_key(tree, key).map(|node| node.id));
-                        let focus_visible = focusable_key
-                            .as_deref()
-                            .is_some_and(|key| self.pointer_focus_visible_for_key(tree, key));
+                        let focus_id = if keeps_focus {
+                            self.focused_id
+                        } else {
+                            focusable_key
+                                .as_deref()
+                                .and_then(|key| find_node_by_key(tree, key).map(|node| node.id))
+                        };
+                        let focus_visible = if keeps_focus {
+                            self.focus_visible_key.is_some()
+                        } else {
+                            focusable_key
+                                .as_deref()
+                                .is_some_and(|key| self.pointer_focus_visible_for_key(tree, key))
+                        };
                         self.stage_pointer_press(target.node.id, button, focus_id, focus_visible);
                         let mut requests = self.apply_focus_target_after_transaction(
                             tree,
@@ -641,6 +680,11 @@ impl FrontendSurfaceComponent {
                         if !requests.is_empty() {
                             return Ok(requests);
                         }
+                    } else if keeps_focus {
+                        self.pointer_down_id = None;
+                        self.pointer_down_bounds = None;
+                        self.pointer_down_target = None;
+                        self.active_slider_id = None;
                     } else {
                         self.release_pointer_and_focus(Some(button));
                         let requests =
@@ -738,6 +782,9 @@ impl FrontendSurfaceComponent {
                                     &[click_event],
                                 )?);
                             }
+                        }
+                        if !self.comboboxes.is_empty() {
+                            requests.extend(self.combobox_option_clicked(tree, &node_key)?);
                         }
                     }
                     self.pointer_down_id = None;

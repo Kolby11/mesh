@@ -83,6 +83,90 @@ surface** (`keyboard_mode` + runtime focus transfers, shell-owned).
   cannot be stolen: user overrides that would shadow them are ignored with a
   diagnostic.
 
+### 1.1 Editable combobox
+
+**Status: shipped**, except where marked.
+
+A text field becomes an editable combobox by naming a list box:
+`<input listbox="results">` with `<list ref="results" role="listbox">` holding
+`<list-item value="…">` options (any element with `role="option"` also counts).
+Every text field tag accepts it. Authoring is in the
+[elements guide](../frontend/elements.md#editable-combobox).
+
+**Why this is behavior on existing elements, not a `combobox` element.** By the
+admission test in [00 §4](00-philosophy.md#4-elements-enforce-shared-standards),
+core must own what a module cannot get right alone: focus that stays in the
+field while another node is presented as current, key routing that defers to an
+input method, an active option that survives the list being replaced, and the
+semantic relations between field, list box and option. None of that is editing,
+list layout or popup placement, which `input`, `list` and `popover` already
+own and which a new element would have to duplicate or wrap. So core adds one
+relation (`listbox`), two policies (`must-match`, `autoselect`), one disclosure
+mode (`open-on="combobox"`) and the controller behind them; the option rows,
+their content, the popup and their look stay ordinary markup that any theme
+restyles. Menus follow the same split (core traversal, authored content).
+
+**Focus and the active option.** Keyboard focus never leaves the field. Core
+keeps at most one *active option* for the focused field, identified by the
+option's `value`, and shows focus on it: the option matches `:focus-visible`
+without matching `:focus`, so the focus styling rows already have applies. A
+press inside the list box, or inside the field's popup, does not move focus.
+The active option is scrolled into view, and a windowed `{#for}` list keeps it
+built as it does a focused row.
+
+**Keys**, while no input method is composing:
+
+| Key | Effect |
+| --- | --- |
+| `ArrowDown` / `ArrowUp` | Open a closed popup. Move to the next/previous enabled option, wrapping at the ends; with none active, Down starts at the first and Up at the last. A windowed list that has more options past the built ones scrolls instead of wrapping. |
+| `PageDown` / `PageUp` | Move by one viewport of options less one, stopping at the ends. |
+| `Home` / `End` | First/last enabled option, once the user has moved into the list with an arrow, a Page key or the pointer. Before that they move the caret, as do `ArrowLeft`/`ArrowRight` always. |
+| `Alt+ArrowDown` / `Alt+ArrowUp` | Open / close the popup without changing the active option. |
+| `Enter` | Commit the active option. With none: a free-text field commits its text, a `must-match` field does nothing. |
+| `Escape` | Close an open popup. Otherwise clear a free-text field, or return a `must-match` field to its last committed text. With nothing to do it is an ordinary Escape. |
+| `Tab` | Commit the active option if the user moved to it, then move focus on. The popup closes. |
+| typing | Opens the popup (reason `input`) before `oninput` runs, so the handler may close it again. |
+
+Disabled and hidden options are skipped and cannot be committed. Keys the
+combobox handles are not delivered to the field's `onkeydown`.
+
+**Input methods.** While the field holds preedit text, arrows, Page keys,
+Home, End, Enter and Escape are left to the input method and do nothing here.
+`oninput` reports committed text only, so filtering never sees a half-composed
+syllable.
+
+**Results that change.** Options may be filtered, reordered or replaced at any
+time. The active option follows its `value`; when that option is gone or
+disabled there is no active option, rather than whichever row took its place.
+`autoselect` then makes the first enabled option active, but never while the
+list box is `busy`. Enter and Tab commit an option only after a frame has
+shown it as active, so a key that arrives with, or just after, the edit that
+changes the results cannot commit a row the user was not shown. While the list
+box is `busy`, an option `autoselect` picked is not committed either; one the
+user moved to still is. An empty list box commits nothing: a free-text field
+commits its text. Loading and empty content are ordinary children of the list
+box (`busy`, an `empty-state`).
+
+**Commit.** Committing an option runs that option's own `onactivate`/`onclick`,
+then the field's `onselect` with `{ value, label, text, reason }` (`reason` is
+`enter`, `tab` or `click`; `text` is what the field held), then writes the
+option's `label` (else its accessible name) into the field through `oninput`
+and `onchange`, exactly as typed text arrives, so a bound `value` stays the
+visible text. A free-text commit calls `onselect` with `value = nil`. Leaving
+a `must-match` field, or dismissing its popup by an outside press, returns it
+to its last committed text; the text it held when first focused counts as
+committed.
+
+**Popup.** A list box inside `<popover open-on="combobox">` anchored to the
+field is a promoted popover with the usual placement. It opens on typing and
+arrows, and closes on Escape, a commit (reason `commit`), an outside press,
+focus leaving the field and compositor dismissal. It never takes focus, and
+the field's Enter and Space keep their text meaning. Any other list box is
+always shown and the field is always expanded.
+
+**Target:** inline completion of the field's text from the active option, and
+multiple selection.
+
 ## 2. Keybind actions (`mesh.contributes.keybinds`)
 
 **Status: shipped.**
