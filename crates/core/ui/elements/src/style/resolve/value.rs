@@ -2,6 +2,7 @@ use super::StyleResolver;
 use super::cache::*;
 use super::index::*;
 use crate::style::parse::*;
+use crate::style::StyleVariables;
 #[cfg(test)]
 use crate::style::*;
 use mesh_core_component::style::{StyleValue, prop_variable_key};
