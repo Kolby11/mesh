@@ -323,6 +323,147 @@ fn a_module_mid_edit_keeps_its_last_valid_manifest() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// A module update that declares a runtime revision above this binary's, and
+/// uses a `kind` this binary cannot parse.
+fn write_update_for_a_newer_runtime(modules_dir: &std::path::Path, dir: &str, id: &str) -> u32 {
+    let required = RUNTIME_REVISION + 1;
+    fs::write(
+        modules_dir.join(dir).join("module.json"),
+        format!(
+            r#"{{"name":"{id}","version":"0.2.0",
+                "mesh":{{"apiVersion":"0.1","minRuntime":{required},"kind":"hologram"}}}}"#
+        ),
+    )
+    .unwrap();
+    required
+}
+
+#[test]
+fn an_update_for_a_newer_runtime_keeps_the_loaded_version() {
+    let root = temp_dir("runtime-held");
+    let modules_dir = root.join("modules");
+    write_frontend(&modules_dir, "alpha", "@me/alpha");
+    write_frontend(&modules_dir, "beta", "@me/beta");
+    fs::write(
+        root.join("module.json"),
+        r#"{"name":"@me/config","version":"0.1.0",
+            "mesh":{"schemaVersion":1,"modulesDir":"modules","modules":{}}}"#,
+    )
+    .unwrap();
+    let graph_path = root.join("module.json");
+    let previous = load_installed_module_graph(&graph_path).unwrap();
+    assert!(previous.runtime_incompatibilities().is_empty());
+
+    let required = write_update_for_a_newer_runtime(&modules_dir, "beta", "@me/beta");
+    // The update's source changed too; the hold does not depend on it.
+    fs::create_dir_all(modules_dir.join("beta/src")).unwrap();
+    fs::write(modules_dir.join("beta/src/main.mesh"), "<template></template>").unwrap();
+
+    let held = load_installed_module_graph_retaining(&graph_path, None, &previous).unwrap();
+    assert_eq!(
+        held.module("@me/beta")
+            .map(|module| module.manifest.version.as_str()),
+        Some("0.1.0"),
+        "the graph keeps the version it had loaded"
+    );
+    assert_eq!(
+        held.runtime_incompatibilities(),
+        [RuntimeIncompatibility {
+            module_id: "@me/beta".into(),
+            manifest_path: modules_dir.join("beta/module.json"),
+            required_revision: required,
+            hold: RuntimeHold::Held,
+        }]
+    );
+    assert!(held.runtime_hold("@me/beta").is_some());
+    assert!(held.runtime_hold("@me/alpha").is_none());
+    assert!(previous.diff(&held).is_empty(), "the held module is unchanged");
+    assert!(!previous.affects_active_composition(&held));
+    assert_ne!(previous.revision(), held.revision());
+    assert!(held.diagnostics().iter().any(|diagnostic| {
+        diagnostic.module_id == "@me/beta" && diagnostic.status == "module_runtime_held"
+    }));
+
+    // A later reload still holds it: the held graph is the next `previous`.
+    let again = load_installed_module_graph_retaining(&graph_path, None, &held).unwrap();
+    assert_eq!(again.runtime_incompatibilities(), held.runtime_incompatibilities());
+    assert_eq!(again.revision(), held.revision());
+    assert!(!held.affects_active_composition(&again));
+
+    // A process that never loaded the earlier version leaves the module out.
+    let cold = load_installed_module_graph(&graph_path).unwrap();
+    assert!(cold.module("@me/beta").is_none());
+    assert!(cold.module("@me/alpha").is_some());
+    assert_eq!(cold.runtime_incompatibilities()[0].hold, RuntimeHold::Excluded);
+    assert!(cold.runtime_hold("@me/beta").is_none());
+    assert!(cold.diagnostics().iter().any(|diagnostic| {
+        diagnostic.module_id == "@me/beta" && diagnostic.status == "module_runtime_incompatible"
+    }));
+
+    // An update this binary can run replaces the held version.
+    write_frontend(&modules_dir, "beta", "@me/beta");
+    let compatible = load_installed_module_graph_retaining(&graph_path, None, &held).unwrap();
+    assert!(compatible.runtime_incompatibilities().is_empty());
+    assert!(compatible.module("@me/beta").is_some());
+
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn an_explicit_module_update_for_a_newer_runtime_is_held_or_left_out() {
+    let root = temp_dir("runtime-held-explicit");
+    let modules_dir = root.join("modules");
+    write_frontend(&modules_dir, "alpha", "@me/alpha");
+    fs::write(
+        root.join("module.json"),
+        r#"{"name":"@me/config","version":"0.1.0","mesh":{"schemaVersion":1,
+            "modulesDir":"modules",
+            "modules":{"@me/alpha":{"kind":"ui","path":"alpha","enabled":true}}}}"#,
+    )
+    .unwrap();
+    let graph_path = root.join("module.json");
+    let previous = load_installed_module_graph(&graph_path).unwrap();
+
+    write_update_for_a_newer_runtime(&modules_dir, "alpha", "@me/alpha");
+    let held = load_installed_module_graph_retaining(&graph_path, None, &previous).unwrap();
+    assert!(held.module("@me/alpha").is_some_and(|module| module.enabled));
+    assert_eq!(held.runtime_incompatibilities()[0].hold, RuntimeHold::Held);
+
+    let cold = load_installed_module_graph(&graph_path).unwrap();
+    assert!(cold.module("@me/alpha").is_none());
+    assert_eq!(cold.runtime_incompatibilities()[0].hold, RuntimeHold::Excluded);
+
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_manifest_states_the_runtime_revision_it_needs() {
+    let manifest = |min_runtime: u32| {
+        format!(
+            r#"{{"name":"@me/alpha","version":"0.1.0",
+                "mesh":{{"apiVersion":"0.1","minRuntime":{min_runtime},"kind":"ui"}}}}"#
+        )
+    };
+    let current = ModuleManifest::from_json_str(&manifest(RUNTIME_REVISION)).unwrap();
+    assert_eq!(current.mesh.min_runtime, Some(RUNTIME_REVISION));
+
+    let error = ModuleManifest::from_json_str(&manifest(RUNTIME_REVISION + 3)).unwrap_err();
+    assert!(
+        matches!(
+            &error,
+            ModuleManifestError::RuntimeTooOld { module_id, required, available, .. }
+                if module_id == "@me/alpha"
+                    && *required == RUNTIME_REVISION + 3
+                    && *available == RUNTIME_REVISION
+        ),
+        "{error}"
+    );
+    assert!(matches!(
+        ModuleManifest::from_json_str(&manifest(0)),
+        Err(ModuleManifestError::Validation(message)) if message.contains("minRuntime")
+    ));
+}
+
 #[test]
 fn an_explicit_module_mid_edit_keeps_its_last_valid_manifest_and_decisions() {
     let root = temp_dir("retained-explicit");

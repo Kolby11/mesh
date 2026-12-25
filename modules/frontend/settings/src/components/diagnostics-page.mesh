@@ -38,6 +38,9 @@
                                 {/if}
                             </column>
                             <row class="kit-row-end diagnostics-actions">
+                                <button class="kit-button" hidden={not row.can_restart} onclick={onRestart}>
+                                    <text>{t('diagnostics.restart')}</text>
+                                </button>
                                 <button class="kit-button kit-button-quiet" aria-expanded={row.expanded} onclick={onToggle(row.id)}>
                                     <text>{row.expanded and t('diagnostics.hide_details') or t('diagnostics.show_details')}</text>
                                 </button>
@@ -71,12 +74,15 @@ end
 
 local has_diagnostics, diagnostics = pcall(require, "mesh.diagnostics")
 if not has_diagnostics then diagnostics = nil end
+-- `runtime` and `restart_shell` arrived with mesh.packages 1.3.
+local has_packages, packages = pcall(require, "mesh.packages")
+if not has_packages then packages = nil end
 
 local CATEGORIES = {
     runtime = true, script = true, interface = true, storage = true, parse = true,
     template = true, style = true, props = true, semantics = true, i18n = true,
     import = true, compilation = true, validation = true, source = true,
-    lifecycle = true, configuration = true, resource = true,
+    lifecycle = true, configuration = true, resource = true, compatibility = true,
 }
 
 rows = {}
@@ -113,16 +119,19 @@ local function rebuild()
         revealed = reveal
         expanded[reveal] = true
     end
+    local can_restart = packages ~= nil and packages.runtime ~= nil
     local list = {}
     for _, issue in issues do
         local is_error = issue.severity == "error"
+        local needs_runtime = issue.category == "compatibility"
         list[#list + 1] = {
             id = issue.id,
             first = #list == 0,
             is_error = is_error,
             icon = is_error and "dialog-error" or "dialog-warning",
             severity = t(is_error and "diagnostics.severity.error" or "diagnostics.severity.warning"),
-            title = t("diagnostics.title", { name = issue.module_name }),
+            title = t(needs_runtime and "diagnostics.runtime.title" or "diagnostics.title", { name = issue.module_name }),
+            can_restart = can_restart and needs_runtime and issue.remedy == "restart",
             summary = issue.summary or "",
             meta = issue.module_id .. " · " .. category(issue.category) .. " · " .. age(issue.first_seen),
             detail = issue.detail or "",
@@ -153,6 +162,10 @@ effect(rebuild)
 function onToggle(id)
     expanded[id] = not expanded[id]
     rebuild()
+end
+
+function onRestart()
+    if packages then packages.restart_shell() end
 end
 
 function onDismiss(id)

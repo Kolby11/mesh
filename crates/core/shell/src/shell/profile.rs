@@ -938,6 +938,25 @@ impl Shell {
         }
     }
 
+    /// Resolve the installed graph against a candidate profile. Like every
+    /// reload of a running shell it is read against the committed graph, so a
+    /// module whose update needs a newer runtime keeps its loaded version in
+    /// the candidate too.
+    fn load_profile_graph_candidate(
+        &self,
+        graph_path: &Path,
+        profile: &ShellProfile,
+    ) -> Result<InstalledModuleGraph, mesh_core_module::package::ModuleManifestError> {
+        match self.installed_module_graph.as_ref() {
+            Some(committed) => mesh_core_module::package::load_authoring_snapshot_retaining(
+                graph_path,
+                Some(profile),
+                committed,
+            ),
+            None => load_authoring_snapshot_for_profile(graph_path, profile),
+        }
+    }
+
     /// Re-read the installed graph and activate it only when a change reaches
     /// the active composition. Source-only changes remain on the frontend
     /// reload path; module, provider, contribution, and resource deltas all
@@ -1055,11 +1074,18 @@ impl Shell {
         let profile_unchanged = self.configured_profile_matches_authoring();
         if !force
             && profile_unchanged
-            && self
-                .installed_module_graph
-                .as_ref()
-                .is_some_and(|active| !active.affects_active_composition(&candidate))
+            && let Some(active) = self.installed_module_graph.as_ref()
+            && !active.affects_active_composition(&candidate)
         {
+            // Nothing to activate, but the committed graph is what reports
+            // modules waiting for a newer runtime and keeps their updates
+            // from being compiled or started.
+            if active.runtime_incompatibilities() != candidate.runtime_incompatibilities() {
+                self.frontend_catalog.set_validation_graph(&candidate);
+                if let Err(error) = self.commit_installed_module_graph(candidate) {
+                    tracing::warn!("failed to commit the reloaded module graph: {error}");
+                }
+            }
             return VecDeque::new();
         }
         if let Some(active) = self.installed_module_graph.as_ref() {
@@ -1370,7 +1396,8 @@ impl Shell {
             }
         };
         let profile_authoring = serde_json::to_value(&profile).ok();
-        let (graph, profile) = match load_authoring_snapshot_for_profile(&graph_path, &profile)
+        let (graph, profile) = match self
+            .load_profile_graph_candidate(&graph_path, &profile)
             .and_then(|graph| {
                 let profile = super::discovery::resolve_profile(&profile, &graph)?;
                 Ok((graph, profile))
@@ -1578,7 +1605,7 @@ impl Shell {
                     .collect::<HashMap<_, _>>()
             })
             .unwrap_or_default();
-        let changed = candidates
+        let mut changed = candidates
             .iter()
             .filter(|candidate| {
                 let running_matches = self
@@ -1602,6 +1629,10 @@ impl Shell {
             })
             .cloned()
             .collect::<Vec<_>>();
+        for candidate in &mut changed {
+            self.hold_backend_source(graph, candidate)
+                .map_err(|status| status.message)?;
+        }
         let required_backends = changed
             .iter()
             .map(|candidate| candidate.interface.clone())
@@ -1760,7 +1791,7 @@ impl Shell {
             }
         }
         profile.validate()?;
-        let candidate = load_authoring_snapshot_for_profile(&graph_path, &profile)?;
+        let candidate = self.load_profile_graph_candidate(&graph_path, &profile)?;
         let previous_catalog = self.frontend_catalog.snapshot().catalog;
         FrontendCatalog::from_modules_reusing(
             &super::discovery::graph_module_instances(&candidate, &self.modules),

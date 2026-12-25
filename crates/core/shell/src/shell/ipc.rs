@@ -297,6 +297,13 @@ async fn handle_ipc_client(
                 .await?;
             continue;
         }
+        // Answered here: the revision is a constant of this process.
+        if command == "shell:runtime" {
+            writer
+                .write_all(runtime_response_line().as_bytes())
+                .await?;
+            continue;
+        }
         if command == "shell:render_path" {
             let (response, answered) = oneshot::channel();
             tx.send(ShellMessage::IpcRenderPath { response }).map_err(|_| {
@@ -387,6 +394,15 @@ fn lock_response_line(response: &IpcLockResponse) -> String {
         }
     };
     value.to_string() + "\n"
+}
+
+fn runtime_response_line() -> String {
+    format!(
+        "{}\n",
+        serde_json::json!({
+            "runtime_revision": mesh_core_module::package::RUNTIME_REVISION,
+        })
+    )
 }
 
 fn render_path_response_line(report: &mesh_core_presentation::RenderPathReport) -> String {
@@ -501,6 +517,7 @@ pub(super) fn parse_ipc_command(command: &str) -> Option<CoreRequest> {
         "shell:debug_element_picker" => Some(CoreRequest::ToggleDebugElementPicker),
         "shell:debug_profiling" => Some(CoreRequest::ToggleDebugProfiling),
         "shell:shutdown" => Some(CoreRequest::Shutdown),
+        "shell:restart" => Some(CoreRequest::RestartShell),
         // There is deliberately no unlock command: only authentication unlocks.
         "shell:lock" => Some(CoreRequest::LockSession),
         _ => None,

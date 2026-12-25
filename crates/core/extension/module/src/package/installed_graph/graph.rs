@@ -2,7 +2,7 @@ use super::super::trust::TrustAssessment;
 use super::super::{
     InterfaceRelationship, ModuleKind, ModuleManifest, ModuleManifestDiagnostic,
     ModuleManifestError, NodeSlotOverride, ResolutionOutcome, RootModuleGraphManifest,
-    SlotOverride, TrustPolicy, TrustTier, apply_slot_override, parse_module_entrypoint,
+    RuntimeHold, RuntimeIncompatibility, SlotOverride, TrustPolicy, TrustTier, apply_slot_override, parse_module_entrypoint,
 };
 use super::scan::{scan_mesh_files_recursive, scan_mesh_source, scan_mesh_sources};
 use super::*;
@@ -344,6 +344,9 @@ pub struct InstalledModuleGraph {
     /// from different graph generations.
     revision: u64,
     diagnostics: Arc<Vec<ModuleGraphDiagnostic>>,
+    /// Modules on disk that need a newer runtime than this binary. Each also
+    /// has a `module_runtime_*` entry in `diagnostics`.
+    runtime_incompatibilities: Arc<Vec<RuntimeIncompatibility>>,
     inventory: Arc<InstalledInventory>,
 }
 
@@ -1297,6 +1300,7 @@ impl InstalledModuleGraph {
         Ok(Self {
             revision,
             diagnostics: Arc::new(diagnostics),
+            runtime_incompatibilities: Arc::default(),
             inventory: Arc::new(InstalledInventory {
                 capability_approvals: root.capability_approvals,
                 dependency_forks: composition.dependency_forks,
@@ -1466,6 +1470,43 @@ impl InstalledModuleGraph {
             &self.inventory.capability_approvals,
         );
         self
+    }
+
+    /// Record the modules held back or left out for needing a newer runtime.
+    /// Their diagnostics join the graph's identity like isolated modules do.
+    pub(crate) fn with_runtime_incompatibilities(
+        mut self,
+        mut incompatibilities: Vec<RuntimeIncompatibility>,
+    ) -> Self {
+        if incompatibilities.is_empty() {
+            return self;
+        }
+        incompatibilities.sort_by(|left, right| left.module_id.cmp(&right.module_id));
+        let diagnostics = incompatibilities
+            .iter()
+            .map(|incompatibility| ModuleGraphDiagnostic {
+                module_id: incompatibility.module_id.clone(),
+                contribution_id: None,
+                status: incompatibility.status().into(),
+                message: incompatibility.message(),
+            })
+            .collect();
+        self.runtime_incompatibilities = Arc::new(incompatibilities);
+        self.with_isolated_modules(diagnostics)
+    }
+
+    /// Modules on disk that need a newer runtime than this binary, by id.
+    pub fn runtime_incompatibilities(&self) -> &[RuntimeIncompatibility] {
+        &self.runtime_incompatibilities
+    }
+
+    /// The module's pending incompatible update, when this graph holds its
+    /// earlier version. Its source on disk may already be the new version, so
+    /// nothing may compile or start it from disk.
+    pub fn runtime_hold(&self, module_id: &str) -> Option<&RuntimeIncompatibility> {
+        self.runtime_incompatibilities
+            .iter()
+            .find(|held| held.module_id == module_id && held.hold == RuntimeHold::Held)
     }
 
     pub(crate) fn with_revision(mut self, revision: u64) -> Self {

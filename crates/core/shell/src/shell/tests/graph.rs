@@ -983,6 +983,255 @@ fn live_reload_keeps_a_module_whose_manifest_is_mid_edit() {
 }
 
 #[test]
+fn a_module_update_for_a_newer_runtime_is_held_and_reported() {
+    use mesh_core_frontend_runtime::catalog::FrontendCatalog;
+    use mesh_core_module::package::{RUNTIME_REVISION, RuntimeHold};
+
+    let root = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(root.path());
+    let module_dir = root.path().join("modules/widget");
+    fs::create_dir_all(module_dir.join("src")).unwrap();
+    let source = module_dir.join("src/main.mesh");
+    fs::write(&source, "<template><box /></template>").unwrap();
+    let manifest = module_dir.join("module.json");
+    fs::write(
+        &manifest,
+        r#"{"name":"@test/widget","version":"0.1.0",
+            "mesh":{"apiVersion":"0.1","kind":"ui","entry":"src/main.mesh"}}"#,
+    )
+    .unwrap();
+    let graph_path = root.path().join("module.json");
+    fs::write(
+        &graph_path,
+        r#"{"name":"@test/config","version":"0.1.0",
+            "mesh":{"schemaVersion":1,"modulesDir":"modules","modules":{}}}"#,
+    )
+    .unwrap();
+
+    let mut shell = Shell::new();
+    shell.discover_modules_at(&graph_path);
+    let loaded = shell.installed_module_graph.clone().unwrap();
+    let running = FrontendCatalog::from_modules_reusing(&shell.modules, Some(&loaded), None)
+        .unwrap();
+    let running_source = running
+        .module("@test/widget")
+        .expect("the widget compiles")
+        .compiled
+        .source_bytes
+        .clone();
+
+    // The update ships a manifest this binary cannot even parse, and new source.
+    let required = RUNTIME_REVISION + 1;
+    fs::write(
+        &manifest,
+        format!(
+            r#"{{"name":"@test/widget","version":"0.2.0",
+                "mesh":{{"apiVersion":"0.1","minRuntime":{required},"kind":"hologram"}}}}"#
+        ),
+    )
+    .unwrap();
+    fs::write(&source, "<template><column><box /></column></template>").unwrap();
+
+    // The reconcile a file watcher triggers: nothing to activate, but the
+    // graph that records the hold becomes the committed one.
+    let epoch = shell.graph_epoch;
+    assert!(shell.reconcile_installed_graph().is_empty());
+    assert!(!shell.profile_transition_pending());
+    assert_eq!(shell.graph_epoch, epoch + 1);
+    let held = shell.installed_module_graph.clone().unwrap();
+    assert_eq!(held.runtime_incompatibilities().len(), 1);
+    assert_eq!(held.runtime_incompatibilities()[0].hold, RuntimeHold::Held);
+    assert!(
+        shell
+            .frontend_catalog
+            .snapshot()
+            .validation_graph
+            .is_some_and(|graph| graph.runtime_hold("@test/widget").is_some()),
+        "source reloads validate against the graph that holds the module"
+    );
+    // Reconciling again changes nothing.
+    assert!(shell.reconcile_installed_graph().is_empty());
+    assert_eq!(shell.graph_epoch, epoch + 1);
+    assert_eq!(
+        held.module("@test/widget")
+            .map(|module| module.manifest.version.as_str()),
+        Some("0.1.0")
+    );
+
+    // Nothing compiles the update: the catalog keeps the running compilation
+    // and a process without one reports the hold instead of compiling.
+    let modules = super::super::discovery::graph_module_instances(&held, &shell.modules);
+    let kept =
+        FrontendCatalog::from_modules_reusing(&modules, Some(&held), Some(&running)).unwrap();
+    assert_eq!(
+        kept.module("@test/widget")
+            .map(|entry| &entry.compiled.source_bytes),
+        Some(&running_source)
+    );
+    let cold = FrontendCatalog::from_modules_reusing(&modules, Some(&held), None).unwrap();
+    assert!(cold.module("@test/widget").is_none());
+    assert!(cold.diagnostics.iter().any(|diagnostic| {
+        diagnostic.module_id == "@test/widget"
+            && diagnostic.category == mesh_core_diagnostics::DiagnosticCategory::Compatibility
+    }));
+
+    let state = |shell: &Shell, interface: &str| {
+        shell
+            .latest_service_state
+            .get(interface)
+            .map(|latest| (*latest.state).clone())
+            .unwrap_or_else(|| panic!("{interface} state was published"))
+    };
+    // This test binary is the binary on disk, so restarting would not help.
+    shell.sync_packages_service_state().unwrap();
+    let runtime = state(&shell, "mesh.packages")["runtime"].clone();
+    assert_eq!(
+        runtime,
+        serde_json::json!({
+            "revision": RUNTIME_REVISION,
+            "installed_revision": RUNTIME_REVISION,
+            "remedy": "update",
+            "modules": [{
+                "module_id": "@test/widget",
+                "module_name": "Widget",
+                "required_revision": required,
+                "hold": "held",
+                "remedy": "update",
+            }],
+        })
+    );
+    shell.sync_diagnostics_service_state().unwrap();
+    let issue = state(&shell, "mesh.diagnostics")["issues"][0].clone();
+    assert_eq!(issue["module_id"], "@test/widget");
+    assert_eq!(issue["category"], "compatibility");
+    assert_eq!(issue["severity"], "warning");
+    assert_eq!(issue["remedy"], "update");
+    assert_eq!(
+        issue["summary"],
+        "Update MESH, then restart it. Its earlier version keeps running."
+    );
+
+    // A newer binary on disk turns both into a restart prompt.
+    shell.installed_runtime =
+        super::super::runtime_compat::InstalledRuntime::reporting(Some(required));
+    shell.refresh_packages_service_state().unwrap();
+    let runtime = state(&shell, "mesh.packages")["runtime"].clone();
+    assert_eq!(runtime["installed_revision"], required);
+    assert_eq!(runtime["remedy"], "restart");
+    assert_eq!(runtime["modules"][0]["remedy"], "restart");
+    shell.sync_diagnostics_service_state().unwrap();
+    let issue = state(&shell, "mesh.diagnostics")["issues"][0].clone();
+    assert_eq!(issue["remedy"], "restart");
+    assert_eq!(
+        issue["summary"],
+        "Restart MESH to load the update. Its earlier version keeps running."
+    );
+
+    // An update this binary can run clears the hold and the prompt.
+    fs::write(
+        &manifest,
+        format!(
+            r#"{{"name":"@test/widget","version":"0.2.0",
+                "mesh":{{"apiVersion":"0.1","minRuntime":{RUNTIME_REVISION},"kind":"ui","entry":"src/main.mesh"}}}}"#
+        ),
+    )
+    .unwrap();
+    let updated = shell.reload_installed_module_graph_at(&graph_path).unwrap();
+    assert!(updated.runtime_incompatibilities().is_empty());
+    shell.refresh_packages_service_state().unwrap();
+    assert_eq!(
+        state(&shell, "mesh.packages")["runtime"]["remedy"],
+        serde_json::Value::Null
+    );
+    shell.sync_diagnostics_service_state().unwrap();
+    assert_eq!(state(&shell, "mesh.diagnostics")["issues"], serde_json::json!([]));
+}
+
+#[test]
+fn a_held_backend_restarts_from_the_script_it_last_started_with() {
+    use mesh_core_module::package::RUNTIME_REVISION;
+
+    let root = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(root.path());
+    let module_dir = root.path().join("modules/clock");
+    fs::create_dir_all(&module_dir).unwrap();
+    let manifest = module_dir.join("module.json");
+    fs::write(
+        &manifest,
+        r#"{"name":"@test/clock","version":"0.1.0",
+            "mesh":{"apiVersion":"0.1","kind":"backend","entry":"main.luau"}}"#,
+    )
+    .unwrap();
+    let graph_path = root.path().join("module.json");
+    fs::write(
+        &graph_path,
+        r#"{"name":"@test/config","version":"0.1.0",
+            "mesh":{"schemaVersion":1,"modulesDir":"modules","modules":{}}}"#,
+    )
+    .unwrap();
+    let mut shell = Shell::new();
+    shell.discover_modules_at(&graph_path);
+    let candidate = |source: &str| BackendLaunchCandidate {
+        module_id: "@test/clock".to_string(),
+        interface: "test.clock".to_string(),
+        service_name: "clock".to_string(),
+        entrypoint_path: module_dir.join("main.luau"),
+        script_name: "@test/clock/main.luau".to_string(),
+        script_source: source.to_string(),
+        capabilities: mesh_core_capability::CapabilitySet::from_ids(std::iter::empty::<String>()),
+        settings: serde_json::json!({}),
+        command_registry: None,
+        event_registry: None,
+        demand: Default::default(),
+    };
+
+    let loaded = shell.installed_module_graph.clone().unwrap();
+    let mut unheld = candidate("-- update");
+    shell.hold_backend_source(&loaded, &mut unheld).unwrap();
+    assert_eq!(unheld.script_source, "-- update");
+
+    fs::write(
+        &manifest,
+        format!(
+            r#"{{"name":"@test/clock","version":"0.2.0",
+                "mesh":{{"apiVersion":"0.1","minRuntime":{},"kind":"backend","entry":"main.luau"}}}}"#,
+            RUNTIME_REVISION + 1
+        ),
+    )
+    .unwrap();
+    let held = shell.reload_installed_module_graph_at(&graph_path).unwrap();
+
+    // Never started in this process: there is no earlier script to run.
+    let mut never_started = candidate("-- update");
+    let refused = shell
+        .hold_backend_source(&held, &mut never_started)
+        .unwrap_err();
+    assert_eq!(refused.status, "runtime_held");
+    assert_eq!(refused.provider_id.as_deref(), Some("@test/clock"));
+
+    shell
+        .started_backend_sources
+        .insert("@test/clock".into(), "-- running".into());
+    let mut restart = candidate("-- update");
+    shell.hold_backend_source(&held, &mut restart).unwrap();
+    assert_eq!(restart.script_source, "-- running");
+}
+
+#[test]
+fn a_restart_is_requested_only_through_its_request() {
+    let mut shell = Shell::new();
+    assert!(!shell.restart_requested());
+    shell.apply_request(CoreRequest::RestartShell).unwrap();
+    assert!(shell.restart_requested());
+    assert!(shell.shutdown_started);
+
+    let mut stopping = Shell::new();
+    stopping.apply_request(CoreRequest::Shutdown).unwrap();
+    stopping.apply_request(CoreRequest::RestartShell).unwrap();
+    assert!(!stopping.restart_requested(), "a shutdown is not turned into a restart");
+}
+
+#[test]
 fn filesystem_graph_changes_are_retried_after_candidate_commit_or_abort() {
     for commit in [true, false] {
         let root = tempfile::tempdir().unwrap();

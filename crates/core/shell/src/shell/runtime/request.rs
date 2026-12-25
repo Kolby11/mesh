@@ -1409,7 +1409,11 @@ impl Shell {
                 self.interfaces.snapshot().as_ref(),
                 &provider,
                 &self.effective_capabilities,
-            ) {
+            )
+            .and_then(|mut candidate| {
+                self.hold_backend_source(&graph, &mut candidate)?;
+                Ok(candidate)
+            }) {
                 Ok(candidate) => candidate,
                 Err(status) => {
                     self.record_backend_runtime_status(
@@ -2232,6 +2236,10 @@ impl Shell {
             CoreRequest::AuthenticateSession { secret } => self.apply_authenticate_session(secret),
             CoreRequest::Shutdown => {
                 self.begin_shutdown();
+                Ok(VecDeque::new())
+            }
+            CoreRequest::RestartShell => {
+                self.begin_restart();
                 Ok(VecDeque::new())
             }
         };
@@ -4087,6 +4095,7 @@ fn core_service_request(
         ("mesh.packages", "switch_profile") => Some(CoreRequest::SwitchProfile {
             profile_id: text("profile_id")?,
         }),
+        ("mesh.packages", "restart_shell") => Some(CoreRequest::RestartShell),
         ("mesh.composition", "apply_node_slot") => Some(CoreRequest::ApplyNodeSlot {
             profile_id: text("profile_id")?,
             root_instance: text("root_instance")?,
@@ -4119,6 +4128,7 @@ fn request_changes_debug_snapshot(request: &CoreRequest) -> bool {
             | CoreRequest::SetChildSurfaceRole { .. }
             | CoreRequest::TransferTabFocus { .. }
             | CoreRequest::Shutdown
+            | CoreRequest::RestartShell
     )
 }
 
@@ -4172,6 +4182,7 @@ fn profiling_trigger_for_request(request: &CoreRequest) -> &'static str {
         CoreRequest::LockSession => "lock_session",
         CoreRequest::AuthenticateSession { .. } => "authenticate_session",
         CoreRequest::Shutdown => "shutdown",
+        CoreRequest::RestartShell => "restart_shell",
     }
 }
 
@@ -4362,6 +4373,11 @@ mod tests {
                 allow_elevated: true,
                 allow_high: false,
             } if source == "/tmp/example-module" && profile_id == "desktop"
+        ));
+
+        assert!(matches!(
+            core_service_request("mesh.packages", "restart_shell", &serde_json::json!({})),
+            Some(CoreRequest::RestartShell)
         ));
 
         let uninstall = core_service_request(

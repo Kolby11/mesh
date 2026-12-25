@@ -18,7 +18,8 @@ impl Shell {
     pub(in crate::shell) fn sync_packages_service_state(
         &mut self,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
-        self.packages_state_inputs = Some(self.packages_state_inputs());
+        let inputs = self.packages_state_inputs();
+        self.packages_state_inputs = Some(inputs);
         let paths = mesh_core_module::package::ProfilePaths::from_root_graph(
             &self.installed_module_graph_path(),
         )?;
@@ -48,6 +49,7 @@ impl Shell {
             "active_profile": self.active_profile_id.as_deref().unwrap_or_default(),
             "modules": modules,
             "providers": providers,
+            "runtime": self.runtime_compatibility_json(inputs.2),
         });
         self.broadcast_service_event(ServiceEvent::Updated {
             service: mesh_core_frontend_shell_adapter::PACKAGES_INTERFACE.into(),
@@ -105,14 +107,21 @@ impl Shell {
     pub(in crate::shell) fn refresh_packages_service_state(
         &mut self,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
-        if self.packages_state_inputs == Some(self.packages_state_inputs()) {
+        let inputs = self.packages_state_inputs();
+        if self.packages_state_inputs == Some(inputs) {
             return Ok(VecDeque::new());
         }
         self.sync_packages_service_state()
     }
 
-    fn packages_state_inputs(&self) -> (u64, u64) {
-        (self.graph_epoch, self.locale.revision())
+    /// Graph epoch, locale revision, and the runtime revision of the MESH
+    /// binary on disk, which decides each waiting module's remedy.
+    fn packages_state_inputs(&mut self) -> (u64, u64, Option<u32>) {
+        (
+            self.graph_epoch,
+            self.locale.revision(),
+            self.installed_runtime_revision(),
+        )
     }
 
     pub(in crate::shell) fn apply_install_module(

@@ -126,6 +126,8 @@ pub enum DiagnosticCategory {
     /// resolution currently expose `ResourceExplanationSnapshot` records from
     /// the resource owner rather than shared module diagnostics.
     Resource,
+    /// A module that needs a newer runtime than the running process.
+    Compatibility,
 }
 
 impl DiagnosticCategory {
@@ -148,6 +150,7 @@ impl DiagnosticCategory {
             Self::Lifecycle => "lifecycle",
             Self::Configuration => "configuration",
             Self::Resource => "resource",
+            Self::Compatibility => "compatibility",
         }
     }
 }

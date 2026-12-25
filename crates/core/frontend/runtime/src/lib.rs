@@ -92,6 +92,13 @@ pub enum FrontendCatalogError {
     },
     #[error("{message}")]
     FrontendComposition { message: String },
+    /// The module's source on disk is an update that needs a newer runtime
+    /// (`InstalledModuleGraph::runtime_hold`), and no earlier compilation of
+    /// it exists to keep using.
+    #[error(
+        "module '{module_id}' was updated for a newer MESH runtime and is not compiled until MESH restarts"
+    )]
+    RuntimeHeld { module_id: String },
 }
 
 pub mod component;

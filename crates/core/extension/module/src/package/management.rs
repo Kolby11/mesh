@@ -712,6 +712,49 @@ mod tests {
     }
 
     #[test]
+    fn install_refuses_a_module_that_needs_a_newer_runtime() {
+        let fixture = Fixture::new();
+        let source = fixture.0.join("incoming");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(
+            source.join("module.json"),
+            serde_json::json!({"name":"@me/future","version":"1.0.0","mesh":{
+                "apiVersion":"0.1","minRuntime":RUNTIME_REVISION + 1,"kind":"ui","entry":"main.mesh"}})
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(source.join("main.mesh"), "<template><box/></template>").unwrap();
+
+        let mut transaction =
+            PackageTransaction::begin(&fixture.0, PackageOwner::Cli, PackageOperation::Install)
+                .unwrap();
+        let error = transaction
+            .install_package(
+                &fixture.0.join("module.json"),
+                source.to_str().unwrap(),
+                None,
+                true,
+                InstallApproval::default(),
+            )
+            .err()
+            .expect("a binary must not install what it cannot run");
+        assert!(
+            matches!(
+                &error,
+                PackageInstallError::Manifest(ModuleManifestError::RuntimeTooOld {
+                    module_id,
+                    required,
+                    ..
+                }) if module_id == "@me/future" && *required == RUNTIME_REVISION + 1
+            ),
+            "{error}"
+        );
+        transaction.abort().unwrap();
+        assert!(!fixture.0.join("modules/future").exists());
+        assert!(fixture.graph().module("@me/future").is_none());
+    }
+
+    #[test]
     fn install_profile_plans_are_revision_checked_and_placement_driven() {
         let fixture = Fixture::new();
         let panel = fixture.module(

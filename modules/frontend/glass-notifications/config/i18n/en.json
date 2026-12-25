@@ -7,5 +7,6 @@
   "toasts.hours": "{count} h ago",
   "diagnostics.app": "Diagnostics",
   "diagnostics.title": "{name} ran into a problem",
+  "diagnostics.runtime.title": "{name} needs a newer MESH",
   "diagnostics.details": "Details"
 }

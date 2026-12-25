@@ -235,6 +235,14 @@ fn mesh_section() -> Node {
                 ),
             ),
             field(
+                "minRuntime",
+                false,
+                scalar(
+                    "Lowest MESH runtime revision that can run this module (`mesh-shell version` prints the revision). An older MESH keeps the version it has loaded, or leaves the module out, and asks for a restart or an update.",
+                    "integer",
+                ),
+            ),
+            field(
                 "kind",
                 true,
                 node(

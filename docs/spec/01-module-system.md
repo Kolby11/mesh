@@ -468,6 +468,74 @@ Per the props model ([03](03-components.md)) and settings model
   modules; frontends keep only `iconRequirements` and pack deps. *(Shipped
   direction; redundant sections are deletion targets.)*
 
+### 3.5 Runtime compatibility (`mesh.minRuntime`)
+
+**Status: shipped.**
+
+A module that depends on something a MESH binary added (a manifest field, an
+element, `.mesh` syntax, a host API, a core interface member) declares the
+lowest **runtime revision** that has it:
+
+```json
+{ "mesh": { "apiVersion": "0.1", "minRuntime": 2, "kind": "ui" } }
+```
+
+The runtime revision is one integer compiled into the binary
+(`mesh_core_module::package::RUNTIME_REVISION`, printed by `mesh-shell
+version`). The commit that adds something modules can depend on raises it by
+one. It is not the package version: that stays `0.1.0` across every source
+rebuild, so it cannot tell two binaries apart. A list of named host features
+was rejected because every module would have to enumerate them and every
+binary would have to keep a registry in step; one integer is one comparison,
+and two branches that both raise it conflict on one line when they merge.
+`apiVersion` remains the manifest format version. A module without
+`minRuntime` runs on every revision.
+
+A binary never activates a module whose `minRuntime` is above its own
+revision. The check reads the raw manifest before the typed parse, because a
+manifest written for a newer runtime may not parse at all on an older one, and
+it runs in the one loader behind startup discovery, hot reload and
+watcher-triggered graph reconcile, package install and update, profile
+switches, the CLI and the language server. The result is typed
+(`ModuleManifestError::RuntimeTooOld`, and
+`InstalledModuleGraph::runtime_incompatibilities()` with the module, the
+required revision and what the graph did):
+
+| Case | Effect |
+| --- | --- |
+| The running shell had loaded an earlier version (`held`) | That version stays in the graph with its manifest. Its mounted components keep running and are not recompiled from the changed source; a provider that restarts runs the script it was last started with. Graph diagnostic `module_runtime_held`. |
+| Nothing was loaded: startup, or a module new to this process (`excluded`) | The module is left out, like one with an invalid manifest. Graph diagnostic `module_runtime_incompatible`. |
+| A held module must compile or start something this process never ran | Refused: the catalog reports a `compatibility` diagnostic for that component, and a provider candidate fails with `runtime_held`, which rejects a profile switch that needs it. |
+| `mesh install` / `mesh update` / `mesh.packages.install` of such a module | Refused by a binary below the requirement; nothing is written. |
+
+For a module installed through the content store, the held version's files
+are still on disk under their own digest and are what the graph points at.
+For a module edited in place the earlier source is gone, which is why a held
+module is limited to what this process already compiled or started.
+
+What fixes it depends on the binary on disk, which may be newer than the
+running process (the usual case after a rebuild or a package upgrade). While
+any module waits, the shell checks the file it was started from at most every
+five seconds, when the event loop runs. An unchanged file is this process. A
+replaced one is asked once with `mesh-shell version --json`, which loads no
+module, and has one second to answer. Each waiting module then has a
+`remedy`: `restart` when the installed revision is high enough, `update`
+when it is not or the binary reports no revision.
+
+Both results are published by core ([§5.4](#54-core-provided-interfaces)):
+`mesh.packages.runtime` carries the revisions, the waiting modules and their
+remedies, and `mesh.diagnostics` carries one `compatibility` issue per module
+so existing diagnostics UIs show it without knowing about it. The prompt is
+module UI: Settings → Diagnostics shows a Restart button on an issue whose
+remedy is `restart`, and Glass notifications toast it. Restarting is only ever
+a user request: `mesh.packages.restart_shell` or `mesh-shell ipc
+shell:restart` runs the normal shutdown and then executes the binary on disk
+with the original arguments, in the same process id.
+
+Mapping these results to the per-module health record
+([02 §5](02-installation.md#5-health)) is target work; the typed list on the
+graph is its input.
+
 ## 4. Interfaces
 
 **Status: shipped** for the registry, inline and external JSON contracts, keyed
@@ -1391,7 +1459,7 @@ the authoritative settings engine or transaction machinery. See
 | Interface | Methods | Capability |
 | --- | --- | --- |
 | mesh.composition | apply_node_slot, apply_node_slots, reset_node_slot | service.composition.control |
-| `mesh.packages` | `install`, `uninstall`, `set_module_enabled`, `set_provider`, `switch_profile` | `service.packages.control` |
+| `mesh.packages` | `install`, `uninstall`, `set_module_enabled`, `set_provider`, `switch_profile`, `restart_shell` | `service.packages.control` |
 | `mesh.settings` | `set_prop`, `unset_prop`, `set_provider_setting`, `set_layout_preference`, `set_output_preference` | `service.settings.control` |
 | `mesh.theme` | `set_theme`, `set_icon_theme`, `set_font_family`, `set_font_size`, `set_shell_scale`, `set_backdrop_image` | `service.theme.control` |
 | `mesh.locale` | — (state projection; host read/write APIs) | `locale.read` / `locale.write` |
@@ -1431,6 +1499,17 @@ rebuilds it when the graph, profile, packages or locale change, independent of
 the debug overlay. Prop values are not repeated there: they are read from
 `mesh.settings.namespaces`, which republishes on every write.
 
+`mesh.packages` 1.3 adds `runtime` and `restart_shell`
+([§3.5](#35-runtime-compatibility-meshminruntime)). `runtime` holds this
+process's `revision`, the `installed_revision` of the binary on disk (null
+when it reports none), and `modules`: one `{module_id, module_name,
+required_revision, hold, remedy}` per module that needs a newer runtime, with
+`hold` `held` or `excluded` and `remedy` `restart` or `update`. Its top-level
+`remedy` is `restart` when restarting would load at least one of them,
+otherwise `update`, and null when nothing waits. `restart_shell()` shuts the
+shell down and starts the binary on disk in its place; core never calls it on
+its own.
+
 The fifth core interface, mesh.composition, publishes the active profile
 generation, roots, named slots, effective/default placements, and compatible
 contribution palette. Its apply_node_slot, apply_node_slots and reset_node_slot
@@ -1459,6 +1538,10 @@ changes: an issue recorded again each frame changes its count, not its row.
 recurrence shows again. `reveal(id)` publishes `reveal_request`
 (`{id, serial, time}`), which a diagnostics UI answers by showing that issue;
 a toast's "Details" action uses it. Neither method resolves an issue.
+A module that needs a newer runtime appears as an issue with category
+`compatibility`, severity `warning` while its earlier version keeps running
+and `error` when it is not loaded, and a `remedy` of `restart` or `update`;
+`remedy` is null on every other issue.
 
 Locale writes remain on the `mesh.locale.set` host API, which enforces
 `locale.write` before publishing the shell request. The `mesh.locale` service

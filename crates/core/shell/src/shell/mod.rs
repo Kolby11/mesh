@@ -102,6 +102,7 @@ mod resource_explanation;
 #[cfg(test)]
 mod replay_hooks;
 mod runtime;
+mod runtime_compat;
 mod service;
 mod session_lock;
 mod signals;
@@ -806,7 +807,13 @@ pub struct Shell {
     /// The `(graph epoch, locale revision)` the latest `mesh.packages`
     /// snapshot was built from; its module details resolve labels and prop
     /// schemas against both.
-    packages_state_inputs: Option<(u64, u64)>,
+    packages_state_inputs: Option<(u64, u64, Option<u32>)>,
+    installed_runtime: runtime_compat::InstalledRuntime,
+    /// Set by a user's restart request; read after [`Shell::run`] returns.
+    restart_requested: bool,
+    /// The script each backend provider was last started with, by module id.
+    /// A provider whose update is held for a newer runtime restarts from it.
+    started_backend_sources: HashMap<String, String>,
     diagnostics_service: diagnostics_service::DiagnosticsServiceState,
     /// The surface each held key's press went to. Its repeats and release
     /// follow it there even if key routing moves while it is held.
@@ -1289,6 +1296,11 @@ impl From<mesh_core_frontend_runtime::FrontendCatalogError> for ShellRunError {
             } => Self::FrontendCompile { module_id, source },
             mesh_core_frontend_runtime::FrontendCatalogError::FrontendComposition { message } => {
                 Self::FrontendComposition { message }
+            }
+            error @ mesh_core_frontend_runtime::FrontendCatalogError::RuntimeHeld { .. } => {
+                Self::FrontendComposition {
+                    message: error.to_string(),
+                }
             }
         }
     }

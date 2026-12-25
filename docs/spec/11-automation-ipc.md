@@ -181,6 +181,13 @@ otherwise; `faults` counts GPU faults this session including recovered ones;
 prints `summary` and exits non-zero on the CPU path.
 **Status: shipped** on the raw line protocol.
 
+`shell:runtime` answers `{"runtime_revision":N}`, the running process's
+runtime revision ([01 §3.5](01-module-system.md#35-runtime-compatibility-meshminruntime));
+`mesh-shell doctor --runtime` compares it with the binary on disk.
+`shell:restart` shuts the shell down like `shell:shutdown` and then starts the
+binary on disk with the original arguments, in the same process id.
+**Status: shipped** on the raw line protocol.
+
 `shell.publish` validates the channel against the declared shell-owned list;
 interface-domain commands are *not* exposed as raw publishes — drive UI or
 use settings, the same rule modules live under

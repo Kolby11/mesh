@@ -815,6 +815,9 @@ pub enum CoreRequest {
         secret: SessionSecret,
     },
     Shutdown,
+    /// Shut down, then start the MESH binary on disk in this process's
+    /// place. Sent only for a user's request.
+    RestartShell,
 }
 
 /// A password on its way to the session-lock authority.

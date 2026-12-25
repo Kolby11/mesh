@@ -105,6 +105,7 @@ fn diagnostic_metadata(
         FrontendCatalogError::FrontendComposition { .. } => {
             (DiagnosticCategory::Validation, None, None)
         }
+        FrontendCatalogError::RuntimeHeld { .. } => (DiagnosticCategory::Compatibility, None, None),
     }
 }
 
@@ -433,6 +434,13 @@ impl FrontendCatalogHandle {
         self.publish(catalog, changed_module, Some(Arc::new(graph.clone())))
     }
 
+    /// Validate later source reloads against `graph` while keeping the
+    /// published catalog. For a graph commit that activates nothing but
+    /// changes which modules are held for a newer runtime.
+    pub fn set_validation_graph(&self, graph: &InstalledModuleGraph) {
+        self.state.write().unwrap().validation_graph = Some(Arc::new(graph.clone()));
+    }
+
     fn publish(
         &self,
         catalog: FrontendCatalog,
@@ -725,6 +733,14 @@ impl FrontendCatalog {
         module_dir: &Path,
         validation_graph: Option<&InstalledModuleGraph>,
     ) -> Result<(Self, Vec<String>), FrontendCatalogError> {
+        let held = |module_id: &str| {
+            validation_graph.is_some_and(|graph| graph.runtime_hold(module_id).is_some())
+        };
+        if held(module_id) {
+            return Err(FrontendCatalogError::RuntimeHeld {
+                module_id: module_id.to_string(),
+            });
+        }
         let mut next = self.clone();
         let primary = compile_catalog_entry_from_parts(module_id, manifest, module_dir)?;
         for target_module_id in primary.compiled.module_component_imports.values() {
@@ -756,7 +772,7 @@ impl FrontendCatalog {
         next.modules.insert(module_id.to_string(), primary);
         // Ahead of the prop checks: one edit can add a prop to an imported
         // component and pass it here.
-        let mut recompiled_imports = next.recompile_changed_imports(module_id)?;
+        let mut recompiled_imports = next.recompile_changed_imports(module_id, &held)?;
         next.validate_imported_component_props(module_id, &primary_compiled)?;
 
         // A mounted host owns the reload transaction for every contribution
@@ -852,7 +868,7 @@ impl FrontendCatalog {
             next.extension_point_entries.insert(key.clone(), compiled);
         }
 
-        recompiled_imports.extend(next.recompile_changed_imports(module_id)?);
+        recompiled_imports.extend(next.recompile_changed_imports(module_id, &held)?);
         recompiled_imports.sort();
         recompiled_imports.dedup();
         for key in &contribution_keys {
@@ -874,6 +890,7 @@ impl FrontendCatalog {
     fn recompile_changed_imports(
         &mut self,
         host_module_id: &str,
+        held: &dyn Fn(&str) -> bool,
     ) -> Result<Vec<String>, FrontendCatalogError> {
         let mut recompiled = Vec::new();
         let mut visited = HashSet::from([host_module_id.to_string()]);
@@ -885,9 +902,12 @@ impl FrontendCatalog {
             let Some(entry) = self.modules.get(&module_id) else {
                 continue;
             };
-            let unchanged = entry.compiled.source_fingerprint.is_some_and(|fingerprint| {
-                source_fingerprint(&entry.compiled.watched_paths) == Some(fingerprint)
-            });
+            // A held module's source on disk is the update this binary
+            // cannot run; its compiled version stays.
+            let unchanged = held(&module_id)
+                || entry.compiled.source_fingerprint.is_some_and(|fingerprint| {
+                    source_fingerprint(&entry.compiled.watched_paths) == Some(fingerprint)
+                });
             if !unchanged {
                 let manifest = entry.compiled.manifest.clone();
                 let module_dir = entry.module_dir.clone();
@@ -996,7 +1016,16 @@ impl FrontendCatalog {
             .par_iter()
             .map(|(module_id, module)| {
                 let current_manifest_fingerprint = manifest_fingerprint(&module.manifest);
-                if let Some(entry) = previous.and_then(|catalog| catalog.modules.get(*module_id))
+                let previous_entry = previous.and_then(|catalog| catalog.modules.get(*module_id));
+                if graph.is_some_and(|graph| graph.runtime_hold(module_id).is_some()) {
+                    let held = previous_entry.cloned().ok_or_else(|| {
+                        FrontendCatalogError::RuntimeHeld {
+                            module_id: (*module_id).clone(),
+                        }
+                    });
+                    return ((*module_id).clone(), module.path.clone(), held);
+                }
+                if let Some(entry) = previous_entry
                     && entry.module_dir == module.path
                     && manifest_fingerprint(&entry.compiled.manifest)
                         == current_manifest_fingerprint
@@ -1085,10 +1114,13 @@ impl FrontendCatalog {
                             "frontend contribution entry",
                         )
                         .ok();
+                        let held = graph
+                            .runtime_hold(&contribution.source_module_id)
+                            .is_some();
                         let reused = previous
                             .and_then(|catalog| catalog.extension_point_entries.get(&entry_key))
                             .filter(|compiled| {
-                                entry_path
+                                held || entry_path
                                     .as_ref()
                                     .is_some_and(|path| compiled.source_path == *path)
                                     && manifest_fingerprint(&compiled.manifest)
@@ -1101,6 +1133,19 @@ impl FrontendCatalog {
                             .cloned();
                         let compiled = match reused {
                             Some(compiled) => compiled,
+                            None if held => {
+                                catalog.diagnostics.push(FrontendCatalogDiagnostic::contribution(
+                                    &contribution.source_module_id,
+                                    &contribution.contribution_id,
+                                    entry_path
+                                        .clone()
+                                        .unwrap_or_else(|| module.path.join(&contribution.entry)),
+                                    &FrontendCatalogError::RuntimeHeld {
+                                        module_id: contribution.source_module_id.clone(),
+                                    },
+                                ));
+                                continue;
+                            }
                             None => match compile_contribution_entry(
                                 &contribution.source_module_id,
                                 module,

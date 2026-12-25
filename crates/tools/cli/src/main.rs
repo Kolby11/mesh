@@ -66,7 +66,7 @@ fn main() {
         Some("resources") => cmd_resources(&args[2..]),
         Some("theme") => cmd_theme(&args[2..]),
         Some("test") => cmd_test(&args[2..]),
-        Some("version") => cmd_version(),
+        Some("version") => cmd_version(&args[2..]),
         Some("help") | Some("--help") | Some("-h") => cmd_help(),
         Some(other) => {
             eprintln!("unknown command: {other}");
@@ -101,6 +101,18 @@ fn cmd_start() {
     let mut shell = Shell::new();
     if let Err(err) = shell.run() {
         tracing::error!("MESH shell exited with error: {err}");
+        std::process::exit(1);
+    }
+    if shell.restart_requested() {
+        let executable = shell.installed_binary();
+        // Teardown first: the next process binds the same IPC socket.
+        drop(shell);
+        let Some(executable) = executable else {
+            tracing::error!("cannot restart: the path of this binary is unknown");
+            std::process::exit(1);
+        };
+        let error = Shell::exec_installed_binary(&executable);
+        tracing::error!("failed to restart into {}: {error}", executable.display());
         std::process::exit(1);
     }
 }
@@ -925,8 +937,127 @@ fn cmd_ipc_socket_path() {
     println!("{}", default_ipc_socket_path().display());
 }
 
-fn cmd_version() {
-    println!("mesh-shell {}", env!("CARGO_PKG_VERSION"));
+/// `--json` is the report a running shell reads from the binary on disk to
+/// tell whether restarting would load a module that needs a newer runtime.
+fn cmd_version(args: &[String]) {
+    let revision = mesh_core_module::package::RUNTIME_REVISION;
+    match args {
+        [] => println!(
+            "mesh-shell {} (runtime revision {revision})",
+            env!("CARGO_PKG_VERSION")
+        ),
+        [flag] if flag == "--json" => println!(
+            "{}",
+            serde_json::json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "runtime_revision": revision,
+            })
+        ),
+        _ => exit_error("usage: mesh-shell version [--json]"),
+    }
+}
+
+/// Runtime revision of the running shell: `Ok(None)` when no shell answers,
+/// `Ok(Some(0))` for a shell from before runtime revisions.
+fn running_shell_runtime_revision() -> Result<Option<u32>, String> {
+    match try_send_ipc_command("shell:runtime") {
+        Ok(response) => serde_json::from_str::<serde_json::Value>(response.trim())
+            .ok()
+            .and_then(|report| report["runtime_revision"].as_u64())
+            .and_then(|revision| u32::try_from(revision).ok())
+            .map(Some)
+            .ok_or_else(|| format!("invalid runtime response: {}", response.trim())),
+        Err(IpcCommandError::Rejected(response)) if response.contains("unknown-command") => {
+            Ok(Some(0))
+        }
+        Err(IpcCommandError::Connect { .. }) => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// After a change on disk: name the modules the running shell is too old to
+/// activate. It keeps what it has loaded until it restarts.
+fn report_running_shell_holds(modules: impl Iterator<Item = (String, u32)>) {
+    let mut modules = modules.peekable();
+    if modules.peek().is_none() {
+        return;
+    }
+    let Ok(Some(running)) = running_shell_runtime_revision() else {
+        return;
+    };
+    for (module_id, required) in modules.filter(|(_, required)| running < *required) {
+        println!(
+            "{module_id} needs MESH runtime revision {required}; the running shell provides revision {running}. Restart MESH to load it (`mesh-shell ipc shell:restart`)."
+        );
+    }
+}
+
+#[derive(serde::Serialize)]
+struct RuntimeDoctorReport {
+    /// This binary's revision: what a restart would run.
+    runtime_revision: u32,
+    /// `null` when no shell is running; 0 for one from before revisions.
+    running_revision: Option<u32>,
+    restart_needed: bool,
+    modules: Vec<RuntimeDoctorModule>,
+}
+
+#[derive(serde::Serialize)]
+struct RuntimeDoctorModule {
+    module_id: String,
+    required_revision: u32,
+    manifest: std::path::PathBuf,
+}
+
+fn runtime_doctor_report(
+    graph: &mesh_core_module::package::AuthoringSnapshot,
+    running_revision: Option<u32>,
+) -> RuntimeDoctorReport {
+    let runtime_revision = mesh_core_module::package::RUNTIME_REVISION;
+    RuntimeDoctorReport {
+        runtime_revision,
+        running_revision,
+        restart_needed: running_revision.is_some_and(|running| running < runtime_revision),
+        modules: graph
+            .runtime_incompatibilities()
+            .iter()
+            .map(|incompatibility| RuntimeDoctorModule {
+                module_id: incompatibility.module_id.clone(),
+                required_revision: incompatibility.required_revision,
+                manifest: incompatibility.manifest_path.clone(),
+            })
+            .collect(),
+    }
+}
+
+fn format_runtime_doctor_report(report: &RuntimeDoctorReport) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let _ = writeln!(out, "MESH runtime revision: {}", report.runtime_revision);
+    let _ = match report.running_revision {
+        None => writeln!(out, "running shell: none"),
+        Some(0) => writeln!(out, "running shell: predates runtime revisions"),
+        Some(running) => writeln!(out, "running shell: revision {running}"),
+    };
+    if report.restart_needed {
+        let _ = writeln!(
+            out,
+            "The running shell is older than this binary. Restart it to load modules that need the newer runtime."
+        );
+    }
+    if report.modules.is_empty() {
+        let _ = writeln!(out, "No installed module needs a newer runtime than this binary.");
+    }
+    for module in &report.modules {
+        let _ = writeln!(
+            out,
+            "{} needs runtime revision {}: update MESH ({})",
+            module.module_id,
+            module.required_revision,
+            module.manifest.display()
+        );
+    }
+    out
 }
 
 fn root_module_graph_path() -> std::path::PathBuf {
@@ -1328,6 +1459,14 @@ fn cmd_install(args: &[String]) {
     if let Some((id, _)) = &installed.plan.profile {
         println!("activated in profile {id}");
     }
+    report_running_shell_holds(
+        installed
+            .manifest
+            .mesh
+            .min_runtime
+            .map(|required| (installed.manifest.name.clone(), required))
+            .into_iter(),
+    );
     print_permissions(installed.graph.capability_catalog(), &installed.manifest);
 }
 
@@ -1717,6 +1856,11 @@ fn run_update(root_path: &std::path::Path, options: &update::UpdateOptions) -> R
             println!("updated {entry}");
         }
         println!("lock generation {generation}");
+        if let Ok(graph) = load_authoring_snapshot_at(root_path) {
+            report_running_shell_holds(graph.modules().into_iter().filter_map(|module| {
+                Some((module.id.clone(), module.manifest.mesh.min_runtime?))
+            }));
+        }
     }
     Ok(())
 }
@@ -2330,15 +2474,17 @@ fn cmd_config_reset(namespace: &str) {
 }
 
 const DOCTOR_USAGE: &str =
-    "usage: mesh-shell doctor <--grain|--contracts|--profiles> [--json]";
+    "usage: mesh-shell doctor <--grain|--contracts|--profiles|--runtime> [--json]";
 
 fn cmd_doctor(args: &[String]) {
     let mut grain = false;
     let mut contracts = false;
     let mut profiles = false;
+    let mut runtime = false;
     let mut json = false;
     for arg in args {
         match arg.as_str() {
+            "--runtime" => runtime = true,
             "--grain" => grain = true,
             "--contracts" => contracts = true,
             "--profiles" => profiles = true,
@@ -2346,9 +2492,28 @@ fn cmd_doctor(args: &[String]) {
             other => exit_error(format!("unknown doctor option: {other}\n{DOCTOR_USAGE}")),
         }
     }
-    let selected = usize::from(grain) + usize::from(contracts) + usize::from(profiles);
+    let selected = usize::from(grain)
+        + usize::from(contracts)
+        + usize::from(profiles)
+        + usize::from(runtime);
     if selected != 1 {
         exit_error(DOCTOR_USAGE);
+    }
+    if runtime {
+        let running = running_shell_runtime_revision().unwrap_or_else(|error| exit_error(error));
+        let report = runtime_doctor_report(&load_authoring_snapshot(), running);
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&report).expect("runtime doctor report serializes")
+            );
+        } else {
+            print!("{}", format_runtime_doctor_report(&report));
+        }
+        if !report.modules.is_empty() {
+            std::process::exit(1);
+        }
+        return;
     }
     if profiles {
         let graph_path = test_graph_path();
@@ -2883,7 +3048,8 @@ fn cmd_help() {
     println!("            Drive a surface by instance id, module id or alias");
     println!("            (launcher, control-center, settings, ...; for compositor keybinds)");
     println!("  keys help           Toggle the keybind help window");
-    println!("  ipc       Send an IPC command to the running shell");
+    println!("  ipc       Send an IPC command to the running shell (shell:restart restarts");
+    println!("            it into the binary on disk)");
     println!("  ipc-socket-path  Print the shell IPC socket path");
     println!("  config    Inspect and edit the settings file");
     println!("            path                 print the active profile/settings file path");
@@ -2927,6 +3093,8 @@ fn cmd_help() {
     println!("  doctor --contracts [--json]  Warn about required interface state fields");
     println!("            without a contract default");
     println!("  doctor --profiles [--json]   Boot every shipped profile headless (h23 & h12)");
+    println!("  doctor --runtime [--json]    Runtime revision of this binary and the running shell,");
+    println!("                               and installed modules that need a newer one");
     println!("            and fail on recovery, error placeholders, or template/runtime errors");
     println!("  resources Inspect the effective host/module resource snapshot");
     println!("            show                 print the complete snapshot (default)");
@@ -2949,7 +3117,7 @@ fn cmd_help() {
     println!("            missing <module>    list statically used missing keys");
     println!("            extract <module>    print a translator catalog template");
     println!("            doctor              check catalogs and static keys");
-    println!("  version   Print version");
+    println!("  version [--json]  Print the version and runtime revision");
     println!("  help      Show this help");
 }
 

@@ -242,8 +242,8 @@ local function diagnostic_card(issue)
         app = t("diagnostics.app"),
         time = issue.first_seen,
         icon_path = "",
-        icon_name = "dialog-error",
-        summary = t("diagnostics.title", { name = issue.module_name }),
+        icon_name = issue.category == "compatibility" and "view-refresh" or "dialog-error",
+        summary = t(issue.category == "compatibility" and "diagnostics.runtime.title" or "diagnostics.title", { name = issue.module_name }),
         body = issue.summary or "",
         picture = "",
         critical = true,
@@ -273,13 +273,15 @@ local function close_diagnostic(id)
 end
 
 -- Toast each error issue once while it stays active; a resolved issue's toast
--- leaves, and a recurrence toasts again.
+-- leaves, and a recurrence toasts again. A module waiting for a newer MESH is
+-- toasted at any severity: it is how the user learns a restart is needed.
 effect(function()
     local active = {}
     local fresh = {}
     for _, issue in diagnostics.issues or {} do
         active[issue.id] = true
-        if issue.severity == "error" and not toasted_issues[issue.id] then
+        local announced = issue.severity == "error" or issue.category == "compatibility"
+        if announced and not toasted_issues[issue.id] then
             toasted_issues[issue.id] = true
             fresh[#fresh + 1] = diagnostic_card(issue)
         end

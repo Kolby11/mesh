@@ -11,6 +11,7 @@ use mesh_core_diagnostics::{
     DIAGNOSTICS_INTERFACE, DiagnosticCategory, DiagnosticIssue, IssueSeverity,
     readable_module_name, summarize_issue_message,
 };
+use mesh_core_module::package::RuntimeHold;
 use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -19,8 +20,9 @@ pub(in crate::shell) const MAX_PUBLISHED_DIAGNOSTICS: usize = 50;
 
 #[derive(Debug, Default)]
 pub(in crate::shell) struct DiagnosticsServiceState {
-    /// Collector generation and frontend catalog version last projected.
-    projected: Option<(u64, u64)>,
+    /// Collector generation, frontend catalog version, graph epoch and the
+    /// installed binary's runtime revision last projected.
+    projected: Option<(u64, u64, u64, Option<u32>)>,
     /// The published `issues` list, compared to skip identical republishes:
     /// an issue re-recorded every frame changes its count, not its row.
     published: Option<serde_json::Value>,
@@ -46,6 +48,8 @@ struct ProjectedIssue {
     message: String,
     source_path: Option<String>,
     first_seen: SystemTime,
+    /// Set on `compatibility` issues: what makes the module loadable.
+    remedy: Option<super::runtime_compat::RuntimeRemedy>,
 }
 
 impl ProjectedIssue {
@@ -62,6 +66,7 @@ impl ProjectedIssue {
             message: issue.message,
             source_path: issue.source_path,
             first_seen: issue.first_seen,
+            remedy: None,
         }
     }
 
@@ -75,8 +80,12 @@ impl ProjectedIssue {
             "severity": self.severity,
             "category": self.category.as_str(),
             "title": format!("{module_name} ran into a problem"),
-            "summary": summarize_issue_message(&self.message),
+            "summary": match self.remedy {
+                Some(_) => self.message.clone(),
+                None => summarize_issue_message(&self.message),
+            },
             "detail": self.message,
+            "remedy": self.remedy,
             "source_path": self.source_path,
             "first_seen": unix_seconds(self.first_seen),
         })
@@ -100,7 +109,7 @@ fn sort_issues(issues: &mut [ProjectedIssue]) {
 }
 
 impl Shell {
-    fn projected_diagnostics(&mut self) -> Vec<ProjectedIssue> {
+    fn projected_diagnostics(&mut self, installed_runtime: Option<u32>) -> Vec<ProjectedIssue> {
         let mut issues = self
             .diagnostics
             .active_issues()
@@ -136,6 +145,36 @@ impl Shell {
                 message: diagnostic.message.clone(),
                 source_path: Some(source),
                 first_seen,
+                remedy: None,
+            });
+        }
+        for incompatibility in self
+            .installed_module_graph
+            .iter()
+            .flat_map(|graph| graph.runtime_incompatibilities())
+        {
+            let id = format!("{}||runtime-incompatible", incompatibility.module_id);
+            let first_seen = *state.catalog_first_seen.entry(id.clone()).or_insert(now);
+            catalog_ids.insert(id.clone());
+            issues.push(ProjectedIssue {
+                id,
+                module_id: incompatibility.module_id.clone(),
+                instance_id: String::new(),
+                severity: match incompatibility.hold {
+                    RuntimeHold::Held => IssueSeverity::Warning,
+                    RuntimeHold::Excluded => IssueSeverity::Error,
+                },
+                category: DiagnosticCategory::Compatibility,
+                message: super::runtime_compat::incompatibility_summary(
+                    incompatibility,
+                    installed_runtime,
+                ),
+                source_path: Some(incompatibility.manifest_path.display().to_string()),
+                first_seen,
+                remedy: Some(super::runtime_compat::RuntimeRemedy::for_requirement(
+                    incompatibility.required_revision,
+                    installed_runtime,
+                )),
             });
         }
         state
@@ -157,16 +196,19 @@ impl Shell {
     pub(in crate::shell) fn sync_diagnostics_service_state(
         &mut self,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let installed_runtime = self.installed_runtime_revision();
         let key = (
             self.diagnostics.generation(),
             self.frontend_catalog.snapshot().version,
+            self.graph_epoch,
+            installed_runtime,
         );
         if self.diagnostics_service.projected == Some(key) {
             return Ok(VecDeque::new());
         }
         self.diagnostics_service.projected = Some(key);
 
-        let issues = self.projected_diagnostics();
+        let issues = self.projected_diagnostics(installed_runtime);
         let error_count = issues
             .iter()
             .filter(|issue| issue.severity == IssueSeverity::Error)
@@ -257,6 +299,7 @@ mod tests {
             message: "boom".into(),
             source_path: None,
             first_seen: UNIX_EPOCH + std::time::Duration::from_secs(seconds),
+            remedy: None,
         }
     }
 
