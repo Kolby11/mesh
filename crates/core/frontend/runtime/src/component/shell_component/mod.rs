@@ -1134,47 +1134,38 @@ impl ShellComponent for FrontendSurfaceComponent {
             return Some(mesh_core_scripting::clock::now());
         }
 
-        if let Some(deadline) = [
+        let long_press = self
+            .touch_gestures
+            .values()
+            .filter(|touch| touch.eligible && touch.long_press_enabled && !touch.long_press_fired)
+            .map(|touch| touch.started_at + input::LONG_PRESS_DELAY)
+            .min();
+        let tooltip = if self.tooltip_visible {
+            self.tooltip_appeared_at.map(|appeared| {
+                const TOOLTIP_FADE_FRAME_INTERVAL: Duration = Duration::from_millis(16);
+                let next_frame = mesh_core_scripting::clock::now() + TOOLTIP_FADE_FRAME_INTERVAL;
+                next_frame.min(appeared + self.tooltip_fade_duration())
+            })
+        } else {
+            self.hover_start
+                .map(|start| start + Duration::from_millis(self.tooltip_settings.delay_ms))
+        };
+
+        // The earliest of all of them: a clock's next minute must not hide a
+        // tooltip that is due in 300 ms.
+        [
             self.next_script_task_deadline(),
             self.disclosures.next_deadline(),
             self.animation_hold.map(|(until, _)| until),
             self.deferred_script_focus_deadline(),
             self.focus_reveal_due()
                 .then(mesh_core_scripting::clock::now),
+            long_press,
+            tooltip,
         ]
         .into_iter()
         .flatten()
         .min()
-        {
-            return Some(deadline);
-        }
-
-        if let Some(deadline) = self
-            .touch_gestures
-            .values()
-            .filter(|touch| touch.eligible && touch.long_press_enabled && !touch.long_press_fired)
-            .map(|touch| touch.started_at + input::LONG_PRESS_DELAY)
-            .min()
-        {
-            return Some(deadline);
-        }
-
-        if let Some(start) = self.hover_start
-            && !self.tooltip_visible
-        {
-            return Some(start + Duration::from_millis(self.tooltip_settings.delay_ms));
-        }
-
-        if self.tooltip_visible
-            && let Some(appeared) = self.tooltip_appeared_at
-        {
-            const TOOLTIP_FADE_FRAME_INTERVAL: Duration = Duration::from_millis(16);
-            let now = mesh_core_scripting::clock::now();
-            let fade_until = appeared + self.tooltip_fade_duration();
-            return Some((now + TOOLTIP_FADE_FRAME_INTERVAL).min(fade_until));
-        }
-
-        None
     }
 
     fn tick(&mut self) -> Result<Vec<CoreRequest>, ComponentError> {

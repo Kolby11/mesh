@@ -665,6 +665,36 @@ fn pressing_a_tooltip_owner_dismisses_its_tooltip() {
     assert!(!component.tooltip_visible && component.hover_start.is_none());
 }
 
+/// A bar with a clock always has a script timer waiting; the tooltip is due
+/// long before it.
+#[test]
+fn a_waiting_script_timer_does_not_delay_the_tooltip() {
+    let mut component = test_frontend_component(
+        r#"
+<template>
+    <row class="bar"><button class="tipped" title="Tip" aria-label="Tipped" /></row>
+</template>
+<script lang="luau">
+task.delay(60, function() end)
+</script>
+<style>
+.bar { width: 200px; height: 30px; }
+.tipped { width: 24px; height: 24px; }
+</style>
+"#,
+    );
+    component.visible = true;
+    repaint(&mut component);
+    let timer = component
+        .next_tick_deadline()
+        .expect("the script timer is waiting");
+    hover(&mut component, "tipped");
+    let due = component.hover_start.expect("hovering arms the tooltip")
+        + std::time::Duration::from_millis(component.tooltip_settings.delay_ms);
+    assert!(due < timer);
+    assert_eq!(component.next_tick_deadline(), Some(due));
+}
+
 /// Paper's launcher opens from inside the margin drawer. Focus enters the
 /// popover that just opened, not the first control of the one containing it.
 #[test]
