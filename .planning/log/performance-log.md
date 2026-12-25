@@ -1,5 +1,27 @@
 # MESH Performance Log
 
+## 2026-12-25 — Rejected: larger malloc thread caches
+
+`perf-core` · area: allocation, startup
+
+Allocation takes about 18% of the shell thread's samples during Settings page
+changes, and startup threads wait for the two arenas' locks. Raising glibc's
+per-thread cache through `GLIBC_TUNABLES` did not help. Release build of
+`5ee385e5e`, headless sway 1920x1080 scale 1, `desk`, variants in turn three
+times, CPU at 84–90 °C:
+
+| | process CPU at first idle | hidden surfaces prewarmed | RssAnon |
+| --- | --- | --- | --- |
+| default | 3200–3360 ms | 1991–2040 ms | 129–132 MB |
+| `tcache_count=64` | 3220–3510 ms | 1946–2077 ms | 136–148 MB |
+| `tcache_count=256` | 3100–3560 ms | 1909–2116 ms | 143–151 MB |
+
+`arena_max=8` cannot be tested this way: the shell's own `mallopt` sets two
+arenas after the tunable is read.
+
+The same session also measured idle CPU for all 50 shipped profiles, 6 s each
+after they settled: at most 3.7% of a core for the process, most below 1%.
+
 ## 2026-12-25 — Default applications are read once, not once per type
 
 `perf-core` · area: `@mesh/xdg-default-apps`, startup
