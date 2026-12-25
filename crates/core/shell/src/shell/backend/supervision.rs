@@ -281,7 +281,11 @@ impl Shell {
             self.interfaces.snapshot().as_ref(),
             &provider,
             &self.effective_capabilities,
-        ) {
+        )
+        .and_then(|mut candidate| {
+            self.hold_backend_source(&graph, &mut candidate)?;
+            Ok(candidate)
+        }) {
             Ok(mut candidate) => {
                 tracing::info!(
                     interface,

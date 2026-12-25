@@ -1,6 +1,6 @@
 use super::super::*;
 use super::candidates::backend_launch_candidates_from_graph_with_capabilities;
-use super::{BackendLaunchCandidate, BackendRuntimeStatus};
+use super::{BackendLaunchCandidate, BackendLifecycleStatusRecord, BackendRuntimeStatus};
 
 /// `__shell` key holding the resolved theme tokens for `theme.read` providers.
 const AMBIENT_THEME_TOKENS: &str = "theme_tokens";
@@ -200,6 +200,35 @@ impl Shell {
         }
     }
 
+    /// Keep a provider whose update waits for a newer runtime
+    /// ([`InstalledModuleGraph::runtime_hold`]) off the script on disk: it
+    /// starts from the script this process last started it with, or not at
+    /// all. `graph` is the graph the candidate was built from.
+    pub(in crate::shell) fn hold_backend_source(
+        &self,
+        graph: &InstalledModuleGraph,
+        candidate: &mut BackendLaunchCandidate,
+    ) -> Result<(), BackendLifecycleStatusRecord> {
+        if graph.runtime_hold(&candidate.module_id).is_none() {
+            return Ok(());
+        }
+        match self.started_backend_sources.get(&candidate.module_id) {
+            Some(source) => {
+                candidate.script_source.clone_from(source);
+                Ok(())
+            }
+            None => Err(BackendLifecycleStatusRecord {
+                interface: candidate.interface.clone(),
+                provider_id: Some(candidate.module_id.clone()),
+                status: "runtime_held",
+                message: format!(
+                    "backend provider {} was updated for a newer MESH runtime and cannot start until MESH restarts",
+                    candidate.module_id
+                ),
+            }),
+        }
+    }
+
     pub(in crate::shell) fn spawn_backend_candidate(
         &mut self,
         runtime: &tokio::runtime::Handle,
@@ -245,6 +274,8 @@ impl Shell {
     ) -> BackendRuntimeSlot {
         let generation = mesh_core_backend::next_runtime_generation();
         let (cmd_tx, cmd_rx) = mpsc::channel(mesh_core_backend::BACKEND_COMMAND_QUEUE_CAPACITY);
+        self.started_backend_sources
+            .insert(candidate.module_id.clone(), candidate.script_source.clone());
 
         let shell_tx = tx.clone();
         let ingress = self.backend_ingress.clone();
