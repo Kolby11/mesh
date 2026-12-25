@@ -1545,13 +1545,6 @@ fn large_theme_snapshot_details_are_authorized_revisioned_and_lossless() {
     let full = read_theme_details(&mut shell, &state, &read);
     assert_eq!(full["tokens"]["test.large"], large);
     assert_eq!(full["provenance"]["test.large"], "UserOverride");
-    let change = shell
-        .last_theme_change_details
-        .replace(Arc::new(std::sync::LazyLock::new(Box::new(|| {
-            panic!("reading the current snapshot built the change document")
-        }))));
-    assert!(shell.read_theme_details(&request).get("error").is_none());
-    shell.last_theme_change_details = change;
     shell.theme.update_active(|theme| {
         theme.set_token(
             "test.large",
@@ -1563,6 +1556,18 @@ fn large_theme_snapshot_details_are_authorized_revisioned_and_lossless() {
         shell.read_theme_details(&request)["error"],
         "stale_revision"
     );
+}
+
+#[test]
+fn reading_the_current_theme_details_leaves_the_change_document_unbuilt() {
+    let mut shell = Shell::new();
+    shell.sync_theme_service_state().unwrap();
+    let state = shell.authoritative_theme_service_payload();
+    let request = serde_json::json!({"revision": state["details"]["revision"]});
+    shell.last_theme_change_details = Some(Arc::new(std::sync::LazyLock::new(Box::new(|| {
+        panic!("reading the current snapshot built the change document")
+    }))));
+    assert!(shell.read_theme_details(&request).get("error").is_none());
 }
 
 #[test]
