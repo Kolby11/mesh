@@ -188,6 +188,7 @@ pub(super) fn loaded_module(json: &str) -> LoadedModuleManifest {
         path: PathBuf::from("<test>/module.json"),
         source: ModuleManifestSource::CanonicalModuleJson,
         diagnostics: Vec::new(),
+        source_digest: None,
     }
 }
 
@@ -274,6 +275,7 @@ pub(super) fn graph_with_theme_recommending(
         path: manifest_path,
         source: ModuleManifestSource::CanonicalModuleJson,
         diagnostics: Vec::new(),
+        source_digest: None,
     };
     let root = r#"{
         "name": "@mesh/test-config",
@@ -454,6 +456,7 @@ pub(super) fn graph_with_theme_modes(
         path: module_root.join("module.json"),
         source: ModuleManifestSource::CanonicalModuleJson,
         diagnostics: Vec::new(),
+        source_digest: None,
     };
     let root = r#"{
         "name": "@mesh/test-config",

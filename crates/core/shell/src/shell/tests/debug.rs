@@ -675,6 +675,7 @@ fn shell_registers_interface_contracts_and_providers_from_installed_graph() {
         path: interface_dir.path().join("module.json"),
         source: ModuleManifestSource::CanonicalModuleJson,
         diagnostics: Vec::new(),
+        source_digest: None,
     };
     let backend = LoadedModuleManifest {
         manifest: ModuleManifest::from_json_str(
@@ -702,6 +703,7 @@ fn shell_registers_interface_contracts_and_providers_from_installed_graph() {
         path: PathBuf::from("<test>/backend/module.json"),
         source: ModuleManifestSource::CanonicalModuleJson,
         diagnostics: Vec::new(),
+        source_digest: None,
     };
     let graph = InstalledModuleGraph::from_parts(root, vec![interface, backend]).unwrap();
     let mut shell = Shell::new();
@@ -996,6 +998,7 @@ fn malformed_graph_interface_contract_is_diagnosed_not_silently_dropped() {
         path: interface_dir.path().join("module.json"),
         source: ModuleManifestSource::CanonicalModuleJson,
         diagnostics: Vec::new(),
+        source_digest: None,
     };
     let graph = InstalledModuleGraph::from_parts(root, vec![interface]).unwrap();
     let mut shell = Shell::new();

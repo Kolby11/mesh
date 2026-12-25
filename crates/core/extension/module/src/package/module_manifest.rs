@@ -138,6 +138,18 @@ impl ModuleManifest {
         Arc::ptr_eq(&parsed.manifest, manifest).then_some(parsed.derived)
     }
 
+    /// [`validate`](Self::validate), which the shared parse of `path` already
+    /// passed.
+    pub(crate) fn validate_loaded(
+        path: &Path,
+        manifest: &Arc<Self>,
+    ) -> Result<(), ModuleManifestError> {
+        match Self::derived(path, manifest) {
+            Some(_) => Ok(()),
+            None => manifest.validate(),
+        }
+    }
+
     fn parse(input: &str, path: &Path) -> Result<Self, ModuleManifestError> {
         super::check_runtime_requirement(input, path)?;
         let json_error = |source| ModuleManifestError::Json {

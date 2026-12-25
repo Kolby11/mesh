@@ -692,10 +692,29 @@ fn hash_file_contents(
     }
 }
 
+/// [`validate_module_tree`](super::validate_module_tree) and
+/// [`module_source_digest`] in one walk. Fails only for an invalid tree; a file
+/// that could not be read leaves the digest out.
+pub(crate) fn validated_source_digest(
+    root: &Path,
+) -> Result<Option<String>, ModuleManifestError> {
+    let excluded = Some("module.json");
+    let files = digested_files(root, excluded)?;
+    Ok(digest_files(root, excluded, files).ok())
+}
+
 fn module_tree_digest_excluding(
     root: &Path,
     excluded: Option<&str>,
 ) -> Result<String, ModuleManifestError> {
+    digest_files(root, excluded, digested_files(root, excluded)?)
+}
+
+/// The files a digest covers, by relative path, after checking the whole tree.
+fn digested_files(
+    root: &Path,
+    excluded: Option<&str>,
+) -> Result<Vec<String>, ModuleManifestError> {
     let mut files = Vec::new();
     super::paths::visit_module_files(root, |path| {
         let relative = path.strip_prefix(root).map_err(|_| {
@@ -723,7 +742,14 @@ fn module_tree_digest_excluding(
         Ok(())
     })?;
     files.sort_unstable();
+    Ok(files)
+}
 
+fn digest_files(
+    root: &Path,
+    excluded: Option<&str>,
+    files: Vec<String>,
+) -> Result<String, ModuleManifestError> {
     let mut stamps = Vec::with_capacity(files.len());
     for relative in files {
         let path = root.join(&relative);

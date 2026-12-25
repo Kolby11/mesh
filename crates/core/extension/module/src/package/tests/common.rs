@@ -164,6 +164,7 @@ pub(super) fn loaded_module(
         path: PathBuf::from(format!("{name}/module.json")),
         source: ModuleManifestSource::CanonicalModuleJson,
         diagnostics: Vec::new(),
+        source_digest: None,
     }
 }
 

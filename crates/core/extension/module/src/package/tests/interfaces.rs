@@ -439,13 +439,32 @@ end
     );
     backend.path = backend_dir.join("module.json");
 
-    let graph = InstalledModuleGraph::from_parts(root, vec![interface, backend]).unwrap();
+    let graph = InstalledModuleGraph::from_parts(
+        root.clone(),
+        vec![interface.clone(), backend.clone()],
+    )
+    .unwrap();
 
     assert!(graph.diagnostics().iter().any(|diagnostic| {
         diagnostic.module_id == "@mesh/example-backend"
             && diagnostic.status == "undeclared_interface_event_emit"
             && diagnostic.message.contains("MissingChanged")
     }));
+
+    let source = fs::read_to_string(backend_src.join("main.luau")).unwrap();
+    fs::write(
+        backend_src.join("main.luau"),
+        source.replace("MissingChanged", "DeclaredChanged"),
+    )
+    .unwrap();
+    let edited = InstalledModuleGraph::from_parts(root, vec![interface, backend]).unwrap();
+    assert!(
+        !edited
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.status == "undeclared_interface_event_emit"),
+        "an edited source is read again"
+    );
 }
 
 #[test]
@@ -503,13 +522,32 @@ example.MissingChanged:on(function(_event) end)
     );
     frontend.path = frontend_dir.join("module.json");
 
-    let graph = InstalledModuleGraph::from_parts(root, vec![interface, frontend]).unwrap();
+    let graph = InstalledModuleGraph::from_parts(
+        root.clone(),
+        vec![interface.clone(), frontend.clone()],
+    )
+    .unwrap();
 
     assert!(graph.diagnostics().iter().any(|diagnostic| {
         diagnostic.module_id == "@mesh/example-frontend"
             && diagnostic.status == "undeclared_interface_event_subscription"
             && diagnostic.message.contains("MissingChanged")
     }));
+
+    let source = fs::read_to_string(frontend_src.join("main.mesh")).unwrap();
+    fs::write(
+        frontend_src.join("main.mesh"),
+        source.replace("MissingChanged", "DeclaredChanged"),
+    )
+    .unwrap();
+    let edited = InstalledModuleGraph::from_parts(root, vec![interface, frontend]).unwrap();
+    assert!(
+        !edited
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.status == "undeclared_interface_event_subscription"),
+        "an edited source is read again"
+    );
 }
 
 #[test]

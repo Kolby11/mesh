@@ -100,6 +100,16 @@ fn diagnose_frontend_requirements(
     contract_events: &HashMap<String, std::collections::HashSet<String>>,
     diagnostics: &mut Vec<ModuleGraphDiagnostic>,
 ) {
+    let subscriptions = frontend_requirements
+        .par_iter()
+        .filter_map(|(_, requirements)| {
+            let module = modules.get(&requirements.module_id)?;
+            Some((
+                requirements.module_id.as_str(),
+                FRONTEND_EVENT_SUBSCRIPTIONS.get(module),
+            ))
+        })
+        .collect::<HashMap<_, _>>();
     for requirements in frontend_requirements.values() {
         for interface in requirements.backend.keys() {
             if let Some(capabilities) = contract_capabilities.get(interface) {
@@ -199,30 +209,23 @@ fn diagnose_frontend_requirements(
                 });
             }
         }
-        let Some(module) = modules.get(&requirements.module_id) else {
+        let Some(sources) = subscriptions.get(requirements.module_id.as_str()) else {
             continue;
         };
-        let module_dir = module.manifest_path.parent().unwrap_or(Path::new("."));
-        let scan_root = module_dir.join("src");
-        let scan_root = if scan_root.is_dir() {
-            scan_root.as_path()
-        } else {
-            module_dir
-        };
-        for (path, content) in scan_mesh_files_recursive(scan_root) {
+        for (path, events) in sources.iter() {
             let file_name = path
                 .file_name()
                 .and_then(|name| name.to_str())
                 .unwrap_or("?");
-            for (interface, event) in extract_frontend_interface_event_subscriptions(&content) {
-                let requires_interface = requirements.backend.contains_key(&interface)
-                    || requirements.optional_backend.contains_key(&interface);
+            for (interface, event) in events {
+                let requires_interface = requirements.backend.contains_key(interface)
+                    || requirements.optional_backend.contains_key(interface);
                 if !requires_interface {
                     continue;
                 }
                 if contract_events
-                    .get(&interface)
-                    .is_some_and(|events| !events.contains(&event))
+                    .get(interface)
+                    .is_some_and(|events| !events.contains(event))
                 {
                     diagnostics.push(ModuleGraphDiagnostic {
                         module_id: requirements.module_id.clone(),
@@ -308,17 +311,10 @@ fn diagnose_backend_providers(
         if let Some(events) = contract_events.get(&provider.interface)
             && let Some(module) = modules.get(&provider.module_id)
         {
-            let module_dir = module.manifest_path.parent().unwrap_or(Path::new("."));
-            let scan_root = module_dir.join("src");
-            let scan_root = if scan_root.is_dir() {
-                scan_root.as_path()
-            } else {
-                module_dir
-            };
-            for (path, content) in scan_files_recursive(scan_root, "luau") {
+            for (path, names) in BACKEND_EVENT_NAMES.get(module).iter() {
                 let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("?");
-                for event in extract_backend_event_names(&content) {
-                    if !events.contains(&event) {
+                for event in names {
+                    if !events.contains(event) {
                         diagnostics.push(ModuleGraphDiagnostic {
                             module_id: provider.module_id.clone(),
                             contribution_id: Some(format!(

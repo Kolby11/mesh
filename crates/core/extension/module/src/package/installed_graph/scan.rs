@@ -537,6 +537,69 @@ fn read_bounded(path: &Path, limit: u64) -> Option<Result<String, String>> {
     Some(Ok(content))
 }
 
+/// Facts read from each source file of a module, kept while the module's source
+/// digest stays the same, so a graph load reads and parses only the modules
+/// that changed since the last one.
+pub(super) struct ModuleSourceMemo<T> {
+    extension: &'static str,
+    extract: fn(&str) -> T,
+    by_root: std::sync::LazyLock<
+        std::sync::Mutex<std::collections::HashMap<PathBuf, (String, SourceFacts<T>)>>,
+    >,
+}
+
+pub(super) type SourceFacts<T> = std::sync::Arc<Vec<(PathBuf, T)>>;
+
+impl<T> ModuleSourceMemo<T> {
+    const fn new(extension: &'static str, extract: fn(&str) -> T) -> Self {
+        Self {
+            extension,
+            extract,
+            by_root: std::sync::LazyLock::new(Default::default),
+        }
+    }
+
+    /// One entry per source file under the module's `src` directory, or under
+    /// the module itself when it has none.
+    pub(super) fn get(&self, module: &super::InstalledModuleNode) -> SourceFacts<T> {
+        let module_dir = module.manifest_path.parent().unwrap_or(Path::new("."));
+        if let Some(digest) = &module.source_digest
+            && let Ok(memo) = self.by_root.lock()
+            && let Some((known, facts)) = memo.get(module_dir)
+            && known == digest
+        {
+            return std::sync::Arc::clone(facts);
+        }
+        let src = module_dir.join("src");
+        let scan_root = if src.is_dir() { &src } else { module_dir };
+        let facts = scan_files_recursive(scan_root, self.extension)
+            .into_iter()
+            .map(|(path, content)| {
+                let facts = (self.extract)(&content);
+                (path, facts)
+            })
+            .collect::<Vec<_>>();
+        let facts = std::sync::Arc::new(facts);
+        if let Some(digest) = &module.source_digest
+            && let Ok(mut memo) = self.by_root.lock()
+        {
+            memo.insert(
+                module_dir.to_path_buf(),
+                (digest.clone(), std::sync::Arc::clone(&facts)),
+            );
+        }
+        facts
+    }
+}
+
+/// Interface events a frontend module's components subscribe to.
+pub(super) static FRONTEND_EVENT_SUBSCRIPTIONS: ModuleSourceMemo<Vec<(String, String)>> =
+    ModuleSourceMemo::new("mesh", extract_frontend_interface_event_subscriptions);
+
+/// Events a backend module's scripts publish.
+pub(super) static BACKEND_EVENT_NAMES: ModuleSourceMemo<Vec<String>> =
+    ModuleSourceMemo::new("luau", extract_backend_event_names);
+
 #[cfg(test)]
 mod source_budget_tests {
     use super::*;

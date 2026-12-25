@@ -109,6 +109,9 @@ pub struct LoadedModuleManifest {
     pub path: PathBuf,
     pub source: ModuleManifestSource,
     pub diagnostics: Vec<ModuleManifestDiagnostic>,
+    /// Digest of the module's other files when the loader took it while
+    /// checking the tree; graph construction computes a missing one.
+    pub source_digest: Option<String>,
 }
 
 /// Select providers only after the graph has parsed interface contracts. A
@@ -523,7 +526,7 @@ impl InstalledModuleGraph {
         let trust_policy = root.trust_policy.clone();
         let mut loaded_by_id = HashMap::new();
         for loaded in modules {
-            loaded.manifest.validate()?;
+            ModuleManifest::validate_loaded(&loaded.path, &loaded.manifest)?;
             if loaded_by_id
                 .insert(loaded.manifest.name.clone(), loaded)
                 .is_some()
@@ -544,10 +547,10 @@ impl InstalledModuleGraph {
             loaded_by_id
                 .par_iter()
                 .map(|(module_id, loaded)| {
-                    let digest = loaded
-                        .path
-                        .parent()
-                        .and_then(|root| super::super::lock::module_source_digest(root).ok());
+                    let digest = loaded.source_digest.clone().or_else(|| {
+                        let root = loaded.path.parent()?;
+                        super::super::lock::module_source_digest(root).ok()
+                    });
                     (module_id.clone(), digest)
                 })
                 .collect::<HashMap<_, _>>()

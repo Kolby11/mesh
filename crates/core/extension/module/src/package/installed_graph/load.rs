@@ -80,6 +80,7 @@ fn retained_manifest(
         path: node.manifest_path.clone(),
         source: node.manifest_source,
         diagnostics: Vec::new(),
+        source_digest: None,
     })
 }
 
@@ -95,6 +96,7 @@ fn held_module_version(
         path: node.manifest_path.clone(),
         source: node.manifest_source,
         diagnostics: Vec::new(),
+        source_digest: None,
     })
 }
 
@@ -664,7 +666,12 @@ fn load_each_module_manifest(
 ) -> Vec<Result<LoadedModuleManifest, ModuleManifestError>> {
     module_dirs
         .par_iter()
-        .map(|module_dir| load_module_manifest(module_dir))
+        .map(|module_dir| {
+            let source_digest = super::super::lock::validated_source_digest(module_dir)?;
+            let mut loaded = load_manifest_of_valid_tree(module_dir)?;
+            loaded.source_digest = source_digest;
+            Ok(loaded)
+        })
         .collect()
 }
 
@@ -672,6 +679,12 @@ pub fn load_module_manifest(
     module_dir: &Path,
 ) -> Result<LoadedModuleManifest, ModuleManifestError> {
     validate_module_tree(module_dir)?;
+    load_manifest_of_valid_tree(module_dir)
+}
+
+fn load_manifest_of_valid_tree(
+    module_dir: &Path,
+) -> Result<LoadedModuleManifest, ModuleManifestError> {
     let plugin_json = module_dir.join("plugin.json");
     if plugin_json.exists() {
         return Err(ModuleManifestError::Diagnostic {
@@ -732,6 +745,7 @@ pub fn load_module_manifest(
                 path: module_json,
                 source: ModuleManifestSource::CanonicalModuleJson,
                 diagnostics,
+                source_digest: None,
             });
         }
 
