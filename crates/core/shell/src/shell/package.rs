@@ -44,14 +44,15 @@ impl Shell {
             .iter()
             .map(|(interface, slot)| (interface, &slot.provider_id))
             .collect::<std::collections::BTreeMap<_, _>>();
-        let payload = serde_json::json!({
-            "profile_details": profile_details,
+        let mut payload = serde_json::json!({
             "profiles": profiles,
             "active_profile": self.active_profile_id.as_deref().unwrap_or_default(),
-            "modules": modules,
             "providers": providers,
             "runtime": self.runtime_compatibility_json(inputs.2),
         });
+        // `json!` would copy these.
+        payload["profile_details"] = profile_details;
+        payload["modules"] = serde_json::Value::Array(modules);
         self.broadcast_service_event(ServiceEvent::Updated {
             service: mesh_core_frontend_shell_adapter::PACKAGES_INTERFACE.into(),
             source_module: "@mesh/shell".into(),

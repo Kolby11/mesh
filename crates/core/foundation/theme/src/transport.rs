@@ -1,14 +1,69 @@
 //! Bounded JSON projections of theme state. Details are revision-checked UTF-8
 //! fragments so even a single large token or provenance record is inspectable.
+use crate::ThemeSnapshot;
+use serde::ser::{Serialize, SerializeMap, Serializer};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 pub const INLINE_BYTES: usize = 24 * 1024;
 pub const CHUNK_BYTES: usize = 4096;
 
-fn encoded(value: &Value) -> String {
+fn encoded(value: &impl Serialize) -> String {
     serde_json::to_string(value).expect("JSON values serialize")
+}
+
+/// A complete theme state to project. The detail document needs all of it, and
+/// a state over the inline budget drops its tokens and provenance first.
+pub trait SnapshotSource: Serialize {
+    /// The state as an object, without tokens and provenance unless asked.
+    fn into_state(self, with_tokens: bool) -> Value;
+}
+
+impl SnapshotSource for Value {
+    fn into_state(mut self, with_tokens: bool) -> Value {
+        if !with_tokens {
+            let state = self.as_object_mut().expect("theme state is an object");
+            state.remove("tokens");
+            state.remove("provenance");
+        }
+        self
+    }
+}
+
+/// Theme state whose tokens and provenance stay in the snapshot, so a large
+/// theme is serialized without building a JSON value per token.
+pub struct SnapshotDocument<'a> {
+    /// The other members, as an object.
+    pub state: Value,
+    pub snapshot: &'a ThemeSnapshot,
+}
+
+impl Serialize for SnapshotDocument<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let state = self.state.as_object().expect("theme state is an object");
+        let mut map = serializer.serialize_map(Some(state.len() + 2))?;
+        for (key, value) in state {
+            map.serialize_entry(key, value)?;
+        }
+        // Sorted, so equal themes have equal content revisions.
+        let tokens = self.snapshot.tokens.iter().collect::<BTreeMap<_, _>>();
+        map.serialize_entry("tokens", &tokens)?;
+        map.serialize_entry("provenance", &self.snapshot.provenance)?;
+        map.end()
+    }
+}
+
+impl SnapshotSource for SnapshotDocument<'_> {
+    fn into_state(self, with_tokens: bool) -> Value {
+        let mut state = self.state;
+        if with_tokens {
+            state["tokens"] = json!(self.snapshot.tokens);
+            state["provenance"] = json!(self.snapshot.provenance);
+        }
+        state
+    }
 }
 
 /// An immutable serialized detail document. Clones share its UTF-8 storage;
@@ -21,7 +76,7 @@ pub struct PreparedDetails {
 
 impl PreparedDetails {
     /// Serialize a complete JSON document and compute its opaque content revision.
-    pub fn new(full: &Value) -> Self {
+    pub fn new(full: &impl Serialize) -> Self {
         let text: Arc<str> = encoded(full).into();
         let descriptor = describe_text(&text);
         Self { text, descriptor }
@@ -51,30 +106,35 @@ fn describe_text(text: &str) -> Value {
 
 /// Keep small snapshots compatible; large collections move to detail transport.
 /// The returned object always fits the inline budget, including its descriptor.
-pub fn bounded_snapshot(full: Value) -> Value {
-    let details = detail_descriptor(&full);
+pub fn bounded_snapshot(full: impl SnapshotSource) -> Value {
+    let details = describe_text(&encoded(&full));
     project_snapshot(full, details)
 }
 
 /// Project the inline snapshot and retain its complete immutable detail document.
-pub fn prepare_snapshot(full: Value) -> (Value, PreparedDetails) {
+pub fn prepare_snapshot(full: impl SnapshotSource) -> (Value, PreparedDetails) {
     let prepared = PreparedDetails::new(&full);
     (project_snapshot(full, prepared.descriptor()), prepared)
 }
 
-fn project_snapshot(mut full: Value, details: Value) -> Value {
+fn project_snapshot(source: impl SnapshotSource, details: Value) -> Value {
     let mut full_len = details["bytes"]
         .as_u64()
         .and_then(|bytes| usize::try_from(bytes).ok())
         .expect("detail length was produced from this document");
     let detail_len = encoded(&details).len();
+    let fits = |full_len: usize| full_len + detail_len + 16 <= INLINE_BYTES;
+    let with_tokens = fits(full_len);
+    let mut full = source.into_state(with_tokens);
+    if !with_tokens {
+        full_len = encoded(&full).len();
+    }
     for keys in [
-        &["tokens", "provenance"][..],
         &["system_resources"][..],
         &["themes"][..],
         &["available", "modes"][..],
     ] {
-        if full_len + detail_len + 16 <= INLINE_BYTES {
+        if fits(full_len) {
             break;
         }
         for key in keys {
@@ -352,6 +412,45 @@ mod tests {
             )["error"],
             "invalid_offset"
         );
+    }
+
+    #[test]
+    fn a_borrowed_snapshot_projects_like_its_complete_value() {
+        for count in [4, 4096] {
+            let snapshot = ThemeSnapshot {
+                id: "theme".into(),
+                name: "Theme".into(),
+                mode: "dark".into(),
+                color_scheme: "dark".into(),
+                contrast: "standard".into(),
+                revision: 1,
+                tokens: (0..count)
+                    .map(|index| {
+                        let value = crate::TokenValue::String("é\"".repeat(4));
+                        (format!("color.token{index}"), value)
+                    })
+                    .collect(),
+                provenance: BTreeMap::new(),
+            };
+            let state = json!({"theme_id": "theme", "themes": ["dark"]});
+            let mut full = state.clone();
+            full["tokens"] = json!(snapshot.tokens);
+            full["provenance"] = json!(snapshot.provenance);
+
+            let borrowed = || SnapshotDocument {
+                state: state.clone(),
+                snapshot: &snapshot,
+            };
+            let (mut projected, prepared) = prepare_snapshot(borrowed());
+            assert_eq!(serde_json::from_str::<Value>(&prepared.text).unwrap(), full);
+            assert_eq!(projected["details"], prepared.descriptor());
+            assert_eq!(bounded_snapshot(borrowed()), projected);
+
+            let mut expected = bounded_snapshot(full);
+            projected.as_object_mut().unwrap().remove("details");
+            expected.as_object_mut().unwrap().remove("details");
+            assert_eq!(projected, expected);
+        }
     }
 
     #[test]

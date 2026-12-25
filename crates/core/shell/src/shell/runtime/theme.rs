@@ -43,14 +43,14 @@ fn remember_theme_details<K>(
 fn prepared_theme_details<K: PartialEq>(
     cached: &mut CachedThemeDetails<K>,
     inputs: K,
-    build: impl FnOnce() -> serde_json::Value,
+    build: impl FnOnce() -> mesh_core_theme::transport::PreparedDetails,
 ) -> mesh_core_theme::transport::PreparedDetails {
     if let Some((known, prepared)) = cached
         && *known == inputs
     {
         return prepared.clone();
     }
-    let prepared = mesh_core_theme::transport::PreparedDetails::new(&build());
+    let prepared = build();
     remember_theme_details(cached, inputs, &prepared);
     prepared
 }
@@ -403,7 +403,7 @@ impl Shell {
         let mut documents = self.theme_detail_documents.borrow_mut();
         let snapshot =
             prepared_theme_details(&mut documents.snapshot, self.theme_payload_inputs(), || {
-                self.full_theme_service_payload()
+                mesh_core_theme::transport::PreparedDetails::new(&self.full_theme_service_payload())
             });
         // Subscribers page through the snapshot after every theme change;
         // comparing it first leaves the change document unbuilt.
@@ -1510,7 +1510,7 @@ impl Shell {
         }
     }
 
-    fn full_theme_service_payload(&self) -> serde_json::Value {
+    fn full_theme_service_payload(&self) -> mesh_core_theme::transport::SnapshotDocument<'_> {
         #[cfg(test)]
         THEME_PAYLOAD_BUILDS.with(|count| count.set(count.get() + 1));
         let snapshot = self.theme.active_snapshot();
@@ -1603,7 +1603,7 @@ impl Shell {
             .filter_map(|theme| theme["id"].as_str())
             .map(str::to_owned)
             .collect::<Vec<_>>();
-        serde_json::json!({
+        let mut state = serde_json::json!({
             "current": snapshot.id.clone(),
             "theme_id": snapshot.id.clone(),
             "mode": snapshot.mode.clone(),
@@ -1611,13 +1611,10 @@ impl Shell {
             "modes": theme_modes(self.theme.active()),
             "color_scheme": snapshot.color_scheme.clone(),
             "contrast": snapshot.contrast.clone(),
-            "tokens": snapshot.tokens.clone(),
-            "provenance": snapshot.provenance.clone(),
             "revision": format!("{:016x}", snapshot.revision),
             "durable_revision": self.control_plane_revision.as_string(),
             "fingerprint": self.theme_watch.fingerprint,
             "is_dark": snapshot.color_scheme.eq_ignore_ascii_case("dark"),
-            "themes": themes,
             "available": available,
             "scope": self.active_theme_scope().as_str(),
             "can_pin": self.active_profile_id.is_some(),
@@ -1632,7 +1629,10 @@ impl Shell {
                 .as_ref()
                 .and_then(|graph| graph.theme_catalog().get(&snapshot.id))
                 .and_then(|descriptor| descriptor.recommends.compositor_glass),
-        })
+        });
+        // `json!` would copy it.
+        state["themes"] = serde_json::Value::Array(themes);
+        mesh_core_theme::transport::SnapshotDocument { state, snapshot }
     }
 
     pub(in crate::shell) fn sync_theme_service_state(
@@ -1654,7 +1654,7 @@ impl Shell {
         let full_payload = self.full_theme_service_payload();
         #[cfg(test)]
         profile_theme_phase!("build_payload");
-        let modes = full_payload["modes"].clone();
+        let modes = full_payload.state["modes"].clone();
         let (payload, prepared) = mesh_core_theme::transport::prepare_snapshot(full_payload);
         // Subscribers page through the details as soon as the state arrives.
         remember_theme_details(
@@ -2234,19 +2234,20 @@ mod part_tests {
 
     #[test]
     fn theme_detail_documents_retain_only_bounded_current_sources() {
+        use mesh_core_theme::transport::PreparedDetails;
         let mut cached = None;
         let first = serde_json::json!({"tokens":{"test":"first"}});
-        let prepared = prepared_theme_details(&mut cached, 1, || first);
+        let prepared = prepared_theme_details(&mut cached, 1, || PreparedDetails::new(&first));
         prepared_theme_details(&mut cached, 1, || unreachable!("unchanged inputs reuse the document"));
         let changed = serde_json::json!({"tokens":{"test":"changed"}});
-        let replacement = prepared_theme_details(&mut cached, 2, || changed);
+        let replacement = prepared_theme_details(&mut cached, 2, || PreparedDetails::new(&changed));
         assert_eq!(cached.as_ref().unwrap().0, 2);
         assert_eq!(
             replacement.read(&serde_json::json!({"revision":prepared.descriptor()["revision"]}))["error"],
             "stale_revision"
         );
         let oversized = serde_json::json!({"value":"x".repeat(THEME_DETAIL_CACHE_BYTES as usize)});
-        let transient = prepared_theme_details(&mut cached, 3, || oversized);
+        let transient = prepared_theme_details(&mut cached, 3, || PreparedDetails::new(&oversized));
         assert!(cached.is_none());
         assert_eq!(
             transient.read(&serde_json::json!({"revision":transient.descriptor()["revision"]}))["ok"],
