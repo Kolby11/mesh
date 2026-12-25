@@ -113,7 +113,6 @@ impl Shell {
         self.drain_surface_lifecycle_events()?;
         self.observe_popup_placements();
         self.present_deferred_child_frames()?;
-        self.paint_deferred_children()?;
         self.reconcile_scene_completions();
         self.record_presentation_latency();
         self.drain_window_close_requests()?;
@@ -1297,34 +1296,6 @@ impl Shell {
                 .font_registry
                 .shared_reference_aliases_for_module(self.components[index].component.id()),
         );
-    }
-
-    /// Paints popups whose content changed while the compositor still held
-    /// their previous frame. An idle parent has no later frame to do it, so a
-    /// typed character would otherwise stay invisible until the next key.
-    fn paint_deferred_children(&mut self) -> Result<(), ShellRunError> {
-        for index in 0..self.components.len() {
-            // A component with work of its own reconciles its children below.
-            if self.components[index].quarantined
-                || self.components[index].component.wants_render()
-                || !self.deferred_child_paint_ready(&self.components[index])
-            {
-                continue;
-            }
-            for child in &mut self.components[index].children {
-                child.paint_deferred = false;
-            }
-            let surface_id = self.components[index].surface_id.clone();
-            let scale = self.presentation_engine.surface_scale(&surface_id);
-            match self.reconcile_child_surface_requests(index, &surface_id, &surface_id, scale) {
-                Ok(_) => {}
-                Err(ShellRunError::Component(error)) => {
-                    self.contain_component_failure(index, "build", &error);
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(())
     }
 
     /// Presents popup frames painted before the compositor could take them,

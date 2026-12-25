@@ -581,9 +581,6 @@ impl Shell {
             let resource_paint_ready = runtime
                 .targets()
                 .any(|target| target.resource_paints.is_ready());
-            if self.deferred_child_paint_ready(runtime) {
-                return true;
-            }
             if !runtime.component.wants_render()
                 && !resource_paint_ready
                 && !resource_revision_changed
