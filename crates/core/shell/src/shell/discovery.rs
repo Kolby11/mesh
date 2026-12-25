@@ -1900,7 +1900,6 @@ impl Shell {
             pending_profile_switch: None,
             profile_candidates: None,
             candidate_backdrop: None,
-            candidate_theme_coverages: None,
             queued_profile_switch: None,
             profile_handoff: None,
             output_placement: Default::default(),

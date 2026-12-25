@@ -1507,15 +1507,6 @@ impl Shell {
     }
 
     fn full_theme_service_payload(&self) -> serde_json::Value {
-        self.full_theme_service_payload_with(None)
-    }
-
-    /// `coverages` holds every catalogued theme's coverage of the installed
-    /// graph when a worker already read them.
-    fn full_theme_service_payload_with(
-        &self,
-        coverages: Option<HashMap<String, mesh_core_module::package::ThemeCoverage>>,
-    ) -> serde_json::Value {
         #[cfg(test)]
         THEME_PAYLOAD_BUILDS.with(|count| count.set(count.get() + 1));
         let snapshot = self.theme.active_snapshot();
@@ -1544,15 +1535,17 @@ impl Shell {
                     })]
                 })
         };
-        let coverages = coverages
-            .or_else(|| {
+        let coverages = self
+            .installed_module_graph
+            .as_ref()
+            .map(|graph| {
                 let ids = self
                     .theme
                     .available_themes()
                     .iter()
                     .map(|theme| theme.id.as_str())
                     .collect::<Vec<_>>();
-                Some(self.installed_module_graph.as_ref()?.theme_coverages(&ids))
+                graph.theme_coverages(&ids)
             })
             .unwrap_or_default();
         let theme_entry = |theme: &mesh_core_theme::Theme| {
@@ -1654,10 +1647,7 @@ impl Shell {
         }
         let snapshot = Arc::new(self.theme.active_snapshot().clone());
         let previous_snapshot = self.last_published_theme_snapshot.clone();
-        let coverages = self.candidate_theme_coverages.take().and_then(|candidate| {
-            candidate.finish(self.installed_module_graph.as_ref().map(|graph| graph.revision()))
-        });
-        let full_payload = self.full_theme_service_payload_with(coverages);
+        let full_payload = self.full_theme_service_payload();
         #[cfg(test)]
         profile_theme_phase!("build_payload");
         let modes = full_payload["modes"].clone();

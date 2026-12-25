@@ -80,7 +80,6 @@ fn material_profile_switch_retires_its_roots_and_restores_them() {
         for field in ["current", "scope", "binding", "themes", "compositor_glass"] {
             assert_eq!(published[field], current[field], "{profile}: {field}");
         }
-        assert!(shell.candidate_theme_coverages.is_none(), "{profile}");
         let result = receiver.try_recv().unwrap();
         assert!(
             matches!(

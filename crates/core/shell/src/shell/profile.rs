@@ -1495,7 +1495,6 @@ impl Shell {
             }
         };
         self.start_candidate_backdrop(&settings);
-        self.start_candidate_theme_coverages(&graph);
         let launch = match self.launch_profile_candidates(profile_id, &graph, &settings) {
             Ok(launch) => launch,
             Err(error) => {
@@ -3417,7 +3416,6 @@ impl Shell {
     /// Stops the providers started for a transition that will not commit.
     pub(in crate::shell) fn retire_profile_candidates(&mut self) {
         self.candidate_backdrop = None;
-        self.candidate_theme_coverages = None;
         if let Some(backends) = self.profile_candidates.take() {
             for slot in backends.slots.into_values() {
                 self.retire_backend_runtime_slot(slot);
