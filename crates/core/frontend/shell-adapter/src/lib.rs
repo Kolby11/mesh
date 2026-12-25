@@ -1788,7 +1788,7 @@ pub enum CoreEvent {
         visible: bool,
     },
     ThemeChanged {
-        snapshot: mesh_core_theme::ThemeSnapshot,
+        snapshot: std::sync::Arc<mesh_core_theme::ThemeSnapshot>,
     },
     LocaleChanged {
         /// The complete committed selection, including its fallback chain and

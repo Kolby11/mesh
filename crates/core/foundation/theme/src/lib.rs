@@ -2499,7 +2499,7 @@ impl ThemeEngine {
 
     /// Return the immutable snapshot used for shell publication and cache
     /// identity. It changes only when an active theme commit completes.
-    pub fn active_snapshot(&self) -> &ThemeSnapshot {
+    pub fn active_snapshot(&self) -> &Arc<ThemeSnapshot> {
         &self.active_snapshot
     }
 

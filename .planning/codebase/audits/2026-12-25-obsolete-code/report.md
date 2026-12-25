@@ -34,7 +34,7 @@ each removal.
 | `crates/core/runtime/scripting/src/context/state.rs` | `has_proxies`, `unregister_proxy`, `has_proxy` |
 | `crates/core/runtime/scripting/src/host_api.rs` | `available_interfaces` |
 | `crates/core/runtime/scripting/src/session.rs` | `realm_mut` |
-| `crates/core/shell/src/shell/profile.rs` | `presentation_generation` |
+| `crates/core/shell/src/shell/profile.rs` | `presentation_generation`, `ActivationPlan::provider_candidates` (written, never read) |
 | `crates/core/ui/animation/src/transform.rs` | `is_paintable` |
 | `crates/core/ui/component/src/style.rs` | `LoweredSelector` |
 | `crates/core/ui/elements/src/frame.rs` | `semantic_nodes` |

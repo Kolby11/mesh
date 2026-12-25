@@ -155,13 +155,14 @@ impl Shell {
     pub(in crate::shell) fn refresh_backend_ambient_context(&self) {
         let locale = self.locale.current();
         let base = ambient_shell_context(&self.theme, locale, false);
-        let with_tokens = ambient_shell_context(&self.theme, locale, true);
+        let with_tokens =
+            std::cell::LazyCell::new(|| ambient_shell_context(&self.theme, locale, true));
         for slot in self.backend_runtimes.values() {
             slot.settings_tx.send_if_modified(|current| {
                 let reads_theme = current
                     .get("__shell")
                     .is_some_and(|shell| shell.get(AMBIENT_THEME_TOKENS).is_some());
-                let ambient = if reads_theme { &with_tokens } else { &base };
+                let ambient = if reads_theme { &*with_tokens } else { &base };
                 if current.get("__shell") == Some(ambient) {
                     return false;
                 }

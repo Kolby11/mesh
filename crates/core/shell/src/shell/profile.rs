@@ -1556,7 +1556,7 @@ impl Shell {
         let candidate_modules = super::discovery::graph_module_instances(graph, &self.modules);
         let (effective_capabilities, capability_failures) =
             candidate_capabilities(graph, &candidate_modules);
-        let (mut candidates, statuses) = backend_launch_candidates_from_graph_with_capabilities(
+        let (candidates, statuses) = backend_launch_candidates_from_graph_with_capabilities(
             graph,
             &candidate_modules,
             settings,
@@ -1582,29 +1582,18 @@ impl Shell {
             }
             Err(error) => return Err(format!("candidate theme is invalid: {error}")),
         };
-        // The ambient context lacks the font registry tokens until commit
-        // hands every runtime the committed one.
-        let locale = mesh_core_config::resolve_shell_locale_settings(settings.shell())
-            .i18n
-            .locale;
-        for candidate in &mut candidates {
-            Self::apply_ambient_settings(candidate, &prepared_theme.engine, &locale);
-        }
         let current_configs = self
             .installed_module_graph
             .as_ref()
             .map(|current_graph| {
                 let current_interface_catalog = self.interfaces.snapshot();
-                let (mut current, _) = backend_launch_candidates_from_graph_with_capabilities(
+                let (current, _) = backend_launch_candidates_from_graph_with_capabilities(
                     current_graph,
                     &self.modules,
                     &self.settings_store,
                     current_interface_catalog.as_ref(),
                     &self.effective_capabilities,
                 );
-                for candidate in &mut current {
-                    self.apply_shell_runtime_settings(candidate);
-                }
                 current
                     .into_iter()
                     .map(|candidate| {
@@ -1628,8 +1617,7 @@ impl Shell {
                 let config_matches = current_configs.get(&candidate.interface).is_some_and(
                     |(provider_id, settings)| {
                         provider_id == &candidate.module_id
-                            && authored_backend_settings(settings)
-                                == authored_backend_settings(&candidate.settings)
+                            && same_authored_settings(settings, &candidate.settings)
                     },
                 );
                 let grant_matches = self.effective_capabilities.get(&candidate.module_id)
@@ -1640,7 +1628,13 @@ impl Shell {
             })
             .cloned()
             .collect::<Vec<_>>();
+        // The ambient context lacks the font registry tokens until commit
+        // hands every runtime the committed one.
+        let locale = mesh_core_config::resolve_shell_locale_settings(settings.shell())
+            .i18n
+            .locale;
         for candidate in &mut changed {
+            Self::apply_ambient_settings(candidate, &prepared_theme.engine, &locale);
             self.hold_backend_source(graph, candidate)
                 .map_err(|status| status.message)?;
         }
@@ -3502,12 +3496,16 @@ impl Shell {
     }
 }
 
-fn authored_backend_settings(settings: &serde_json::Value) -> serde_json::Value {
-    let mut authored = settings.clone();
-    if let Some(fields) = authored.as_object_mut() {
-        fields.remove("__shell");
-    }
-    authored
+/// Whether two provider settings agree on everything but the shell's ambient
+/// context.
+fn same_authored_settings(left: &serde_json::Value, right: &serde_json::Value) -> bool {
+    let fields = |settings| {
+        serde_json::Value::as_object(settings)
+            .into_iter()
+            .flatten()
+            .filter(|(name, _)| *name != "__shell")
+    };
+    fields(left).eq(fields(right))
 }
 
 pub(super) fn profile_generation(

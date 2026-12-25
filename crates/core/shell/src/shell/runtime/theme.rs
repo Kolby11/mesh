@@ -971,7 +971,7 @@ impl Shell {
     pub(in crate::shell) fn mark_components_theme_changed(
         &mut self,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
-        let snapshot = self.theme.active_snapshot().clone();
+        let snapshot = Arc::clone(self.theme.active_snapshot());
         self.refresh_backend_ambient_context();
         for component_index in 0..self.components.len() {
             if self.component_is_quarantined(component_index)
@@ -1649,7 +1649,7 @@ impl Shell {
                 profile_started = std::time::Instant::now();
             };
         }
-        let snapshot = Arc::new(self.theme.active_snapshot().clone());
+        let snapshot = Arc::clone(self.theme.active_snapshot());
         let previous_snapshot = self.last_published_theme_snapshot.clone();
         let full_payload = self.full_theme_service_payload();
         #[cfg(test)]
