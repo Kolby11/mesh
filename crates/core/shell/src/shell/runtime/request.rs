@@ -421,7 +421,12 @@ impl EffectScheduler {
         std::mem::take(&mut self.report)
     }
 
-    pub(in crate::shell) fn active_context(&self) -> Option<EffectContext> {
+    /// Whether an effect is being applied right now.
+    pub(in crate::shell) fn is_applying_effect(&self) -> bool {
+        self.active_context.is_some()
+    }
+
+    fn active_context(&self) -> Option<EffectContext> {
         self.active_context.clone()
     }
 

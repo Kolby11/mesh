@@ -798,7 +798,7 @@ impl Shell {
         // Requests made while an effect runs inherit its causal chain, which
         // bounds feedback loops, so those are settled within it.
         self.hidden_effects_pending = true;
-        if self.effect_scheduler.active_context().is_some() {
+        if self.effect_scheduler.is_applying_effect() {
             requests.extend(self.settle_hidden_effects());
         }
         Ok(requests)
