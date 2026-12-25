@@ -306,6 +306,9 @@ incarnation before they reach the shell. A shared bound applies to backend
 messages through the final inbox. Ordered results and events apply backpressure
 and keep their position between state publications. Frontend delivery shares
 the admitted payload and its fingerprint across surfaces and Luau runtimes.
+Hidden surfaces, which do not paint, run the effects of a turn's updates once
+before that turn's requests; updates published by a request settle at once, so
+their reactions stay in its causal chain.
 
 Output placement tracks the output of the surface the pointer or keyboard focus
 last entered; hidden on-demand roots follow it and a shown one stays where it

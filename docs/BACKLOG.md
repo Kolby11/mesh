@@ -365,7 +365,7 @@ at the top of this file; prefer it over further single-pass scoping.
 - [ ] A window resize still costs ~17 ms of shell-thread time per frame on Settings (`live_scroll_resize_load`): after the relayout every pass walks the whole tree (frame snapshot capture, retained fingerprints, display-list rebuild, annotation). Scope them to the layout's changed set.
 - [ ] Settings scroll frames cost ~2 ms on the shell thread but present at most every vblank only while the GPU keeps up; display latency is 11–14 ms on the glass Settings surface. Measure GPU raster time per scene and what the glass backdrop costs while content scrolls.
 - [ ] The parallax wallpaper picker misses a 120 Hz vblank on about a quarter of its scroll frames (`live_parallax_scroll_load`) while the shell thread needs 3.6–3.9 ms; measure GPU raster of the skewed panoramas.
-- [ ] A switch still commits in 66–126 ms: `sync_packages_service_state` checks about 1,000 paths on the shell thread (~18 ms), and the
+- [ ] A switch still commits in 55–125 ms: the theme state costs ~21 ms, `sync_packages_service_state` ~14 ms, and the
       active-profile pointer waits ~10 ms for `fsync` (2026-12-25 performance log).
 - [ ] The build that merged the December 22 sweep keeps about 14 MB more RssAnon after six profile switches than the one before it, and returns
       about 40 MB of freed heap later. Find both causes (2026-12-25 performance log).

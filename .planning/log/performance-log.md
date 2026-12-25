@@ -1,5 +1,42 @@
 # MESH Performance Log
 
+## 2026-12-25 — Profile switches do less repeated work
+
+`module-library` · area: profile switches, script loading, service delivery, style hashing
+
+**Problem.** A shell-thread profile of switches to `glass` found work whose
+result was thrown away or already known. The switch waited 121–194 ms for the
+weather provider's first HTTP reply. Every component instance compiled the Luau
+libraries it requires (about 7.5 ms). Every service update ran the effects of
+all hidden surfaces. Each read of the current theme built the 22 ms change
+document to compare its revision. `mesh.settings` was published twice while
+safe areas passed through the handoff.
+
+**Change.** The weather provider publishes its stored forecast and fetches from
+its first poll. Libraries load from the bytecode cache components use. Hidden
+surfaces settle once per loop turn. Theme reads compare the snapshot first.
+Safe areas are published when the handoff ends. Graph loads walk module folders
+without resolving full paths. Style variables, token names and tree validation
+use `ahash`. Nodes with equal style resolutions are examined once for animation
+diagnostics. Profile summaries are kept per file; that saved nothing visible.
+
+**Workload.** Release builds, headless sway 1920x1080 scale 1, `glass` and
+`desk` in turn, times since the request. The first row is 2 runs of 5 switches
+per build; the others are 10 switches per build in interleaved runs.
+
+| | before | after |
+| --- | --- | --- |
+| Glass candidate ready (weather only, `c69bf5827`) | 351–406 ms | 217–259 ms |
+| Graph loaded, Glass | 75–113 ms | 57–86 ms |
+| Glass committed | 271–382 ms | 193–312 ms |
+| Glass painted | 519–678 ms, median 550 | 339–569 ms, median 483 |
+| Desk committed | 220–283 ms | 190–291 ms |
+| Desk painted | 483–562 ms, median 511 | 425–548 ms, median 440 |
+
+"Before" in the other rows already contains the weather change.
+`installed_graph_load_loop` fell from 58–73 ms to 42 ms per warm load. The
+changes were measured together, so their shares are unknown.
+
 ## 2026-12-25 — Graph loads share unchanged manifests
 
 `perf-core` · area: `mesh-core-module` graph loading, profile switches
