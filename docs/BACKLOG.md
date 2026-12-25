@@ -523,6 +523,9 @@ of payoff.
 
 ### Architecture
 
+- [ ] Decide which [obsolete-code candidates](../.planning/codebase/audits/2026-12-25-obsolete-code/report.md)
+      to remove: public items nothing references, unused dependencies, renderer experiments and merged branches.
+      Found by a textual scan, so compile each removal with all features.
 - [ ] Experimental persistent-scene/database renderer that extends retained
       identity into raster resources and tiles, measured against the Skia-GL
       path. [Plan](../.planning/todos/pending/2026-09-20-persistent-scene-renderer.md).
