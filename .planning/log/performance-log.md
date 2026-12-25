@@ -1,5 +1,51 @@
 # MESH Performance Log
 
+## 2026-12-25 — Profile switches stop re-reading and re-parsing the library
+
+`perf-core` · area: module graph, themes, component sources, profile switch
+
+A profile switch spent its shell-thread and worker time on inputs that had not
+changed. With 297 installed modules:
+
+- `DIGEST_MEMO` held 512 entries and cleared itself when full, but each module
+  has two digests, so every graph load read and hashed every module file again.
+  The authoring snapshot then hashed each tree once more for its revision.
+- Loading a manifest parsed its JSON six times, and nothing kept the result:
+  45% of the CPU samples outside the main thread during switches.
+- Preparing a graph parsed all 39 installed theme packs, with their bases, on
+  the shell thread.
+- The component parse memo (256 entries, 295 sources) and the bytecode cache
+  (512 entries, about 530 sources) had the same clear-when-full bound.
+
+Digests, manifests and theme packs are now kept by exact content; the caches
+hold more than any installed library, and the parse memo keeps two generations
+under a byte budget instead of clearing.
+
+Release (`cargo build --release -p mesh-tools-cli`), headless sway 1920x1080
+scale 1, 301 modules, `glass` → `island` → `desk`, two rounds in each of two
+sessions per binary, binaries alternated, CPU at 86–90 °C with a render running,
+so compare the columns rather than the absolute times. CPU is utime+stime until
+the shell is idle:
+
+| | before | after |
+| --- | --- | --- |
+| candidate graph loaded (shell thread) | 256–308 ms | 114–160 ms |
+| candidate backends started, with theme preparation | 103–128 ms | 39–44 ms |
+| incoming surfaces painted, after the request | 848–1372 ms | 628–1249 ms |
+| shell-thread CPU per switch, glass | 1300–1430 ms | 1010–1250 ms |
+| shell-thread CPU per switch, island | 990–1160 ms | 840–960 ms |
+| shell-thread CPU per switch, desk | 870–920 ms | 690–740 ms |
+| process CPU per switch, glass | 4280–4940 ms | 3120–4100 ms |
+| process CPU per switch, island | 3250–3750 ms | 2280–2490 ms |
+| process CPU per switch, desk | 3910–3970 ms | 3010–3080 ms |
+
+Startup CPU did not change. `shipped_graph_reload_profile` (301 modules,
+release) reloads the unchanged library in 73 ms [66–114] against 167 ms cold.
+
+Not pursued: replacing SipHash across the shell. It is 7% of a switch, but
+spread over dozens of maps at 0.1–0.3% each; only the service payload
+fingerprint (1.5%) was worth moving to `ahash`.
+
 ## 2026-12-18 — Appearance crossfade cost (theme/mode switch)
 
 `worktree-agent-a7f162796f0d83501` · area: appearance switches, presentation
