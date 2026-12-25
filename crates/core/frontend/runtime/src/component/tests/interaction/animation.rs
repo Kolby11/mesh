@@ -845,6 +845,63 @@ fn keyframe_animation_infinite_keeps_render_requests_active() {
     assert!(component.wants_render());
 }
 
+#[test]
+fn idle_session_pauses_endless_keyframe_animations_until_input_resumes() {
+    let mut component = test_frontend_component(
+        r#"
+<template>
+  <column>
+    <box class="panel" />
+    <box class="once" />
+  </column>
+</template>
+
+<style>
+.panel { animation: pulse 400ms linear infinite; }
+.once { animation: pulse 60000ms linear; }
+@keyframes pulse { 0% { opacity: 0; } 100% { opacity: 1; } }
+</style>
+"#,
+    );
+    let theme = default_theme();
+    let mut buffer = PixelBuffer::new(120, 40);
+    let mut paint = |component: &mut FrontendSurfaceComponent| {
+        component
+            .paint_raster(&theme, SurfaceExtent::unpadded(120, 40), &mut buffer, 1.0)
+            .unwrap();
+    };
+    paint(&mut component);
+    paint(&mut component);
+    let endless = |component: &FrontendSurfaceComponent| {
+        component
+            .keyframe_animations
+            .values()
+            .find(|animation| {
+                animation.iteration_count
+                    == mesh_core_elements::style::AnimationIterationCount::Infinite
+            })
+            .expect("endless animation")
+            .play_state
+    };
+    assert_eq!(endless(&component), mesh_core_elements::style::AnimationPlayState::Running);
+
+    component.set_session_idle(true);
+    assert!(component.wants_render(), "one more frame applies the pause");
+    paint(&mut component);
+    assert_eq!(endless(&component), mesh_core_elements::style::AnimationPlayState::Paused);
+    let frozen = panel_opacity(&component);
+    // The finite animation still runs, and its frames leave the loop paused.
+    assert!(component.wants_render());
+    std::thread::sleep(Duration::from_millis(40));
+    paint(&mut component);
+    assert_eq!(panel_opacity(&component), frozen);
+
+    component.set_session_idle(false);
+    assert!(component.wants_render());
+    paint(&mut component);
+    assert_eq!(endless(&component), mesh_core_elements::style::AnimationPlayState::Running);
+}
+
 fn panel_opacity(component: &FrontendSurfaceComponent) -> f32 {
     fn find(node: &WidgetNode) -> Option<f32> {
         if node.class_tokens().iter().any(|class| class == "panel") {

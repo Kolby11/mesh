@@ -307,6 +307,7 @@ impl SeatHandler for State {
         self.input_seats
             .insert(seat_id, super::state::SeatInputState::new(seat.clone()));
         self.ensure_text_input_for_seat(&seat);
+        self.ensure_idle_notification_for_seat(&seat);
     }
 
     fn new_capability(
@@ -325,6 +326,7 @@ impl SeatHandler for State {
             );
         }
         self.ensure_text_input_for_seat(&seat);
+        self.ensure_idle_notification_for_seat(&seat);
         self.activation_seat = Some(seat_id.clone());
         if capability == SeatCapability::Pointer
             && self
@@ -450,6 +452,7 @@ impl SeatHandler for State {
 
     fn remove_seat(&mut self, _c: &Connection, _q: &QueueHandle<Self>, seat: wl_seat::WlSeat) {
         let seat_id = seat.id();
+        self.drop_idle_notification_for_seat(&seat_id);
         self.cancel_all_input_for_seat(&seat_id);
         self.release_focus_grab_for_seat_teardown(&seat_id);
         let text_input = self
@@ -714,6 +717,39 @@ impl Dispatch<HyprlandFocusGrabManagerV1, GlobalData, State> for State {
         _: &QueueHandle<State>,
     ) {
         unreachable!("hyprland_focus_grab_manager_v1 has no events");
+    }
+}
+
+impl Dispatch<ExtIdleNotifierV1, GlobalData, State> for State {
+    fn event(
+        _: &mut State,
+        _: &ExtIdleNotifierV1,
+        _: ext_idle_notifier_v1::Event,
+        _: &GlobalData,
+        _: &Connection,
+        _: &QueueHandle<State>,
+    ) {
+        unreachable!("ext_idle_notifier_v1 has no events");
+    }
+}
+
+impl Dispatch<ExtIdleNotificationV1, super::state::SeatId, State> for State {
+    fn event(
+        state: &mut State,
+        _: &ExtIdleNotificationV1,
+        event: ext_idle_notification_v1::Event,
+        seat_id: &super::state::SeatId,
+        _: &Connection,
+        _: &QueueHandle<State>,
+    ) {
+        let idle = match event {
+            ext_idle_notification_v1::Event::Idled => true,
+            ext_idle_notification_v1::Event::Resumed => false,
+            _ => return,
+        };
+        if let Some((_, seat_idle)) = state.idle_notifications.get_mut(seat_id) {
+            *seat_idle = idle;
+        }
     }
 }
 

@@ -552,6 +552,7 @@ struct TestingBackend {
     lifecycle_events: Vec<SurfaceLifecycleEvent>,
     connection_lost: Option<String>,
     close_requests: Vec<String>,
+    session_idle_change: Option<bool>,
     events: Vec<WindowEvent>,
     presented: Vec<String>,
     presented_damage: Vec<(String, Vec<DamageRect>)>,
@@ -1066,6 +1067,13 @@ impl PresentationEngine {
     }
 
     #[doc(hidden)]
+    pub fn testing_set_session_idle(&mut self, idle: bool) {
+        if let Backend::Testing(backend) = &mut self.backend {
+            backend.session_idle_change = Some(idle);
+        }
+    }
+
+    #[doc(hidden)]
     pub fn testing_push_close_request(&mut self, surface_id: impl Into<String>) {
         if let Backend::Testing(backend) = &mut self.backend {
             backend.close_requests.push(surface_id.into());
@@ -1379,6 +1387,17 @@ impl PresentationEngine {
             Backend::WaylandSurface(bridge) => bridge.take_close_requests(),
             Backend::DevWindow(_) => Vec::new(),
             Backend::Testing(backend) => std::mem::take(&mut backend.close_requests),
+        }
+    }
+
+    /// The session's idle state when it changed since the last call: `true`
+    /// once no seat has had input for the idle timeout, `false` when input
+    /// resumes. A compositor without `ext_idle_notifier_v1` never reports idle.
+    pub fn take_session_idle_change(&mut self) -> Option<bool> {
+        match &mut self.backend {
+            Backend::WaylandSurface(bridge) => bridge.take_session_idle_change(),
+            Backend::DevWindow(_) => None,
+            Backend::Testing(backend) => backend.session_idle_change.take(),
         }
     }
 

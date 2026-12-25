@@ -236,6 +236,95 @@ function grow() big = true end
     }
 }
 
+const METER_SOURCE: &str = r#"
+<template>
+  <column class="stage">
+    <box class="filler" />
+    <box class="track" onclick={leap}><box class="fill" style:width={level .. "px"} onclick={bump} /></box>
+  </column>
+</template>
+<script lang="luau">
+level = 40
+function bump() level += 4 end
+function leap() level += 120 end
+</script>
+<style>
+.stage { width: 400px; height: 200px; background-color: #101010; }
+.filler { width: 400px; height: 120px; background-color: #202020; }
+.track { width: 300px; height: 12px; background-color: #303030; }
+.fill { height: 12px; background-color: #d0d0d0; transition: width 200ms linear; }
+</style>
+"#;
+
+fn paint_into(component: &mut FrontendSurfaceComponent, buffer: &mut PixelBuffer) {
+    component
+        .paint_raster(
+            &default_theme(),
+            SurfaceExtent::unpadded(WIDTH, HEIGHT),
+            buffer,
+            1.0,
+        )
+        .unwrap();
+}
+
+#[test]
+fn unattended_small_changes_land_without_animating() {
+    let mut component = test_frontend_component(METER_SOURCE);
+    paint(&mut component);
+    paint(&mut component);
+    call(&mut component, "fill", "click");
+    paint(&mut component);
+    let fill = node(&component, "fill");
+    assert_eq!(fill.layout.width, 44.0);
+    assert_eq!(fill.paint_geometry, None);
+    assert!(component.layout_animator.is_idle());
+
+    // The same change right after input is a response to it and glides.
+    component.last_user_input = Some(Instant::now());
+    call(&mut component, "fill", "click");
+    paint(&mut component);
+    assert!(component.layout_animator.is_animating());
+}
+
+#[test]
+fn moving_boxes_damage_their_parent_not_the_surface() {
+    let mut component = test_frontend_component(METER_SOURCE);
+    let mut buffer = PixelBuffer::new(WIDTH, HEIGHT);
+    paint_into(&mut component, &mut buffer);
+    paint_into(&mut component, &mut buffer);
+    component.take_present_damage();
+    call(&mut component, "track", "click");
+    let track = node(&component, "track").layout;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut moving_frames = 0;
+    loop {
+        paint_into(&mut component, &mut buffer);
+        let damage = component.take_present_damage();
+        if node(&component, "fill").paint_geometry.is_some() {
+            moving_frames += 1;
+            for rect in &damage {
+                assert!(
+                    rect.y as f32 >= track.y - 1.0
+                        && (rect.y + rect.height) as f32 <= track.y + track.height + 1.0,
+                    "a moving fill damages only its track: {rect:?} outside {track:?}"
+                );
+            }
+        }
+        if component.layout_animator.is_idle() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the glide did not settle");
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    assert!(moving_frames > 1, "the fill glided for {moving_frames} frames");
+
+    // Partial repaints over retained pixels end where a fresh paint does.
+    let mut fresh = PixelBuffer::new(WIDTH, HEIGHT);
+    component.request_paint();
+    paint_into(&mut component, &mut fresh);
+    assert!(buffer.data() == fresh.data(), "retained pixels drifted from a fresh paint");
+}
+
 /// A column of `rows` items below a header that grows: opening the header
 /// moves every row down, so each animation frame only translates boxes.
 fn shifting_list_source(rows: usize, stage: &str) -> String {

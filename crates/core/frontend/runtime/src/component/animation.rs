@@ -15,7 +15,7 @@ use mesh_core_animation::{
 use mesh_core_component::style as component_style;
 use mesh_core_elements::{
     NodeId, StyleResolver, TransitionProperties, TransitionStyle, WidgetNode,
-    style::{AnimationPlayState, AnimationPropertyBucket, AnimationStyle, ComputedStyle},
+    style::{AnimationIterationCount, AnimationPlayState, AnimationPropertyBucket, AnimationStyle, ComputedStyle},
 };
 use mesh_core_theme::{Theme, ThemeKeyframeStop};
 
@@ -946,7 +946,18 @@ impl FrontendSurfaceComponent {
             active.iteration_count = animation_style.iteration_count;
             active.direction = animation_style.direction;
             active.fill_mode = animation_style.fill_mode;
-            active.set_play_state(animation_style.play_state, now);
+            // Nobody watches an idle session, and a loop that never ends
+            // would keep presenting frames to it.
+            let play_state = if self.session_idle
+                && animation_style.iteration_count == AnimationIterationCount::Infinite
+                && animation_style.play_state == AnimationPlayState::Running
+            {
+                self.idle_paused_animation = true;
+                AnimationPlayState::Paused
+            } else {
+                animation_style.play_state
+            };
+            active.set_play_state(play_state, now);
 
             if let Some(current) = active.current_with_rule(render_rule, base, now) {
                 current.apply_to_node(node);

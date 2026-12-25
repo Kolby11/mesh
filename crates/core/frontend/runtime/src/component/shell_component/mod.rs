@@ -1335,6 +1335,19 @@ impl ShellComponent for FrontendSurfaceComponent {
         }
     }
 
+    fn set_session_idle(&mut self, idle: bool) {
+        if std::mem::replace(&mut self.session_idle, idle) == idle {
+            return;
+        }
+        if idle {
+            if self.has_active_keyframe_animation {
+                self.invalidate_animation_style_path(ComponentDirtyFlags::VISUAL_REPAINT);
+            }
+        } else if std::mem::take(&mut self.idle_paused_animation) {
+            self.invalidate_style_path(ComponentDirtyFlags::STYLE_RELAYOUT);
+        }
+    }
+
     fn request_paint(&mut self) {
         // Resource completions change pixels without changing node fingerprints,
         // even when another node gives the child list nonempty partial damage.
@@ -2041,6 +2054,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         content_offset: (f32, f32),
         input: ComponentInput,
     ) -> Result<Vec<CoreRequest>, ComponentError> {
+        self.last_user_input = Some(Instant::now());
         let Some(tree) = self.last_tree.as_ref() else {
             return Ok(Vec::new());
         };
@@ -3175,6 +3189,11 @@ impl FrontendSurfaceComponent {
             .set_refraction_source(self.paint_context.backdrop.source_beneath);
         self.retained_display_list
             .set_compositor_glass(self.paint_context.backdrop.compositor_glass);
+        let motion_anchors = self.layout_motion_anchor_ids();
+        let mut motion_damage = self.layout_motion_damage(&motion_anchors);
+        if motion_damage.is_none() {
+            self.surface_pixels_invalid = true;
+        }
         let display_list_metrics = self.retained_display_list.update_for_retained_fingerprints(
             &tree,
             retained_tree_generation,
@@ -3186,6 +3205,15 @@ impl FrontendSurfaceComponent {
             self.surface_pixels_invalid,
             true,
         );
+        if let Some(damage) = motion_damage.as_mut() {
+            // The parents' extents before and after the move cover both the
+            // pixels the boxes left and the ones they reached.
+            damage.extend(
+                motion_anchors
+                    .iter()
+                    .filter_map(|id| self.retained_display_list.painted_subtree_bounds(*id)),
+            );
+        }
         drop(display_list_span);
         self.record_profiling_stage_with_elapsed(
             mesh_core_debug::ProfilingStage::RetainedDisplayListUpdate,
@@ -3250,6 +3278,11 @@ impl FrontendSurfaceComponent {
                 surface_damage,
             );
         }
+        merge_damage_rects(
+            &mut visual_damage_rects,
+            motion_damage.into_iter().flatten(),
+            surface_damage,
+        );
         let effective_damage_rects = std::mem::take(&mut self.effective_damage_scratch);
         let mut effective_damage = select_effective_damage_rects(
             display_list_metrics,
@@ -3704,3 +3737,33 @@ impl FrontendSurfaceComponent {
 
 /// Extra paints allowed to settle windowed lists before presenting.
 const MAX_SETTLE_PASSES: usize = 2;
+
+impl FrontendSurfaceComponent {
+    /// The node whose painted extent bounds each recorded layout move: the
+    /// moved boxes' parent, or the outermost scroll owner above it, whose
+    /// descendants report content-space bounds.
+    fn layout_motion_anchor_ids(&mut self) -> Vec<mesh_core_elements::NodeId> {
+        std::mem::take(&mut self.layout_motion_anchors)
+            .into_iter()
+            .filter_map(|chain| {
+                chain
+                    .iter()
+                    .copied()
+                    .find(|id| self.retained_display_list.is_retained_scroll_owner(*id))
+                    .or_else(|| chain.last().copied())
+            })
+            .collect()
+    }
+
+    /// What `anchors` painted in the retained display list, or `None` when
+    /// one of them has no recorded extent and the surface must be repainted.
+    fn layout_motion_damage(
+        &self,
+        anchors: &[mesh_core_elements::NodeId],
+    ) -> Option<Vec<DamageRect>> {
+        anchors
+            .iter()
+            .map(|id| self.retained_display_list.painted_subtree_bounds(*id))
+            .collect()
+    }
+}

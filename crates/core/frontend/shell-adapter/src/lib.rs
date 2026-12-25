@@ -1987,6 +1987,10 @@ pub trait ShellComponent: Send {
     fn discard_child_surface_paint(&mut self, _node_key: &str) {}
     /// A paint-only frame, implying no script, layout, or style change.
     fn request_paint(&mut self) {}
+    /// The session went idle (no input on any seat for the compositor's idle
+    /// timeout) or became active again. An idle session watches nothing, so
+    /// a component pauses animation that never ends.
+    fn set_session_idle(&mut self, _idle: bool) {}
     /// Refresh the target whose asynchronously requested paint resource changed.
     fn request_resource_paint(&mut self, _child_key: Option<&str>) {
         self.request_paint();
