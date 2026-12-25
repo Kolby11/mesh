@@ -163,6 +163,7 @@ pub(super) fn test_manifest() -> Manifest {
         entrypoints: Default::default(),
         accessibility: None,
         keybinds: Default::default(),
+        actions: Default::default(),
         i18n: None,
         theme: None,
         service: None,

@@ -1321,6 +1321,7 @@ fn build_unwrapped_element_node(
             text_transform: inherited_mask.text_transform || explicit.text_transform,
             font_feature_settings: inherited_mask.font_feature_settings
                 || explicit.font_feature_settings,
+            font_size_adjust: inherited_mask.font_size_adjust || explicit.font_size_adjust,
         };
         inherit_text_style(&mut node.computed_style, parent_style, mask);
     }

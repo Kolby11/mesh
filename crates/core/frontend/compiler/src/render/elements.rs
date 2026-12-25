@@ -562,6 +562,8 @@ pub(super) fn is_event_handler_attribute(name: &str) -> bool {
             | "select"
             | "activate"
             | "openchange"
+            | "dismiss"
+            | "presswithin"
             | "release"
             | "focus"
             | "blur"

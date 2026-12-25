@@ -239,18 +239,19 @@ pub(super) fn hash_style_fields(style: &ComputedStyle, hasher: &mut impl Hasher)
             }
         }
     }
+    style.color_interpolation.hash(hasher);
     style.transitions.hash(hasher);
     style.animations.hash(hasher);
     style.overflow_x.hash(hasher);
     style.overflow_y.hash(hasher);
     style.font_family.hash(hasher);
-    style.font_size.to_bits().hash(hasher);
+    style.used_font_size().to_bits().hash(hasher);
     style.font_weight.hash(hasher);
     style.background_size.hash(hasher);
     style.background_repeat.hash(hasher);
     hash_color(style.color, hasher);
     style.text_align.hash(hasher);
-    style.line_height.to_bits().hash(hasher);
+    style.used_line_height().to_bits().hash(hasher);
     style.font_style.hash(hasher);
     style.letter_spacing.to_bits().hash(hasher);
     style.text_transform.hash(hasher);
@@ -350,6 +351,10 @@ pub(super) fn attributes_fingerprint(node: &WidgetNode) -> u64 {
     node.source_file().hash(&mut hasher);
     node.slot_source().hash(&mut hasher);
     node.is_error_placeholder().hash(&mut hasher);
+    // Its position is only published; the displacement moves the transform origin.
+    node.placed_popup()
+        .map(|popup| popup.displacement)
+        .hash(&mut hasher);
     node.input_preedit.hash(&mut hasher);
     node.input_cursor.hash(&mut hasher);
     node.input_selection.hash(&mut hasher);
