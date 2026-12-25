@@ -403,6 +403,7 @@ end
     .theme-picker-summary {
         width: 100%;
         white-space: normal;
+        height: auto;
         font-size: var(--typography-size-xs);
         color: var(--color-on-surface);
     }

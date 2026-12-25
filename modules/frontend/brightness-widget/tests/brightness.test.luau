@@ -84,6 +84,8 @@ test("without a backlight the control says so and does nothing", function(h)
     open_popover(h, ui)
     h.expect(ui:text()).contains("Brightness unavailable").contains("No backlight control was found for this display.")
     h.expect(ui:query({ role = "slider" })).missing()
+    -- The explanation wraps, so its box must be taller than one line.
+    h.expect(ui:find({ class = "brightness-unavailable-copy" }).rect.height).above(26)
     h.expect(ui:diagnostics()).count(0)
 end)
 

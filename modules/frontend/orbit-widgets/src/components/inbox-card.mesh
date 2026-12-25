@@ -61,5 +61,5 @@ end
 .inbox-item { width: 100%; gap: 10px; align-items: center; }
 .inbox-app { width: 96px; flex-shrink: 0; font-size: 11px; color: var(--color-on-surface-variant); text-overflow: ellipsis; }
 .inbox-summary { flex-grow: 1; min-width: 0; font-size: 13px; text-overflow: ellipsis; }
-.inbox-caption { font-size: 12px; white-space: normal; color: var(--color-on-surface-variant); }
+.inbox-caption { font-size: 12px; white-space: normal; height: auto; color: var(--color-on-surface-variant); }
 </style>

@@ -42,7 +42,7 @@ end)
 .weather-glyph { width: 24px; height: 24px; color: var(--color-on-surface); }
 .weather-space { flex-grow: 1; }
 .weather-value { height: 46px; font-size: 32px; line-height: 1.2; font-weight: 700; }
-.weather-caption { font-size: 12px; white-space: normal; color: var(--color-on-surface-variant); }
+.weather-caption { font-size: 12px; white-space: normal; height: auto; color: var(--color-on-surface-variant); }
 @container (max-width: 1180px) {
     .weather-card { height: 136px; padding: 14px 18px; }
 }

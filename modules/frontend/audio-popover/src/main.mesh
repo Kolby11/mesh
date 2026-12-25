@@ -182,6 +182,7 @@ end
         padding: 0 var(--spacing-xs) var(--spacing-xs);
         font-size: var(--typography-size-xs);
         white-space: normal;
+        height: auto;
         text-align: center;
         color: var(--color-on-surface-variant);
     }

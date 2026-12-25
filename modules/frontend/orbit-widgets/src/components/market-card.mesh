@@ -85,7 +85,7 @@ end)
 .market-body { width: 100%; flex-grow: 1; min-height: 0; gap: 20px; align-items: flex-end; }
 .market-numbers { flex-grow: 1; flex-basis: 0; min-width: 0; gap: 2px; }
 .market-value { height: 46px; font-size: 32px; line-height: 1.2; font-weight: 700; }
-.market-caption { font-size: 12px; white-space: normal; color: var(--color-on-surface-variant); }
+.market-caption { font-size: 12px; white-space: normal; height: auto; color: var(--color-on-surface-variant); }
 .market-up { color: var(--color-primary); }
 .market-down { color: var(--color-error); }
 .market-chart { width: 46%; height: 96px; flex-shrink: 0; background: transparent; border: 2px solid var(--color-primary); transition: none; }
