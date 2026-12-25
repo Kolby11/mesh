@@ -2,9 +2,11 @@
 //!
 //! Core records and resolves issues; this projects the active ones, with a
 //! readable module name and a one-line summary, so a diagnostics UI or a
-//! toast module can show them. The state is published when the projection
-//! changes, which the shell checks once per turn against the collector's
-//! generation and the frontend catalog version.
+//! toast module can show them. It also carries the health records of the
+//! modules and interfaces that are not healthy. The state is published when
+//! the projection changes, which the shell checks once per turn against the
+//! collector's generation, the frontend catalog version and the health
+//! authority's revision.
 
 use super::*;
 use mesh_core_diagnostics::{
@@ -20,11 +22,13 @@ pub(in crate::shell) const MAX_PUBLISHED_DIAGNOSTICS: usize = 50;
 
 #[derive(Debug, Default)]
 pub(in crate::shell) struct DiagnosticsServiceState {
-    /// Collector generation, frontend catalog version, graph epoch and the
-    /// installed binary's runtime revision last projected.
-    projected: Option<(u64, u64, u64, Option<u32>)>,
-    /// The published `issues` list, compared to skip identical republishes:
-    /// an issue re-recorded every frame changes its count, not its row.
+    /// Collector generation, frontend catalog version, graph epoch, the
+    /// installed binary's runtime revision and the health revision last
+    /// projected.
+    projected: Option<(u64, u64, u64, Option<u32>, u64)>,
+    /// The published `issues`, `modules` and `interfaces` lists, compared to
+    /// skip identical republishes: an issue re-recorded every frame changes
+    /// its count, not its row.
     published: Option<serde_json::Value>,
     revision: u64,
     /// Issues a consumer dismissed. An id leaves the set once it is no longer
@@ -196,15 +200,17 @@ impl Shell {
     pub(in crate::shell) fn sync_diagnostics_service_state(
         &mut self,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let mut requests = self.sync_module_health()?;
         let installed_runtime = self.installed_runtime_revision();
         let key = (
             self.diagnostics.generation(),
             self.frontend_catalog.snapshot().version,
             self.graph_epoch,
             installed_runtime,
+            self.module_health.revision(),
         );
         if self.diagnostics_service.projected == Some(key) {
-            return Ok(VecDeque::new());
+            return Ok(requests);
         }
         self.diagnostics_service.projected = Some(key);
 
@@ -213,31 +219,37 @@ impl Shell {
             .iter()
             .filter(|issue| issue.severity == IssueSeverity::Error)
             .count();
-        let published = serde_json::Value::Array(
-            issues
+        let published = serde_json::json!({
+            "issues": issues
                 .iter()
                 .take(MAX_PUBLISHED_DIAGNOSTICS)
                 .map(ProjectedIssue::to_json)
-                .collect(),
-        );
+                .collect::<Vec<_>>(),
+            "modules": self.module_health.published_modules(),
+            "interfaces": self.module_health.published_interfaces(),
+        });
         if self.diagnostics_service.published.as_ref() == Some(&published) {
-            return Ok(VecDeque::new());
+            return Ok(requests);
         }
         self.diagnostics_service.published = Some(published.clone());
         self.diagnostics_service.revision = self.diagnostics_service.revision.wrapping_add(1);
         let payload = serde_json::json!({
-            "issues": published,
+            "issues": published["issues"],
+            "modules": published["modules"],
+            "interfaces": published["interfaces"],
+            "unhealthy_count": self.module_health.unhealthy_module_count(),
             "error_count": error_count,
             "warning_count": issues.len() - error_count,
             "total": issues.len(),
             "revision": self.diagnostics_service.revision.to_string(),
             "reveal_request": self.diagnostics_service.reveal,
         });
-        self.broadcast_service_event(ServiceEvent::Updated {
+        requests.extend(self.broadcast_service_event(ServiceEvent::Updated {
             service: DIAGNOSTICS_INTERFACE.into(),
             source_module: "@mesh/shell".into(),
             payload,
-        })
+        })?);
+        Ok(requests)
     }
 
     /// Answer a `mesh.diagnostics` method. Callers were authorized against

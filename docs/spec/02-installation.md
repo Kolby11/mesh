@@ -56,9 +56,9 @@ mesh list                        # installed modules, kinds, versions, health
 mesh providers [<interface>]     # implementers + active provider; set with:
 mesh providers <profile> <interface> <module-id>
 mesh doctor                      # full health + dependency report (§5)
-mesh doctor --grain [--json]     # how modules are cut and shared (§5.1)
-mesh doctor --contracts [--json] # required state fields without a default (§5.2)
-mesh doctor --runtime [--json]   # runtime revisions and modules that need a newer one (§5.3)
+mesh doctor --grain [--json]     # how modules are cut and shared (§5.4)
+mesh doctor --contracts [--json] # required state fields without a default (§5.5)
+mesh doctor --runtime [--json]   # runtime revisions and modules that need a newer one (§5.6)
 mesh new <kind> <name>           # scaffold a module from a kind template
 ```
 
@@ -328,20 +328,12 @@ completed) by the next `diff` or `rebase` of that fork.
 
 ## 5. Health
 
-**Status: target in this unified form** (diagnostics plumbing, binary
-availability states, and the debug inspector exist; the three-state record and
-periodic re-probe are the contract to implement against).
-
-**Shipped:** the core-provided `mesh.diagnostics` interface
-([01 §5.4](01-module-system.md#54-core-provided-interfaces)) publishes the
-active issue records on change, each with a readable module name and a
-one-line summary. It is the current fan-out for diagnostics UIs: the Settings
-Diagnostics page lists issues with their full detail and source path and can
-dismiss one, and Glass notifications toast each new error with a "Details"
-action that opens that page. A failed component shows a bounded card that
-names it and points there (01 §8). The per-module health state, its
-`module.health` events and the `mesh.diagnostics.healthy()` family of runtime
-reports below remain targets.
+**Status: shipped** for the runtime contract: the three-state record, the
+load-time dependency probe and its periodic re-check, provider runtime reports,
+propagation to interface health, and change-only publication. **Target:** the
+install-time probe, the `mesh-shell doctor` report over these records, probes
+of native libraries, fonts and binary versions, runtime reports from frontend
+components, and `unsupported_operation` reporting `degraded` on its own.
 
 Every active module has a health state — a first-class runtime primitive frontends
 can subscribe to, so a missing daemon becomes "Audio unavailable: install
@@ -353,45 +345,116 @@ playerctl", not a silently broken widget.
 | `degraded` | Running; one or more optional features unavailable. |
 | `unavailable` | Cannot run: required dep missing, daemon down, or unrecoverable error. Loaded but inert. |
 
-The health record carries structured context: `reason`, `fix_suggestion`,
-`missing[]` (kind, name, version, per-distro `packages`), `degraded_features`,
-`since`, `recoverable`. `reason`/`fix_suggestion` come from the manifest's
-dependency declarations — authors write them once.
+The health record carries structured context:
 
-How health is set:
+| Field | Value |
+| --- | --- |
+| `state` | `healthy`, `degraded` or `unavailable`. |
+| `reason` | One line saying what is wrong; null when healthy. |
+| `fix_suggestion` | What the user can do about it, or null. |
+| `missing[]` | Declared dependencies a probe did not find: `kind` (`binary`), `name`, `version`, `optional`, and per-distro `packages`. |
+| `degraded_features[]` | Names of the features that do not work. |
+| `since` | Unix seconds at which the module entered this state. It changes only when the state does. |
+| `recoverable` | Whether the state can end without a shell restart or a configuration change. A quarantined provider is not recoverable. |
 
-1. **Install-time probe** writes the initial record.
-2. **Load-time probe** re-runs the same checks each shell start.
-3. **Runtime reports** — `mesh.diagnostics.healthy() / degraded(reason) /
-   unavailable(reason)`.
-4. **Periodic re-check** for `recoverable` modules (default 30s when
-   `unavailable`, 5m when `degraded`) — installing a missing binary revives
-   the module without a shell restart.
-5. **Propagation** — interface health = active provider health. A frontend
-   consuming `mesh.audio` from an `unavailable` backend sees the *interface*
-   as unavailable; "no provider" and "broken provider" are one case.
+For a missing dependency, `reason` and `fix_suggestion` come from the
+manifest's dependency declarations (`reason`, `packages`) — authors write them
+once.
+
+### 5.1 Layers and precedence
+
+Core keeps one record per module, in three layers, and one authority projects
+them:
+
+| Layer | Set by | Cleared by |
+| --- | --- | --- |
+| Dependencies | The installed graph and the dependency probe. | The next graph commit or probe result. |
+| Supervision | The lifecycle of the module's runtime: start, callback failure, crash, quarantine, unload ([01 §8](01-module-system.md#8-module-lifecycle)). | The next lifecycle transition. |
+| Report | The module's own running script. | That run ending: a restarted or reloaded provider starts with no report. |
+
+The effective state is the worst of the three. Between layers in the same
+state the dependency layer wins, because it names what to install, then
+supervision, then the report. A report therefore cannot hide a missing
+dependency or a crash, and a restart cannot hide a missing dependency.
+
+### 5.2 How health is set
+
+1. **Load-time probe.** After every graph commit a worker thread looks up the
+   declared `dependencies.binaries` of each active module on `PATH`. A missing
+   required binary makes the module `unavailable`; a missing optional one
+   makes it `degraded`. One probe runs at a time and looks up at most 256
+   binaries.
+2. **Runtime reports.** A backend provider reports on itself:
+
+   ```luau
+   mesh.diagnostics.healthy()
+   mesh.diagnostics.degraded(reason, { fix_suggestion = "...", features = { "seek" } })
+   mesh.diagnostics.unavailable(reason, { fix_suggestion = "...", recoverable = true })
+   ```
+
+   `reason` is required for the last two and the details table is optional;
+   unknown detail keys are errors. Text is cut at 512 bytes and at most 16
+   feature names are kept. A provider may repeat its report on every poll:
+   only a changed report leaves the provider's runtime. A report travels with
+   the provider's state publications, in order, and applies only while the
+   runtime that sent it is the interface's active one.
+3. **Periodic re-check.** While a probed module is missing a required binary
+   the probe runs again every 30 s; while only optional ones are missing,
+   every 5 min. A shell whose modules have all their dependencies sets no
+   timer. When a required binary returns, a provider that was not started for
+   want of it is started under the ordinary supervision rules: a failing start
+   is retried and quarantined like any other, a quarantined provider stays
+   benched, and an interface another provider now serves is left alone.
+   Script-reported and supervision states are not re-probed: the script
+   reports its own recovery, and supervision restarts what it supervises.
+4. **Propagation.** Interface health = active provider health: the worst of
+   the interface's lifecycle state, its provider's dependency layer and that
+   provider's report. A frontend consuming `mesh.audio` from an `unavailable`
+   backend sees the *interface* as unavailable; "no provider" and "broken
+   provider" are one case.
 
 An unavailable selected backend does not silently switch the shell to another
 provider. The active profile remains deterministic and exposes the failure;
 the user, distribution, or an explicitly configured policy service may choose
-another provider. Providers advertise supported optional contract features at
-registration; unsupported calls raise `unsupported_operation` and report
-`degraded` with the feature name.
+another provider. Failover after a provider exhausts its supervised restarts
+is the one exception ([01 §8](01-module-system.md#8-module-lifecycle)). Providers advertise
+supported optional contract features at registration; unsupported calls raise
+`unsupported_operation`.
 
-Health flows on the normal event bus:
+### 5.3 Where health is published
 
-```
-module.health/<module-id>
-interface.health/<interface-name>
-module.health                     # fan-out for the diagnostics UI
-```
+Scripts have no free-form event bus to subscribe to, so health uses the two
+mechanisms they do have: interface state and interface events. Only changes
+are published.
+
+| What | Where |
+| --- | --- |
+| One interface's health | The `health` event of that interface, `require("mesh.audio").events.health`. Every interface has it without declaring it; the last one is replayed to a consumer that mounts later. Payload: `interface`, `provider_id` and the record fields. |
+| One module's health | The `ModuleHealth` event of `mesh.diagnostics`, fired for every change of any module, including its return to `healthy`. Payload: `module_id`, `module_name` and the record fields. |
+| Every interface's health | The `InterfaceHealth` event of `mesh.diagnostics`, with the same payload as `health`. |
+| The current picture | `mesh.diagnostics` state: `modules` and `interfaces` hold the records that are not `healthy` (up to 50 each, unavailable first) and `unhealthy_count` the number of such modules. |
 
 ```luau
-mesh.events.on("interface.health/mesh.audio", function(h)
+local audio = require("mesh.audio")
+audio.events.health:on(function(h)
   service_available = h.state ~= "unavailable"
   health_reason = h.reason or ""
 end)
+
+local diagnostics = require("mesh.diagnostics")
+diagnostics.events.ModuleHealth:on(function(h)
+  if h.module_id == "@mesh/pipewire-audio" then provider_state = h.state end
+end)
 ```
+
+The Settings Diagnostics page lists `modules` with each record's reason,
+missing dependencies and fix suggestion. `mesh.diagnostics` also publishes the
+active issue records on change, each with a readable module name and a
+one-line summary ([01 §5.4](01-module-system.md#54-core-provided-interfaces)):
+the page lists them with their full detail and source path and can dismiss
+one, and Glass notifications toast each new error with a "Details" action that
+opens that page. A failed component shows a bounded card that names it and
+points there (01 §8).
 
 An optional interface with no provider still resolves: `require` returns a
 proxy whose `available` reads `false`, whose fields read their contract
@@ -400,7 +463,7 @@ deliveries. Check
 `svc.available == false` instead of wrapping `require` in `pcall`. A required
 interface whose provider is missing still raises from `require`.
 
-### 5.1 Grain report
+### 5.4 Grain report
 
 **Status: shipped** as `mesh-shell doctor --grain [--json]`; the rest of
 `doctor` above remains target. The report reads every installed module's
@@ -416,7 +479,7 @@ manifest, enabled or not, and prints four measures of how the tree is cut:
 The report is advisory and always exits 0. `--json` prints the same data for
 scripts that compare runs.
 
-### 5.2 Contract defaults
+### 5.5 Contract defaults
 
 **Status: shipped** as `mesh-shell doctor --contracts [--json]`. It compiles
 every installed interface contract and prints one warning per required state
@@ -427,7 +490,7 @@ for it before the first publication and when no provider is installed
 presence, are not listed. The command is advisory and always exits 0;
 `--json` prints `{ interface, field, type }` records.
 
-### 5.3 Runtime revisions
+### 5.6 Runtime revisions
 
 **Status: shipped** as `mesh-shell doctor --runtime [--json]`. It prints this
 binary's runtime revision, the running shell's (asked over IPC; a shell from

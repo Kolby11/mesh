@@ -440,6 +440,7 @@ local redraw = import("mesh.ui", "$0")
         assert!(completion_labels(&doc, position).is_empty());
         for (text, label, insert) in [
             ("if mesh.service.has_c$0", "has_consumers", "has_consumers()"),
+            ("mesh.diagnostics.deg$0", "degraded", "degraded(\"$1\")"),
             ("function on_d$0", "on_demand", "on_demand(self, active)\n    $0\nend"),
         ] {
             let (source, position) = fixture_with_cursor(text);

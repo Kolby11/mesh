@@ -291,13 +291,16 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
     );
     // Issues are recorded and resolved by core. `dismiss` hides one active
     // issue from consumers until it resolves; `reveal` publishes a request for
-    // diagnostics UIs to show one issue's details.
-    register_builtin_contract(
-        &mut builtin_interface_catalog,
-        builtin_contract(
+    // diagnostics UIs to show one issue's details. `modules` and `interfaces`
+    // hold the health records that are not `healthy` (02 §5); the two events
+    // carry every change of one, including the return to `healthy`.
+    let mut diagnostics_contract = builtin_contract(
             mesh_core_diagnostics::DIAGNOSTICS_INTERFACE,
             &[
                 ("issues", "object[]"),
+                ("modules", "object[]"),
+                ("interfaces", "object[]"),
+                ("unhealthy_count", "int"),
                 ("error_count", "int"),
                 ("warning_count", "int"),
                 ("total", "int"),
@@ -308,8 +311,36 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
                 ("dismiss", &[("id", "string")]),
                 ("reveal", &[("id", "string")]),
             ],
-        ),
-    );
+        );
+    diagnostics_contract.version = mesh_core_service::parse_contract_version("1.1")
+        .expect("built-in interface version must be valid");
+    let health_fields = [
+        ("state", "string"),
+        ("reason", "string?"),
+        ("fix_suggestion", "string?"),
+        ("missing", "object[]"),
+        ("degraded_features", "string[]"),
+        ("since", "int"),
+        ("recoverable", "boolean"),
+    ];
+    diagnostics_contract.events = [
+        ("ModuleHealth", &[("module_id", "string"), ("module_name", "string")][..]),
+        ("InterfaceHealth", &[("interface", "string"), ("provider_id", "string")][..]),
+    ]
+    .into_iter()
+    .map(|(name, identity)| mesh_core_service::InterfaceEvent {
+        name: name.to_string(),
+        payload: identity
+            .iter()
+            .chain(&health_fields)
+            .map(|(field, field_type)| mesh_core_service::InterfaceArgument {
+                name: (*field).to_string(),
+                arg_type: (*field_type).to_string(),
+            })
+            .collect(),
+    })
+    .collect();
+    register_builtin_contract(&mut builtin_interface_catalog, diagnostics_contract);
     let mut packages_contract = builtin_contract(
         PACKAGES_INTERFACE,
         &[

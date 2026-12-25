@@ -1,7 +1,18 @@
 /// Module lifecycle state machine.
 use crate::manifest::{Manifest, ManifestSource};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Instant, SystemTime};
+
+static HEALTH_REVISION: AtomicU64 = AtomicU64::new(0);
+
+/// Process-wide counter that advances whenever any [`ModuleInstance`] health
+/// layer changes. A consumer that projects health compares it against the
+/// value it last saw instead of walking every module each turn.
+pub fn module_health_revision() -> u64 {
+    HEALTH_REVISION.load(Ordering::Relaxed)
+}
 
 /// The states a module moves through during its lifetime.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,14 +47,33 @@ impl std::fmt::Display for ModuleState {
 
 /// The coarse health state exposed by the module/runtime boundary.
 ///
-/// Graph health and runtime health are kept separately on [`ModuleInstance`]
-/// so a provider crash cannot mutate the resolved graph, and a successful
-/// restart cannot hide a static dependency problem.
+/// Dependency, supervision and script-reported health are kept separately on
+/// [`ModuleInstance`] so a provider crash cannot mutate the resolved graph,
+/// and a successful restart cannot hide a static dependency problem.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModuleHealthState {
     Healthy,
     Degraded,
     Unavailable,
+}
+
+impl ModuleHealthState {
+    /// Order of the states, worst last.
+    pub fn severity(self) -> u8 {
+        match self {
+            Self::Healthy => 0,
+            Self::Degraded => 1,
+            Self::Unavailable => 2,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Healthy => "healthy",
+            Self::Degraded => "degraded",
+            Self::Unavailable => "unavailable",
+        }
+    }
 }
 
 impl std::fmt::Display for ModuleHealthState {
@@ -56,6 +86,18 @@ impl std::fmt::Display for ModuleHealthState {
     }
 }
 
+/// A declared host dependency a probe did not find.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingDependency {
+    /// Dependency kind; `binary` is the only kind probed.
+    pub kind: String,
+    pub name: String,
+    pub version: Option<String>,
+    pub optional: bool,
+    /// Package that provides it, per distribution or package manager.
+    pub packages: BTreeMap<String, String>,
+}
+
 /// A health record with enough context for diagnostics and availability
 /// delivery. `since` changes only when the state changes, not on repeated
 /// status refreshes.
@@ -63,6 +105,9 @@ impl std::fmt::Display for ModuleHealthState {
 pub struct ModuleHealthRecord {
     pub state: ModuleHealthState,
     pub reason: Option<String>,
+    pub fix_suggestion: Option<String>,
+    pub missing: Vec<MissingDependency>,
+    pub degraded_features: Vec<String>,
     pub recoverable: bool,
     pub since: SystemTime,
 }
@@ -94,9 +139,41 @@ impl ModuleHealthRecord {
         Self {
             state,
             reason,
+            fix_suggestion: None,
+            missing: Vec::new(),
+            degraded_features: Vec::new(),
             recoverable,
             since: SystemTime::now(),
         }
+    }
+
+    pub fn with_fix_suggestion(mut self, fix_suggestion: Option<String>) -> Self {
+        self.fix_suggestion = fix_suggestion;
+        self
+    }
+
+    pub fn with_missing(mut self, missing: Vec<MissingDependency>) -> Self {
+        self.missing = missing;
+        self
+    }
+
+    pub fn with_degraded_features(mut self, features: Vec<String>) -> Self {
+        self.degraded_features = features;
+        self
+    }
+
+    pub fn with_recoverable(mut self, recoverable: bool) -> Self {
+        self.recoverable = recoverable;
+        self
+    }
+
+    fn same_apart_from_since(&self, other: &Self) -> bool {
+        self.state == other.state
+            && self.reason == other.reason
+            && self.fix_suggestion == other.fix_suggestion
+            && self.missing == other.missing
+            && self.degraded_features == other.degraded_features
+            && self.recoverable == other.recoverable
     }
 }
 
@@ -111,10 +188,15 @@ pub struct ModuleInstance {
     pub error_count: u32,
     pub last_error: Option<String>,
     pub loaded_at: Option<Instant>,
-    /// Health derived from the last committed installed graph.
+    /// Health derived from the last committed installed graph and the
+    /// dependency probe.
     pub static_health: ModuleHealthRecord,
-    /// Health reported by the live frontend/backend runtime.
+    /// Health set by lifecycle supervision of the live frontend/backend
+    /// runtime: starts, failures, quarantine and unloads.
     pub runtime_health: ModuleHealthRecord,
+    /// What the module's running script last reported about itself, if
+    /// anything. The owner clears it when that run ends.
+    pub reported_health: Option<ModuleHealthRecord>,
     /// Set by the lifecycle supervisor; quarantined modules cannot be
     /// restarted until an explicit graph/configuration change clears it.
     pub quarantined: bool,
@@ -138,6 +220,7 @@ impl ModuleInstance {
             loaded_at: None,
             static_health: ModuleHealthRecord::healthy(),
             runtime_health: ModuleHealthRecord::healthy(),
+            reported_health: None,
             quarantined: false,
         }
     }
@@ -213,23 +296,41 @@ impl ModuleInstance {
         self.error_count >= 3
     }
 
-    /// Return the effective health without allowing runtime recovery to mask
-    /// a graph-level dependency or capability failure.
+    /// Return the effective health: the worst state any layer holds. Between
+    /// layers in the same state the dependency layer comes first, because it
+    /// names what to install, then supervision, then the script's own report.
+    /// A runtime recovery therefore cannot mask a dependency failure, and a
+    /// report cannot mask either.
     pub fn health(&self) -> ModuleHealthRecord {
-        if self.runtime_health.state == ModuleHealthState::Unavailable {
-            return self.runtime_health.clone();
+        let mut effective = &self.static_health;
+        for layer in std::iter::once(&self.runtime_health).chain(&self.reported_health) {
+            if layer.state.severity() > effective.state.severity() {
+                effective = layer;
+            }
         }
-        if self.static_health.state == ModuleHealthState::Unavailable {
-            return self.static_health.clone();
-        }
-        if self.runtime_health.state == ModuleHealthState::Degraded {
-            return self.runtime_health.clone();
-        }
-        self.static_health.clone()
+        effective.clone()
     }
 
     pub fn set_static_health(&mut self, health: ModuleHealthRecord) {
         self.static_health = preserve_health_since(&self.static_health, health);
+    }
+
+    /// Record or clear the running script's own report.
+    pub fn set_reported_health(&mut self, health: Option<ModuleHealthRecord>) {
+        match (self.reported_health.as_ref(), health) {
+            (None, None) => {}
+            (Some(_), None) => {
+                self.reported_health = None;
+                HEALTH_REVISION.fetch_add(1, Ordering::Relaxed);
+            }
+            (Some(previous), Some(next)) => {
+                self.reported_health = Some(preserve_health_since(previous, next));
+            }
+            (None, Some(next)) => {
+                self.reported_health = Some(next);
+                HEALTH_REVISION.fetch_add(1, Ordering::Relaxed);
+            }
+        }
     }
 
     pub fn mark_loaded(&mut self) -> Result<(), LifecycleError> {
@@ -330,6 +431,9 @@ fn preserve_health_since(
 ) -> ModuleHealthRecord {
     if previous.state == next.state {
         next.since = previous.since;
+    }
+    if !previous.same_apart_from_since(&next) {
+        HEALTH_REVISION.fetch_add(1, Ordering::Relaxed);
     }
     next
 }

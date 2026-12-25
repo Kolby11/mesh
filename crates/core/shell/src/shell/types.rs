@@ -823,6 +823,11 @@ pub(super) enum ShellMessage {
     ControlPlaneSettingsCommitFinished {
         result: Result<super::runtime::ControlPlaneSettingsCommit, String>,
     },
+    /// The dependency probe worker finished a run.
+    DependencyProbeFinished {
+        ticket: u64,
+        results: super::module_health::ProbeResults,
+    },
     GraphCandidateLoaded {
         ticket: u64,
         result: Result<

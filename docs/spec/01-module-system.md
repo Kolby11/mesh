@@ -1534,6 +1534,10 @@ resolved by core: up to 50 rows, errors first and newest first, each with
 `warning_count`, `total` and `revision`. Frontend source and compile
 diagnostics are included. The state is republished only when that projection
 changes: an issue recorded again each frame changes its count, not its row.
+Version 1.1 adds the module health records of
+[02 §5](02-installation.md#5-health): `modules` and `interfaces` list the
+records that are not `healthy`, `unhealthy_count` counts such modules, and the
+`ModuleHealth` and `InterfaceHealth` events carry each change.
 `dismiss(id)` hides one active issue from consumers until it resolves, so a
 recurrence shows again. `reveal(id)` publishes `reveal_request`
 (`{id, serial, time}`), which a diagnostics UI answers by showing that issue;
@@ -1648,7 +1652,9 @@ locks and unlocks through the core fallback.
   `{ ok = false, error = "…" }`, optional `on_demand(self, active)` for a
   `demand: "consumers"` provider (§5), and fire declared events via
   `self.EventName:fire(payload)`. `mesh.service.has_consumers()` reports
-  whether the interface has consumers.
+  whether the interface has consumers. A provider reports its own health with
+  `mesh.diagnostics.healthy()`, `degraded(reason, details?)` and
+  `unavailable(reason, details?)` ([02 §5.2](02-installation.md#52-how-health-is-set)).
 - **Shipped — recursive contract types.** Named types may recurse through an
   optional field or an array, allowing finite trees and linked values. Required
   scalar cycles are rejected. Structural validation checks every member, with a

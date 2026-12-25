@@ -29,7 +29,6 @@
 /// mesh.config()               → table          (backend helper; full module settings)
 /// mesh.exec(program, args)    → table          (backend helper)
 /// mesh.service.set_poll_interval(ms)           (backend helper)
-/// mesh.events.subscribe(ch, cb) → subscription
 /// mesh.events.publish(ch, payload)
 /// mesh.ui.request_redraw()
 /// mesh.log(level, msg)

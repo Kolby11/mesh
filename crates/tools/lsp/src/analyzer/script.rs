@@ -120,7 +120,9 @@ static CALL_PARAMS: &[(&str, &str)] = &[
     ("service.has_consumers", "()"),
     ("service.has_capability", "(\"$1\")"),
     ("interfaces.get", "(\"$1\")"),
-    ("events.subscribe", "(\"$1\", \"$2\")"),
+    ("diagnostics.healthy", "()"),
+    ("diagnostics.degraded", "(\"$1\")"),
+    ("diagnostics.unavailable", "(\"$1\")"),
     ("events.publish", "(\"$1\", $2)"),
     ("theme.token", "(\"$1\")"),
     ("locale.current", "()"),
@@ -499,7 +501,7 @@ static BUILTIN_IMPORT_SPECIFIERS: &[(&str, &str)] = &[
         "mesh.locale",
         "locale host API (current, formatters; set requires locale.write)",
     ),
-    ("mesh.events", "event bus (subscribe, publish)"),
+    ("mesh.events", "event publication (publish)"),
     ("mesh.popover", "popover host API (activate, hide)"),
 ];
 

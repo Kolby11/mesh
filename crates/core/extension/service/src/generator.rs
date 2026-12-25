@@ -107,7 +107,18 @@ pub fn generate_luau_consumer_types(contract: &CompiledContract) -> String {
     output.push_str("}\n\n");
 
     output.push_str("export type Service = State & Events & {\n");
-    output.push_str("    state: State,\n    events: Events,\n");
+    // Core publishes the active provider's health on every interface; a
+    // contract event of the same name takes its place.
+    let declares_health = contract
+        .schemas
+        .events
+        .iter()
+        .any(|event| event.name == "health");
+    output.push_str(if declares_health {
+        "    state: State,\n    events: Events,\n"
+    } else {
+        "    state: State,\n    events: Events & { health: Channel<InterfaceHealth> },\n"
+    });
     let feature_names = contract
         .features
         .keys()
@@ -133,6 +144,26 @@ pub fn generate_luau_consumer_types(contract: &CompiledContract) -> String {
 const CONSUMER_PRELUDE: &str = "\
 export type Channel<T> = {
     on: (self: any, handler: (payload: T) -> ()) -> any,
+}
+
+export type MissingDependency = {
+    kind: string,
+    name: string,
+    version: string?,
+    optional: boolean,
+    packages: { [string]: string },
+}
+
+export type InterfaceHealth = {
+    interface: string,
+    provider_id: string,
+    state: \"healthy\" | \"degraded\" | \"unavailable\",
+    reason: string?,
+    fix_suggestion: string?,
+    missing: { MissingDependency },
+    degraded_features: { string },
+    since: number,
+    recoverable: boolean,
 }
 
 export type CallSnapshot<R> = {
@@ -654,6 +685,8 @@ mod tests {
             "    VolumeChanged: Channel<{ level: number }>,\n",
             "    set_volume: (self: any, percent: number) -> Ticket<{ ok: boolean, error: string? }>,\n",
             "export type Service = State & Events & {\n",
+            "    events: Events & { health: Channel<InterfaceHealth> },\n",
+            "    state: \"healthy\" | \"degraded\" | \"unavailable\",\n",
         ] {
             assert!(types.contains(expected), "missing {expected:?} in\n{types}");
         }

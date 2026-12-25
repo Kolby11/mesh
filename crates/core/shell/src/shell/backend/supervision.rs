@@ -327,4 +327,77 @@ impl Shell {
             }
         }
     }
+
+    /// Start `provider_id` for `interface` after the dependency that kept it
+    /// down came back. Only the provider the graph already selects is started
+    /// and a quarantined one stays benched; a start that fails is supervised
+    /// like any other. Returns `false` when the interface is busy and the
+    /// caller should try again later.
+    pub(in crate::shell) fn revive_backend_provider(
+        &mut self,
+        interface: &str,
+        provider_id: &str,
+    ) -> bool {
+        if self.shutdown_started || self.shutdown_complete {
+            return true;
+        }
+        if self.pending_backend_runtimes.contains_key(interface)
+            || self.profile_transition_pending()
+        {
+            return false;
+        }
+        if self.backend_runtimes.contains_key(interface)
+            || self
+                .backend_supervision
+                .get(interface)
+                .is_some_and(|state| {
+                    state.restart_pending || state.quarantined_providers.contains(provider_id)
+                })
+        {
+            return true;
+        }
+        let Some(ctx) = self.backend_respawn.clone() else {
+            return true;
+        };
+        let Some(graph) = self.installed_module_graph.clone() else {
+            return true;
+        };
+        let Some(provider) = graph
+            .active_provider(interface)
+            .filter(|provider| provider.module_id == provider_id)
+            .cloned()
+        else {
+            return true;
+        };
+        match launch_candidate_for_provider_with_capabilities(
+            &graph,
+            &self.modules,
+            &self.settings_store,
+            self.interfaces.snapshot().as_ref(),
+            &provider,
+            &self.effective_capabilities,
+        ) {
+            Ok(mut candidate) => {
+                tracing::info!(interface, provider_id, "starting provider after its dependency returned");
+                self.apply_shell_runtime_settings(&mut candidate);
+                let slot = self.start_backend_candidate(&ctx.handle, ctx.tx, candidate, ctx.wake);
+                self.stage_pending_backend_runtime(
+                    interface.to_string(),
+                    slot,
+                    PendingBackendPurpose::SupervisedRestart,
+                );
+            }
+            Err(status) => {
+                let identity = self.next_backend_identity(interface, self.activation_generation);
+                self.record_supervised_backend_status(
+                    status.interface.clone(),
+                    provider.module_id.clone(),
+                    identity,
+                    BackendRuntimeStatus::from_str(status.status),
+                    status.message.clone(),
+                );
+            }
+        }
+        true
+    }
 }

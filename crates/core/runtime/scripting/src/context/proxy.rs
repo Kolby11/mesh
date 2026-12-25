@@ -446,6 +446,9 @@ fn create_service_proxy(
     Ok(proxy)
 }
 
+/// Name of the implicit interface event that carries provider health.
+const INTERFACE_HEALTH_EVENT: &str = "health";
+
 pub(super) fn create_events_proxy(
     lua: &Lua,
     scope: &Table,
@@ -456,6 +459,12 @@ pub(super) fn create_events_proxy(
     source_capabilities: CapabilitySet,
 ) -> mlua::Result<Table> {
     let events = lua.create_table()?;
+    // Every interface carries the core-published `health` event of its active
+    // provider (spec 02 §5); a contract event of that name takes its place.
+    let event_names = event_names
+        .into_iter()
+        .chain(std::iter::once(INTERFACE_HEALTH_EVENT.to_string()))
+        .collect::<std::collections::BTreeSet<_>>();
     for name in event_names {
         events.set(
             name.as_str(),

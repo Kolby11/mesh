@@ -141,13 +141,26 @@ pub static MESH_API_ENTRIES: &[MeshApiEntry] = &[
         description: "Check whether the module was granted a specific capability at startup.",
         backend_only: true,
     },
-    // Events
+    // Health (backend)
     MeshApiEntry {
-        path: "events.subscribe",
-        signature: "mesh.events.subscribe(event_name: string, handler: string)",
-        description: "Subscribe to a named event on the shell event bus.",
-        backend_only: false,
+        path: "diagnostics.healthy",
+        signature: "mesh.diagnostics.healthy()",
+        description: "Report that this provider is working in full. Clears an earlier degraded or unavailable report.",
+        backend_only: true,
     },
+    MeshApiEntry {
+        path: "diagnostics.degraded",
+        signature: "mesh.diagnostics.degraded(reason: string, details: { fix_suggestion: string?, features: {string}?, recoverable: boolean? }?)",
+        description: "Report that this provider runs with something missing. `features` names what does not work and `fix_suggestion` tells the user what to do. Only a changed report is published; it ends when the provider restarts.",
+        backend_only: true,
+    },
+    MeshApiEntry {
+        path: "diagnostics.unavailable",
+        signature: "mesh.diagnostics.unavailable(reason: string, details: { fix_suggestion: string?, features: {string}?, recoverable: boolean? }?)",
+        description: "Report that this provider cannot do its job, for example because its daemon is down. Consumers see the interface's `health` event turn `unavailable`; call `mesh.diagnostics.healthy()` when it works again.",
+        backend_only: true,
+    },
+    // Events
     MeshApiEntry {
         path: "events.publish",
         signature: "mesh.events.publish(event_name: string, data: table?)",

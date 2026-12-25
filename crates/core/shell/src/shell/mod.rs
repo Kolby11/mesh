@@ -95,6 +95,7 @@ mod file_watch;
 pub mod harness;
 mod ipc;
 mod module_config;
+mod module_health;
 mod output_placement;
 mod package;
 mod profile;
@@ -815,6 +816,7 @@ pub struct Shell {
     /// A provider whose update is held for a newer runtime restarts from it.
     started_backend_sources: HashMap<String, String>,
     diagnostics_service: diagnostics_service::DiagnosticsServiceState,
+    module_health: module_health::ModuleHealthAuthority,
     /// The surface each held key's press went to. Its repeats and release
     /// follow it there even if key routing moves while it is held.
     held_key_surfaces: HashMap<String, SurfaceId>,

@@ -1908,6 +1908,7 @@ impl Shell {
             restart_requested: false,
             started_backend_sources: HashMap::new(),
             diagnostics_service: Default::default(),
+            module_health: Default::default(),
             held_key_surfaces: HashMap::new(),
             user_activation: None,
             surface_openers: HashMap::new(),
@@ -2245,6 +2246,14 @@ impl Shell {
     /// graph remains static and reloadable; runtime failures are recorded on
     /// the corresponding ModuleInstance instead of mutating this snapshot.
     fn sync_module_graph_health(&mut self, graph: &InstalledModuleGraph) {
+        self.apply_module_graph_health(graph);
+        self.module_health.request_load_probe();
+    }
+
+    /// Set each module's dependency layer from `graph` and the latest
+    /// dependency probe.
+    pub(in crate::shell) fn apply_module_graph_health(&mut self, graph: &InstalledModuleGraph) {
+        let probes = &self.module_health;
         for (module_id, module) in &mut self.modules {
             let Some(node) = graph.module(module_id) else {
                 module.set_static_health(ModuleHealthRecord::unavailable(
@@ -2262,12 +2271,22 @@ impl Shell {
             let diagnostics = graph
                 .diagnostics()
                 .iter()
-                .filter(|diagnostic| diagnostic.module_id == *module_id)
+                .filter(|diagnostic| {
+                    diagnostic.module_id == *module_id
+                        && !probes.supersedes_graph_finding(module_id, &diagnostic.status, None)
+                })
                 .map(|diagnostic| (diagnostic.status.as_str(), diagnostic.message.as_str()));
             let health_records = graph
                 .health()
                 .iter()
-                .filter(|record| record.module_id == *module_id)
+                .filter(|record| {
+                    record.module_id == *module_id
+                        && !probes.supersedes_graph_finding(
+                            module_id,
+                            &record.status,
+                            record.provider_id.as_deref(),
+                        )
+                })
                 .map(|record| (record.status.as_str(), record.message.as_str()));
 
             let mut unavailable_reason = None;
@@ -2297,6 +2316,11 @@ impl Shell {
                 ModuleHealthRecord::degraded(reason)
             } else {
                 ModuleHealthRecord::healthy()
+            };
+            let health = if node.enabled {
+                probes.with_dependency_probe(module, health)
+            } else {
+                health
             };
             module.set_static_health(health);
             if !node.enabled {

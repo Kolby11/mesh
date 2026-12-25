@@ -265,6 +265,13 @@ fn harness_table(lua: &Lua, library: &Table) -> mlua::Result<Table> {
         )?,
     )?;
     harness.set(
+        "health",
+        lua.create_function(|lua, (module_id, report): (String, Value)| {
+            let report: serde_json::Value = lua.from_value(report)?;
+            with_harness(|harness| harness.set_module_health(&module_id, report))
+        })?,
+    )?;
+    harness.set(
         "advance",
         lua.create_function(|_, milliseconds: f64| {
             if !milliseconds.is_finite() || milliseconds < 0.0 {

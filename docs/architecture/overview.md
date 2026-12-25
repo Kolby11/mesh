@@ -415,6 +415,15 @@ When exactly one compatible provider exists, the current graph may select it
 automatically. Missing optional services degrade locally; missing required
 services are graph diagnostics.
 
+Module health has one authority in the shell. Each module record holds a
+dependency layer (the graph plus a worker-thread probe of declared binaries), a
+supervision layer and the provider's own `mesh.diagnostics` report; the worst
+state is the module's health, and an interface takes its active provider's.
+Changes are published as `mesh.diagnostics` state and events and as each
+interface's `health` event. The probe re-runs on a timer only while a module
+is missing a binary, and a returned required binary starts the blocked
+provider under supervision. See [02 §5](../spec/02-installation.md#5-health).
+
 An active backend that terminates, or one that fails while starting with the
 shell, enters bounded recovery. The shell stages each
 restart privately until it starts and, for a stateful service, yields a valid

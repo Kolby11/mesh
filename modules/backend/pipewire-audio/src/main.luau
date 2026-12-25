@@ -162,6 +162,23 @@ local function read_state()
     }
 end
 
+-- The provider keeps running without the daemon or without a live monitor,
+-- so it says which of the two it is missing.
+local function report_health()
+    if not state.available then
+        mesh.diagnostics.unavailable("PipeWire did not answer wpctl", {
+            fix_suggestion = "Start PipeWire and WirePlumber, for example: systemctl --user start pipewire wireplumber",
+        })
+    elseif not stream_active then
+        mesh.diagnostics.degraded("No live PipeWire monitor; volume changed elsewhere shows after the next poll", {
+            features = { "live-updates" },
+            fix_suggestion = "Install pw-mon (PipeWire tools) or grant this module pipewire.observe",
+        })
+    else
+        mesh.diagnostics.healthy()
+    end
+end
+
 local function refresh_state()
     local writes_before = writes
     local next_state = read_state()
@@ -170,6 +187,7 @@ local function refresh_state()
     else
         state = { available = false, percent = 0, muted = false }
     end
+    report_health()
     -- A volume written while this read waited is newer than its result.
     if writes == writes_before then current_percent = state.available and state.percent or nil end
 

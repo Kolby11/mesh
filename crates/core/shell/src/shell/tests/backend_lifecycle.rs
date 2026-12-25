@@ -4,8 +4,8 @@ use crate::shell::backend::BackendSupervisionState;
 use mesh_core_backend::BackendIdentity;
 use mesh_core_module::{ModuleHealthState, ModuleState};
 
-const AUDIO_INTERFACE: &str = "mesh.audio";
-const AUDIO_PRIMARY: &str = "@mesh/pipewire-audio";
+pub(super) const AUDIO_INTERFACE: &str = "mesh.audio";
+pub(super) const AUDIO_PRIMARY: &str = "@mesh/pipewire-audio";
 const AUDIO_FALLBACK: &str = "@mesh/pulseaudio-audio";
 const AUDIO_SCRIPT: &str = "function start(self)
     state = { available = true, percent = 65, muted = false }
@@ -177,7 +177,7 @@ fn namespace_updates_reach_active_and_staged_slots_with_their_ambient_context() 
     );
 }
 
-fn supervised_audio_shell(
+pub(super) fn supervised_audio_shell(
     runtime: &Runtime,
 ) -> (
     Shell,

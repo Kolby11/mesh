@@ -422,6 +422,9 @@ impl Shell {
         if let Some(deadline) = self.next_pending_backend_deadline() {
             next_deadline = next_deadline.min(deadline);
         }
+        if let Some(deadline) = self.module_health_probe_deadline() {
+            next_deadline = next_deadline.min(deadline);
+        }
         for runtime in &self.components {
             if runtime.quarantined
                 || (!runtime.component.wants_render()
@@ -1066,6 +1069,7 @@ impl Shell {
             }
             ShellMessage::ProfileWriteFinished { .. } => "profile_write_finished",
             ShellMessage::GraphCandidateLoaded { .. } => "graph_candidate_loaded",
+            ShellMessage::DependencyProbeFinished { .. } => "dependency_probe_finished",
         };
         match message {
             ShellMessage::BackendIngress(_) => unreachable!("ingress entry must be drained"),
@@ -1452,6 +1456,9 @@ impl Shell {
             }
             ShellMessage::GraphCandidateLoaded { ticket, result } => {
                 pending.extend(self.finish_graph_candidate_load(ticket, result));
+            }
+            ShellMessage::DependencyProbeFinished { ticket, results } => {
+                self.finish_dependency_probe(ticket, results);
             }
             ShellMessage::ControlPlaneSettingsCommitFinished { result } => {
                 let Some(pending_commit) = self.pending_control_plane_commit.take() else {
