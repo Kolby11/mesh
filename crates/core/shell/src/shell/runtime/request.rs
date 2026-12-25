@@ -668,6 +668,8 @@ impl Shell {
     /// Run this frame's effects. A failing effect is reported to its source
     /// and to the service call that queued it; it never stops the shell.
     pub(in crate::shell) fn process_effects(&mut self) -> EffectSchedulerReport {
+        let hidden_effects = self.settle_hidden_effects();
+        self.enqueue_effects(hidden_effects);
         self.effect_scheduler.begin_frame();
         while let Some(effect) = self.effect_scheduler.next_effect() {
             if self.durable_write_pending()

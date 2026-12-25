@@ -815,6 +815,9 @@ pub struct Shell {
     /// schemas against both.
     packages_state_inputs: Option<(u64, u64, Option<u32>)>,
     profile_summaries: profile_summaries::ProfileSummaries,
+    /// A service update was delivered since hidden surfaces last ran their
+    /// effects.
+    hidden_effects_pending: bool,
     installed_runtime: runtime_compat::InstalledRuntime,
     /// Set by a user's restart request; read after [`Shell::run`] returns.
     restart_requested: bool,

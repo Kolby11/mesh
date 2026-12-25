@@ -1882,6 +1882,7 @@ impl Shell {
             last_keybind_payload: None,
             packages_state_inputs: None,
             profile_summaries: Default::default(),
+            hidden_effects_pending: false,
             installed_runtime: super::runtime_compat::InstalledRuntime::capture(),
             restart_requested: false,
             started_backend_sources: HashMap::new(),

@@ -400,16 +400,20 @@ impl Shell {
         &self,
         payload: &serde_json::Value,
     ) -> serde_json::Value {
-        if let Some(change) = &self.last_theme_change_details
+        let mut documents = self.theme_detail_documents.borrow_mut();
+        let snapshot =
+            prepared_theme_details(&mut documents.snapshot, self.theme_payload_inputs(), || {
+                self.full_theme_service_payload()
+            });
+        // Subscribers page through the snapshot after every theme change;
+        // comparing it first leaves the change document unbuilt.
+        if payload["revision"] != snapshot.descriptor()["revision"]
+            && let Some(change) = &self.last_theme_change_details
             && payload["revision"] == change.descriptor()["revision"]
         {
             return change.read(payload);
         }
-        let mut documents = self.theme_detail_documents.borrow_mut();
-        prepared_theme_details(&mut documents.snapshot, self.theme_payload_inputs(), || {
-            self.full_theme_service_payload()
-        })
-        .read(payload)
+        snapshot.read(payload)
     }
 
     pub(in crate::shell) fn list_theme_font_families(

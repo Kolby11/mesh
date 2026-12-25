@@ -792,8 +792,27 @@ impl Shell {
                 }
             }
         }
-        // Deferred effects run when a surface paints, and a hidden one does
-        // not; settle them here so a hidden surface can still react.
+        for (component_index, error) in component_failures {
+            self.contain_component_failure(component_index, "service_event_delivery", error);
+        }
+        // Requests made while an effect runs inherit its causal chain, which
+        // bounds feedback loops, so those are settled within it.
+        self.hidden_effects_pending = true;
+        if self.effect_scheduler.active_context().is_some() {
+            requests.extend(self.settle_hidden_effects());
+        }
+        Ok(requests)
+    }
+
+    /// Run the effects service updates left on hidden surfaces. Deferred
+    /// effects run when a surface paints, and a hidden one does not but may
+    /// still react. Several updates in one turn share a run.
+    pub(in crate::shell) fn settle_hidden_effects(&mut self) -> VecDeque<SourcedRequest> {
+        let mut requests = VecDeque::new();
+        if !std::mem::take(&mut self.hidden_effects_pending) {
+            return requests;
+        }
+        let mut component_failures = Vec::new();
         let hidden = (0..self.components.len())
             .filter(|&index| {
                 !self.components[index].quarantined
@@ -810,7 +829,7 @@ impl Shell {
         for (component_index, error) in component_failures {
             self.contain_component_failure(component_index, "service_event_delivery", error);
         }
-        Ok(requests)
+        requests
     }
 
     pub(in crate::shell) fn rebuild_service_delivery_index_if_needed(&mut self) {

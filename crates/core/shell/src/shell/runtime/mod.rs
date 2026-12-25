@@ -368,6 +368,7 @@ impl Shell {
         let render_ready = self.components_have_ready_render_work();
         if shell_message_backlog_likely
             || self.effect_scheduler.has_pending()
+            || self.hidden_effects_pending
             || !self.pending_wayland_events.is_empty()
             || (render_ready && !self.render_stalled)
         {
