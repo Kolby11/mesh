@@ -601,7 +601,9 @@ type FileStamp = (String, u64, i128, bool);
 /// edit that keeps the length and lands in the same timestamp tick would
 /// otherwise be invisible (the "racy" case of stat-based change detection).
 const DIGEST_MEMO_SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
-const DIGEST_MEMO_ENTRIES: usize = 512;
+/// Far above any installed library: one graph load asks for every module's
+/// digests, so a bound below that count evicts each entry before its reuse.
+const DIGEST_MEMO_ENTRIES: usize = 16 * 1024;
 
 struct DigestMemoEntry {
     stamps: Vec<FileStamp>,
@@ -856,6 +858,31 @@ mod tests {
         assert_eq!(module_tree_digest(&detour).unwrap(), first);
         assert_eq!(full_computations(), computed, "a detour path reuses the entry");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn digest_memo_holds_both_digests_of_a_large_library() {
+        let library = temp_dir("digest-memo-library");
+        let modules: Vec<_> = (0..600)
+            .map(|index| {
+                let module = library.join(index.to_string());
+                fs::create_dir(&module).unwrap();
+                fs::write(module.join("module.json"), index.to_string()).unwrap();
+                age(&module.join("module.json"));
+                module
+            })
+            .collect();
+        let digest_all = || {
+            for module in &modules {
+                module_source_digest(module).unwrap();
+                module_tree_digest(module).unwrap();
+            }
+        };
+        digest_all();
+        let computed = full_computations();
+        digest_all();
+        assert_eq!(full_computations(), computed);
+        fs::remove_dir_all(library).unwrap();
     }
 
     #[test]

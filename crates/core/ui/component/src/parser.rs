@@ -220,59 +220,87 @@ pub fn parse_component_shared(source: &str) -> Result<std::sync::Arc<ComponentFi
 
 /// Sources above this size are parsed without being retained.
 const PARSE_MEMO_MAX_SOURCE: usize = 1 << 20;
-/// Retained parse results are bounded in count and in total source bytes.
-const PARSE_MEMO_MAX_ENTRIES: usize = 256;
-const PARSE_MEMO_MAX_BYTES: usize = 8 << 20;
+/// One generation of retained results is bounded in count and source bytes.
+/// Two are kept, so a graph pass over more sources than one generation holds
+/// still finds the previous pass's results.
+const PARSE_MEMO_GENERATION_ENTRIES: usize = 2048;
+const PARSE_MEMO_GENERATION_BYTES: usize = 4 << 20;
 
 type ParseMemoBucket = Vec<(std::sync::Arc<str>, std::sync::Arc<ComponentFile>)>;
 
-struct ParseMemo {
+#[derive(Default)]
+struct ParseMemoGeneration {
     entries: std::collections::HashMap<u64, ParseMemoBucket>,
     entry_count: usize,
     bytes: usize,
+}
+
+impl ParseMemoGeneration {
+    fn take(&mut self, hash: u64, source: &str) -> Option<(std::sync::Arc<str>, std::sync::Arc<ComponentFile>)> {
+        let bucket = self.entries.get_mut(&hash)?;
+        let index = bucket.iter().position(|(text, _)| &**text == source)?;
+        self.entry_count -= 1;
+        self.bytes -= source.len();
+        Some(bucket.swap_remove(index))
+    }
+}
+
+#[derive(Default)]
+struct ParseMemo {
+    current: ParseMemoGeneration,
+    previous: ParseMemoGeneration,
     hasher: std::collections::hash_map::RandomState,
+}
+
+impl ParseMemo {
+    fn get(&mut self, source: &str) -> Option<std::sync::Arc<ComponentFile>> {
+        use std::hash::BuildHasher;
+        let hash = self.hasher.hash_one(source);
+        if let Some((_, component)) = self
+            .current
+            .entries
+            .get(&hash)
+            .and_then(|bucket| bucket.iter().find(|(text, _)| &**text == source))
+        {
+            return Some(component.clone());
+        }
+        let (text, component) = self.previous.take(hash, source)?;
+        self.insert(text, component.clone());
+        Some(component)
+    }
+
+    fn insert(&mut self, source: std::sync::Arc<str>, component: std::sync::Arc<ComponentFile>) {
+        use std::hash::BuildHasher;
+        if self.current.entry_count >= PARSE_MEMO_GENERATION_ENTRIES
+            || self.current.bytes + source.len() > PARSE_MEMO_GENERATION_BYTES
+        {
+            self.previous = std::mem::take(&mut self.current);
+        }
+        let hash = self.hasher.hash_one(&*source);
+        self.current.entry_count += 1;
+        self.current.bytes += source.len();
+        self.current
+            .entries
+            .entry(hash)
+            .or_default()
+            .push((source, component));
+    }
 }
 
 fn parse_component_memoized(
     memo: &std::sync::Mutex<Option<ParseMemo>>,
     source: &str,
 ) -> Result<std::sync::Arc<ComponentFile>, ParseError> {
-    use std::hash::{BuildHasher, Hash, Hasher};
-
-    let hash_of = |memo: &ParseMemo| {
-        let mut hasher = memo.hasher.build_hasher();
-        source.hash(&mut hasher);
-        hasher.finish()
-    };
-    if let Ok(guard) = memo.lock()
-        && let Some(memo) = guard.as_ref()
-        && let Some(bucket) = memo.entries.get(&hash_of(memo))
-        && let Some((_, component)) = bucket.iter().find(|(text, _)| &**text == source)
+    if let Ok(mut guard) = memo.lock()
+        && let Some(component) = guard.get_or_insert_default().get(source)
     {
-        return Ok(component.clone());
+        return Ok(component);
     }
     let component = std::sync::Arc::new(parse_component_impl(source, true, false)?);
     if let Ok(mut guard) = memo.lock() {
-        let memo = guard.get_or_insert_with(|| ParseMemo {
-            entries: Default::default(),
-            entry_count: 0,
-            bytes: 0,
-            hasher: Default::default(),
-        });
-        if memo.entry_count >= PARSE_MEMO_MAX_ENTRIES
-            || memo.bytes + source.len() > PARSE_MEMO_MAX_BYTES
-        {
-            memo.entries.clear();
-            memo.entry_count = 0;
-            memo.bytes = 0;
-        }
-        let hash = hash_of(memo);
-        memo.entries
-            .entry(hash)
-            .or_default()
-            .push((std::sync::Arc::from(source), component.clone()));
-        memo.entry_count += 1;
-        memo.bytes += source.len();
+        guard
+            .get_or_insert_default()
+            .insert(std::sync::Arc::from(source), component.clone());
     }
     Ok(component)
 }
@@ -1250,12 +1278,28 @@ mod tests {
     #[test]
     fn the_parse_memo_stays_bounded() {
         let memo = std::sync::Mutex::new(None);
-        for index in 0..PARSE_MEMO_MAX_ENTRIES * 2 {
-            let source = format!("<template><text>{index}</text></template>");
-            parse_component_memoized(&memo, &source).unwrap();
+        let filler = "x".repeat(PARSE_MEMO_GENERATION_BYTES / 64);
+        let sources: Vec<_> = (0..100)
+            .map(|index| format!("<template><text>{index}{filler}</text></template>"))
+            .collect();
+        for source in &sources {
+            parse_component_memoized(&memo, source).unwrap();
         }
+        let parsed = parse_component_memoized(&memo, &sources[70]).unwrap();
+        parse_component_memoized(&memo, &sources[0]).unwrap();
+        assert!(
+            Arc::ptr_eq(
+                &parsed,
+                &parse_component_memoized(&memo, &sources[70]).unwrap()
+            ),
+            "recent sources stay"
+        );
         let guard = memo.lock().unwrap();
-        assert!(guard.as_ref().unwrap().entry_count <= PARSE_MEMO_MAX_ENTRIES);
+        let memo = guard.as_ref().unwrap();
+        for generation in [&memo.current, &memo.previous] {
+            assert!(generation.bytes <= PARSE_MEMO_GENERATION_BYTES);
+            assert!(generation.entry_count < sources.len());
+        }
     }
 
     #[test]

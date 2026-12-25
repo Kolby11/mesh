@@ -975,25 +975,23 @@ impl ThemeCatalog {
         let selected_mode = selected.mode(mode).ok_or_else(|| {
             ThemeError::Composition(format!("theme '{}' has no mode '{mode}'", selected.id))
         })?;
-        let mut pack: Option<Theme> = None;
+        let mut layers = Vec::with_capacity(lineage.len());
         for descriptor in &lineage {
-            let layer_mode = if descriptor.id == selected.id {
+            let mode = if descriptor.id == selected.id {
                 selected_mode
             } else {
                 descriptor.inherited_mode(mode)
             };
-            let layer = load_theme_from_source(
-                &layer_mode.source,
-                &descriptor.id,
-                descriptor.label.as_deref().unwrap_or(&descriptor.local_id),
-            )?;
-            pack = Some(match pack {
-                None if lineage.len() == 1 => layer,
-                None => layer.with_pack_provenance(&descriptor.id, &layer_mode.name),
-                Some(base) => base.inherit(layer, &descriptor.id, &layer_mode.name),
+            let (path, text) = read_theme_source(&mode.source)?;
+            layers.push(PackLayer {
+                id: descriptor.id.clone(),
+                name: descriptor.label.as_ref().unwrap_or(&descriptor.local_id).clone(),
+                mode: mode.name.clone(),
+                path,
+                text: text.into(),
             });
         }
-        Ok(pack.expect("lineage contains the selected theme"))
+        PackMemo::load(layers)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1003,6 +1001,74 @@ impl ThemeCatalog {
     pub fn len(&self) -> usize {
         self.descriptors.len()
     }
+}
+
+/// One theme of a pack's `extends` lineage, with everything its parsed form
+/// depends on.
+#[derive(PartialEq, Eq)]
+struct PackLayer {
+    id: String,
+    name: String,
+    mode: String,
+    path: PathBuf,
+    text: Arc<str>,
+}
+
+/// Composed packs by their exact layers. Preparing a graph loads every
+/// installed pack, and most graph changes leave every stylesheet as it was.
+#[derive(Default)]
+struct PackMemo {
+    packs: HashMap<(String, String), (Vec<PackLayer>, Theme)>,
+    /// Shares the text of a base among the packs that extend it.
+    texts: HashMap<PathBuf, Arc<str>>,
+}
+
+impl PackMemo {
+    /// Far above the installed pack modes, so a full pass never evicts itself.
+    const MAX_PACKS: usize = 1024;
+
+    fn load(mut layers: Vec<PackLayer>) -> Result<Theme, ThemeError> {
+        static MEMO: LazyLock<std::sync::Mutex<PackMemo>> = LazyLock::new(Default::default);
+
+        let selected = layers.last().expect("lineage contains the selected theme");
+        let key = (selected.id.clone(), selected.mode.clone());
+        if let Ok(mut memo) = MEMO.lock() {
+            for layer in &mut layers {
+                match memo.texts.get(&layer.path) {
+                    Some(text) if *text == layer.text => layer.text = Arc::clone(text),
+                    _ => {
+                        memo.texts.insert(layer.path.clone(), Arc::clone(&layer.text));
+                    }
+                }
+            }
+            if let Some((loaded, theme)) = memo.packs.get(&key)
+                && *loaded == layers
+            {
+                return Ok(theme.clone());
+            }
+        }
+        let theme = compose_pack(&layers)?;
+        if let Ok(mut memo) = MEMO.lock() {
+            if memo.packs.len() >= Self::MAX_PACKS {
+                *memo = Self::default();
+            }
+            memo.packs.insert(key, (layers, theme.clone()));
+        }
+        Ok(theme)
+    }
+}
+
+fn compose_pack(layers: &[PackLayer]) -> Result<Theme, ThemeError> {
+    let mut pack: Option<Theme> = None;
+    for PackLayer { id, name, mode, path, text } in layers {
+        let layer = parse_theme_source(path, id, name, text)?;
+        pack = Some(match pack {
+            None if layers.len() == 1 => layer,
+            None => layer.with_pack_provenance(id, mode),
+            Some(base) => base.inherit(layer, id, mode),
+        });
+    }
+    Ok(pack.expect("lineage contains the selected theme"))
 }
 
 /// Surfaces retain a theme snapshot for subsequent input and restyle passes.
@@ -2540,18 +2606,36 @@ pub fn load_theme_from_source(
     id: &str,
     name: &str,
 ) -> Result<Theme, ThemeError> {
+    let (path, content) = read_theme_source(source)?;
+    parse_theme_source(&path, id, name, &content)
+}
+
+fn read_theme_source(source: &ThemeSourceHandle) -> Result<(PathBuf, String), ThemeError> {
     let path = source.candidate_path();
-    let content = source
-        .read_utf8_bounded(DEFAULT_MAX_THEME_SOURCE_BYTES)
-        .map_err(|error| ThemeError::Source {
-            path: path.clone(),
+    match source.read_utf8_bounded(DEFAULT_MAX_THEME_SOURCE_BYTES) {
+        Ok(content) => Ok((path, content)),
+        Err(error) => Err(ThemeError::Source {
+            path,
             message: error.to_string(),
-        })?;
+        }),
+    }
+}
+
+fn parse_theme_source(
+    path: &Path,
+    id: &str,
+    name: &str,
+    content: &str,
+) -> Result<Theme, ThemeError> {
     // Relative `url(...)` assets resolve against the stylesheet's directory,
     // like GTK: a theme pack ships its images next to the CSS that names them.
-    let asset_base = path.parent().unwrap_or(Path::new("/")).to_path_buf();
-    parse_theme_css_with_asset_base(id, name, &content, Some(&asset_base))
-        .map_err(|message| ThemeError::CssParse { path, message })
+    let asset_base = path.parent().unwrap_or(Path::new("/"));
+    parse_theme_css_with_asset_base(id, name, content, Some(asset_base)).map_err(|message| {
+        ThemeError::CssParse {
+            path: path.to_path_buf(),
+            message,
+        }
+    })
 }
 
 fn embedded_default_theme() -> Theme {
@@ -4399,6 +4483,30 @@ mod tests {
         };
         assert_eq!(composed.provenance_for("color.primary"), Some(&from("@t/nord:nord")));
         assert_eq!(composed.provenance_for("spacing.md"), Some(&from("@t/base:base")));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_reloaded_pack_shares_its_parse_until_a_layer_changes() {
+        let (root, catalog) = extends_fixture(
+            "memo",
+            &[
+                ("base", "", ":root { --spacing-md: 8; }"),
+                ("nord", "@t/base:base", ":root { --spacing-sm: 4; }"),
+            ],
+        );
+        let load = || catalog.load_pack("@t/nord:nord", "dark").unwrap();
+        let first = load();
+        assert_eq!(load().revision(), first.revision());
+
+        let mut edited = load();
+        edited.set_token("spacing.md", TokenValue::Number(1.0), ThemeProvenance::UserOverride);
+        assert_eq!(load().token("spacing.md"), Some(&TokenValue::Number(8.0)));
+
+        std::fs::write(root.join("base/theme.css"), ":root { --spacing-md: 9; }").unwrap();
+        let reloaded = load();
+        assert_ne!(reloaded.revision(), first.revision());
+        assert_eq!(reloaded.token("spacing.md"), Some(&TokenValue::Number(9.0)));
         let _ = std::fs::remove_dir_all(root);
     }
 

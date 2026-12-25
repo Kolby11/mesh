@@ -1342,7 +1342,8 @@ pub(crate) fn cached_bytecode(source: &str) -> Option<std::sync::Arc<[u8]>> {
     use std::collections::HashMap;
     use std::hash::{Hash, Hasher};
     use std::sync::{Arc, Mutex, OnceLock};
-    const MAX_ENTRIES: usize = 512;
+    /// Far above the shipped scripts, so visiting every shell never clears it.
+    const MAX_ENTRIES: usize = 4096;
     static CACHE: OnceLock<Mutex<HashMap<u64, (Arc<str>, Arc<[u8]>)>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
     let mut hasher = std::collections::hash_map::DefaultHasher::new();

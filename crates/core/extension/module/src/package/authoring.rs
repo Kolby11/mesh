@@ -1,4 +1,4 @@
-use super::{InstalledModuleGraph, ModuleManifestError, module_tree_digest};
+use super::{InstalledModuleGraph, ModuleManifestError};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
@@ -62,7 +62,7 @@ fn with_content_revision(
     candidate_profile: Option<&super::ShellProfile>,
 ) -> AuthoringSnapshot {
     let mut hasher = Sha256::new();
-    hasher.update(b"mesh-authoring-snapshot/v1\n");
+    hasher.update(b"mesh-authoring-snapshot/v2\n");
     hasher.update(graph.revision().to_be_bytes());
     hash_file(&mut hasher, root_module_graph_path);
     if let Some(root_dir) = root_module_graph_path.parent() {
@@ -86,12 +86,9 @@ fn with_content_revision(
     for module in graph.modules() {
         hasher.update(module.id.as_bytes());
         hasher.update(module.manifest_path.to_string_lossy().as_bytes());
-        let digest = module
-            .manifest_path
-            .parent()
-            .and_then(|path| module_tree_digest(path).ok())
-            .unwrap_or_else(|| "unavailable".into());
-        hasher.update(digest.as_bytes());
+        // The graph hashed every other source file when it was built.
+        hasher.update(module.source_digest.as_deref().unwrap_or("unavailable"));
+        hash_file(&mut hasher, &module.manifest_path);
     }
     let digest = hasher.finalize();
     let revision =
@@ -148,5 +145,64 @@ mod tests {
         let second = load_authoring_snapshot(&root_path).unwrap();
         assert_ne!(first.revision(), second.revision());
         std::fs::remove_dir_all(root_dir).unwrap();
+    }
+
+    #[test]
+    fn loaded_snapshot_revision_tracks_module_sources_and_manifest_text() {
+        let root_dir = std::env::temp_dir().join(format!(
+            "mesh-authoring-module-revision-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root_dir);
+        let module_dir = root_dir.join("modules/strings");
+        std::fs::create_dir_all(&module_dir).unwrap();
+        let root_path = root_dir.join("module.json");
+        std::fs::write(
+            &root_path,
+            r#"{"mesh":{"schemaVersion":1,"modulesDir":"modules"}}"#,
+        )
+        .unwrap();
+        let manifest = r#"{"name":"@test/strings","version":"1.0.0","mesh":{"apiVersion":"0.1","kind":"library"}}"#;
+        std::fs::write(module_dir.join("module.json"), manifest).unwrap();
+        std::fs::write(module_dir.join("main.luau"), "return 1").unwrap();
+        let revision = || {
+            let snapshot = load_authoring_snapshot(&root_path).unwrap();
+            assert!(snapshot.module("@test/strings").is_some());
+            snapshot.revision()
+        };
+
+        let first = revision();
+        assert_eq!(revision(), first);
+        std::fs::write(module_dir.join("main.luau"), "return 2").unwrap();
+        let source_edit = revision();
+        assert_ne!(source_edit, first);
+        std::fs::write(module_dir.join("module.json"), format!("{manifest}\n")).unwrap();
+        assert_ne!(revision(), source_edit);
+        std::fs::remove_dir_all(root_dir).unwrap();
+    }
+
+    // cargo test -p mesh-core-module --release --lib -- shipped_graph_reload_profile --ignored --nocapture
+    #[test]
+    #[ignore = "release-only reload benchmark of the shipped module library"]
+    fn shipped_graph_reload_profile() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../config/module.json")
+            .canonicalize()
+            .unwrap();
+        let load = || {
+            let started = std::time::Instant::now();
+            let snapshot = load_authoring_snapshot(&root).unwrap();
+            (started.elapsed().as_secs_f64() * 1000.0, snapshot)
+        };
+        let (cold, snapshot) = load();
+        let mut warm = (0..9).map(|_| load().0).collect::<Vec<_>>();
+        warm.sort_by(f64::total_cmp);
+        println!(
+            "{} modules: cold {cold:.1} ms, reload {:.1} ms [{:.1}-{:.1}]",
+            snapshot.modules().len(),
+            warm[4],
+            warm[0],
+            warm[8],
+        );
     }
 }
