@@ -308,6 +308,7 @@ impl<'a> StyleResolver<'a> {
         diagnostics: &mut Option<&mut Vec<StyleDiagnostic>>,
         variables: &mut impl VariableSink,
         pass: DeclarationPass,
+        explicit_properties: &mut StylePropertyMask,
     ) {
         let mut apply = |rules: &[mesh_core_theme::ThemeStyleRule], scope: &str| {
             for (index, rule) in rules.iter().enumerate() {
@@ -327,7 +328,13 @@ impl<'a> StyleResolver<'a> {
                         .as_mut()
                         .zip(selector.as_deref())
                         .map(|(diagnostics, selector)| (selector, &mut **diagnostics));
-                    self.apply_indexed_declaration(style, declaration, diagnostic_sink, variables);
+                    self.apply_indexed_declaration_with_mask(
+                        style,
+                        declaration,
+                        diagnostic_sink,
+                        variables,
+                        Some(&mut *explicit_properties),
+                    );
                 }
             }
         };
