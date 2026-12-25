@@ -78,6 +78,18 @@ pub enum ModuleManifestError {
     #[error("legacy manifest error for {path}: {message}")]
     LegacyManifest { path: PathBuf, message: String },
 
+    /// The manifest declares a `mesh.minRuntime` above this binary's
+    /// [`RUNTIME_REVISION`](super::RUNTIME_REVISION).
+    #[error(
+        "module {module_id} needs MESH runtime revision {required}; this MESH provides revision {available}"
+    )]
+    RuntimeTooOld {
+        module_id: String,
+        path: PathBuf,
+        required: u32,
+        available: u32,
+    },
+
     #[error("module manifest diagnostic: {diagnostic:?}")]
     Diagnostic {
         diagnostic: ModuleManifestDiagnostic,

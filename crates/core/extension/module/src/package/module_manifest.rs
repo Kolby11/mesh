@@ -22,6 +22,7 @@ pub struct ModuleManifest {
 impl ModuleManifest {
     pub fn from_json_str(input: &str) -> Result<Self, ModuleManifestError> {
         let path = PathBuf::from("<inline>");
+        super::check_runtime_requirement(input, &path)?;
         reject_legacy_top_level_fields(input, &path)?;
         reject_legacy_surface_layout(input, &path)?;
         reject_legacy_surface_geometry(input, &path)?;
@@ -39,6 +40,7 @@ impl ModuleManifest {
             path: path.to_path_buf(),
             source,
         })?;
+        super::check_runtime_requirement(&content, path)?;
         reject_legacy_top_level_fields(&content, path)?;
         reject_legacy_surface_layout(&content, path)?;
         reject_legacy_surface_geometry(&content, path)?;
@@ -211,6 +213,10 @@ pub struct MeshModuleSection {
     pub(crate) normalized: bool,
     #[serde(rename = "apiVersion")]
     pub api_version: String,
+    /// Lowest [`RUNTIME_REVISION`](super::RUNTIME_REVISION) that can run this
+    /// module. A binary below it never activates the module.
+    #[serde(default, rename = "minRuntime", skip_serializing_if = "Option::is_none")]
+    pub min_runtime: Option<u32>,
     pub kind: ModuleKind,
     #[serde(default)]
     pub entry: Option<String>,
@@ -492,6 +498,11 @@ impl MeshModuleSection {
         if self.api_version.trim().is_empty() {
             return Err(ModuleManifestError::Validation(
                 "mesh.apiVersion cannot be empty".into(),
+            ));
+        }
+        if self.min_runtime == Some(0) {
+            return Err(ModuleManifestError::Validation(
+                "mesh.minRuntime must be 1 or higher".into(),
             ));
         }
         self.i18n.validate()?;

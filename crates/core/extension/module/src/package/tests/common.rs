@@ -126,6 +126,7 @@ pub(super) fn loaded_module(
             mesh: MeshModuleSection {
                 normalized: false,
                 api_version: "0.1".into(),
+                min_runtime: None,
                 kind,
                 entry: None,
                 uses: MeshUses::default(),

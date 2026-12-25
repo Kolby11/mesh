@@ -1,9 +1,9 @@
 use super::super::trust::{SignedProvenance, TrustAssessment};
 use super::super::{
     InstalledModuleEntry, MeshLock, ModuleId, ModuleManifest, ModuleManifestDiagnostic,
-    ModuleManifestError, ModuleStore, ProfilePaths, RootModuleGraphManifest, ShellProfile,
-    TrustTier, contained_path, load_module_signature, module_store_dir, module_tree_digest,
-    resolve_composition, validate_module_tree,
+    ModuleManifestError, ModuleStore, ProfilePaths, RootModuleGraphManifest, RuntimeHold,
+    RuntimeIncompatibility, ShellProfile, TrustTier, contained_path, load_module_signature,
+    module_store_dir, module_tree_digest, resolve_composition, validate_module_tree,
 };
 use super::graph::CompositionContext;
 use super::*;
@@ -82,6 +82,21 @@ fn retained_manifest(
     })
 }
 
+/// The version of `module_id` that `previous` loaded, to keep in place of an
+/// update this binary cannot run.
+fn held_module_version(
+    previous: Option<&InstalledModuleGraph>,
+    module_id: &str,
+) -> Option<LoadedModuleManifest> {
+    let node = previous?.module(module_id)?;
+    Some(LoadedModuleManifest {
+        manifest: (*node.manifest).clone(),
+        path: node.manifest_path.clone(),
+        source: node.manifest_source,
+        diagnostics: Vec::new(),
+    })
+}
+
 fn load_installed_module_graph_with(
     root_module_graph_path: &Path,
     candidate_profile: Option<&ShellProfile>,
@@ -102,6 +117,7 @@ fn load_installed_module_graph_with(
     // Modules left out because their directory or manifest could not be
     // read. One bad module never aborts the graph; it becomes a diagnostic.
     let mut isolated = Vec::new();
+    let mut runtime_incompatibilities = Vec::new();
 
     if root.modules.is_empty() {
         // The root graph lists no modules: scan `modulesDir` for `module.json`
@@ -152,6 +168,28 @@ fn load_installed_module_graph_with(
         for (module_dir, loaded) in module_dirs.iter().cloned().zip(loaded_manifests) {
             let loaded = match loaded {
                 Ok(loaded) => loaded,
+                Err(ModuleManifestError::RuntimeTooOld {
+                    module_id,
+                    path,
+                    required,
+                    ..
+                }) => {
+                    let held = held_module_version(previous, &module_id);
+                    runtime_incompatibilities.push(RuntimeIncompatibility {
+                        module_id,
+                        manifest_path: path,
+                        required_revision: required,
+                        hold: if held.is_some() {
+                            RuntimeHold::Held
+                        } else {
+                            RuntimeHold::Excluded
+                        },
+                    });
+                    match held {
+                        Some(held) => held,
+                        None => continue,
+                    }
+                }
                 Err(error) => match retained_manifest(previous, &module_dir) {
                     Some(retained) => {
                         isolated.push(isolated_module_diagnostic(
@@ -232,24 +270,54 @@ fn load_installed_module_graph_with(
             .zip(&module_dirs)
             .zip(loaded_manifests)
         {
-            let loaded = loaded.map_err(|error| {
-                let retained = retained_manifest(previous, module_dir)
-                    .filter(|retained| retained.manifest.name == module_id);
-                (error, retained)
-            });
-            match loaded {
-                Ok(loaded) => modules.push(loaded),
-                Err((error, Some(retained))) => {
-                    isolated.push(isolated_module_diagnostic(
-                        module_id.clone(),
-                        "module_manifest_retained",
-                        format!(
-                            "installed module {module_id} keeps its last valid manifest: {error}"
-                        ),
-                    ));
-                    modules.push(retained);
+            let (status, message, kept) = match loaded {
+                Ok(loaded) => {
+                    modules.push(loaded);
+                    continue;
                 }
-                Err((error, None)) => {
+                Err(ModuleManifestError::RuntimeTooOld { path, required, .. }) => {
+                    let held = held_module_version(previous, &module_id);
+                    runtime_incompatibilities.push(RuntimeIncompatibility {
+                        module_id: module_id.clone(),
+                        manifest_path: path,
+                        required_revision: required,
+                        hold: if held.is_some() {
+                            RuntimeHold::Held
+                        } else {
+                            RuntimeHold::Excluded
+                        },
+                    });
+                    (None, String::new(), held)
+                }
+                Err(error) => {
+                    match retained_manifest(previous, module_dir)
+                        .filter(|retained| retained.manifest.name == module_id)
+                    {
+                        Some(retained) => (
+                            Some("module_manifest_retained"),
+                            format!(
+                                "installed module {module_id} keeps its last valid manifest: {error}"
+                            ),
+                            Some(retained),
+                        ),
+                        None => (
+                            Some("module_manifest_invalid"),
+                            format!("installed module {module_id} was not loaded: {error}"),
+                            None,
+                        ),
+                    }
+                }
+            };
+            if let Some(status) = status {
+                isolated.push(isolated_module_diagnostic(
+                    module_id.clone(),
+                    status,
+                    message,
+                ));
+            }
+            match kept {
+                Some(kept) => modules.push(kept),
+                None => {
                     // Drop the entry and every root decision naming it, so the
                     // graph treats it as absent rather than failing to build.
                     root.modules.remove(&module_id);
@@ -259,11 +327,6 @@ fn load_installed_module_graph_with(
                     }) {
                         root.layout = None;
                     }
-                    isolated.push(isolated_module_diagnostic(
-                        module_id.clone(),
-                        "module_manifest_invalid",
-                        format!("installed module {module_id} was not loaded: {error}"),
-                    ));
                 }
             }
         }
@@ -364,7 +427,8 @@ fn load_installed_module_graph_with(
         composition,
         provenance_by_module,
     )?
-    .with_isolated_modules(isolated))
+    .with_isolated_modules(isolated)
+    .with_runtime_incompatibilities(runtime_incompatibilities))
 }
 
 /// Trust tier, tree digest and detached signature of a module with no lock entry.
