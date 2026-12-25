@@ -25,7 +25,8 @@ Release (`cargo build --release -p mesh-tools-cli`), headless sway 1920x1080
 scale 1, 301 modules, `glass` → `island` → `desk`, two rounds in each of two
 sessions per binary, binaries alternated, CPU at 86–90 °C with a render running,
 so compare the columns rather than the absolute times. CPU is utime+stime until
-the shell is idle:
+the shell is idle, over both sessions; the first three rows are `mesh_timeline`
+marks from the second session of each binary:
 
 | | before | after |
 | --- | --- | --- |
