@@ -1500,8 +1500,8 @@ keybind actions, native binaries with availability, required and optional
 capabilities); `provides` (interfaces and themes with localized labels,
 settings namespaces, the localized generated prop schema, live root instances
 and any settings page); and graph `diagnostics` and `health`. The shell
-rebuilds it when the graph, profile, packages, locale, theme choice or layout
-preferences change, independent of the debug overlay. Prop values are not repeated there: they are read from
+rebuilds it when the graph, profile, packages, locale or theme change,
+independent of the debug overlay. Prop values are not repeated there: they are read from
 `mesh.settings.namespaces`, which republishes on every write.
 
 `mesh.packages` 1.3 adds `runtime` and `restart_shell`
