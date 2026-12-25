@@ -27,6 +27,8 @@ pub(in crate::shell) struct OutputPlacementState {
     /// Per-output safe-area insets reserved by visible exclusive-zone layer
     /// surfaces on each connected output.
     safe_areas: BTreeMap<String, SafeAreaInsets>,
+    /// `safe_areas` changed since `mesh.settings` last published them.
+    safe_areas_unpublished: bool,
     /// Per-output space taken by surfaces the shell does not own. Only a
     /// component test states any; a compositor does not report it.
     foreign_reserve: BTreeMap<String, SafeAreaInsets>,
@@ -132,14 +134,8 @@ impl Shell {
             self.output_placement.outputs_revision = Some(outputs_revision);
         }
         requests.extend(self.apply_output_placement());
-        let safe_areas_changed = self.reconcile_output_safe_areas_inner();
-        // `mesh.settings` publishes the connected outputs with their safe areas.
-        if outputs_changed || safe_areas_changed {
-            match self.sync_settings_service_state() {
-                Ok(next) => requests.extend(next),
-                Err(error) => tracing::warn!(%error, "publishing connected outputs failed"),
-            }
-        }
+        self.reconcile_output_safe_areas_inner();
+        requests.extend(self.publish_output_state(outputs_changed));
         // Mounting and retiring instances changes the key; record the settled
         // one so the next turn is quiet.
         self.output_placement.key = Some(self.output_placement_key(outputs_revision));
@@ -150,14 +146,28 @@ impl Shell {
     /// surfaces, push updates to affected components, and republish
     /// `mesh.settings` when any output's insets changed.
     pub(in crate::shell) fn reconcile_output_safe_areas(&mut self) -> VecDeque<SourcedRequest> {
-        let mut requests = VecDeque::new();
-        if self.reconcile_output_safe_areas_inner() {
-            match self.sync_settings_service_state() {
-                Ok(next) => requests.extend(next),
-                Err(error) => tracing::warn!(%error, "publishing output safe areas failed"),
+        self.reconcile_output_safe_areas_inner();
+        self.publish_output_state(false)
+    }
+
+    /// Publish `mesh.settings`, which carries the connected outputs with their
+    /// safe areas. During a profile handoff the insets pass through the
+    /// outgoing panels leaving and each new one arriving; the end of the
+    /// handoff changes the placement key, which publishes the settled ones.
+    fn publish_output_state(&mut self, outputs_changed: bool) -> VecDeque<SourcedRequest> {
+        let safe_areas_settled =
+            self.output_placement.safe_areas_unpublished && self.profile_handoff.is_none();
+        if !outputs_changed && !safe_areas_settled {
+            return VecDeque::new();
+        }
+        self.output_placement.safe_areas_unpublished = false;
+        match self.sync_settings_service_state() {
+            Ok(requests) => requests,
+            Err(error) => {
+                tracing::warn!(%error, "publishing connected outputs failed");
+                VecDeque::new()
             }
         }
-        requests
     }
 
     fn compute_output_safe_areas(&self) -> BTreeMap<String, SafeAreaInsets> {
@@ -226,9 +236,9 @@ impl Shell {
             .collect()
     }
 
-    fn reconcile_output_safe_areas_inner(&mut self) -> bool {
+    fn reconcile_output_safe_areas_inner(&mut self) {
         let next = self.compute_output_safe_areas();
-        let changed = next != self.output_placement.safe_areas;
+        self.output_placement.safe_areas_unpublished |= next != self.output_placement.safe_areas;
         self.output_placement.safe_areas = next;
         for runtime in &mut self.components {
             let (safe_area, work_area) = match runtime.output.as_deref() {
@@ -240,7 +250,6 @@ impl Shell {
             };
             runtime.component.set_surface_safe_area(safe_area, work_area);
         }
-        changed
     }
 
     fn apply_output_placement(&mut self) -> VecDeque<SourcedRequest> {

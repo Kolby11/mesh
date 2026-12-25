@@ -766,6 +766,23 @@ end
     assert!(wall_text(&shell, "@test/wall#default@DP-2").contains("DP-2:0,0,0,0:3840x2160"));
     assert!(wall_text(&shell, "@test/wall#default@eDP-2").contains("eDP-2:0,0,72,0:2880x1728"));
 
+    let published_top = |shell: &Shell| {
+        shell.latest_service_state["mesh.settings"].state["outputs"]["connected"]
+            .as_array()
+            .and_then(|outputs| outputs.iter().find(|output| output["name"] == "DP-1"))
+            .map(|output| output["safe_area"]["top"].clone())
+            .unwrap()
+    };
+    // A handoff keeps the published insets until it ends, while the
+    // components already read the live ones.
+    shell.profile_handoff = Some(crate::shell::profile::ProfileHandoff::retiring_only(
+        "@test/bar#default",
+    ));
+    reconcile(&mut shell);
+    assert_eq!(shell.output_placement.safe_area("DP-1").top, 0);
+    assert_eq!(published_top(&shell), 48);
+    shell.profile_handoff = None;
+
     // Hiding the bar clears DP-1's safe area without touching eDP-2's.
     let mut requests = shell
         .apply_request(CoreRequest::HideSurface {
@@ -791,6 +808,7 @@ end
         72,
         "hiding a bar on DP-1 must not affect eDP-2's safe area"
     );
+    assert_eq!(published_top(&shell), 0);
     assert!(wall_text(&shell, "@test/wall#default").contains("DP-1:0,0,0,0:3840x2160"));
 }
 

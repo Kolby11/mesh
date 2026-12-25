@@ -1333,8 +1333,8 @@ pub(crate) fn load_cached<'a>(lua: &mlua::Lua, source: &'a str) -> mlua::Chunk<'
     }
 }
 
-/// Bytecode for component sources compiled with [`sandbox_compiler`]. A
-/// component's source is compiled each time an instance mounts (a Settings
+/// Bytecode for component and library sources compiled with
+/// [`sandbox_compiler`]. Both load each time an instance mounts (a Settings
 /// page every time it opens), so equal sources share one compilation.
 /// `None` when the source does not compile; loading it as text then reports
 /// the error with the chunk's name.

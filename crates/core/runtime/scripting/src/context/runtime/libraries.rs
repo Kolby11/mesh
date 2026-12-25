@@ -145,8 +145,7 @@ fn load(
     meta.raw_set("__index", requiring_env.clone())?;
     env.set_metatable(Some(meta))?;
     cache.raw_set(key.as_str(), LuaValue::LightUserData(mlua::LightUserData(std::ptr::null_mut())))?;
-    let result = lua
-        .load(source)
+    let result = crate::policy::load_cached(lua, &source)
         .set_name(format!("@{spec}"))
         .set_environment(env)
         .eval::<LuaValue>();

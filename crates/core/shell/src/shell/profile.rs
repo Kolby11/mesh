@@ -482,6 +482,17 @@ pub(super) struct ProfileHandoff {
 }
 
 impl ProfileHandoff {
+    #[cfg(test)]
+    pub(super) fn retiring_only(surface_id: &str) -> Self {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        Self {
+            retiring: vec![surface_id.into()],
+            incoming: Vec::new(),
+            hide_by: deadline,
+            retire_by: Some(deadline),
+        }
+    }
+
     /// The outgoing surfaces still leaving.
     pub(super) fn retiring(&self) -> &[String] {
         &self.retiring
