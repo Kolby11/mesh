@@ -2,6 +2,7 @@
   "name": "@mesh/island",
   "version": "0.1.0",
   "description": "A dynamic-island desktop: one black pill at the top of the screen with live activities, which morphs into every panel of the shell. Wallpaper, Settings and the lock screen complete it.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

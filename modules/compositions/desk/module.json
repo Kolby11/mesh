@@ -2,6 +2,7 @@
   "name": "@mesh/desk",
   "version": "1.0.0",
   "description": "The default MESH desktop composition: a top navigation bar with the app launcher, notifications and quick settings over a theme-coloured wallpaper, bound to the PipeWire and backlight providers.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

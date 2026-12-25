@@ -2,6 +2,7 @@
   "name": "@mesh/orbit",
   "version": "0.1.0",
   "description": "A floating island and desktop cards inspired by the Orbit reference.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

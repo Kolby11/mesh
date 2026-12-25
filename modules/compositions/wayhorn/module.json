@@ -2,6 +2,7 @@
   "name": "@mesh/wayhorn",
   "version": "0.1.0",
   "description": "Aurora ribbons, analog gadget and graphite taskbar",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

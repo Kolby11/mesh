@@ -2,6 +2,7 @@
   "name": "@mesh/frost-desktop",
   "version": "0.1.0",
   "description": "Frost desktop, inspired by late-2000s computers: a translucent taskbar with a round start button and large application buttons, a glass start menu with search, and an aurora desktop with clock and system gadgets.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

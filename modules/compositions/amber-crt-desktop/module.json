@@ -2,6 +2,7 @@
   "name": "@mesh/amber-crt-desktop",
   "version": "0.1.0",
   "description": "Amber CRT desktop: the whole screen is a terminal tube in a moulded bezel, with a status line of box-drawing meters across the top, a command-line launcher with function keys along the bottom, and a system monitor, job list, message log and tape-deck player printed on the desktop.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

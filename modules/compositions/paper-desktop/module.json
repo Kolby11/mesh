@@ -2,6 +2,7 @@
   "name": "@mesh/paper-desktop",
   "version": "0.2.0",
   "description": "Paper desktop: a calm e-ink page with one large typographic clock and an agenda column of calendar events and things to do; all other chrome waits in a hairline left margin that opens on hover. Flat, no shadows, one ink and one red.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

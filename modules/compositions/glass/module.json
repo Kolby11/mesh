@@ -2,6 +2,7 @@
   "name": "@mesh/glass",
   "version": "0.1.0",
   "description": "Liquid-glass desktop: floating top bar of glass pills, desktop player with spectrum and weather cards, a bottom dock with an app grid, notification toasts, a dashboard and a parallax wallpaper picker, in the liquid glass theme.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

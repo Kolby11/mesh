@@ -2,6 +2,7 @@
   "name": "@mesh/bubblegum-desktop",
   "version": "0.1.0",
   "description": "Bubblegum desktop with workspaces, running apps and system controls in one left sidebar, and calendar and to-do cards on the right.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

@@ -2,6 +2,7 @@
   "name": "@mesh/folio-desktop",
   "version": "0.1.0",
   "description": "Folio desktop: the screen is a warm two-page magazine spread with a masthead clock, the current track set as a pull quote and a contents page of applications, closed by a running footer of small-caps status footnotes and workspace page numbers.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

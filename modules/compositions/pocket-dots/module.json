@@ -2,6 +2,7 @@
   "name": "@mesh/pocket-dots",
   "version": "0.1.0",
   "description": "Pixel clock and wallpaper reveal",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

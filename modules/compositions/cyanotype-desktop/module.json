@@ -2,6 +2,7 @@
   "name": "@mesh/cyanotype-desktop",
   "version": "0.1.0",
   "description": "Cyanotype desktop: the screen is an architectural blueprint sheet. A gridded Prussian-blue canvas carries a zoned drawing border and a flange drawing; edge strips keep windows inside the border; the bottom-right title block holds the clock, date, sheet (workspace) numbers, network, power, the drawing index launcher and profile switcher, beside general notes for media and revisions and dimension-line meters for volume, power and processor load.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

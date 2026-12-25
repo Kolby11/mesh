@@ -2,6 +2,7 @@
   "name": "@mesh/prompt-desktop",
   "version": "0.1.0",
   "description": "Prompt desktop, inspired by 1980s command-line computers: a text-mode screen with a two-pane directory of applications and system facts, a status line across the top, and a C:\\> command line with function keys along the bottom.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

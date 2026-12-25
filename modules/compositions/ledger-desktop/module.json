@@ -2,6 +2,7 @@
   "name": "@mesh/ledger-desktop",
   "version": "0.2.0",
   "description": "Ledger desktop: a ruled ledger page bound to the left edge records the system state as entries with tabular figures, coloured index tabs stick out of the page for workspaces, all on a green felt desk blotter.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

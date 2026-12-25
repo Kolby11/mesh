@@ -2,6 +2,7 @@
   "name": "@mesh/tapedeck-desktop",
   "version": "0.1.0",
   "description": "Tapedeck desktop: the bottom of the screen is a brushed-metal cassette deck faceplate with piano-key workspace selectors, a cassette well and transport keys for media, a tape-counter clock, VU meters for volume and battery and a signal ladder, over a dim walnut listening room with a rack of cassette shortcuts to folders and files.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

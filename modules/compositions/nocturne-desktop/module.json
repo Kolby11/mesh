@@ -2,6 +2,7 @@
   "name": "@mesh/nocturne-desktop",
   "version": "0.1.0",
   "description": "Nocturne desktop: a calm, starlit night with nothing on screen but a crescent moon rising over the top-right corner. Time and status rest in its earthshine, workspaces circle its lit edge as moon phases, the current track follows its rim, and the moon opens a quiet night panel.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

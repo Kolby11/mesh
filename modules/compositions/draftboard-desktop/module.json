@@ -2,6 +2,7 @@
   "name": "@mesh/draftboard-desktop",
   "version": "0.1.0",
   "description": "Draftboard desktop: a drafting table. An acrylic day ruler runs along the top edge (hour ticks, a red time cursor, the launcher in the brass corner) and a scale ruler down the left edge (workspace tab stops, network, volume, power, notifications, the profile switcher and a drawer of drafting tools). The desktop is a green cutting mat with angle guides, a set square and a pencil, a T-square whose blade carries the media controls, and a pinned paper card for notifications and jotted notes.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

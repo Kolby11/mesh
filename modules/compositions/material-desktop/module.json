@@ -2,6 +2,7 @@
   "name": "@mesh/material-desktop",
   "version": "0.1.0",
   "description": "Material reference desktop composition.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

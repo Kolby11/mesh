@@ -2,6 +2,7 @@
   "name": "@mesh/vector",
   "version": "0.1.0",
   "description": "Midnight desktop with a fixed clock, slanted app picker, live spectrum and Glass dock.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

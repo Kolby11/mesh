@@ -59,6 +59,14 @@ def colors(found, theme_id, seen=()):
     return values
 
 
+def lineage(found, name):
+    """`compose` of a composition and of everything it extends, nearest first."""
+    while name in found:
+        mesh = found[name][1]["mesh"]
+        yield mesh.get("compose", {})
+        name = mesh.get("extends")
+
+
 def color(values, name, fallback):
     value = values.get(name, fallback).strip()
     for _ in range(16):
@@ -134,12 +142,13 @@ def main():
         for path in profiles.glob("*.json"):
             path.unlink()
         for name in names:
-            _, manifest = found[desktops[name]]
-            compose = manifest["mesh"]["compose"]
-            theme = compose.get("resources", {}).get("theme", "")
+            composes = list(lineage(found, desktops[name]))
+            theme = next((theme for compose in composes if (theme := compose.get("resources", {}).get("theme"))), "")
             if theme in found and ":" not in theme:
                 theme += ":" + found[theme][1]["mesh"]["contributes"]["themes"][0]["id"]
-            shell_settings = {"i18n": {"hour_cycle": "h23"}, "theme": {"active": theme}}
+            shell_settings = {"i18n": {"hour_cycle": "h23"}}
+            if theme:
+                shell_settings["theme"] = {"active": theme}
             if name not in OWN_BACKGROUND:
                 wallpaper = scratch / f"{name}.png"
                 draw_wallpaper(colors(found, theme), wallpaper)
@@ -154,7 +163,8 @@ def main():
             }
             # A headless session has no audio server, which would show as an
             # error notification on top of the desktop.
-            toasts = [root for root in compose.get("roots", {}) if root.startswith("@mesh/glass-notifications#")]
+            toasts = {root for compose in composes for root in compose.get("roots", {})
+                      if root.startswith("@mesh/glass-notifications#")}
             if toasts:
                 profile["roots"] = {root: {"active": False} for root in toasts}
             (profiles / f"{name}.json").write_text(json.dumps(profile))
@@ -164,9 +174,12 @@ def main():
 
         shots = scratch / "shots"
         subprocess.run([shell, "gallery", "-o", str(shots), *names], check=True, env=env)
+        # After a refused switch the picture shows the desktop before it.
+        summary = [line.split("\t") for line in (shots / "summary.tsv").read_text().splitlines()[1:]]
+        shown = {line[0] for line in summary if line[1].split(",")[0] in ("ok", "started", "active")}
         for name in names:
             shot = shots / f"{name}.png"
-            if not shot.exists():
+            if name not in shown or not shot.exists():
                 print(f"{name}: no screenshot", file=sys.stderr)
                 continue
             directory, manifest = found[desktops[name]]

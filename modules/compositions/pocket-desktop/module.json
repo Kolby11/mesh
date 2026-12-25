@@ -2,6 +2,7 @@
   "name": "@mesh/pocket-desktop",
   "version": "0.2.0",
   "description": "Handheld-style desktop: a lock-screen clock on the wallpaper and a notification shade pinned to the right edge with round quick toggles, fat sliders, now playing and a notification stack.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

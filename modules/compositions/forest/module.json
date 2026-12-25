@@ -2,6 +2,7 @@
   "name": "@mesh/forest",
   "version": "0.1.0",
   "description": "Olive monospace desktop, media bar, system and power panels and matching lock screen.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

@@ -2,6 +2,7 @@
   "name": "@mesh/windows-xp-desktop",
   "version": "0.1.0",
   "description": "Windows XP desktop: taskbar with Start menu, quick launch and one button per window, a hill desktop with shortcut icons, a Turn Off Computer dialog, and title bars on Hyprland windows when the mesh-titlebars plugin is installed.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

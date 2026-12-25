@@ -2,6 +2,7 @@
   "name": "@mesh/kiln-desktop",
   "version": "0.2.0",
   "description": "Ceramics studio: a wall of glazed tiles holding the clock, kiln-temperature dials, weather and now-playing, above a curved shelf of glazed-pot buttons.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

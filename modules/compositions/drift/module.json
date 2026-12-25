@@ -2,6 +2,7 @@
   "name": "@mesh/drift",
   "version": "0.1.0",
   "description": "Expanding media capsule and floating dock",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

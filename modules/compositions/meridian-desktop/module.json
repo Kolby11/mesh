@@ -2,6 +2,7 @@
   "name": "@mesh/meridian-desktop",
   "version": "0.1.0",
   "description": "Touch-oriented task ribbon and command rail in amber and lilac.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

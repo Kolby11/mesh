@@ -2,6 +2,7 @@
   "name": "@mesh/dark-modern",
   "version": "0.1.0",
   "description": "Dark Modern desktop with an expanding media bezel, activity cards and music lock screen.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

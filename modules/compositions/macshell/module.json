@@ -2,6 +2,7 @@
   "name": "@mesh/macshell",
   "version": "0.1.0",
   "description": "Mountain glass menu, calendar and music dock",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

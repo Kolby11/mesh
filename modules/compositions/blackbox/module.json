@@ -2,6 +2,7 @@
   "name": "@mesh/blackbox",
   "version": "0.1.0",
   "description": "Bevelled toolbar and desktop utilities",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

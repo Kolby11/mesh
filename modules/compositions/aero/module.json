@@ -2,6 +2,7 @@
   "name": "@mesh/aero",
   "version": "0.1.0",
   "description": "Blue glass taskbar and meadow desktop",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

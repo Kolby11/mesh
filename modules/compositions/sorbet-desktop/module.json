@@ -2,6 +2,7 @@
   "name": "@mesh/sorbet-desktop",
   "version": "0.2.0",
   "description": "Playful pastel desktop: a sprinkle-strewn sorbet wallpaper with a big friendly clock and a cluster of pastel bubbles in the top-right corner that swell on hover into clock, music, workspace, volume, status, notification, app and power controls.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

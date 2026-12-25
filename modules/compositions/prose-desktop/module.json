@@ -2,6 +2,7 @@
   "name": "@mesh/prose-desktop",
   "version": "0.1.0",
   "description": "Prose desktop: no bars, no icons, no dock. The interface is a single paragraph along the bottom of an ink-dark page, and every noun phrase in it is a control.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

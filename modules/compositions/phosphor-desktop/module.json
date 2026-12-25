@@ -2,6 +2,7 @@
   "name": "@mesh/phosphor-desktop",
   "version": "0.1.0",
   "description": "Phosphor desktop: a green instrument cluster. A vertical rail of round gauges on the left edge (chronometer, workspace channels, processor and memory, volume, battery, signal), a radar scope whose contacts are the workspaces, and a bench oscilloscope tracing the playing track, all on a graticule backdrop. An instrument lab of developer tools slides out of the rail.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

@@ -2,6 +2,7 @@
   "name": "@mesh/halo",
   "version": "0.1.0",
   "description": "A bare desktop with one orb that opens a radial launcher of apps, a clock hub and media wedges.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

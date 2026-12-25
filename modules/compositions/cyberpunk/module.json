@@ -2,6 +2,7 @@
   "name": "@mesh/cyberpunk",
   "version": "0.1.0",
   "description": "Signal trace and numbered command deck",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",

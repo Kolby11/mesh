@@ -2,6 +2,7 @@
   "name": "@mesh/observatory-desktop",
   "version": "0.1.0",
   "description": "Indigo desktop instruments above a dusk gradient with a bottom launcher shelf.",
+  "screenshots": ["screenshots/desktop.webp"],
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
