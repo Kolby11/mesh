@@ -195,6 +195,41 @@ impl ScriptContext {
         Ok(())
     }
 
+    /// Seed a read-only host global as [`Self::seed_readonly_context_global`]
+    /// does, and return whether the script, a template expression or a library
+    /// has read an earlier value. Until one has, nothing can depend on the
+    /// global, so replacing it leaves the state clean.
+    pub fn seed_observed_context_global(
+        &mut self,
+        name: &str,
+        value: Value,
+    ) -> Result<bool, ScriptError> {
+        self.ensure_initialized()?;
+        let read = !self
+            .env()
+            .raw_get::<LuaValue>(name)
+            .map_err(map_lua_error)?
+            .is_nil();
+        if read {
+            self.seed_readonly_context_global(name, value)?;
+            return Ok(true);
+        }
+        let lua_value = self.lua().to_value(&value).map_err(lua_err)?;
+        if let mlua::Value::Table(table) = &lua_value {
+            table.set_readonly(true);
+        }
+        self.unread_host_globals
+            .as_ref()
+            .expect("initialized above")
+            .raw_set(name, lua_value)
+            .map_err(map_lua_error)?;
+        self.builtin_globals.insert(name.to_string());
+        self.state
+            .variables
+            .insert(name.to_string(), Arc::new(value));
+        Ok(false)
+    }
+
     /// Set a public member on *this component's* `_ENV`, alongside the script's
     /// own bare assignments. Unlike [`Self::seed_context_global`], it
     /// participates in reactive synchronization — for pushing a value into a

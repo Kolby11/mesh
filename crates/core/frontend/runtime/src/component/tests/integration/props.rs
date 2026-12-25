@@ -782,3 +782,38 @@ end)
     component.set_surface_safe_area(Default::default(), Some((1366, 768)));
     assert_eq!(painted(&mut component), ["DP-1 1366"]);
 }
+
+#[test]
+fn a_placement_change_renders_only_surfaces_whose_scripts_read_it() {
+    let theme = default_theme();
+    let mut buffer = PixelBuffer::new(200, 80);
+    for (template, reads) in [("{label}", false), ("{surface.output or label}", true)] {
+        let mut component = test_frontend_component(&format!(
+            r#"
+<template><text>{template}</text></template>
+<script lang="luau">
+label = "idle"
+function open()
+  label = tostring(surface.work_area.width)
+end
+</script>
+"#
+        ));
+        let mut settle = |component: &mut FrontendSurfaceComponent| {
+            for _ in 0..2 {
+                component
+                    .paint_raster(&theme, SurfaceExtent::unpadded(200, 80), &mut buffer, 1.0)
+                    .unwrap();
+            }
+            assert!(!component.wants_render(), "{template}");
+        };
+        settle(&mut component);
+        component.set_surface_output(Some("DP-1"));
+        component.set_surface_safe_area(Default::default(), Some((1366, 768)));
+        assert_eq!(component.wants_render(), reads, "{template}");
+        component.call_namespaced_handler("open", &[]).unwrap();
+        settle(&mut component);
+        component.set_surface_safe_area(Default::default(), Some((1280, 768)));
+        assert!(component.wants_render(), "{template}");
+    }
+}

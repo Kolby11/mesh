@@ -1012,7 +1012,7 @@ impl FrontendSurfaceComponent {
                 source,
             })?;
         script_ctx
-            .seed_readonly_context_global("surface", self.surface_descriptor())
+            .seed_observed_context_global("surface", self.surface_descriptor())
             .map_err(|source| ComponentError::Script {
                 component_id: component_id.clone(),
                 source,
@@ -2483,15 +2483,16 @@ impl FrontendSurfaceComponent {
     }
 
     /// Give every mounted script the current `surface` global. Effects do not
-    /// record reads of host globals, so all of them run again.
+    /// record reads of host globals, so all of them run again in a script that
+    /// has read it; the others need no render.
     pub(super) fn republish_surface_descriptor(&mut self) {
         let descriptor = self.surface_descriptor();
         let mut reseeded = false;
         for runtime in self.runtimes.lock().unwrap().values_mut() {
             if runtime
                 .script_ctx
-                .seed_readonly_context_global("surface", descriptor.clone())
-                .is_ok()
+                .seed_observed_context_global("surface", descriptor.clone())
+                .is_ok_and(|read| read)
             {
                 runtime.script_ctx.invalidate_reactive_effects();
                 reseeded = true;

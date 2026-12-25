@@ -241,6 +241,9 @@ impl Shell {
         self.output_placement.safe_areas_unpublished |= next != self.output_placement.safe_areas;
         self.output_placement.safe_areas = next;
         for runtime in &mut self.components {
+            if runtime.pinned_theme.is_some() {
+                continue;
+            }
             let (safe_area, work_area) = match runtime.output.as_deref() {
                 Some(output) => (
                     self.output_placement.safe_area(output),

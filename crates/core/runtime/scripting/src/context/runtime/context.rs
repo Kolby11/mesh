@@ -88,6 +88,9 @@ pub struct ScriptContext {
     /// Compound globals moved out of `_ENV` while an effect runs, so its first
     /// read by name passes through `__index`; that read moves the global back.
     pub(super) observed_compound_globals: Option<Table>,
+    /// Host globals no script code has read yet; the first read moves one
+    /// into `_ENV`. See [`Self::seed_observed_context_global`].
+    pub(super) unread_host_globals: Option<Table>,
     /// Lua array of the compound global names last moved for an effect, kept
     /// with its Rust copy so unchanged sets are not re-interned per run.
     pub(super) compound_global_names: Option<(Vec<String>, Table)>,
@@ -409,6 +412,7 @@ impl ScriptContext {
             initial_callback_props: Default::default(),
             reactive_scalar_globals: None,
             observed_compound_globals: None,
+            unread_host_globals: None,
             compound_global_names: None,
             interface_catalog: Arc::new(ResolvedServiceCatalog::default()),
             interface_bindings: HashMap::new(),
@@ -542,6 +546,8 @@ impl ScriptContext {
         let observed_compound_globals = lua.create_table().map_err(lua_err)?;
         let observed_reads = observed_compound_globals.clone();
         let observed_env = env.clone();
+        let unread_host_globals = lua.create_table().map_err(lua_err)?;
+        let host_reads = unread_host_globals.clone();
         let fallback_globals = lua.globals();
         let effect_member_reads = Arc::clone(&self.effect_member_reads);
         let tracking_effect_members = Arc::clone(&self.tracking_effect_members);
@@ -574,6 +580,12 @@ impl ScriptContext {
                         observed_env.raw_set(&key, &value)?;
                         return Ok(value);
                     }
+                }
+                let value = host_reads.raw_get::<LuaValue>(&key)?;
+                if !matches!(value, LuaValue::Nil) {
+                    host_reads.raw_set(&key, LuaValue::Nil)?;
+                    observed_env.raw_set(&key, &value)?;
+                    return Ok(value);
                 }
                 fallback_globals.get::<LuaValue>(&key)
             })
@@ -621,6 +633,7 @@ impl ScriptContext {
         self.env_table = Some(env.clone());
         self.reactive_scalar_globals = Some(reactive_scalar_globals);
         self.observed_compound_globals = Some(observed_compound_globals);
+        self.unread_host_globals = Some(unread_host_globals);
         self.computeds = Some(computeds.clone());
 
         // Install the host API into the per-component env table.
@@ -672,6 +685,9 @@ impl ScriptContext {
         }
         if let Some(observed) = self.observed_compound_globals.take() {
             let _ = observed.clear();
+        }
+        if let Some(unread) = self.unread_host_globals.take() {
+            let _ = unread.clear();
         }
         self.compound_global_names = None;
         self.builtin_globals.clear();
