@@ -421,7 +421,7 @@ impl EffectScheduler {
         std::mem::take(&mut self.report)
     }
 
-    fn active_context(&self) -> Option<EffectContext> {
+    pub(in crate::shell) fn active_context(&self) -> Option<EffectContext> {
         self.active_context.clone()
     }
 

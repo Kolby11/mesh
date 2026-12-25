@@ -1496,6 +1496,8 @@ pub struct FrontendSurfaceComponent {
     /// Per node, the inputs its runtime animation diagnostics were last
     /// computed from under the current fingerprint.
     runtime_style_diagnostic_inputs: std::cell::RefCell<HashMap<NodeId, u64>>,
+    /// The style resolutions already examined for those diagnostics.
+    runtime_style_diagnosed: std::cell::RefCell<HashSet<u64>>,
     /// Which per-element host metric tables this module can observe. When both
     /// flags are false, `publish_element_metrics` is skipped: building the JSON
     /// snapshots costs meaningful interaction-frame time and is wasted on
@@ -1946,6 +1948,7 @@ impl FrontendSurfaceComponent {
             text_input_target: Default::default(),
             script_task_deadline: Default::default(),
             runtime_style_diagnostic_inputs: Default::default(),
+            runtime_style_diagnosed: Default::default(),
             element_metric_usage,
             virtual_lists_seen: virtual_list::VirtualListsSeen::default(),
             virtual_window_changed: false,

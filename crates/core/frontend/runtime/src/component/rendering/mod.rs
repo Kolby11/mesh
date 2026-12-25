@@ -2189,8 +2189,10 @@ impl FrontendSurfaceComponent {
                 ..previous
             } != fingerprint
         }) || self.runtime_style_diagnostic_inputs.get_mut().len() > RUNTIME_DIAGNOSTIC_INPUTS_LIMIT
+            || self.runtime_style_diagnosed.get_mut().len() > RUNTIME_DIAGNOSTIC_INPUTS_LIMIT
         {
             self.runtime_style_diagnostic_inputs.get_mut().clear();
+            self.runtime_style_diagnosed.get_mut().clear();
         }
         // Diagnostics are a per-node function of the node's own style inputs
         // under fixed rules, props, and container size. When this retained
@@ -2306,6 +2308,24 @@ impl FrontendSurfaceComponent {
             .borrow_mut()
             .insert(node.id, inputs)
             == Some(inputs)
+        {
+            return;
+        }
+        // Rows of a list resolve alike, so the first answers for the rest.
+        let style = &node.computed_style;
+        let resolution = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            inputs.hash(&mut hasher);
+            style.custom_properties.fingerprint().hash(&mut hasher);
+            style.context.hash(&mut hasher);
+            style.ancestry.hash(&mut hasher);
+            hasher.finish()
+        };
+        if !self
+            .runtime_style_diagnosed
+            .borrow_mut()
+            .insert(resolution)
         {
             return;
         }
