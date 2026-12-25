@@ -1,5 +1,33 @@
 # MESH Performance Log
 
+## 2026-12-25 — Theme details no longer rebuild the theme payload per page
+
+`perf-core` · area: `mesh.theme` details, startup
+
+`read_details` built the whole theme payload (every installed theme's palette,
+coverage and modes, all tokens and provenance) for each 4 KB page, only to find
+that its cached document was still current. A shell that lists the installed
+themes reads dozens of pages right after its first paint. The document is now
+keyed by the payload's inputs and kept when the state is published, so paging
+builds nothing (`paging_through_published_theme_details_builds_no_payload`).
+
+Release (`cargo build --release -p mesh-tools-cli`), headless sway 1920x1080
+scale 1, `desk` profile, 301 modules, CPU quota of two cores, binaries started
+in turn four times, CPU at 84–89 °C with renders running. CPU is utime+stime
+when the shell is first idle; "previous" is the entry below:
+
+| | main | previous | with this change |
+| --- | --- | --- | --- |
+| hidden surfaces prewarmed | 4320–4990 ms | 4041–4842 ms | 2219–3225 ms |
+| of which after the preceding mark | 2185–2643 ms | 2070–2712 ms | 474–741 ms |
+| shell-thread CPU | 1340–1740 ms | 1200–1530 ms | 640–890 ms |
+| process CPU | 4570–5570 ms | 4300–5460 ms | 3110–3850 ms |
+
+Profile switches did not change measurably (two sessions of one round each):
+the payload rebuilds were about 6% of the shell thread there, within the spread
+of these runs. Neither did leaving retiring surfaces out of locale changes,
+which removes one discarded rebuild per outgoing surface.
+
 ## 2026-12-25 — Profile switches stop re-reading and re-parsing the library
 
 `perf-core` · area: module graph, themes, component sources, profile switch
