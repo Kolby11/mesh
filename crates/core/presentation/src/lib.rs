@@ -85,6 +85,21 @@ pub struct TextInputState {
     pub surrounding_text: String,
     pub cursor: usize,
     pub anchor: usize,
+    /// The input hides what is typed. No input method is offered the field,
+    /// so none can compose, predict or learn its contents.
+    pub masked: bool,
+    /// Where the input method should anchor its candidate window.
+    pub caret: Option<TextInputCaret>,
+}
+
+/// The caret's box in logical pixels from the top-left of the surface buffer,
+/// the space pointer events use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextInputCaret {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
 }
 
 impl TextInputState {
@@ -93,7 +108,19 @@ impl TextInputState {
             surrounding_text: surrounding_text.into(),
             cursor,
             anchor,
+            masked: false,
+            caret: None,
         }
+    }
+
+    pub fn with_masked(mut self, masked: bool) -> Self {
+        self.masked = masked;
+        self
+    }
+
+    pub fn with_caret(mut self, caret: Option<TextInputCaret>) -> Self {
+        self.caret = caret;
+        self
     }
 }
 
@@ -1639,28 +1666,6 @@ impl PresentationEngine {
         }
     }
 
-    /// Drain the ids of popups the compositor dismissed since the last call so
-    /// the shell can drop the matching popup targets. Always empty on dev-window.
-    pub fn take_dismissed_popups(&mut self) -> Vec<String> {
-        match &mut self.backend {
-            Backend::WaylandSurface(bridge) => bridge.take_dismissed_popups(),
-            Backend::DevWindow(_) => Vec::new(),
-            Backend::Testing(backend) => {
-                let events = std::mem::take(&mut backend.lifecycle_events);
-                let mut dismissed = Vec::new();
-                for event in events {
-                    match event {
-                        SurfaceLifecycleEvent::Dismissed { surface_id } => {
-                            dismissed.push(surface_id)
-                        }
-                        other => backend.lifecycle_events.push(other),
-                    }
-                }
-                dismissed
-            }
-        }
-    }
-
     /// Allocate the retained canvas for a surface of `width`×`height` device
     /// pixels: a GPU target when `allow_gpu` and this backend presents GPU
     /// buffers, otherwise a CPU buffer. `None` when the allocation fails.
@@ -2299,9 +2304,6 @@ impl PresentationEngine {
         }
     }
 
-    /// Publish the focused component's text-input-v3 surrounding-text
-    /// snapshot. Non-Wayland backends accept the state so shell behavior stays
-    /// backend-neutral, while only the Wayland backend sends protocol requests.
     /// Ask the compositor to give `surface_id` keyboard focus, as a pointer
     /// press on it would. Use it when the user opens a surface from another
     /// one, so the keyboard follows what they just opened.
@@ -2323,6 +2325,9 @@ impl PresentationEngine {
         }
     }
 
+    /// Publish the focused component's text-input-v3 surrounding-text
+    /// snapshot. Non-Wayland backends accept the state so shell behavior stays
+    /// backend-neutral, while only the Wayland backend sends protocol requests.
     pub fn set_text_input_state(
         &mut self,
         surface_id: Option<&str>,

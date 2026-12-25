@@ -1939,6 +1939,79 @@ fn stable_fit_layout_preserves_scroll_viewport_boundary() {
 }
 
 #[test]
+fn an_absolute_child_hung_outside_an_edge_does_not_grow_its_fit_parent() {
+    let mut root = keyed_node("root", "row", Dimension::Px(300.0), Dimension::Px(100.0));
+    root.computed_style.direction = FlexDirection::Row;
+    let mut bar = keyed_node("root/0", "row", Dimension::Fit, Dimension::Fit);
+    bar.computed_style.direction = FlexDirection::Row;
+    let mut capsule = keyed_node("root/0/0", "box", Dimension::Fit, Dimension::Fit);
+    capsule.children.push(keyed_node(
+        "root/0/0/0",
+        "box",
+        Dimension::Px(100.0),
+        Dimension::Px(40.0),
+    ));
+    let mut ear = keyed_node("root/0/0/1", "box", Dimension::Px(12.0), Dimension::Px(12.0));
+    ear.computed_style.position = Position::Absolute;
+    ear.computed_style.inset_right = Some(-12.0);
+    ear.computed_style.inset_top = Some(0.0);
+    capsule.children.push(ear);
+    bar.children.push(capsule);
+    root.children.push(bar);
+
+    let mut state = PerSurfaceLayoutState::new();
+    let mut cache = IntrinsicLayoutCache::default();
+    LayoutEngine::compute_incremental(
+        &mut root, &mut state, 400.0, 400.0, true, true, &mut cache, None,
+    );
+    let bar = &root.children[0];
+    let capsule = &bar.children[0];
+    assert_eq!(capsule.layout.width, 100.0);
+    assert_eq!(capsule.children[1].layout.x, capsule.layout.x + 100.0);
+    assert_eq!(bar.layout.width, 112.0, "the ancestor covers the ear");
+
+    // The same tree through the retained path: from hanging to not, and back.
+    for right in [0.0, -20.0, -4.0] {
+        let previous = crate::FrameSnapshot::complete(&root, 0, None).unwrap();
+        let ear = &mut root.children[0].children[0].children[1];
+        ear.computed_style.inset_right = Some(right);
+        let id = ear.id;
+        let mut full = root.clone();
+        LayoutEngine::compute(&mut full, 400.0, 400.0);
+        LayoutEngine::compute_incremental_for_stable_tree(
+            &mut root,
+            &mut state,
+            &previous,
+            &HashSet::from([id]),
+            400.0,
+            400.0,
+            &mut cache,
+            None,
+        );
+        assert_eq!(root.children[0].children[0].layout.width, 100.0);
+        assert_layout_maps_eq(&keyed_layouts(&root), &keyed_layouts(&full));
+    }
+}
+
+#[test]
+fn an_absolute_child_past_the_far_edge_still_grows_its_fit_parent() {
+    let mut root = make_node("box", Dimension::Fit, Dimension::Fit);
+    let mut child = make_node("box", Dimension::Px(30.0), Dimension::Px(40.0));
+    child.computed_style.position = Position::Absolute;
+    child.computed_style.inset_left = Some(50.0);
+    child.computed_style.inset_right = Some(-80.0);
+    child.layout = LayoutRect {
+        x: 50.0,
+        y: 0.0,
+        width: 30.0,
+        height: 40.0,
+    };
+    root.children.push(child);
+    super::lowering::resolve_fit_sizing(&mut root);
+    assert_eq!((root.layout.width, root.layout.height), (80.0, 40.0));
+}
+
+#[test]
 fn nested_fit_extents_visit_once_and_respect_surface_boundaries() {
     let mut root = make_node("box", Dimension::Fit, Dimension::Fit);
     root.layout.x = 10.0;

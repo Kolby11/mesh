@@ -325,7 +325,13 @@ fn atomic_write(path: &Path, content: &[u8]) -> Result<(), ModuleConfigWriteErro
             .open(&temporary)?;
         file.write_all(content)?;
         file.sync_all()?;
-        fs::rename(&temporary, path)
+        fs::rename(&temporary, path)?;
+        // The rename itself is only durable once its directory is.
+        let parent = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        fs::File::open(parent)?.sync_all()
     })();
     if let Err(source) = result {
         let _ = fs::remove_file(&temporary);

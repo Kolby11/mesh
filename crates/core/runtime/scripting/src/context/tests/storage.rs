@@ -30,16 +30,6 @@ end
 
     writer.call_init().unwrap();
     writer.call_render_lifecycle().unwrap();
-
-    let mut before_flush =
-        ScriptContext::new_with_storage_root("@mesh/storage-lifecycle", caps.clone(), &root)
-            .unwrap();
-    before_flush
-        .load_script("function init(self)\nloaded = self.storage.counter\nend")
-        .unwrap();
-    before_flush.call_init().unwrap();
-    assert_eq!(before_flush.state.get("loaded"), None);
-
     writer.call_handler("unmount", &[]).unwrap();
 
     let mut reader =
@@ -49,6 +39,64 @@ end
         .unwrap();
     reader.call_init().unwrap();
     assert_eq!(reader.state.get("loaded"), Some(serde_json::json!(3)));
+}
+
+#[test]
+fn a_running_component_writes_changed_storage_to_disk() {
+    let root = temp_storage_root("frontend-running");
+    let caps = CapabilitySet::default();
+    let mut writer =
+        ScriptContext::new_with_storage_root("@mesh/storage-running", caps.clone(), &root).unwrap();
+    writer
+        .load_script("function jot() store.note = 'kept' end\nfunction init(self) store = self.storage end")
+        .unwrap();
+    writer.call_init().unwrap();
+    writer.call_handler("jot", &[]).unwrap();
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let mut reader =
+            ScriptContext::new_with_storage_root("@mesh/storage-running", caps.clone(), &root)
+                .unwrap();
+        reader
+            .load_script("function init(self) loaded = self.storage.note end")
+            .unwrap();
+        reader.call_init().unwrap();
+        if reader.state.get("loaded") == Some(serde_json::json!("kept")) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "storage was not written while the component runs"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(writer.drain_diagnostics().is_empty());
+}
+
+#[test]
+fn storage_writes_that_cannot_be_kept_raise() {
+    let caps = CapabilitySet::default();
+    let mut ctx = ScriptContext::new("@mesh/storage-raise", caps).unwrap();
+    ctx.load_script(
+        r#"
+function init(self)
+    self.storage.note = "kept"
+    value_ok, value_error = pcall(function() self.storage.note = "\xff" end)
+    key_ok, key_error = pcall(function() self.storage[{}] = 1 end)
+    value_error, key_error = tostring(value_error), tostring(key_error)
+    note = self.storage.note
+end
+"#,
+    )
+    .unwrap();
+    ctx.call_init().unwrap();
+    let text = |name: &str| ctx.state.get(name).unwrap().as_str().unwrap().to_owned();
+    assert_eq!(ctx.state.get("value_ok"), Some(serde_json::json!(false)));
+    assert!(text("value_error").contains("unsupported storage value for key 'note'"));
+    assert_eq!(ctx.state.get("key_ok"), Some(serde_json::json!(false)));
+    assert!(text("key_error").contains("storage keys must be strings or numbers"));
+    assert_eq!(text("note"), "kept");
 }
 
 #[test]

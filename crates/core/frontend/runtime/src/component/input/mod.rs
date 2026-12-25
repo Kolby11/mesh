@@ -84,6 +84,7 @@ impl FrontendSurfaceComponent {
                 surrounding_text: String::new(),
                 cursor: 0,
                 anchor: 0,
+                masked: true,
             });
         }
         let surrounding_text = self.input_values.get(&node_id).cloned().unwrap_or_default();
@@ -122,6 +123,7 @@ impl FrontendSurfaceComponent {
             surrounding_text,
             cursor,
             anchor,
+            masked: false,
         })
     }
 

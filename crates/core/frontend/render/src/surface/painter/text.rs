@@ -142,56 +142,6 @@ pub(super) trait TextRenderCache {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn render_clipped_on_canvas(
-        &self,
-        text: &str,
-        font_family: &str,
-        font_size: f32,
-        font_weight: u16,
-        line_height: f32,
-        align: TextAlign,
-        color: Color,
-        canvas: &Canvas,
-        x: u32,
-        y: u32,
-        clip: (u32, u32, u32, u32),
-        max_width: Option<f32>,
-    );
-
-    #[allow(clippy::too_many_arguments)]
-    fn render_clipped_on_canvas_with_font_style(
-        &self,
-        text: &str,
-        font_family: &str,
-        font_size: f32,
-        font_weight: u16,
-        _font_style: FontStyle,
-        line_height: f32,
-        align: TextAlign,
-        color: Color,
-        canvas: &Canvas,
-        x: u32,
-        y: u32,
-        clip: (u32, u32, u32, u32),
-        max_width: Option<f32>,
-    ) {
-        self.render_clipped_on_canvas(
-            text,
-            font_family,
-            font_size,
-            font_weight,
-            line_height,
-            align,
-            color,
-            canvas,
-            x,
-            y,
-            clip,
-            max_width,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
     fn render_clipped_on_canvas_with_text_style(
         &self,
         text: &str,
@@ -199,27 +149,14 @@ pub(super) trait TextRenderCache {
         align: TextAlign,
         color: Color,
         canvas: &Canvas,
-        x: u32,
-        y: u32,
+        x: i32,
+        y: i32,
         clip: (u32, u32, u32, u32),
         max_width: Option<f32>,
-    ) {
-        self.render_clipped_on_canvas_with_font_style(
-            text,
-            style.font_family,
-            style.font_size,
-            style.font_weight,
-            style.font_style,
-            style.line_height,
-            align,
-            color,
-            canvas,
-            x,
-            y,
-            clip,
-            max_width,
-        )
-    }
+    );
+
+    /// Identifies the font aliases text is measured and painted under.
+    fn font_alias_fingerprint(&self) -> u64;
 
     #[allow(clippy::too_many_arguments)]
     fn selection_geometry(
@@ -348,6 +285,10 @@ pub(super) trait TextRenderCache {
 }
 
 impl TextRenderCache for TextRenderer {
+    fn font_alias_fingerprint(&self) -> u64 {
+        TextRenderer::font_alias_fingerprint(self)
+    }
+
     fn measure_styled(
         &self,
         text: &str,
@@ -440,8 +381,8 @@ impl TextRenderCache for TextRenderer {
         align: TextAlign,
         color: Color,
         canvas: &Canvas,
-        x: u32,
-        y: u32,
+        x: i32,
+        y: i32,
         clip: (u32, u32, u32, u32),
         max_width: Option<f32>,
     ) {
@@ -479,72 +420,6 @@ impl TextRenderCache for TextRenderer {
             align,
             color,
             buffer,
-            x,
-            y,
-            clip,
-            max_width,
-        );
-    }
-
-    fn render_clipped_on_canvas(
-        &self,
-        text: &str,
-        font_family: &str,
-        font_size: f32,
-        font_weight: u16,
-        line_height: f32,
-        align: TextAlign,
-        color: Color,
-        canvas: &Canvas,
-        x: u32,
-        y: u32,
-        clip: (u32, u32, u32, u32),
-        max_width: Option<f32>,
-    ) {
-        TextRenderer::render_clipped_on_canvas(
-            self,
-            text,
-            font_family,
-            font_size,
-            font_weight,
-            line_height,
-            align,
-            color,
-            canvas,
-            x,
-            y,
-            clip,
-            max_width,
-        );
-    }
-
-    fn render_clipped_on_canvas_with_font_style(
-        &self,
-        text: &str,
-        font_family: &str,
-        font_size: f32,
-        font_weight: u16,
-        font_style: FontStyle,
-        line_height: f32,
-        align: TextAlign,
-        color: Color,
-        canvas: &Canvas,
-        x: u32,
-        y: u32,
-        clip: (u32, u32, u32, u32),
-        max_width: Option<f32>,
-    ) {
-        TextRenderer::render_clipped_on_canvas_with_font_style(
-            self,
-            text,
-            font_family,
-            font_size,
-            font_weight,
-            font_style,
-            line_height,
-            align,
-            color,
-            canvas,
             x,
             y,
             clip,
@@ -682,6 +557,10 @@ impl TextRenderCache for TextRenderer {
 }
 
 impl TextRenderCache for SharedTextMeasurer {
+    fn font_alias_fingerprint(&self) -> u64 {
+        SharedTextMeasurer::font_alias_fingerprint(self)
+    }
+
     fn measure_styled(
         &self,
         text: &str,
@@ -803,72 +682,6 @@ impl TextRenderCache for SharedTextMeasurer {
         );
     }
 
-    fn render_clipped_on_canvas(
-        &self,
-        text: &str,
-        font_family: &str,
-        font_size: f32,
-        font_weight: u16,
-        line_height: f32,
-        align: TextAlign,
-        color: Color,
-        canvas: &Canvas,
-        x: u32,
-        y: u32,
-        clip: (u32, u32, u32, u32),
-        max_width: Option<f32>,
-    ) {
-        SharedTextMeasurer::render_clipped_on_canvas(
-            self,
-            text,
-            font_family,
-            font_size,
-            font_weight,
-            line_height,
-            align,
-            color,
-            canvas,
-            x,
-            y,
-            clip,
-            max_width,
-        );
-    }
-
-    fn render_clipped_on_canvas_with_font_style(
-        &self,
-        text: &str,
-        font_family: &str,
-        font_size: f32,
-        font_weight: u16,
-        font_style: FontStyle,
-        line_height: f32,
-        align: TextAlign,
-        color: Color,
-        canvas: &Canvas,
-        x: u32,
-        y: u32,
-        clip: (u32, u32, u32, u32),
-        max_width: Option<f32>,
-    ) {
-        SharedTextMeasurer::render_clipped_on_canvas_with_font_style(
-            self,
-            text,
-            font_family,
-            font_size,
-            font_weight,
-            font_style,
-            line_height,
-            align,
-            color,
-            canvas,
-            x,
-            y,
-            clip,
-            max_width,
-        );
-    }
-
     fn render_clipped_on_canvas_with_text_style(
         &self,
         text: &str,
@@ -876,8 +689,8 @@ impl TextRenderCache for SharedTextMeasurer {
         align: TextAlign,
         color: Color,
         canvas: &Canvas,
-        x: u32,
-        y: u32,
+        x: i32,
+        y: i32,
         clip: (u32, u32, u32, u32),
         max_width: Option<f32>,
     ) {
@@ -1017,9 +830,12 @@ impl TextRenderCache for SharedTextMeasurer {
     }
 }
 
+/// The resource revision and font aliases a string was measured under.
+type EllipsisFonts = (u64, u64);
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct EllipsisCacheEntry {
-    resource_revision: u64,
+    fonts: EllipsisFonts,
     text: String,
     font_family: String,
     font_size: u32,
@@ -1038,7 +854,7 @@ struct EllipsisCacheEntry {
 impl EllipsisCacheEntry {
     fn matches(
         &self,
-        resource_revision: u64,
+        fonts: EllipsisFonts,
         text: &str,
         font_family: &str,
         font_size: u32,
@@ -1052,7 +868,7 @@ impl EllipsisCacheEntry {
         shaping_features: &str,
         max_width: u32,
     ) -> bool {
-        self.resource_revision == resource_revision
+        self.fonts == fonts
             && self.text == text
             && self.font_family == font_family
             && self.font_size == font_size
@@ -1102,7 +918,7 @@ fn ellipsis_cache_key(
     text: &str,
     style: TextPaintStyle<'_>,
     max_width: u32,
-    resource_revision: u64,
+    fonts: EllipsisFonts,
 ) -> u64 {
     let mut state = EllipsisHasher::default();
     text.hash(&mut state);
@@ -1117,7 +933,7 @@ fn ellipsis_cache_key(
     style.language.hash(&mut state);
     style.shaping_features.hash(&mut state);
     max_width.hash(&mut state);
-    resource_revision.hash(&mut state);
+    fonts.hash(&mut state);
     state.finish()
 }
 
@@ -1126,7 +942,7 @@ fn insert_ellipsis_cache_entry(
     text: &str,
     style: TextPaintStyle<'_>,
     max_width_bits: u32,
-    resource_revision: u64,
+    fonts: EllipsisFonts,
     value: String,
 ) {
     if text.len() > MAX_ELLIPSIS_TEXT_BYTES
@@ -1139,7 +955,7 @@ fn insert_ellipsis_cache_entry(
     }
 
     let entry = EllipsisCacheEntry {
-        resource_revision,
+        fonts,
         text: text.to_string(),
         font_family: style.font_family.to_string(),
         font_size: style.font_size.to_bits(),
@@ -1181,7 +997,7 @@ impl FrontendRenderEngine {
         }
 
         let inset = style.padding.plus(style.border_width);
-        let tx = (x + (inset.left * scale) as i32).max(0) as u32;
+        let tx = x + (inset.left * scale) as i32;
         let inner_width = ((node.paint_width() - inset.horizontal()) * scale).max(0.0);
         let text_style = display_text_style(style, scale);
         let effective_align =
@@ -1285,8 +1101,8 @@ impl FrontendRenderEngine {
                 self,
                 &self.text_renderer,
                 session,
-                tx as i32,
-                ty as i32,
+                tx,
+                ty,
                 clip,
                 node,
                 &display_text,
@@ -1833,7 +1649,7 @@ fn centered_text_origin_y(
     padding: Edges,
     scale: f32,
     y: i32,
-) -> u32 {
+) -> i32 {
     centered_text_origin_y_with_font_style(
         renderer,
         text,
@@ -1865,7 +1681,7 @@ fn centered_text_origin_y_with_font_style(
     padding: Edges,
     scale: f32,
     y: i32,
-) -> u32 {
+) -> i32 {
     let (_, measured_height) = renderer.measure_styled_with_font_style(
         text,
         font_family,
@@ -1876,7 +1692,7 @@ fn centered_text_origin_y_with_font_style(
         max_width,
     );
     let text_height = measured_height.max((font_size).max(8.0));
-    (y + line_box_top(layout_height, padding, text_height, scale).round() as i32).max(0) as u32
+    y + line_box_top(layout_height, padding, text_height, scale).round() as i32
 }
 
 fn centered_text_origin_y_with_text_style(
@@ -1888,10 +1704,10 @@ fn centered_text_origin_y_with_text_style(
     padding: Edges,
     scale: f32,
     y: i32,
-) -> u32 {
+) -> i32 {
     let (_, measured_height) = renderer.measure_text_style(text, style, max_width);
     let text_height = measured_height.max((style.font_size).max(8.0));
-    (y + line_box_top(layout_height, padding, text_height, scale).round() as i32).max(0) as u32
+    y + line_box_top(layout_height, padding, text_height, scale).round() as i32
 }
 
 /// Where text `text_height` device pixels tall starts below the top of a box
@@ -2000,13 +1816,13 @@ fn truncate_with_ellipsis_with_text_style(
 ) -> String {
     let font_size_bits = style.font_size.to_bits();
     let max_width_bits = max_width.to_bits();
-    let resource_revision = resource_revision();
-    let cache_key = ellipsis_cache_key(text, style, max_width_bits, resource_revision);
+    let fonts = (resource_revision(), renderer.font_alias_fingerprint());
+    let cache_key = ellipsis_cache_key(text, style, max_width_bits, fonts);
     let cache = ellipsis_cache();
     if let Ok(mut guard) = cache.lock()
         && let Some(cached) = guard.get(&cache_key)
         && cached.matches(
-            resource_revision,
+            fonts,
             text,
             style.font_family,
             font_size_bits,
@@ -2041,7 +1857,7 @@ fn truncate_with_ellipsis_with_text_style(
             text,
             style,
             max_width_bits,
-            resource_revision,
+            fonts,
             output.clone(),
         );
         return output;
@@ -2073,7 +1889,7 @@ fn truncate_with_ellipsis_with_text_style(
         text,
         style,
         max_width_bits,
-        resource_revision,
+        fonts,
         output.clone(),
     );
     output
@@ -2223,6 +2039,34 @@ mod tests {
     }
 
     #[test]
+    fn ellipsized_text_is_not_shared_between_font_alias_sets() {
+        let renderer = TextRenderer::new();
+        let text = "alias-scoped ellipsis iiiiiiiiii";
+        let style = TextPaintStyle {
+            font_family: "Inter",
+            font_size: 14.0,
+            font_weight: 400,
+            font_style: FontStyle::Normal,
+            letter_spacing: 0.0,
+            line_height: 1.4,
+            text_direction: TextDirection::Ltr,
+            white_space: WhiteSpace::Normal,
+            language: "",
+            shaping_features: "",
+        };
+        let key = |renderer: &TextRenderer| {
+            ellipsis_cache_key(text, style, 1, (0, renderer.font_alias_fingerprint()))
+        };
+        let plain = key(&renderer);
+        renderer.set_font_aliases(
+            [("Inter".to_string(), "DejaVu Sans Mono".to_string())].into(),
+        );
+        assert_ne!(key(&renderer), plain);
+        renderer.set_font_aliases(Default::default());
+        assert_eq!(key(&renderer), plain);
+    }
+
+    #[test]
     fn truncate_with_ellipsis_handles_non_ascii_boundaries() {
         let renderer = TextRenderer::new();
         let text = "😊😊😊";
@@ -2290,8 +2134,8 @@ fn render_display_selection_highlights_in_session(
             align,
             style.color,
             canvas,
-            tx.max(0) as u32,
-            ty.max(0) as u32,
+            tx,
+            ty,
             clip_to_tuple(clip),
             Some(inner_width),
         );
@@ -2318,8 +2162,8 @@ fn render_display_selection_highlights_in_session(
                 align,
                 selection_foreground,
                 canvas,
-                tx.max(0) as u32,
-                ty.max(0) as u32,
+                tx,
+                ty,
                 clip_to_tuple(highlight_clip),
                 Some(inner_width),
             );

@@ -88,6 +88,8 @@ end)
 
 test("a level tick repaints without rebuilding the widget", function(h)
     local ui = h.mount(battery())
+    -- Let the transitions a mount starts finish; they add a frame of their own.
+    h.advance(500)
     local level = 64
     local m = ui:measure("level tick", function()
         level = if level == 64 then 63 else 64

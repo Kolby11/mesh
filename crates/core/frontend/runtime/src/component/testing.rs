@@ -1124,6 +1124,7 @@ pub fn real_frontend_module_component(
     let quick_settings_dir = root.join("modules/frontend/quick-settings");
     let debug_inspector_dir = root.join("modules/frontend/debug-inspector");
     let settings_dir = root.join("modules/frontend/settings");
+    let volume_mixer_dir = root.join("modules/frontend/volume-mixer");
 
     let navigation_manifest = mesh_core_module::manifest::load_canonical_manifest(&navigation_dir)
         .expect("navigation manifest")
@@ -1454,6 +1455,7 @@ pub fn real_frontend_module_component(
             &["en", "sk"],
         ),
         ("@mesh/settings", &settings_dir, &["en", "sk"]),
+        ("@mesh/volume-mixer", &volume_mixer_dir, &["en", "sk"]),
         ("@mesh/theme-selector", &theme_selector_dir, &["en", "sk"]),
         ("@mesh/quick-settings", &quick_settings_dir, &["en", "sk"]),
     ]

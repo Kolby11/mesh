@@ -4178,6 +4178,73 @@ mod demand_tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    /// The same callback with and without a suspension before the bad state.
+    fn bad_state_sources(source: &str) -> [String; 2] {
+        ["", "task.sleep(1)"].map(|suspend| {
+            source.replace("BAD_STATE", &format!(r#"{suspend} state = {{ text = "\xff" }}"#))
+        })
+    }
+
+    #[tokio::test]
+    async fn three_polls_with_a_bad_state_stop_the_provider() {
+        for source in bad_state_sources(
+            r#"
+                state = { text = "good" }
+                function start() mesh.service.set_poll_interval(50) end
+                function on_poll() BAD_STATE end
+            "#,
+        ) {
+            let mut provider = spawn_source(source.clone(), None);
+            let mut counts = Vec::new();
+            loop {
+                match provider.next("the provider to fail").await {
+                    BackendServiceEvent::CallbackFailed { stage, count, .. } => {
+                        assert_eq!(stage, "poll", "{source}");
+                        counts.push(count);
+                    }
+                    BackendServiceEvent::Failed { stage, .. } => {
+                        assert_eq!(stage, "poll", "{source}");
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(counts, [1, 2, 3], "{source}");
+            provider.stop().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_command_that_leaves_a_bad_state_reports_failure() {
+        for source in bad_state_sources(
+            r#"
+                state = { text = "good" }
+                function start() end
+                function on_command_spoil() BAD_STATE return { ok = true } end
+            "#,
+        ) {
+            let mut provider = spawn_source(source.clone(), None);
+            let result = provider.call("spoil").await;
+            assert_eq!(result["ok"], false, "{source}: {result}");
+            assert_eq!(result["status"], "failed", "{source}: {result}");
+            provider.stop().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_suspended_start_with_a_bad_state_fails_to_initialize() {
+        let mut provider = spawn_source(
+            r#"function start() task.sleep(1); state = { text = "\xff" } end"#.into(),
+            None,
+        );
+        let event = provider.next("the start result").await;
+        assert!(
+            matches!(event, BackendServiceEvent::InitFailed { .. }),
+            "{event:?}"
+        );
+        provider.stop().await;
+    }
+
     impl Provider {
         async fn call(&mut self, name: &str) -> JsonValue {
             let call_id = CallId::next();

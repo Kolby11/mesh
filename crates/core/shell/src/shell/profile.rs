@@ -693,7 +693,7 @@ impl PackageRuntimeRollback {
         shell.active_profile_id = active_profile_id.clone();
         shell.installed_module_graph = installed_module_graph.clone();
         shell.module_dirs = module_dirs;
-        shell.discover_modules();
+        shell.rediscover_modules(None);
         if let Err(error) = shell.resolve_modules() {
             tracing::warn!("failed to re-resolve restored package state: {error}");
         }

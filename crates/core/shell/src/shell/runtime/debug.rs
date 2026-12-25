@@ -1,8 +1,12 @@
 use super::super::*;
+use crate::shell::types::KeybindCollection;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 const DEBUG_SNAPSHOT_PUBLISH_INTERVAL: Duration = Duration::from_millis(100);
+/// Collecting keybinds walks every component's tree, so a consumer that stays
+/// on screen while something animates must not repeat it every frame.
+const KEYBIND_COLLECT_INTERVAL: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct DebugSnapshotCacheKey {
@@ -51,21 +55,67 @@ impl Shell {
         keybinds
     }
 
-    /// Publishes `mesh.keybinds` while the help window is showing, and only
+    /// Whether a surface on screen reads `mesh.keybinds`. Hidden readers do
+    /// not count: they get the state when they are shown.
+    fn keybinds_have_visible_consumer(&mut self) -> bool {
+        self.rebuild_service_delivery_index_if_needed();
+        self.components.iter().enumerate().any(|(index, runtime)| {
+            !runtime.quarantined
+                && matches!(
+                    self.service_delivery_index.component_summaries.get(index),
+                    Some(Some(summary))
+                        if summary.update_services.iter().any(|service| service == "keybinds")
+                )
+                && self.surface_is_effectively_visible(&runtime.surface_id)
+        })
+    }
+
+    /// When keybinds must be collected again because a turn skipped it.
+    pub(in crate::shell) fn keybind_refresh_deadline(&self) -> Option<Instant> {
+        self.core
+            .keybind_collection
+            .as_ref()
+            .filter(|collection| collection.stale)
+            .map(|collection| collection.at + KEYBIND_COLLECT_INTERVAL)
+    }
+
+    /// Publishes `mesh.keybinds` for a consumer whose first render, after this
+    /// turn's regular publication, is what revealed that it reads them.
+    pub(in crate::shell) fn publish_first_keybind_state(
+        &mut self,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        if self.last_keybind_payload.is_some() {
+            return Ok(VecDeque::new());
+        }
+        self.sync_keybind_service_state()
+    }
+
+    /// Publishes `mesh.keybinds` while a surface on screen reads it, and only
     /// when its content changed.
     pub(in crate::shell) fn sync_keybind_service_state(
         &mut self,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
-        let help_surface_id = self.resolve_root_surface_id(KEYBIND_HELP_SURFACE.into());
-        let visible = self
-            .core
-            .surfaces
-            .get(&help_surface_id)
-            .is_some_and(|state| state.visible);
-        if !visible {
+        if !self.keybinds_have_visible_consumer() {
             self.last_keybind_payload = None;
+            self.core.keybind_collection = None;
             return Ok(VecDeque::new());
         }
+        let now = Instant::now();
+        let settings_revision = self.settings_store.revision();
+        if let Some(collection) = self.core.keybind_collection.as_mut()
+            && collection.settings_revision == settings_revision
+            && collection.help_context == self.keybind_help_context
+            && now.duration_since(collection.at) < KEYBIND_COLLECT_INTERVAL
+        {
+            collection.stale = true;
+            return Ok(VecDeque::new());
+        }
+        self.core.keybind_collection = Some(KeybindCollection {
+            settings_revision,
+            help_context: self.keybind_help_context.clone(),
+            at: now,
+            stale: false,
+        });
         let entries = self.collect_keybind_entries();
         let payload = serde_json::json!({
             "entries": serde_json::to_value(&entries).unwrap_or_default(),

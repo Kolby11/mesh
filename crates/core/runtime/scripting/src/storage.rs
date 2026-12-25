@@ -6,18 +6,28 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use std::time::{Duration, Instant};
 
 use mlua::{Lua, LuaSerdeExt, Table, Value as LuaValue, Variadic};
 use sha2::{Digest, Sha256};
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+const UNSUPPORTED_STORAGE_KEY: &str = "storage keys must be strings or numbers";
 const STORAGE_SCHEMA_VERSION: u64 = 1;
 const STORAGE_SCHEMA_KEY: &str = "schemaVersion";
 const STORAGE_REVISION_KEY: &str = "revision";
 const STORAGE_DATA_KEY: &str = "data";
 const MAX_STORAGE_KEY_BYTES: usize = 256;
+
+/// The least time between two writes of one document while its owner runs.
+/// Each one syncs a file and its directory, and a script may change storage in
+/// every callback.
+pub(crate) const STORAGE_FLUSH_INTERVAL: Duration = Duration::from_secs(5);
+/// How long a failed storage write waits before it is tried again.
+pub(crate) const STORAGE_RETRY_INTERVAL: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StorageKind {
@@ -141,6 +151,9 @@ impl StorageManager {
             state: OnceCell::new(),
             reported_diagnostics: Cell::new(0),
             dirty: false,
+            scheduled: false,
+            next_write: None,
+            write_gate: Arc::default(),
             max_document_bytes: self.max_document_bytes,
         }
     }
@@ -240,6 +253,13 @@ pub struct ScopedStorage {
     /// [`Self::take_unreported_diagnostics`].
     reported_diagnostics: Cell<usize>,
     dirty: bool,
+    /// Queued on the writer thread and not yet picked up.
+    scheduled: bool,
+    /// The writer thread does not write again before this.
+    next_write: Option<Instant>,
+    /// Held for a whole [`flush_shared`], so a second flush waits for the first
+    /// instead of failing on its revision.
+    write_gate: Arc<Mutex<()>>,
     max_document_bytes: u64,
 }
 
@@ -358,27 +378,96 @@ impl ScopedStorage {
     }
 
     pub fn persist(&mut self) -> Result<(), StorageError> {
-        ensure_storage_parent(&self.root, self.path.parent()).map_err(storage_io)?;
-        let _lock = StorageLock::acquire(&lock_path(&self.path)).map_err(storage_io)?;
-        let loaded = load_or_recover(&self.path, self.max_document_bytes).map_err(storage_io)?;
+        let mut diagnostics = Vec::new();
+        let result = self.begin_write().run(&mut diagnostics);
+        self.finish_write(result, diagnostics)
+    }
+
+    /// Detach the current document for writing. Changes made from here on are
+    /// not part of it and mark the storage dirty again.
+    fn begin_write(&mut self) -> StorageWrite {
+        self.dirty = false;
+        let state = self.state();
+        StorageWrite {
+            root: self.root.clone(),
+            path: self.path.clone(),
+            revision: state.revision,
+            document: state.document.clone(),
+            max_document_bytes: self.max_document_bytes,
+        }
+    }
+
+    fn finish_write(
+        &mut self,
+        result: Result<u64, StorageError>,
+        diagnostics: Vec<String>,
+    ) -> Result<(), StorageError> {
         let (scope, path) = (self.scope.clone(), self.path.clone());
         let state = self.state_mut();
-        for reason in loaded.diagnostics {
-            state.diagnostics.push(StorageDiagnostic {
+        state
+            .diagnostics
+            .extend(diagnostics.into_iter().map(|reason| StorageDiagnostic {
                 scope: scope.clone(),
                 path: path.clone(),
                 reason,
-            });
+            }));
+        match result {
+            Ok(revision) => {
+                state.revision = revision;
+                Ok(())
+            }
+            Err(error) => {
+                self.dirty = true;
+                Err(error)
+            }
         }
-        if loaded.revision != state.revision {
+    }
+
+    /// Reserve the next background write. Returns when it is due, or `None`
+    /// when nothing changed or a write is already queued.
+    fn claim_write(&mut self, now: Instant) -> Option<Instant> {
+        if !self.dirty || self.scheduled {
+            return None;
+        }
+        self.scheduled = true;
+        Some(self.next_write.map_or(now, |next| next.max(now)))
+    }
+
+    pub fn flush_if_dirty(&mut self) -> Result<bool, StorageError> {
+        if !self.dirty {
+            return Ok(false);
+        }
+        self.persist()?;
+        Ok(true)
+    }
+}
+
+/// A document detached from its [`ScopedStorage`], so that writing it does not
+/// block the script that owns the storage.
+struct StorageWrite {
+    root: PathBuf,
+    path: PathBuf,
+    revision: u64,
+    document: Map<String, Value>,
+    max_document_bytes: u64,
+}
+
+impl StorageWrite {
+    /// Replace the document on disk and return its new revision.
+    fn run(&self, diagnostics: &mut Vec<String>) -> Result<u64, StorageError> {
+        ensure_storage_parent(&self.root, self.path.parent()).map_err(storage_io)?;
+        let _lock = StorageLock::acquire(&lock_path(&self.path)).map_err(storage_io)?;
+        let loaded = load_or_recover(&self.path, self.max_document_bytes).map_err(storage_io)?;
+        diagnostics.extend(loaded.diagnostics);
+        if loaded.revision != self.revision {
             return Err(StorageError::RevisionConflict {
-                expected: state.revision,
+                expected: self.revision,
                 actual: loaded.revision,
             });
         }
 
-        let next_revision = state.revision.saturating_add(1);
-        let bytes = serialized_document(&state.document, next_revision)
+        let next_revision = self.revision.saturating_add(1);
+        let bytes = serialized_document(&self.document, next_revision)
             .map_err(|error| StorageError::Serialization(error.to_string()))?;
         if bytes.len() as u64 > self.max_document_bytes {
             return Err(StorageError::QuotaExceeded {
@@ -403,17 +492,105 @@ impl ScopedStorage {
             let _ = fs::remove_file(&temp_path);
             return Err(storage_io(error));
         }
-        self.state_mut().revision = next_revision;
-        self.dirty = false;
-        Ok(())
+        Ok(next_revision)
     }
+}
 
-    pub fn flush_if_dirty(&mut self) -> Result<bool, StorageError> {
-        if !self.dirty {
-            return Ok(false);
+/// Write changed storage to disk on the calling thread, waiting for a
+/// background write of the same storage first. The storage is locked only to
+/// copy the document and to record the outcome.
+pub(crate) fn flush_shared(storage: &Mutex<ScopedStorage>) -> Result<(), StorageError> {
+    let gate = Arc::clone(&storage.lock().unwrap().write_gate);
+    let _writing = gate.lock().unwrap_or_else(PoisonError::into_inner);
+    let write = {
+        let mut storage = storage.lock().unwrap();
+        if !storage.dirty {
+            return Ok(());
         }
-        self.persist()?;
-        Ok(true)
+        storage.begin_write()
+    };
+    let mut diagnostics = Vec::new();
+    let result = write.run(&mut diagnostics);
+    storage.lock().unwrap().finish_write(result, diagnostics)
+}
+
+/// Queue changed storage for the writer thread: at once, or
+/// [`STORAGE_FLUSH_INTERVAL`] after its previous write. `report` receives
+/// failures, which are retried after [`STORAGE_RETRY_INTERVAL`]. The writer
+/// does not keep the storage alive; its owner flushes it when dropped.
+pub(crate) fn schedule_write(storage: &Arc<Mutex<ScopedStorage>>, report: StorageDiagnosticSink) {
+    let Some(due) = storage.lock().unwrap().claim_write(Instant::now()) else {
+        return;
+    };
+    let write = ScheduledWrite {
+        storage: Arc::downgrade(storage),
+        report,
+    };
+    let queued = storage_writer().is_some_and(|writer| writer.send((due, write)).is_ok());
+    if !queued {
+        storage.lock().unwrap().scheduled = false;
+    }
+}
+
+struct ScheduledWrite {
+    storage: Weak<Mutex<ScopedStorage>>,
+    report: StorageDiagnosticSink,
+}
+
+impl ScheduledWrite {
+    /// Write the storage. Returns when to run again after a failure.
+    fn run(&self, now: Instant) -> Option<Instant> {
+        let storage = self.storage.upgrade()?;
+        {
+            let mut storage = storage.lock().unwrap();
+            storage.scheduled = false;
+            storage.next_write = Some(now + STORAGE_FLUSH_INTERVAL);
+        }
+        let error = flush_shared(&storage).err()?;
+        (self.report)(format!("storage persistence failed: {error}"));
+        let mut storage = storage.lock().unwrap();
+        storage.next_write = Some(now + STORAGE_RETRY_INTERVAL);
+        storage.claim_write(now)
+    }
+}
+
+type WriteQueue = mpsc::Sender<(Instant, ScheduledWrite)>;
+
+fn storage_writer() -> Option<&'static WriteQueue> {
+    static WRITER: OnceLock<Option<WriteQueue>> = OnceLock::new();
+    WRITER
+        .get_or_init(|| {
+            let (sender, receiver) = mpsc::channel();
+            std::thread::Builder::new()
+                .name("mesh-storage".into())
+                .spawn(move || run_storage_writer(&receiver))
+                .ok()
+                .map(|_| sender)
+        })
+        .as_ref()
+}
+
+fn run_storage_writer(queue: &mpsc::Receiver<(Instant, ScheduledWrite)>) {
+    let mut waiting: Vec<(Instant, ScheduledWrite)> = Vec::new();
+    loop {
+        let received = match waiting.iter().map(|(due, _)| *due).min() {
+            None => queue.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            Some(due) => queue.recv_timeout(due.saturating_duration_since(Instant::now())),
+        };
+        match received {
+            Ok(write) => waiting.push(write),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+        let now = Instant::now();
+        let (due, later): (Vec<_>, Vec<_>) =
+            waiting.into_iter().partition(|(due, _)| *due <= now);
+        waiting = later;
+        for (_, write) in due {
+            if let Some(retry) = write.run(now) {
+                waiting.push((retry, write));
+            }
+        }
     }
 }
 
@@ -1015,14 +1192,15 @@ pub fn create_lua_storage_table_with_write_guard_and_charge(
                             write_sink(key)
                         }
                         Err(error) => {
-                            diagnostic_sink(format!(
-                                "unsupported storage value for key '{key}': {error}"
-                            ));
+                            let message =
+                                format!("unsupported storage value for key '{key}': {error}");
+                            diagnostic_sink(message.clone());
+                            return Err(mlua::Error::runtime(message));
                         }
                     }
                     Ok(())
-                })?;
-                Ok(())
+                })?
+                .ok_or_else(|| mlua::Error::runtime(UNSUPPORTED_STORAGE_KEY))
             },
         )?,
     )?;
@@ -1047,7 +1225,7 @@ fn with_storage_key_from_lua<R>(
             f(&key).map(Some)
         }
         _ => {
-            diagnostic_sink("storage keys must be strings or numbers".to_string());
+            diagnostic_sink(UNSUPPORTED_STORAGE_KEY.to_string());
             Ok(None)
         }
     }
@@ -1082,6 +1260,63 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn background_writes_keep_changes_made_while_one_runs() {
+        let manager = StorageManager::new(temp_root("background-overlap"));
+        let scope = StorageScope::frontend("notes", "island", "0");
+        let mut storage = manager.open(scope.clone());
+        storage.set("note", json!("first"));
+
+        let write = storage.begin_write();
+        storage.set("note", json!("second"));
+        let result = write.run(&mut Vec::new());
+        storage.finish_write(result, Vec::new()).unwrap();
+
+        assert_eq!(manager.open(scope.clone()).get("note"), Some(&json!("first")));
+        assert!(storage.flush_if_dirty().unwrap(), "the later change is unwritten");
+        assert_eq!(manager.open(scope).get("note"), Some(&json!("second")));
+    }
+
+    #[test]
+    fn background_writes_are_spaced_and_a_failed_one_is_retried_later() {
+        let root = temp_root("background-interval");
+        let manager = StorageManager::new(&root);
+        let scope = StorageScope::frontend("notes", "island", "0");
+        let storage = Arc::new(Mutex::new(manager.open(scope.clone())));
+        let reports = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&reports);
+        let write = ScheduledWrite {
+            storage: Arc::downgrade(&storage),
+            report: Arc::new(move |reason| sink.lock().unwrap().push(reason)),
+        };
+        let claim = |now| storage.lock().unwrap().claim_write(now);
+        let set = |value: i64| storage.lock().unwrap().set("count", json!(value));
+        let start = Instant::now();
+
+        assert_eq!(claim(start), None, "nothing changed");
+        set(1);
+        assert_eq!(claim(start), Some(start));
+        assert_eq!(claim(start), None, "one queued write covers later changes");
+        assert_eq!(write.run(start), None);
+        assert_eq!(manager.open(scope.clone()).get("count"), Some(&json!(1)));
+
+        set(2);
+        let due = start + STORAGE_FLUSH_INTERVAL;
+        assert_eq!(claim(start + Duration::from_secs(1)), Some(due));
+
+        fs::remove_dir_all(&root).unwrap();
+        fs::write(&root, "not a directory").unwrap();
+        let retry = due + STORAGE_RETRY_INTERVAL;
+        assert_eq!(write.run(due), Some(retry));
+        assert!(reports.lock().unwrap()[0].contains("storage persistence failed"));
+        set(3);
+        assert_eq!(claim(due), None, "the retry covers later changes");
+
+        drop(storage);
+        assert_eq!(write.run(retry), None, "the owner flushes what it drops");
+        let _ = fs::remove_file(root);
+    }
 
     fn temp_root(name: &str) -> PathBuf {
         let nanos = SystemTime::now()

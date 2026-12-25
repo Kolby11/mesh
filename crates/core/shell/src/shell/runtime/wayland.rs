@@ -26,6 +26,7 @@ impl Shell {
                     state.cursor,
                     state.anchor,
                 )
+                .with_masked(state.masked)
             });
         match state {
             Some(state) => self

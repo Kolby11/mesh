@@ -67,20 +67,11 @@ impl CompositorHandler for State {
         &mut self,
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
-        surface: &wl_surface::WlSurface,
+        _surface: &wl_surface::WlSurface,
         _time: u32,
     ) {
-        if let Some(entry) = self
-            .surfaces
-            .values_mut()
-            .find(|entry| entry.wl_surface() == surface)
-        {
-            // This compatibility path is used only for callbacks created
-            // with the legacy surface userdata. MESH's own frame requests use
-            // `FrameCallbackData` above, which performs exact generation
-            // matching before releasing the pacing gate.
-            entry.complete_legacy_frame_callback();
-        }
+        // Every frame request carries `FrameCallbackData`, whose dispatch
+        // above matches the callback to the commit it belongs to.
     }
 
     fn surface_enter(
@@ -464,8 +455,17 @@ impl SeatHandler for State {
         let text_input = self
             .input_seats
             .get_mut(&seat_id)
-            .and_then(|input| input.text_input.take());
-        if let Some(text_input) = text_input {
+            .and_then(|input| {
+                let cleared = input
+                    .text_input_surface
+                    .take()
+                    .and_then(|surface_id| input.text_input_pending.cancel(surface_id));
+                Some((input.text_input.take()?, cleared))
+            });
+        if let Some((text_input, cleared)) = text_input {
+            if let Some(cleared) = cleared {
+                self.queue_event(&seat_id, cleared);
+            }
             self.text_input_seats.remove(&text_input.id());
             text_input.destroy();
         }
@@ -1237,9 +1237,11 @@ impl Dispatch<ZwpTextInputV3, (), State> for State {
                 let Some(surface_id) = state.surface_id_for_wl_surface(&surface) else {
                     return;
                 };
+                let mut cleared = None;
                 if let Some(input) = state.input_seats.get_mut(&seat_id)
                     && input.text_input_surface.as_deref() == Some(surface_id.as_ref())
                 {
+                    cleared = input.text_input_pending.cancel(surface_id.clone());
                     clear_text_input_for_surface(
                         surface_id.as_ref(),
                         &mut input.text_input_surface,
@@ -1247,6 +1249,9 @@ impl Dispatch<ZwpTextInputV3, (), State> for State {
                         &mut input.text_input_enabled,
                         &mut input.text_input_state_applied,
                     );
+                }
+                if let Some(cleared) = cleared {
+                    state.queue_event(&seat_id, cleared);
                 }
             }
             zwp_text_input_v3::Event::PreeditString {
@@ -1284,6 +1289,12 @@ impl Dispatch<ZwpTextInputV3, (), State> for State {
             zwp_text_input_v3::Event::Done { .. } => {
                 let edit = state.input_seats.get_mut(&seat_id).and_then(|input| {
                     let surface_id = input.text_input_surface.clone()?;
+                    // A group sent before the compositor saw `disable`
+                    // belongs to the input that lost focus.
+                    if !input.text_input_enabled {
+                        input.text_input_pending = PendingTextInput::default();
+                        return None;
+                    }
                     input.text_input_pending.take_edit(surface_id)
                 });
                 if let Some(edit) = edit {

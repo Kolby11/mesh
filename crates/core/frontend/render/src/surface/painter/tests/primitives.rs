@@ -990,3 +990,45 @@ fn input_placeholder_part_sets_color_opacity_and_font_style() {
     let (_, italic) = ink(Some(ComputedStyle { color: red, font_style: FontStyle::Italic, ..Default::default() }));
     assert_ne!(upright, italic, "italic placeholder paints different glyphs");
 }
+
+/// Paint `child` with its box at `(x, y)` on a transparent surface.
+fn painted_at(mut child: WidgetNode, x: f32, y: f32) -> PixelBuffer {
+    child.layout.x = x;
+    child.layout.y = y;
+    let mut root = node(
+        "box",
+        LayoutRect { x: 0.0, y: 0.0, width: 160.0, height: 80.0 },
+        Color::TRANSPARENT,
+    );
+    root.children.push(child);
+    let mut pixels = PixelBuffer::new(160, 80);
+    FrontendRenderEngine::new().render_tree(&root, &mut pixels, 1.0);
+    pixels
+}
+
+#[test]
+fn text_past_the_left_and_top_edges_moves_with_its_box() {
+    let text = text_node("WWWWWWWW", 0.0, 0.0, 120.0, 30.0, Color::WHITE);
+    let mut input = node(
+        "input",
+        LayoutRect { x: 0.0, y: 0.0, width: 120.0, height: 30.0 },
+        Color::TRANSPARENT,
+    );
+    input.attributes.insert(Prop::Value, "WWWWWWWW".into());
+    input.computed_style.color = Color::WHITE;
+    input.computed_style.font_size = 14.0;
+    for node in [text, input] {
+        let tag = node.tag.clone();
+        let inside = painted_at(node.clone(), 20.0, 20.0);
+        let outside = painted_at(node, -10.0, -10.0);
+        let mut ink = 0;
+        for y in 0..20 {
+            for x in 0..110 {
+                let expected = pixel(&inside, x + 30, y + 30);
+                assert_eq!(pixel(&outside, x, y), expected, "{tag:?} at {x},{y}");
+                ink += u32::from(expected.a > 0);
+            }
+        }
+        assert!(ink > 0, "{tag:?} painted nothing to compare");
+    }
+}

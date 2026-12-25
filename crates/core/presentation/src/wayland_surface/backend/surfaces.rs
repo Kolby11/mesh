@@ -841,12 +841,6 @@ impl WaylandSurfaceBackend {
         self.state.take_surface_lifecycle_events()
     }
 
-    /// Drain the ids of popups the compositor dismissed since the last call so
-    /// the shell can drop the matching popup targets from its own bookkeeping.
-    pub fn take_dismissed_popups(&mut self) -> Vec<String> {
-        self.state.take_dismissed_popups()
-    }
-
     fn clamp_surface_config(&self, surface_id: &str, cfg: SurfaceConfig) -> SurfaceConfig {
         // A surface bound to an output is created there, so its size is known
         // before `wl_surface.enter`, and a surface moving to another output

@@ -94,7 +94,7 @@ fn window_identity_and_role_have_typed_change_kinds() {
     let mut retitled = cfg.clone();
     retitled.window.title = "Settings — Audio".into();
     assert_eq!(
-        surface_config_change(&cfg, KeyboardMode::None, &retitled, KeyboardMode::None).change,
+        cfg.semantic_diff(KeyboardMode::None, &retitled, KeyboardMode::None).change,
         SurfacePolicyChange::WindowLive,
         "a title change must reach the toplevel without requiring a fresh configure"
     );
@@ -102,14 +102,14 @@ fn window_identity_and_role_have_typed_change_kinds() {
     let mut resizable = cfg.clone();
     resizable.window.resizable = true;
     assert_eq!(
-        surface_config_change(&cfg, KeyboardMode::None, &resizable, KeyboardMode::None).change,
+        cfg.semantic_diff(KeyboardMode::None, &resizable, KeyboardMode::None).change,
         SurfacePolicyChange::WindowLive
     );
 
     let mut as_layer = cfg.clone();
     as_layer.role = SurfaceRole::Layer;
     assert_eq!(
-        surface_config_change(&cfg, KeyboardMode::None, &as_layer, KeyboardMode::None).change,
+        cfg.semantic_diff(KeyboardMode::None, &as_layer, KeyboardMode::None).change,
         SurfacePolicyChange::RoleTransition,
         "a role change must replace the compositor object"
     );
@@ -117,8 +117,7 @@ fn window_identity_and_role_have_typed_change_kinds() {
     let mut server_decorations = cfg.clone();
     server_decorations.window.decorations = WindowDecorations::Server;
     assert_eq!(
-        surface_config_change(
-            &cfg,
+        cfg.semantic_diff(
             KeyboardMode::None,
             &server_decorations,
             KeyboardMode::None,
@@ -136,7 +135,7 @@ fn keyboard_mode_only_change_is_live() {
     next.keyboard_mode = KeyboardMode::Exclusive;
 
     assert_eq!(
-        surface_config_change(&previous, previous.keyboard_mode, &next, next.keyboard_mode,).change,
+        previous.semantic_diff(previous.keyboard_mode, &next, next.keyboard_mode,).change,
         SurfacePolicyChange::InputRegionOnly,
         "keyboard interactivity-only changes must not force a fresh configure for an already-visible surface"
     );
@@ -153,8 +152,7 @@ fn layer_diff_ignores_toplevel_only_fields() {
     next.keyboard_mode = KeyboardMode::Exclusive;
 
     assert_eq!(
-        surface_config_change(
-            &previous,
+        previous.semantic_diff(
             previous.keyboard_mode,
             &next,
             previous.keyboard_mode,
@@ -182,7 +180,7 @@ fn window_diff_ignores_layer_only_fields() {
     next.keyboard_mode = KeyboardMode::Exclusive;
 
     assert_eq!(
-        surface_config_change(&previous, KeyboardMode::None, &next, KeyboardMode::None).change,
+        previous.semantic_diff(KeyboardMode::None, &next, KeyboardMode::None).change,
         SurfacePolicyChange::Noop,
         "window diffs must not react to layer-only placement fields"
     );
@@ -195,7 +193,7 @@ fn layer_geometry_change_requires_fresh_configure() {
     set_requested_size(&mut next, (320, 164), SurfacePadding::default());
 
     assert_eq!(
-        surface_config_change(&previous, previous.keyboard_mode, &next, next.keyboard_mode,).change,
+        previous.semantic_diff(previous.keyboard_mode, &next, next.keyboard_mode,).change,
         SurfacePolicyChange::LayerConfigure
     );
 }
@@ -237,7 +235,7 @@ fn unchanged_config_has_no_semantic_diff() {
     let next = previous.clone();
 
     assert_eq!(
-        surface_config_change(&previous, previous.keyboard_mode, &next, next.keyboard_mode,).change,
+        previous.semantic_diff(previous.keyboard_mode, &next, next.keyboard_mode,).change,
         SurfacePolicyChange::Noop
     );
     assert!(
@@ -273,7 +271,7 @@ fn layer_namespace_and_blur_require_surface_recreation() {
     let mut renamed = cfg.clone();
     renamed.namespace = "@mesh/other-popover".into();
     assert_eq!(
-        surface_config_change(&cfg, cfg.keyboard_mode, &renamed, renamed.keyboard_mode).change,
+        cfg.semantic_diff(cfg.keyboard_mode, &renamed, renamed.keyboard_mode).change,
         SurfacePolicyChange::LayerRecreate
     );
 
@@ -285,7 +283,7 @@ fn layer_namespace_and_blur_require_surface_recreation() {
         "@mesh/audio-popover.replay:blur"
     );
     assert_eq!(
-        surface_config_change(&cfg, cfg.keyboard_mode, &blurred, blurred.keyboard_mode).change,
+        cfg.semantic_diff(cfg.keyboard_mode, &blurred, blurred.keyboard_mode).change,
         SurfacePolicyChange::LayerRecreate
     );
 }
@@ -609,8 +607,7 @@ fn changing_only_the_padding_still_counts_as_a_config_change() {
     let mut padded = cfg.clone();
     set_requested_size(&mut padded, (280, 164), SurfacePadding::trailing(0, 200));
     assert_eq!(
-        surface_config_change(
-            &cfg,
+        cfg.semantic_diff(
             KeyboardMode::OnDemand,
             &padded,
             KeyboardMode::OnDemand,
@@ -636,7 +633,7 @@ fn lock_config_preserves_output_and_recreates_on_output_change() {
 
     let mut moved = first.clone();
     moved.output = Some("DP-2".into());
-    let diff = surface_config_change(&first, KeyboardMode::Exclusive, &moved, KeyboardMode::Exclusive);
+    let diff = first.semantic_diff(KeyboardMode::Exclusive, &moved, KeyboardMode::Exclusive);
     assert_eq!(diff.change, SurfacePolicyChange::LayerRecreate);
     assert!(diff.requires_recreation());
 }

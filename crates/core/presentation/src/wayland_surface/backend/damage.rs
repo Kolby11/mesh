@@ -185,15 +185,6 @@ pub(super) fn union_damage(current: Option<DamageRect>, next: DamageRect) -> Dam
     }
 }
 
-/// Scale a damage rect from logical (CSS) coordinates to physical (device) coordinates.
-#[cfg(test)]
-pub(super) fn scale_damage_rect_to_physical(rect: DamageRect, scale: f32) -> DamageRect {
-    mesh_core_render::FractionalScale::new(scale)
-        .device_rect(rect)
-        .to_nonnegative_damage_rect()
-        .unwrap_or_default()
-}
-
 /// Clip a damage rect to the physical buffer bounds. Sending out-of-bounds
 /// damage is a Wayland protocol error.
 pub(super) fn clip_damage_rect_to_buffer(

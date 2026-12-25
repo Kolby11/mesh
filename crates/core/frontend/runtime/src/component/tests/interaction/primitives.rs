@@ -12,6 +12,8 @@ fn host(contents: &str, script: &str) -> FrontendSurfaceComponent {
 button {{ width: 80px; height: 24px; }}
 .panel {{ width: 200px; height: fit; min-height: 30px; }}
 .item {{ width: 100px; height: 24px; }}
+.scroller {{ width: 200px; height: 100px; overflow: auto; }}
+.tall {{ width: 300px; height: 600px; }}
 </style>"#
         ),
         &[],
@@ -488,4 +490,92 @@ end
         runtime_value(&component, "submitted"),
         Some(serde_json::json!("hello"))
     );
+}
+
+fn unpainted(component: &mut FrontendSurfaceComponent, events: Vec<ComponentInput>) {
+    for event in events {
+        component
+            .handle_input(&default_theme(), 400, 400, event)
+            .unwrap();
+    }
+}
+
+fn type_then_enter() -> Vec<ComponentInput> {
+    vec![
+        ComponentInput::TextInput {
+            text: "hello".into(),
+        },
+        ComponentInput::KeyPressed {
+            key: "Enter".into(),
+            modifiers: KeyModifiers::default(),
+        },
+    ]
+}
+
+#[test]
+fn a_bound_input_clears_when_its_value_is_set_and_reset_before_a_paint() {
+    // The second form reads the draft in a condition, which rebuilds the
+    // template instead of patching the binding.
+    for prefix in ["", r#"{#if draft ~= ""}<text>Typing</text>{/if}"#] {
+        let mut component = host(
+            &format!(
+                r#"{prefix}<input ref="bound" class="item" aria-label="Bound" value={{draft}}
+    oninput={{onDraft}} onkeydown={{submit}}/>"#
+            ),
+            r#"
+draft = ""
+submitted = ""
+function onDraft(value) draft = value end
+function submit(event)
+    if event.key == "Enter" then
+        submitted = draft
+        draft = ""
+    end
+end
+"#,
+        );
+        focus(&mut component, "bound");
+        unpainted(&mut component, type_then_enter());
+        paint(&mut component);
+        assert_eq!(
+            runtime_value(&component, "submitted"),
+            Some(serde_json::json!("hello"))
+        );
+        assert_eq!(input_value(&component, "bound"), "", "prefix {prefix:?}");
+        input(&mut component, ComponentInput::TextInput { text: "x".into() });
+        assert_eq!(input_value(&component, "bound"), "x");
+    }
+}
+
+#[test]
+fn typed_text_the_script_does_not_store_is_kept() {
+    let mut component = host(
+        r#"<input ref="bound" class="item" aria-label="Bound" value={name}
+    oninput={onName} onkeydown={touch}/>
+<text>{other}</text>"#,
+        r#"
+name = "Bob"
+other = 0
+function onName(value) other += 1 end
+function touch() other += 1 end
+"#,
+    );
+    focus(&mut component, "bound");
+    unpainted(&mut component, type_then_enter());
+    paint(&mut component);
+    assert_eq!(input_value(&component, "bound"), "Bobhello");
+}
+
+#[test]
+fn a_closed_popover_does_not_extend_its_scroll_container() {
+    let component = host(
+        r#"<column ref="scroller" class="scroller">
+  <button ref="trigger">Open</button>
+  <popover open={opened} anchor-ref="trigger"><box class="tall"/></popover>
+</column>"#,
+        "opened = false",
+    );
+    let scroller = first_node_with_ref(component.last_tree.as_ref().unwrap(), "scroller").unwrap();
+    let metrics = scroller.scroll_metrics.unwrap();
+    assert_eq!((metrics.max_x, metrics.max_y), (0.0, 0.0), "{metrics:?}");
 }

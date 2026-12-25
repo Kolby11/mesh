@@ -169,6 +169,9 @@ impl Shell {
         provider_id: &str,
         identity: mesh_core_backend::BackendIdentity,
     ) {
+        self.backend_supervision
+            .entry(interface.to_string())
+            .or_default();
         self.schedule_backend_restart_at_identity(
             interface,
             provider_id,

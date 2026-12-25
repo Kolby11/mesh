@@ -77,6 +77,53 @@ fn scroll_scope_reuses_offscreen_content_commands_and_entries() {
 }
 
 #[test]
+fn a_scrolled_owner_is_not_damaged_by_a_later_sibling_change() {
+    let mut root = node(1, "box", 0.0, 0.0, 200.0, 100.0);
+    let mut area = node(2, "scroll-area", 0.0, 0.0, 100.0, 100.0);
+    area.computed_style.overflow_y = Overflow::Auto;
+    area.scroll_metrics = Some(mesh_core_elements::WidgetScrollMetrics {
+        max_y: 300.0,
+        content_width: 100.0,
+        content_height: 400.0,
+        ..Default::default()
+    });
+    area.children.push(node(3, "box", 0.0, 0.0, 80.0, 400.0));
+    root.children.push(area);
+    root.children.push(node(4, "box", 120.0, 20.0, 40.0, 40.0));
+
+    let mut objects = crate::RenderObjectTree::default();
+    objects.update(&root);
+    let mut list = RetainedDisplayList::default();
+    list.update(&root, 200, 100, true, true);
+
+    root.children[0].scroll_metrics.as_mut().unwrap().y = 60.0;
+    let dirty = objects.update(&root);
+    assert_eq!(dirty.scroll, 1);
+    list.update_with_dirty_nodes(&root, dirty, objects.dirty_node_ids(), 200, 100, false, true);
+    let mut fresh = RetainedDisplayList::default();
+    fresh.update(&root, 200, 100, true, true);
+    assert_eq!(list.entries, fresh.entries);
+
+    root.children[1].computed_style.background_color = Color::WHITE;
+    let dirty = objects.update(&root);
+    let metrics = list.update_with_dirty_nodes(
+        &root,
+        dirty,
+        objects.dirty_node_ids(),
+        200,
+        100,
+        false,
+        true,
+    );
+    assert!(metrics.damage_area > 0);
+    assert!(
+        metrics.damage_rect.x >= 100,
+        "only the sibling changed: {:?}",
+        metrics.damage_rect
+    );
+}
+
+#[test]
 fn a_row_moved_into_a_scroll_viewport_is_replayed() {
     let _resources = crate::resource_state_test_lock();
     let mut root = node(1, "scroll-area", 4.0, 6.0, 120.0, 80.0);

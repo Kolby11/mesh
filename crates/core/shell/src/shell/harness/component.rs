@@ -2,6 +2,9 @@ use super::query::{self, ElementQuery, ElementSnapshot};
 use super::stand_ins::{RecordedServiceCall, ServiceStandIns};
 use crate::shell::{CoreEvent, ServiceEvent, Shell, ShellRunError, SourcedRequest};
 use mesh_core_scripting::clock::ManualClock;
+use mesh_core_surface_policy::SafeAreaInsets;
+use mesh_core_surface_policy::outputs::OutputGeometry;
+use mesh_core_wayland::{Edge, SurfaceRole};
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
@@ -61,12 +64,12 @@ pub struct MountOptions {
     /// out at it, so `@container (max-width)` rules apply; a fit-content
     /// surface ignores it.
     pub width: Option<u32>,
-    /// The connector the surface is placed on, which scripts read as
-    /// `surface.output`; unset when absent, as before placement resolves.
+    /// The connector of the output the surface is on, which scripts read as
+    /// `surface.output`; [`DEFAULT_CONNECTOR`] when absent.
     pub connector: Option<String>,
-    /// Safe-area insets (reserved logical pixels per edge) for the output the
-    /// surface is mounted on; scripts read `surface.safe_area` and
-    /// `surface.work_area`.
+    /// Space other surfaces reserve on the output, in logical pixels per
+    /// edge. The mounted surface's own exclusive zone adds to it in
+    /// `surface.safe_area`, and `surface.work_area` is what is left.
     pub safe_area: Option<SafeAreaOptions>,
 }
 
@@ -119,6 +122,8 @@ pub const DEFAULT_OUTPUT: OutputSize = OutputSize {
     width: 1920,
     height: 1080,
 };
+/// The connector of a mounted surface's output unless a test names another.
+pub const DEFAULT_CONNECTOR: &str = "TEST-1";
 pub(super) const TEST_OUTPUT_ID: u32 = 1;
 
 /// One module mounted in a private headless shell; see the module docs.
@@ -130,8 +135,28 @@ pub struct ComponentHarness {
     states: BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
     /// Recorded calls already considered for optimistic `stateBinding`s.
     bound_calls: usize,
+    /// The output space a surface that spans the output's height lays out in;
+    /// `None` when the test answers the configure itself (`width`).
+    output_area: Option<OutputArea>,
+    /// The size last granted to such a surface.
+    granted: Option<(u32, u32)>,
+    source: MountSource,
     _env: EnvOverride,
     _dir: tempfile::TempDir,
+}
+
+/// What a mount was built from, for [`ComponentHarness::remount`].
+#[derive(Debug)]
+struct MountSource {
+    graph_path: PathBuf,
+    module_dir: PathBuf,
+    options: MountOptions,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct OutputArea {
+    size: OutputSize,
+    reserved: SafeAreaOptions,
 }
 
 impl ComponentHarness {
@@ -148,6 +173,52 @@ impl ComponentHarness {
             .prefix("mesh-test-")
             .tempdir()
             .map_err(|error| HarnessError::Setup(format!("temporary directory: {error}")))?;
+        Self::mount_in(
+            dir,
+            ManualClock::hold(),
+            graph_path,
+            module_dir,
+            module_id,
+            options,
+        )
+    }
+
+    /// Unmount the component and mount it again in a new shell that keeps the
+    /// scoped storage and held time, as a shell restart does. Service state,
+    /// recorded calls and settings start over from `options`, or from the
+    /// options of the last mount.
+    pub fn remount(self, options: Option<MountOptions>) -> Result<Self, HarnessError> {
+        let Self {
+            mut shell,
+            clock,
+            module_id,
+            source,
+            _env: env,
+            _dir: dir,
+            ..
+        } = self;
+        shell.unmount_components();
+        drop(shell);
+        drop(env);
+        let options = options.unwrap_or(source.options);
+        Self::mount_in(
+            dir,
+            clock,
+            &source.graph_path,
+            &source.module_dir,
+            &module_id,
+            &options,
+        )
+    }
+
+    fn mount_in(
+        dir: tempfile::TempDir,
+        clock: ManualClock,
+        graph_path: &Path,
+        module_dir: &Path,
+        module_id: &str,
+        options: &MountOptions,
+    ) -> Result<Self, HarnessError> {
         let config = dir.path().join("config");
         write_private_config(graph_path, module_dir, &config, module_id, options)?;
         let env = EnvOverride::set(&[
@@ -163,7 +234,6 @@ impl ComponentHarness {
             ("XDG_STATE_HOME", dir.path().join("state").into_os_string()),
             ("MESH_BACKEND", "testing".into()),
         ]);
-        let clock = ManualClock::hold();
         let mut shell = Shell::new();
         shell.service_stand_ins = Some(ServiceStandIns::default());
         shell.discover_modules();
@@ -221,6 +291,29 @@ impl ComponentHarness {
         requests.extend(shell.sync_locale_service_state()?);
         requests.extend(shell.broadcast_core_event(CoreEvent::Started)?);
         shell.drain_requests(&mut requests)?;
+        let output = options.output.unwrap_or(DEFAULT_OUTPUT);
+        let connector = options.connector.as_deref().unwrap_or(DEFAULT_CONNECTOR);
+        let reserved = options.safe_area.unwrap_or_default();
+        shell
+            .presentation_engine
+            .testing_set_outputs(vec![OutputGeometry::new(
+                connector,
+                0,
+                0,
+                output.width,
+                output.height,
+            )]);
+        shell.output_placement.set_foreign_reserve(
+            connector,
+            SafeAreaInsets {
+                top: reserved.top,
+                right: reserved.right,
+                bottom: reserved.bottom,
+                left: reserved.left,
+            },
+        );
+        let mut placed = shell.reconcile_output_placement();
+        shell.drain_requests(&mut placed)?;
         let mut harness = Self {
             shell,
             clock,
@@ -228,42 +321,20 @@ impl ComponentHarness {
             module_id: module_id.to_string(),
             states: BTreeMap::new(),
             bound_calls: 0,
+            output_area: (options.width.is_none() && !is_embedded_contribution(module_dir))
+                .then_some(OutputArea {
+                    size: output,
+                    reserved,
+                }),
+            granted: None,
+            source: MountSource {
+                graph_path: graph_path.to_path_buf(),
+                module_dir: module_dir.to_path_buf(),
+                options: options.clone(),
+            },
             _env: env,
             _dir: dir,
         };
-        if let Some(connector) = &options.connector
-            && let Some(runtime) = harness
-                .shell
-                .components
-                .iter_mut()
-                .find(|runtime| runtime.surface_id == harness.surface_id)
-        {
-            runtime.component.set_surface_output(Some(connector));
-        }
-        let output = options.output.unwrap_or(DEFAULT_OUTPUT);
-        if let Some(safe_area) = options.safe_area
-            && let Some(runtime) = harness
-                .shell
-                .components
-                .iter_mut()
-                .find(|runtime| runtime.surface_id == harness.surface_id)
-        {
-            let insets = mesh_core_surface_policy::SafeAreaInsets {
-                top: safe_area.top,
-                right: safe_area.right,
-                bottom: safe_area.bottom,
-                left: safe_area.left,
-            };
-            let work_area = (
-                output
-                    .width
-                    .saturating_sub(insets.left.saturating_add(insets.right)),
-                output
-                    .height
-                    .saturating_sub(insets.top.saturating_add(insets.bottom)),
-            );
-            runtime.component.set_surface_safe_area(insets, Some(work_area));
-        }
         harness
             .shell
             .presentation_engine
@@ -465,9 +536,71 @@ impl ComponentHarness {
         let mut ticked = self.shell.tick_components()?;
         self.shell.drain_requests(&mut ticked)?;
         self.shell.render_components()?;
+        if self.grant_output_height() {
+            self.shell.render_components()?;
+        }
         let mut paint = self.take_paint_requests();
         self.shell.drain_requests(&mut paint)?;
         Ok(())
+    }
+
+    /// Answer the configure of a surface that leaves its height to the
+    /// compositor (a full-output root, a side rail) with the output space it
+    /// spans. Returns whether the size changed, which needs another render.
+    fn grant_output_height(&mut self) -> bool {
+        let Some(OutputArea { size, reserved }) = self.output_area else {
+            return false;
+        };
+        let Some(surface) = self.shell.surfaces.get(&self.surface_id) else {
+            return false;
+        };
+        let side_rail = matches!(surface.edge, Some(Edge::Left | Edge::Right))
+            && surface.exclusive_zone > 0
+            && surface.width > 0;
+        let spans_height = surface.role == SurfaceRole::Layer
+            && surface.height == 0
+            && (side_rail || self.component().component.fills_output());
+        if !spans_height {
+            return false;
+        }
+        // A negative zone (`exclusive-zone: ignore`) extends under the space
+        // other surfaces reserve.
+        let reserved = if surface.exclusive_zone < 0 {
+            SafeAreaOptions::default()
+        } else {
+            reserved
+        };
+        let span = |extent: u32, reserved: [u32; 2], margins: [i32; 2]| {
+            let taken = i64::from(reserved[0])
+                + i64::from(reserved[1])
+                + i64::from(margins[0])
+                + i64::from(margins[1]);
+            (i64::from(extent) - taken).clamp(1, i64::from(u32::MAX)) as u32
+        };
+        let granted = (
+            if surface.width > 0 {
+                surface.width
+            } else {
+                span(
+                    size.width,
+                    [reserved.left, reserved.right],
+                    [surface.margin_left, surface.margin_right],
+                )
+            },
+            span(
+                size.height,
+                [reserved.top, reserved.bottom],
+                [surface.margin_top, surface.margin_bottom],
+            ),
+        );
+        if self.granted == Some(granted) {
+            return false;
+        }
+        self.granted = Some(granted);
+        let presentation = &mut self.shell.presentation_engine;
+        presentation.testing_answer_configures_with(&self.surface_id, granted);
+        presentation.testing_set_compositor_size(&self.surface_id, granted);
+        true
     }
 
     /// Render until a frame paints nothing, so a test reads the state its
@@ -476,8 +609,9 @@ impl ComponentHarness {
         self.apply_optimistic_bindings()?;
         for _ in 0..MAX_SETTLE_RENDERS {
             self.shell.render_components()?;
+            let resized = self.grant_output_height();
             let mut paint = self.take_paint_requests();
-            let idle = paint.is_empty();
+            let idle = paint.is_empty() && !resized;
             self.shell.drain_requests(&mut paint)?;
             // With time held, a render that paints nothing leaves only work
             // that waits for time (a running transition or animation);
@@ -608,6 +742,43 @@ impl ComponentHarness {
         let mut requests: VecDeque<SourcedRequest> = origin.attribute(requests).collect();
         self.shell.drain_requests(&mut requests)?;
         self.settle()
+    }
+
+    /// Activate an element as a click on it does: its activation handlers,
+    /// and for a native `<switch>` or `<checkbox>` also its toggle, which only
+    /// real input reaches (`refs.<name>:click()` runs `onclick` alone).
+    pub fn click(&mut self, key: &str) -> Result<(), HarnessError> {
+        let toggles = self
+            .component()
+            .component
+            .last_widget_tree()
+            .and_then(|tree| mesh_core_interaction::find_node_by_key(tree, key))
+            .is_some_and(|node| {
+                mesh_core_interaction::node_is_source(node, &["switch", "checkbox"])
+            });
+        self.act(key, "click", serde_json::json!([]))?;
+        if !toggles {
+            return Ok(());
+        }
+        let element = |harness: &Self| {
+            harness
+                .query_all(&ElementQuery {
+                    key: Some(key.to_string()),
+                    ..ElementQuery::default()
+                })
+                .pop()
+        };
+        if element(self).is_none_or(|element| element.disabled) {
+            return Ok(());
+        }
+        self.act(key, "focus", serde_json::json!([]))?;
+        // The key goes to whatever holds focus.
+        if !element(self).is_some_and(|element| element.focused) {
+            return Err(HarnessError::NoElement(format!(
+                "key {key} did not take the focus its toggle needs"
+            )));
+        }
+        self.press("Space", mesh_core_presentation::KeyMods::default())
     }
 
     /// Deliver a pointer event at surface coordinates (logical pixels, the
@@ -1025,6 +1196,18 @@ fn write_private_config(
     write("settings.json", "{}".to_string())?;
     write("profiles/test.json", profile.to_string())?;
     write("active-profile", "test\n".to_string())
+}
+
+/// Whether a module only contributes to a host's extension point. Its root's
+/// `height: 100%` then means the host's slot, not the output.
+fn is_embedded_contribution(module_dir: &Path) -> bool {
+    std::fs::read_to_string(module_dir.join("module.json"))
+        .ok()
+        .and_then(|source| serde_json::from_str::<serde_json::Value>(&source).ok())
+        .is_some_and(|manifest| {
+            let mesh = &manifest["mesh"];
+            mesh["surface"].is_null() && mesh["provides"]["extensionPoints"].is_object()
+        })
 }
 
 /// The installed modules that declare an interface `manifest` uses, required

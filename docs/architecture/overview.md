@@ -57,7 +57,7 @@ inputs; previews continue to produce a complete laid-out tree.
 
 GPU frames compose a complete immutable Skia scene on the UI thread with pinned
 raster resources and explicit frame paint settings. Each surface reuses bounded
-node recordings by retained payload identity, scale, clip and module; effects and
+node recordings by retained payload identity, scale, clip, module and font aliases; effects and
 scroll scopes remain live. Resource completions, asset-page publication and font/resource changes
 invalidate recordings, while submitted scenes retain their original resources. A bounded worker owns EGL,
 retained targets and fenced dmabuf exports; Wayland receives only descriptors
@@ -407,7 +407,8 @@ When exactly one compatible provider exists, the current graph may select it
 automatically. Missing optional services degrade locally; missing required
 services are graph diagnostics.
 
-An active backend that terminates enters bounded recovery. The shell stages each
+An active backend that terminates, or one that fails while starting with the
+shell, enters bounded recovery. The shell stages each
 restart privately until it starts and, for a stateful service, yields a valid
 snapshot, or fails it after 30 seconds. Failed candidates consume retry
 attempts. Readiness starts the healthy uptime window, and automatic failover

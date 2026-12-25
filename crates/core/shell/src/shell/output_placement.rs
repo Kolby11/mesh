@@ -27,12 +27,20 @@ pub(in crate::shell) struct OutputPlacementState {
     /// Per-output safe-area insets reserved by visible exclusive-zone layer
     /// surfaces on each connected output.
     safe_areas: BTreeMap<String, SafeAreaInsets>,
+    /// Per-output space taken by surfaces the shell does not own. Only a
+    /// component test states any; a compositor does not report it.
+    foreign_reserve: BTreeMap<String, SafeAreaInsets>,
     /// Roots whose `surface.output` names a connector that is not connected,
     /// with that connector, so the diagnostic is raised and cleared once.
     missing: BTreeMap<String, String>,
 }
 
 impl OutputPlacementState {
+    #[cfg(any(test, feature = "harness"))]
+    pub(in crate::shell) fn set_foreign_reserve(&mut self, output: &str, insets: SafeAreaInsets) {
+        self.foreign_reserve.insert(output.to_string(), insets);
+    }
+
     pub(in crate::shell) fn outputs(&self) -> &[OutputGeometry] {
         &self.outputs
     }
@@ -158,6 +166,24 @@ impl Shell {
             .as_ref()
             .map(|handoff| handoff.retiring().iter().cloned().collect::<HashSet<_>>())
             .unwrap_or_default();
+        let foreign = self
+            .output_placement
+            .foreign_reserve
+            .iter()
+            .flat_map(|(output, insets)| {
+                [
+                    (SurfacePolicyEdge::Top, insets.top),
+                    (SurfacePolicyEdge::Right, insets.right),
+                    (SurfacePolicyEdge::Bottom, insets.bottom),
+                    (SurfacePolicyEdge::Left, insets.left),
+                ]
+                .map(|(edge, zone)| ExclusiveSurface {
+                    output,
+                    edge,
+                    exclusive_zone: i32::try_from(zone).unwrap_or(i32::MAX),
+                    visible: true,
+                })
+            });
         let exclusive_surfaces: Vec<ExclusiveSurface<'_>> = self
             .components
             .iter()
@@ -186,6 +212,7 @@ impl Shell {
                     visible: self.surface_visible(&runtime.surface_id),
                 })
             })
+            .chain(foreign)
             .collect();
         self.output_placement
             .outputs

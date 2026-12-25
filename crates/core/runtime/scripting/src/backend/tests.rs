@@ -130,7 +130,7 @@ fn start_receives_backend_self_storage() {
            self.storage.settings = { visible = true, order = { \"a\", \"b\" } }\n\
            self.storage.removed = true\n\
            self.storage.removed = nil\n\
-           self.storage.invalid = function() return true end\n\
+           pcall(function() self.storage.invalid = function() return true end end)\n\
            local snapshot = self.storage:snapshot()\n\
            state = { mode = self.storage.mode, missing = self.storage.removed == nil, visible = snapshot.settings.visible }\n\
          end",

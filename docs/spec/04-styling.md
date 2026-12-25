@@ -896,6 +896,9 @@ be capped against whatever surface it lands in with `max-width: 100%` instead
 of restating the clamp in every filling state.
 
 The `fit` size includes descendant layout extents, including absolute children.
+An absolute child that a negative `right` or `bottom` hangs outside its parent
+is the exception: that parent keeps its size on the axis, so the child stays
+outside. Its ancestors still cover it.
 Overflow-clipping viewports stop those extents on each clipped axis: offscreen
 scroll content does not enlarge a fit-sized ancestor or its popup surface.
 Fixed and promoted surface subtrees do not contribute to ancestor fit sizing.

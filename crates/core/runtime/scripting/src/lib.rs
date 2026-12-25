@@ -1,21 +1,18 @@
+//! Luau scripting bridge for MESH.
+//!
+//! This crate embeds Luau and injects host APIs for frontend component scripts
+//! and backend service scripts. `mesh-core-backend` owns backend polling and
+//! command orchestration on top of [`BackendScriptContext`].
+//!
+//! Scripts run through `mlua` in Luau mode with no source preprocessing. A
+//! frontend component's public globals are its reactive state, read back into
+//! [`ScriptState`] after each callback; `effect` and `computed` rerun when what
+//! they read changes. A provider publishes its `state` global. Interfaces are
+//! resolved with `require("mesh.<interface>@<range>")`, and reading a field of
+//! the returned proxy subscribes the component to it.
+
 pub mod backend;
 pub mod clock;
-/// Luau scripting bridge for MESH.
-///
-/// This crate embeds Luau and injects host APIs for frontend component scripts
-/// and backend service scripts. `mesh-core-backend` owns backend polling and command
-/// orchestration on top of `BackendScriptContext`.
-///
-/// **Separation enforcement**:
-/// - `mesh-core-elements` cannot import `mesh-core-service`
-/// - the shell render stack cannot import `mesh-core-service`
-/// - Frontend rendering goes through `mesh-core-render`
-/// - Backend polling and command routing goes through `mesh-core-backend`
-///
-/// Both frontend and backend scripts run through `mlua` in Luau mode with
-/// no source preprocessing. Reactive state is tracked via `mesh.state.set`,
-/// and service bindings / subscriptions are registered at runtime via
-/// `mesh.service.bind` and `mesh.service.on`.
 pub mod context;
 pub mod host_api;
 mod json;

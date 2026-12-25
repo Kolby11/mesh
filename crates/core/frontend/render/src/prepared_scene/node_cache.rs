@@ -34,6 +34,9 @@ pub(crate) struct NodePaintKey {
     /// under (its scroll offset); zero for every other node.
     pub origin: (u32, u32),
     pub module: Option<String>,
+    /// The font aliases the node's text was shaped under. Surfaces of modules
+    /// with different overrides paint in turn, each under its own.
+    pub font_aliases: u64,
 }
 
 /// Whether `next` paints exactly what `previous` painted, moved by whole
@@ -137,6 +140,7 @@ impl SceneNodeCache {
             || entry.key.origin != key.origin
             || (entry.key.bounds.2, entry.key.bounds.3) != (key.bounds.2, key.bounds.3)
             || entry.key.module != key.module
+            || entry.key.font_aliases != key.font_aliases
             || (offset != (0, 0) && key.origin != (0, 0))
         {
             return None;
@@ -305,6 +309,7 @@ mod tests {
             clip: (0, 0, 8, 8),
             origin: (0, 0),
             module: None,
+            font_aliases: 0,
         };
         for id in 1..=MAX_NODES + 8 {
             let mut node = (*payload).clone();

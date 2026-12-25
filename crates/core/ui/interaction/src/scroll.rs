@@ -357,7 +357,10 @@ pub fn annotate_overflow_node(
         node.layout.x + node.layout.width.max(0.0),
         node.layout.y + node.layout.height.max(0.0),
     );
-    if node_clips_children(node) {
+    // A promoted popover or window paints into a surface of its own.
+    if node.is_promoted_popover() || node.is_promoted_window() {
+        None
+    } else if node_clips_children(node) {
         Some(own_bounds)
     } else {
         Some(union_bounds(Some(own_bounds), children_bounds.unwrap_or(own_bounds)))
@@ -781,6 +784,28 @@ mod scroll_into_view_tests {
         assert_eq!(fused.node_id, tree.children[0].id);
         assert_eq!(fused.max_x, 0.0);
         assert_eq!(fused.max_y, 400.0);
+    }
+
+    #[test]
+    fn a_promoted_popover_adds_nothing_to_the_scroll_extent() {
+        let mut tree = list_tree();
+        let annotate = |tree: &mut WidgetNode| {
+            annotate_overflow_tree(tree, &mut HashMap::new());
+            tree.children[0].scroll_metrics.expect("scroll metrics")
+        };
+        let expected = annotate(&mut tree);
+
+        let mut panel = WidgetNode::new("box");
+        panel.layout.y = 5000.0;
+        panel.layout.width = 900.0;
+        panel.layout.height = 600.0;
+        let mut popover = WidgetNode::new("box");
+        popover.layout.y = 5000.0;
+        popover.mark_promoted_popover();
+        popover.children.push(panel);
+        tree.children[0].children.push(popover);
+
+        assert_eq!(annotate(&mut tree), expected);
     }
 
     #[test]

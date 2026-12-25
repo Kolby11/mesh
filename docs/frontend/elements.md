@@ -169,7 +169,7 @@ Text and numeric controls use one native runtime input path. Source tags configu
 | `number-input` | Input with numeric `min`, `max`, `step`, and `value` diagnostics. |
 | `stepper` | Numeric input with stepper source semantics and default step metadata. |
 
-Text inputs support `value`, `placeholder`, `disabled`, `readonly`, `required`, `invalid`, `oninput`, and `onchange`. Runtime edits dispatch `oninput` for immediate value updates and keep `onchange` compatibility for committed/current value handlers.
+Text inputs support `value`, `placeholder`, `disabled`, `readonly`, `required`, `invalid`, `oninput`, and `onchange`. Runtime edits dispatch `oninput` for immediate value updates and keep `onchange` compatibility for committed/current value handlers. When the script stores the typed text in the state `value` is bound to and later changes that state, the new value replaces the typed text, even if both happen before the next paint. Text the script does not store stays in the field.
 Masked inputs interpret selection and caret offsets in source UTF-8 bytes, then
 map valid character boundaries to displayed mask positions; invalid offsets
 are ignored.

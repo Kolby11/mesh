@@ -429,7 +429,8 @@ impl RetainedDisplayList {
         // collection nor the metrics has to touch a clean node. Anything the
         // index cannot answer falls back to the tree walk below, which reseeds
         // it from the reconciled map.
-        let patch_batch_index = patch_sparse_entries
+        let collect_dirty_only = patch_sparse_entries || scroll_only;
+        let patch_batch_index = collect_dirty_only
             && self.batch_index.matches_root(root)
             && self.batch_index.collect_dirty_entries_with_fingerprints(
                 root,
@@ -437,14 +438,14 @@ impl RetainedDisplayList {
                 &mut next,
                 fingerprints,
             );
-        if !patch_batch_index && !scroll_only {
+        if !patch_batch_index {
             next.clear();
             collect_display_entries_with_fingerprints(
                 root,
                 offset_x,
                 offset_y,
                 None,
-                patch_sparse_entries.then_some(entry_node_ids),
+                collect_dirty_only.then_some(entry_node_ids),
                 &mut next,
                 fingerprints,
             );
@@ -625,6 +626,21 @@ impl RetainedDisplayList {
             && paint_topology_changed(self.paint_commands.as_ref(), paint_commands.as_ref());
 
         let (mut damage, mut damage_rects, reused, rebuilt, removed) = if scroll_only {
+            // The viewport's own damage covers the scrollbar. The entries still
+            // take the new offset, or the next reconcile would find the owner
+            // changed and damage its whole box.
+            for node_id in dirty_node_ids {
+                for slot in DISPLAY_PRIMITIVE_SLOTS {
+                    let key = DisplayListKey {
+                        node_id: *node_id,
+                        slot,
+                    };
+                    match next.remove(&key) {
+                        Some(entry) => self.entries.insert(key, entry),
+                        None => self.entries.remove(&key),
+                    };
+                }
+            }
             (None, Vec::new(), self.entries.len() as u64, 0, 0)
         } else {
             self.reconcile_entries(&mut next, patch_sparse_entries, entry_node_ids, surface)
@@ -792,7 +808,7 @@ impl RetainedDisplayList {
         {
             self.generation = self.generation.saturating_add(1);
         }
-        if patch_sparse_entries {
+        if collect_dirty_only {
             next.clear();
             self.next_entries_scratch = next;
         } else {

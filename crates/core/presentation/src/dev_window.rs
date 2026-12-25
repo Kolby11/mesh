@@ -406,6 +406,3 @@ fn normalized_mouse_pos(surface: &WindowSurface) -> Option<(f32, f32)> {
         (raw_y * scale_y).clamp(0.0, surface.height.saturating_sub(1) as f32),
     ))
 }
-
-#[cfg(test)]
-mod tests {}

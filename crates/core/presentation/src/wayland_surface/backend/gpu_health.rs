@@ -44,7 +44,7 @@ pub(super) struct GpuHealth {
     strikes: u32,
     /// Frame and device faults among `strikes`; selects permanent fallback.
     hard_faults: u32,
-    /// When the GPU path last started serving frames without a suspension.
+    /// When the first frame since the last fault was presented.
     healthy_since: Option<Instant>,
     total_faults: u32,
     last_fault: Option<String>,
@@ -68,7 +68,7 @@ impl GpuHealth {
         self.total_faults = self.total_faults.saturating_add(1);
         self.last_fault = Some(reason.to_owned());
         if fault == GpuFault::Frame && self.strikes == 1 {
-            self.healthy_since = Some(now);
+            self.healthy_since = None;
             return FaultResponse::RepaintFrame;
         }
         self.healthy_since = None;
@@ -84,10 +84,11 @@ impl GpuHealth {
         }
     }
 
-    /// The GPU path serves frames again; a fault-free [`HEALTHY_RESET`] from
-    /// here clears the strikes.
-    pub(super) fn record_resume(&mut self, now: Instant) {
-        self.healthy_since = Some(now);
+    /// A GPU frame was committed. The first one since the last fault starts
+    /// the fault-free [`HEALTHY_RESET`] that clears the strikes. Resuming
+    /// alone proves nothing: an idle desktop may not paint for minutes.
+    pub(super) fn record_presented(&mut self, now: Instant) {
+        self.healthy_since.get_or_insert(now);
     }
 
     pub(super) fn total_faults(&self) -> u32 {
@@ -216,7 +217,7 @@ mod tests {
         for _ in 0..4 {
             health.record_fault(GpuFault::Device, "export", start);
         }
-        health.record_resume(start);
+        health.record_presented(start);
         let recovered = start + HEALTHY_RESET;
         assert_eq!(
             health.record_fault(GpuFault::Device, "export", recovered),
@@ -226,14 +227,50 @@ mod tests {
     }
 
     #[test]
-    fn faults_soon_after_a_resume_keep_their_strikes() {
+    fn faults_soon_after_a_presented_frame_keep_their_strikes() {
         let mut health = GpuHealth::default();
         let start = Instant::now();
         health.record_fault(GpuFault::Stall, "stall", start);
-        health.record_resume(start + Duration::from_secs(1));
+        health.record_presented(start + Duration::from_secs(1));
         assert_eq!(
             health.record_fault(GpuFault::Stall, "stall", start + Duration::from_secs(20)),
             suspend(2, false)
+        );
+    }
+
+    #[test]
+    fn a_worker_that_presents_nothing_after_resuming_keeps_its_strikes() {
+        let mut health = GpuHealth::default();
+        let mut now = Instant::now();
+        let mut last = FaultResponse::RepaintFrame;
+        for _ in 0..=MAX_HARD_FAULTS {
+            last = health.record_fault(GpuFault::Device, "export", now);
+            now += HEALTHY_RESET * 2;
+        }
+        assert_eq!(last, FaultResponse::Disable);
+    }
+
+    #[test]
+    fn an_idle_minute_after_one_failed_frame_is_not_healthy_time() {
+        let mut health = GpuHealth::default();
+        let start = Instant::now();
+        health.record_fault(GpuFault::Frame, "budget", start);
+        assert_eq!(
+            health.record_fault(GpuFault::Frame, "budget", start + HEALTHY_RESET),
+            suspend(2, false)
+        );
+    }
+
+    #[test]
+    fn later_frames_do_not_restart_the_healthy_period() {
+        let mut health = GpuHealth::default();
+        let start = Instant::now();
+        health.record_fault(GpuFault::Stall, "stall", start);
+        health.record_presented(start);
+        health.record_presented(start + HEALTHY_RESET / 2);
+        assert_eq!(
+            health.record_fault(GpuFault::Stall, "stall", start + HEALTHY_RESET),
+            suspend(1, false)
         );
     }
 
