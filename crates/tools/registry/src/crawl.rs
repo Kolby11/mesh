@@ -613,6 +613,8 @@ mod tests {
 
     impl Drop for Workspace {
         fn drop(&mut self) {
+            // Installed and stored modules are read-only.
+            let _ = Command::new("chmod").arg("-R").arg("u+w").arg(&self.0).status();
             let _ = fs::remove_dir_all(&self.0);
         }
     }
