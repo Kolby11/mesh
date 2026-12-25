@@ -10,13 +10,15 @@
         "mesh.notifications": ">=1.0",
         "mesh.weather": ">=1.0",
         "mesh.system": ">=1.0",
-        "mesh.insights": ">=1.0"
+        "mesh.insights": ">=2.0",
+        "mesh.quotes": ">=1.0"
       },
       "modules": {
         "@mesh/weather": ">=0.1.0",
         "@mesh/system": ">=0.1.0",
         "@mesh/notifications": ">=0.1.0",
-        "@mesh/insights-interface": "^1.0.0"
+        "@mesh/insights-interface": "^2.0.0",
+        "@mesh/quotes-interface": "^1.0.0"
       },
       "resources": {
         "icons": [
@@ -31,7 +33,8 @@
         "service.notifications.control",
         "service.weather.read",
         "service.system.read",
-        "service.insights.read"
+        "service.insights.read",
+        "service.quotes.read"
       ]
     },
     "entry": "src/main.mesh",

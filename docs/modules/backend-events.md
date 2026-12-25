@@ -209,8 +209,8 @@ file under `$XDG_CACHE_HOME/mesh/http/<module hash>` (or `$HOME/.cache/...`),
 with an empty body. Binary files are mode 0600; each module's disk cache is
 bounded to 32 MiB and 128 files. Cached files may be evicted; consumers should
 retain their current result, not an unbounded map of old paths. Failed HTTP
-responses do not create cache entries. Both weather and optional MPRIS remote
-art use this API; neither requires `curl`.
+responses do not create cache entries. Weather, quotes and optional MPRIS remote
+art use this API; none requires `curl`.
 
 ## D-Bus services
 

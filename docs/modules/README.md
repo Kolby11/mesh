@@ -51,7 +51,7 @@ All modules in this table are `ui` modules. Placement is `surface` when the modu
 | `@mesh/vector-spectrum` | embedded | `src/main.mesh` | Wide spectrum with size props `width` and `height`. Uses optional `mesh.visualizer` and its read permission. Shows a baseline while silent. |
 | `@mesh/modern-bar` | surface | `src/main.mesh` | Dark Modern top bar: workspace buttons, a centre bezel that expands on hover into the player and clock, and a screen-time report from optional `mesh.insights`. |
 | `@mesh/modern-reserve` | surface | `src/main.mesh` | Empty top surface that reserves the compact bar height so the Dark Modern player expands over windows. |
-| `@mesh/modern-widgets` | surface | `src/main.mesh` | Bottom-layer Dark Modern cards for recent replies and local Git commits, fed by optional `mesh.insights`. |
+| `@mesh/modern-widgets` | surface | `src/main.mesh` | Bottom-layer Dark Modern cards: a market quote from optional `mesh.quotes` that names its instrument and window, and recent replies and local Git commits from `mesh.insights`. |
 | `@mesh/glass-widgets` | surface | `src/main.mesh` | Desktop widget board: media, weather, clock, computer stats and notes widgets placed freely and saved per instance. Edit mode drags widgets, resizes them by a corner knob or S/M/L presets inside the card, removes them, and adds more from a widget library; other layouts show fixed cards |
 | `@mesh/keybind-help` | surface | `src/main.mesh` | Keyboard shortcuts window opened by `F1`, listing every binding by surface |
 | `@mesh/cheatsheet` | surface | `src/main.mesh` | Paged compositor shortcuts with left and right arrow navigation. The window manager's described keybinds in sections and columns of keycaps; reads `mesh.wm-keybinds`; open it with `mesh-shell` IPC `shell:toggle_surface:@mesh/cheatsheet` |
@@ -196,7 +196,8 @@ clears pending display state, and failures show a localized notice.
 | `@mesh/pipewire-sounds` | backend | `src/main.luau` | Opt-in named freedesktop event cues through PipeWire. The provider checks the user data directory before system directories for freedesktop stereo cues. Within each directory it honors a `.disabled` file first, then tries `.oga`, `.ogg` and `.wav`. Audio Settings controls enablement and volume, with individual previews for installed confirmation, volume and notification sounds. Notification sounds can be muted independently while confirmations and volume changes remain audible. Rapid volume adjustments share a cue, and a distinct event can sound while it plays. |
 | `@mesh/pipewire-audio` | backend | `src/main.luau` | `mesh.audio` through native PipeWire events and control tools |
 | `@mesh/pulseaudio-audio` | backend | `src/main.luau` | `mesh.audio` through PulseAudio tools |
-| `@mesh/modern-insights` | backend | `src/main.luau` | `mesh.insights` from a local Python sampler: app durations, workspace commits, response counts, quotes and timed lyrics. Off until its `enabled` setting is set; `spotify_lyrics` is a separate opt-in |
+| `@mesh/modern-insights` | backend | `src/main.luau` | `mesh.insights` from a local Python sampler: app durations, 49 days of daily screen time and workspace commits, response counts and timed lyrics. Off until its `enabled` setting is set; `spotify_lyrics` is a separate opt-in |
+| `@mesh/coinbase-quotes` | backend | `src/main.luau` | `mesh.quotes` from keyless Coinbase Exchange hourly candles, with Kraken as fallback: one instrument (`instrument`, default `BTC-USD`), its change and samples over the last 24 hours. Off until its `enabled` setting is set; fetches only while a component reads it, every `interval_minutes`, with retries backing off from 30 s to 30 min and the last good quote kept as `stale` |
 | `@mesh/backlight-brightness` | backend | `src/main.luau` | `mesh.brightness` through `brightnessctl`; level changes arrive through a `fs.watch` of the backlight's `actual_brightness` |
 | `@mesh/upower-power` | backend | `src/main.luau` | System battery state from UPower, excluding peripheral batteries |
 | `@mesh/hyprland-wm` | backend | `src/main.luau` | Hyprland shell/window-manager integration. Publishes workspaces, the active window and, with `net.socket`, the window list. Without a Hyprland instance signature it starts no `hyprctl` and does not poll; ext-workspace records alone update it |
@@ -256,7 +257,8 @@ stale artwork requests are cancelled when the track's art URL changes.
 | `@mesh/recorder-interface` | interface | `mesh.recorder` screen-recording contract |
 | `@mesh/clipboard-interface` | interface | `mesh.clipboard` clipboard-history contract: recent text entries newest first, `copy`, `remove`, `clear` and `set_paused`; reading and control are both elevated capabilities |
 | `@mesh/session-interface` | interface | `mesh.session` suspend, power-off and reboot contract |
-| `@mesh/insights-interface` | interface | `mesh.insights` desktop activity summaries, chart samples and timed lyrics |
+| `@mesh/insights-interface` | interface | `mesh.insights` 2.0: app durations by period (`usage`), typed `daily_seconds` and `commits` per local day ending on `history_day`, optional `responses`, and timed lyrics |
+| `@mesh/quotes-interface` | interface | `mesh.quotes` market quotes: `status` (`off`, `loading`, `ready`, `stale`, `offline`, `error`) with an optional `error` reason, and `quotes` carrying instrument, price, currency and as-of time, plus optional name, change, window, samples and source; `refresh` |
 | `@mesh/liquid-glass` | theme | Quiet frosted glass tinted by the wallpaper, a fine light rim, a shallow `circle` bezel, 16 px cards, white text and blue accents. Tunes `@mesh/glass-material`. |
 | `@mesh/glossy-glass` | theme | Glossy glass: blurred, bubble-like translucent pills with a narrow `squircle` lens edge, neutral tints and blue accents. Tunes `@mesh/glass-material`. |
 | `@mesh/neon-signal` | theme | Cyberpunk palette with near-black surfaces, cyan focus and red indicators. Overrides Launchpad, Glass settings and compact control tokens. |
@@ -456,7 +458,7 @@ declares `mesh.surface`.
 | [`@mesh/meridian-ribbon`](../../modules/frontend/meridian-ribbon) | embedded | Meridian task ribbon |
 | [`@mesh/modern-bar`](../../modules/frontend/modern-bar) | surface | Dark Modern bar |
 | [`@mesh/modern-reserve`](../../modules/frontend/modern-reserve) | surface | Keep the compact bar clear while the player expands over windows. |
-| [`@mesh/modern-widgets`](../../modules/frontend/modern-widgets) | surface | Dark Modern widgets |
+| [`@mesh/modern-widgets`](../../modules/frontend/modern-widgets) | surface | Dark Modern desktop cards: a market quote, local Git commits and recent replies. |
 | [`@mesh/monitor-identify`](../../modules/frontend/monitor-identify) | surface | A click-through overlay shown on every monitor that labels it with its number, connector and model, so settings can identify screens. |
 | [`@mesh/navigation-bar`](../../modules/frontend/navigation-bar) | surface | Top-edge navigation bar surface with start, center and end regions for navigation items. |
 | [`@mesh/nocturne-moon`](../../modules/frontend/nocturne-moon) | embedded | A crescent moon rising over the top-right corner of the nocturne desktop: the time and status rest in its earthshine, workspaces circle its lit edge as moon phases, the current track follows its rim, and the moon opens a quiet night panel with media, levels, notifications and session controls. |
@@ -569,13 +571,14 @@ declares `mesh.surface`.
 | [`@mesh/workbench-desktop`](../../modules/compositions/workbench-desktop) | Workbench desktop: the whole screen is a maker's pegboard with tools hung on pegs as widgets — a shop clock, a tape measure reading the battery, a spirit level for the volume, a work radio for media, a notifications clipboard and a network tag — under a plywood shelf of workspace bins, a toolbox launcher and a masking-tape clock. |
 | [`@mesh/zenith-desktop`](../../modules/compositions/zenith-desktop) | Zenith desktop: a thin frame around the screen with rounded inner corners, a vertical bar forming its left edge, and drawers that slide out of it — a dashboard from the top edge, a session menu from the bar beside its power button, volume and brightness levels from the right edge, plus notifications against it. Inspired by the Caelestia Quickshell shell. |
 
-### Backends (37)
+### Backends (38)
 
 | Module | Description |
 | --- | --- |
 | [`@mesh/backlight-brightness`](../../modules/backend/backlight-brightness) | Display backlight backend using brightnessctl. |
 | [`@mesh/bluetoothctl-bluetooth`](../../modules/backend/bluetoothctl-bluetooth) | Bluetooth adapter and devices through BlueZ bluetoothctl. |
 | [`@mesh/cava-visualizer`](../../modules/backend/cava-visualizer) | Audio spectrum from cava, idle while silent. Use 24 bands for small meters or 138 for wide displays. |
+| [`@mesh/coinbase-quotes`](../../modules/backend/coinbase-quotes) | Quote provider backed by keyless Coinbase Exchange hourly candles, with Kraken as fallback. Off until its `enabled` setting is set. |
 | [`@mesh/device-info`](../../modules/backend/device-info) | Linux device-information backend for system settings. |
 | [`@mesh/freedesktop-notifications`](../../modules/backend/freedesktop-notifications) | Desktop notification daemon: owns org.freedesktop.Notifications on the session bus and publishes what applications send. |
 | [`@mesh/hypridle-idle`](../../modules/backend/hypridle-idle) | Idle dimming, screen off, lock and suspend through a MESH-owned hypridle instance, and a caffeine toggle that holds any idle daemon off. |
@@ -588,7 +591,7 @@ declares `mesh.surface`.
 | [`@mesh/hyprland-wm`](../../modules/backend/hyprland-wm) | Hyprland compositor backend — workspace state over ext-workspace, window state over Hyprland's IPC sockets. |
 | [`@mesh/ics-calendar`](../../modules/backend/ics-calendar) | Upcoming calendar events from the .ics files of one local directory. Nothing is fetched from the network. |
 | [`@mesh/local-tasks`](../../modules/backend/local-tasks) | A task list kept in the provider's own storage: nothing leaves the machine. |
-| [`@mesh/modern-insights`](../../modules/backend/modern-insights) | Private local app durations, workspace commits, response counts, public quotes and timed lyrics. |
+| [`@mesh/modern-insights`](../../modules/backend/modern-insights) | Private local app durations, workspace commits, response counts and timed lyrics. |
 | [`@mesh/mpris-media`](../../modules/backend/mpris-media) | MPRIS now-playing provider over playerctl, with remote cover art cached locally. |
 | [`@mesh/networkmanager-network`](../../modules/backend/networkmanager-network) | NetworkManager provider: connectivity, primary connection and Wi-Fi networks read over D-Bus; nmcli for controls. |
 | [`@mesh/nmcli-network-details`](../../modules/backend/nmcli-network-details) | Wi-Fi details, saved networks, VPN and hotspot through NetworkManager nmcli. |
@@ -611,7 +614,7 @@ declares `mesh.surface`.
 | [`@mesh/xdg-default-apps`](../../modules/backend/xdg-default-apps) | Default applications per kind of content, from installed desktop entries and xdg-mime. |
 | [`@mesh/xdg-places`](../../modules/backend/xdg-places) | The home directory, the XDG user directories that exist and the user's own shortcuts to folders and files. Reads user-dirs.dirs and never writes it; shortcuts live in the provider's storage. |
 
-### Interfaces (37)
+### Interfaces (38)
 
 | Module | Description |
 | --- | --- |
@@ -630,7 +633,7 @@ declares `mesh.surface`.
 | [`@mesh/hardware-interface`](../../modules/interfaces/hardware) | Standard machine identity, processor, memory, graphics and storage contract, independent of its providers. |
 | [`@mesh/idle-interface`](../../modules/interfaces/idle) | Standard idle and screen-lock policy contract, independent of its providers. |
 | [`@mesh/input-interface`](../../modules/interfaces/input) | Standard pointer and touchpad contract, independent of its providers. |
-| [`@mesh/insights-interface`](../../modules/interfaces/insights) | Desktop activity summaries, chart samples and timed lyrics. |
+| [`@mesh/insights-interface`](../../modules/interfaces/insights) | Local desktop activity: app durations by period, daily screen-time and commit history, response counts and timed lyrics. |
 | [`@mesh/media-interface`](../../modules/interfaces/media) | Standard now-playing media contract (MPRIS-shaped), independent of its providers. |
 | [`@mesh/network-details-interface`](../../modules/interfaces/network-details) | Detailed Wi-Fi, saved-network, VPN and hotspot information and control, independent of its providers. |
 | [`@mesh/network-interface`](../../modules/interfaces/network) | Standard network connectivity and Wi-Fi contract, independent of its providers. |
@@ -638,6 +641,7 @@ declares `mesh.surface`.
 | [`@mesh/places-interface`](../../modules/interfaces/places) | Places contract: the user's standard folders and their own shortcuts to folders and files, with a request to open one. |
 | [`@mesh/power-interface`](../../modules/interfaces/power) | Standard power service contract, independent of its providers. |
 | [`@mesh/power-profile-interface`](../../modules/interfaces/power-profile) | Standard power profile contract, independent of its providers. |
+| [`@mesh/quotes-interface`](../../modules/interfaces/quotes) | Market quote contract: instrument, price, change over a stated window, samples and freshness. |
 | [`@mesh/recorder-interface`](../../modules/interfaces/recorder) | Standard screen-recording status and control contract. |
 | [`@mesh/session-interface`](../../modules/interfaces/session) | Standard contract for ending or pausing the machine session: suspend, power off and reboot. |
 | [`@mesh/shell-ui-interface`](../../modules/interfaces/shell-ui) | UI extension point contracts: the named regions a host surface renders foreign module UI into. |

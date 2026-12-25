@@ -1,5 +1,15 @@
 {
   "widget.turns": "Odpovede · posledných 5 h",
   "widget.commits": " zmien",
-  "widget.history": " lokálnych zmien v Gite za 49 dní"
+  "widget.history": " lokálnych zmien v Gite za 49 dní",
+  "market.price": "{amount} {currency}",
+  "market.hours": "{hours} h",
+  "market.off": "Nebeží žiadny zdroj kurzov",
+  "market.disabled": "Kurzy sú vypnuté",
+  "market.loading": "Čaká sa na prvý kurz",
+  "market.offline": "Bez pripojenia, kurz zatiaľ nie je",
+  "market.error": "Zdroj kurzov neposlal použiteľný kurz",
+  "market.empty": "Kurz ešte neprišiel",
+  "market.stale": "Neaktuálne · stav k {when}",
+  "market.label": "{instrument}: {price}, zmena {change} za {window}"
 }

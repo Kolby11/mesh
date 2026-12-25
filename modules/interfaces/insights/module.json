@@ -1,13 +1,13 @@
 {
   "name": "@mesh/insights-interface",
-  "version": "1.0.0",
-  "description": "Desktop activity summaries, chart samples and timed lyrics.",
+  "version": "2.0.0",
+  "description": "Local desktop activity: app durations by period, daily screen-time and commit history, response counts and timed lyrics.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.insights",
-      "version": "1.0",
+      "version": "2.0",
       "domain": "insights",
       "relationship": "base",
       "contract": {
@@ -21,10 +21,24 @@
             "default": "",
             "description": "Local activity totals by period."
           },
-          "cards": {
+          "history_day": {
             "type": "string",
             "default": "",
-            "description": "Market, contribution and assistant summaries."
+            "description": "Local calendar date, YYYY-MM-DD, of the last entry of daily_seconds and commits. Empty before the first sample."
+          },
+          "daily_seconds": {
+            "type": "int[]",
+            "default": [],
+            "description": "Active seconds per local calendar day, oldest first, ending on history_day. A day without samples is 0. At most 49 entries."
+          },
+          "commits": {
+            "type": "int[]",
+            "default": [],
+            "description": "Local Git commits per local calendar day, aligned with daily_seconds. Empty until they have been counted."
+          },
+          "responses": {
+            "type": "int?",
+            "description": "Assistant responses in the last five hours. Absent when they cannot be counted."
           },
           "lyrics": {
             "type": "string",

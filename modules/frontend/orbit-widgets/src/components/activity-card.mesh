@@ -21,7 +21,7 @@
 local t = import("mesh.i18n", "t")
 local found, insights = pcall(require, "mesh.insights")
 
-local WEEKS = 4
+local WEEKS = 7
 local DAYS = WEEKS * 7
 
 total = "—"
@@ -48,9 +48,9 @@ effect(function()
     local periods = decoded and type(payload) == "table" and payload or {}
     local today = type(periods[1]) == "table" and periods[1] or {}
     local week = type(periods[2]) == "table" and periods[2] or {}
-    local month = type(periods[3]) == "table" and periods[3] or {}
 
-    local daily = type(month.bars) == "table" and month.bars or {}
+    -- Oldest first and ending today; a shorter history fills the newest cells.
+    local daily = available and type(insights.daily_seconds) == "table" and insights.daily_seconds or {}
     local offset = #daily - DAYS
     local samples, peak, active = {}, 0, 0
     for index = 1, DAYS do
@@ -107,9 +107,9 @@ end)
 .activity-heading { width: 100%; justify-content: space-between; align-items: center; gap: 8px; }
 .activity-label { font-size: 12px; font-weight: 700; }
 .activity-total { font-size: 12px; font-weight: 700; color: var(--color-on-surface-variant); }
-.activity-grid { width: 100%; flex-grow: 1; min-height: 0; gap: 4px; }
-.activity-week { width: 100%; flex-grow: 1; flex-basis: 0; min-height: 0; gap: 4px; }
-.activity-cell { flex-grow: 1; flex-basis: 0; min-width: 0; height: 100%; border-radius: 4px; background: var(--color-outline-variant); transition: none; }
+.activity-grid { width: 100%; flex-grow: 1; min-height: 0; gap: 3px; }
+.activity-week { width: 100%; flex-grow: 1; flex-basis: 0; min-height: 0; gap: 3px; }
+.activity-cell { flex-grow: 1; flex-basis: 0; min-width: 0; height: 100%; border-radius: 3px; background: var(--color-outline-variant); transition: none; }
 .activity-level-0 { opacity: 0.45; }
 .activity-level-1 { background: var(--color-primary); opacity: 0.3; }
 .activity-level-2 { background: var(--color-primary); opacity: 0.5; }
@@ -118,7 +118,8 @@ end)
 .activity-caption { font-size: 12px; color: var(--color-on-surface-variant); text-overflow: ellipsis; }
 @container (max-width: 1180px) {
     .activity-card { height: 136px; padding: 14px 18px; gap: 6px; }
-    .activity-grid { gap: 3px; }
-    .activity-week { gap: 3px; }
+    .activity-grid { gap: 2px; }
+    .activity-week { gap: 2px; }
+    .activity-cell { border-radius: 2px; }
 }
 </style>

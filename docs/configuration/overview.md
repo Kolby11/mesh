@@ -145,9 +145,11 @@ Use Appearance to change the theme while keeping the current layout.
 Switch presets without restarting with `mesh-shell profile use desk`,
 `mesh-shell profile use glass`, or `mesh-shell profile use orbit`. Orbit provides
 a floating media and clock island, workspace controls, and desktop cards. Its
-usage card reads `mesh.system`; its market and activity cards read the optional
-`mesh.insights` interface and say so while no provider is collecting (set
-`@mesh/modern-insights` `enabled` to start one). The running shell acknowledges the committed
+usage card reads `mesh.system`. Its activity card reads the optional
+`mesh.insights` interface and its market card the optional `mesh.quotes`
+interface; each says so while its provider is off. Set `@mesh/modern-insights`
+`enabled` to collect activity and `@mesh/coinbase-quotes` `enabled` to fetch
+quotes (`instrument` picks the Coinbase Exchange product, `BTC-USD` by default). The running shell acknowledges the committed
 switch; a rejected candidate leaves the current shell active. A composition's
 theme recommendation applies when no shared user theme is selected; pin a
 profile-specific theme in its `settings.shell.theme` when desired.

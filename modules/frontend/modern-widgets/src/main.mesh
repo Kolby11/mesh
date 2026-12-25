@@ -2,11 +2,11 @@
     <row class="desk">
         <box class="free" />
         <column class="group">
-            <column class="card market">
-                <row class="heading"><box class="coin"><text class="symbol">₿</text></box><text class="muted">BTC/USD</text></row>
-                <row class="quote">
-                    <column class="numbers"><text class="price">{price}</text><text class="gain" class:negative={negative}>{change}</text></column>
-                    <box class="chart">
+            <column class="card market" aria-label={market_label}>
+                <row class="heading"><icon class="glyph" name="finance" size="20" /><text class="muted">{pair}</text></row>
+                <row class="quote" class:old={stale}>
+                    <column class="numbers"><text class="price">{price}</text><text class="gain" class:negative={negative} class:quiet={quiet}>{change}</text></column>
+                    <box class="chart" aria-hidden="true">
                         {#for p in points key={p.id}}
                             <box class="segment" class:down={negative} style:left={p.x} style:top={p.y} style:width={p.width} style:transform={p.turn} />
                         {/for}
@@ -34,36 +34,33 @@
 </template>
 <script lang="luau">
 local service = require("mesh.insights")
+local found, quotes = pcall(require, "mesh.quotes")
 local palette = {"#35373b","#184934","#147043","#269849","#40ba5a"}
+local DAYS = 49
+-- What the card says while the contract holds no quote, by `status`.
+local WITHOUT_QUOTE = { off = "market.disabled", loading = "market.loading", offline = "market.offline", error = "market.error" }
+pair = ""
 price = "—"
-change = "24 h"
+change = t("market.off")
+market_label = t("market.off")
 negative = false
+quiet = true
+stale = false
 turns = "—"
 weeks = {}
 summary = ""
 points = {}
-effect(function()
-    local valid, payload = pcall(mesh.json.decode, service.cards or "")
-    local info = valid and payload or {}
-    price = info.price or "—"
-    change = info.change and info.change .. " · 24 h" or "24 h"
-    negative = string.sub(change,1,1) == "-"
-    turns = tostring(info.turns or "—")
-    local calendar, count = {}, 0
-    for i=1,7 do
-        local days = {}
-        for j=1,7 do
-            local index = (i-1)*7+j
-            local n = (info.commits or {})[index] or 0
-            count += n
-            local day = os.date("%d %b",os.time()-(49-index)*86400)
-            table.insert(days,{id=j,color=palette[n==0 and 1 or n<=2 and 2 or n<=5 and 3 or n<=9 and 4 or 5],label=day.." · "..n..t("widget.commits")})
-        end
-        table.insert(calendar,{id=i,days=days})
-    end
-    weeks = calendar
-    summary = tostring(count) .. t("widget.history")
-    local values = info.values or {}
+
+local function finite(value)
+    return type(value) == "number" and value == value and math.abs(value) ~= math.huge
+end
+
+local function amount(value)
+    local size = math.abs(value)
+    return mesh.locale.format_number(string.format("%." .. (size >= 1000 and 0 or size >= 1 and 2 or 6) .. "f", value))
+end
+
+local function chart(values)
     local low,high = math.huge,-math.huge
     for _,v in values do low=math.min(low,v);high=math.max(high,v) end
     local lines = {}
@@ -75,7 +72,68 @@ effect(function()
         local y = (high-values[i-1])*scale+dy/2
         table.insert(lines,{id=i,x=((i-1.5)*step-length/2).."px",y=y.."px",width=(length+1).."px",turn="rotate("..math.deg(math.atan2(dy,step)).."deg)"})
     end
-    points = lines
+    return lines
+end
+
+effect(function()
+    local available = found and quotes.available == true
+    local status = available and quotes.status or ""
+    local list = available and quotes.quotes or nil
+    local quote = type(list) == "table" and list[1] or nil
+    if type(quote) ~= "table" or not finite(quote.price) or type(quote.instrument) ~= "string" then
+        pair, price, points = "", "—", {}
+        change = t(not available and "market.off" or WITHOUT_QUOTE[status] or "market.empty")
+        market_label = change
+        negative, quiet, stale = false, true, false
+        return
+    end
+    pair = type(quote.name) == "string" and quote.name ~= "" and quote.name .. " · " .. quote.instrument or quote.instrument
+    price = t("market.price", { amount = amount(quote.price), currency = type(quote.currency) == "string" and quote.currency or "" })
+    local window = ""
+    if finite(quote.window_seconds) and quote.window_seconds >= 1800 then
+        window = t("market.hours", { hours = tostring(math.floor(quote.window_seconds / 3600 + 0.5)) })
+    end
+    local moved = ""
+    negative, quiet = false, true
+    if finite(quote.change_percent) then
+        negative, quiet = quote.change_percent < 0, false
+        moved = (negative and "−" or "+") .. mesh.locale.format_number(string.format("%.2f", math.abs(quote.change_percent))) .. "%"
+    end
+    stale = status ~= "ready"
+    if stale and finite(quote.as_of) then
+        change = t("market.stale", { when = mesh.locale.format_date(quote.as_of, "month_day") .. " " .. mesh.locale.format_time(quote.as_of) })
+        quiet = true
+    else
+        change = moved ~= "" and window ~= "" and moved .. " · " .. window or moved .. window
+    end
+    market_label = t("market.label", { instrument = quote.instrument, price = price, change = moved ~= "" and moved or "—", window = window ~= "" and window or "—" })
+    local values = {}
+    for _, sample in type(quote.samples) == "table" and quote.samples or {} do
+        if type(sample) == "table" and finite(sample.value) then values[#values + 1] = sample.value end
+    end
+    points = window ~= "" and chart(values) or {}
+end)
+
+effect(function()
+    turns = service.responses ~= nil and tostring(service.responses) or "—"
+    local commits = type(service.commits) == "table" and service.commits or {}
+    -- Noon of the provider's last day, so labels do not shift across a clock change.
+    local year, month, day = string.match(service.history_day or "", "^(%d+)%-(%d+)%-(%d+)$")
+    local last = year and os.time({ year = tonumber(year), month = tonumber(month), day = tonumber(day), hour = 12 }) or os.time()
+    local calendar, count = {}, 0
+    for i=1,7 do
+        local days = {}
+        for j=1,7 do
+            local index = (i-1)*7+j
+            local n = commits[#commits - DAYS + index] or 0
+            count += n
+            local label = os.date("%d %b", last-(DAYS-index)*86400)
+            table.insert(days,{id=j,color=palette[n==0 and 1 or n<=2 and 2 or n<=5 and 3 or n<=9 and 4 or 5],label=label.." · "..n..t("widget.commits")})
+        end
+        table.insert(calendar,{id=i,days=days})
+    end
+    weeks = calendar
+    summary = tostring(count) .. t("widget.history")
 end)
 </script>
 <style>
@@ -86,12 +144,13 @@ end)
 .market { width: 380px; padding: 19px; justify-content: space-between; }
 .pair { gap: 16px; }
 .heading, .quote { width: 100%; justify-content: space-between; align-items: center; }
-.coin { width: 20px; height: 20px; background: #e6e9ed; border-radius: 10px; align-items: center; justify-content: center; }
-.symbol { color: #21252c; font-size: 14px; font-weight: 700; }
-.numbers { gap: 4px; justify-content: flex-end; height: 92px; }
+.glyph { width: 20px; height: 20px; color: #e6e9ed; }
+.numbers { gap: 4px; justify-content: flex-end; height: 92px; flex-grow: 1; flex-basis: 0; min-width: 0; }
 .price { font-size: 30px; font-weight: 600; }
-.gain { font-size: 12px; color: #52d380; }
+.gain { font-size: 12px; color: #52d380; white-space: normal; }
 .negative { color: #ff847b; }
+.quiet { color: #b7bac2; }
+.old { opacity: 0.6; }
 .chart { position: relative; width: 165px; height: 94px; }
 .segment { position: absolute; height: 2px; background: #42bd70; border-radius: 1px; }
 .down { background: #ef7670; }

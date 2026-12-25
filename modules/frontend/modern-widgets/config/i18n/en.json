@@ -1,5 +1,15 @@
 {
   "widget.turns": "Replies · last 5 h",
   "widget.commits": " commits",
-  "widget.history": " local Git commits in 49 days"
+  "widget.history": " local Git commits in 49 days",
+  "market.price": "{amount} {currency}",
+  "market.hours": "{hours} h",
+  "market.off": "No quote source is running",
+  "market.disabled": "Quotes are turned off",
+  "market.loading": "Waiting for the first quote",
+  "market.offline": "Offline, no quote yet",
+  "market.error": "The quote source sent no usable quote",
+  "market.empty": "No quote received yet",
+  "market.stale": "Out of date · as of {when}",
+  "market.label": "{instrument}: {price}, change {change} over {window}"
 }

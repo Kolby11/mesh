@@ -29,6 +29,7 @@ subscription tests, and Linux profiling tools.
 | `./tools/check-performance` | Compare configured performance workloads with stored tolerances |
 | `./tools/module-index` | Regenerate the module index in `docs/modules/README.md` after a manifest changes; `--check` fails when it is stale |
 | `python3 tools/test-module-index.py` | Test the generator and that the committed index is current |
+| `python3 tools/test-insights-collect.py` | Test the `modern-insights` collector's daily history, hour split and stored-data handling |
 
 Prefix commands with `nix develop -c` when not already inside the development
 shell.

@@ -1058,7 +1058,7 @@ and kind); the root file holds only what is genuinely the user's choice:
   `timedatectl-time`, `proc-system`, `sysfs-hardware`, `device-info`,
   `wallpaper-directory`, `wpctl-audio-devices`, `hyprland-display`,
   `hyprland-input`, `bluetoothctl-bluetooth`, `power-profiles-daemon`,
-  `hyprland-keybinds`, `cava-visualizer` and `ics-calendar`. Display and input still restore
+  `hyprland-keybinds`, `cava-visualizer`, `ics-calendar`, `modern-insights` and `coinbase-quotes`. Display and input still restore
   stored preferences at startup without a consumer. The spectrum clears
   when its helper stops on falling demand. The language server provides
   completion and hover help for `mesh.service.has_consumers()` and

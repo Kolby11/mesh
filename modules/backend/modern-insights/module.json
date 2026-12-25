@@ -1,7 +1,7 @@
 {
   "name": "@mesh/modern-insights",
   "version": "0.1.0",
-  "description": "Private local app durations, workspace commits, response counts, public quotes and timed lyrics.",
+  "description": "Private local app durations, workspace commits, response counts and timed lyrics.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",
@@ -10,7 +10,7 @@
       {
         "demand": "consumers",
         "interface": "mesh.insights",
-        "version": "1.0",
+        "version": "2.0",
         "provider": "modern",
         "label": "Modern insights",
         "priority": 100
@@ -18,7 +18,7 @@
     ],
     "uses": {
       "modules": {
-        "@mesh/insights-interface": "^1.0.0"
+        "@mesh/insights-interface": "^2.0.0"
       },
       "capabilities": [
         "exec.argv:python3:[\"-I\",\"-u\",\"modules/backend/modern-insights/src/collect.py\",\"spotify\"]",
@@ -32,7 +32,7 @@
           "enabled": {
             "type": "boolean",
             "default": false,
-            "description": "Collect local application durations and dashboard metrics."
+            "description": "Collect local application durations, commit counts and response counts."
           },
           "spotify_lyrics": {
             "type": "boolean",

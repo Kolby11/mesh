@@ -1,0 +1,67 @@
+{
+  "name": "@mesh/quotes-interface",
+  "version": "1.0.0",
+  "description": "Market quote contract: instrument, price, change over a stated window, samples and freshness.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "interface",
+    "interface": {
+      "name": "mesh.quotes",
+      "version": "1.0",
+      "domain": "quotes",
+      "relationship": "base",
+      "contract": {
+        "state": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether a quote provider is running"
+          },
+          "status": {
+            "type": "string",
+            "default": "off",
+            "description": "off (the provider is not asked to fetch), loading (first fetch pending, no quotes), ready (quotes are current), stale (quotes are the last good ones: the latest fetch failed or they have aged), offline (no quotes: the network could not be reached) or error (no quotes: the source refused or sent something unusable)"
+          },
+          "error": {
+            "type": "string?",
+            "description": "Why status is stale, offline or error: offline, timeout, http, invalid_response, invalid_instrument, aged or host. Absent otherwise"
+          },
+          "quotes": {
+            "type": "Quote[]",
+            "default": [],
+            "description": "Quotes in the provider's configured order. Empty unless status is ready or stale"
+          },
+          "updated_at": {
+            "type": "float",
+            "default": 0,
+            "description": "Unix time in seconds of the last successful fetch, 0 before the first"
+          }
+        },
+        "methods": { "refresh": "() -> Result" },
+        "events": {},
+        "types": {
+          "Quote": {
+            "instrument": "string",
+            "name": "string?",
+            "price": "float",
+            "currency": "string",
+            "change": "float?",
+            "change_percent": "float?",
+            "window_seconds": "float?",
+            "samples": "Sample[]?",
+            "as_of": "float",
+            "source": "string?"
+          },
+          "Sample": {
+            "time": "float",
+            "value": "float"
+          }
+        },
+        "capabilities": {
+          "required": ["service.quotes.read"],
+          "methods": { "refresh": ["service.quotes.read"] },
+          "permissions": { "service.quotes.read": "standard" }
+        }
+      }
+    }
+  }
+}

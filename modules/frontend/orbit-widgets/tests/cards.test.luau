@@ -1,21 +1,38 @@
 local test = require("mesh.test")
 
-local function month(last)
+local function history(last)
     local days = {}
-    for index = 1, 30 do
+    for index = 1, 49 do
         days[index] = 0
     end
     for offset, value in last do
-        days[30 - #last + offset] = value
+        days[49 - #last + offset] = value
     end
     return days
 end
 
-local function usage_json(today_total, apps, days)
-    local daily = table.concat(days, ",")
+local function usage_json(today_total, apps)
     return '[{"bars":[],"total":' .. today_total .. ',"apps":' .. apps .. '},'
         .. '{"bars":[],"total":36000,"apps":[]},'
-        .. '{"bars":[' .. daily .. '],"total":0,"apps":[]}]'
+        .. '{"bars":[],"total":0,"apps":[]}]'
+end
+
+local function quote(fields)
+    local value = {
+        instrument = "BTC-USD",
+        price = 49312.4,
+        currency = "USD",
+        change = -750,
+        change_percent = -1.5,
+        window_seconds = 86400,
+        samples = { { time = 1798066800, value = 520 }, { time = 1798110000, value = 540 }, { time = 1798153200, value = 500 } },
+        as_of = 1798153800,
+        source = "Coinbase Exchange",
+    }
+    for name, field in fields or {} do
+        value[name] = field
+    end
+    return value
 end
 
 local SYSTEM = {
@@ -96,22 +113,42 @@ test("usage card waits without a system provider", function(h)
     h.expect(ui:diagnostics()).count(0)
 end)
 
-test("activity card grids four weeks of screen time", function(h)
+test("activity card grids seven weeks of screen time", function(h)
     local ui = h.mount({ services = { ["mesh.insights"] = {
         available = true,
-        usage = usage_json(5400, '[["firefox",3600],["kitty",1800]]', month({ 7200, 0, 1800, 5400 })),
+        usage = usage_json(5400, '[["firefox",3600],["kitty",1800]]'),
+        history_day = "2026-12-25",
+        daily_seconds = history({ 7200, 0, 1800, 5400 }),
     } } })
     h.advance(300)
     local text = ui:text()
     h.expect(text).contains("1 h 30 min")
     h.expect(text).contains("firefox · 1 h 0 min")
-    h.expect(ui:all({ class = "activity-cell", hidden = true })).count(28)
+    h.expect(ui:all({ class = "activity-week", hidden = true })).count(7)
+    h.expect(ui:all({ class = "activity-cell", hidden = true })).count(49)
     h.expect(ui:all({ class = "activity-level-4", hidden = true })).count(1)
     h.expect(ui:all({ class = "activity-level-3", hidden = true })).count(1)
     h.expect(ui:all({ class = "activity-level-1", hidden = true })).count(1)
-    h.expect(ui:all({ class = "activity-level-0", hidden = true })).count(25)
+    h.expect(ui:all({ class = "activity-level-0", hidden = true })).count(46)
+    local cells = ui:all({ class = "activity-cell", hidden = true })
+    h.expect(cells[49].classes).contains("activity-level-3")
+    h.expect(cells[46].classes).contains("activity-level-4")
+    h.expect(cells[1].rect.height >= 4).equals(true)
     h.expect(ui:find({ class = "activity-grid" }).attrs["aria-label"]).equals(
-        "Screen time: 1 h 30 min today, 10 h 0 min in 7 days, active on 3 of the last 28 days, busiest day 2 h 0 min")
+        "Screen time: 1 h 30 min today, 10 h 0 min in 7 days, active on 3 of the last 49 days, busiest day 2 h 0 min")
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("activity card places a shorter history in the newest cells", function(h)
+    local ui = h.mount({ services = { ["mesh.insights"] = {
+        available = true, usage = usage_json(60, "[]"), history_day = "2026-12-25", daily_seconds = { 600, 60 },
+    } } })
+    h.advance(300)
+    local cells = ui:all({ class = "activity-cell", hidden = true })
+    h.expect(cells).count(49)
+    h.expect(cells[48].classes).contains("activity-level-4")
+    h.expect(cells[49].classes).contains("activity-level-1")
+    h.expect(cells[47].classes).contains("activity-level-0")
     h.expect(ui:diagnostics()).count(0)
 end)
 
@@ -119,42 +156,85 @@ test("activity card says when collection is off or has recorded nothing", functi
     local ui = h.mount({ services = { ["mesh.insights"] = { available = false } } })
     h.advance(300)
     h.expect(ui:text()).contains("Activity collection is off")
-    h.expect(ui:all({ class = "activity-level-0", hidden = true })).count(28)
+    h.expect(ui:all({ class = "activity-level-0", hidden = true })).count(49)
     h.expect(ui:find({ class = "activity-grid" }).attrs["aria-label"]).equals("Activity collection is off")
 
-    h.service("mesh.insights", { available = true, usage = usage_json(0, "[]", month({})) })
+    h.service("mesh.insights", { available = true, usage = usage_json(0, "[]"), daily_seconds = history({}) })
     h.advance(100)
     h.expect(ui:text()).contains("No activity recorded yet")
     h.expect(ui:diagnostics()).count(0)
 end)
 
-test("market card plots the quote and describes it", function(h)
-    local ui = h.mount({ services = { ["mesh.insights"] = {
-        available = true,
-        cards = '{"price":"$500","change":"-1.50%","values":[520,540,500]}',
-    } } })
+test("market card names the instrument and window of the quote it plots", function(h)
+    local ui = h.mount({ services = { ["mesh.quotes"] = { available = true, status = "ready", quotes = { quote() }, updated_at = 1798153800 } } })
     h.advance(300)
     local text = ui:text()
-    h.expect(text).contains("$500")
-    h.expect(text).contains("-1.50% · 24 h")
-    h.expect(text).contains("BTC/USD")
+    h.expect(text).contains("49,312 USD")
+    h.expect(text).contains("−1.50% · 24 h")
+    h.expect(text).contains("BTC-USD")
+    h.expect(text).contains("MARKET")
     local chart = ui:find({ class = "market-chart" })
     h.expect(chart.attrs["points"]).equals("0.0,50.0 50.0,4.0 100.0,96.0")
-    h.expect(chart.attrs["aria-label"]).equals("Price over 24 hours: now $500, low 500, high 540, change -1.50%")
+    h.expect(chart.attrs["aria-label"]).equals("BTC-USD over 24 h: now 49,312 USD, low 500.00, high 540.00, change −1.50%")
     h.expect(ui:find({ class = "market-down" }).visible).equals(true)
+    h.expect(ui:query({ class = "market-note" })).equals(nil)
+    h.expect(ui:query({ class = "market-stale" })).equals(nil)
+
+    h.service("mesh.quotes", { quotes = { quote({ name = "Bitcoin", price = 0.5, change_percent = 2, window_seconds = 7200 }) } })
+    h.advance(100)
+    text = ui:text()
+    h.expect(text).contains("Bitcoin")
+    h.expect(text).contains("0.500000 USD")
+    h.expect(text).contains("+2.00% · 2 h")
+    h.expect(ui:find({ class = "market-up" }).visible).equals(true)
     h.expect(ui:diagnostics()).count(0)
 end)
 
-test("market card explains a missing quote source", function(h)
-    local ui = h.mount({ services = { ["mesh.insights"] = { available = false } } })
+test("market card shows only what an optional-field quote carries", function(h)
+    local bare = { instrument = "ETH-EUR", price = 3000, currency = "EUR", as_of = 1798153800 }
+    local ui = h.mount({ services = { ["mesh.quotes"] = { available = true, status = "ready", quotes = { bare } } } })
+    h.advance(300)
+    local text = ui:text()
+    h.expect(text).contains("3,000 EUR")
+    h.expect(text).contains("ETH-EUR")
+    h.expect(ui:query({ class = "market-chart" })).equals(nil)
+    h.expect(ui:query({ class = "market-up" })).equals(nil)
+    h.expect(ui:query({ class = "market-down" })).equals(nil)
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("market card marks a stale quote and says when it is from", function(h)
+    local ui = h.mount({ services = { ["mesh.quotes"] = {
+        available = true, status = "stale", error = "offline", quotes = { quote() }, updated_at = 1798153800,
+    } } })
+    h.advance(300)
+    local text = ui:text()
+    h.expect(text).contains("49,312 USD")
+    local note = ui:find({ class = "market-note" })
+    h.expect(note.text).contains("Out of date · as of ")
+    h.expect(ui:find({ class = "market-stale" }).visible).equals(true)
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("market card explains each state that has no quote", function(h)
+    local ui = h.mount({ services = { ["mesh.quotes"] = { available = false } } })
     h.advance(300)
     h.expect(ui:text()).contains("No quote source is running")
     h.expect(ui:query({ class = "market-chart" })).equals(nil)
+    h.expect(ui:query({ class = "market-pair" })).equals(nil)
 
-    h.service("mesh.insights", { available = true, cards = '{"commits":[],"turns":3}' })
-    h.advance(100)
-    h.expect(ui:text()).contains("No quote received yet")
-    h.expect(ui:query({ class = "market-chart" })).equals(nil)
+    for status, message in {
+        off = "Quotes are turned off",
+        loading = "Waiting for the first quote",
+        offline = "Offline, no quote yet",
+        error = "The quote source sent no usable quote",
+        ready = "No quote received yet",
+    } do
+        h.service("mesh.quotes", { available = true, status = status, quotes = {} })
+        h.advance(100)
+        h.expect(ui:text()).contains(message)
+        h.expect(ui:query({ class = "market-chart" })).equals(nil)
+    end
     h.expect(ui:diagnostics()).count(0)
 end)
 
@@ -164,6 +244,7 @@ test("cards read in Slovak", function(h)
         services = {
             ["mesh.system"] = SYSTEM,
             ["mesh.insights"] = { available = false },
+            ["mesh.quotes"] = { available = true, status = "stale", error = "timeout", quotes = { quote() } },
         },
     })
     h.advance(300)
@@ -171,5 +252,11 @@ test("cards read in Slovak", function(h)
     h.expect(ui:find({ text = "Pamäť" }).visible).equals(true)
     h.expect(text).contains("Zber aktivity je vypnutý")
     h.expect(text).contains("TRH")
+    h.expect(text).contains("−1,50% · 24 h")
+    h.expect(ui:find({ class = "market-note" }).text).contains("Neaktuálne · stav k ")
+    h.expect(ui:find({ class = "market-chart" }).attrs["aria-label"]).contains("BTC-USD za 24 h: teraz")
+    h.service("mesh.quotes", { status = "off", quotes = {} })
+    h.advance(100)
+    h.expect(ui:text()).contains("Kurzy sú vypnuté")
     h.expect(ui:find({ class = "usage-chart" }).attrs["aria-label"]).contains("História procesora")
 end)
