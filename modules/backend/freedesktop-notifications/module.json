@@ -2,7 +2,6 @@
   "name": "@mesh/freedesktop-notifications",
   "version": "0.1.0",
   "description": "Desktop notification daemon: owns org.freedesktop.Notifications on the session bus and publishes what applications send.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

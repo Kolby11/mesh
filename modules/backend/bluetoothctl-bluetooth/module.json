@@ -2,7 +2,6 @@
   "name": "@mesh/bluetoothctl-bluetooth",
   "version": "0.1.0",
   "description": "Bluetooth adapter and devices through BlueZ bluetoothctl.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

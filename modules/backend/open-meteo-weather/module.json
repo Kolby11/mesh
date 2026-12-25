@@ -2,7 +2,6 @@
   "name": "@mesh/open-meteo-weather",
   "version": "0.1.0",
   "description": "Weather provider backed by the keyless Open-Meteo forecast API, located by settings or by IP.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

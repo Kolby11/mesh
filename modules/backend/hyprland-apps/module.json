@@ -2,10 +2,16 @@
   "name": "@mesh/hyprland-apps",
   "version": "0.1.0",
   "description": "Pinned, running and installed applications for docks and launchers: XDG desktop entries joined with Hyprland clients, launched as desktop entries and focused through hyprctl.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",
+    "compositors": {
+      "hyprland": {},
+      "*": {
+        "support": "partial",
+        "notes": "Applications start, but running ones are not shown or focused."
+      }
+    },
     "uses": {
       "capabilities": [
         "fs.read:/**/applications/*.desktop",

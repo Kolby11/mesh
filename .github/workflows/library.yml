@@ -1,0 +1,73 @@
+name: Module library
+
+on:
+  pull_request:
+    paths: ["registry/**", "crates/tools/registry/**", "modules/**/module.json"]
+  push:
+    branches: [main]
+    paths: ["registry/**", "crates/tools/registry/**", "modules/**"]
+  schedule:
+    # Authors publish by pushing to their own repositories, so look for new
+    # versions a few times a day.
+    - cron: "17 */4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: library-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - run: nix develop -c cargo run --quiet -p mesh-tools-registry -- check
+      - run: >
+          nix develop -c cargo run --quiet -p mesh-tools-registry -- build
+          --local https://github.com/Kolby11/mesh=. --out target/library
+
+  publish:
+    # Off until GitHub Pages is enabled for the repository, with GitHub
+    # Actions as its source, and this variable is set.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.MESH_LIBRARY == 'enabled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - uses: actions/configure-pages@v5
+        id: pages
+      - name: Build the library
+        env:
+          SITE: ${{ steps.pages.outputs.base_url }}
+        run: |
+          # Published versions are immutable, so a build starts from the
+          # published index. Only a site that has never existed answers 404.
+          status="$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/index.json")"
+          previous=()
+          if [[ "$status" == 200 ]]; then
+            previous=(--previous "$SITE/index.json")
+          elif [[ "$status" != 404 ]]; then
+            echo "the published index answered $status; not replacing it" >&2
+            exit 1
+          fi
+          nix develop -c cargo run --quiet -p mesh-tools-registry -- build \
+            --local https://github.com/Kolby11/mesh=. --url "$SITE" --out target/library "${previous[@]}"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: target/library
+      - uses: actions/deploy-pages@v4
+        id: deploy

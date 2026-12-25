@@ -11,7 +11,7 @@
 
 use super::{
     LockedModule, MeshLock, ModuleManifest, ModuleManifestError, ModuleSource, ProfilePaths,
-    RootModuleGraphManifest, ShellProfile, contained_path, validate_module_tree,
+    RegistryStep, RootModuleGraphManifest, ShellProfile, contained_path, validate_module_tree,
 };
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
@@ -310,6 +310,65 @@ impl PackageTransaction {
         })
     }
 
+    /// Fetch every step of a registry plan. Modules of one repository commit
+    /// share a checkout. Each tree must be the one the index recorded.
+    pub fn stage_registry_modules(
+        &self,
+        steps: &[RegistryStep],
+    ) -> Result<Vec<StagedModuleSource>, ModuleManifestError> {
+        let mut checkouts = std::collections::BTreeMap::<(&str, &str), PathBuf>::new();
+        steps
+            .iter()
+            .map(|step| {
+                let ModuleSource::Registry {
+                    repository, path, ..
+                } = &step.source
+                else {
+                    return Err(ModuleManifestError::Validation(format!(
+                        "{} does not come from a registry",
+                        step.module_id
+                    )));
+                };
+                let key = (repository.as_str(), step.revision.as_str());
+                let checkout = match checkouts.get(&key) {
+                    Some(checkout) => checkout.clone(),
+                    None => {
+                        let checkout = self
+                            .staging_dir()
+                            .join(format!("repository-{}", monotonic_nonce()));
+                        super::validate_repository_url(repository)?;
+                        checkout_repository(repository, Some(&step.revision), &checkout)?;
+                        checkouts.insert(key, checkout.clone());
+                        checkout
+                    }
+                };
+                let staged = self
+                    .staging_dir()
+                    .join(format!("source-{}", monotonic_nonce()));
+                copy_module_from_checkout(&checkout, path, &staged)?;
+                let digest = super::module_tree_digest(&staged)?;
+                if digest != step.digest {
+                    return Err(ModuleManifestError::Validation(format!(
+                        "{} {} does not match the registry (expected {}, got {digest})",
+                        step.module_id, step.version, step.digest
+                    )));
+                }
+                let manifest = ModuleManifest::from_path(&staged.join("module.json"))?;
+                if manifest.name != step.module_id || manifest.version != step.version {
+                    return Err(ModuleManifestError::Validation(format!(
+                        "the registry lists {} {}, but its source is {} {}",
+                        step.module_id, step.version, manifest.name, manifest.version
+                    )));
+                }
+                Ok(StagedModuleSource {
+                    path: staged,
+                    source: step.source.clone(),
+                    revision: Some(step.revision.clone()),
+                })
+            })
+            .collect()
+    }
+
     /// Stage a locked module at an exact revision or path for rollback.
     ///
     /// The staged tree must reproduce the lock's recorded digest. A Git
@@ -323,10 +382,33 @@ impl PackageTransaction {
         installed_at: &Path,
         destination: &Path,
     ) -> Result<PathBuf, ModuleManifestError> {
+        if let ModuleSource::Registry {
+            repository, path, ..
+        } = &entry.source
+        {
+            let revision = entry.revision.as_deref().ok_or_else(|| {
+                ModuleManifestError::Validation(format!(
+                    "cannot materialize rollback entry without a revision: {}",
+                    installed_at.display()
+                ))
+            })?;
+            // An unedited installed tree already is the locked one.
+            if installed_at.exists() && verify_locked_digest(entry, installed_at).is_ok() {
+                return self.copy_to_staging(installed_at, destination);
+            }
+            super::validate_repository_url(repository)?;
+            let checkout = self
+                .staging_dir()
+                .join(format!("repository-{}", monotonic_nonce()));
+            checkout_repository(repository, Some(revision), &checkout)?;
+            copy_module_from_checkout(&checkout, path, destination)?;
+            verify_locked_digest(entry, destination)?;
+            return Ok(destination.to_path_buf());
+        }
         if let Some(revision) = &entry.revision {
             let url = match &entry.source {
                 ModuleSource::Git { url, .. } => Some(url.clone()),
-                ModuleSource::Path { .. } => None,
+                ModuleSource::Path { .. } | ModuleSource::Registry { .. } => None,
             };
             let mut sources = Vec::new();
             if installed_at.exists() {
@@ -514,31 +596,6 @@ impl PackageTransaction {
             &self.control_plane_lock,
             |module_id| root.installed_module_path(modules_dir, module_id),
         )
-    }
-
-    /// Update and persist the lock entry for one newly installed module.
-    pub fn record_module_lock(
-        &mut self,
-        manifest: &ModuleManifest,
-        installed_at: &Path,
-        root: &RootModuleGraphManifest,
-        modules_dir: &Path,
-        source: &ModuleSource,
-        revision: Option<&str>,
-        installed_manifests: &[ModuleManifest],
-        activate_composition: bool,
-    ) -> Result<(), ModuleManifestError> {
-        let lock_path = self.config_dir.join("mesh.lock");
-        let mut lock = MeshLock::load_or_default(&lock_path)?;
-        lock.upsert_module(
-            manifest,
-            installed_at,
-            source,
-            revision,
-            installed_manifests,
-            activate_composition,
-        )?;
-        self.save_lock(&mut lock, root, modules_dir)
     }
 
     pub fn stage_git_revision(
@@ -1331,6 +1388,101 @@ fn monotonic_nonce() -> u128 {
         .unwrap_or_default()
         .as_nanos();
     (nanos << 16) ^ u128::from(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Check out one commit, branch or tag of `url` into the new directory
+/// `destination` without its history, and return the commit. Hooks and prompts
+/// are off and line endings are kept, so every machine gets the same tree.
+pub fn checkout_repository(
+    url: &str,
+    reference: Option<&str>,
+    destination: &Path,
+) -> Result<String, ModuleManifestError> {
+    let git = |arguments: &[&str]| {
+        let output = Command::new("git")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_LFS_SKIP_SMUDGE", "1")
+            .args(["-c", "core.hooksPath=/dev/null"])
+            .args([
+                "-c",
+                "core.autocrlf=false",
+                "-c",
+                "advice.detachedHead=false",
+            ])
+            .arg("-C")
+            .arg(destination)
+            .args(arguments)
+            .output()
+            .map_err(|source| ModuleManifestError::Io {
+                path: destination.to_path_buf(),
+                source,
+            })?;
+        if output.status.success() {
+            Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+        } else {
+            Err(ModuleManifestError::Validation(format!(
+                "git {} for {url} failed: {}",
+                arguments[0],
+                command_error(&output)
+            )))
+        }
+    };
+    let reference = reference.unwrap_or("HEAD");
+    if reference.starts_with('-') || reference.contains(':') {
+        return Err(ModuleManifestError::Validation(format!(
+            "'{reference}' is not a Git reference"
+        )));
+    }
+    fs::create_dir_all(destination).map_err(|source| ModuleManifestError::Io {
+        path: destination.to_path_buf(),
+        source,
+    })?;
+    git(&["init", "--quiet"])?;
+    if let Err(shallow) = git(&[
+        "fetch",
+        "--quiet",
+        "--depth",
+        "1",
+        "--no-tags",
+        "--",
+        url,
+        reference,
+    ]) {
+        // Some servers only hand out the tips of branches and tags by name.
+        git(&[
+            "fetch",
+            "--quiet",
+            "--tags",
+            "--",
+            url,
+            "+refs/heads/*:refs/remotes/origin/*",
+        ])
+        .map_err(|_| shallow)?;
+        git(&["checkout", "--quiet", "--detach", reference])?;
+    } else {
+        git(&["checkout", "--quiet", "--detach", "FETCH_HEAD"])?;
+    }
+    git(&["rev-parse", "HEAD"])
+}
+
+/// Copy the module at `path` in a checkout, leaving out the repository data.
+fn copy_module_from_checkout(
+    checkout: &Path,
+    path: &str,
+    destination: &Path,
+) -> Result<(), ModuleManifestError> {
+    let module = if path.is_empty() {
+        fs::remove_dir_all(checkout.join(".git")).ok();
+        checkout.to_path_buf()
+    } else {
+        super::contained_path(checkout, path, "registry module path")?
+    };
+    super::validate_module_tree(&module)?;
+    let metadata = fs::symlink_metadata(&module).map_err(|source| ModuleManifestError::Io {
+        path: module.clone(),
+        source,
+    })?;
+    copy_path(&module, destination, &metadata)
 }
 
 pub fn parse_git_source(source: &str) -> Result<(String, Option<String>), ModuleManifestError> {

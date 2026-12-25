@@ -2,7 +2,6 @@
   "name": "@mesh/cava-visualizer",
   "version": "0.1.0",
   "description": "Audio spectrum from cava, idle while silent. Use 24 bands for small meters or 138 for wide displays.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

@@ -2,7 +2,6 @@
   "name": "@mesh/device-info",
   "version": "0.1.0",
   "description": "Linux device-information backend for system settings.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

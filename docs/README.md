@@ -55,6 +55,7 @@ keyboard behavior, automation, and MCP direction.
 - [CSS coverage](css-coverage.md)
 - [Shipped module index](modules/README.md)
 - [Backend host events](modules/backend-events.md)
+- [Publishing modules and running the library](guides/publishing-modules.md)
 
 ## Maintainer reference
 

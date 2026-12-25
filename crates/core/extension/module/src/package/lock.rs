@@ -93,9 +93,23 @@ pub enum ModuleSource {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reference: Option<String>,
     },
+    /// A version published in a registry index. The locked revision and
+    /// digest say which one.
+    Registry {
+        registry: String,
+        repository: String,
+        /// The module's directory in the repository; empty for its root.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        path: String,
+    },
 }
 
 impl ModuleSource {
+    /// Whether the tree came from somebody else's repository.
+    pub fn is_remote(&self) -> bool {
+        !matches!(self, Self::Path { .. })
+    }
+
     pub fn describe(&self) -> String {
         match self {
             Self::Path { path } => path.clone(),
@@ -104,6 +118,12 @@ impl ModuleSource {
                 reference: Some(reference),
             } => format!("{url}#{reference}"),
             Self::Git { url, .. } => url.clone(),
+            Self::Registry {
+                repository, path, ..
+            } if path.is_empty() => repository.clone(),
+            Self::Registry {
+                repository, path, ..
+            } => format!("{repository} ({path})"),
         }
     }
 }
@@ -159,7 +179,7 @@ impl MeshLock {
         let trust = if signature.is_some() {
             TrustTier::Verified
         } else {
-            TrustTier::for_source(matches!(source, ModuleSource::Git { .. }))
+            TrustTier::for_source(source.is_remote())
         };
         self.modules.insert(
             manifest.name.clone(),
@@ -856,7 +876,11 @@ mod tests {
             .join("..")
             .join(dir.file_name().unwrap());
         assert_eq!(module_tree_digest(&detour).unwrap(), first);
-        assert_eq!(full_computations(), computed, "a detour path reuses the entry");
+        assert_eq!(
+            full_computations(),
+            computed,
+            "a detour path reuses the entry"
+        );
         let _ = fs::remove_dir_all(dir);
     }
 

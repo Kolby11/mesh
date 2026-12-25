@@ -2,10 +2,16 @@
   "name": "@mesh/hyprland-display",
   "version": "0.1.0",
   "description": "Display outputs, scale, adaptive sync, HDR and night light through Hyprland and hyprsunset.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",
+    "compositors": {
+      "hyprland": {},
+      "*": {
+        "support": "partial",
+        "notes": "Display settings are unavailable."
+      }
+    },
     "uses": {
       "capabilities": [
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$HYPRLAND_INSTANCE_SIGNATURE\\\"\"]",

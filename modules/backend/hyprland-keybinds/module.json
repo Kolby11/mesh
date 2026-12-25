@@ -2,10 +2,16 @@
   "name": "@mesh/hyprland-keybinds",
   "version": "0.1.0",
   "description": "Hyprland keybinds read from the Lua config: every hl.bind with a description, grouped by its --##! section comments.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",
+    "compositors": {
+      "hyprland": {},
+      "*": {
+        "support": "partial",
+        "notes": "The list of compositor key bindings is empty."
+      }
+    },
     "uses": {
       "capabilities": [
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$HOME\\\"\"]",

@@ -2,7 +2,6 @@
   "name": "@mesh/xdg-places",
   "version": "0.1.0",
   "description": "The home directory, the XDG user directories that exist and the user's own shortcuts to folders and files. Reads user-dirs.dirs and never writes it; shortcuts live in the provider's storage.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

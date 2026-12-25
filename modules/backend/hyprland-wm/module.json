@@ -2,10 +2,16 @@
   "name": "@mesh/hyprland-wm",
   "version": "0.3.0",
   "description": "Hyprland compositor backend \u2014 workspace state over ext-workspace, window state over Hyprland's IPC sockets.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",
+    "compositors": {
+      "hyprland": {},
+      "*": {
+        "support": "partial",
+        "notes": "Workspaces come from ext-workspace; window lists, focus and window actions need Hyprland."
+      }
+    },
     "uses": {
       "capabilities": [
         "exec.argv:hyprctl:[\"activewindow\",\"-j\"]",

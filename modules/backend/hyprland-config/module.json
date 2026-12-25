@@ -2,10 +2,16 @@
   "name": "@mesh/hyprland-config",
   "version": "0.1.0",
   "description": "Opt-in Hyprland integration: binds keys to MESH actions, takes window decoration from the active theme's window look (--window-* tokens) and animations from its motion tokens, drives the hyprglass plugin for MESH's glass layers and the mesh-titlebars plugin for window title bars, written to a MESH-owned Lua include. Per-theme overrides live in `themes`.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",
+    "compositors": {
+      "hyprland": {},
+      "*": {
+        "support": "partial",
+        "notes": "Key bindings, window look and animations are not applied; set them in your compositor's configuration."
+      }
+    },
     "uses": {
       "capabilities": [
         "theme.read",

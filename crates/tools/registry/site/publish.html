@@ -1,0 +1,47 @@
+<main class="prose">
+<h1>Publish a module</h1>
+<p>Your module stays in your own public Git repository. The library reads it, checks it and lists it. Nothing is uploaded, and your code is never run while the library is built.</p>
+<h2>1. Describe the module</h2>
+<p>A module is a directory with a <code>module.json</code>. Its name starts with a scope you own, such as <code>@alice/night-bar</code>. These fields decide how the module looks here:</p>
+<pre><code>{
+  "name": "@alice/night-bar",
+  "version": "1.0.0",
+  "description": "A thin bar for dark desktops.",
+  "license": "MIT",
+  "keywords": ["bar", "dark"],
+  "screenshots": ["screenshots/bar.webp"],
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "modules": { "@mesh/material": "&gt;=0.1.0" },
+      "binaries": [
+        { "name": "playerctl", "optional": true,
+          "packages": { "arch": "playerctl", "nixos": "playerctl" } }
+      ]
+    },
+    "compositors": {
+      "hyprland": {
+        "plugins": [
+          { "name": "hyprglass", "reason": "Blurs the desktop behind the bar.",
+            "homepage": "https://example.org/hyprglass" }
+        ]
+      },
+      "*": { "support": "partial", "notes": "The bar is opaque." }
+    }
+  }
+}</code></pre>
+<p>The first screenshot is the cover. Use PNG, JPEG or WebP, up to 3&nbsp;MiB each. A <code>README.md</code> beside <code>module.json</code> becomes the page's text.</p>
+<h2>2. Say what the compositor needs</h2>
+<p><code>mesh.compositors</code> names each compositor in lowercase; <code>*</code> covers the rest. Set <code>required</code> on a plugin only if the module is broken without it. MESH shows your install command to people and never runs it.</p>
+<h2>3. Add your repository</h2>
+<p>Open a pull request that adds one file, <code>registry/sources/alice.json</code>, to the <a href="https://github.com/Kolby11/mesh">MESH repository</a>:</p>
+<pre><code>{
+  "repository": "https://github.com/alice/mesh-modules",
+  "scopes": ["@alice"]
+}</code></pre>
+<p>One repository can hold many modules. Add <code>"paths": ["modules"]</code> to search only some directories, or <code>"ref"</code> to follow a branch or tag. You do this once.</p>
+<h2>4. Release a version</h2>
+<p>Raise <code>version</code> in <code>module.json</code> and push. The library picks it up on its next build. A published version is fixed to one commit and one content hash, so changing files without raising the version publishes nothing.</p>
+<p>If a module does not appear, <a href="../report.txt">the build report</a> says why.</p>
+</main>

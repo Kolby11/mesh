@@ -1,5 +1,6 @@
 mod authoring;
 mod composition;
+mod compositor;
 mod content_store;
 mod error;
 mod fork;
@@ -14,6 +15,7 @@ mod paths;
 mod layout_preferences;
 mod preferences;
 mod profile;
+mod registry;
 mod resolution;
 mod root;
 mod schema;
@@ -34,6 +36,7 @@ pub(crate) use util::{
 
 pub use authoring::*;
 pub use composition::*;
+pub use compositor::*;
 pub use content_store::*;
 pub use error::*;
 pub use fork::*;
@@ -47,6 +50,7 @@ pub use paths::*;
 pub use layout_preferences::*;
 pub use preferences::*;
 pub use profile::*;
+pub use registry::*;
 pub use resolution::*;
 pub use root::*;
 pub(crate) use runtime_compat::check_runtime_requirement;

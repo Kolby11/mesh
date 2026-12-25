@@ -2,7 +2,6 @@
   "name": "@mesh/proc-system",
   "version": "0.1.0",
   "description": "Live system load from /proc and /sys: processor, graphics adapter, memory, root disk, temperatures and network throughput.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

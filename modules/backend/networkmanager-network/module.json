@@ -2,7 +2,6 @@
   "name": "@mesh/networkmanager-network",
   "version": "0.1.0",
   "description": "NetworkManager provider: connectivity, primary connection and Wi-Fi networks read over D-Bus; nmcli for controls.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

@@ -123,6 +123,10 @@ pub(super) fn loaded_module(
             description: None,
             license: None,
             repository: None,
+            keywords: Vec::new(),
+            homepage: None,
+            screenshots: Vec::new(),
+            private: false,
             mesh: MeshModuleSection {
                 normalized: false,
                 api_version: "0.1".into(),
@@ -130,6 +134,7 @@ pub(super) fn loaded_module(
                 kind,
                 entry: None,
                 uses: MeshUses::default(),
+                compositors: Default::default(),
                 capabilities: CapabilitiesSection::default(),
                 i18n: MeshI18nSupport::default(),
                 entrypoints: MeshEntrypoints::default(),

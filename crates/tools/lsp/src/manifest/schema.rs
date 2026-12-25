@@ -204,7 +204,15 @@ fn module_root() -> Node {
             field(
                 "private",
                 false,
-                scalar("Marks the package as never-published.", "boolean"),
+                scalar("Keeps the module out of the module library.", "boolean"),
+            ),
+            field(
+                "screenshots",
+                false,
+                string_array(
+                    "Images for the module library, relative to the module. The first is the cover.",
+                    "PNG, JPEG or WebP path, e.g. `screenshots/desktop.webp`.",
+                ),
             ),
             field(
                 "repository",
@@ -218,6 +226,75 @@ fn module_root() -> Node {
                 ),
             ),
             field("mesh", true, mesh_section()),
+        ],
+    )
+}
+
+fn compositor_support() -> Node {
+    obj(
+        "Support for one compositor.",
+        vec![
+            field(
+                "support",
+                false,
+                node(
+                    "How well the module works there. Default `full`.",
+                    "enum",
+                    Kind::Enum(&["full", "partial", "none"]),
+                ),
+            ),
+            field(
+                "version",
+                false,
+                scalar("Compositor versions this was made for, e.g. `>=0.57`.", "version-spec"),
+            ),
+            field(
+                "notes",
+                false,
+                scalar("What does not work, or how to set it up.", "string"),
+            ),
+            field(
+                "plugins",
+                false,
+                node(
+                    "Compositor plugins the module needs or recommends.",
+                    "array",
+                    Kind::Array(Box::new(obj(
+                        "A compositor plugin.",
+                        vec![
+                            field("name", true, scalar("Plugin name.", "string")),
+                            field(
+                                "required",
+                                false,
+                                scalar("Whether the module is broken without it.", "boolean"),
+                            ),
+                            field("reason", false, scalar("What it adds.", "string")),
+                            field(
+                                "homepage",
+                                false,
+                                scalar("https:// page with instructions.", "string"),
+                            ),
+                            field(
+                                "packages",
+                                false,
+                                node(
+                                    "Distro → package name.",
+                                    "object<string, string>",
+                                    Kind::Map(Box::new(scalar("Package name.", "string"))),
+                                ),
+                            ),
+                            field(
+                                "install",
+                                false,
+                                scalar(
+                                    "One-line install command, shown to the user and never run by MESH.",
+                                    "string",
+                                ),
+                            ),
+                        ],
+                    ))),
+                ),
+            ),
         ],
     )
 }
@@ -282,6 +359,15 @@ fn mesh_section() -> Node {
                 ),
             ),
             field("uses", false, mesh_uses()),
+            field(
+                "compositors",
+                false,
+                node(
+                    "What this module needs from each compositor, by lowercase name (`hyprland`, `sway`, `niri`) or `*` for the rest. Shown before and after an install; MESH installs none of it.",
+                    "object",
+                    Kind::Map(Box::new(compositor_support())),
+                ),
+            ),
             field(
                 "capabilities",
                 false,

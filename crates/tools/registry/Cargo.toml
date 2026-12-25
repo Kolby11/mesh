@@ -1,0 +1,19 @@
+[package]
+name = "mesh-tools-registry"
+description = "Builds the MESH module library: its index and its website"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "mesh-registry"
+path = "src/main.rs"
+
+[dependencies]
+mesh-core-capability = { workspace = true }
+mesh-core-module = { workspace = true }
+mesh-core-service = { workspace = true }
+mesh-core-theme = { workspace = true }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+serde = { workspace = true }
+serde_json = { workspace = true }

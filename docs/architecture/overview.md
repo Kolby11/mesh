@@ -521,7 +521,7 @@ crates/
     runtime/        sandboxed Luau and backend execution
     platform/       Wayland integration
     shell/          running-shell composition
-  tools/            CLI and LSP
+  tools/            CLI, LSP and the module library builder
 modules/             shipped editable module sources
 config/              current development graph and settings
 docs/spec/           public shipped/target contract

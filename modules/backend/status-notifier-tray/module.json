@@ -2,7 +2,6 @@
   "name": "@mesh/status-notifier-tray",
   "version": "0.1.0",
   "description": "StatusNotifier watcher and host, using an existing watcher when available.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

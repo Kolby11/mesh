@@ -2,7 +2,6 @@
   "name": "@mesh/wpctl-audio-devices",
   "version": "0.1.0",
   "description": "Audio devices and application streams through WirePlumber wpctl.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

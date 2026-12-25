@@ -2,7 +2,6 @@
   "name": "@mesh/wallpaper-directory",
   "version": "0.1.0",
   "description": "Wallpaper library from the Prism theme and one directory, with cached thumbnails, panoramas and average colours made by ImageMagick.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

@@ -5,6 +5,25 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
+    "compositors": {
+      "hyprland": {
+        "support": "full",
+        "version": ">=0.57, <0.58",
+        "plugins": [
+          {
+            "name": "mesh-titlebars",
+            "required": true,
+            "reason": "Draws the title bars, window buttons and frames on every window. Without it windows keep Hyprland's own look.",
+            "homepage": "https://github.com/Kolby11/mesh/tree/main/tools/hyprland-titlebars",
+            "install": "./tools/hyprland-titlebars/install"
+          }
+        ]
+      },
+      "*": {
+        "support": "partial",
+        "notes": "Windows keep the compositor's own title bars."
+      }
+    },
     "uses": {
       "modules": {
         "@mesh/xp-shell": ">=0.1.0",

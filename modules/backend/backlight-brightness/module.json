@@ -2,7 +2,6 @@
   "name": "@mesh/backlight-brightness",
   "version": "0.1.0",
   "description": "Display backlight backend using brightnessctl.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

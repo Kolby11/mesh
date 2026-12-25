@@ -2,7 +2,6 @@
   "name": "@mesh/nmcli-network-details",
   "version": "0.1.0",
   "description": "Wi-Fi details, saved networks, VPN and hotspot through NetworkManager nmcli.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

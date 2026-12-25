@@ -135,6 +135,13 @@ impl Shell {
         if source.trim().is_empty() {
             return Err(package_error("module source cannot be empty"));
         }
+        if source.starts_with('@') {
+            // Reading the registry waits on the network, which the shell
+            // thread must not.
+            return Err(package_error(format!(
+                "install {source} from the module library with `mesh-shell install {source}`"
+            )));
+        }
         self.require_settled_activation()?;
 
         let graph_path = self.installed_module_graph_path();

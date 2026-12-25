@@ -2,7 +2,6 @@
   "name": "@mesh/pipewire-audio",
   "version": "0.1.0",
   "description": "Audio backend using PipeWire",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

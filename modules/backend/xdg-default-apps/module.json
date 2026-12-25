@@ -2,7 +2,6 @@
   "name": "@mesh/xdg-default-apps",
   "version": "0.1.0",
   "description": "Default applications per kind of content, from installed desktop entries and xdg-mime.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

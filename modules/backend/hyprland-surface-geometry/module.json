@@ -2,10 +2,16 @@
   "name": "@mesh/hyprland-surface-geometry",
   "version": "0.2.0",
   "description": "Report compositor layer rectangles in output-local logical coordinates through Hyprland IPC.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",
+    "compositors": {
+      "hyprland": {},
+      "*": {
+        "support": "partial",
+        "notes": "Surface positions are not reported."
+      }
+    },
     "uses": {
       "capabilities": [
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$HYPRLAND_INSTANCE_SIGNATURE\\\"\"]",

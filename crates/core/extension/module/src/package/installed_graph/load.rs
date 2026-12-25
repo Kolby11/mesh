@@ -819,6 +819,14 @@ pub fn load_module_manifest(
     )))
 }
 
+/// The validated manifest in `module_dir` with its external interface
+/// contracts read in, as the graph would see it.
+pub fn load_module_manifest(module_dir: &Path) -> Result<ModuleManifest, ModuleManifestError> {
+    let mut manifest = Arc::new(ModuleManifest::from_path(&module_dir.join("module.json"))?);
+    resolve_external_interface_contracts(&mut manifest, module_dir)?;
+    Ok(Arc::unwrap_or_clone(manifest))
+}
+
 /// Replaces a module-relative external contract reference with its JSON object
 /// before graph construction. Keeping the loaded manifest canonical means the
 /// graph, runtime, and tooling share the existing contract path.

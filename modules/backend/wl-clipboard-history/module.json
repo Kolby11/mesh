@@ -2,7 +2,6 @@
   "name": "@mesh/wl-clipboard-history",
   "version": "0.1.0",
   "description": "Clipboard history over wl-clipboard: the last 25 text copies, kept in memory only. Copies a password manager marks as secret are skipped.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

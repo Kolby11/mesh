@@ -2,7 +2,6 @@
   "name": "@mesh/xdg-autostart",
   "version": "0.1.0",
   "description": "Startup applications from the XDG autostart directories: list, add, remove and switch entries on or off.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

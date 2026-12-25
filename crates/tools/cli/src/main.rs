@@ -1,3 +1,4 @@
+mod registry;
 mod update;
 
 use mesh_core_module::ModuleType;
@@ -54,6 +55,14 @@ fn main() {
         Some("ipc-socket-path") => cmd_ipc_socket_path(),
         Some("config") => cmd_config(&args[2..]),
         Some("profile") => cmd_profile(&args[2..]),
+        Some("search") => print!(
+            "{}",
+            registry::search(&args[2..]).unwrap_or_else(|error| exit_error(error))
+        ),
+        Some("info") => print!(
+            "{}",
+            registry::info(&args[2..]).unwrap_or_else(|error| exit_error(error))
+        ),
         Some("install") => cmd_install(&args[2..]),
         Some("update") => cmd_update(&args[2..]),
         Some("rollback") => cmd_rollback(&args[2..]),
@@ -1455,7 +1464,7 @@ fn cmd_install(args: &[String]) {
     let source_arg = required_arg(
         args,
         0,
-        "mesh-shell install <path-or-git-url>[#ref] [--available-only] [--profile <profile>] [--allow-elevated] [--allow-high]",
+        "mesh-shell install <@scope/name[@range]|path|git-url[#ref]> [--available-only] [--profile <profile>] [--allow-elevated] [--allow-high]",
     );
     let selected = args.iter().position(|arg| arg == "--profile").map(|index| {
         args.get(index + 1)
@@ -1463,6 +1472,21 @@ fn cmd_install(args: &[String]) {
             .as_str()
     });
     let root_path = root_module_graph_path();
+    // The registry is read before the package lock is taken: it may wait on
+    // the network.
+    let registry_plan = (source_arg.starts_with('@') && !std::path::Path::new(source_arg).is_dir())
+        .then(|| {
+            let registry = registry::load().unwrap_or_else(|error| exit_error(error));
+            let installed = installed_manifests(&root_path)
+                .into_values()
+                .collect::<Vec<_>>();
+            let plan = registry
+                .index
+                .plan_install(&registry.location, source_arg, &installed)
+                .unwrap_or_else(|error| exit_error(error));
+            print!("{}", registry::describe_plan(&registry.index, &plan));
+            plan
+        });
     // Resolved first because it exits on failure, which must not happen while a
     // transaction is open.
     let profile_paths = profile_paths();
@@ -1472,16 +1496,28 @@ fn cmd_install(args: &[String]) {
         mesh_core_module::package::PackageOperation::Install,
     )
     .unwrap_or_else(|error| exit_error(error));
-    let installed = match transaction.install_package(
-        &root_path,
-        source_arg,
-        selected,
-        args.iter().any(|arg| arg == "--available-only"),
-        mesh_core_module::package::InstallApproval {
-            allow_elevated: args.iter().any(|arg| arg == "--allow-elevated"),
-            allow_high: args.iter().any(|arg| arg == "--allow-high"),
-        },
-    ) {
+    let available_only = args.iter().any(|arg| arg == "--available-only");
+    let approval = mesh_core_module::package::InstallApproval {
+        allow_elevated: args.iter().any(|arg| arg == "--allow-elevated"),
+        allow_high: args.iter().any(|arg| arg == "--allow-high"),
+    };
+    let installed = match &registry_plan {
+        Some(plan) => transaction.install_registry_plan(
+            &root_path,
+            plan,
+            selected,
+            available_only,
+            approval,
+        ),
+        None => transaction.install_package(
+            &root_path,
+            source_arg,
+            selected,
+            available_only,
+            approval,
+        ),
+    };
+    let installed = match installed {
         Ok(installed) => installed,
         Err(error) => {
             if let Err(abort) = transaction.abort() {
@@ -1514,6 +1550,9 @@ fn cmd_install(args: &[String]) {
     transaction
         .commit()
         .unwrap_or_else(|error| exit_error(format!("failed to commit installation: {error}")));
+    for dependency in &installed.dependencies {
+        println!("installed {} {}", dependency.name, dependency.version);
+    }
     println!(
         "installed {} at {}",
         installed.manifest.name,
@@ -1524,13 +1563,36 @@ fn cmd_install(args: &[String]) {
     }
     report_running_shell_holds(
         installed
-            .manifest
-            .mesh
-            .min_runtime
-            .map(|required| (installed.manifest.name.clone(), required))
-            .into_iter(),
+            .dependencies
+            .iter()
+            .chain([&installed.manifest])
+            .filter_map(|manifest| Some((manifest.name.clone(), manifest.mesh.min_runtime?))),
     );
     print_permissions(installed.graph.capability_catalog(), &installed.manifest);
+    let advice = registry::compositor_advice(needed_manifests(&installed));
+    if !advice.is_empty() {
+        print!("\nyour compositor:\n{advice}");
+    }
+}
+
+/// The installed module and every installed module it needs.
+fn needed_manifests(
+    installed: &mesh_core_module::package::InstalledPackage,
+) -> Vec<&mesh_core_module::package::ModuleManifest> {
+    let mut ids = std::collections::BTreeSet::from([installed.manifest.name.clone()]);
+    let mut queue = vec![&installed.manifest];
+    let mut needed = Vec::new();
+    while let Some(manifest) = queue.pop() {
+        needed.push(manifest);
+        for id in mesh_core_module::package::required_modules(manifest).into_keys() {
+            if let Some(node) = installed.graph.module(&id)
+                && ids.insert(id)
+            {
+                queue.push(&*node.manifest);
+            }
+        }
+    }
+    needed
 }
 
 fn cmd_module(args: &[String]) {
@@ -3136,7 +3198,9 @@ fn cmd_help() {
     println!("            set <profile> <namespace> <json>  set scoped preferences");
     println!("            unset <profile> <namespace>      clear scoped preferences");
     println!("            prune <profile>      drop overrides the composition no longer has");
-    println!("  install   Install a module or composition from a path or git URL");
+    println!("  search [<words>...] [--kind <kind>]  Find modules in the public library");
+    println!("  info <module>  What a library module is, needs and asks for");
+    println!("  install   Install a module or composition from the library, a path or a git URL");
     println!("  update    Update locked modules to their source's current revision");
     println!("            [<module-id>|--all] [--dry-run] [--keep|--replace]");
     println!("  rollback  Restore the previous lock generation [<generation>]");
@@ -3149,7 +3213,7 @@ fn cmd_help() {
     println!("  lock      Lock the session (the running shell shows its lock screen)");
     println!("            verify   recompute module digests and report local edits");
     println!(
-        "  install <path-or-git-url>[#ref]  Install a module; frontends are added to the active profile"
+        "  install <@scope/name[@range]|path|git-url[#ref]>  Install a module; frontends are added to the active profile"
     );
     println!("            flags: --available-only, --profile <id>, --allow-elevated, --allow-high");
     println!("  status    Show shell status");
@@ -3540,17 +3604,11 @@ mod tests {
             r#"{"mesh":{"schemaVersion":1,"modulesDir":"modules"}}"#,
         )
         .unwrap();
+        let mut lock = MeshLock::new();
+        lock.upsert_module(&manifest, &installed, &source, Some("abc123"), &[], false)
+            .unwrap();
         transaction
-            .record_module_lock(
-                &manifest,
-                &installed,
-                &root,
-                &config_dir.join("modules"),
-                &source,
-                Some("abc123"),
-                &[],
-                false,
-            )
+            .save_lock(&mut lock, &root, &config_dir.join("modules"))
             .unwrap();
         transaction.commit().unwrap();
 

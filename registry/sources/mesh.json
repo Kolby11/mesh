@@ -1,0 +1,6 @@
+{
+  "repository": "https://github.com/Kolby11/mesh",
+  "scopes": ["@mesh"],
+  "paths": ["modules"],
+  "bundled": true
+}

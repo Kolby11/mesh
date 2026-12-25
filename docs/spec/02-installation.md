@@ -7,7 +7,7 @@ makes every gap after that visible and fixable. Both read the **same
 declarations** in `module.json` — there is no duplication between "what the
 installer checks" and "what the runtime verifies".
 
-## 1. Installer v1 — path + Git, editable source
+## 1. Installer — library, path and Git, editable source
 
 **Status: shipped.** Local-path and Git installation, composition
 installation, capability gates, kind-aware activation, profile commands,
@@ -36,11 +36,14 @@ still matches the committed module identity. Changed source, added/deleted
 files, symlinks, or a different identity prevent retention. Cold starts never
 retain a manifest.
 
-v1 deliberately ships without a registry or package archives. Detached module
-signing is supported through `module.sig` and root-graph trust anchors; the
-design must not block registry distribution (§6), and the first installer is:
+Modules come from the public library (§6), a local directory or a Git
+repository. There are no package archives. Detached module signing is supported
+through `module.sig` and root-graph trust anchors.
 
 ```
+mesh search [<words>...] [--kind <kind>]  # find modules in the library
+mesh info <module-id>            # what a library module is, needs and asks for
+mesh install <@scope/name>[@<range>]  # install it with every module it needs
 mesh install <path>              # copy a local module directory into the modules dir
 mesh install <git-url>[#ref]     # clone a module repo into the modules dir
 mesh update [<module-id>|--all]  # fetch candidates, gate, then commit (§1.3)
@@ -79,17 +82,20 @@ Semantics:
   installed tree, so *"has the user edited this?"* is decidable rather than
   assumed. An update never silently discards local changes: it refuses by
   default and requires `--keep` (pin it) or `--replace` (discard) explicitly.
-- **Dependencies are reported, not fetched.** v1 does not resolve transitive
-  module dependencies from a registry; it validates that `mesh.uses.modules`
-  and `mesh.uses.interfaces` are satisfiable by what is installed and prints
-  what is missing (with the module ids that need it). Fetching is a registry
-  feature (§6).
+- **Dependencies are fetched only from the library.** Installing by module id
+  fetches the modules it needs with it (§6.3). A path or Git install fetches
+  nothing else: it validates that `mesh.uses.modules` and
+  `mesh.uses.interfaces` are satisfiable by what is installed and prints what is
+  missing, with the module ids that need it.
 - **System dependencies are detected, never installed.** Binaries
   (`mesh.uses.binaries`), native libraries, and fonts are the system package
   manager's job. The installer probes (`$PATH` lookup or explicit executable
   path, fontconfig) and prints per-distro hints from the manifest's
   `packages` map. This is a trust boundary: MESH does not run package
-  managers.
+  managers. Compositor plugins (`mesh.compositors`,
+  [01 §3.6](01-module-system.md#36-compositor-support-meshcompositors)) are
+  treated the same: an install prints what the running compositor needs and
+  never installs or loads it.
 - **Capability review.** Install prints the module's requested capabilities
   grouped by privilege level; `elevated` requires confirmation, `high`
   requires explicit opt-in ([01 §7](01-module-system.md)).
@@ -214,7 +220,10 @@ source, lock, or profile state. It is the primary review surface.
 sorted order, excluding `.git` and the detached `module.sig` sidecar. Compiled
 output lives in `~/.cache/mesh` and never inside a module directory, so an
 ordinary shell run cannot make a module read as edited. `requestedBy` is what
-lets `uninstall` refuse safely. A v2 lock is upgraded in memory to v3 on load;
+lets `uninstall` refuse safely. A module from the library has
+`"source": { "kind": "registry", "registry": "<index>", "repository": "https://…",
+"path": "modules/bar" }`; its `revision` and `digest` are the ones the index
+published, so rollback refetches exactly that tree. A v2 lock is upgraded in memory to v3 on load;
 the next successful package transaction persists the migrated schema and direct
 dependency metadata.
 
@@ -510,26 +519,86 @@ module the running shell is too old for, with the restart command.
 `mesh-shell version` prints the runtime revision; `version --json` is the
 report a running shell reads from a replaced binary.
 
-## 6. Future: registry and archives; signing integration
+## 6. The module library
 
-**Status: registry and archive distribution are explicitly deferred; detached
-signing is shipped without registry key distribution.**
+**Status: shipped**, except where marked. The public site is off until its
+owner enables it (`docs/guides/publishing-modules.md`).
 
-- Module identity (`@scope/name` + semver) and the manifest's kinded
-  dependency buckets are already registry-shaped; a registry adds *fetching*,
-  not a new model.
+The library is an index of public Git repositories and a website built from it.
+Authors keep their modules in their own repositories; the library stores no
+packages and has no accounts.
+
+### 6.1 Sources
+
+`registry/sources/<name>.json` lists one repository, added by its owner in a
+pull request:
+
+```json
+{ "repository": "https://github.com/alice/mesh-modules", "scopes": ["@alice"],
+  "ref": "main", "paths": ["modules"] }
+```
+
+`repository` is a public `https://` URL. `ref` (default branch when absent) and
+`paths` (the whole repository when absent) are optional. A scope belongs to one
+repository, compared without case; `@mesh` belongs to MESH. `mesh-registry
+check` enforces this.
+
+### 6.2 The index
+
+`mesh-registry build` reads each repository, finds every `module.json`, and
+writes `index.json` (`schemaVersion` 1) and the site. It hashes and copies
+files and never runs module code.
+
+- A version names one commit, the module's directory and the content digest
+  (§1.4) of that tree. **A published version never changes.** A build starts
+  from the published index: files changed without a new `version` are reported
+  and not published.
+- A repository that cannot be read keeps its entries.
+- Modules marked `"private": true`, outside the repository's scopes, over
+  64 MiB, or with an invalid manifest are left out. `report.txt` says why.
+- `latest` is the newest version that is not a prerelease, if there is one.
+- Text and images come from strangers. READMEs are rendered with authored HTML
+  as text, links only to `https://` and no images; screenshots are PNG, JPEG or
+  WebP by content; pages load nothing from other hosts.
+
+### 6.3 Installing by module id
+
+`mesh install @alice/bar` reads the index at `MESH_REGISTRY` (a URL or file;
+the public library by default) and keeps the last good copy for when it cannot
+be reached. It then:
+
+1. chooses the newest version of the module and of everything it requires that
+   satisfies every range: `mesh.uses.modules`, theme `extends`, and what a
+   composition extends, mounts, binds and starts. An installed module is never
+   changed; one outside a needed range stops the install and is named;
+2. prints the modules, their sources, programs and permissions, and any
+   required interface nothing provides, with modules that would;
+3. fetches each commit, and refuses a tree whose digest, name or version is not
+   what the index recorded;
+4. reviews every module's capabilities, then installs all of them in one
+   transaction and one lock generation, or none.
+
+Dependencies become available without joining the profile. `mesh update` moves
+a library module to the index's `latest` through the gates in §1.3. The shell's
+`mesh.packages.install` does not take module ids (**Target**).
+
+### 6.4 Trust
+
+Being listed is not a review. The index protects against content changing after
+publication and against one author taking another's scope; it does not vouch
+for an author. Library modules carry the `community` trust tier.
+
 - Signing attaches at the module-directory boundary in `module.sig`, a
   detached Ed25519 signature over the canonical module id/version/digest
   payload. Root-graph `trustPolicy.keys` provide the local trust anchors, each
   a PEM `PUBLIC KEY` block holding an Ed25519 key. Every graph load verifies
   each signature again, inside the process; no external tool is needed;
   unsigned sources retain `local`/`community` tier behavior.
-- Registry integrity and registry key distribution can extend the same lock
-  provenance without changing the editable module layout.
-- Lock provenance now carries a typed `trust` tier and optional detached
+- Lock provenance carries a typed `trust` tier and optional detached
   `signature` record. The root graph's optional `trustPolicy.minimum` is
   enforced before activation and candidate graph review reports blocked tiers;
   candidate planning and graph activation verify signatures before accepting a
-  `verified` tier; registry key distribution remains pending.
+  `verified` tier. Distributing author keys through the library is a
+  **Target**.
 - Update flows must re-show capability diffs and require re-approval when a
   new version adds `elevated`/`high` capabilities.

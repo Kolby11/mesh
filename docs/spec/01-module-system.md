@@ -539,6 +539,43 @@ Mapping these results to the per-module health record
 ([02 §5](02-installation.md#5-health)) is target work; the typed list on the
 graph is its input.
 
+### 3.6 Compositor support (`mesh.compositors`)
+
+**Status: shipped.**
+
+A module states what it needs from the compositor it runs under. Keys are
+lowercase compositor names (`hyprland`, `sway`, `niri`); `*` covers those not
+named.
+
+```json
+{ "mesh": { "compositors": {
+    "hyprland": {
+      "version": ">=0.57, <0.58",
+      "plugins": [
+        { "name": "mesh-titlebars", "required": true,
+          "reason": "Draws the title bars.",
+          "homepage": "https://example.org/titlebars",
+          "packages": { "nixos": "mesh-titlebars" },
+          "install": "./install" }
+      ]
+    },
+    "*": { "support": "partial", "notes": "Windows keep their own title bars." }
+} } }
+```
+
+`support` is `full` (default), `partial` or `none`. A plugin with
+`"required": true` is one the module is broken without; the rest are
+recommendations. `homepage` is `https://` and `install` is one line. Both are
+shown to the user. MESH does not install or load plugins from this field, and
+an unsupported compositor does not block activation.
+
+### 3.7 Library listing
+
+**Status: shipped.** `description`, `license`, `keywords`, `homepage` and
+`screenshots` (module-relative PNG, JPEG or WebP files; the first is the cover)
+describe a module in the [library](02-installation.md#6-the-module-library).
+`"private": true` keeps it out.
+
 ## 4. Interfaces
 
 **Status: shipped** for the registry, inline and external JSON contracts, keyed

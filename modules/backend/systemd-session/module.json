@@ -2,7 +2,6 @@
   "name": "@mesh/systemd-session",
   "version": "0.1.0",
   "description": "Session power provider over systemctl: suspend, power off and reboot through logind.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

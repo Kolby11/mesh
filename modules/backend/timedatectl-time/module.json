@@ -2,7 +2,6 @@
   "name": "@mesh/timedatectl-time",
   "version": "0.1.0",
   "description": "Time zone and network time through systemd timedatectl.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

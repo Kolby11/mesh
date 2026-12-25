@@ -2,7 +2,6 @@
   "name": "@mesh/coinbase-quotes",
   "version": "0.1.0",
   "description": "Quote provider backed by keyless Coinbase Exchange hourly candles, with Kraken as fallback. Off until its `enabled` setting is set.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

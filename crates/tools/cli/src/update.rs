@@ -18,8 +18,8 @@ use mesh_core_capability::{
 use mesh_core_module::package::module_install_path;
 use mesh_core_module::package::{
     InstalledModuleGraph, LockedModule, MeshLock, ModuleGraphDiff, ModuleId, ModuleManifest,
-    ModuleSource, PackageTransaction, ProfilePaths, RootModuleGraphManifest, TrustTier,
-    has_local_edits, load_authoring_snapshot, load_module_signature, module_tree_digest,
+    ModuleSource, PackageTransaction, ProfilePaths, RegistryStep, RootModuleGraphManifest,
+    TrustTier, has_local_edits, load_authoring_snapshot, load_module_signature, module_tree_digest,
     validate_module_tree,
 };
 use mesh_core_service::{CompatibilityClass, diff_contracts, parse_interface_contract};
@@ -122,6 +122,8 @@ pub struct CandidateModule {
     pub candidate_version: String,
     pub candidate_revision: Option<String>,
     pub candidate_manifest: ModuleManifest,
+    /// The published version to fetch, for a module from a registry.
+    pub registry: Option<RegistryStep>,
 }
 
 impl CandidateModule {
@@ -421,6 +423,7 @@ pub fn plan_update(
             candidate_version: candidate_manifest.version.clone(),
             candidate_revision: Some(revision),
             candidate_manifest,
+            registry: None,
         });
     }
 
@@ -489,6 +492,7 @@ fn collect_update_candidates(
     policy: EditPolicy,
 ) -> Result<UpdatePlan, String> {
     let mut plan = UpdatePlan::default();
+    let mut registries = BTreeMap::new();
 
     for (module_id, locked) in &lock.modules {
         if only.is_some_and(|requested| requested != module_id) {
@@ -508,20 +512,48 @@ fn collect_update_candidates(
         if edited && policy == EditPolicy::Keep {
             continue;
         }
-        let ModuleSource::Git { .. } = &locked.source else {
-            continue;
+        let registry = match &locked.source {
+            ModuleSource::Path { .. } => continue,
+            ModuleSource::Git { .. } => None,
+            ModuleSource::Registry { registry, .. } => {
+                if !registries.contains_key(registry) {
+                    registries.insert(registry.clone(), crate::registry::load_from(registry)?);
+                }
+                let index = &registries[registry].index;
+                // A module that left the registry stays at its locked version.
+                let Some(package) = index.packages.get(module_id) else {
+                    eprintln!(
+                        "{module_id} is no longer in the registry; keeping {}",
+                        locked.version
+                    );
+                    continue;
+                };
+                Some(
+                    index
+                        .step(registry, module_id, &package.latest)
+                        .map_err(|error| error.to_string())?,
+                )
+            }
         };
         if edited && policy == EditPolicy::Replace {
             plan.replaced.insert(module_id.clone());
         }
-        let revision = resolve_candidate_revision(&installed_at, &locked.source)?;
+        let revision = match &registry {
+            Some(step) => step.revision.clone(),
+            None => resolve_candidate_revision(&installed_at, &locked.source)?,
+        };
         plan.candidates.push(CandidateModule {
             module_id: module_id.clone(),
             locked: locked.clone(),
-            candidate_version: String::new(),
+            // A registry names the version; a Git source's is read once staged.
+            candidate_version: registry
+                .as_ref()
+                .map(|step| step.version.clone())
+                .unwrap_or_default(),
             candidate_revision: Some(revision),
             candidate_manifest: ModuleManifest::from_path(&installed_at.join("module.json"))
                 .map_err(|error| error.to_string())?,
+            registry,
         });
     }
     Ok(plan)
@@ -550,6 +582,7 @@ fn stage_candidate_graph(
                     candidate.locked.source.clone(),
                     candidate.candidate_revision.clone(),
                     candidate.is_unchanged(),
+                    candidate.registry.clone(),
                 ),
             )
         })
@@ -572,7 +605,18 @@ fn stage_candidate_graph(
         let destination = current_root
             .installed_module_path(&candidate_modules_dir, &module_id)
             .map_err(|error| error.to_string())?;
-        if let Some((source, revision, unchanged)) = candidate_by_id.get(&module_id)
+        if let Some((_, _, unchanged, Some(step))) = candidate_by_id.get(&module_id)
+            && (!unchanged || plan.replaced.contains(&module_id))
+        {
+            let staged = transaction
+                .stage_registry_modules(std::slice::from_ref(step))
+                .map_err(|error| error.to_string())?;
+            transaction
+                .copy_to_staging(staged[0].path(), &destination)
+                .map_err(|error| error.to_string())?;
+            plan.staged_paths
+                .insert(module_id.clone(), destination.clone());
+        } else if let Some((source, revision, unchanged, None)) = candidate_by_id.get(&module_id)
             && (!unchanged || plan.replaced.contains(&module_id))
         {
             let Some(revision) = revision.as_deref() else {
@@ -849,12 +893,15 @@ pub fn commit_update(
         let signature = load_module_signature(&installed_at).map_err(|error| error.to_string())?;
         if let Some(entry) = lock.modules.get_mut(&candidate.module_id) {
             entry.version = candidate.candidate_version.clone();
+            if let Some(step) = &candidate.registry {
+                entry.source = step.source.clone();
+            }
             entry.revision = Some(revision.clone());
             entry.digest = digest;
             entry.trust = if signature.is_some() {
                 TrustTier::Verified
             } else {
-                TrustTier::for_source(matches!(&entry.source, ModuleSource::Git { .. }))
+                TrustTier::for_source(entry.source.is_remote())
             };
             entry.signature = signature;
             entry.dependencies = candidate
@@ -1090,7 +1137,8 @@ pub fn verify(
     lock.modules
         .iter()
         .map(|(module_id, entry)| {
-            let outcome = root.installed_module_path(modules_dir, module_id)
+            let outcome = root
+                .installed_module_path(modules_dir, module_id)
                 .and_then(|installed_at| has_local_edits(&installed_at, entry))
                 .map(|edited| {
                     if edited {
@@ -1156,7 +1204,9 @@ mod tests {
                 format!("@me/{name}"),
                 LockedModule {
                     version: "1.0.0".into(),
-                    source: ModuleSource::Path { path: "local".into() },
+                    source: ModuleSource::Path {
+                        path: "local".into(),
+                    },
                     revision: None,
                     digest: module_tree_digest(&path).unwrap(),
                     trust: Default::default(),
@@ -1179,8 +1229,8 @@ mod tests {
             fs::set_permissions(&file, fs::Permissions::from_mode(0)).unwrap();
             fs::read(&file).is_err()
         };
-        let inventory = RootModuleGraphManifest::from_json_str(r#"{"mesh":{"schemaVersion":1}}"#)
-            .unwrap();
+        let inventory =
+            RootModuleGraphManifest::from_json_str(r#"{"mesh":{"schemaVersion":1}}"#).unwrap();
         let results: BTreeMap<_, _> = verify(&inventory, &root, &lock).into_iter().collect();
         assert_eq!(results.len(), 5);
         assert_eq!(results["@me/valid"], VerificationOutcome::Verified);
@@ -1195,9 +1245,13 @@ mod tests {
         ));
         #[cfg(unix)]
         if unreadable_denied {
-            assert!(matches!(results["@me/unreadable"], VerificationOutcome::Error(_)));
+            assert!(matches!(
+                results["@me/unreadable"],
+                VerificationOutcome::Error(_)
+            ));
         }
-        lock.modules.retain(|id, _| id == "@me/missing" || id == "@me/invalid");
+        lock.modules
+            .retain(|id, _| id == "@me/missing" || id == "@me/invalid");
         assert!(
             verify(&inventory, &root, &lock)
                 .iter()
@@ -1318,6 +1372,7 @@ mod tests {
             candidate_version: version.into(),
             candidate_revision: Some("new".into()),
             candidate_manifest: manifest,
+            registry: None,
         }
     }
 

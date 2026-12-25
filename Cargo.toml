@@ -28,6 +28,7 @@ members = [
     "crates/core/frontend/render",
     "crates/core/presentation",
     "crates/core/runtime/backend",
+    "crates/tools/registry",
     "crates/tools/cli",
     "crates/core/foundation/debug",
     "crates/core/foundation/resources",

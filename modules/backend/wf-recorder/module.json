@@ -2,7 +2,6 @@
   "name": "@mesh/wf-recorder",
   "version": "0.1.0",
   "description": "Screen recording provider over wf-recorder; recordings land in the XDG videos directory.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

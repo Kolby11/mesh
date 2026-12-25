@@ -2,7 +2,6 @@
   "name": "@mesh/upower-power",
   "version": "0.1.0",
   "description": "Power/battery backend reading UPower over D-Bus.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

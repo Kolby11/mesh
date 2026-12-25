@@ -5,6 +5,22 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "theme",
+    "compositors": {
+      "hyprland": {
+        "plugins": [
+          {
+            "name": "hyprglass",
+            "required": false,
+            "reason": "Refracts what lies behind the glass surfaces. Without it they are blurred.",
+            "homepage": "https://github.com/hyprnux/hyprglass"
+          }
+        ]
+      },
+      "*": {
+        "support": "partial",
+        "notes": "Glass surfaces are translucent, without refraction."
+      }
+    },
     "uses": {
       "modules": {
         "@mesh/material": ">=0.1.0"

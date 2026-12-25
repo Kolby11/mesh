@@ -2,7 +2,6 @@
   "name": "@mesh/ics-calendar",
   "version": "0.1.0",
   "description": "Upcoming calendar events from the .ics files of one local directory. Nothing is fetched from the network.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

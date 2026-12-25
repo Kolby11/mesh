@@ -4,7 +4,7 @@ use mesh_core_locale::normalize_locale_tag;
 use mesh_core_service::{canonical_interface_name, parse_contract_version, parse_version_req};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, OnceLock, RwLock};
 
@@ -39,6 +39,18 @@ pub struct ModuleManifest {
     pub license: Option<String>,
     #[serde(default)]
     pub repository: Option<ModuleRepository>,
+    /// Search words for the module library.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keywords: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub homepage: Option<String>,
+    /// Images of the module for the library, relative to the module. The
+    /// first one is its cover.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub screenshots: Vec<String>,
+    /// Keeps the module out of the library.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
     pub mesh: MeshModuleSection,
 }
 
@@ -164,6 +176,17 @@ impl ModuleManifest {
         }
         if let Some(repository) = &self.repository {
             repository.validate()?;
+        }
+        if let Some(homepage) = &self.homepage
+            && !homepage.starts_with("https://")
+        {
+            return Err(ModuleManifestError::Validation(format!(
+                "module {} homepage must be an https:// URL",
+                self.name
+            )));
+        }
+        for path in &self.screenshots {
+            validate_relative_path("screenshots", path)?;
         }
         self.mesh.validate()
     }
@@ -305,13 +328,21 @@ pub struct MeshModuleSection {
     pub api_version: String,
     /// Lowest [`RUNTIME_REVISION`](super::RUNTIME_REVISION) that can run this
     /// module. A binary below it never activates the module.
-    #[serde(default, rename = "minRuntime", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        rename = "minRuntime",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub min_runtime: Option<u32>,
     pub kind: ModuleKind,
     #[serde(default)]
     pub entry: Option<String>,
     #[serde(default)]
     pub uses: MeshUses,
+    /// Compositor name (or `*`) → how well this module works there and which
+    /// compositor plugins it wants.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub compositors: BTreeMap<String, super::CompositorSupport>,
     #[serde(default)]
     pub capabilities: CapabilitiesSection,
     #[serde(default)]
@@ -603,6 +634,7 @@ impl MeshModuleSection {
             ));
         }
         self.uses.validate()?;
+        super::compositor::validate_compositors(&self.compositors)?;
         self.dependencies.validate()?;
         if let Some(interface) = &self.interface {
             interface.validate()?;
@@ -695,11 +727,10 @@ impl MeshModuleSection {
                 ));
             }
             if let Some(compose) = &self.compose
-                && let Some(error) = mesh_core_theme::ContextWrites::from_json(
-                    &serde_json::json!(compose.context),
-                )
-                .1
-                .first()
+                && let Some(error) =
+                    mesh_core_theme::ContextWrites::from_json(&serde_json::json!(compose.context))
+                        .1
+                        .first()
             {
                 return Err(ModuleManifestError::Validation(format!(
                     "mesh.compose.context: {error}"
@@ -2005,7 +2036,9 @@ impl MeshContributes {
             let mut bytes = name.bytes();
             let valid = bytes.next().is_some_and(|first| first.is_ascii_lowercase())
                 && bytes.all(|byte| {
-                    byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-')
+                    byte.is_ascii_lowercase()
+                        || byte.is_ascii_digit()
+                        || matches!(byte, b'_' | b'-')
                 });
             if !valid {
                 return Err(ModuleManifestError::Validation(format!(
@@ -2170,7 +2203,10 @@ pub struct ThemeContribution {
     #[serde(default)]
     pub mode_metadata: HashMap<String, ThemeModeMetadata>,
     /// Fonts and icon themes adopted when this theme is selected.
-    #[serde(default, skip_serializing_if = "mesh_core_theme::ThemeRecommendations::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "mesh_core_theme::ThemeRecommendations::is_empty"
+    )]
     pub recommends: mesh_core_theme::ThemeRecommendations,
     /// Scoped id (`<module>:<theme>`) of the theme this one extends. Its CSS
     /// loads first; this theme supplies only what differs.

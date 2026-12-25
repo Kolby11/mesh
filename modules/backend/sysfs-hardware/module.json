@@ -2,7 +2,6 @@
   "name": "@mesh/sysfs-hardware",
   "version": "0.1.0",
   "description": "Machine identity, processor, memory, graphics and storage from /sys, /proc, df and lspci.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",

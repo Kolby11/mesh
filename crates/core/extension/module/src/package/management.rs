@@ -907,6 +907,8 @@ pub enum PackageInstallError {
 
 pub struct InstalledPackage {
     pub manifest: ModuleManifest,
+    /// Modules installed because `manifest` needs them.
+    pub dependencies: Vec<ModuleManifest>,
     pub destination: PathBuf,
     pub modules_dir: PathBuf,
     pub graph: InstalledModuleGraph,
@@ -925,47 +927,92 @@ impl PackageTransaction {
         available_only: bool,
         approval: InstallApproval,
     ) -> Result<InstalledPackage, PackageInstallError> {
-        let root = RootModuleGraphManifest::from_path(root_path)?;
+        let staged = self.stage_module_source(source)?;
+        self.install_staged(
+            root_path,
+            vec![staged],
+            profile_id,
+            available_only,
+            approval,
+        )
+    }
+
+    /// Install `request` (`@scope/name[@range]`) and every module it needs
+    /// from a registry, as one change: one lock generation, or nothing.
+    /// Dependencies become available without being added to the profile.
+    pub fn install_registry_plan(
+        &mut self,
+        root_path: &Path,
+        plan: &RegistryPlan,
+        profile_id: Option<&str>,
+        available_only: bool,
+        approval: InstallApproval,
+    ) -> Result<InstalledPackage, PackageInstallError> {
+        let staged = self.stage_registry_modules(&plan.steps)?;
+        self.install_staged(root_path, staged, profile_id, available_only, approval)
+    }
+
+    /// Review and place `staged`. The last module is the requested one.
+    fn install_staged(
+        &mut self,
+        root_path: &Path,
+        staged: Vec<StagedModuleSource>,
+        profile_id: Option<&str>,
+        available_only: bool,
+        approval: InstallApproval,
+    ) -> Result<InstalledPackage, PackageInstallError> {
+        let mut root = RootModuleGraphManifest::from_path(root_path)?;
         let config_dir = root_path.parent().ok_or_else(|| {
             ModuleManifestError::Validation("root module graph has no parent directory".into())
         })?;
         let modules_dir = config_dir.join(&root.modules_dir);
         self.protect_package_state(root_path, &modules_dir)?;
-        let staged = self.stage_module_source(source)?;
-        let manifest = ModuleManifest::from_path(&staged.path().join("module.json"))?;
-        let catalog = load_authoring_snapshot(root_path)
+        let mut packages = Vec::with_capacity(staged.len());
+        let mut catalog = load_authoring_snapshot(root_path)
             .map(|graph| graph.capability_catalog().clone())
             .unwrap_or_default();
-        review_install(
-            &root.trust_policy,
-            staged.path(),
-            &manifest,
-            matches!(staged.source(), ModuleSource::Git { .. }),
-            &catalog,
-            approval,
-        )?;
-        let destination = root.installed_module_path(&modules_dir, &manifest.name)?;
-        if destination.exists() {
-            return Err(ModuleManifestError::Validation(format!(
-                "module {} is already installed at {}",
-                manifest.name,
-                destination.display()
-            ))
-            .into());
+        for staged in staged {
+            let manifest = ModuleManifest::from_path(&staged.path().join("module.json"))?;
+            catalog = candidate_catalog(&catalog, &manifest);
+            let destination = root.installed_module_path(&modules_dir, &manifest.name)?;
+            if destination.exists() {
+                return Err(ModuleManifestError::Validation(format!(
+                    "module {} is already installed at {}",
+                    manifest.name,
+                    destination.display()
+                ))
+                .into());
+            }
+            packages.push((staged, manifest, destination));
         }
-        self.place_staged_module(&staged, &destination)?;
-        let root = InstallPlan::prepare_inventory(root, &manifest, &destination, &modules_dir)?;
+        // Everything is reviewed before anything is placed.
+        for (staged, manifest, _) in &packages {
+            review_install(
+                &root.trust_policy,
+                staged.path(),
+                manifest,
+                staged.source().is_remote(),
+                &catalog,
+                approval,
+            )?;
+        }
+        for (staged, manifest, destination) in &packages {
+            self.place_staged_module(staged, destination)?;
+            root = InstallPlan::prepare_inventory(root, manifest, destination, &modules_dir)?;
+        }
         self.save_root(root_path, &root)?;
         let graph = load_authoring_snapshot(root_path)?;
-        if !graph
-            .module(&manifest.name)
-            .is_some_and(|node| node.kind == manifest.mesh.kind)
-        {
-            return Err(ModuleManifestError::Validation(format!(
-                "installed module {} was not discovered with the expected kind",
-                manifest.name
-            ))
-            .into());
+        for (_, manifest, _) in &packages {
+            if !graph
+                .module(&manifest.name)
+                .is_some_and(|node| node.kind == manifest.mesh.kind)
+            {
+                return Err(ModuleManifestError::Validation(format!(
+                    "installed module {} was not discovered with the expected kind",
+                    manifest.name
+                ))
+                .into());
+            }
         }
         let manifests = graph
             .modules()
@@ -973,28 +1020,38 @@ impl PackageTransaction {
             .map(|node| (*node.manifest).clone())
             .collect::<Vec<_>>();
         let paths = ProfilePaths::from_root_graph(root_path)?;
+        let (_, requested, _) = packages
+            .last()
+            .ok_or_else(|| ModuleManifestError::Validation("there is nothing to install".into()))?;
         let plan = InstallPlan::prepare(
             root,
             &paths,
-            &manifest,
+            requested,
             &manifests,
             profile_id,
             available_only,
         )?;
         plan.persist_profile(self, &paths)?;
-        self.record_module_lock(
-            &manifest,
-            &destination,
-            &plan.root,
-            &modules_dir,
-            staged.source(),
-            staged.revision(),
-            &manifests,
-            plan.activate_composition,
-        )?;
+        let mut lock = MeshLock::load_or_default(&config_dir.join("mesh.lock"))?;
+        for (staged, manifest, destination) in &packages {
+            lock.upsert_module(
+                manifest,
+                destination,
+                staged.source(),
+                staged.revision(),
+                &manifests,
+                plan.activate_composition && manifest.name == requested.name,
+            )?;
+        }
+        self.save_lock(&mut lock, &plan.root, &modules_dir)?;
         let graph = load_authoring_snapshot(root_path)?;
+        let (_, manifest, destination) = packages.pop().expect("a requested module was reviewed");
         Ok(InstalledPackage {
             manifest,
+            dependencies: packages
+                .into_iter()
+                .map(|(_, manifest, _)| manifest)
+                .collect(),
             destination,
             modules_dir,
             graph,

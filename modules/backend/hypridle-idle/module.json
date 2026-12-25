@@ -2,7 +2,6 @@
   "name": "@mesh/hypridle-idle",
   "version": "0.1.0",
   "description": "Idle dimming, screen off, lock and suspend through a MESH-owned hypridle instance, and a caffeine toggle that holds any idle daemon off.",
-  "private": true,
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",
