@@ -175,7 +175,7 @@ fn read_source(
             notes.push(format!("{} {shown}: {reason}", source.repository));
         };
         let manifest = match load_module_manifest(&directory) {
-            Ok(manifest) => manifest,
+            Ok(loaded) => std::sync::Arc::unwrap_or_clone(loaded.manifest),
             // A root graph is a module.json that is not a module.
             Err(_) if is_root_graph(&directory) => continue,
             Err(error) => {
