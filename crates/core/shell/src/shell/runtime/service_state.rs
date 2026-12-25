@@ -686,7 +686,7 @@ impl Shell {
                     let Some(runtime) = components.get_mut(component_index) else {
                         continue;
                     };
-                    if runtime.quarantined {
+                    if !runtime.receives_updates() {
                         continue;
                     }
                     if component_epochs[component_index] == epoch {
@@ -714,7 +714,7 @@ impl Shell {
                         let Some(runtime) = components.get_mut(component_index) else {
                             continue;
                         };
-                        if runtime.quarantined {
+                        if !runtime.receives_updates() {
                             continue;
                         }
                         if component_epochs[component_index] != epoch {
@@ -739,7 +739,7 @@ impl Shell {
                         let Some(runtime) = components.get_mut(component_index) else {
                             continue;
                         };
-                        if runtime.quarantined {
+                        if !runtime.receives_updates() {
                             continue;
                         }
                         if component_epochs[component_index] != epoch {
@@ -758,7 +758,7 @@ impl Shell {
                     let Some(runtime) = components.get_mut(component_index) else {
                         continue;
                     };
-                    if runtime.quarantined {
+                    if !runtime.receives_updates() {
                         continue;
                     }
                     if runtime.component.observes_service_event(event) {
@@ -779,7 +779,7 @@ impl Shell {
                         let Some(runtime) = components.get_mut(component_index) else {
                             continue;
                         };
-                        if runtime.quarantined {
+                        if !runtime.receives_updates() {
                             continue;
                         }
                         match runtime.component.handle_service_event(event) {
@@ -815,7 +815,7 @@ impl Shell {
         let mut component_failures = Vec::new();
         let hidden = (0..self.components.len())
             .filter(|&index| {
-                !self.components[index].quarantined
+                self.components[index].receives_updates()
                     && !self.surface_is_effectively_visible(&self.components[index].surface_id)
             })
             .collect::<Vec<_>>();

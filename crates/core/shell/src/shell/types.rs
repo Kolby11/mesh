@@ -524,6 +524,13 @@ impl ComponentRuntime {
         }
     }
 
+    /// Whether settings and service state still reach this component. A
+    /// surface waiting to retire keeps what it shows: rebuilding it would
+    /// delay the surfaces that replace it.
+    pub(super) fn receives_updates(&self) -> bool {
+        !self.quarantined && self.pinned_theme.is_none()
+    }
+
     pub(super) fn note_failure(&mut self) -> bool {
         if self.quarantined {
             return false;

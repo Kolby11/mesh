@@ -1982,7 +1982,7 @@ impl Shell {
         let store = self.settings_store.clone();
         let mut role_changes = Vec::new();
         for component_index in 0..self.components.len() {
-            if self.component_is_quarantined(component_index) {
+            if !self.components[component_index].receives_updates() {
                 continue;
             }
             let result = self.components[component_index]

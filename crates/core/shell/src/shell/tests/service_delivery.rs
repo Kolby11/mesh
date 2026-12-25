@@ -806,6 +806,34 @@ fn hidden_surfaces_run_their_effects_once_for_the_updates_of_a_turn() {
 }
 
 #[test]
+fn a_retiring_surface_receives_no_service_updates() {
+    let summary = ServiceObservationSummary {
+        update_services: vec!["audio".to_string()],
+        ..Default::default()
+    };
+    let mut shell = Shell::new();
+    let states = ["@test/retiring", "@test/current"].map(|id| {
+        let state = Arc::new(Mutex::new(IndexedRecordingState::default()));
+        shell.register_component(Box::new(IndexedRecordingComponent::new(
+            id,
+            Arc::new(Mutex::new(Some(summary.clone()))),
+            Arc::clone(&state),
+        )));
+        state
+    });
+    shell.components[0].pinned_theme = Some(Arc::new(shell.theme.active().clone()));
+    shell
+        .broadcast_service_event(service_update(
+            "mesh.audio",
+            "@mesh/pipewire-audio",
+            serde_json::json!({ "available": true, "percent": 10.0 }),
+        ))
+        .unwrap();
+    assert!(states[0].lock().unwrap().handled.is_empty());
+    assert_eq!(states[1].lock().unwrap().handled.len(), 1);
+}
+
+#[test]
 fn one_component_service_handler_failure_does_not_stop_delivery_to_others() {
     let audio_summary = Arc::new(Mutex::new(Some(ServiceObservationSummary {
         update_services: vec!["audio".to_string()],
