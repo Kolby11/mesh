@@ -3727,7 +3727,7 @@ mod tests {
         run_update(&root_path, &options).unwrap();
         assert_eq!(locked(), "1.1.0");
 
-        std::fs::remove_dir_all(&directory).unwrap();
+        crate::update::tests::remove_test_workspace(&directory);
     }
 
     #[test]

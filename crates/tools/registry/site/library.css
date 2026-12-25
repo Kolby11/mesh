@@ -124,6 +124,7 @@ table { width: 100%; border-collapse: collapse; }
 th, td { padding: 10px 16px 10px 0; border-top: 1px solid var(--rule); text-align: left; vertical-align: top; }
 th { font-weight: 600; white-space: nowrap; }
 td:last-child { padding-right: 0; color: var(--quiet); font-size: 14px; }
+td::first-letter { text-transform: uppercase; }
 summary { padding-block: 10px; font-weight: 600; cursor: pointer; }
 summary span, .parts span { color: var(--quiet); font-weight: 400; }
 ul { margin: 0; padding-left: 20px; }

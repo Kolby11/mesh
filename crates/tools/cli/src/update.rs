@@ -1189,7 +1189,7 @@ pub fn verify_provenance(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use mesh_core_module::package::{
         LockedModule, MeshLock, ModuleSource, PackageOperation, PackageOwner,
@@ -1296,7 +1296,8 @@ mod tests {
         values.iter().map(|value| (*value).to_string()).collect()
     }
 
-    fn remove_test_workspace(path: &Path) {
+    /// Installed and stored modules are read-only.
+    pub(crate) fn remove_test_workspace(path: &Path) {
         let metadata = fs::symlink_metadata(path).unwrap();
         let mut permissions = metadata.permissions();
         permissions.set_readonly(false);

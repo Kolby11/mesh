@@ -118,15 +118,17 @@
   }
 
   function cover(index, id, pkg) {
-    const shot = coverImage(index, pkg);
+    const shot = coverImage(index, id, pkg);
     if (shot) return el("img", { src: root + shot, alt: "", loading: "lazy", decoding: "async" });
     const colors = themeColors(index, id, pkg);
     return colors && drawing(colors);
   }
 
-  function coverImage(index, pkg) {
+  /** A theme borrows the picture of its desktop only if that is what it shows. */
+  function coverImage(index, id, pkg) {
     const desktop = own(index.packages, designedFor(pkg) ?? "");
-    return pkg.screenshots?.[0] ?? desktop?.screenshots?.[0];
+    const shown = desktop && own(current(desktop).dependencies, id) !== undefined;
+    return pkg.screenshots?.[0] ?? (shown ? desktop.screenshots?.[0] : undefined);
   }
 
   // ---- Browsing -------------------------------------------------------
@@ -191,7 +193,7 @@
       }, kind.tab, " ", el("span", {}, String(count(kind.id))))));
 
       const visible = found.filter(([, pkg]) => pkg.kind === shown).sort(([a, left], [b, right]) =>
-        Number(Boolean(coverImage(index, right))) - Number(Boolean(coverImage(index, left))) || a.localeCompare(b));
+        Number(Boolean(coverImage(index, b, right))) - Number(Boolean(coverImage(index, a, left))) || a.localeCompare(b));
       about.textContent = visible.length ? kindOf(shown).about ?? "" : "Nothing matches. Try fewer words or another compositor.";
       const pictures = shown === "composition" || shown === "theme";
       results.className = pictures ? "results gallery" : "results list";
