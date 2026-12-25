@@ -52,10 +52,12 @@
                 <icon class="fr-tray-glyph" name={battery.icon} size="18" />
                 <text aria-hidden="true" class="fr-tray-count" font-features="tnum">{battery.text}</text>
             </box>
-            <column class="fr-clock" title={date_label} aria-label={date_label}>
-                <text class="fr-clock-line" font-features="tnum">{clock}</text>
-                <text class="fr-clock-line" font-features="tnum">{date_short}</text>
-            </column>
+            <button class="fr-clock" ref="frClock" aria-haspopup="true" title={date_label} aria-label={clock_label}>
+                <column class="fr-clock-lines" aria-hidden="true">
+                    <text class="fr-clock-line" font-features="tnum">{clock}</text>
+                    <text class="fr-clock-line" font-features="tnum">{date_short}</text>
+                </column>
+            </button>
         </row>
 
         <popover class="fr-menu-shell" open={menu_open} anchor-ref="frStart" anchor="top-left" gravity="top-right" open-on="click" grab="click" onopenchange={onMenuOpenChange} aria-label={t("menu.label")}>
@@ -215,12 +217,16 @@
                 </column>
             </row>
         </popover>
+
+        <popover class="fr-calendar-shell" open={calendar_open} anchor-ref="frClock" anchor="top-right" gravity="top-left" open-on="click" grab="click" onopenchange={onCalendarOpenChange} aria-label={t("calendar.title")}>
+            <Calendar now={now} />
+        </popover>
     </row>
 </template>
 
 <script lang="luau">
 local Switcher = require("@mesh/profile-switcher")
-
+local Calendar = require("./calendar.mesh")
 
 local apps = require("mesh.apps")
 local workspaces = require("@mesh/workspaces/model")
@@ -238,6 +244,7 @@ local RESULTS = 9
 local MENU_ROWS = 9
 
 menu_open = false
+calendar_open = false
 all_open = false
 power_open = false
 shells_open = false
@@ -461,6 +468,11 @@ task.every(60000, function() now = os.time() end, { align = "minute" })
 clock = computed(function() return mesh.locale.format_time(now) end)
 date_short = computed(function() return mesh.locale.format_date(now, "short") end)
 date_label = computed(function() return mesh.locale.format_date(now, "full") end)
+clock_label = computed(function() return clock .. ", " .. date_label end)
+
+function onCalendarOpenChange(event)
+    calendar_open = event ~= nil and event.open == true
+end
 
 function onMenuOpenChange(event)
     menu_open = event ~= nil and event.open == true
@@ -734,13 +746,25 @@ end
     .fr-tray-switcher { width: 24px; height: 24px; }
 
     .fr-clock {
-        padding: 0 4px 0 8px;
-        gap: 1px;
+        height: 40px;
+        padding: 0 6px;
         flex-shrink: 0;
         align-items: center;
+        justify-content: center;
+        border-width: 0;
+        border-radius: 3px;
+        background: transparent;
+        transition: none;
     }
 
+    .fr-clock:hover,
+    .fr-clock:focus-visible,
+    .fr-clock:expanded { background: var(--frost-hover); }
+    .fr-clock-lines { gap: 1px; align-items: center; }
+
     .fr-clock-line { font-size: 12px; color: var(--frost-ink); }
+
+    .fr-calendar-shell { padding: 12px 0 8px 12px; background: transparent; }
 
     .fr-menu-shell {
         padding: 0;

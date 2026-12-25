@@ -171,3 +171,17 @@ test("the desktop shows pinned applications and the settings shortcut", function
     h.expect(ui:query({ role = "button", name = "Settings" })).exists()
     h.expect(ui:diagnostics()).count(0)
 end)
+
+test("the clock opens a calendar that steps through the months", function(h)
+    local ui = mount(h)
+    ui:find({ ref = "frClock" }):tap()
+    h.advance(300)
+    h.expect(ui:all({ class = "fr-cal-today" })).count(1)
+    h.expect(ui:find({ class = "fr-cal-time" })).exists()
+    local title = ui:find({ class = "fr-cal-title" }).text
+    ui:find({ role = "button", name = "Next month" }):click()
+    h.expect(ui:find({ class = "fr-cal-title" }).text == title).falsy()
+    ui:find({ role = "button", name = "Previous month" }):click()
+    h.expect(ui:find({ class = "fr-cal-title" }).text).equals(title)
+    h.expect(ui:diagnostics()).count(0)
+end)

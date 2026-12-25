@@ -55,5 +55,8 @@
   "gadget.system": "System",
   "gadget.cpu": "Processor",
   "gadget.memory": "Memory",
-  "gadget.disk": "Disk"
+  "gadget.disk": "Disk",
+  "calendar.title": "Date and time",
+  "calendar.previous": "Previous month",
+  "calendar.next": "Next month"
 }

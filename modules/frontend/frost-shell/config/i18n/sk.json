@@ -55,5 +55,8 @@
   "gadget.system": "Systém",
   "gadget.cpu": "Procesor",
   "gadget.memory": "Pamäť",
-  "gadget.disk": "Disk"
+  "gadget.disk": "Disk",
+  "calendar.title": "Dátum a čas",
+  "calendar.previous": "Predchádzajúci mesiac",
+  "calendar.next": "Nasledujúci mesiac"
 }
