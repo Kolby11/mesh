@@ -569,6 +569,28 @@ impl FrontendSurfaceComponent {
                         self.invalidate_text_state();
                     }
                 }
+                "commit_value" => {
+                    if let Some(key) = ref_keys.get(&action.target).cloned() {
+                        let value = action
+                            .args
+                            .as_array()
+                            .and_then(|values| values.first())
+                            .cloned()
+                            .unwrap_or_default();
+                        requests.extend(self.commit_user_value(tree, &key, &value)?);
+                    }
+                }
+                "step" => {
+                    if let Some(key) = ref_keys.get(&action.target).cloned() {
+                        let steps = action
+                            .args
+                            .as_array()
+                            .and_then(|values| values.first())
+                            .and_then(serde_json::Value::as_f64)
+                            .unwrap_or(0.0);
+                        requests.extend(self.step_slider(tree, &key, steps)?);
+                    }
+                }
                 "click" => {
                     // `refs.x:click()` synthesizes a click on the live node through
                     // the same dispatch a real pointer release uses.

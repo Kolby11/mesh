@@ -23,8 +23,12 @@ This workspace keeps browser-like concerns split by crate:
   lower-level surface configuration and host contracts without depending on shell.
 - `mesh-core-animation` owns easing, interpolation, transitions, and keyframes.
 - `mesh-core-interaction` queries `WidgetNode` trees for hit testing, focus, tooltip, and scroll behavior.
-- `mesh-core-render` paints `WidgetNode` trees into `PixelBuffer`s.
+- `mesh-core-render` paints `WidgetNode` trees into `PixelBuffer`s and converts
+  frame snapshots into AccessKit tree updates. It talks to no bus.
 - `mesh-core-presentation` presents `PixelBuffer`s and normalizes surface input events.
+  It also owns the AT-SPI adapter (`accesskit_unix`, the only crate that
+  brings D-Bus into the presentation path) and reduces assistive-technology
+  requests to actions, as it reduces compositor events to input.
 - `mesh-core-surface-policy` owns role-field metadata plus the policy compiler
   that produces declared contracts, effective snapshots, and typed transition
   plans for surface policy consumers.

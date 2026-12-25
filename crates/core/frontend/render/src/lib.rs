@@ -19,15 +19,16 @@ mod parley_adapter;
 #[cfg(feature = "renderer-anyrender")]
 mod anyrender_adapter;
 
-#[cfg(feature = "renderer-accesskit")]
 mod accesskit_adapter;
 
 pub mod proof;
 pub mod render_object;
 pub mod surface;
 
-#[cfg(feature = "renderer-accesskit")]
-pub use accesskit_adapter::build_accesskit_runtime_update;
+pub use accesskit::{Action as AccessKitAction, TreeUpdate as AccessKitTreeUpdate};
+pub use accesskit_adapter::{
+    ACCESSIBILITY_WINDOW_NODE, AccessKitTreePublisher, PromotedSubtree, SemanticSource,
+};
 pub use device_damage::{DeviceDamage, MAX_DEVICE_DAMAGE_RECTS};
 pub use display_list::{
     BackdropBlurPolicy, DamageRect, DisplayBatchBarrierCounts, DisplayListClip, DisplayListMetrics,

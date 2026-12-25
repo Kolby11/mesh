@@ -1418,7 +1418,9 @@ fn semantic_fields(
     if before.info.keyboard_shortcut != after.info.keyboard_shortcut {
         fields.push(SemanticField::KeyboardShortcut);
     }
-    if before.info.focusable != after.info.focusable {
+    if before.info.focusable != after.info.focusable
+        || before.info.activatable != after.info.activatable
+    {
         fields.push(SemanticField::Focusability);
     }
     if before.info.focused != after.info.focused {
@@ -1431,6 +1433,7 @@ fn semantic_fields(
         || before.info.set_size != after.info.set_size
         || before.info.position_in_set != after.info.position_in_set
         || before.info.orientation != after.info.orientation
+        || before.info.level != after.info.level
     {
         fields.push(SemanticField::State);
     }

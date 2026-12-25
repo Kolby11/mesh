@@ -230,6 +230,7 @@ keeps the session locked and still accepts the password; Enter submits.
 | `MESH_IPC_SOCKET` | Overrides the Unix IPC socket path |
 | `MESH_BACKEND` | Forces a presentation backend: `layer-shell`, `dev-window`, or `testing` (in memory, no display; used by `mesh-shell test`) |
 | `MESH_RENDER_GPU` | `0` paints every surface on the CPU and presents SHM buffers |
+| `MESH_ACCESSIBILITY` | `0` publishes no accessibility tree on the AT-SPI bus ([09 §3](../spec/09-accessibility.md#3-accesskit-integration)) |
 | `MESH_GPU_INJECT_FAULT` | Test hook: `stall:<render>:<ms>` or `error:<render>` plants one fault in the scene worker ([GPU fault recovery](../renderer-ownership.md#gpu-fault-recovery)) |
 | `MESH_APP_LAUNCH_WRAPPER` | Command prefixed to every app launch, split on whitespace (for example `uwsm app --`) |
 | `RUST_LOG` | Controls tracing filters through `tracing-subscriber` |

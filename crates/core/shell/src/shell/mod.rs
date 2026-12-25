@@ -84,6 +84,7 @@ pub(super) use mesh_core_frontend_runtime::locale::{
     locale_service_payload, resolve_manifest_text,
 };
 
+mod accessibility;
 mod backend;
 use mesh_core_frontend_runtime::component;
 #[cfg(test)]
@@ -801,6 +802,9 @@ pub struct Shell {
     debug_overlay: DebugOverlay,
     active_key_modifiers: KeyModifiers,
     keyboard_focus_surface: Option<SurfaceId>,
+    /// Accessibility publication; `None` when the presentation backend has
+    /// no platform to publish to.
+    accessibility: Option<accessibility::AccessibilityPublisher>,
     /// Surface that held the keyboard when the keybind help window opened; its
     /// bindings are listed first.
     keybind_help_context: Option<SurfaceId>,

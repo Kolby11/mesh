@@ -1,5 +1,5 @@
 pub const CURRENT_RENDERER_AUTHORITY: &str = "mesh-software-renderer";
-pub const RENDERER_LIBRARY_STATUS_COUNT: usize = 5;
+pub const RENDERER_LIBRARY_STATUS_COUNT: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RendererLibraryStatus {
@@ -24,13 +24,6 @@ pub fn renderer_library_statuses() -> [RendererLibraryStatus; RENDERER_LIBRARY_S
             feature: "renderer-parley",
             role: "text",
             enabled: cfg!(feature = "renderer-parley"),
-            default_authority: CURRENT_RENDERER_AUTHORITY,
-        },
-        RendererLibraryStatus {
-            id: "accesskit",
-            feature: "renderer-accesskit",
-            role: "accessibility",
-            enabled: cfg!(feature = "renderer-accesskit"),
             default_authority: CURRENT_RENDERER_AUTHORITY,
         },
         RendererLibraryStatus {
@@ -77,10 +70,6 @@ mod tests {
         assert_eq!(
             status_for("parley").enabled,
             cfg!(feature = "renderer-parley")
-        );
-        assert_eq!(
-            status_for("accesskit").enabled,
-            cfg!(feature = "renderer-accesskit")
         );
         assert_eq!(
             status_for("anyrender").enabled,

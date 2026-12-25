@@ -2255,11 +2255,20 @@ pub trait ShellComponent: Send {
     fn last_widget_tree(&self) -> Option<&WidgetNode> {
         None
     }
+    /// The last finalized frame, whose semantic projection is what assistive
+    /// technology is shown. Borrowed, so asking every turn costs nothing.
+    fn semantic_frame(&self) -> Option<&FrameSnapshot> {
+        None
+    }
     /// Apply an element action (`click`, `focus`, `blur`, `set_value`,
     /// `scroll_into_view`, `scroll_to`) to the node whose `_mesh_key` is
     /// `node_key`, through the same paths a script's `refs.<name>` action
     /// takes. `args` is the action's positional arguments as a JSON array.
     /// `None` when this component has no such node in its last tree.
+    ///
+    /// Two further actions are user edits rather than script writes, so they
+    /// run the element's handlers: `commit_value` sets a slider's or an
+    /// editable input's value, and `step` moves a slider by a number of steps.
     fn apply_element_action(
         &mut self,
         _node_key: &str,

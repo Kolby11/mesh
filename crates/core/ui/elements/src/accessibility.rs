@@ -143,6 +143,9 @@ pub struct AccessibilityInfo {
     pub label: Option<String>,
     pub description: Option<String>,
     pub focusable: bool,
+    /// The node runs a handler of its own when activated (`onclick` or
+    /// `onactivate`), so activating it does something.
+    pub activatable: bool,
     pub focused: bool,
     /// True when author, ARIA, or resolved style state removes this node from
     /// the semantic tree. The node remains in the live widget tree so layout,
@@ -170,6 +173,7 @@ impl Default for AccessibilityInfo {
             label: None,
             description: None,
             focusable: false,
+            activatable: false,
             focused: false,
             hidden: false,
             visible: true,
@@ -931,6 +935,9 @@ fn normalized_info(
     {
         info.focusable = true;
     }
+    info.activatable = !hidden
+        && (node.event_handlers.contains_key("click")
+            || node.event_handlers.contains_key("activate"));
     info.focused = live_accessibility_focus(node);
     info.hidden = hidden;
     info.visible = !hidden;
