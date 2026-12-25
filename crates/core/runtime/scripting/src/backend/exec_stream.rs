@@ -8,13 +8,15 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
-use std::process::Stdio;
+use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use super::child_spawn::Helper;
 use crate::policy::{ResourceBudget, ResourceLimit};
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
-use tokio::process::{Child, ChildStderr, Command};
+use tokio::io::unix::AsyncFd;
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader, Interest};
+use tokio::net::unix::pipe;
 use tokio::sync::{Notify, oneshot};
 use tokio::task::JoinHandle;
 
@@ -517,32 +519,31 @@ pub(crate) fn spawn_stream_with_launch_program(
     let executor = tokio::runtime::Handle::try_current()
         .map_err(|_| std::io::Error::other("exec_stream requires a Tokio runtime"))?;
     let stream = state.register(program, args)?;
-    let mut command = Command::new(&launch_program);
-    if let Some(value) = locale.lc_all() {
-        command.env(super::exec::CHILD_LOCALE.0, value);
+    let started = super::child_spawn::HelperCommand {
+        program: &launch_program,
+        argv0: &argv0,
+        args: stream.args(),
+        env: locale
+            .lc_all()
+            .map(|value| (super::exec::CHILD_LOCALE.0, value)),
+        process_group: false,
     }
-    command
-        .args(stream.args())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .stdin(Stdio::null())
-        .kill_on_drop(true);
-    configure_argv0(&mut command, &argv0);
-    let mut child = match super::child_spawn::spawn_tokio(command, executor.clone()) {
-        Ok(child) => child,
+    .spawn()
+    .and_then(|(helper, output)| {
+        let _runtime = executor.enter();
+        Ok((
+            StreamChild::new(helper)?,
+            pipe::Receiver::from_owned_fd(output.stdout)?,
+            pipe::Receiver::from_owned_fd(output.stderr)?,
+        ))
+    });
+    let (child, stdout, stderr) = match started {
+        Ok(started) => started,
         Err(error) => {
             state.resources.release_child();
             return Err(error);
         }
     };
-    let stdout = child.stdout.take().ok_or_else(|| {
-        state.resources.release_child();
-        std::io::Error::other("subprocess stdout was not piped")
-    })?;
-    let stderr = child.stderr.take().ok_or_else(|| {
-        state.resources.release_child();
-        std::io::Error::other("subprocess stderr was not piped")
-    })?;
     let (stop_tx, stop_rx) = oneshot::channel();
     let accounted = Arc::new(AtomicBool::new(false));
     let task_state = Arc::clone(state);
@@ -575,19 +576,33 @@ pub(crate) fn spawn_stream_with_launch_program(
     Ok(stream)
 }
 
-fn configure_argv0(command: &mut Command, argv0: &str) {
-    #[cfg(unix)]
-    command.arg0(argv0);
-    #[cfg(not(unix))]
-    let _ = (command, argv0);
+/// A stream's helper, waited for through its pidfd.
+struct StreamChild {
+    helper: Helper,
+    exit: AsyncFd<OwnedFd>,
+}
+
+impl StreamChild {
+    fn new(helper: Helper) -> std::io::Result<Self> {
+        let exit = helper.clone_exit_fd()?;
+        Ok(Self {
+            helper,
+            exit: AsyncFd::with_interest(exit, Interest::READABLE)?,
+        })
+    }
+
+    async fn wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
+        let _exited = self.exit.readable().await?;
+        self.helper.wait()
+    }
 }
 
 async fn run_stream(
     state: Arc<StreamState>,
     stream: StreamHandle,
-    mut child: Child,
-    stdout: tokio::process::ChildStdout,
-    stderr: ChildStderr,
+    mut child: StreamChild,
+    stdout: pipe::Receiver,
+    stderr: pipe::Receiver,
     mut stop_rx: oneshot::Receiver<()>,
 ) {
     let stdout_state = Arc::clone(&state);
@@ -610,7 +625,7 @@ async fn run_stream(
             _ = &mut stop_rx => {
                 stop_requested = true;
                 stream.set_status(StreamStatus::Stopping);
-                let _ = child.start_kill();
+                child.helper.kill();
             }
         }
     };
@@ -727,7 +742,7 @@ pub(super) async fn read_lines<R: AsyncRead + Unpin>(
 async fn read_stderr(
     state: Arc<StreamState>,
     stream: StreamHandle,
-    stderr: ChildStderr,
+    stderr: pipe::Receiver,
 ) -> std::io::Result<String> {
     let mut reader = BufReader::new(stderr);
     let mut output = Vec::new();

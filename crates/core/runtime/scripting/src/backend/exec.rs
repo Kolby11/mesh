@@ -4,13 +4,9 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command as StdCommand, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
-
-#[cfg(unix)]
-use std::os::unix::process::CommandExt;
 
 /// How long pipes are still read once the direct child has exited or been
 /// killed. A descendant that keeps a pipe open longer loses the rest of its
@@ -518,28 +514,15 @@ fn run_bounded_command(
     timeout: Duration,
     cancel: &AtomicBool,
 ) -> std::io::Result<ExecOutcome> {
-    let mut command = StdCommand::new(program);
-    if let Some(value) = locale.lc_all() {
-        command.env(CHILD_LOCALE.0, value);
+    let (mut child, output) = super::child_spawn::HelperCommand {
+        program,
+        argv0,
+        args,
+        env: locale.lc_all().map(|value| (CHILD_LOCALE.0, value)),
+        process_group: true,
     }
-    command
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    configure_argv0(&mut command, argv0);
-    configure_process_group(&mut command);
-    let mut child = super::child_spawn::spawn_std(command)?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| std::io::Error::other("stdout was not piped"))?;
-    let stderr = child
-        .stderr
-        .take()
-        .ok_or_else(|| std::io::Error::other("stderr was not piped"))?;
-    let mut pipes = [OutputPipe::new(stdout.into())?, OutputPipe::new(stderr.into())?];
-    let exit = ExitWaiter::new(&child);
+    .spawn()?;
+    let mut pipes = [OutputPipe::new(output.stdout)?, OutputPipe::new(output.stderr)?];
     let started = Instant::now();
     let mut remaining_output = output_limit;
     let mut overflowed = false;
@@ -560,7 +543,7 @@ fn run_bounded_command(
             status = match stop {
                 Some(stop) => {
                     termination = stop;
-                    terminate_child(&mut child);
+                    child.kill();
                     Some(child.wait()?)
                 }
                 None => child.try_wait()?,
@@ -576,9 +559,11 @@ fn run_bounded_command(
                 Some(remaining) if !remaining.is_zero() => remaining,
                 _ => break,
             },
-            None => exit.interval(timeout.saturating_sub(started.elapsed())),
+            None => CANCEL_CHECK
+                .min(timeout.saturating_sub(started.elapsed()))
+                .max(MIN_POLL),
         };
-        let exit_fd = if status.is_none() { exit.fd() } else { None };
+        let exit_fd = status.is_none().then(|| child.exit_fd());
         poll_output(&pipes, exit_fd, wait);
         for pipe in &mut pipes {
             let read = pipe.read_available(remaining_output);
@@ -617,43 +602,10 @@ fn run_bounded_command(
     })
 }
 
-fn configure_argv0(command: &mut StdCommand, argv0: &str) {
-    #[cfg(unix)]
-    command.arg0(argv0);
-}
-
-/// Wakes the command loop when the child exits. A pidfd is polled with the
-/// pipes; without one the loop falls back to short `try_wait` probes.
-struct ExitWaiter(Option<std::os::fd::OwnedFd>);
-
-impl ExitWaiter {
-    const CANCEL_CHECK: Duration = Duration::from_millis(20);
-    const PROBE: Duration = Duration::from_millis(1);
-
-    fn new(child: &std::process::Child) -> Self {
-        use std::os::fd::FromRawFd;
-        // SAFETY: pidfd_open takes a pid and flags and returns a new
-        // descriptor or -1; the descriptor is owned here and nowhere else.
-        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, child.id() as libc::pid_t, 0) };
-        Self((fd >= 0).then(|| unsafe { std::os::fd::OwnedFd::from_raw_fd(fd as i32) }))
-    }
-
-    fn fd(&self) -> Option<std::os::fd::RawFd> {
-        use std::os::fd::AsRawFd;
-        self.0.as_ref().map(AsRawFd::as_raw_fd)
-    }
-
-    /// How long one poll may sleep while the child runs, so cancellation and
-    /// the deadline are still observed.
-    fn interval(&self, remaining: Duration) -> Duration {
-        let step = if self.0.is_some() {
-            Self::CANCEL_CHECK
-        } else {
-            Self::PROBE
-        };
-        step.min(remaining).max(Self::PROBE)
-    }
-}
+/// How long one poll may sleep while the child runs, so cancellation and the
+/// deadline are still observed.
+const CANCEL_CHECK: Duration = Duration::from_millis(20);
+const MIN_POLL: Duration = Duration::from_millis(1);
 
 /// One nonblocking output pipe and the bytes kept from it. Closed at EOF, on
 /// a read error, or when dropped with the command.
@@ -748,7 +700,7 @@ fn poll_output(pipes: &[OutputPipe], exit: Option<std::os::fd::RawFd>, wait: Dur
     // SAFETY: `fds` holds valid pollfds for the duration of the call.
     let ready = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, millis) };
     if ready < 0 {
-        std::thread::sleep(ExitWaiter::PROBE);
+        std::thread::sleep(MIN_POLL);
     }
 }
 
@@ -761,30 +713,6 @@ fn append_diagnostic(stdout: &mut Vec<u8>, stderr: &mut Vec<u8>, limit: usize, d
     let available = remaining.saturating_sub(separator.len());
     stderr.extend_from_slice(&separator[..separator.len().min(remaining)]);
     stderr.extend_from_slice(&diagnostic[..diagnostic.len().min(available)]);
-}
-
-fn configure_process_group(command: &mut StdCommand) {
-    #[cfg(unix)]
-    unsafe {
-        command.pre_exec(|| {
-            if libc::setpgid(0, 0) == -1 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-}
-
-fn terminate_child(child: &mut Child) {
-    #[cfg(unix)]
-    if let Ok(pid) = i32::try_from(child.id()) {
-        // The child puts itself in a fresh process group before exec. Killing
-        // the group prevents `sh -c` descendants from retaining our pipes.
-        unsafe {
-            let _ = libc::kill(-pid, libc::SIGKILL);
-        }
-    }
-    let _ = child.kill();
 }
 
 fn exec_outcome_to_lua(lua: &Lua, outcome: ExecOutcome) -> mlua::Result<LuaValue> {
