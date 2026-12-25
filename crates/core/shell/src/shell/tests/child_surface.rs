@@ -1582,10 +1582,10 @@ fn a_change_made_while_a_popup_waits_for_its_frame_is_painted_afterwards() {
             // One keystroke: a single parent render, then nothing to do.
             let mut state = state.lock().unwrap();
             state.paint_generation = Some(generation);
-            state.idle = false;
+            state.clean = false;
         }
         shell.render_components().unwrap();
-        state.lock().unwrap().idle = true;
+        state.lock().unwrap().clean = true;
         let renders = state.lock().unwrap().render_calls;
         shell.render_components().unwrap();
         assert_eq!(paints(), before, "the popup still owns its last frame");
