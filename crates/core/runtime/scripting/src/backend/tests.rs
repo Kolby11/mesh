@@ -6410,7 +6410,8 @@ fn weather_refresh_with_older_settings_cannot_replace_the_latest_forecast() {
         )
         .exec()
         .unwrap();
-    let initial = ctx.call_init().unwrap().unwrap();
+    ctx.call_init().unwrap();
+    let initial = ctx.run_poll().unwrap().unwrap();
     assert_eq!(initial["unit"], "C");
     assert_eq!(initial["available"], true);
     assert_eq!(initial["feels_like"], 0);
@@ -8096,7 +8097,7 @@ fn bundled_providers_pass_their_mocked_host_checks() {
         ("upower-power", "monitor-reopens"),
         ("power-profiles-daemon", "monitor-reopens"),
         ("pulseaudio-audio", "pulse-reconnect"),
-        ("open-meteo-weather", "first-poll-after-start"),
+        ("open-meteo-weather", "weather-start"),
         ("sysfs-hardware", "first-poll-after-start"),
         ("wpctl-audio-devices", "first-poll-after-start"),
         ("proc-system", "system-first-sample"),

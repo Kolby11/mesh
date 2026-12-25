@@ -1881,6 +1881,7 @@ impl Shell {
             keybind_help_context: None,
             last_keybind_payload: None,
             packages_state_inputs: None,
+            profile_summaries: Default::default(),
             installed_runtime: super::runtime_compat::InstalledRuntime::capture(),
             restart_requested: false,
             started_backend_sources: HashMap::new(),

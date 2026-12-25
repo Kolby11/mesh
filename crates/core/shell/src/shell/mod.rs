@@ -100,6 +100,7 @@ mod module_health;
 mod output_placement;
 mod package;
 mod profile;
+mod profile_summaries;
 mod resource_explanation;
 #[cfg(test)]
 mod replay_hooks;
@@ -813,6 +814,7 @@ pub struct Shell {
     /// snapshot was built from; its module details resolve labels and prop
     /// schemas against both.
     packages_state_inputs: Option<(u64, u64, Option<u32>)>,
+    profile_summaries: profile_summaries::ProfileSummaries,
     installed_runtime: runtime_compat::InstalledRuntime,
     /// Set by a user's restart request; read after [`Shell::run`] returns.
     restart_requested: bool,

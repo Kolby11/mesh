@@ -1768,6 +1768,23 @@ fn live_reconcile_reads_the_graph_on_a_worker_and_activates_the_result() {
     assert_eq!(details["first"]["composition"], "@test/first-shell");
     assert_eq!(details["second"]["composition"], "@test/second-shell");
     assert_eq!(details["first"]["theme"], shell.theme.active().id);
+
+    // Only an edited profile is resolved again.
+    let resolved = shell.profile_summaries.resolved;
+    shell.sync_packages_service_state().unwrap();
+    assert_eq!(shell.profile_summaries.resolved, resolved);
+    let second = dir.path().join("profiles/second.json");
+    let original = fs::read_to_string(&second).unwrap();
+    fs::write(&second, "{ not a profile").unwrap();
+    shell.sync_packages_service_state().unwrap();
+    assert_eq!(shell.profile_summaries.resolved, resolved + 1);
+    let packages = &shell.latest_service_state["mesh.packages"].state;
+    assert!(packages["profile_details"].get("second").is_none());
+    assert_eq!(packages["profiles"], serde_json::json!(["first", "second"]));
+    fs::write(&second, original).unwrap();
+    shell.sync_packages_service_state().unwrap();
+    let details = &shell.latest_service_state["mesh.packages"].state["profile_details"];
+    assert_eq!(details["second"]["composition"], "@test/second-shell");
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     shell.file_watcher_tx = Some(tx);
     fs::write(dir.path().join("active-profile"), "second\n").unwrap();

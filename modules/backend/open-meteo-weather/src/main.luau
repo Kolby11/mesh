@@ -7,6 +7,8 @@
 local FORECAST_POINTS = 4
 local FORECAST_DAYS = 7
 local RETRY_MS = 60000
+-- How old a stored forecast may be and still be shown as current conditions.
+local KEEP_SECONDS = 3600
 
 state = {
     available = false, location = "", temperature = 0, feels_like = 0,
@@ -145,48 +147,66 @@ local function fetch_forecast()
 end
 
 local latest_request = 0
--- What the forecast fetched by `start` was asked for. The host polls right
--- after `start`, and that poll must not repeat the request.
-local started_with = nil
+-- Settings the published forecast was asked for.
+local fetched_with = nil
 
 local function request_key()
     local config = settings()
     local parts = {}
-    for _, name in { "latitude", "longitude", "location", "unit", "forecast_step_hours", "interval_minutes" } do
+    for _, name in { "latitude", "longitude", "location", "unit", "forecast_step_hours" } do
         parts[#parts + 1] = tostring(config[name])
     end
     return table.concat(parts, "\n")
 end
 
-local function refresh()
-    started_with = nil
+local function interval_seconds()
+    return math.max(5, tonumber(settings().interval_minutes) or 15) * 60
+end
+
+local function refresh(self)
     latest_request += 1
-    local request = latest_request
+    local request, key = latest_request, request_key()
     local forecast = fetch_forecast()
     -- A manual refresh and a settings-triggered poll can await HTTP concurrently.
     if request == latest_request then
-        if forecast then state = forecast end
-        local minutes = math.max(5, tonumber(settings().interval_minutes) or 15)
-        mesh.service.set_poll_interval(forecast and minutes * 60000 or RETRY_MS)
+        if forecast then
+            state, fetched_with = forecast, key
+            self.storage.forecast = { key = key, state = forecast }
+        end
+        mesh.service.set_poll_interval(forecast and interval_seconds() * 1000 or RETRY_MS)
     end
     return forecast ~= nil
 end
 
+-- Seconds until the published forecast is due again; nil when it is due now.
+local function fresh_for()
+    if fetched_with ~= request_key() then return nil end
+    local age = os.time() - state.updated_at
+    local remaining = interval_seconds() - age
+    return age >= 0 and remaining > 0 and remaining or nil
+end
+
+-- Publishes the last forecast without waiting for the network: a profile
+-- switch waits for its providers to start. The host polls right after this.
 function start(self)
-    local key = request_key()
-    refresh()
-    started_with = key
+    local saved = self.storage.forecast
+    if type(saved) ~= "table" or type(saved.state) ~= "table" or saved.key ~= request_key() then return end
+    local age = os.time() - (tonumber(saved.state.updated_at) or 0)
+    if age >= 0 and age < KEEP_SECONDS then
+        state, fetched_with = saved.state, saved.key
+    end
 end
 
 function on_poll(self)
-    if started_with == request_key() then
-        started_with = nil
+    local remaining = fresh_for()
+    if remaining then
+        mesh.service.set_poll_interval(remaining * 1000)
         return
     end
-    refresh()
+    refresh(self)
 end
 
 function on_command_refresh(self)
-    local ok = refresh()
+    local ok = refresh(self)
     return { ok = ok, error = ok and "" or "forecast request failed" }
 end

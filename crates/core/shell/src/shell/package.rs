@@ -27,6 +27,7 @@ impl Shell {
             tracing::warn!("failed to list installed profiles: {error}");
             Vec::new()
         });
+        let profile_details = self.profile_details(&paths, &profiles);
         let kinds = self
             .installed_module_graph
             .iter()
@@ -44,7 +45,7 @@ impl Shell {
             .map(|(interface, slot)| (interface, &slot.provider_id))
             .collect::<std::collections::BTreeMap<_, _>>();
         let payload = serde_json::json!({
-            "profile_details": self.profile_details(&paths, &profiles),
+            "profile_details": profile_details,
             "profiles": profiles,
             "active_profile": self.active_profile_id.as_deref().unwrap_or_default(),
             "modules": modules,
@@ -59,7 +60,7 @@ impl Shell {
     }
 
     fn profile_details(
-        &self,
+        &mut self,
         paths: &mesh_core_module::package::ProfilePaths,
         profiles: &[String],
     ) -> serde_json::Value {
@@ -70,20 +71,17 @@ impl Shell {
             .map(|store| store.namespace(mesh_core_config::SHELL_NAMESPACE))
             .unwrap_or_default();
         let mut details = serde_json::Map::new();
+        self.profile_summaries.refresh(paths, profiles, graph);
         for id in profiles {
             // Keep broken presets selectable so switching can explain the failure.
-            let Ok(profile) = paths
-                .load(id)
-                .and_then(|profile| super::discovery::resolve_profile(&profile, graph))
-            else {
+            let Some(profile) = self.profile_summaries.get(id) else {
                 continue;
             };
             let theme = profile
-                .settings
-                .get(mesh_core_config::SHELL_NAMESPACE)
-                .and_then(|shell| shell["theme"]["active"].as_str())
+                .theme
+                .as_deref()
                 .or_else(|| shared["theme"]["active"].as_str())
-                .or(profile.resources.theme.as_deref());
+                .or(profile.recommended_theme.as_deref());
             let theme = if self.active_profile_id.as_ref() == Some(id) {
                 Some(self.theme.active().id.as_str())
             } else {
@@ -93,7 +91,7 @@ impl Shell {
             details.insert(
                 id.clone(),
                 serde_json::json!({
-                    "composition": profile.from.as_ref().map(|source| &source.module),
+                    "composition": profile.composition,
                     "theme": descriptor.map(|item| item.id.as_str()).or(theme),
                     "theme_label": descriptor.and_then(|item| item.label.as_deref()),
                 }),
