@@ -803,7 +803,7 @@ mod tests {
             .get_mut("0.3.0")
             .unwrap()
             .digest = "sha256:0000".into();
-        let error = install(&tampered).unwrap_err();
+        let error = install(&tampered).err().unwrap();
         assert!(error.contains("does not match the registry"), "{error}");
         assert_eq!(fs::read_dir(config.join("modules")).unwrap().count(), 0);
         assert!(!config.join("mesh.lock").exists());
