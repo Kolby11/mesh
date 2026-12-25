@@ -1,13 +1,13 @@
 {
   "name": "@mesh/system-interface",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Live system load contract: processor, graphics, memory, disk, temperature and network throughput.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.system",
-      "version": "1.5",
+      "version": "1.6",
       "domain": "system",
       "relationship": "base",
       "contract": {
@@ -27,6 +27,11 @@
             "type": "float?",
             "minimum": 0,
             "description": "Mean reported frequency in MHz across logical processors with a valid sample; absent when unknown"
+          },
+          "cpu_threads": {
+            "type": "int?",
+            "minimum": 1,
+            "description": "Logical processors online; absent when unknown"
           },
           "cpu_history": {
             "type": "float[]",

@@ -1,0 +1,211 @@
+<props>
+{ kind = { type = "enum", options = { "apps", "walls" }, default = "apps" } }
+</props>
+<template>
+    <column class="picker" onscroll={onScroll}>
+        <row class="heading">
+            <text class="accent">{">"}</text>
+            <icon class="accent" name={props.kind == "apps" and "applications-all" or "preferences-desktop-wallpaper"} size="18" />
+            <text class="accent grow">{t(props.kind)}</text>
+            <button class="plain" onclick={closePanel} aria-label={t("close")}><icon name="window-close" size="20" /></button>
+        </row>
+        <input class="query" ref="query" autofocus="true" value={query} oninput={onSearch} onkeydown={onKey} placeholder={t(props.kind .. ".search")} aria-label={t(props.kind .. ".search")} />
+        {#if props.kind == "walls"}
+            <row class="place">
+                <text>{t("directory")}</text>
+                <text class="path grow">{directory}</text>
+                <button class="plain" onclick={scan}><text>{t("scan")}</text></button>
+            </row>
+        {/if}
+        <box class="rule" />
+        <row class="grid">
+            {#for tile in tiles key={tile.id}}
+                <button class="tile" class:chosen={tile.id == chosen} onclick={onTile(tile.id)} aria-pressed={tile.id == chosen} aria-label={tile.name} title={tile.name}>
+                    {#if tile.image ~= ""}
+                        <image class="art" class:photo={props.kind == "walls"} src={tile.image} alt="" />
+                    {:else}
+                        <icon class="art" name={tile.icon} size="72" />
+                    {/if}
+                    <text class="name">{tile.name}</text>
+                </button>
+            {/for}
+            <text class="none" hidden={#tiles > 0}>{t(props.kind .. ".none")}</text>
+        </row>
+        <box class="rule" />
+        <row class="foot">
+            <text class="dim">{t("page", { page = page, pages = pages })}</text>
+            <box class="grow" />
+            <button class="plain" onclick={onUse} disabled={#tiles == 0}><text>{t(props.kind == "apps" and "open" or "apply")}</text></button>
+        </row>
+    </column>
+</template>
+<script lang="luau">
+local t = import("mesh.i18n","t")
+local has_apps, apps = pcall(require, "mesh.apps")
+local has_walls, wallpapers = pcall(require, "mesh.wallpapers")
+local has_theme, theme = pcall(require, "mesh.theme")
+local COLUMNS, PAGE = 4, 8
+-- Shell panels the app search also finds; `>` lists them alone.
+local COMMANDS = {
+    { panel = "wallpapers", label = "cmd.walls", icon = "preferences-desktop-wallpaper" },
+    { panel = "recorder", label = "cmd.recorder", icon = "media-record" },
+    { panel = "session", label = "cmd.session", icon = "system-shutdown" },
+    { panel = "settings", label = "cmd.settings", icon = "settings" },
+}
+onclose = nil
+onpanel = nil
+query = ""
+chosen = ""
+page = 1
+pages = 1
+tiles = {}
+directory = ""
+
+function closePanel() if onclose then onclose() end end
+
+local function commands(needle)
+    local found = {}
+    for _, command in COMMANDS do
+        local name = t(command.label)
+        if string.find(string.lower(name), needle, 1, true) then
+            table.insert(found, { id = ">" .. command.panel, name = name, icon = command.icon, image = "", rank = 1 })
+        end
+    end
+    return found
+end
+
+local function app_matches(needle)
+    if string.sub(needle, 1, 1) == ">" then
+        return commands((string.gsub(string.sub(needle, 2), "^%s+", "")))
+    end
+    local found = needle ~= "" and commands(needle) or {}
+    local source = has_apps and (#apps.installed > 0 and apps.installed or apps.apps) or {}
+    for _, app in source do
+        local name = app.name or app.id
+        local at = string.find(string.lower(name), needle, 1, true)
+        if at then
+            local icon = app.icon or ""
+            table.insert(found, { id = app.id, name = name, icon = "application-x-executable",
+                image = string.sub(icon, 1, 1) == "/" and icon or "", rank = at == 1 and 0 or 1 })
+        end
+    end
+    table.sort(found, function(a, b)
+        if a.rank ~= b.rank then return a.rank < b.rank end
+        local left, right = string.lower(a.name), string.lower(b.name)
+        if left ~= right then return left < right end
+        return a.id < b.id
+    end)
+    return found
+end
+
+local function wall_matches(needle)
+    local found = {}
+    for _, item in has_walls and wallpapers.wallpapers or {} do
+        if string.find(string.lower(item.name), needle, 1, true) then
+            table.insert(found, { id = item.path, name = item.name, icon = "preferences-desktop-wallpaper",
+                image = (item.thumbnail or "") ~= "" and item.thumbnail or item.path })
+        end
+    end
+    return found
+end
+
+local matches = computed(function()
+    local needle = string.lower(query)
+    return props.kind == "apps" and app_matches(needle) or props.kind == "walls" and wall_matches(needle) or {}
+end)
+
+local function index_of(id)
+    for index, item in matches() do
+        if item.id == id then return index end
+    end
+    return nil
+end
+
+effect(function()
+    local list = matches()
+    pages = math.max(1, math.ceil(#list / PAGE))
+    local index = index_of(chosen)
+    if not index then
+        -- A fresh wallpaper grid starts on the one in use.
+        index = props.kind == "walls" and query == "" and has_theme and index_of(theme.backdrop_image) or 1
+        chosen = list[index] and list[index].id or ""
+    end
+    page = math.ceil(index / PAGE)
+    local shown = {}
+    for at = (page - 1) * PAGE + 1, math.min(page * PAGE, #list) do table.insert(shown, list[at]) end
+    tiles = shown
+    directory = has_walls and (string.gsub(wallpapers.directory, "^/home/[^/]+", "~")) or ""
+end)
+
+local function move(step)
+    local list = matches()
+    if #list == 0 then return end
+    chosen = list[math.clamp((index_of(chosen) or 1) + step, 1, #list)].id
+end
+
+function onSearch(value)
+    query = tostring(value or "")
+    chosen = ""
+end
+function onScroll(event)
+    if event.delta.y < 0 then move(PAGE) elseif event.delta.y > 0 then move(-PAGE) end
+end
+function onKey(event)
+    local key = event.key
+    if key == "Enter" then onUse()
+    elseif key == "ArrowDown" then move(COLUMNS)
+    elseif key == "ArrowUp" then move(-COLUMNS)
+    elseif key == "PageDown" then move(PAGE)
+    elseif key == "PageUp" then move(-PAGE)
+    -- With text in the field the arrows belong to its caret.
+    elseif query == "" and key == "ArrowRight" then move(1)
+    elseif query == "" and key == "ArrowLeft" then move(-1)
+    end
+end
+
+function onUse()
+    if chosen == "" then return end
+    if props.kind == "walls" then
+        theme.set_backdrop_image(chosen)
+        closePanel()
+    elseif chosen == ">settings" then
+        closePanel()
+        mesh.shell.show_surface("@mesh/settings")
+    elseif string.sub(chosen, 1, 1) == ">" then
+        onpanel(string.sub(chosen, 2))
+    else
+        apps.activate(chosen)
+        closePanel()
+    end
+end
+-- One press opens an app; a wallpaper is chosen first and applied by a second
+-- press, Enter or Apply.
+function onTile(id)
+    local again = id == chosen
+    chosen = id
+    if props.kind == "apps" or again then onUse() end
+end
+function scan() wallpapers.refresh() end
+</script>
+<style>
+    .picker { width: 764px; max-width: 100%; height: auto; padding: 16px; gap: 10px; color: var(--prompt-ink); font-size: 16px; }
+    .heading, .place, .foot { width: 100%; height: 26px; gap: 14px; align-items: center; }
+    .grow { flex-grow: 1; min-width: 0; }
+    .accent { color: var(--prompt-accent); }
+    .dim, .path { color: var(--prompt-dim); font-size: 13px; }
+    .path { text-overflow: ellipsis; text-wrap: none; }
+    .plain { height: 26px; padding: 0 2px; border-radius: 6px; background: transparent; color: var(--prompt-accent); }
+    .plain:hover { background: var(--prompt-chosen); }
+    .plain:disabled { opacity: 0.45; }
+    .query { width: 100%; height: 28px; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--prompt-ink); font-size: 16px; box-shadow: none; outline: none; }
+    .query::placeholder { color: var(--prompt-dim); }
+    .rule { width: 100%; height: 1px; background: var(--prompt-rim); }
+    .grid { width: 100%; min-height: 438px; flex-wrap: wrap; gap: 8px; align-content: flex-start; align-items: flex-start; }
+    .tile { width: 177px; height: 215px; flex-direction: column; align-items: center; justify-content: space-between; gap: 6px; padding: 5px; border: 1px solid transparent; border-radius: 0; background: var(--prompt-tile); color: var(--prompt-ink); }
+    .tile:hover { border-color: var(--prompt-rim); }
+    .chosen { border-color: var(--prompt-accent); background: var(--prompt-chosen); color: var(--prompt-accent); }
+    .art { width: 72px; height: 72px; margin-top: 52px; object-fit: contain; color: var(--prompt-accent); }
+    .photo { width: 100%; height: 178px; margin-top: 0; object-fit: cover; }
+    .name { width: 100%; height: 20px; font-size: 12px; text-align: center; text-wrap: none; text-overflow: ellipsis; }
+    .none { width: 100%; color: var(--prompt-dim); }
+</style>

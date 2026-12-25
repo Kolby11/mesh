@@ -7737,7 +7737,7 @@ fn bundled_wpctl_audio_devices_reads_streams_without_their_ports() {
         .iter()
         .map(|stream| stream["name"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(streams, ["cava", "firefox"]);
+    assert_eq!(streams, ["firefox"]);
     let calls = ctx
         .ensure_lua()
         .unwrap()
@@ -7748,7 +7748,7 @@ fn bundled_wpctl_audio_devices_reads_streams_without_their_ports() {
     assert!(
         calls
             .iter()
-            .all(|call| call == "status nil" || call == "get-volume 107" || call == "get-volume 112"),
+            .all(|call| call == "status nil" || call == "get-volume 112"),
         "{calls:?}"
     );
 }

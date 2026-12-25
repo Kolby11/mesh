@@ -19,7 +19,9 @@
         "mesh.device": ">=1.0",
         "mesh.network": ">=1.0",
         "mesh.bluetooth": ">=1.0",
-        "mesh.recorder": ">=1.0"
+        "mesh.recorder": ">=1.0",
+        "mesh.input": ">=1.1",
+        "mesh.audio-devices": ">=1.0"
       },
       "capabilities": [
         "shell.surface",
@@ -44,7 +46,11 @@
         "service.device.read",
         "service.network.read",
         "service.bluetooth.read",
-        "service.recorder.read"
+        "service.recorder.read",
+        "service.input.read",
+        "service.input.control",
+        "service.audio-devices.read",
+        "service.audio-devices.control"
       ],
       "modules": {
         "@mesh/audio": ">=0.1.0",
@@ -60,7 +66,10 @@
         "@mesh/tray-interface": ">=0.1.0",
         "@mesh/profile-menu": ">=0.1.0",
         "@mesh/power-flyout": ">=0.1.0",
-        "@mesh/recorder-interface": ">=1.0"
+        "@mesh/recorder-interface": ">=1.0",
+        "@mesh/input-interface": ">=1.1",
+        "@mesh/keyboard-layout": ">=0.1.0",
+        "@mesh/audio-flyout": ">=0.1.0"
       },
       "resources": {
         "icons": [
@@ -75,6 +84,12 @@
           "media-skip-forward",
           "audio-volume-high",
           "notifications",
+          "notifications-unread",
+          "battery-caution-horizontal",
+          "battery-full-charging-horizontal",
+          "battery-full-horizontal",
+          "battery-good-horizontal",
+          "battery-low-horizontal",
           "battery-full",
           "wifi",
           "bluetooth",

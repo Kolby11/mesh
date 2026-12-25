@@ -9,7 +9,7 @@
             <box class="lock-layer lock-scrim" aria-hidden="true" />
         {/if}
         {#if props.forest}
-            <row class="identity"><icon name="lock" size="19" /><text>{displayName()}</text></row>
+            <row class="identity"><icon class="identity-glyph" name="lock" size="19" /><text>{user().name or ""}</text></row>
         {/if}
         {#if props.modern}
             <box class="notch"><icon name="lock" size="18" /></box>
@@ -60,31 +60,43 @@
             </box>
             <text hidden={props.forest or props.modern} class="user">{displayName()}</text>
             <row class="field-row">
+                {#if props.forest}
+                    <text class="prompt" aria-hidden="true">{promptText()}</text>
+                {/if}
                 <password
                     class="field"
                     class:field-error={hasError()}
                     ref="field"
                     value={password}
                     oninput={onInput}
+                    onfocus={onFieldFocus}
+                    onblur={onFieldBlur}
                     onkeydown={onKey}
-                    placeholder={props.forest and t("lock.password") or t("lock.placeholder")}
+                    placeholder={props.forest and "" or t("lock.placeholder")}
                     aria-label={t("lock.password")}
                     disabled={busy()}
                 />
-                <button class="submit" onclick={submit} disabled={busy()} title={t("lock.unlock")} aria-label={t("lock.unlock")}>
+                <button class="submit" hidden={props.forest and password == ""} onclick={submit} disabled={busy()} title={t("lock.unlock")} aria-label={t("lock.unlock")}>
                     <icon class="submit-glyph" name="go-next" size="20" />
                 </button>
             </row>
             {#if props.forest}
-                <row class="readouts">
-                    <icon name="input-keyboard" size="18" />
-                    <text>{localeLabel()}</text>
-                    <text>{t(lock.caps_lock and "lock.caps" or "lock.caps_off")}</text>
+                <box class="rule" class:rule-idle={not fieldFocused} class:rule-error={hasError()} aria-hidden="true" />
+                <row class="keyboard">
+                    {#if layoutName() ~= ""}
+                        <row class="layout" role="status" aria-label={t("lock.layout", { name = layoutName() })}>
+                            <icon name="input-keyboard" size="20" /><text>{layoutLabel()}</text>
+                        </row>
+                    {/if}
+                    <row class="caps-state" class:caps-on={lock.caps_lock} role="status" aria-label={t(lock.caps_lock and "lock.caps" or "lock.caps_off")}>
+                        <icon name="caps-lock" size="20" /><text>{t("lock.caps_lock")}</text>
+                        <text class="caps-value">{t(lock.caps_lock and "lock.on" or "lock.off")}</text>
+                    </row>
                 </row>
                 <row class="readouts">
-                    <icon name="computer" size="18" /><text>{cpuText}</text>
-                    <icon name="memory" size="18" /><text>{ramText}</text>
-                    <icon name="battery-full" size="18" /><text>{powerText}</text>
+                    <row class="readout" aria-label={t("lock.cpu", { value = cpuText })}><icon name="cpu" size="20" /><text>{cpuText}</text></row>
+                    <row class="readout" aria-label={t("lock.memory", { value = ramText })}><icon name="ram" size="20" /><text>{ramText}</text></row>
+                    <row class="readout" aria-label={t("lock.power", { value = powerText })}><icon name={powerIcon} size="20" /><text>{powerText}</text></row>
                 </row>
             {:else if lock.caps_lock}
                 <row class="caps" role="status">
@@ -119,10 +131,12 @@ local lock = require("mesh.session-lock")
 local media = require("@mesh/media/model")
 local notifications = require("@mesh/notifications/model")
 local theme = require("mesh.theme")
+local layout = require("@mesh/keyboard-layout/label")
 
 cpuText = "—"
 ramText = "—"
 powerText = "—"
+powerIcon = "battery-full-horizontal"
 if props.forest then
     local system = require("@mesh/system/model")
     local power = require("@mesh/power/model")
@@ -131,6 +145,7 @@ if props.forest then
         cpuText = cpu.available and cpu.text or "—"
         ramText = ram.available and ram.text or "—"
         powerText = cell.present and cell.text or t("lock.ac")
+        powerIcon = (cell.present and cell.icon or "battery-full-charging") .. "-horizontal"
     end)
 end
 
@@ -149,6 +164,7 @@ effect(function()
 end)
 
 password = ""
+fieldFocused = false
 shaking = false
 clock_now = os.time()
 wait_seconds = 0
@@ -259,7 +275,13 @@ function message()
     return ""
 end
 
-function localeLabel() return mesh.locale.current() end
+function layoutName()
+    return lock.keyboard_layout or ""
+end
+
+function layoutLabel()
+    return layout.short(layoutName())
+end
 
 function timeText()
     return mesh.locale.format_time(clock_now)
@@ -277,7 +299,7 @@ function clockLabel()
     return dateText() .. ", " .. timeText()
 end
 
-local function user()
+function user()
     return type(lock.user) == "table" and lock.user or {}
 end
 
@@ -301,6 +323,17 @@ function avatarPath()
     local avatar = user().avatar
     return type(avatar) == "string" and avatar or ""
 end
+
+-- An input paints its text from the left edge, so this variant centres the
+-- prompt and the typed dots itself, beneath a transparent field.
+local MAX_DOTS = 24
+function promptText()
+    if password == "" then return t("lock.prompt") end
+    return string.rep("•", math.min(utf8.len(password) or #password, MAX_DOTS))
+end
+
+function onFieldFocus() fieldFocused = true end
+function onFieldBlur() fieldFocused = false end
 
 function onInput(event)
     password = tostring(type(event) == "table" and event.value or event or "")
@@ -580,16 +613,59 @@ end
     .media-toggle:focus-visible {
         background: var(--color-surface-container-highest);
     }
-    .forest { gap: 20px; font-family: "JetBrainsMono Nerd Font"; }
-    .identity, .readouts { align-items: center; gap: 15px; font-size: 18px; color: var(--color-primary); }
-    .readouts { color: var(--color-on-surface); font-size: 16px; }
-    .forest .clock { gap: 22px; }
-    .forest .clock-time { font-size: 92px; font-family: "JetBrainsMono Nerd Font"; font-weight: 600; color: var(--color-primary); }
-    .forest .clock-date { font-size: 19px; }
-    .forest .card { padding: 8px; width: 390px; gap: 16px; border: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
-    .forest .field-row { width: 250px; }
-    .forest .field { border-radius: 0; border: 0; border-bottom: 2px solid var(--color-primary); background: transparent; font-size: 18px; text-align: center; }
-    .forest .submit { background: transparent; color: var(--color-primary); }
+    .forest { gap: 30px; font-family: "JetBrainsMono Nerd Font"; font-size: 18px; line-height: 1.34; text-shadow: 0px 1px 2px rgba(0, 0, 0, 0.55); }
+    .forest .lock-wallpaper { filter: blur(22px); }
+    .forest .lock-scrim { background: linear-gradient(to bottom, color-mix(in srgb, var(--color-background) 38%, transparent), color-mix(in srgb, var(--color-background) 68%, transparent)); }
+    .identity { height: 24px; align-items: center; gap: 20px; color: var(--color-primary); }
+    .identity icon, .layout icon, .caps-state icon, .readout icon { width: 22px; height: 22px; }
+    .identity-glyph { --icon-fill: 1; }
+    .identity text, .layout text, .caps-state text, .readout text { height: 24px; }
+    .forest .clock { gap: 30px; }
+    .forest .clock-time { height: 90px; font-size: 90px; font-family: "JetBrainsMono Nerd Font"; font-weight: 700; color: var(--color-primary); }
+    .forest .clock-date { height: 24px; font-size: 18px; }
+    .forest .card { position: relative; padding: 0px; width: 420px; gap: 0px; border: 0; border-radius: 0px; background: transparent; box-shadow: none; backdrop-filter: none; }
+    .forest .field-row { position: relative; height: 32px; }
+    .forest .field { height: 32px; padding-block: 0px; padding-inline: 44px; border-radius: 0px; border: 0px solid transparent; background: transparent; color: transparent; font-size: 18px; }
+    .forest .field::caret { color: transparent; }
+    .forest .field::selection { color: transparent; background-color: transparent; }
+    .prompt { position: absolute; left: 0px; top: 4px; width: 100%; height: 24px; text-align: center; color: var(--color-on-surface-variant); }
+    /* The rule under the prompt shows the field's focus and errors. */
+    .forest .field:focus-visible { outline: none; }
+    .rule { width: 36px; height: 3px; margin-top: 7px; margin-bottom: 17px; background: var(--color-primary); transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard); }
+    .rule-idle { background: var(--color-outline); }
+    .rule-error { background: var(--color-error); }
+    .forest .submit { position: absolute; right: 0px; top: 0px; width: 32px; height: 32px; background: transparent; color: var(--color-primary); }
+    .keyboard, .layout, .caps-state, .readouts, .readout { height: 24px; align-items: center; color: var(--color-on-surface-variant); }
+    .keyboard { gap: 24px; }
+    .layout { gap: 14px; color: var(--color-primary); }
+    .caps-state { gap: 14px; }
+    .caps-value { margin-left: 8px; }
+    .caps-on { color: var(--color-primary); }
+    .readouts { margin-top: 17px; gap: 42px; }
+    .readout { gap: 3px; --icon-fill: 1; }
+    .forest .message { position: absolute; left: 0px; bottom: -40px; width: 100%; height: 24px; }
+    /* The same proportions on outputs with many logical pixels. */
+    @container (min-height: 1400px) {
+        .forest { gap: 50px; font-size: 30px; }
+        .identity { height: 40px; gap: 33px; }
+        .identity icon, .layout icon, .caps-state icon, .readout icon { width: 37px; height: 37px; }
+        .identity text, .layout text, .caps-state text, .readout text { height: 40px; }
+        .forest .clock { gap: 50px; }
+        .forest .clock-time { height: 150px; font-size: 150px; }
+        .forest .clock-date { height: 40px; font-size: 30px; }
+        .forest .card { width: 700px; }
+        .forest .field-row, .forest .field { height: 54px; }
+        .prompt { top: 7px; height: 40px; }
+        .forest .submit { width: 54px; height: 54px; }
+        .rule { width: 60px; height: 5px; margin-top: 12px; margin-bottom: 28px; }
+        .keyboard, .layout, .caps-state, .readouts, .readout { height: 40px; }
+        .keyboard { gap: 40px; }
+        .layout, .caps-state { gap: 23px; }
+        .caps-value { margin-left: 13px; }
+        .readouts { margin-top: 28px; gap: 70px; }
+        .readout { gap: 5px; }
+        .forest .message { bottom: -66px; height: 40px; font-size: 24px; }
+    }
     .modern { gap: 30px; background: #101010; color: #f0f1f5; }
     .modern .lock-wallpaper { filter: blur(65px); }
     .modern .lock-scrim { background: #080808aa; }

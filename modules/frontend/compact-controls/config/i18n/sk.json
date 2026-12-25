@@ -31,5 +31,14 @@
   "keybind.close.description": "Skryť panel",
   "keybind.category": "Panel",
   "mixer": "Hlasitosť aplikácií",
-  "apps": "Aplikácie"
+  "apps": "Aplikácie",
+  "gamma": "Gamma",
+  "night_light": "Nočné svetlo",
+  "mode": "Profil",
+  "on": "Zap.",
+  "off": "Vyp.",
+  "threads": "{count} vlákien",
+  "recorder": "Nahrávanie obrazovky",
+  "previous_player": "Predchádzajúci prehrávač",
+  "next_player": "Ďalší prehrávač"
 }

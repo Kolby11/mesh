@@ -41,6 +41,8 @@ All modules in this table are `ui` modules. Placement is `surface` when the modu
 | `@mesh/glass-selector` | surface | `src/main.mesh` | Scrollable shell picker. Tab into the list, move with Up, Down, Home or End, and press Enter to apply. |
 | `@mesh/compact-bar` | surface | `src/main.mesh` | Top bar with a central dashboard trigger. The `variant` prop selects Minimal’s recording indicator, Lickintosh’s notch or Forest’s media and status islands. |
 | `@mesh/compact-controls` | surface | `src/main.mesh` | Control Center. The active theme supplies colors through `--dial-*`, `--tile-*` and `--console-*`. Match the bar’s `variant` with `minimal`, `lickintosh` or `forest`. Click the center of the bar to open it and Escape to dismiss. Lickintosh slides the controls down from below the top bar and back up on dismissal. |
+| `@mesh/prompt-island` | surface | `src/main.mesh` | Top-centre panel with an app search, a wallpaper grid, a power strip and a recorder strip. The `launcher`, `wallpapers`, `session` and `recorder` aliases each open one; typing `>` in the app search lists the others. |
+| `@mesh/audio-flyout` | embedded | `src/main.mesh` | Output, input and per-application volume with device choice. Anchor to a button with `anchor_ref`; `width` and `offset_x` align it with the bar island it continues, `onopen` reports its state. |
 | `@mesh/power-flyout` | embedded | `src/main.mesh` | Brightness, power profiles and battery statistics. Anchor to a button with `ref="power"`. |
 | `@mesh/lickintosh-widgets` | surface | `src/main.mesh` | Fixed weather forecast and current month calendar on the bottom layer. |
 | `@mesh/bubblegum-cards` | surface | `src/main.mesh` | Bubblegum desktop cards on the right edge of the bottom layer: a browsable month with the week number, dots on days that hold `mesh.calendar` events and the next three events, and a `mesh.tasks` to-do list. Tick a task to finish it, click its name to rename it, click the due chip to step through today, tomorrow, next week and none, × to remove it. Right-click, the Menu key or Shift+F10 on a name opens a menu with the same actions, and Clear finished asks first; both come from `@mesh/overlay-kit`. Prop `top_offset` |
@@ -205,8 +207,8 @@ clears pending display state, and failures show a localized notice.
 | `@mesh/open-meteo-weather` | backend | `src/main.luau` | `mesh.weather` from Open-Meteo, located by settings or IP. Current observations require both measured and apparent temperatures. Incomplete responses leave the last successful observation and its timestamp intact. Hourly points require a reported temperature and timestamp. Publishes `mesh.weather` 1.1 `daily` rows for the next seven local days; a day without both extremes is left out. |
 | `@mesh/networkmanager-network` | backend | `src/main.luau` | `mesh.network` through `nmcli` |
 | `@mesh/hyprland-apps` | backend | `src/main.luau` | `mesh.apps`: desktop entries joined with Hyprland clients, including pinned status in the installed app list. Window events that arrive together cause one re-read. The desktop directories are listed again when an unindexed application opens a window and every five minutes, and re-indexed only if that listing changed. Activation uses the latest accepted window list. A failed window query keeps the published list and retries after 1 s; three consecutive failures report Hyprland unavailable. Without a Hyprland instance signature it lists installed apps only and does not poll |
-| `@mesh/wf-recorder` | backend | `src/main.luau` | `mesh.recorder` through `wf-recorder`. Each attempt reserves a unique `Recordings/recording-XXXXXXXX/` folder in the videos directory and writes `recording.mp4` there. A recorder started outside MESH is noticed by a 30 s `pgrep` check. |
-| `@mesh/systemd-session` | backend | `src/main.luau` | `mesh.session` suspend, power off and reboot through `systemctl` |
+| `@mesh/wf-recorder` | backend | `src/main.luau` | `mesh.recorder` through `wf-recorder`. Each attempt reserves a unique `Recordings/recording-XXXXXXXX/` folder in the videos directory and writes `recording.mp4`; pausing ends a part and stopping joins the parts with `ffmpeg` without re-encoding there. A recorder started outside MESH is noticed by a 30 s `pgrep` check. |
+| `@mesh/systemd-session` | backend | `src/main.luau` | `mesh.session` suspend, power off and reboot through `systemctl`, and log out through `loginctl` |
 | `@mesh/status-notifier-tray` | backend | `src/main.luau` | `mesh.tray`: StatusNotifier watcher/host, item state and controls |
 | `@mesh/freedesktop-notifications` | backend | `src/main.luau` | `mesh.notifications`: owns `org.freedesktop.Notifications` through `mesh.dbus_serve`. The Glass notification center can pause ordinary popups for 15 minutes or one hour and shows the local resume time. The 1.2 `PopupShown` event identifies a new popup and whether it should be silent. Replacing an existing notification updates it in place. |
 | `@mesh/proc-system` | backend | `src/main.luau` | `mesh.system` 1.5 from `/proc`, hwmon, DRM sysfs and `df`, including swap capacity and usage, and root filesystem space available to unprivileged applications. Graphics readings come from the busiest adapter whose driver reports `gpu_busy_percent` (amdgpu); runtime-suspended adapters are not read, and the fields are absent on other drivers. Transfer rates sum changes on non-loopback interfaces present in consecutive samples |
@@ -253,9 +255,9 @@ stale artwork requests are cancelled when the track's art URL changes.
 | `@mesh/calendar-interface` | interface | `mesh.calendar` contract: upcoming events (start, finish, all-day, title, location) in start order |
 | `@mesh/places-interface` | interface | `mesh.places` contract: `places`, each `{ id, label, path, kind ("folder" or "file"), role, custom, present }`, where `role` is `home`, `desktop`, `documents`, `download`, `music`, `pictures`, `videos`, `publicshare`, `templates` or empty for the user's own shortcut, and `present` is false for a shortcut whose target is gone; `can_open`; `open(id)`, `add(path, label)`, `rename(id, label)`, `remove(id)`, `refresh()`. Reading needs `service.places.read`, changing the list `service.places.control` (both standard) and opening `service.places.open` (elevated) |
 | `@mesh/wm-keybinds-interface` | interface | `mesh.wm-keybinds` compositor keybind contract: sections of described binds |
-| `@mesh/recorder-interface` | interface | `mesh.recorder` screen-recording contract |
+| `@mesh/recorder-interface` | interface | `mesh.recorder` screen-recording contract: start, stop, pause, microphone and recent recordings |
 | `@mesh/clipboard-interface` | interface | `mesh.clipboard` clipboard-history contract: recent text entries newest first, `copy`, `remove`, `clear` and `set_paused`; reading and control are both elevated capabilities |
-| `@mesh/session-interface` | interface | `mesh.session` suspend, power-off and reboot contract |
+| `@mesh/session-interface` | interface | `mesh.session` suspend, log-out, power-off and reboot contract |
 | `@mesh/insights-interface` | interface | `mesh.insights` desktop activity summaries, chart samples and timed lyrics |
 | `@mesh/liquid-glass` | theme | Quiet frosted glass tinted by the wallpaper, a fine light rim, a shallow `circle` bezel, 16 px cards, white text and blue accents. Tunes `@mesh/glass-material`. |
 | `@mesh/glossy-glass` | theme | Glossy glass: blurred, bubble-like translucent pills with a narrow `squircle` lens edge, neutral tints and blue accents. Tunes `@mesh/glass-material`. |
@@ -276,7 +278,7 @@ stale artwork requests are cancelled when the track's art URL changes.
 | `@mesh/meadow` | theme | Bright early-2000s look: saturated blue title surfaces, warm cream panels, green and orange accents, small rounded bevelled controls and soft shadows; light mode only |
 | `@mesh/prompt` | theme | Text mode: sixteen colours, square corners, monospace type, hard one-cell shadows and no motion; light mode is a blue screen with grey dialog boxes, dark mode grey on black |
 | `@mesh/phosphor` | theme | Green phosphor instrument panel: black-green glass, round controls, Space Mono, cyan second trace and slow phosphor-decay motion |
-| `@mesh/display-interface`, `@mesh/input-interface`, `@mesh/power-profile-interface`, `@mesh/time-interface`, `@mesh/bluetooth-interface`, `@mesh/idle-interface` | interface | `module.json` | `mesh.display` (outputs, scale, orientation via `set_transform` with transforms 0–7, HDR, adaptive sync, night light), `mesh.input` (pointer, touchpad, cursor), `mesh.power-profile`, `mesh.time` (time zone, NTP), `mesh.bluetooth`, `mesh.idle` (caffeine, idle timers, lock policy) |
+| `@mesh/display-interface`, `@mesh/input-interface`, `@mesh/power-profile-interface`, `@mesh/time-interface`, `@mesh/bluetooth-interface`, `@mesh/idle-interface` | interface | `module.json` | `mesh.display` (outputs, scale, orientation via `set_transform` with transforms 0–7, HDR, adaptive sync, night light), `mesh.input` (pointer, touchpad, cursor; since 1.1 the active keyboard layout and `next_keyboard_layout`), `mesh.power-profile`, `mesh.time` (time zone, NTP), `mesh.bluetooth`, `mesh.idle` (caffeine, idle timers, lock policy) |
 | `@mesh/hyprland-display`, `@mesh/hyprland-input` | backend | `src/main.luau` | Hyprland providers over `hyprctl eval` and `hyprsunset` (started for night light when none runs, ending with the shell); input options are read from Hyprland's request socket (`getoption` through `hyprctl` only without it); the night-light temperature is taken from the hyprsunset MESH started and read through `hyprctl` only for one it did not (at most every 5 minutes at idle, at once after an event or command); changes are runtime-only, so the last values (including each output's transform) persist in `self.storage` and are re-applied at start. Every monitor rule restates the output's transform; `set_transform` keeps the output's top-left corner and pushes aside any output its new logical box overlaps, in one eval, while `set_layout` entries may carry `transform` (and omit `x`/`y`) and are refused if they overlap. `mesh.display` 1.3 profiles are stored in provider storage (`profiles`): `save_profile(name, primary)` captures every connected output's mode, position, scale, transform and HDR plus global adaptive sync; `apply_profile(name)` and `apply_config(outputs, adaptive_sync)` apply them in one eval, match outputs by description (make, model, serial) rather than connector name, ignore outputs that are not connected, leave unnamed outputs alone and refuse overlaps; state exposes `profiles` (with `matches_connected` and the resolved `primary` connector) and `active_profile`. A profile with `auto` set is applied when the connected monitors change to exactly its set. Without a Hyprland instance signature they report unavailable and neither poll nor spawn `hyprctl` |
 | `@mesh/power-profiles-daemon`, `@mesh/timedatectl-time`, `@mesh/bluetoothctl-bluetooth` | backend | `src/main.luau` | power-profiles-daemon properties over D-Bus, `timedatectl` and BlueZ `bluetoothctl` providers (with the optional BlueZ `dbus.read` grants, Bluetooth state is read over D-Bus instead of by one process per device); power profiles and Bluetooth refresh on D-Bus signals |
 | `@mesh/default-apps-interface`, `@mesh/autostart-interface` | interface | `module.json` | `mesh.default-apps`: `categories`, each with its first MIME type or URL scheme, the `current` desktop entry id and the `candidates` that can handle it; `set_default(category, app)` and `refresh()`. `mesh.autostart`: `entries` with `id`, `name`, `command`, `icon`, `enabled` and `removable`; `add(app)`, `remove(id)`, `set_enabled(id, enabled)` and `refresh()`. Reading is standard, changing is elevated |
@@ -332,7 +334,7 @@ desktop layout. See [module-system §5](../spec/01-module-system.md).
 | `@mesh/halo` | composition | The orb opens the wheel and the launcher shortcut opens the app grid |
 | `@mesh/minimal` | composition | `mesh-shell profile use minimal` opens the desktop with a top capsule. Click it for vertical levels, quick toggles, notifications and a wallpaper strip. Use the wheel or arrow keys to adjust either level. Browse thumbnails with Left and Right, press Enter to apply and Up to return to the wallpaper button. |
 | `@mesh/lickintosh` | composition | `mesh-shell profile use lickintosh` pairs fixed weather and calendar cards with a right-side control center. |
-| `@mesh/forest` | composition | `mesh-shell profile use forest` uses `@mesh/forest-night`, the split media bar, system dashboard, power menu, the lock screen’s `forest` prop and Settings’ `start_on_appearance` style controls. |
+| `@mesh/forest` | composition | `mesh-shell profile use forest` uses `@mesh/forest-night`, the split media bar, `@mesh/compact-controls` grown from the bar’s clock (`over_bar`), `@mesh/prompt-island`, the lock screen’s `forest` prop and Settings’ `start_on_appearance` layout. The bar shows the keyboard layout (click for the next one) and the network; its volume opens `@mesh/audio-flyout`, its track title the dashboard, its lamp the recorder strip. Settings is in the dashboard; presets are under Settings › Desktop presets. The lock screen shows the login name, clock, a centred password prompt, the keyboard layout, Caps Lock, processor, memory and battery. |
 | `@mesh/vector` | composition | Run `mesh-shell profile use vector` for the fixed midnight desktop, angular app picker, clock, spectrum and Glass dock. Return with `mesh-shell profile use glass`. |
 | `@mesh/dark-modern` | composition | Dark Modern desktop with an expanding media bezel, activity cards and music lock screen. Activate with `mesh-shell profile use dark-modern`. |
 | `@mesh/glass` | composition | Liquid-glass desktop: glass bar, desktop cards, dock, notification toasts, dashboard and wallpaper carousel; recommends the liquid glass theme |
@@ -394,7 +396,7 @@ declares `mesh.surface`.
 
 <!-- module-index:begin (generated by tools/module-index; do not edit) -->
 
-### UI modules (116)
+### UI modules (118)
 
 | Module | Placement | Description |
 | --- | --- | --- |
@@ -404,6 +406,7 @@ declares `mesh.surface`.
 | [`@mesh/app-launcher`](../../modules/frontend/app-launcher) | embedded | Searchable application launcher popover for shell bars and shelves, plus a navigation-bar button that opens it. |
 | [`@mesh/atlas-bar`](../../modules/frontend/atlas-bar) | surface | Island, workspace and menu bar |
 | [`@mesh/atlas-desktop`](../../modules/frontend/atlas-desktop) | surface | Desktop instruments and shortcuts |
+| [`@mesh/audio-flyout`](../../modules/frontend/audio-flyout) | embedded | Output, input and per-application volume with device selection, as a popover a bar island opens into. |
 | [`@mesh/audio-popover`](../../modules/frontend/audio-popover) | embedded | Compact audio controls popover embedded in the navigation bar. |
 | [`@mesh/battery-widget`](../../modules/frontend/battery-widget) | embedded | Battery level and estimates for any navigation bar. |
 | [`@mesh/blur-test`](../../modules/frontend/blur-test) | surface | Isolated blur debugging surface: a translucent layer surface with mesh.surface.blur enabled. |
@@ -476,6 +479,7 @@ declares `mesh.surface`.
 | [`@mesh/prism-shelf`](../../modules/frontend/prism-shelf) | surface | Compact bottom status capsule and tiled desktop controls. |
 | [`@mesh/profile-menu`](../../modules/frontend/profile-menu) | embedded | Searchable desktop preset menu with layout and theme details. |
 | [`@mesh/profile-switcher`](../../modules/frontend/profile-switcher) | embedded | Desktop preset switcher with a searchable menu. |
+| [`@mesh/prompt-island`](../../modules/frontend/prompt-island) | surface | Top-centre panel that shows an app search, a wallpaper grid, a power strip or a recorder strip in one place, each opened by its surface alias. |
 | [`@mesh/prompt-shell`](../../modules/frontend/prompt-shell) | surface | A text-mode desktop inspired by 1980s command-line computers: a two-pane file-manager screen listing applications and system facts in double-line frames, a status line across the top, and a C:\> command line with a block cursor and a function-key bar along the bottom. |
 | [`@mesh/prose-page`](../../modules/frontend/prose-page) | surface | The page the prose desktop is printed on: a full-output wallpaper with a running head, a folio counting the days of the year, a gutter rule and a large faint pilcrow. |
 | [`@mesh/prose-shell`](../../modules/frontend/prose-shell) | surface | The whole desktop as one living paragraph set along the bottom of the screen. Every noun phrase is a control: the time and day open the sun and the calendar, the weather opens the forecast, the workspace and the song switch, pause and skip, the volume scrolls, the network and battery open their notes, a closing sentence reaches the notifications, the settings and the other desks, and "Launch an app…" turns into a sentence-shaped launcher. |
@@ -582,7 +586,7 @@ declares `mesh.surface`.
 | [`@mesh/hyprland-apps`](../../modules/backend/hyprland-apps) | Pinned, running and installed applications for docks and launchers: XDG desktop entries joined with Hyprland clients, launched as desktop entries and focused through hyprctl. |
 | [`@mesh/hyprland-config`](../../modules/backend/hyprland-config) | Opt-in Hyprland integration: binds keys to MESH actions, takes window decoration from the active theme's window look (--window-* tokens) and animations from its motion tokens, and drives the hyprglass plugin for MESH's glass layers, written to a MESH-owned Lua include. Per-theme overrides live in `themes`. |
 | [`@mesh/hyprland-display`](../../modules/backend/hyprland-display) | Display outputs, scale, adaptive sync, HDR and night light through Hyprland and hyprsunset. |
-| [`@mesh/hyprland-input`](../../modules/backend/hyprland-input) | Pointer, touchpad and cursor options through Hyprland. |
+| [`@mesh/hyprland-input`](../../modules/backend/hyprland-input) | Pointer, touchpad and cursor options and the active keyboard layout through Hyprland. |
 | [`@mesh/hyprland-keybinds`](../../modules/backend/hyprland-keybinds) | Hyprland keybinds read from the Lua config: every hl.bind with a description, grouped by its --##! section comments. |
 | [`@mesh/hyprland-surface-geometry`](../../modules/backend/hyprland-surface-geometry) | Report compositor layer rectangles in output-local logical coordinates through Hyprland IPC. |
 | [`@mesh/hyprland-wm`](../../modules/backend/hyprland-wm) | Hyprland compositor backend — workspace state over ext-workspace, window state over Hyprland's IPC sockets. |
@@ -629,7 +633,7 @@ declares `mesh.surface`.
 | [`@mesh/display-interface`](../../modules/interfaces/display) | Standard display output and comfort contract, independent of its providers. |
 | [`@mesh/hardware-interface`](../../modules/interfaces/hardware) | Standard machine identity, processor, memory, graphics and storage contract, independent of its providers. |
 | [`@mesh/idle-interface`](../../modules/interfaces/idle) | Standard idle and screen-lock policy contract, independent of its providers. |
-| [`@mesh/input-interface`](../../modules/interfaces/input) | Standard pointer and touchpad contract, independent of its providers. |
+| [`@mesh/input-interface`](../../modules/interfaces/input) | Standard pointer, touchpad and keyboard layout contract, independent of its providers. |
 | [`@mesh/insights-interface`](../../modules/interfaces/insights) | Desktop activity summaries, chart samples and timed lyrics. |
 | [`@mesh/media-interface`](../../modules/interfaces/media) | Standard now-playing media contract (MPRIS-shaped), independent of its providers. |
 | [`@mesh/network-details-interface`](../../modules/interfaces/network-details) | Detailed Wi-Fi, saved-network, VPN and hotspot information and control, independent of its providers. |
@@ -639,7 +643,7 @@ declares `mesh.surface`.
 | [`@mesh/power-interface`](../../modules/interfaces/power) | Standard power service contract, independent of its providers. |
 | [`@mesh/power-profile-interface`](../../modules/interfaces/power-profile) | Standard power profile contract, independent of its providers. |
 | [`@mesh/recorder-interface`](../../modules/interfaces/recorder) | Standard screen-recording status and control contract. |
-| [`@mesh/session-interface`](../../modules/interfaces/session) | Standard contract for ending or pausing the machine session: suspend, power off and reboot. |
+| [`@mesh/session-interface`](../../modules/interfaces/session) | Standard contract for ending or pausing the machine session: suspend, log out, power off and reboot. |
 | [`@mesh/shell-ui-interface`](../../modules/interfaces/shell-ui) | UI extension point contracts: the named regions a host surface renders foreign module UI into. |
 | [`@mesh/sounds-interface`](../../modules/interfaces/sounds) | Semantic desktop interaction sounds. |
 | [`@mesh/surface-geometry-interface`](../../modules/interfaces/surface-geometry) | Output-local placement of compositor layer surfaces. |
@@ -653,7 +657,7 @@ declares `mesh.surface`.
 | [`@mesh/wm-interface`](../../modules/interfaces/wm) | Standard wm service contract, independent of its providers. |
 | [`@mesh/wm-keybinds-interface`](../../modules/interfaces/wm-keybinds) | Compositor keybind contract: the window manager's own shortcuts, grouped into the sections its config declares, for cheatsheets. |
 
-### Libraries (17)
+### Libraries (18)
 
 | Module | Description |
 | --- | --- |
@@ -665,6 +669,7 @@ declares `mesh.surface`.
 | [`@mesh/crt-material`](../../modules/libraries/crt-material) | Shared cathode-ray display roles: bezel plastic, tube glass, phosphor intensities, halo, scanline and vignette. Defaults follow any theme; the amber-crt and phosphor themes tune them with an @module block. |
 | [`@mesh/drawing`](../../modules/libraries/drawing) | Geometry and retained drawing command helpers for MESH components. |
 | [`@mesh/glass-material`](../../modules/libraries/glass-material) | Shared liquid-glass surface, text, accent, rim and shadow roles. Defaults follow any theme; themes tune them with an @module block. |
+| [`@mesh/keyboard-layout`](../../modules/libraries/keyboard-layout) | Short labels for XKB keyboard layout names, for any layout indicator. |
 | [`@mesh/media`](../../modules/frontend/media) | Media presentation model: the current track, its playback state, live position and play/pause icon, and the transport actions, for any media frontend. |
 | [`@mesh/network`](../../modules/frontend/network) | Network presentation model: the primary connection's kind, name, signal strength and icon, the visible Wi-Fi networks, and the Wi-Fi actions, for any network frontend. |
 | [`@mesh/notifications`](../../modules/frontend/notifications) | Notifications presentation model: unread count, do-not-disturb state, normalized notification and popup lists, popup events, and notification actions, for any notification frontend. |

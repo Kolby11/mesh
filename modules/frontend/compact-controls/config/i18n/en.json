@@ -31,5 +31,14 @@
   "keybind.close.description": "Hide the dashboard",
   "keybind.category": "Dashboard",
   "mixer": "Per-application volume",
-  "apps": "Apps"
+  "apps": "Apps",
+  "gamma": "Gamma",
+  "night_light": "Night light",
+  "mode": "Profile",
+  "on": "On",
+  "off": "Off",
+  "threads": "{count} threads",
+  "recorder": "Screen recorder",
+  "previous_player": "Previous player",
+  "next_player": "Next player"
 }

@@ -158,6 +158,46 @@ pub struct PresentationSample {
     pub discarded: bool,
 }
 
+/// The layouts of a seat's XKB keymap and the one in effect.
+#[derive(Debug, Default)]
+pub(super) struct KeyboardLayouts {
+    names: Vec<String>,
+    active: u32,
+}
+
+impl KeyboardLayouts {
+    pub(super) fn set_keymap(&mut self, keymap: String) {
+        use xkbcommon::xkb;
+        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        self.names = xkb::Keymap::new_from_string(
+            &context,
+            keymap,
+            xkb::KEYMAP_FORMAT_TEXT_V1,
+            xkb::KEYMAP_COMPILE_NO_FLAGS,
+        )
+        .map(|keymap| {
+            // `Keymap::layouts` dereferences null for a layout without a name,
+            // which virtual keyboards send.
+            (0..keymap.num_layouts())
+                .map(|index| keymap.layout_get_name(index).to_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    }
+
+    pub(super) fn set_active(&mut self, layout: u32) {
+        self.active = layout;
+    }
+
+    /// The active layout's XKB name, such as `English (US)`.
+    pub(super) fn active_name(&self) -> Option<&str> {
+        self.names
+            .get(usize::try_from(self.active).ok()?)
+            .map(String::as_str)
+            .filter(|name| !name.is_empty())
+    }
+}
+
 pub(super) struct SeatInputState {
     pub(super) seat: wl_seat::WlSeat,
     pub(super) pointer: Option<ThemedPointer>,
@@ -172,6 +212,7 @@ pub(super) struct SeatInputState {
     pub(super) pointer_focus: Option<Arc<str>>,
     pub(super) keyboard_focus: Option<Arc<str>>,
     pub(super) keyboard_mods: Modifiers,
+    pub(super) keyboard_layouts: KeyboardLayouts,
     pub(super) keyboard_repeat_info: RepeatInfo,
     pub(super) keyboard_repeat: Option<KeyboardRepeatState>,
     pub(super) held_keys: HeldKeys,
@@ -201,6 +242,7 @@ impl SeatInputState {
             pointer_focus: None,
             keyboard_focus: None,
             keyboard_mods: Modifiers::default(),
+            keyboard_layouts: KeyboardLayouts::default(),
             keyboard_repeat_info: RepeatInfo::Disable,
             keyboard_repeat: None,
             held_keys: HeldKeys::default(),
@@ -1520,6 +1562,51 @@ fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
         .as_bytes()
         .windows(needle.len())
         .any(|window| window.eq_ignore_ascii_case(needle))
+}
+
+#[cfg(test)]
+mod keyboard_layout_tests {
+    use super::KeyboardLayouts;
+
+    #[test]
+    fn keyboard_layouts_name_the_active_group_of_the_keymap() {
+        let keymap = r#"xkb_keymap {
+            xkb_keycodes { <AC01> = 38; };
+            xkb_types { };
+            xkb_compat { };
+            xkb_symbols {
+                name[Group1] = "English (US)";
+                name[Group2] = "Slovak (QWERTY)";
+                key <AC01> { [ a ], [ b ] };
+            };
+        };"#;
+        let mut layouts = KeyboardLayouts::default();
+        assert_eq!(layouts.active_name(), None);
+        layouts.set_keymap(keymap.into());
+        assert_eq!(layouts.active_name(), Some("English (US)"));
+        layouts.set_active(1);
+        assert_eq!(layouts.active_name(), Some("Slovak (QWERTY)"));
+        layouts.set_active(2);
+        assert_eq!(layouts.active_name(), None);
+        layouts.set_keymap("not a keymap".into());
+        assert_eq!(layouts.active_name(), None);
+    }
+
+    #[test]
+    fn a_layout_without_a_name_reads_as_unknown() {
+        let mut layouts = KeyboardLayouts::default();
+        layouts.set_keymap(
+            r#"xkb_keymap {
+                xkb_keycodes { <K1> = 9; };
+                xkb_types { };
+                xkb_compat { };
+                xkb_symbols { key <K1> { [ a ] }; };
+            };"#
+            .into(),
+        );
+        assert_eq!(layouts.names, [""]);
+        assert_eq!(layouts.active_name(), None);
+    }
 }
 
 #[cfg(test)]

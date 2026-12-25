@@ -1,0 +1,71 @@
+{
+  "name": "@mesh/audio-flyout",
+  "version": "0.1.0",
+  "description": "Output, input and per-application volume with device selection, as a popover a bar island opens into.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "capabilities": [
+        "locale.read",
+        "service.audio-devices.read",
+        "service.audio-devices.control"
+      ],
+      "modules": {
+        "@mesh/audio": ">=0.1.0"
+      },
+      "optionalInterfaces": {
+        "mesh.audio-devices": ">=1.0"
+      },
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "iconRequirements": {
+        "required": [
+          "audio-volume-high",
+          "audio-volume-medium",
+          "audio-volume-low",
+          "audio-volume-muted",
+          "audio-input-microphone",
+          "microphone-disabled",
+          "audio-x-generic",
+          "radio-checked",
+          "radio-unchecked"
+        ]
+      }
+    },
+    "theme": {
+      "independent": true,
+      "tokens": {
+        "mixer.panel": "var(--color-surface-container-lowest)",
+        "mixer.rim": "var(--color-outline-variant)",
+        "mixer.radius": "20px",
+        "mixer.ink": "var(--color-on-surface)",
+        "mixer.dim": "var(--color-on-surface-variant)",
+        "mixer.accent": "var(--color-primary)",
+        "mixer.meter": "var(--color-surface-container-highest)",
+        "mixer.hover": "var(--color-primary-container)"
+      }
+    },
+    "entry": "src/main.mesh",
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    }
+  }
+}

@@ -212,7 +212,7 @@ visible. A compositor keybind bound to an alias therefore reaches whichever
 surface the active profile provides ([10 §5](10-keyboard.md#5-global-hotkeys)).
 Like `promotable`, aliases are author-only and never a user setting. The
 shipped vocabulary is `launcher`, `control-center`, `notifications`,
-`session`, `settings`, `keybinds`, `cheatsheet`, `wallpapers`, `bar`,
+`session`, `recorder`, `settings`, `keybinds`, `cheatsheet`, `wallpapers`, `bar`,
 `inspector` and `layout-editor`.
 
 A root script may implement `onSurfaceAlias(event)` to present several
@@ -1468,8 +1468,9 @@ default for a malformed argument.
 Its state is `available`, `unavailable_reason`, `phase` (`unlocked`,
 `locking`, `locked`, `authenticating`), `failures`, `retry_after_ms`,
 `last_error` (`wrong_password`, `backoff`, `authentication_error`,
-`compositor_ended`, `unavailable`), `caps_lock`, `fallback` and `user`
-(`name`, `real_name`, `avatar` path or null). Reading it needs
+`compositor_ended`, `unavailable`), `caps_lock`, `keyboard_layout` (the active
+layout's XKB name, such as `English (US)`, or empty when unknown), `fallback`
+and `user` (`name`, `real_name`, `avatar` path or null). Reading it needs
 `service.session-lock.read` (standard); `lock` needs
 `service.session-lock.control` (elevated); `authenticate` needs
 `service.session-lock.authenticate` (elevated). There is no unlock method.

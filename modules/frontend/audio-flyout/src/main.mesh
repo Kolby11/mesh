@@ -1,0 +1,139 @@
+<props>
+{
+    anchor_ref = { type = "string", default = "audio" },
+    width = { type = "size", default = "560px" },
+    offset_x = { type = "number", default = 0 },
+}
+</props>
+<template>
+    <popover open={open} anchor-ref={props.anchor_ref} open-on="click" grab="click" anchor="bottom-right" gravity="bottom-left" offset-x={props.offset_x} offset-y="1" onopenchange={onOpenChange} aria-label={t("title")}>
+        <scroll class="panel">
+            <column class="body">
+                {#for section in sections key={section.id}}
+                    <column class="section" class:ruled={section.ruled}>
+                        <row class="head"><icon class="head-glyph" name={section.icon} size="20" /><text>{section.title}</text></row>
+                        {#for node in section.nodes key={node.key}}
+                            <column class="node">
+                                <row class="line">
+                                    {#if section.selectable}
+                                        <button class="pick" class:accent={node.active} role="radio" aria-checked={node.active} aria-label={t("use", { name = node.name })} onclick={choose(node.key)}>
+                                            <icon class="radio" name={node.active and "radio-checked" or "radio-unchecked"} size="18" />
+                                            <text class="name" aria-hidden="true">{node.name}</text>
+                                        </button>
+                                    {:else}
+                                        <text class="name grow">{node.name}</text>
+                                    {/if}
+                                    <button class="mute" aria-pressed={node.muted} aria-label={t(node.muted and "unmute.of" or "mute.of", { name = node.name })} onclick={toggle(node.key)}>
+                                        <icon class="head-glyph" name={node.icon} size="20" /><text aria-hidden="true">{t(node.muted and "unmute" or "mute")}</text>
+                                    </button>
+                                </row>
+                                <row class="line">
+                                    <slider class="level" min="0" max="100" value={node.level} onchange={setLevel(node.key)} aria-label={t("volume.of", { name = node.name })} />
+                                    <text class="amount">{node.text}</text>
+                                </row>
+                            </column>
+                        {/for}
+                    </column>
+                {/for}
+                <text class="none" hidden={#sections > 0}>{t("none")}</text>
+            </column>
+        </scroll>
+    </popover>
+</template>
+<script lang="luau">
+local t = import("mesh.i18n","t")
+local rules = require("@mesh/audio/level")
+local mixer = require("@mesh/audio/mixer")
+local found, devices = pcall(require, "mesh.audio-devices@>=1.0")
+open = false
+onopen = nil
+sections = {}
+-- key -> the stream or device ids it stands for, and its mute state.
+local targets = {}
+-- key -> a level sent but not yet reported back, so a dragged slider does not
+-- jump to an older reading.
+held = {}
+local HOLD_MS = 1200
+
+local function row(key, name, ids, level, muted, active, input)
+    targets[key] = { ids = ids, muted = muted }
+    local shown = held[key] or level
+    return {
+        key = key, name = name, level = shown, muted = muted, active = active,
+        text = mesh.locale.format_percent(shown),
+        icon = input and (muted and "microphone-disabled" or "audio-input-microphone") or rules.icon(shown, muted),
+    }
+end
+
+effect(function()
+    local result = {}
+    targets = {}
+    local function section(id, icon, selectable, nodes)
+        if #nodes == 0 then return end
+        table.insert(result, { id = id, icon = icon, title = t(id), selectable = selectable, nodes = nodes, ruled = #result > 0 })
+    end
+    if found and devices.available then
+        for _, group in { { "output", "audio-volume-high", devices.sinks }, { "input", "audio-input-microphone", devices.sources } } do
+            local nodes = {}
+            for _, node in group[3] or {} do
+                table.insert(nodes, row(group[1] .. ":" .. node.id, node.name, { node.id }, rules.whole(node.volume), node.muted == true, node.default == true, group[1] == "input"))
+            end
+            section(group[1], group[2], true, nodes)
+        end
+        local nodes = {}
+        for _, app in mixer.applications() do
+            table.insert(nodes, row("app:" .. app.key, app.name, app.ids, math.min(100, app.level), app.muted, false, false))
+        end
+        section("applications", "audio-x-generic", false, nodes)
+    end
+    sections = result
+end)
+
+function onOpenChange(event)
+    if onopen then onopen(event.open) end
+end
+function choose(key) devices.set_default(targets[key].ids[1]) end
+function toggle(key)
+    local target = targets[key]
+    for _, id in target.ids do devices.set_muted(id, not target.muted) end
+end
+local releases = {}
+function setLevel(key, value)
+    local level = rules.whole(value)
+    if held[key] == level then return end
+    local next_held = table.clone(held)
+    next_held[key] = level
+    held = next_held
+    for _, id in targets[key].ids do devices.set_volume(id, level) end
+    if releases[key] then task.cancel(releases[key]) end
+    releases[key] = task.delay(HOLD_MS, function()
+        releases[key] = nil
+        local rest = table.clone(held)
+        rest[key] = nil
+        held = rest
+    end)
+end
+</script>
+<style>
+    .panel { width: prop(width); height: auto; max-height: 620px; overflow-y: auto; background: var(--mixer-panel); border: 1px solid var(--mixer-rim); border-top: 0; border-radius: 0 0 var(--mixer-radius) var(--mixer-radius); color: var(--mixer-ink); font-size: 16px; }
+    .body { width: 100%; height: auto; padding: 8px 16px 16px; }
+    .section { width: 100%; height: auto; gap: 4px; padding-bottom: 12px; }
+    .ruled { border-top: 1px solid var(--mixer-rim); padding-top: 10px; }
+    .head { height: 26px; gap: 10px; align-items: center; color: var(--mixer-dim); }
+    .head-glyph { width: 20px; height: 20px; --icon-fill: 1; }
+    .node { width: 100%; height: 56px; }
+    .line { width: 100%; height: 28px; gap: 12px; align-items: center; }
+    .pick { flex-grow: 1; min-width: 0; height: 26px; gap: 10px; padding: 0; justify-content: flex-start; align-items: center; border-radius: 6px; background: transparent; color: var(--mixer-ink); }
+    .radio { width: 18px; height: 18px; }
+    .name { text-wrap: none; text-overflow: ellipsis; min-width: 0; }
+    .grow { flex-grow: 1; }
+    .mute { height: 26px; gap: 8px; padding: 0 2px; border-radius: 6px; background: transparent; color: var(--mixer-accent); }
+    .pick:hover, .mute:hover { background: var(--mixer-hover); }
+    .accent { color: var(--mixer-accent); }
+    .level { flex-grow: 1; height: 24px; }
+    .level::track { height: 6px; border-radius: 3px; background: var(--mixer-meter); }
+    .level::fill { height: 6px; border-radius: 3px; background: var(--mixer-accent); }
+    .level::thumb { width: 12px; height: 12px; border-radius: 6px; background: var(--mixer-accent); }
+    .amount { width: 48px; text-align: right; }
+    .none { color: var(--mixer-dim); padding: 12px 0; }
+</style>

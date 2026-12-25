@@ -29,7 +29,7 @@
           "streams": {
             "type": "AudioNode[]",
             "default": [],
-            "description": "Applications playing or recording"
+            "description": "Applications playing or recording, without those that only listen to an output"
           }
         },
         "methods": {

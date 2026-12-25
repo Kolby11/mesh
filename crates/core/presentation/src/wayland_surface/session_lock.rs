@@ -261,6 +261,21 @@ impl WaylandSurfaceBackend {
             .any(|seat| seat.keyboard.is_some() && seat.keyboard_mods.caps_lock)
     }
 
+    /// The XKB name of the active keyboard layout, from the seat holding
+    /// keyboard focus when there is one.
+    pub fn keyboard_layout(&self) -> Option<&str> {
+        let seats = || {
+            self.state
+                .input_seats
+                .values()
+                .filter(|seat| seat.keyboard.is_some())
+        };
+        seats()
+            .find(|seat| seat.keyboard_focus.is_some())
+            .or_else(|| seats().next())
+            .and_then(|seat| seat.keyboard_layouts.active_name())
+    }
+
     pub(super) fn create_lock_role(
         &mut self,
         preferred_output: Option<&str>,

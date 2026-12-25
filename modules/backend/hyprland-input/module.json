@@ -1,7 +1,7 @@
 {
   "name": "@mesh/hyprland-input",
   "version": "0.1.0",
-  "description": "Pointer, touchpad and cursor options through Hyprland.",
+  "description": "Pointer, touchpad and cursor options and the active keyboard layout through Hyprland.",
   "private": true,
   "mesh": {
     "apiVersion": "0.1",
@@ -26,7 +26,7 @@
         }
       ],
       "modules": {
-        "@mesh/input-interface": "^1.0.0"
+        "@mesh/input-interface": "^1.1.0"
       }
     },
     "i18n": {
@@ -40,7 +40,7 @@
       {
         "demand": "consumers",
         "interface": "mesh.input",
-        "version": "1.0",
+        "version": "1.1",
         "provider": "hyprland-input",
         "label": "Hyprland input",
         "priority": 100

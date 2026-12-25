@@ -1,13 +1,13 @@
 {
   "name": "@mesh/recorder-interface",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Standard screen-recording status and control contract.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.recorder",
-      "version": "1.0",
+      "version": "1.1",
       "domain": "recorder",
       "relationship": "base",
       "contract": {
@@ -19,12 +19,32 @@
           "recording": {
             "type": "boolean",
             "default": false,
-            "description": "Whether a recording is in progress"
+            "description": "Whether a recording is in progress, paused or not"
+          },
+          "paused": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the recording in progress is paused"
+          },
+          "elapsed": {
+            "type": "float",
+            "default": 0,
+            "description": "Seconds recorded before the current pause; 0 while not paused"
+          },
+          "microphone": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the next recording captures the default microphone"
+          },
+          "recordings": {
+            "type": "Recording[]",
+            "default": [],
+            "description": "The most recent saved recordings, newest first"
           },
           "started_at": {
             "type": "float",
             "default": 0,
-            "description": "Unix time in seconds the current recording began; 0 when idle"
+            "description": "Unix time in seconds the current recording began, moved forward by its pauses; 0 when idle"
           },
           "output": {
             "type": "string",
@@ -32,12 +52,27 @@
             "description": "Path of the current or last recording"
           }
         },
-        "methods": { "toggle": "() -> Result" },
+        "methods": {
+          "toggle": "() -> Result",
+          "pause": "() -> Result",
+          "set_microphone": "(enabled: boolean) -> Result",
+          "open_folder": "() -> Result",
+          "open_recording": "(path: string) -> Result"
+        },
+        "types": {
+          "Recording": { "path": "string", "saved_at": "float", "bytes": "float" }
+        },
         "events": { "RecordingSaved": { "path": "string" } },
         "capabilities": {
           "required": ["service.recorder.read"],
           "optional": ["service.recorder.control"],
-          "methods": { "toggle": ["service.recorder.control"] },
+          "methods": {
+            "toggle": ["service.recorder.control"],
+            "pause": ["service.recorder.control"],
+            "set_microphone": ["service.recorder.control"],
+            "open_folder": ["service.recorder.control"],
+            "open_recording": ["service.recorder.control"]
+          },
           "permissions": {
             "service.recorder.read": "standard",
             "service.recorder.control": "elevated"

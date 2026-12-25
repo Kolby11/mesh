@@ -65,16 +65,18 @@ local function cpu_counters()
     return { total = total, idle = idle }
 end
 
-local function cpu_frequency()
-    local total, count = 0, 0
+-- The mean frequency and the number of logical processors.
+local function cpu_details()
+    local total, count, threads = 0, 0, 0
     for line in (read("/proc/cpuinfo") or ""):gmatch("[^\n]+") do
+        if line:match("^processor%s*:") then threads += 1 end
         local mhz = tonumber(line:match("^cpu MHz%s*:%s*([%d%.]+)%s*$"))
         if mhz and mhz > 0 then
             total += mhz
             count += 1
         end
     end
-    return count > 0 and total / count or nil
+    return count > 0 and total / count or nil, threads > 0 and threads or nil
 end
 
 local function memory()
@@ -262,10 +264,12 @@ local function sample()
 
     local used, total, swap_total, swap_used = memory()
     local gpu = graphics()
+    local frequency, threads = cpu_details()
     state = {
         available = counters ~= nil,
         cpu = cpu,
-        cpu_frequency_mhz = cpu_frequency(),
+        cpu_frequency_mhz = frequency,
+        cpu_threads = threads,
         cpu_history = table.clone(history),
         swap_total = swap_total,
         swap_used = swap_used,

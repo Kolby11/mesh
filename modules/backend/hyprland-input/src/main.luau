@@ -1,4 +1,4 @@
--- Pointer, touchpad and cursor options for Hyprland.
+-- Pointer, touchpad and cursor options for Hyprland, and its keyboard layout.
 --
 -- Changes go through `hyprctl eval` and are runtime-only, so the last values
 -- are kept in `self.storage` and re-applied at start.
@@ -11,6 +11,8 @@ state = {
     disable_while_typing = true,
     left_handed = false,
     cursor_size = 24,
+    keyboard_layout = "",
+    keyboard_layouts = 0,
 }
 
 local POLL_MS = 5000
@@ -69,8 +71,20 @@ local function settled_poll_ms()
     return event_stream and IDLE_POLL_MS or POLL_MS
 end
 
+-- The keyboard Hyprland calls main; other devices keep layouts of their own.
+local main_keyboard = nil
+
 function on_stream_batch(self, program, lines, id)
-    if event_stream == nil or id ~= event_stream.id or dirty then return end
+    if event_stream == nil or id ~= event_stream.id then return end
+    for _, line in lines do
+        -- A layout name may itself contain commas; a device name has none.
+        local keyboard, layout = line:match("^activelayout>>([^,]*),(.*)$")
+        if keyboard and keyboard == main_keyboard and layout ~= state.keyboard_layout then
+            state = table.clone(state)
+            state.keyboard_layout = layout
+        end
+    end
+    if dirty then return end
     for _, line in lines do
         if WATCHED_EVENTS[line:match("^(%w+)>>") or ""] then
             dirty = true
@@ -111,6 +125,24 @@ local function option(name)
     return nil
 end
 
+-- The main keyboard's layout and how many it cycles through. Only the request
+-- socket is asked: without it there are no layout events either.
+local function read_keyboard()
+    if not request_socket then return "", 0 end
+    local reply = mesh.socket_request(request_socket, "j/devices")
+    if not reply.success then return "", 0 end
+    local ok, devices = pcall(mesh.json.decode, reply.response or "")
+    if not ok or type(devices) ~= "table" then return "", 0 end
+    for _, keyboard in devices.keyboards or {} do
+        if keyboard.main then
+            main_keyboard = keyboard.name
+            local _, commas = (keyboard.layout or ""):gsub(",", "")
+            return keyboard.active_keymap or "", commas + 1
+        end
+    end
+    return "", 0
+end
+
 local function eval_ok(code)
     local result = mesh.exec("hyprctl", { "eval", code })
     if not result.success or not (result.stdout or ""):find("ok", 1, true) then
@@ -129,11 +161,13 @@ local function refresh()
         state = {
             available = false, pointer_speed = 0, natural_scroll = false, tap_to_click = true,
             disable_while_typing = true, left_handed = false, cursor_size = cursor_size,
+            keyboard_layout = "", keyboard_layouts = 0,
         }
         return
     end
     local natural = option("input:natural_scroll")
     local touchpad_natural = option("input:touchpad:natural_scroll")
+    local keyboard_layout, keyboard_layouts = read_keyboard()
     state = {
         available = true,
         pointer_speed = math.round(sensitivity * 10),
@@ -142,6 +176,8 @@ local function refresh()
         disable_while_typing = option("input:touchpad:disable_while_typing") == true,
         left_handed = option("input:left_handed") == true,
         cursor_size = cursor_size,
+        keyboard_layout = keyboard_layout,
+        keyboard_layouts = keyboard_layouts,
     }
 end
 
@@ -271,4 +307,12 @@ function on_command_set_cursor_size(self)
     local ok = apply_cursor(size)
     if ok then cursor_size = size end
     return finish(self, ok, "cursor_size", size)
+end
+
+function on_command_next_keyboard_layout(self)
+    if not request_socket then return { ok = false } end
+    local reply = mesh.socket_request(request_socket, "switchxkblayout all next")
+    local ok = reply.success and (reply.response or ""):find("ok", 1, true) ~= nil
+    if not ok then log_warn("switchxkblayout failed") end
+    return { ok = ok }
 end

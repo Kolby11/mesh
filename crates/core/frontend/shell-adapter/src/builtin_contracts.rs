@@ -403,6 +403,7 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
             ("retry_after_ms", "int"),
             ("last_error", "string?"),
             ("caps_lock", "boolean"),
+            ("keyboard_layout", "string"),
             ("fallback", "boolean"),
             ("user", "object"),
         ],

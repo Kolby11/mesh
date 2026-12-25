@@ -430,7 +430,7 @@ impl ComponentHarness {
         self.stand_ins().calls().to_vec()
     }
 
-    /// Every show or hide surface request the shell applied, in order.
+    /// Every show, hide or toggle surface request the shell applied, in order.
     pub fn surface_requests(&mut self) -> Vec<super::stand_ins::RecordedSurfaceRequest> {
         self.stand_ins().surface_requests().to_vec()
     }

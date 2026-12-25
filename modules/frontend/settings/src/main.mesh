@@ -14,11 +14,11 @@
 </props>
 
 <template>
-    <dialog modal={not props.embedded} class="settings-shell" class:embedded={props.embedded} class:modern={props.modern} aria-label={t('settings.title')}
+    <dialog modal={not props.embedded} class="settings-shell" class:embedded={props.embedded} class:modern={props.modern} class:plain={props.start_on_appearance} aria-label={t('settings.title')}
         style:--settings-output-width={layer_width} style:--settings-output-height={layer_height}>
         <row class="settings-toolbar">
             {#if not props.embedded}<text class="sidebar-title">{t('settings.title')}</text>{/if}
-            {#if not props.modern}
+            {#if not props.modern and not props.start_on_appearance}
                 <input class="sidebar-search" value={search_query} oninput={onSearch} placeholder={t('settings.search')} aria-label={t('settings.search')} />
             {/if}
             <box class="settings-toolbar-spacer" aria-hidden="true" />
@@ -38,125 +38,31 @@
         </row>
         <row class="settings-layout">
             <column class="settings-sidebar">
+                {#if props.start_on_appearance}
+                    <row class="finder">
+                        <icon class="finder-glyph" name="system-search" size="20" aria-hidden="true" />
+                        <input class="sidebar-search" value={search_query} oninput={onSearch} placeholder={t('settings.search')} aria-label={t('settings.search')} />
+                    </row>
+                {/if}
                 {#if props.modern}
                     <text class="brand">Dark Modern</text>
                     <input class="sidebar-search" value={search_query} oninput={onSearch} placeholder={t('settings.search')} aria-label={t('settings.search')} />
                 {/if}
                 <scroll class="sidebar-scroll">
                     <tabs class="sidebar-groups" aria-label={t('settings.categories')} aria-orientation="vertical">
-                        <column class="settings-navigation" hidden={not (nav_visible("wifi") or nav_visible("bluetooth"))}>
-                            <text class="nav-group-heading">{t('nav.group.connectivity')}</text>
-                            <tab class="settings-nav-item" selected={active_page == "wifi"} hidden={not nav_visible("wifi")} onactivate={showWifi}>
-                                <box class="nav-indicator" class:nav-indicator-on={active_page == "wifi"} aria-hidden="true" />
-                                <box class="nav-tile"><icon class="nav-icon" name="wifi" size="16" /></box>
-                                <text class="nav-title">{t('nav.wifi')}</text>
-                            </tab>
-                            <tab class="settings-nav-item" selected={active_page == "bluetooth"} hidden={not nav_visible("bluetooth")} onactivate={showBluetooth}>
-                                <box class="nav-indicator" class:nav-indicator-on={active_page == "bluetooth"} aria-hidden="true" />
-                                <box class="nav-tile"><icon class="nav-icon" name="bluetooth" size="16" /></box>
-                                <text class="nav-title">{t('nav.bluetooth')}</text>
-                            </tab>
-                        </column>
-                        <column class="settings-navigation" hidden={not (nav_visible("audio") or nav_visible("display") or nav_visible("keyboard") or nav_visible("pointer") or nav_visible("power"))}>
-                            <text class="nav-group-heading">{t('nav.group.devices')}</text>
-                            <tab class="settings-nav-item" selected={active_page == "audio"} hidden={not nav_visible("audio")} onactivate={showAudio}>
-                                <box class="nav-indicator" class:nav-indicator-on={active_page == "audio"} aria-hidden="true" />
-                                <box class="nav-tile"><icon class="nav-icon" name="audio-volume-high" size="16" /></box>
-                                <text class="nav-title">{t('nav.audio')}</text>
-                            </tab>
-                            <tab class="settings-nav-item" selected={active_page == "display"} hidden={not nav_visible("display")} onactivate={showDisplay}>
-                                <box class="nav-indicator" class:nav-indicator-on={active_page == "display"} aria-hidden="true" />
-                                <box class="nav-tile"><icon class="nav-icon" name="video-display" size="16" /></box>
-                                <text class="nav-title">{t('nav.display')}</text>
-                            </tab>
-                            <tab class="settings-nav-item" selected={active_page == "keyboard"} hidden={not nav_visible("keyboard")} onactivate={showKeyboard}>
-                                <box class="nav-indicator" class:nav-indicator-on={active_page == "keyboard"} aria-hidden="true" />
-                                <box class="nav-tile"><icon class="nav-icon" name="input-keyboard" size="16" /></box>
-                                <text class="nav-title">{t('nav.keyboard')}</text>
-                            </tab>
-                            <tab class="settings-nav-item" selected={active_page == "pointer"} hidden={not nav_visible("pointer")} onactivate={showPointer}>
-                                <box class="nav-indicator" class:nav-indicator-on={active_page == "pointer"} aria-hidden="true" />
-                                <box class="nav-tile"><icon class="nav-icon" name="input-mouse" size="16" /></box>
-                                <text class="nav-title">{t('nav.pointer')}</text>
-                            </tab>
-                            <tab class="settings-nav-item" selected={active_page == "power"} hidden={not nav_visible("power")} onactivate={showPower}>
-                                <box class="nav-indicator" class:nav-indicator-on={active_page == "power"} aria-hidden="true" />
-                                <box class="nav-tile"><icon class="nav-icon" name="battery-good" size="16" /></box>
-                                <text class="nav-title">{t('nav.power')}</text>
-                            </tab>
-                        </column>
-                        <column class="settings-navigation" hidden={not (nav_visible("appearance") or nav_visible("notifications") or nav_visible("language") or nav_visible("accessibility"))}>
-                            <text class="nav-group-heading">{t('nav.group.personal')}</text>
-                            <tab class="settings-nav-item" selected={active_page == "appearance"} hidden={not nav_visible("appearance")} onactivate={showAppearance}>
-                                <box class="nav-indicator" class:nav-indicator-on={active_page == "appearance"} aria-hidden="true" />
-                                <box class="nav-tile"><icon class="nav-icon" name="applications-graphics" size="16" /></box>
-                                <text class="nav-title">{t('nav.appearance')}</text>
-                            </tab>
-                            <tab class="settings-nav-item" selected={active_page == "notifications"} hidden={not nav_visible("notifications")} onactivate={showNotifications}>
-                                <box class="nav-indicator" class:nav-indicator-on={active_page == "notifications"} aria-hidden="true" />
-                                <box class="nav-tile"><icon class="nav-icon" name="notifications" size="16" /></box>
-                                <text class="nav-title">{t('nav.notifications')}</text>
-                            </tab>
-                            <tab class="settings-nav-item" selected={active_page == "language"} hidden={not nav_visible("language")} onactivate={showLanguage}>
-                                <box class="nav-indicator" class:nav-indicator-on={active_page == "language"} aria-hidden="true" />
-                                <box class="nav-tile"><icon class="nav-icon" name="preferences-desktop-locale" size="16" /></box>
-                                <text class="nav-title">{t('nav.language')}</text>
-                            </tab>
-                            <tab class="settings-nav-item" selected={active_page == "accessibility"} hidden={not nav_visible("accessibility")} onactivate={showAccessibility}>
-                                <box class="nav-indicator" class:nav-indicator-on={active_page == "accessibility"} aria-hidden="true" />
-                                <box class="nav-tile"><icon class="nav-icon" name="preferences-desktop-accessibility" size="16" /></box>
-                                <text class="nav-title">{t('nav.accessibility')}</text>
-                            </tab>
-                        </column>
-                        <column class="settings-navigation" hidden={not (nav_visible("apps") or nav_visible("defaults") or nav_visible("startup") or nav_visible("privacy") or nav_visible("shell") or nav_visible("advanced") or nav_visible("diagnostics") or nav_visible("users") or nav_visible("device"))}>
-                            <text class="nav-group-heading">{t('nav.group.system')}</text>
-                            <tab class="settings-nav-item" selected={active_page == "apps"} hidden={not nav_visible("apps")} onactivate={showApps}>
-                                <box class="nav-indicator" class:nav-indicator-on={active_page == "apps"} aria-hidden="true" />
-                                <box class="nav-tile"><icon class="nav-icon" name="applications-all" size="16" /></box>
-                                <text class="nav-title">{t('nav.apps')}</text>
-                            </tab>
-                            <tab class="settings-nav-item" selected={active_page == "defaults"} hidden={not nav_visible("defaults")} onactivate={showDefaults}>
-                                <box class="nav-indicator" class:nav-indicator-on={active_page == "defaults"} aria-hidden="true" />
-                                <box class="nav-tile"><icon class="nav-icon" name="object-select" size="16" /></box>
-                                <text class="nav-title">{t('nav.defaults')}</text>
-                            </tab>
-                            <tab class="settings-nav-item" selected={active_page == "startup"} hidden={not nav_visible("startup")} onactivate={showStartup}>
-                                <box class="nav-indicator" class:nav-indicator-on={active_page == "startup"} aria-hidden="true" />
-                                <box class="nav-tile"><icon class="nav-icon" name="media-playback-start" size="16" /></box>
-                                <text class="nav-title">{t('nav.startup')}</text>
-                            </tab>
-                            <tab class="settings-nav-item" selected={active_page == "privacy"} hidden={not nav_visible("privacy")} onactivate={showPrivacy}>
-                                <box class="nav-indicator" class:nav-indicator-on={active_page == "privacy"} aria-hidden="true" />
-                                <box class="nav-tile"><icon class="nav-icon" name="security-high" size="16" /></box>
-                                <text class="nav-title">{t('nav.privacy')}</text>
-                            </tab>
-                            <tab class="settings-nav-item" selected={active_page == "shell"} hidden={not nav_visible("shell")} onactivate={showShell}>
-                                <box class="nav-indicator" class:nav-indicator-on={active_page == "shell"} aria-hidden="true" />
-                                <box class="nav-tile"><icon class="nav-icon" name="view-grid" size="16" /></box>
-                                <text class="nav-title">{t('nav.shell')}</text>
-                            </tab>
-                            <tab class="settings-nav-item" selected={active_page == "advanced"} hidden={not nav_visible("advanced")} onactivate={showAdvanced}>
-                                <box class="nav-indicator" class:nav-indicator-on={active_page == "advanced"} aria-hidden="true" />
-                                <box class="nav-tile"><icon class="nav-icon" name="settings" size="16" /></box>
-                                <text class="nav-title">{t('nav.advanced')}</text>
-                            </tab>
-                            <tab class="settings-nav-item" selected={active_page == "diagnostics"} hidden={not nav_visible("diagnostics")} onactivate={showDiagnostics}>
-                                <box class="nav-indicator" class:nav-indicator-on={active_page == "diagnostics"} aria-hidden="true" />
-                                <box class="nav-tile"><icon class="nav-icon" name="dialog-warning" size="16" /></box>
-                                <text class="nav-title">{t('nav.diagnostics')}</text>
-                                <text class="nav-count" hidden={diagnostics_count == 0}>{diagnostics_count}</text>
-                            </tab>
-                            <tab class="settings-nav-item" selected={active_page == "users"} hidden={not nav_visible("users")} onactivate={showUsers}>
-                                <box class="nav-indicator" class:nav-indicator-on={active_page == "users"} aria-hidden="true" />
-                                <box class="nav-tile"><icon class="nav-icon" name="system-users" size="16" /></box>
-                                <text class="nav-title">{t('nav.users')}</text>
-                            </tab>
-                            <tab class="settings-nav-item" selected={active_page == "device"} hidden={not nav_visible("device")} onactivate={showDevice}>
-                                <box class="nav-indicator" class:nav-indicator-on={active_page == "device"} aria-hidden="true" />
-                                <box class="nav-tile"><icon class="nav-icon" name="computer" size="16" /></box>
-                                <text class="nav-title">{t('nav.device')}</text>
-                            </tab>
-                        </column>
+                        {#for group in NAV_GROUPS key={group.id}}
+                            <column class="settings-navigation" hidden={not group_visible(group)}>
+                                <text class="nav-group-heading">{t(group.label)}</text>
+                                {#for item in group.items key={item.page}}
+                                    <tab class="settings-nav-item" selected={active_page == item.page} hidden={not nav_visible(item.page)} onactivate={showPage(item.page)}>
+                                        <box class="nav-indicator" class:nav-indicator-on={active_page == item.page} aria-hidden="true" />
+                                        <box class="nav-tile"><icon class="nav-icon" name={item.icon} size="16" /></box>
+                                        <text class="nav-title">{t("nav." .. item.page)}</text>
+                                        {#if item.page == "diagnostics"}<text class="nav-count" hidden={diagnostics_count == 0}>{diagnostics_count}</text>{/if}
+                                    </tab>
+                                {/for}
+                            </column>
+                        {/for}
                     </tabs>
                     <column class="nav-empty" role="status" hidden={has_matches}>
                         <text class="nav-empty-title">{t('settings.search.empty')}</text>
@@ -293,16 +199,46 @@ end)
 search_query = ""
 
 
-local NAV_ORDER = {
-    "wifi", "bluetooth", "audio", "display", "keyboard", "pointer", "power",
-    "appearance", "notifications", "language", "accessibility",
-    "apps", "defaults", "startup", "privacy", "shell", "advanced", "diagnostics", "users", "device",
+local ICONS = {
+    wifi = "wifi", bluetooth = "bluetooth", audio = "audio-volume-high", display = "video-display",
+    keyboard = "input-keyboard", pointer = "input-mouse", power = "battery-good",
+    appearance = "applications-graphics", notifications = "notifications", language = "preferences-desktop-locale",
+    accessibility = "preferences-desktop-accessibility", apps = "applications-all", defaults = "object-select",
+    startup = "media-playback-start", privacy = "security-high", shell = "view-grid", advanced = "settings",
+    diagnostics = "dialog-warning", users = "system-users", device = "computer",
 }
+local function nav_group(id, label, pages)
+    local items = {}
+    for _, page in pages do table.insert(items, { page = page, icon = ICONS[page] }) end
+    return { id = id, label = label, items = items }
+end
+-- Settings that start on Appearance are about the desktop first.
+NAV_GROUPS = props.start_on_appearance and {
+    nav_group("desktop", "nav.group.desktop", { "appearance", "display", "shell", "advanced" }),
+    nav_group("panels", "nav.group.panels", { "notifications", "audio", "wifi", "bluetooth" }),
+    nav_group("system", "nav.group.system", { "power", "keyboard", "pointer", "language", "accessibility", "apps", "defaults", "startup", "privacy", "users", "device", "diagnostics" }),
+} or {
+    nav_group("connectivity", "nav.group.connectivity", { "wifi", "bluetooth" }),
+    nav_group("devices", "nav.group.devices", { "audio", "display", "keyboard", "pointer", "power" }),
+    nav_group("personal", "nav.group.personal", { "appearance", "notifications", "language", "accessibility" }),
+    nav_group("system", "nav.group.system", { "apps", "defaults", "startup", "privacy", "shell", "advanced", "diagnostics", "users", "device" }),
+}
+local NAV_ORDER = {}
+for _, group in NAV_GROUPS do
+    for _, item in group.items do table.insert(NAV_ORDER, item.page) end
+end
 
 -- A page matches when the query appears in its localized name or subtitle.
 function nav_visible(page)
     if search_query == "" then return true end
     return search.matches(t("nav." .. page) .. " " .. t("nav." .. page .. ".subtitle"), search.fold(search_query))
+end
+
+function group_visible(group)
+    for _, item in group.items do
+        if nav_visible(item.page) then return true end
+    end
+    return false
 end
 
 has_matches = computed(function()
@@ -335,26 +271,7 @@ function onSearch(value)
     end
 end
 
-function showWifi() activate("wifi") end
-function showAudio() activate("audio") end
-function showBluetooth() activate("bluetooth") end
-function showAppearance() activate("appearance") end
-function showDevice() activate("device") end
-function showKeyboard() activate("keyboard") end
-function showAdvanced() activate("advanced") end
-function showDisplay() activate("display") end
-function showPointer() activate("pointer") end
-function showPower() activate("power") end
-function showNotifications() activate("notifications") end
-function showLanguage() activate("language") end
-function showAccessibility() activate("accessibility") end
-function showApps() activate("apps") end
-function showDefaults() activate("defaults") end
-function showStartup() activate("startup") end
-function showPrivacy() activate("privacy") end
-function showShell() activate("shell") end
-function showUsers() activate("users") end
-function showDiagnostics() activate("diagnostics") end
+function showPage(page) activate(page) end
 
 -- Another module (a toast's "Details") asks to show one issue through
 -- `mesh.diagnostics.reveal`; the request is answered once, by its serial.
@@ -982,6 +899,20 @@ end
         gap: var(--spacing-sm);
     }
 
+    .plain .settings-toolbar { position: absolute; top: 14px; right: 16px; width: auto; min-height: 0; padding: 0; background: transparent; background-image: none; border-bottom-width: 0; z-index: 2; }
+    .plain .sidebar-title { display: none; }
+    .plain .header-button { border-width: 0; background: transparent; box-shadow: none; }
+    .plain .header-button:hover { background: var(--glass-control-fill-hover); }
+    .plain .header-glyph { width: 20px; height: 20px; color: var(--color-primary); }
+    .plain .settings-sidebar { width: 272px; min-width: 272px; border-right-width: 0; border-top-left-radius: var(--glass-radius-window); padding: 14px 12px; gap: 10px; }
+    .finder { width: 100%; height: 42px; flex-shrink: 0; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--glass-settings-rim); border-radius: 12px; background: var(--glass-settings-inset); }
+    .finder-glyph { color: var(--color-primary); }
+    .plain .sidebar-search { width: auto; max-width: 100%; min-width: 0; flex-grow: 1; height: 30px; padding: 0; border-width: 0; background: transparent; box-shadow: none; outline: none; font-size: 15px; }
+    .plain .nav-group-heading { color: var(--color-primary); font-size: 15px; font-weight: 400; text-transform: lowercase; padding: 8px 6px 4px; }
+    .plain .settings-nav-item { min-height: 36px; border-color: transparent; gap: 10px; padding-inline: 10px; }
+    .plain .nav-title { font-size: 16px; font-weight: 400; color: inherit; }
+    .plain .nav-icon { --icon-fill: 1; }
+    .plain .nav-indicator { display: none; }
     .modern { background: #101010; border-radius: 20px; }
     .modern .settings-toolbar { background: transparent; height: 40px; }
     .modern .settings-layout { padding: 0px 12px 12px 12px; }

@@ -1,6 +1,9 @@
+<props>
+{ over_bar = { type = "bool", default = false } }
+</props>
 <template>
-    <column class="fr-card">
-        <text class="fr-date">{date}</text>
+    <column class="fr-card" class:fr-grown={props.over_bar}>
+        <button class="fr-date" onclick={close} aria-label={t("close")}><text aria-hidden="true">{date}</text><text class="fr-accent" aria-hidden="true">{time}</text></button>
         {#for item in stats key={item.name}}
             <row class="fr-line">
                 <text class="fr-label">{item.name}</text>
@@ -10,11 +13,12 @@
             </row>
         {/for}
         <row class="fr-line fr-gap">
-            <text class="fr-label">{t("volume")}</text>
+            <text class="fr-label">{label("volume")}</text>
             <slider class="fr-level" min="0" max="100" value={volume.percent} onchange={setVolume} disabled={not volume.available} aria-label={t("volume")} />
             <text class="fr-amount">{volume.text}</text>
-            <button class="fr-btn fr-end" onclick={mute} disabled={not volume.available}><text>{t(volume.muted and "unmute" or "mute")}</text></button>
+            <button class="fr-btn fr-end" onclick={mute} disabled={not volume.available}><text>{label(volume.muted and "unmute" or "mute")}</text></button>
         </row>
+        {#if not props.over_bar}
         <row class="fr-line">
             <text class="fr-label">{t("apps")}</text>
             <box class="fr-space" />
@@ -23,15 +27,22 @@
         {#if mixer_open}
             <scroll class="fr-mixer"><VolumeMixer accent="var(--console-accent)" ink="var(--console-ink)" quiet_ink="var(--console-ink)" fill="var(--console-hover)" /></scroll>
         {/if}
+        {/if}
         <row class="fr-line">
-            <text class="fr-label">{t("display")}</text>
+            <text class="fr-label">{label("display")}</text>
             <slider class="fr-level" min="0" max="100" value={light.percent} onchange={setLight} disabled={not light.available} aria-label={t("light")} />
             <text class="fr-amount">{light.available and light.text or "—"}</text>
         </row>
         <row class="fr-line">
-            <text class="fr-label">{t("profile")}</text>
+            <text class="fr-label">{label("gamma")}</text>
+            <slider class="fr-level" min="0" max="100" value={warmth} onchange={dragWarmth} onrelease={setWarmth} disabled={not night} aria-label={t("night_light")} />
+            <text class="fr-amount">{night and tostring(kelvin) .. "K" or "--"}</text>
+            <button class="fr-btn fr-end" onclick={toggleNight} disabled={not screens} aria-pressed={night} aria-label={t("night_light")}><text aria-hidden="true">{night and "[" .. label("on") .. "]" or "[" .. label("off") .. "]"}</text></button>
+        </row>
+        <row class="fr-line">
+            <text class="fr-label">{label("mode")}</text>
             <box class="fr-space" />
-            <button class="fr-btn" onclick={cycle} disabled={not profile.available} aria-label={t("profile")}><text>{profile.available and profile.profile .. " ↻" or "—"}</text></button>
+            <button class="fr-btn" onclick={cycle} disabled={not profile.available} aria-label={t("profile")}><text aria-hidden="true">{profile.available and profile.profile .. " ↻" or "—"}</text></button>
         </row>
         <row class="fr-player">
             {#if song.art ~= ""}
@@ -39,31 +50,46 @@
             {:else}
                 <box class="fr-art"><icon name="audio-x-generic" size="32" /></box>
             {/if}
-            <column class="fr-copy">
+            <column class="fr-main">
                 <text class="fr-track">{song.has_track and song.title or t("silent")}</text>
-                <text class="fr-track">{song.artist}</text>
-                <text class="fr-accent">{song.player}</text>
+                <text class="fr-track fr-artist">{song.artist}</text>
+                <row class="fr-controls">
+                    <button class="fr-btn fr-step" onclick={switchPlayer(-1)} disabled={song.player_count < 2} aria-label={t("previous_player")}><icon name="go-previous" size="20" /></button>
+                    <text class="fr-accent">{song.player_name}</text>
+                    <button class="fr-btn fr-step" onclick={switchPlayer(1)} disabled={song.player_count < 2} aria-label={t("next_player")}><icon name="go-next" size="20" /></button>
+                    <box class="fr-space" />
+            <button class="fr-btn" onclick={previous} disabled={not song.has_track} aria-label={t("previous")}><icon name="media-skip-backward" size="26" /></button>
+            <button class="fr-btn" onclick={play} disabled={not song.has_track} aria-label={t("play")}><icon name={song.icon} size="28" /></button>
+            <button class="fr-btn" onclick={nextSong} disabled={not song.has_track} aria-label={t("next")}><icon name="media-skip-forward" size="26" /></button>
+                </row>
             </column>
-            <box class="fr-space" />
-            <button class="fr-btn" onclick={previous} disabled={not song.has_track} aria-label={t("previous")}><icon name="media-skip-backward" size="22" /></button>
-            <button class="fr-btn" onclick={play} disabled={not song.has_track} aria-label={t("play")}><icon name={song.icon} size="23" /></button>
-            <button class="fr-btn" onclick={nextSong} disabled={not song.has_track} aria-label={t("next")}><icon name="media-skip-forward" size="22" /></button>
         </row>
         <column class="fr-wave" aria-hidden="true">
             <shape class="fr-bands" type="bars" min="0.11" values={visual.bars} />
-            <shape class="fr-bands fr-down" type="bars" min="0.11" values={visual.bars} />
+            <shape class="fr-bands fr-down" type="bars" min="0.11" values={backwards} />
         </column>
         <row class="fr-actions">
             <button class="fr-btn" onclick={quiet} aria-pressed={dnd} aria-label={t("quiet")}><icon name={dnd and "notifications-disabled" or "notifications"} size="20" /></button>
+            {#if props.over_bar}
+            <button class="fr-btn" onclick={recorderPanel} aria-label={t("recorder")}><box class="fr-lamp" class:fr-live={recording} /></button>
+            {:else}
             <button class="fr-btn" onclick={wallpaper} aria-label={t("walls")}><icon name="preferences-desktop-wallpaper" size="21" /></button>
+            <button class="fr-btn" ref="profileButton" aria-haspopup="true" aria-label={t("switch")} title={t("switch")}><icon name="view-dual" size="21" /></button>
+            <ProfileMenu side="bottom" />
+            {/if}
             <button class="fr-btn" onclick={settings} aria-label={t("settings")}><icon name="settings" size="21" /></button>
+            {#if props.over_bar}
+            <button class="fr-btn" onclick={sessionPanel} aria-label={t("power")}><icon name="system-shutdown" size="21" /></button>
+            {:else}
             <button class="fr-btn" ref="power" aria-haspopup="true" aria-label={t("power")}><icon name="system-shutdown" size="21" /><Power /></button>
+            {/if}
         </row>
     </column>
 </template>
 <script lang="luau">
 local t = import("mesh.i18n","t")
 local Power = require("@mesh/power-flyout")
+local ProfileMenu = require("@mesh/profile-menu")
 local system = require("@mesh/system/model")
 local sound = require("@mesh/audio/model")
 local VolumeMixer = require("@mesh/volume-mixer")
@@ -75,7 +101,24 @@ local inbox = require("@mesh/notifications/model")
 local clock = require("@mesh/clock/model")
 profile = require("mesh.power-profile")
 visual = require("mesh.visualizer")
+local has_display, display = pcall(require, "mesh.display")
+local has_recorder, recorder = pcall(require, "mesh.recorder")
+local COOL, WARM = 6500, 2500
+-- The lower half is the upper one turned round, so its bands run backwards.
+backwards = computed(function()
+    local bands = {}
+    for index = #visual.bars, 1, -1 do table.insert(bands, visual.bars[index]) end
+    return bands
+end)
+screens = false
+night = false
+kelvin = COOL
+warmth = 0
+recording = false
 date = ""
+time = ""
+local function lower(text) return mesh.locale.lower(text) end
+function label(key) return lower(t(key)) end
 stats = {}
 volume = {}
 light = {}
@@ -83,10 +126,14 @@ song = {}
 dnd = false
 local function tick()
     local c = clock.parts()
-    date = mesh.locale.lower(c.weekday_short .. " " .. c.dd .. " " .. c.month_short .. " " .. c.hh .. ":" .. c.mm .. ":" .. c.ss)
+    date = lower(c.weekday_short .. " " .. c.dd .. " " .. c.month_short)
+    time = c.hh .. ":" .. c.mm .. ":" .. c.ss
 end
 tick()
 task.every(1000,tick)
+local function heat(reading) return reading.temperature and string.format("%d°C", math.round(reading.temperature)) or "" end
+local GIB = 1024 ^ 3
+local function pair(used, total) return string.format("%.1f/%.1f GiB", used / GIB, total / GIB) end
 local function metric(label,data,detail)
     local present = data.available and data.present ~= false
     return {name = label, width = tostring(data.percent).."%", value = present and tostring(data.percent).."%" or "—",detail = present and detail or ""}
@@ -94,12 +141,30 @@ end
 effect(function()
     local cpu,mem,gpu = system.cpu(),system.memory(),system.gpu()
     stats = {
-        metric("cpu",cpu,cpu.temperature and tostring(cpu.temperature).."°C" or ""),
-        metric(mesh.locale.lower(t("memory")),mem,mem.used_text .. "/" .. mem.total_text),
-        metric("gpu",gpu,gpu.temperature and tostring(gpu.temperature).."°C" or ""),
+        metric("cpu",cpu,cpu.threads and t("threads", { count = cpu.threads }) or heat(cpu)),
+        metric(mesh.locale.lower(t("memory")),mem,pair(mem.used, mem.total)),
+        metric("gpu",gpu,heat(gpu) .. (gpu.memory_available and " " .. pair(gpu.memory_used, gpu.memory_total) or "")),
     }
     volume,light,song,dnd = sound.volume(),backlight.level(),media.now_playing(),inbox.status().dnd
+    recording = has_recorder and recorder.available and recorder.recording
+    screens = has_display and display.available
+    night = screens and display.night_light
+    kelvin = night and display.night_light_kelvin or COOL
+    warmth = math.clamp(math.round((COOL - kelvin) / (COOL - WARM) * 100), 0, 100)
 end)
+local function kelvin_of(value) return math.round((COOL - tonumber(value) / 100 * (COOL - WARM)) / 100) * 100 end
+function dragWarmth(value) kelvin = kelvin_of(value) end
+function setWarmth(event)
+    display.set_night_light(true, kelvin_of(type(event) == "table" and event.value or event))
+end
+function toggleNight() display.set_night_light(not night, display.night_light_kelvin) end
+function switchPlayer(step) media.switch_player(step) end
+local function open(alias)
+    close()
+    mesh.shell.show_surface(alias)
+end
+function recorderPanel() open("recorder") end
+function sessionPanel() open("session") end
 function setVolume(v) sound.set(v) end
 function setLight(v) backlight.set(v) end
 function mute() sound.toggle_mute() end
@@ -111,39 +176,48 @@ function quiet() inbox.toggle_dnd() end
 function previous() media.previous() end
 function nextSong() media.next() end
 function play() media.toggle() end
-local function show(id)
-    mesh.shell.hide_surface("@mesh/compact-controls")
-    mesh.shell.show_surface(id)
-end
-function settings() show("@mesh/settings") end
-function wallpaper() show("@mesh/wallpaper-parallax") end
+function close() mesh.shell.hide_surface("@mesh/compact-controls") end
+function settings() open("@mesh/settings") end
+function wallpaper() open("wallpapers") end
 </script>
 <style>
-    .fr-card { width: 610px; padding: 10px 18px 14px; gap: 4px; background: var(--console-panel); backdrop-filter: blur(18px); border: 1px solid var(--console-rim); border-radius: var(--console-radius); color: var(--console-ink); font-family: "JetBrainsMono Nerd Font"; font-size: 15px; }
-    .fr-date { align-self: center; border-bottom: 2px solid var(--console-rule); margin-bottom: 11px; height: 27px; }
-    .fr-line, .fr-actions, .fr-player { align-items: center; width: 100%; height: 28px; gap: 10px; }
-    .fr-gap { margin-top: 9px; }
+    .fr-card { width: 610px; padding: 6px 18px 14px; background: var(--console-panel); background-image: var(--console-sheen); backdrop-filter: blur(18px); border: 1px solid var(--console-rim); border-radius: var(--console-radius); color: var(--console-ink); font-family: "JetBrainsMono Nerd Font"; font-size: 16px; transform-origin: top; transition: transform 200ms ease-out, opacity 160ms ease-out; }
+    .fr-grown.mesh-surface-entering, .fr-grown.mesh-surface-exiting { opacity: 0; transform: scale(0.7); }
+    .fr-date { align-self: center; height: 26px; gap: 9px; padding: 0 5px; border-radius: 0; background: transparent; color: var(--console-ink); border-bottom: 2px solid var(--console-rule); margin-bottom: 17px; }
+    .fr-line, .fr-actions, .fr-player, .fr-controls { align-items: center; width: 100%; height: 31px; gap: 10px; }
+    .fr-gap { margin-top: 12px; }
     .fr-label { width: 104px; }
-    .fr-rail, .fr-level { width: 246px; }
+    .fr-line text { margin-bottom: 2px; }
+    .fr-rail, .fr-level { width: 192px; padding: 0; }
     .fr-rail, .fr-level::track { height: 6px; background: var(--console-meter); }
     .fr-fill, .fr-level::fill { height: 6px; background: var(--console-accent); }
-    .fr-level::thumb { width: 11px; height: 11px; border-radius: 6px; background: var(--console-accent); }
-    .fr-amount { width: 52px; text-align: right; }
-    .fr-tail, .fr-end { width: 135px; text-align: right; font-size: 13px; }
+    .fr-level::track, .fr-level::fill { border-radius: 3px; }
+    .fr-level::thumb { width: 12px; height: 12px; border-radius: 6px; background: var(--console-accent); }
+    .fr-level:disabled::fill, .fr-level:disabled::thumb { background: transparent; }
+    .fr-amount { width: 58px; text-align: right; }
+    .fr-tail { width: 188px; text-align: right; text-wrap: none; text-overflow: ellipsis; }
     .fr-space { flex-grow: 1; }
-    .fr-player { height: 82px; }
+    .fr-player { height: 78px; gap: 12px; margin-top: 4px; }
     .fr-art { width: 72px; height: 72px; object-fit: cover; background: var(--console-art); align-items: center; justify-content: center; }
-    .fr-copy { gap: 2px; }
-    .fr-track, .fr-accent { max-width: 310px; text-wrap: none; text-overflow: ellipsis; height: 22px; }
+    .fr-main { flex-grow: 1; min-width: 0; height: 74px; gap: 0px; }
+    .fr-controls { height: 26px; gap: 4px; }
+    .fr-track { max-width: 480px; text-wrap: none; text-overflow: ellipsis; height: 24px; }
+    .fr-artist { opacity: 0.82; }
     .fr-btn, .fr-accent { color: var(--console-accent); }
-    .fr-btn { background: transparent; padding: 3px 7px; min-width: 34px; min-height: 28px; justify-content: center; align-items: center; }
+    .fr-accent { max-width: 210px; text-wrap: none; text-overflow: ellipsis; }
+    .fr-btn { background: transparent; padding: 2px 7px; min-width: 34px; min-height: 26px; justify-content: center; align-items: center; }
+    .fr-btn icon { --icon-fill: 1; }
+    .fr-end { width: 188px; padding-inline: 0; justify-content: flex-end; }
+    .fr-step { min-width: 26px; padding-inline: 2px; }
     .fr-btn:hover { background: var(--console-hover); }
     .fr-btn:disabled { opacity: 0.45; }
+    .fr-lamp { width: 16px; height: 16px; border-radius: 8px; background: var(--console-lamp); }
+    .fr-live { background: #fa4848; }
     .fr-chevron { transform: rotate(90deg); }
     .fr-chevron-open { transform: rotate(-90deg); }
     .fr-mixer { width: 100%; height: auto; max-height: 220px; padding: 4px 0 8px 114px; }
-    .fr-wave { width: 100%; height: 32px; }
-    .fr-bands { width: 100%; height: 16px; gap: 3px; background: var(--console-accent); border-radius: 2px; }
-    .fr-down { transform: scaleY(-1); }
+    .fr-wave { width: 100%; height: 26px; gap: 0px; margin: 8px 0 4px; }
+    .fr-bands { width: 100%; height: 13px; gap: 3px; background: var(--console-accent); border-radius: 2px; }
+    .fr-down { margin-top: -1px; transform: rotate(180deg); }
     .fr-actions { justify-content: space-around; height: 36px; }
 </style>

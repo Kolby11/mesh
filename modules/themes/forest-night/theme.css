@@ -25,6 +25,14 @@
     --color-error: #ffaaa6;
     --radius-lg: 16px;
     --radius-md: 10px;
+    --window-radius: 18px;
+    --window-border-width: 2px;
+    --window-border-active: #cecb79;
+    --window-border-inactive: #444237;
+    --window-gap-inner: 6px;
+    --window-gap-outer: 10px;
+    --window-shadow: none;
+    --window-blur: 32px;
 }
 
 @module "@mesh/glass-material" {
@@ -57,7 +65,8 @@
 
 @module "@mesh/compact-controls" {
   :root {
-    --console-panel: rgba(14,15,8,0.96);
+    --console-panel: transparent;
+    --console-sheen: linear-gradient(rgba(38,37,26,0.95), rgba(16,16,9,0.95) 30%, rgba(14,14,8,0.95));
     --console-rim: #49483b;
     --console-ink: #e4e3d8;
     --console-rule: #d5cf7a;
@@ -66,5 +75,27 @@
     --console-art: #2c2d20;
     --console-hover: #414230;
     --console-radius: 20px;
+  }
+}
+
+@module "@mesh/prompt-island" {
+  :root {
+    --prompt-panel: linear-gradient(rgba(38,37,26,0.95), rgba(16,16,9,0.95) 30%, rgba(14,14,8,0.95));
+    --prompt-rim: #45432f;
+    --prompt-tile: #1f1f16;
+    --prompt-chosen: #373721;
+  }
+}
+
+@module "@mesh/audio-flyout" {
+  :root {
+    --mixer-panel: rgba(12,13,7,0.97);
+    --mixer-rim: #45432f;
+  }
+}
+
+@module "@mesh/level-osd" {
+  :root {
+    --glass-radius-card: 27px;
   }
 }

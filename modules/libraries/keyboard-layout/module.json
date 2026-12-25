@@ -1,0 +1,14 @@
+{
+  "name": "@mesh/keyboard-layout",
+  "version": "0.1.0",
+  "description": "Short labels for XKB keyboard layout names, for any layout indicator.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "library",
+    "provides": {
+      "libraries": [
+        { "namespace": "@mesh/keyboard-layout", "path": "lib" }
+      ]
+    }
+  }
+}

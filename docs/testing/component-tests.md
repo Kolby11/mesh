@@ -86,7 +86,7 @@ A test file may `require` only `"mesh.test"` and the libraries its module provid
 | `ui:query(query)` | The one matching element or `nil`; fails when several match. |
 | `ui:all(query)` | Every matching element. |
 | `ui:calls(interface?)` | Service calls in order, to stand-ins and to the shell's own services alike: `{ interface, method, args, status }`. `status` is `completed`, `queued` (a shell-provided call still in flight), or the rejection the shell applied (`capability_denied`, `invalid_service_command_payload`, …): stand-ins never bypass the capability and contract checks. |
-| `ui:surface_requests(action?)` | The `show_surface` / `hide_surface` requests the shell applied, in order: `{ action = "show" \| "hide", surface }`, with `surface` as the request named it. Pass `"show"` or `"hide"` to filter. |
+| `ui:surface_requests(action?)` | The `show_surface` / `hide_surface` / `toggle_surface` requests the shell applied, in order: `{ action = "show" \| "hide" \| "toggle", surface }`, with `surface` as the request named it. Pass an action to filter. |
 | `ui:diagnostics()` | Active diagnostics of the module: `{ code, severity, message }`. |
 | `ui:press(key, mods?)` | Presses and releases `key` on the surface's focused element, through the shell's real keyboard path. `key` is a DOM key name (`Enter`, `Tab`, `Escape`, `ArrowDown`, `a`); `mods` is `{ ctrl, shift, alt }`. |
 | `ui:type(text)` | Delivers `text` as committed text input to the focused element, as an input method does; `oninput` fires. |

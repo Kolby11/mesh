@@ -17,7 +17,7 @@ for _,variant in {"minimal","forest","lickintosh"} do
         }})
         h.advance(500)
         h.expect(ui:diagnostics()).count(0)
-        h.expect(ui:all({role="slider"})).count(2)
+        h.expect(ui:all({role="slider"})).count(variant == "forest" and 3 or 2)
         if variant == "minimal" then
             ui:tap(590,330)
             h.expect(ui:calls("mesh.audio")).count(1)
@@ -146,4 +146,19 @@ test("the minimal deck opens one drawer at a time and stays on a short output", 
     ui:find({ role = "button", name = "Per-application volume" }):click()
     h.advance(100)
     h.expect(ui:query({ class = "mn-film" })).missing()
+end)
+
+test("the forest panel grown from the bar reaches players, night light and the other panels", function(h)
+    local ui = h.mount({ width = 1280, output = { width = 1280, height = 850 }, props = { variant = "forest", over_bar = true }, services = {
+        ["mesh.media"] = { available = true, title = "Song", player = "a", players = { "a", "b" }, playback_state = "paused" },
+        ["mesh.display"] = { available = true, night_light = false, night_light_kelvin = 4000 },
+    } })
+    h.advance(300)
+    ui:find({ role = "button", name = "Next player" }):click()
+    h.expect(ui:calls("mesh.media")[1].args.player).equals("b")
+    ui:find({ role = "button", name = "Night light" }):click()
+    h.expect(ui:calls("mesh.display")[1].args).equals({ enabled = true, kelvin = 4000 })
+    ui:find({ role = "button", name = "Screen recorder" }):click()
+    h.expect(ui:surface_requests("show")[1].surface).equals("recorder")
+    h.expect(ui:diagnostics()).count(0)
 end)

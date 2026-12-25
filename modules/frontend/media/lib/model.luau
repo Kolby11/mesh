@@ -57,6 +57,7 @@ end
 --   art        absolute local path of the cover art; "" when none
 --   player     identity of the controlled player; "" when none
 --   player_name  `player` without the instance suffix MPRIS adds, to show
+--   player_count  how many players `switch_player` steps through
 --   position   `position(now)`, in seconds
 --   length     track length in seconds; 0 when unknown
 --   progress   `position` as a fraction of `length`, 0..1; 0 when the length
@@ -75,6 +76,7 @@ function model.now_playing(now)
             art = "",
             player = "",
             player_name = "",
+            player_count = 0,
             position = 0,
             length = 0,
             progress = 0,
@@ -96,6 +98,7 @@ function model.now_playing(now)
         art = media.art_path,
         player = media.player,
         player_name = (string.gsub(media.player, "%.instance.*$", "")),
+        player_count = type(media.players) == "table" and #media.players or 0,
         position = position,
         length = length,
         progress = length > 0 and math.clamp(position / length, 0, 1) or 0,
@@ -119,6 +122,18 @@ function model.next()
         return false
     end
     media.next()
+    return true
+end
+
+-- Hands control to the player `step` places after the current one, wrapping;
+-- does nothing with fewer than two players.
+function model.switch_player(step)
+    local players = ready() and media.players or {}
+    if type(players) ~= "table" or #players < 2 then
+        return false
+    end
+    local at = table.find(players, media.player) or 1
+    media.select_player(players[(at - 1 + step) % #players + 1])
     return true
 end
 

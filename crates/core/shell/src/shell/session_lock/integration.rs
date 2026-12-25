@@ -159,6 +159,8 @@ impl Shell {
         if phase != LockPhase::Unlocked {
             self.session_lock
                 .set_caps_lock(self.presentation_engine.caps_lock_active());
+            self.session_lock
+                .set_keyboard_layout(self.presentation_engine.keyboard_layout().unwrap_or_default());
         }
         let ui_indices = self.lock_ui_indices();
         if phase.is_held() {

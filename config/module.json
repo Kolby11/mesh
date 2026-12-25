@@ -726,8 +726,10 @@
         "dbus.subscribe:session:*:org.freedesktop.DBus.Properties"
       ],
       "@mesh/power-flyout": ["locale.read", "service.power.read", "service.power-profile.read", "service.power-profile.control", "service.brightness.read", "service.brightness.control"],
-      "@mesh/compact-bar": ["shell.surface", "theme.read", "locale.read", "service.audio.read", "service.audio.control", "service.media.read", "service.media.control", "service.wm.read", "service.wm.control", "service.tray.read", "service.tray.control", "service.power.read", "service.power-profile.read", "service.power-profile.control", "service.brightness.read", "service.brightness.control", "service.notifications.read", "service.notifications.control", "service.visualizer.read", "service.device.read", "service.network.read", "service.bluetooth.read", "service.recorder.read"],
-      "@mesh/compact-controls": ["shell.surface", "theme.read", "locale.read", "service.audio.read", "service.audio.control", "service.brightness.read", "service.brightness.control", "service.power.read", "service.network.read", "service.network.control", "service.bluetooth.read", "service.bluetooth.control", "service.idle.read", "service.idle.control", "service.notifications.read", "service.notifications.control", "service.wallpapers.read", "service.theme.control", "service.wm.read", "service.wm.control", "service.media.read", "service.media.control", "service.visualizer.read", "service.system.read", "service.power-profile.read", "service.power-profile.control"],
+      "@mesh/prompt-island": ["shell.surface", "theme.read", "locale.read", "service.apps.read", "service.apps.launch", "service.wallpapers.read", "service.theme.control", "service.session.read", "service.session.control", "service.session-lock.read", "service.session-lock.control", "service.recorder.read", "service.recorder.control"],
+      "@mesh/audio-flyout": ["locale.read", "service.audio-devices.read", "service.audio-devices.control"],
+      "@mesh/compact-bar": ["shell.surface", "theme.read", "locale.read", "service.audio.read", "service.audio.control", "service.media.read", "service.media.control", "service.wm.read", "service.wm.control", "service.tray.read", "service.tray.control", "service.power.read", "service.power-profile.read", "service.power-profile.control", "service.brightness.read", "service.brightness.control", "service.notifications.read", "service.notifications.control", "service.visualizer.read", "service.device.read", "service.network.read", "service.bluetooth.read", "service.recorder.read", "service.input.read", "service.input.control", "service.audio-devices.read", "service.audio-devices.control"],
+      "@mesh/compact-controls": ["shell.surface", "theme.read", "locale.read", "service.audio.read", "service.audio.control", "service.brightness.read", "service.brightness.control", "service.power.read", "service.network.read", "service.network.control", "service.bluetooth.read", "service.bluetooth.control", "service.idle.read", "service.idle.control", "service.notifications.read", "service.notifications.control", "service.wallpapers.read", "service.theme.control", "service.wm.read", "service.wm.control", "service.media.read", "service.media.control", "service.visualizer.read", "service.system.read", "service.power-profile.read", "service.power-profile.control", "service.display.read", "service.display.control", "service.recorder.read"],
       "@mesh/lickintosh-widgets": ["shell.surface", "theme.read", "locale.read", "service.weather.read"],
       "@mesh/overlay-kit": ["theme.read", "locale.read"],
       "@mesh/tapedeck-shelf": ["shell.surface", "theme.read", "locale.read", "service.places.read", "service.places.control", "service.places.open"],
@@ -871,6 +873,7 @@
       "@mesh/level-osd": ["locale.read", "service.audio.read", "service.brightness.read", "shell.surface"],
       "@mesh/monitor-identify": ["locale.read", "service.display.read", "service.settings.read"],
       "@mesh/mpris-media": [
+        "exec.argv:playerctl:[\"--list-all\"]",
         "exec.argv:playerctl:[\"--player\",\"*\",\"metadata\",\"--format\",\"*\"]",
         "exec.argv:playerctl:[\"--player\",\"*\",\"play-pause\"]",
         "exec.argv:playerctl:[\"--player\",\"*\",\"next\"]",
@@ -1071,6 +1074,7 @@
         "service.notifications.read"
       ],
       "@mesh/systemd-session": [
+        "exec.argv:sh:[\"-c\",\"loginctl terminate-session \\\"${XDG_SESSION_ID:-}\\\"\"]",
         "exec.argv:systemctl:[\"poweroff\"]",
         "exec.argv:systemctl:[\"reboot\"]",
         "exec.argv:systemctl:[\"suspend\"]"
@@ -1097,7 +1101,12 @@
       "@mesh/wf-recorder": [
         "exec.argv:pgrep:[\"-x\",\"wf-recorder\"]",
         "exec.argv:pkill:[\"-INT\",\"-x\",\"wf-recorder\"]",
-        "exec.argv:sh:[\"-c\",\"d=\\\"${XDG_VIDEOS_DIR:-$HOME/Videos}/Recordings\\\"; mkdir -p -- \\\"$d\\\" && out=$(mktemp -d -- \\\"$d/recording-XXXXXXXX\\\") && printf '%s/recording.mp4' \\\"$out\\\"\"]",
+        "exec.argv:sh:[\"-c\",\"command -v setsid >/dev/null 2>&1 && exec setsid -f xdg-open \\\"$1\\\" </dev/null >/dev/null 2>&1; xdg-open \\\"$1\\\" </dev/null >/dev/null 2>&1 &\",\"sh\",\"*\"]",
+        "exec.argv:sh:[\"-c\",\"d=\\\"${XDG_VIDEOS_DIR:-$HOME/Videos}/Recordings\\\"; [ -d \\\"$d\\\" ] || exit 0; find \\\"$d\\\" -mindepth 2 -maxdepth 2 -type f -name recording.mp4 -size +0 -printf '%T@\\\\t%s\\\\t%p\\\\n' | sort -rn | head -n 12\",\"sh\"]",
+        "exec.argv:sh:[\"-c\",\"d=\\\"${XDG_VIDEOS_DIR:-$HOME/Videos}/Recordings\\\"; mkdir -p -- \\\"$d\\\" && out=$(mktemp -d -- \\\"$d/recording-XXXXXXXX\\\") && printf '%s/recording.mp4' \\\"$out\\\"\",\"sh\"]",
+        "exec.argv:sh:[\"-c\",\"d=\\\"${XDG_VIDEOS_DIR:-$HOME/Videos}/Recordings\\\"; mkdir -p -- \\\"$d\\\" && printf '%s' \\\"$d\\\"\",\"sh\"]",
+        "exec.argv:sh:[\"-c\",\"set -eu; cd -- \\\"$1\\\"; for f in recording.mp4 part-???.mp4; do printf \\\"file '%s'\\\\n\\\" \\\"$f\\\"; done > parts.txt; ffmpeg -nostdin -v error -f concat -safe 0 -i parts.txt -c copy -y joined.mp4; mv -f -- joined.mp4 recording.mp4; rm -f -- part-???.mp4 parts.txt\",\"sh\",\"*\"]",
+        "exec.argv:wf-recorder:[\"-a\",\"-f\",\"*\"]",
         "exec.argv:wf-recorder:[\"-f\",\"*\"]"
       ],
       "@mesh/wl-clipboard-history": [

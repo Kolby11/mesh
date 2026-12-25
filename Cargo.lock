@@ -2457,6 +2457,7 @@ dependencies = [
  "wayland-protocols 0.32.12",
  "wayland-protocols-hyprland",
  "wayland-protocols-plasma",
+ "xkbcommon",
 ]
 
 [[package]]

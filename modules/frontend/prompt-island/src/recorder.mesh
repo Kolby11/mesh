@@ -1,0 +1,89 @@
+<template>
+    <column class="recorder">
+        <row class="strip">
+            {#for item in actions key={item.id}}
+                <button class="action" class:picked={item.id == "clips" and listing} disabled={item.disabled} onclick={run(item.id)} aria-label={item.label} aria-expanded={item.id == "clips" and listing}>
+                    <icon class="glyph" name={item.icon} size="24" />
+                    <text class="label">{item.label}</text>
+                    <box class="mark" aria-hidden="true" />
+                </button>
+            {/for}
+        </row>
+        {#if listing}
+            <column class="clips">
+                {#for clip in clips key={clip.path}}
+                    <button class="clip" onclick={openClip(clip.path)}>
+                        <text>{clip.date}</text>
+                        <text class="dim">{clip.size}</text>
+                    </button>
+                {/for}
+                <text class="dim" hidden={#clips > 0}>{t("clips.none")}</text>
+            </column>
+        {/if}
+    </column>
+</template>
+<script lang="luau">
+local t = import("mesh.i18n","t")
+local has_recorder, recorder = pcall(require, "mesh.recorder")
+onclose = nil
+actions = {}
+clips = {}
+listing = false
+elapsed = ""
+local function tick()
+    if not has_recorder or not recorder.recording then elapsed = "" return end
+    local seconds = recorder.paused and recorder.elapsed or os.time() - recorder.started_at
+    seconds = math.max(0, math.floor(seconds))
+    elapsed = string.format("%d:%02d", seconds // 60, seconds % 60)
+end
+effect(tick)
+task.every(1000, tick)
+effect(function()
+    local ready = has_recorder and recorder.available
+    local running = ready and recorder.recording
+    local paused = running and recorder.paused
+    local mic = ready and recorder.microphone
+    actions = {
+        { id = "pause", icon = paused and "media-playback-start" or "media-playback-pause", label = t(paused and "resume" or "pause"), disabled = not running },
+        { id = "toggle", icon = running and "media-playback-stop" or "media-record", label = running and t("stop") .. " " .. elapsed or t("record"), disabled = not ready },
+        { id = "microphone", icon = mic and "audio-input-microphone" or "microphone-disabled", label = t(mic and "mic.on" or "mic.off"), disabled = not ready },
+        { id = "videos", icon = "folder", label = t("videos"), disabled = not ready },
+        { id = "clips", icon = "folder-videos", label = t("clips"), disabled = not ready },
+        { id = "settings", icon = "settings", label = t("settings"), disabled = false },
+    }
+    local rows = {}
+    for _, item in ready and recorder.recordings or {} do
+        table.insert(rows, { path = item.path, date = os.date("%Y-%m-%d %H:%M", item.saved_at), size = string.format("%.1f MiB", item.bytes / 1048576) })
+    end
+    clips = rows
+end)
+local function close() if onclose then onclose() end end
+function run(id)
+    if id == "pause" then recorder.pause()
+    elseif id == "toggle" then
+        -- The panel would otherwise be the recording's first frames.
+        if not recorder.recording then close() end
+        recorder.toggle()
+    elseif id == "microphone" then recorder.set_microphone(not recorder.microphone)
+    elseif id == "videos" then close() recorder.open_folder()
+    elseif id == "clips" then listing = not listing
+    else close() mesh.shell.show_surface("@mesh/settings") end
+end
+function openClip(path) close() recorder.open_recording(path) end
+</script>
+<style>
+    .recorder { align-items: stretch; }
+    .strip { height: 110px; padding: 0 14px; gap: 4px; align-items: center; color: var(--prompt-ink); font-size: 16px; }
+    .action { position: relative; width: 128px; height: 78px; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 0; border-radius: 0; background: transparent; color: var(--prompt-ink); }
+    .action:hover, .action:focus-visible, .picked { color: var(--prompt-accent); }
+    .action:disabled { opacity: 0.4; }
+    .mark { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--prompt-accent); transform: scaleX(0); transition: transform 180ms ease-out; }
+    .action:hover .mark, .action:focus-visible .mark, .picked .mark { transform: scaleX(1); }
+    .label { width: 100%; height: 25px; text-align: center; white-space: nowrap; }
+    .glyph { width: 24px; height: 24px; --icon-fill: 1; }
+    .recorder .action { width: 128px; min-width: 128px; flex-shrink: 0; }
+    .clips { padding: 4px 18px 16px; gap: 2px; color: var(--prompt-ink); font-size: 14px; border-top: 1px solid var(--prompt-rim); }
+    .clip { width: 100%; height: 30px; padding: 0 6px; justify-content: space-between; align-items: center; border-radius: 6px; background: transparent; color: var(--prompt-ink); }
+    .clip:hover { background: var(--prompt-chosen); color: var(--prompt-accent); }
+    .dim { color: var(--prompt-dim); }
+</style>

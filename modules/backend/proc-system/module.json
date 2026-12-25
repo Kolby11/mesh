@@ -35,14 +35,14 @@
         }
       ],
       "modules": {
-        "@mesh/system-interface": "^1.5.0"
+        "@mesh/system-interface": "^1.6.0"
       }
     },
     "entry": "src/main.luau",
     "implements": [
       {
         "interface": "mesh.system",
-        "version": "1.5",
+        "version": "1.6",
         "provider": "proc",
         "label": "Linux /proc",
         "priority": 100,

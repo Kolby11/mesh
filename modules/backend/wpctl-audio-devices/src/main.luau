@@ -52,6 +52,7 @@ local function refresh()
     local section, in_audio = nil, false
     -- A stream's ports are listed beneath it, indented further.
     local stream_indent = nil
+    local listener = false
     for line in (result.stdout or ""):gmatch("[^\n]+") do
         if line:match("^Audio") then
             in_audio = true
@@ -67,16 +68,25 @@ local function refresh()
                 if node then
                     if section == "sinks" then sinks[#sinks + 1] = node else sources[#sources + 1] = node end
                 end
+            elseif section == "streams" and line:find("<.*:monitor_") then
+                -- A visualizer listening to an output, not an application
+                -- with sound of its own.
+                listener = true
             elseif section == "streams" and not line:find("[<>]") then
                 local indent = line:find("%d")
                 stream_indent = stream_indent or indent
                 local id, name = line:match("^%s+(%d+)%.%s+(.-)%s*$")
                 if id and name ~= "" and indent == stream_indent then
-                    local volume, muted = stream_volume(id)
-                    streams[#streams + 1] = { id = tonumber(id), name = name, default = false, volume = volume, muted = muted }
+                    if listener then table.remove(streams) end
+                    listener = false
+                    streams[#streams + 1] = { id = tonumber(id), name = name, default = false }
                 end
             end
         end
+    end
+    if listener then table.remove(streams) end
+    for _, stream in streams do
+        stream.volume, stream.muted = stream_volume(stream.id)
     end
     state = { available = true, sinks = sinks, sources = sources, streams = streams }
 end

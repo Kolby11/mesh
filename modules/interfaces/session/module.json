@@ -1,13 +1,13 @@
 {
   "name": "@mesh/session-interface",
-  "version": "1.0.0",
-  "description": "Standard contract for ending or pausing the machine session: suspend, power off and reboot.",
+  "version": "1.1.0",
+  "description": "Standard contract for ending or pausing the machine session: suspend, log out, power off and reboot.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.session",
-      "version": "1.0",
+      "version": "1.1",
       "domain": "session",
       "relationship": "base",
       "contract": {
@@ -20,7 +20,8 @@
         "methods": {
           "suspend": "() -> Result",
           "poweroff": "() -> Result",
-          "reboot": "() -> Result"
+          "reboot": "() -> Result",
+          "logout": "() -> Result"
         },
         "capabilities": {
           "required": ["service.session.read"],
@@ -28,7 +29,8 @@
           "methods": {
             "suspend": ["service.session.control"],
             "poweroff": ["service.session.control"],
-            "reboot": ["service.session.control"]
+            "reboot": ["service.session.control"],
+            "logout": ["service.session.control"]
           },
           "permissions": {
             "service.session.read": "standard",
