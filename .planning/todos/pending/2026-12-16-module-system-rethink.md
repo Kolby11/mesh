@@ -668,7 +668,7 @@ problem, so they do not get the same treatment.
 | Class | Examples | Treatment |
 | --- | --- | --- |
 | Thin arrangement | `orbit-bar` (187 lines), `navigation-bar` (249), `meridian-ribbon` (124), `halo-orb` (149) | Replace with the generic `@mesh/panel` plus `nodeSlots`, a surface override and a theme. The module is deleted. |
-| Chrome with embedded domain widgets | `zenith-bar` (887), `prism-shelf` (458), `workbench-shelf` (653), `spool-strip` (845) | Keep the module as private chrome; replace its clock, workspaces, status and volume with shared widgets in declared slots. It shrinks to layout and art. |
+| Chrome with embedded domain widgets | `zenith-bar` (887), `prism-shelf` (458), `workbench-shelf` (653) | Keep the module as private chrome; replace its clock, workspaces, status and volume with shared widgets in declared slots. It shrinks to layout and art. |
 | Large monolith with panels | `glass-bar` (2,757 lines, 11 private components) | Keep the bar chrome. Move `control-center`, `notification-center`, `music-panel`, `weather` and `recorder` out as contributions to `mesh.panel.popover` and `mesh.dashboard.card` in their domain modules. Its `desktop_layout` prop (islands, rail, taskbar) becomes three small compositions over the same parts. |
 | Art-directed surface | `amber-tube`, `phosphor-scope`, `ledger-workspace`, `folio-spread` | Keep the markup. Replace domain logic with models (rung 4). Capability lists stay; duplicated logic goes. |
 

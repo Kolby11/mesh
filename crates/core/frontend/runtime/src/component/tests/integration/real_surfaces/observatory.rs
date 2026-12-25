@@ -338,24 +338,6 @@ fn showcase_workspaces_mount_their_localized_controls() {
     // (profile, module, view prop, texts the surface must show)
     let cases: &[(&str, &str, Option<&str>, &[&str])] = &[
         (
-            "switchyard",
-            "switchyard-workspace",
-            Some("map"),
-            &["NETWORK MAP", "Workspace line", "Signal branch", "Departure board"],
-        ),
-        (
-            "switchyard",
-            "switchyard-workspace",
-            Some("line"),
-            &["CENTRAL", "HARBOUR", "NET", "SND", "PWR", "MSG", "64%", "No messages on this line."],
-        ),
-        (
-            "switchyard",
-            "switchyard-workspace",
-            Some("board"),
-            &["DEPARTURES", "LOCAL TIME", "DESTINATION", "DEPARTING", "via Studio session", "STUDIO", "ON TIME", "72%", "34%"],
-        ),
-        (
             "workbench",
             "workbench-workspace",
             None,
@@ -416,12 +398,6 @@ fn showcase_workspaces_mount_their_localized_controls() {
             "draftboard-workspace",
             None,
             &["Scale ruler", "Trim allowance", "Pitch gauge"],
-        ),
-        (
-            "spool",
-            "spool-strip",
-            None,
-            &["REEL TIME", "BAT 72%", "SCENE · TAKE", "NOW SHOWING", "Night train", "Studio session"],
         ),
         (
             "meridian",
@@ -597,9 +573,8 @@ fn showcase_workspaces_mount_their_localized_controls() {
                     .any(|label| label == "Pitch gauge")
             );
         }
-        // The film strip's reel and the workbench radio drive the player.
+        // The workbench radio drives the player.
         let transport: &[(&str, &str)] = match module {
-            "spool-strip" => &[("Previous track", "previous"), ("Stop the reel", "play_pause"), ("Next track", "next")],
             "workbench-workspace" => &[("Previous track", "previous"), ("Pause", "play_pause"), ("Next track", "next")],
             _ => &[],
         };
@@ -881,7 +856,7 @@ fn profile_filter_matches_names_and_ids_and_bounds_the_list() {
         "mesh.packages",
         serde_json::json!({
             "active_profile":"paper",
-            "profiles":["paper","pocket","spool","switchyard","ledger","workbench","liquid-glass","phosphor"],
+            "profiles":["paper","pocket","ledger","workbench","liquid-glass","phosphor"],
             "profile_details": {
                 "liquid-glass": {"composition":"@mesh/liquid-glass-desktop","theme_label":"Nord"}
             }

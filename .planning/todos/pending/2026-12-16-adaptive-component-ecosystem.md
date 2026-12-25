@@ -1298,8 +1298,6 @@ confirms it against the markup before writing.
 | Pocket | `pocket-workspace` 961 | `@mesh/pocket-skins`: round-toggle `tile`, fat-slider `level`, shade `notification` | lock-screen clock, shade |
 | Prose | `prose-shell` 1656, `prose-page` 98 | `@mesh/prose-skins`: phrase `readout`/`indicator`/`action` (`glyphs: label`) | the paragraph and its grammar |
 | Sorbet | `sorbet-workspace` 655 | `@mesh/sorbet-skins`: bubble `bar-item`/`tile`, bubble `level` | wallpaper, bubble cluster motion |
-| Spool | `spool-strip` 712, `spool-theater` 108, `spool-workspace` 371 | `@mesh/spool-skins`: frame `selector`, timecode `readout`, edge-print `indicator`, subtitle `notification` | film strip, curtains, reel |
-| Switchyard | `switchyard-workspace` 920 | `@mesh/switchyard-skins`: station `selector`, signal-lamp `indicator`, split-flap `readout` | transit map, line, board frame |
 | Workbench | `workbench-shelf` 512, `workbench-workspace` 1261 | `@mesh/workbench-skins`: tape-measure `level`, spirit-level `level`, bin `selector`, tag `indicator`, clipboard `notification` | pegboard, shelf, tools |
 | Bubblegum | none (extends Glass) | none; language context only | — |
 

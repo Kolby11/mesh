@@ -614,7 +614,7 @@ directly.
   after-code keeps that check. **Syntax:** none.
 - **Removes:** most of the 702 `or <literal>` fallbacks over time and the
   redundant optimistic writes in `quick-settings`, `settings/audio-page`,
-  `amber-status`, `pocket`, `prism`, `kiln`, `sorbet`, `switchyard`.
+  `amber-status`, `pocket`, `prism`, `kiln`, `sorbet`.
 
 ### P6. A pending-value helper for commands a `stateBinding` cannot cover
 
@@ -887,7 +887,7 @@ visible reduction, not every file touched.
 | # | Step | Proposals | Cost | Simplifies |
 | --- | --- | --- | --- | --- |
 | 1 | Lints with quick fixes, then one sweep of `modules/frontend`; scripting test that a script sees global `t` | P1 | S + S | every shell; largest in `workbench-workspace`, `phosphor-rail`, `tapedeck-deck`, `amber-status`, `paper-*`, `settings/*` (about 150 files) |
-| 2 | `task.every` with error isolation and alignment | P2 A | S | 52 files with loops: all clocks (`glass-bar/clock`, `zenith-bar`, `amber-status`, `pocket/shade`, `lock-screen`, `nocturne-moon`, `ledger`, `spool`, `kiln`), `media-card`, `glass-notifications` |
+| 2 | `task.every` with error isolation and alignment | P2 A | S | 52 files with loops: all clocks (`glass-bar/clock`, `zenith-bar`, `amber-status`, `pocket/shade`, `lock-screen`, `nocturne-moon`, `ledger`, `kiln`), `media-card`, `glass-notifications` |
 | 3 | File-and-line runtime errors for scripts, template expressions and backends; compile error for unsettable props | P7 (1)–(3), (4) except the proxy-comparison lint and the stale-binary message | S–M | every multi-component module; most in `settings` (six files under one chunk name), `glass-bar`, `glass-widgets` |
 | 4 | Contract defaults for all interfaces, doctor warning, `stateBinding` review, consumer sweep | P5 | M | every service consumer; `quick-settings`, `settings/audio-page`, `phosphor-rail/volume`, the eight volume/brightness popovers |
 | 5 | Pin change-handler payload types; `bind:value={x}` spelling and table-path targets | P4 | S + M | `notes-card`, `paper-page`, `draftboard-table`, `phosphor-rail/launcher`, `pocket/launcher`, `settings/keyboard-page`, all slider handlers |
