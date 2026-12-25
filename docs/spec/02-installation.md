@@ -58,6 +58,7 @@ mesh providers <profile> <interface> <module-id>
 mesh doctor                      # full health + dependency report (§5)
 mesh doctor --grain [--json]     # how modules are cut and shared (§5.1)
 mesh doctor --contracts [--json] # required state fields without a default (§5.2)
+mesh doctor --runtime [--json]   # runtime revisions and modules that need a newer one (§5.3)
 mesh new <kind> <name>           # scaffold a module from a kind template
 ```
 
@@ -265,6 +266,7 @@ start ([01 §9](01-module-system.md)). Severity policy:
 | Finding | Effect |
 | ------- | ------ |
 | Invalid/legacy manifest, ambiguous manifest files | Module fails to load; replacement diagnostic |
+| `mesh.minRuntime` above the binary's runtime revision | Install and update are refused. A running shell keeps the version it had loaded (`module_runtime_held`) or leaves the module out (`module_runtime_incompatible`) and reports whether a restart or a MESH update fixes it ([01 §3.5](01-module-system.md#35-runtime-compatibility-meshminruntime)) (shipped) |
 | Missing required interface provider (none installed) | Consumer loads; its UI sees interface health `unavailable` |
 | Required interface with installed providers that cannot serve it (version, ambiguity, no typed contract) | Consumer blocked (`interface_dependency_blocked`); unrelated modules unaffected |
 | Missing required binary | Module loads; health `unavailable` until present |
@@ -424,6 +426,24 @@ for it before the first publication and when no provider is installed
 `source_module` and `available`, which the runtime derives from provider
 presence, are not listed. The command is advisory and always exits 0;
 `--json` prints `{ interface, field, type }` records.
+
+### 5.3 Runtime revisions
+
+**Status: shipped** as `mesh-shell doctor --runtime [--json]`. It prints this
+binary's runtime revision, the running shell's (asked over IPC; a shell from
+before runtime revisions reports as predating them), whether the running shell
+is older than the binary, and every installed module whose `mesh.minRuntime`
+this binary cannot satisfy
+([01 §3.5](01-module-system.md#35-runtime-compatibility-meshminruntime)). It
+exits 1 when such a module exists, since only a MESH update fixes that.
+`--json` prints `{ runtime_revision, running_revision, restart_needed,
+modules: [{ module_id, required_revision, manifest }] }`.
+
+`mesh install` and `mesh update` are run by the binary on disk. They refuse a
+module that binary cannot run, and after a successful change they name each
+module the running shell is too old for, with the restart command.
+`mesh-shell version` prints the runtime revision; `version --json` is the
+report a running shell reads from a replaced binary.
 
 ## 6. Future: registry and archives; signing integration
 

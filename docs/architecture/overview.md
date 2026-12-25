@@ -316,6 +316,14 @@ against their props. Source that does not compile is reported once and retried;
 the last good component keeps running and is not quarantined for it.
 A component whose `module.json` changed with its source leaves the recompile
 to the graph reconcile, which mounts a replacement with the new manifest.
+A module whose manifest asks for a newer runtime revision than this process
+(`mesh.minRuntime`) is never activated: every graph load keeps the version the
+committed graph had, or leaves the module out, and records it as a typed
+incompatibility. The catalog reuses a held module's compilation instead of
+reading its source, and a held provider restarts from the script it last ran.
+`mesh.packages` and `mesh.diagnostics` publish whether restarting into the
+binary on disk or updating MESH fixes it; see
+[01 §3.5](../spec/01-module-system.md#35-runtime-compatibility-meshminruntime).
 A watcher-triggered graph reconcile reads and parses the on-disk graph on a
 worker; requests that arrive during the read coalesce into one rerun, and a read
 that raced a commit is discarded. Graph changes observed during activation are coalesced and reconciled from the

@@ -7,5 +7,6 @@
   "toasts.hours": "pred {count} h",
   "diagnostics.app": "Diagnostika",
   "diagnostics.title": "V module {name} nastala chyba",
+  "diagnostics.runtime.title": "Modul {name} potrebuje novší MESH",
   "diagnostics.details": "Podrobnosti"
 }

@@ -19,7 +19,10 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 
 ---
 
-- [ ] Detect module updates that require a newer runtime binary and show a restart prompt before activating incompatible code.
+- [ ] Runtime-revision restart (`mesh.minRuntime`, 2026-12-25 log) is unverified on live Hyprland: `mesh.packages.restart_shell` executing the rebuilt binary under the compositor's session, and the held-module toast and Settings → Diagnostics Restart button on screen.
+- [ ] Map `InstalledModuleGraph::runtime_incompatibilities()` to the module health record when [02 §5](spec/02-installation.md#5-health) health lands; today it reaches users only through `mesh.packages.runtime` and `mesh.diagnostics` issues.
+- [ ] `mesh-shell test` cannot stand in `mesh.diagnostics` or `mesh.packages` ("provided by the shell itself"), so the Diagnostics page rows, its Restart button and the diagnostics toasts have no module tests; let the harness seed core service state.
+- [ ] Nothing checks that a commit adding module-facing runtime surface raises `RUNTIME_REVISION` (01 §3.5); decide whether a CI check over the manifest schema, host API table and built-in contracts is worth it.
 - [ ] Settings → Display arrangement: unverified on live Hyprland (harness `ui:drag` tests and `shell.outputs` config/settings plumbing landed 2026-12-20).
 - [ ] Settings → Display orientation needs hardware verification of session restoration and timed reversion on multiple physical displays.
 - [ ] Display profiles (`mesh.display` 1.4) are unverified on live Hyprland (apply in one eval, disabled-output `hl.monitor` rule, passive hotplug auto-apply, restore after a session change). See the 2026-12-18 and 2026-12-20 log entries.
