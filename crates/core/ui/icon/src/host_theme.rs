@@ -365,6 +365,7 @@ fn size_distance(directory: &icon::DirectoryIndex, size: u32) -> u32 {
 mod tests {
     use super::*;
     use std::fs;
+
     fn write_theme(root: &Path, name: &str, inherits: &str, directories: &[(&str, &str)]) {
         let theme = root.join(name);
         fs::create_dir_all(&theme).unwrap();
