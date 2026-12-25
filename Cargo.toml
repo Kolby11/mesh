@@ -131,7 +131,11 @@ bitflags = "2.11.1"
 slotmap = "1.1.1"
 taffy = { version = "0.10.1", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "block_layout", "calc", "content_size"] }
 parley = { version = "0.7.0", default-features = false, features = ["std"] }
-accesskit = { version = "0.24.0", default-features = false }
+accesskit = { version = "0.24.1", default-features = false }
+# The newest adapter line built on AccessKit 0.24 and zbus 5.12; 0.24 needs
+# zbus 5.19 and Rust 1.87. Its `tokio` feature must match the zbus executor.
+accesskit_unix = { version = "0.22.1", default-features = false, features = ["tokio"] }
+accesskit_consumer = "0.38.0"
 anyrender = { version = "0.10.0", default-features = false }
 vello_encoding = { version = "0.5.1", default-features = false }
 rayon = "1"
