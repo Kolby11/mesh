@@ -23,7 +23,7 @@ fn style_fingerprint_tracks_custom_variables_in_stable_key_order() {
         entries
             .iter()
             .map(|(name, value)| ((*name).to_owned(), value.clone()))
-            .collect::<std::collections::HashMap<_, _>>()
+            .collect::<mesh_core_elements::style::StyleVariables>()
             .into()
     };
     let mut first = ComputedStyle::default();
