@@ -1571,6 +1571,7 @@ slider:active::thumb { width: 48px; height: 30px; }
     let thumb_id = thumb(&component).id;
 
     component.pointer_down_id = Some(runtime_node_id_for_key("root/0/0"));
+    component.last_user_input = Some(Instant::now());
     component.invalidate_interaction_restyle();
     paint(&mut component);
 
@@ -1867,6 +1868,7 @@ slider { width: 200px; height: 40px; }
         paint(&mut component);
     }
     component.pointer_down_id = Some(runtime_node_id_for_key("root/0/0"));
+    component.last_user_input = Some(Instant::now());
     component.invalidate_interaction_restyle();
     paint(&mut component);
 

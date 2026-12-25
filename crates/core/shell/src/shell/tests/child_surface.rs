@@ -1238,8 +1238,19 @@ fn deferring_and_cancelling_a_top_level_popover_hide_clears_its_exit() {
     let id = shell.components[0].parent.surface_id.clone();
     state.lock().unwrap().surface_exits.clear();
 
+    let leave = |shell: &mut Shell| {
+        shell.core.surfaces.get_mut(&id).unwrap().closing_until =
+            Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
+    };
+    leave(&mut shell);
     shell.hide_popover(id.clone(), true).unwrap();
     assert_eq!(state.lock().unwrap().surface_exits, [false]);
+    leave(&mut shell);
+    assert!(shell.cancel_pending_popover_hide(&id));
+    assert_eq!(state.lock().unwrap().surface_exits, [false, false]);
+
+    // One that is not leaving is not told again, which would replay its entrance.
+    shell.hide_popover(id.clone(), true).unwrap();
     assert!(shell.cancel_pending_popover_hide(&id));
     assert_eq!(state.lock().unwrap().surface_exits, [false, false]);
 }

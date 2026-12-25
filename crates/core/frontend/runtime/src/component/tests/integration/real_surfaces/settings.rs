@@ -6,7 +6,7 @@ fn settings_audio_mute_controls_follow_locale_and_service_changes() {
     let mut surface = real_frontend_module_component("@mesh/settings", audio_network_catalog());
     let mut locale = mesh_core_locale::LocaleEngine::from_snapshot(surface.locale.clone());
     surface
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAudio", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("audio")])
         .unwrap();
     let mut buffer = PixelBuffer::new(920, 900);
     for (language, muted, expected) in [
@@ -53,7 +53,7 @@ fn settings_audio_static_import_keeps_unrelated_page_generations_stable() {
     // Only the showing page is built, so the Audio page has to be the one showing
     // for its runtime to exist and observe the service.
     settings
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAudio", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("audio")])
         .unwrap();
     settings
         .paint_raster(&theme, extent, &mut buffer, 1.0)
@@ -142,7 +142,7 @@ fn settings_volume_slider_writes_while_dragging() {
     let theme = default_theme();
     let mut settings = real_frontend_module_component("@mesh/settings", audio_network_catalog());
     settings
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAudio", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("audio")])
         .unwrap();
     settings
         .handle_service_event(&ServiceEvent::Updated {
@@ -225,7 +225,7 @@ fn settings_wrapped_descriptions_expand_to_their_content() {
         .unwrap();
 
     settings
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAudio", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("audio")])
         .unwrap();
     settings
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
@@ -262,7 +262,7 @@ fn settings_tab_switch_resets_scroll_and_replaces_the_visible_page() {
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
         .unwrap();
     settings
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showBluetooth", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("bluetooth")])
         .unwrap();
     settings
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
@@ -281,7 +281,7 @@ fn settings_tab_switch_resets_scroll_and_replaces_the_visible_page() {
     settings.scroll_offsets.entry(scroll_id).or_default().y = 120.0;
 
     settings
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAppearance", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("appearance")])
         .unwrap();
     assert_eq!(
         settings
@@ -399,7 +399,7 @@ fn settings_appearance_resource_lists_are_bounded() {
         .unwrap();
     seed_large_settings_resource_catalog(&mut settings);
     settings
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAppearance", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("appearance")])
         .unwrap();
     settings
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
@@ -426,7 +426,7 @@ fn settings_appearance_resource_scroll_keeps_the_existing_tree() {
         .unwrap();
     seed_large_settings_resource_catalog(&mut settings);
     settings
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAppearance", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("appearance")])
         .unwrap();
     settings
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
@@ -608,7 +608,7 @@ fn settings_pointer_groups_stack_inside_wide_and_narrow_outputs() {
     for width in [1280, 695] {
         let mut settings = real_frontend_module_component("@mesh/settings", audio_network_catalog());
         settings
-            .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPointer", &[])
+            .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("pointer")])
             .unwrap();
         let mut buffer = PixelBuffer::new(width, 880);
         settings
@@ -668,6 +668,15 @@ fn settings_fits_a_narrower_configure_and_keeps_requesting_its_size() {
     );
 }
 
+/// The title of the one selected navigation tab.
+fn active_page(settings: &FrontendSurfaceComponent) -> String {
+    let selected = selected_nav_tabs(settings.last_tree.as_ref().expect("settings tree"));
+    assert_eq!(selected.len(), 1);
+    let mut texts = Vec::new();
+    crate::component::testing::collect_text_content(selected[0], &mut texts);
+    texts.swap_remove(0)
+}
+
 #[test]
 fn settings_navigation_classes_and_language_options_derive_from_template_state() {
     let theme = default_theme();
@@ -676,33 +685,23 @@ fn settings_navigation_classes_and_language_options_derive_from_template_state()
     settings
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
         .unwrap();
-    let active_handler = |settings: &FrontendSurfaceComponent| {
-        let tree = settings.last_tree.as_ref().expect("settings tree");
-        let selected = selected_nav_tabs(tree);
-        assert_eq!(selected.len(), 1);
-        selected[0]
-            .event_handlers
-            .get("activate")
-            .cloned()
-            .expect("selected nav tab handler")
-    };
-    assert!(active_handler(&settings).contains("showWifi"));
+    assert!(active_page(&settings) == "Wi-Fi & Network");
 
     settings
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAudio", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("audio")])
         .unwrap();
     settings
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
         .unwrap();
-    assert!(active_handler(&settings).contains("showAudio"));
+    assert!(active_page(&settings) == "Sound");
 
     settings
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showLanguage", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("language")])
         .unwrap();
     settings
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
         .unwrap();
-    assert!(active_handler(&settings).contains("showLanguage"));
+    assert!(active_page(&settings) == "Language & Time");
     let tree = settings.last_tree.as_ref().expect("settings tree");
     let locale = first_node_with_class_token(tree, "pref-choices")
         .expect("display language row");
@@ -719,16 +718,16 @@ fn settings_pages_render_their_template_conditionals_without_errors() {
     let mut settings =
         real_frontend_module_component("@mesh/settings", super::super::debug::settings_catalog());
     let mut buffer = PixelBuffer::new(920, 900);
-    for handler in [
-        "showWifi",
-        "showAudio",
-        "showBluetooth",
-        "showAppearance",
-        "showDevice",
-        "showAdvanced",
+    for page in [
+        "wifi",
+        "audio",
+        "bluetooth",
+        "appearance",
+        "device",
+        "advanced",
     ] {
         settings
-            .call_namespaced_handler(&format!("__mesh_embed__::@mesh/settings::{handler}"), &[])
+            .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!(page)])
             .unwrap();
         settings
             .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
@@ -759,20 +758,20 @@ fn settings_preference_pages_render_without_script_errors() {
     let mut settings =
         real_frontend_module_component("@mesh/settings", super::super::debug::settings_catalog());
     let mut buffer = PixelBuffer::new(920, 900);
-    for handler in [
-        "showDisplay",
-        "showPointer",
-        "showPower",
-        "showNotifications",
-        "showLanguage",
-        "showAccessibility",
-        "showApps",
-        "showPrivacy",
-        "showShell",
-        "showUsers",
+    for page in [
+        "display",
+        "pointer",
+        "power",
+        "notifications",
+        "language",
+        "accessibility",
+        "apps",
+        "privacy",
+        "shell",
+        "users",
     ] {
         settings
-            .call_namespaced_handler(&format!("__mesh_embed__::@mesh/settings::{handler}"), &[])
+            .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!(page)])
             .unwrap();
         settings
             .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
@@ -786,12 +785,12 @@ fn settings_preference_pages_render_without_script_errors() {
             .collect();
         assert!(
             script_errors.is_empty(),
-            "{handler}: preference page scripts and bindings should evaluate: {script_errors:#?}"
+            "{page}: preference page scripts and bindings should evaluate: {script_errors:#?}"
         );
         let tree = settings.last_tree.as_ref().expect("settings tree");
         assert!(
             count_class_token(tree, "kit-group") > 0,
-            "{handler}: the page renders at least one section"
+            "{page}: the page renders at least one section"
         );
     }
 }
@@ -825,7 +824,7 @@ fn notification_duration_slider_reads_and_writes_the_provider_setting() {
                 .unwrap();
         }
         settings
-            .call_namespaced_handler("__mesh_embed__::@mesh/settings::showNotifications", &[])
+            .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("notifications")])
             .unwrap();
         settings
             .paint_raster(
@@ -893,7 +892,7 @@ fn reduce_transparency_switch_uses_a_separate_token_layer_and_recovers_legacy_st
     let mut buffer = PixelBuffer::new(920, 900);
     let extent = SurfaceExtent::unpadded(920, 900);
     settings
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAccessibility", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("accessibility")])
         .unwrap();
     settings
         .paint_raster(&theme, extent, &mut buffer, 1.0)
@@ -968,7 +967,7 @@ fn appearance_theme_cards_stack_their_preview_above_the_label() {
     let mut settings = real_frontend_module_component("@mesh/settings", audio_network_catalog());
     let mut buffer = PixelBuffer::new(920, 900);
     settings
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAppearance", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("appearance")])
         .unwrap();
     settings
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
@@ -1005,7 +1004,7 @@ fn clicking_a_theme_card_repaints_settings_in_the_new_theme_in_one_frame() {
     let mut buffer = PixelBuffer::new(920, 900);
     let extent = SurfaceExtent::unpadded(920, 900);
     settings
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAppearance", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("appearance")])
         .unwrap();
     for _ in 0..8 {
         settings
@@ -1265,12 +1264,6 @@ fn settings_navigation_is_one_tab_stop_with_arrow_keys_inside() {
             node.tag.clone(),
         )
     };
-    let active_page = |settings: &FrontendSurfaceComponent| {
-        let tree = settings.last_tree.as_ref().unwrap();
-        let selected = selected_nav_tabs(tree);
-        assert_eq!(selected.len(), 1);
-        selected[0].event_handlers["activate"].clone()
-    };
     paint(&mut settings);
     let tree = settings.last_tree.as_ref().unwrap();
     let traversal = mesh_core_interaction::collect_focus_traversal(tree);
@@ -1289,7 +1282,7 @@ fn settings_navigation_is_one_tab_stop_with_arrow_keys_inside() {
     settings.focused_key = Some(wifi);
     key(&mut settings, "ArrowDown", false);
     paint(&mut settings);
-    assert!(active_page(&settings).contains("showBluetooth"));
+    assert!(active_page(&settings) == "Bluetooth");
     assert!(focused_class(&settings).0.contains("settings-nav-item"));
     let bluetooth_tab = settings.focused_key.clone();
     let tree = settings.last_tree.as_ref().unwrap();
@@ -1323,10 +1316,10 @@ fn settings_navigation_is_one_tab_stop_with_arrow_keys_inside() {
 
     key(&mut settings, "End", false);
     paint(&mut settings);
-    assert!(active_page(&settings).contains("showDevice"));
+    assert!(active_page(&settings) == "About");
     key(&mut settings, "ArrowDown", false);
     paint(&mut settings);
-    assert!(active_page(&settings).contains("showWifi"), "arrows wrap");
+    assert!(active_page(&settings) == "Wi-Fi & Network", "arrows wrap");
 }
 
 #[test]
@@ -1336,7 +1329,7 @@ fn appearance_base_size_control_emits_a_validated_theme_request() {
         real_frontend_module_component("@mesh/settings", super::super::debug::settings_catalog());
     let mut buffer = PixelBuffer::new(920, 900);
     settings
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAppearance", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("appearance")])
         .unwrap();
     settings
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
@@ -1502,13 +1495,13 @@ fn settings_pages_never_render_the_missing_translation_marker() {
     let mut settings =
         real_frontend_module_component("@mesh/settings", super::super::debug::settings_catalog());
     let mut buffer = PixelBuffer::new(920, 900);
-    for handler in [
-        "showWifi", "showAudio", "showBluetooth", "showAppearance", "showDevice", "showKeyboard",
-        "showAdvanced", "showDisplay", "showPointer", "showPower", "showNotifications",
-        "showLanguage", "showAccessibility", "showApps", "showPrivacy", "showShell", "showUsers",
+    for page in [
+        "wifi", "audio", "bluetooth", "appearance", "device", "keyboard",
+        "advanced", "display", "pointer", "power", "notifications",
+        "language", "accessibility", "apps", "privacy", "shell", "users",
     ] {
         settings
-            .call_namespaced_handler(&format!("__mesh_embed__::@mesh/settings::{handler}"), &[])
+            .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!(page)])
             .unwrap();
         settings
             .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
@@ -1516,7 +1509,7 @@ fn settings_pages_never_render_the_missing_translation_marker() {
         let mut texts = Vec::new();
         crate::component::testing::collect_text_content(settings.last_tree.as_ref().unwrap(), &mut texts);
         let marked: Vec<_> = texts.iter().filter(|text| text.contains("!!")).collect();
-        assert!(marked.is_empty(), "{handler}: untranslated text {marked:?}");
+        assert!(marked.is_empty(), "{page}: untranslated text {marked:?}");
     }
 }
 
@@ -1560,14 +1553,14 @@ fn settings_detail_pages_render_service_data() {
             .handle_service_event(&ServiceEvent::Updated { service: service.into(), source_module: module.into(), payload })
             .unwrap();
     }
-    for (handler, expected) in [
-        ("showWifi", "Cafe"),
-        ("showBluetooth", "Headphones"),
-        ("showDevice", "Test CPU"),
-        ("showAudio", "Speakers"),
+    for (page, expected) in [
+        ("wifi", "Cafe"),
+        ("bluetooth", "Headphones"),
+        ("device", "Test CPU"),
+        ("audio", "Speakers"),
     ] {
         settings
-            .call_namespaced_handler(&format!("__mesh_embed__::@mesh/settings::{handler}"), &[])
+            .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!(page)])
             .unwrap();
         settings
             .paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0)
@@ -1576,9 +1569,9 @@ fn settings_detail_pages_render_service_data() {
         crate::component::testing::collect_text_content(settings.last_tree.as_ref().unwrap(), &mut texts);
         let diagnostics = settings.diagnostics.as_ref().expect("diagnostics handle");
         let errors: Vec<_> = diagnostics.active_issues().into_iter().filter(|i| i.message.contains("script error")).map(|i| i.message).collect();
-        assert!(errors.is_empty(), "{handler}: {errors:#?}");
-        assert!(texts.iter().any(|t| t.contains(expected)), "{handler}: expected {expected:?} in {texts:?}");
-        assert!(texts.iter().all(|t| !t.contains("!!")), "{handler}: untranslated {texts:?}");
+        assert!(errors.is_empty(), "{page}: {errors:#?}");
+        assert!(texts.iter().any(|t| t.contains(expected)), "{page}: expected {expected:?} in {texts:?}");
+        assert!(texts.iter().all(|t| !t.contains("!!")), "{page}: untranslated {texts:?}");
     }
 }
 
@@ -1667,7 +1660,7 @@ fn settings_shell_layout_lists_installed_profiles() {
             .unwrap();
         if count == 2 {
             settings
-                .call_namespaced_handler("__mesh_embed__::@mesh/settings::showShell", &[])
+                .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("shell")])
                 .unwrap();
         }
         settings
@@ -1698,11 +1691,11 @@ fn settings_wallpaper_choices_expand_past_the_first_six() {
         source_module: "@mesh/wallpaper-directory".into(),
         payload: serde_json::json!({"available":true, "directory":"/walls", "wallpapers":wallpapers}),
     }).unwrap();
-    for (handler, count) in [
-        ("__mesh_embed__::@mesh/settings::showAppearance", 6),
-        ("__mesh_embed__::@mesh/settings/local:AppearancePage::onShowMoreWallpapers", 7),
+    for (handler, arguments, count) in [
+        ("__mesh_embed__::@mesh/settings::showPage", vec![serde_json::json!("appearance")], 6),
+        ("__mesh_embed__::@mesh/settings/local:AppearancePage::onShowMoreWallpapers", vec![], 7),
     ] {
-        settings.call_namespaced_handler(handler, &[]).unwrap();
+        settings.call_namespaced_handler(handler, &arguments).unwrap();
         settings.paint_raster(&theme, SurfaceExtent::unpadded(920, 900), &mut buffer, 1.0).unwrap();
         assert_eq!(count_class_token(settings.last_tree.as_ref().unwrap(), "wallpaper-choice"), count);
     }

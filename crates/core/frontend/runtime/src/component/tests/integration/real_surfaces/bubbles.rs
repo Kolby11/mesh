@@ -10,7 +10,7 @@ fn shipped_theme_controls_show_coverage_and_write_explicit_pin_scope() {
         let extent = SurfaceExtent::unpadded(920, 900);
         if module == "@mesh/settings" {
             component
-                .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAppearance", &[])
+                .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("appearance")])
                 .unwrap();
         }
         component

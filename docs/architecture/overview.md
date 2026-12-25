@@ -168,7 +168,8 @@ Layout changes animate by default: layout runs once at the final state, the
 retained layout writer records each visible node's previous and new rect, and
 the surface's layout animator writes interpolated painted rects onto those
 nodes through snapshot paths on retained repaint frames, without another
-Taffy pass. CSS box-geometry transitions only supply its timing. Painted rects
+Taffy pass. CSS box-geometry transitions only supply its timing. Moves under 8 px
+land at once on a surface without input in the last second. Painted rects
 feed paint alone: those nodes skip semantic projection and keep their retained
 style and attribute fingerprints, and a box that only moved replays its
 scene recording under a translation instead of recording again. Samples snap

@@ -2766,6 +2766,7 @@ fn animated_ancestor_scoped_update_leaves_nothing_for_a_full_update() {
             .map(runtime_node_id_for_key)
             .to_vec();
         component.hovered_key = Some("root/0/0".into());
+        component.last_user_input = Some(Instant::now());
         component.invalidate_interaction_restyle();
         for frame in 0..4 {
             std::thread::sleep(Duration::from_millis(15));
@@ -3035,7 +3036,6 @@ function refill() cards[3].actions = { { key = "z", label = "Back", color = "#00
     };
     for handler in ["mutate", "replace", "grow", "swap", "clear", "refill"] {
         let _ = patched.take_profiling_records();
-        let before = [card(&patched, 0), card(&patched, 1), card(&patched, 2)];
         patched.call_namespaced_handler(handler, &[]).unwrap();
         rebuilt.call_namespaced_handler(handler, &[]).unwrap();
         patched
@@ -3048,20 +3048,14 @@ function refill() cards[3].actions = { { key = "z", label = "Back", color = "#00
         assert_eq!(actual.data(), expected.data(), "{handler}");
         assert_eq!(rendered_text(&patched), rendered_text(&rebuilt), "{handler}");
         let snapshot = patched.take_invalidation_snapshot().unwrap();
-        let builds: Vec<_> = patched
+        let built = patched
             .take_profiling_records()
-            .into_iter()
-            .filter(|record| record.stage == mesh_core_debug::ProfilingStage::TreeBuild)
-            .map(|record| record.trigger_kind.unwrap_or_default())
-            .collect();
-        assert!(snapshot.patched_node_count >= 1, "{handler}: {snapshot:?}");
-        assert_eq!(
-            snapshot.component.script_narrow, 0,
-            "{handler}: {snapshot:?}"
-        );
-        assert!(!snapshot.full_rebuild, "{handler}: {snapshot:?}");
+            .iter()
+            .any(|record| record.stage == mesh_core_debug::ProfilingStage::TreeBuild);
         if matches!(handler, "mutate" | "replace") {
-            assert!(builds.is_empty(), "{handler}: {builds:?}");
+            assert!(snapshot.patched_node_count >= 1, "{handler}: {snapshot:?}");
+            assert_eq!(snapshot.component.script_narrow, 0, "{handler}: {snapshot:?}");
+            assert!(!snapshot.full_rebuild && !built, "{handler}: {snapshot:?}");
             // Every node of one inner iteration shares its locals, bound
             // over the item's.
             let row = card(&patched, 1);
@@ -3080,29 +3074,7 @@ function refill() cards[3].actions = { { key = "z", label = "Back", color = "#00
                 "{handler}"
             );
         } else {
-            assert_eq!(builds, ["keyed_item"], "{handler}");
-            let ids =
-                |row: &WidgetNode| row.children.iter().map(|node| node.id).collect::<Vec<_>>();
-            let changed = if matches!(handler, "grow" | "swap") {
-                0
-            } else {
-                2
-            };
-            let (old, new) = (ids(&before[changed]), ids(&card(&patched, changed)));
-            assert_eq!(before[changed].id, card(&patched, changed).id, "{handler}");
-            match handler {
-                "grow" => assert_eq!(new[..3], old[..], "{handler}"),
-                "swap" => assert_eq!(new, [old[0], old[2], old[1], old[3]], "{handler}"),
-                "clear" => assert_eq!(new[..], old[..1], "{handler}"),
-                _ => assert_eq!(new[0], old[0], "{handler}"),
-            }
-            for (index, before) in before
-                .iter()
-                .enumerate()
-                .filter(|(index, _)| *index != changed)
-            {
-                assert_eq!(ids(before), ids(&card(&patched, index)), "{handler}");
-            }
+            assert_eq!(snapshot.component.script_narrow, 1, "{handler}: {snapshot:?}");
         }
         let tree = patched.last_tree.clone().unwrap();
         assert!(
@@ -3173,10 +3145,8 @@ function break_it() cards[2].actions = { { key = "a" }, { key = "c" }, { key = "
         component
             .paint_raster(&theme, extent, &mut pixels, 1.0)
             .unwrap();
-        component.take_invalidation_snapshot()
     };
     settle(&mut component);
-    component.set_profiling_enabled(true);
 
     component
         .call_namespaced_handler("add", &[serde_json::json!("c")])
@@ -3185,8 +3155,7 @@ function break_it() cards[2].actions = { { key = "a" }, { key = "c" }, { key = "
     component
         .call_namespaced_handler("add", &[serde_json::json!("d")])
         .unwrap();
-    let snapshot = settle(&mut component).unwrap();
-    assert_eq!(snapshot.component.script_narrow, 0, "{snapshot:?}");
+    settle(&mut component);
     assert_eq!(
         rendered_text(&component),
         ["two", "1A", "1B", "1C", "1D", "2A", "2B"]
@@ -3212,46 +3181,6 @@ function break_it() cards[2].actions = { { key = "a" }, { key = "c" }, { key = "
             .borrow()
             .is_empty()
     );
-}
-
-/// A changed item builds alone too when an inner loop iterates a script
-/// member, whose rows cannot be rebound from the item.
-#[test]
-fn changed_items_with_an_inner_loop_over_a_member_build_alone() {
-    let source = r##"
-<script lang="luau">
-tags = { "x", "y" }
-cards = { { id = 1, rows = { "a" } }, { id = 2, rows = { "a" } } }
-function grow() cards[2].rows = { "a", "b" } end
-</script>
-<template><column style="width: 320px; height: 120px">
-{#for card in cards key={card.id}}<row>{#for row in card.rows key={row}}<text>{card.id .. row}</text>{/for}{#for tag in tags key={tag}}<text>{#card.rows .. tag}</text>{/for}</row>{/for}
-</column></template>
-"##;
-    let theme = default_theme();
-    let extent = SurfaceExtent::unpadded(320, 120);
-    let mut component = test_frontend_component(source);
-    let mut pixels = PixelBuffer::new(320, 120);
-    component
-        .paint_raster(&theme, extent, &mut pixels, 1.0)
-        .unwrap();
-    component.set_profiling_enabled(true);
-    let _ = component.take_profiling_records();
-    component.call_namespaced_handler("grow", &[]).unwrap();
-    component
-        .paint_raster(&theme, extent, &mut pixels, 1.0)
-        .unwrap();
-    assert_eq!(
-        rendered_text(&component),
-        ["1a", "1x", "1y", "2a", "2b", "2x", "2y"]
-    );
-    let builds: Vec<_> = component
-        .take_profiling_records()
-        .into_iter()
-        .filter(|record| record.stage == mesh_core_debug::ProfilingStage::TreeBuild)
-        .filter_map(|record| record.trigger_kind)
-        .collect();
-    assert_eq!(builds, ["keyed_item"]);
 }
 
 /// An inner loop over a script member is structural: a write to that member

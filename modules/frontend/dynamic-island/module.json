@@ -162,6 +162,39 @@
         }
       ],
       "actions": {
+        "notes": {
+          "label": {
+            "t": "panel.notes",
+            "fallback": "Notes"
+          },
+          "handler": "togglePanel",
+          "args": [
+            "notes"
+          ],
+          "focus": true
+        },
+        "clipboard": {
+          "label": {
+            "t": "panel.clipboard",
+            "fallback": "Clipboard"
+          },
+          "handler": "togglePanel",
+          "args": [
+            "clipboard"
+          ],
+          "focus": true
+        },
+        "shortcuts": {
+          "label": {
+            "t": "panel.shortcuts",
+            "fallback": "Shortcuts"
+          },
+          "handler": "togglePanel",
+          "args": [
+            "shortcuts"
+          ],
+          "focus": true
+        },
         "launcher": {
           "label": {
             "t": "panel.launcher",

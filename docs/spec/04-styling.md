@@ -1324,6 +1324,11 @@ painted box needs joins its transparent padding, so it is reconfigured once
 when the animation starts and once when it ends. The compositor's placement of
 its content does not change.
 
+A change that moves no edge by 8 logical pixels lands at once, even with an
+authored geometry transition, when the surface has had no input for a second and
+no layout animation is running: a meter following a polled value would otherwise
+present a run of frames at every poll.
+
 A hovered element stays `:hover` while the pointer is inside its untransformed
 layout box and no other element is hit there, so a hover transform that moves
 it out from under a resting pointer (a lift or a shrink) cannot toggle hover

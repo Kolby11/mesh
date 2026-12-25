@@ -195,6 +195,10 @@ fn an_edge_opened_island_waits_for_outside_presses_only_after_it_is_used() {
             modifiers: KeyModifiers::default(),
         };
         send(component, key("Escape"));
+        // Escape leaves any other panel for home first.
+        if open(component) {
+            send(component, key("Escape"));
+        }
         assert!(!open(component));
         assert!(!component.awaits_outside_interaction());
         wait(component, 600);

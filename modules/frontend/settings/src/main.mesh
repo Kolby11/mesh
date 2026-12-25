@@ -56,7 +56,30 @@
                                 {#for item in group.items key={item.page}}
                                     <tab class="settings-nav-item" selected={active_page == item.page} hidden={not nav_visible(item.page)} onactivate={showPage(item.page)}>
                                         <box class="nav-indicator" class:nav-indicator-on={active_page == item.page} aria-hidden="true" />
-                                        <box class="nav-tile"><icon class="nav-icon" name={item.icon} size="16" /></box>
+                                        <!-- Literal names, so an idle shell prepares them before the first open. -->
+                                        <box class="nav-tile">
+                                            {#if item.page == "wifi"}<icon class="nav-icon" name="wifi" size="16" />
+                                            {:else if item.page == "bluetooth"}<icon class="nav-icon" name="bluetooth" size="16" />
+                                            {:else if item.page == "audio"}<icon class="nav-icon" name="audio-volume-high" size="16" />
+                                            {:else if item.page == "display"}<icon class="nav-icon" name="video-display" size="16" />
+                                            {:else if item.page == "keyboard"}<icon class="nav-icon" name="input-keyboard" size="16" />
+                                            {:else if item.page == "pointer"}<icon class="nav-icon" name="input-mouse" size="16" />
+                                            {:else if item.page == "power"}<icon class="nav-icon" name="battery-good" size="16" />
+                                            {:else if item.page == "appearance"}<icon class="nav-icon" name="applications-graphics" size="16" />
+                                            {:else if item.page == "notifications"}<icon class="nav-icon" name="notifications" size="16" />
+                                            {:else if item.page == "language"}<icon class="nav-icon" name="preferences-desktop-locale" size="16" />
+                                            {:else if item.page == "accessibility"}<icon class="nav-icon" name="preferences-desktop-accessibility" size="16" />
+                                            {:else if item.page == "apps"}<icon class="nav-icon" name="applications-all" size="16" />
+                                            {:else if item.page == "defaults"}<icon class="nav-icon" name="object-select" size="16" />
+                                            {:else if item.page == "startup"}<icon class="nav-icon" name="media-playback-start" size="16" />
+                                            {:else if item.page == "privacy"}<icon class="nav-icon" name="security-high" size="16" />
+                                            {:else if item.page == "shell"}<icon class="nav-icon" name="view-grid" size="16" />
+                                            {:else if item.page == "advanced"}<icon class="nav-icon" name="settings" size="16" />
+                                            {:else if item.page == "diagnostics"}<icon class="nav-icon" name="dialog-warning" size="16" />
+                                            {:else if item.page == "users"}<icon class="nav-icon" name="system-users" size="16" />
+                                            {:else if item.page == "device"}<icon class="nav-icon" name="computer" size="16" />
+                                            {/if}
+                                        </box>
                                         <text class="nav-title">{t("nav." .. item.page)}</text>
                                         {#if item.page == "diagnostics"}<text class="nav-count" hidden={diagnostics_count == 0}>{diagnostics_count}</text>{/if}
                                     </tab>
@@ -199,17 +222,9 @@ end)
 search_query = ""
 
 
-local ICONS = {
-    wifi = "wifi", bluetooth = "bluetooth", audio = "audio-volume-high", display = "video-display",
-    keyboard = "input-keyboard", pointer = "input-mouse", power = "battery-good",
-    appearance = "applications-graphics", notifications = "notifications", language = "preferences-desktop-locale",
-    accessibility = "preferences-desktop-accessibility", apps = "applications-all", defaults = "object-select",
-    startup = "media-playback-start", privacy = "security-high", shell = "view-grid", advanced = "settings",
-    diagnostics = "dialog-warning", users = "system-users", device = "computer",
-}
 local function nav_group(id, label, pages)
     local items = {}
-    for _, page in pages do table.insert(items, { page = page, icon = ICONS[page] }) end
+    for _, page in pages do table.insert(items, { page = page }) end
     return { id = id, label = label, items = items }
 end
 -- Settings that start on Appearance are about the desktop first.

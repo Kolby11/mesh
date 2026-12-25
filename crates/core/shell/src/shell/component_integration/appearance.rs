@@ -18,7 +18,7 @@ fn settings_scroll_frames_through_the_shell_stay_paint_only() {
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 700), &mut buffer, 1.0)
         .unwrap();
     seed_large_resource_catalog(&mut settings, 240);
-    invoke_handler(&mut settings, "__mesh_embed__::@mesh/settings::showAppearance", &[]).unwrap();
+    invoke_handler(&mut settings, "__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("appearance")]).unwrap();
     settings
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 700), &mut buffer, 1.0)
         .unwrap();

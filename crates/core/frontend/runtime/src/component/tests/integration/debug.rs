@@ -7,7 +7,7 @@ fn settings_loads_additional_font_pages_once_and_discards_stale_results() {
     let mut buffer = PixelBuffer::new(920, 900);
     let extent = SurfaceExtent::unpadded(920, 900);
     component
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAppearance", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("appearance")])
         .unwrap();
     component
         .paint_raster(&theme, extent, &mut buffer, 1.0)
@@ -745,7 +745,7 @@ fn settings_surface_renders_backend_pages_and_advanced_controls_from_the_package
     );
 
     component
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAudio", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("audio")])
         .unwrap();
     component
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 700), &mut buffer, 1.0)
@@ -777,7 +777,7 @@ fn settings_surface_renders_backend_pages_and_advanced_controls_from_the_package
     );
 
     component
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAdvanced", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("advanced")])
         .unwrap();
     component
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 700), &mut buffer, 1.0)
@@ -917,7 +917,7 @@ fn settings_surface_renders_backend_pages_and_advanced_controls_from_the_package
     );
 
     component
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAppearance", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("appearance")])
         .unwrap();
     component
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 700), &mut buffer, 1.0)
@@ -991,7 +991,7 @@ fn settings_surface_renders_backend_pages_and_advanced_controls_from_the_package
     assert!(text.iter().any(|line| line == "Jazyk a čas"));
 
     component
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAudio", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("audio")])
         .unwrap();
     component
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 700), &mut buffer, 1.0)
@@ -1004,7 +1004,7 @@ fn settings_surface_renders_backend_pages_and_advanced_controls_from_the_package
     );
 
     component
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAppearance", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("appearance")])
         .unwrap();
     component
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 700), &mut buffer, 1.0)
@@ -1062,7 +1062,7 @@ fn settings_surface_renders_backend_pages_and_advanced_controls_from_the_package
     ));
 
     component
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAdvanced", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("advanced")])
         .unwrap();
     component
         .paint_raster(&theme, SurfaceExtent::unpadded(920, 700), &mut buffer, 1.0)

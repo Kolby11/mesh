@@ -2992,7 +2992,7 @@ fn dock_scene_cache_while_settings_loads_wallpaper_previews() {
     let mut pixels = PixelBuffer::new(920, 900);
     settings.paint_raster(&default_theme(), settings_extent, &mut pixels, 1.0).unwrap();
     settings.call_namespaced_handler(
-        "__mesh_embed__::@mesh/settings::showAppearance", &[],
+        "__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("appearance")],
     ).unwrap();
 
     for (scoped, files) in [

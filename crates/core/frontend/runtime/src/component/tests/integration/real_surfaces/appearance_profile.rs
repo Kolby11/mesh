@@ -156,7 +156,7 @@ fn appearance_surface(theme: &Theme, buffer: &mut PixelBuffer) -> FrontendSurfac
         .unwrap();
     seed_large_resource_catalog(&mut settings, 240);
     settings
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAppearance", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("appearance")])
         .unwrap();
     settings
         .paint_raster(theme, SurfaceExtent::unpadded(920, 900), buffer, 1.0)
@@ -269,7 +269,7 @@ fn audio_volume_is_not_built_while_hidden_and_patches_without_rebuild_when_shown
     assert!(!texts.iter().any(|text| text == "40%"), "{texts:?}");
 
     settings
-        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showAudio", &[])
+        .call_namespaced_handler("__mesh_embed__::@mesh/settings::showPage", &[serde_json::json!("audio")])
         .unwrap();
     settle(&mut settings, &theme, &mut buffer);
     let mut opened = Vec::new();
