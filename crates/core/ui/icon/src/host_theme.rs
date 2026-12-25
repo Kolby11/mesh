@@ -8,16 +8,32 @@
 //! directories here, of which about 690 distinct directories exist. The crate
 //! stats three file names in every listed pair, twice for a miss, which cost
 //! about 28 ms per name that no theme in the chain has. A chain plan keeps the
-//! directories that exist, and a lookup stats each physical directory's three
-//! file names once, through its canonical path.
+//! directories that exist, and a lookup asks each physical directory once,
+//! through its canonical path, whether it holds one of the three file names.
+//! Nearly all of them hold a handful of files or none, so their names are kept
+//! in memory while the directory is unchanged.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::os::unix::fs::MetadataExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 const EXTENSIONS: [&str; 3] = ["png", "xpm", "svg"];
+
+/// Directories with more entries are asked for each file instead of listed.
+/// An application icon theme has a few such directories with thousands of names.
+const MAX_LISTED_NAMES: usize = 512;
+
+/// How long a listing answers before its directory's modification time is
+/// compared again. A lookup that soon after an icon is installed can miss it,
+/// as one just before the install does.
+const LISTING_RECHECK: Duration = Duration::from_millis(250);
+
+/// A directory changed this recently can change again within the resolution of
+/// its modification time, so its listing is read again at the next recheck.
+const SETTLED_AGE: Duration = Duration::from_secs(1);
 
 /// Parsed host themes plus a lookup plan per requested theme name, built on
 /// the first lookup in that theme.
@@ -30,10 +46,107 @@ pub(crate) struct HostIcons {
 /// theme's existing directories.
 struct ThemeChain {
     themes: Vec<PlannedTheme>,
-    /// Canonical path of each distinct physical directory across the chain.
-    /// Probing through it skips resolving the profile symlinks (NixOS links
-    /// every theme through several of them) on each stat.
-    physical_dirs: Vec<PathBuf>,
+    /// Each distinct physical directory across the chain.
+    physical_dirs: Vec<PhysicalDir>,
+}
+
+struct PhysicalDir {
+    /// Canonical, which skips resolving the profile symlinks (NixOS links every
+    /// theme through several of them) on each access.
+    path: PathBuf,
+    names: Mutex<Option<Listing>>,
+}
+
+struct Listing {
+    /// Names of the icon files, or `None` when the directory is too large to
+    /// keep or could not be read.
+    names: Option<HashSet<Box<OsStr>>>,
+    /// The directory's modification time before it was read; `None` when it was
+    /// not settled then.
+    modified: Option<SystemTime>,
+    checked: Instant,
+}
+
+impl Listing {
+    fn read(directory: &Path, checked: Instant) -> Self {
+        let modified = modified_time(directory).filter(|modified| {
+            SystemTime::now()
+                .duration_since(*modified)
+                .is_ok_and(|age| age >= SETTLED_AGE)
+        });
+        Self {
+            names: read_icon_names(directory),
+            modified,
+            checked,
+        }
+    }
+
+    fn is_current(&mut self, directory: &Path, now: Instant) -> bool {
+        if now.saturating_duration_since(self.checked) < LISTING_RECHECK {
+            return true;
+        }
+        self.checked = now;
+        self.modified.is_some() && self.modified == modified_time(directory)
+    }
+}
+
+fn modified_time(directory: &Path) -> Option<SystemTime> {
+    std::fs::metadata(directory).ok()?.modified().ok()
+}
+
+fn read_icon_names(directory: &Path) -> Option<HashSet<Box<OsStr>>> {
+    let mut names = HashSet::new();
+    for (index, entry) in std::fs::read_dir(directory).ok()?.enumerate() {
+        if index >= MAX_LISTED_NAMES {
+            return None;
+        }
+        let name = entry.ok()?.file_name();
+        if Path::new(&name)
+            .extension()
+            .is_some_and(|extension| EXTENSIONS.iter().any(|known| extension == *known))
+        {
+            names.insert(name.into_boxed_os_str());
+        }
+    }
+    Some(names)
+}
+
+impl PhysicalDir {
+    fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            names: Mutex::new(None),
+        }
+    }
+
+    /// Which of `file_names` exist here.
+    fn probe(&self, file_names: &[String; 3], now: Instant) -> [bool; 3] {
+        let listed = {
+            let mut listing = self
+                .names
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if !listing
+                .as_mut()
+                .is_some_and(|listing| listing.is_current(&self.path, now))
+            {
+                *listing = Some(Listing::read(&self.path, now));
+            }
+            match listing.as_ref().and_then(|listing| listing.names.as_ref()) {
+                Some(names) if names.is_empty() => return [false; 3],
+                Some(names) => file_names
+                    .each_ref()
+                    .map(|name| names.contains(OsStr::new(name))),
+                None => [true; 3],
+            }
+        };
+        // A listed name can be a dangling link.
+        let mut present = listed;
+        for (present, name) in present.iter_mut().zip(file_names) {
+            *present = *present && self.path.join(name).exists();
+        }
+        present
+    }
 }
 
 struct PlannedTheme {
@@ -75,10 +188,11 @@ impl HostIcons {
         }
         if let Some(chain) = self.chain(theme) {
             let file_names = EXTENSIONS.map(|extension| format!("{name}.{extension}"));
+            let now = Instant::now();
             let mut probes = vec![Probe::Unknown; chain.physical_dirs.len()];
             for planned in &chain.themes {
                 if let Some(path) =
-                    planned.find_icon(&file_names, size, &chain.physical_dirs, &mut probes)
+                    planned.find_icon(&file_names, size, &chain.physical_dirs, now, &mut probes)
                 {
                     return Some(path);
                 }
@@ -132,10 +246,10 @@ impl ThemeChain {
                                 let physical = *physical
                                     .entry((metadata.dev(), metadata.ino()))
                                     .or_insert_with(|| {
-                                        physical_dirs.push(
+                                        physical_dirs.push(PhysicalDir::new(
                                             std::fs::canonicalize(&path)
                                                 .unwrap_or_else(|_| path.clone()),
-                                        );
+                                        ));
                                         physical_dirs.len() - 1
                                     });
                                 Some(PlannedLocation { path, physical })
@@ -169,7 +283,8 @@ impl PlannedTheme {
         &self,
         file_names: &[String; 3],
         size: u32,
-        physical_dirs: &[PathBuf],
+        physical_dirs: &[PhysicalDir],
+        now: Instant,
         probes: &mut [Probe],
     ) -> Option<PathBuf> {
         let directories = &self.theme.info.index.directories;
@@ -177,18 +292,25 @@ impl PlannedTheme {
             .subdirs
             .iter()
             .filter(|subdir| directories[subdir.index].matches_size(size, 1));
-        if let Some(found) = Self::first_in(exact, file_names, physical_dirs, probes) {
+        if let Some(found) = Self::first_in(exact, file_names, physical_dirs, now, probes) {
             return Some(found);
         }
         let mut by_distance: Vec<_> = self.subdirs.iter().collect();
         by_distance.sort_by_key(|subdir| size_distance(&directories[subdir.index], size));
-        Self::first_in(by_distance.into_iter(), file_names, physical_dirs, probes)
+        Self::first_in(
+            by_distance.into_iter(),
+            file_names,
+            physical_dirs,
+            now,
+            probes,
+        )
     }
 
     fn first_in<'a>(
         subdirs: impl Iterator<Item = &'a PlannedSubdir>,
         file_names: &[String; 3],
-        physical_dirs: &[PathBuf],
+        physical_dirs: &[PhysicalDir],
+        now: Instant,
         probes: &mut [Probe],
     ) -> Option<PathBuf> {
         for subdir in subdirs {
@@ -196,10 +318,7 @@ impl PlannedTheme {
                 let present = match probes[location.physical] {
                     Probe::Known(present) => present,
                     Probe::Unknown => {
-                        let directory = &physical_dirs[location.physical];
-                        let present = file_names
-                            .each_ref()
-                            .map(|file_name| directory.join(file_name).exists());
+                        let present = physical_dirs[location.physical].probe(file_names, now);
                         probes[location.physical] = Probe::Known(present);
                         present
                     }
@@ -246,8 +365,6 @@ fn size_distance(directory: &icon::DirectoryIndex, size: u32) -> u32 {
 mod tests {
     use super::*;
     use std::fs;
-    use std::path::Path;
-
     fn write_theme(root: &Path, name: &str, inherits: &str, directories: &[(&str, &str)]) {
         let theme = root.join(name);
         fs::create_dir_all(&theme).unwrap();
@@ -354,5 +471,49 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn listed_directories_follow_changes_on_disk() {
+        let temp = tempfile::tempdir().unwrap();
+        let apps = temp.path().join("hicolor/16x16/apps");
+        write_theme(
+            temp.path(),
+            "hicolor",
+            "",
+            &[("16x16/apps", "Size=16\nType=Fixed")],
+        );
+        touch(&apps.join("old.png"));
+        std::os::unix::fs::symlink(apps.join("nowhere"), apps.join("dangling.png")).unwrap();
+        let icons = HostIcons::new(&[temp.path().to_path_buf()]);
+        let find = |name| icons.find_icon(name, 16, "hicolor");
+        assert_eq!(find("old"), Some(apps.join("old.png")));
+        assert_eq!(find("new"), None);
+        assert_eq!(find("dangling"), None, "a link without a target is no icon");
+
+        fs::remove_file(apps.join("old.png")).unwrap();
+        assert_eq!(find("old"), None, "a removed file is not returned");
+        touch(&apps.join("new.png"));
+        std::thread::sleep(LISTING_RECHECK);
+        assert_eq!(find("new"), Some(apps.join("new.png")));
+    }
+
+    #[test]
+    fn directories_past_the_listing_limit_are_asked_per_file() {
+        let temp = tempfile::tempdir().unwrap();
+        for index in 0..=MAX_LISTED_NAMES {
+            fs::write(temp.path().join(format!("{index}.png")), "").unwrap();
+        }
+        assert!(read_icon_names(temp.path()).is_none());
+        let directory = PhysicalDir::new(temp.path().to_path_buf());
+        let names = |stem: &str| EXTENSIONS.map(|extension| format!("{stem}.{extension}"));
+        assert_eq!(
+            directory.probe(&names("7"), Instant::now()),
+            [true, false, false]
+        );
+        assert_eq!(
+            directory.probe(&names("absent"), Instant::now()),
+            [false; 3]
+        );
     }
 }
