@@ -5,8 +5,7 @@
 Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurements live in [`log/`](log/README.md).
 
 ## Now
-- **Everything onto `main`:** the 2026-12-22 backlog sweep and the later waves are merged and tested on `integration-sweep`. Branches left out and why: `log/2026-12.md`, 2026-12-25.
-- **Module library:** branch `feature/module-library`; the public site waits for the owner to enable Pages.
+- **Module library:** on `main`; the public site waits for the owner to enable Pages.
 - **Performance:** the main workload gates pass on the merged tree; the other gates of `./tools/check-performance` are outstanding, since a full run needs several GB of free disk.
 
 ## Next
