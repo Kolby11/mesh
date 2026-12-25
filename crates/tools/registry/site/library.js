@@ -314,7 +314,7 @@
       }
       const sorted = [...plugins.values()].sort((a, b) => Number(b.required ?? false) - Number(a.required ?? false));
       return [
-        el("p", { class: `level ${level}` }, LABELS[level]),
+        el("p", { class: `level ${level}` }, level === "full" && sorted[0]?.required ? "Works once its plugin is installed." : LABELS[level]),
         notes.size > 0 && el("ul", {}, [...notes].map(([text, users]) => el("li", {}, text, " ", el("small", {}, users.join(", "))))),
         sorted.map((plugin) => el("div", { class: "plugin" },
           el("h3", {}, plugin.name, " ", el("span", { class: plugin.required ? "tag needed" : "tag" }, plugin.required ? "needed" : "recommended")),
