@@ -788,7 +788,7 @@ mod tests {
                     Ok(installed)
                 }
                 Err(error) => {
-                    transaction.rollback().unwrap();
+                    transaction.abort().unwrap();
                     Err(error.to_string())
                 }
             }

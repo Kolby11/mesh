@@ -29,6 +29,10 @@ APPLICATIONS = {
 }
 
 
+# Desktops that draw their own background when no wallpaper is set.
+OWN_BACKGROUND = {"windows-xp-desktop"}
+
+
 def modules():
     found = {}
     for path in ROOT.glob("modules/**/module.json"):
@@ -65,17 +69,25 @@ def color(values, name, fallback):
     return value[:7] if re.fullmatch(r"#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?", value) else fallback
 
 
+def mix(left, right, amount):
+    pairs = zip(bytes.fromhex(left[1:]), bytes.fromhex(right[1:]))
+    return "#" + "".join(f"{round(a + (b - a) * amount):02x}" for a, b in pairs)
+
+
 def draw_wallpaper(values, path):
+    """Hills under a sky, all in the theme's own colours."""
     ground = color(values, "color-background", "#1b2430")
     first = color(values, "color-primary", "#4a7fc1")
     second = color(values, "color-tertiary", first)
-    glow = lambda tint, size: ["(", "-size", size, f"radial-gradient:{tint}-none", ")"]
-    subprocess.run([
-        "magick", "-size", "1920x1080", f"xc:{ground}",
-        *glow(first + "b0", "2200x1500"), "-geometry", "-500-500", "-composite",
-        *glow(second + "90", "2000x1500"), "-geometry", "+800+500", "-composite",
-        "-depth", "8", str(path),
-    ], check=True)
+    hills = [
+        ("M0,640 C330,470 610,760 980,610 S1600,430 1920,560 L1920,1080 L0,1080 Z", mix(ground, second, 0.42)),
+        ("M0,800 C420,900 700,610 1130,740 S1680,880 1920,700 L1920,1080 L0,1080 Z", mix(ground, first, 0.40)),
+        ("M0,960 C360,820 820,1010 1200,900 S1740,860 1920,950 L1920,1080 L0,1080 Z", mix(ground, first, 0.18)),
+    ]
+    command = ["magick", "-size", "1920x1080", f"gradient:{mix(ground, first, 0.55)}-{mix(ground, second, 0.20)}"]
+    for shape, fill in hills:
+        command += ["-fill", fill, "-draw", f"path '{shape}'"]
+    subprocess.run([*command, "-depth", "8", str(path)], check=True)
 
 
 def prepare_home(home):
@@ -124,13 +136,19 @@ def main():
         for name in names:
             _, manifest = found[desktops[name]]
             compose = manifest["mesh"]["compose"]
-            wallpaper = scratch / f"{name}.png"
-            draw_wallpaper(colors(found, compose.get("resources", {}).get("theme", "")), wallpaper)
+            theme = compose.get("resources", {}).get("theme", "")
+            if theme in found and ":" not in theme:
+                theme += ":" + found[theme][1]["mesh"]["contributes"]["themes"][0]["id"]
+            shell_settings = {"i18n": {"hour_cycle": "h23"}, "theme": {"active": theme}}
+            if name not in OWN_BACKGROUND:
+                wallpaper = scratch / f"{name}.png"
+                draw_wallpaper(colors(found, theme), wallpaper)
+                shell_settings["render"] = {"backdrop": {"image": str(wallpaper)}}
             profile = {
                 "schemaVersion": 3,
                 "from": {"module": desktops[name]},
                 "settings": {
-                    "shell": {"render": {"backdrop": {"image": str(wallpaper)}}, "i18n": {"hour_cycle": "h23"}},
+                    "shell": shell_settings,
                     "@mesh/open-meteo-weather": {"latitude": 64.15, "longitude": -21.94, "location": "Reykjavik"},
                 },
             }
@@ -140,6 +158,8 @@ def main():
             if toasts:
                 profile["roots"] = {root: {"active": False} for root in toasts}
             (profiles / f"{name}.json").write_text(json.dumps(profile))
+        # The checkout's own settings hold somebody's fonts, icons and theme.
+        (profiles.parent / "settings.json").write_text('{"schemaVersion": 1, "shell": {}}\n')
         (profiles.parent / "active-profile").write_text(names[0] + "\n")
 
         shots = scratch / "shots"

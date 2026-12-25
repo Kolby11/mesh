@@ -2,9 +2,7 @@ mod registry;
 mod update;
 
 use mesh_core_module::ModuleType;
-use mesh_core_shell::{
-    Shell, default_ipc_socket_path, configure_allocator, restrict_egl_vendor,
-};
+use mesh_core_shell::{Shell, configure_allocator, default_ipc_socket_path, restrict_egl_vendor};
 use serde::Deserialize;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -441,24 +439,36 @@ fn format_composed_theme(theme: &mesh_core_theme::Theme) -> String {
     }
     for (component, defaults) in &theme.defaults().components {
         for (property, value) in defaults {
-            lines.push(format!("default {component} {property} = {}", resolve(value)));
+            lines.push(format!(
+                "default {component} {property} = {}",
+                resolve(value)
+            ));
         }
     }
     for (module_id, module) in theme.modules().iter() {
         for (component, defaults) in &module.defaults.components {
             for (property, value) in defaults {
-                lines.push(format!("module {module_id} default {component} {property} = {value}"));
+                lines.push(format!(
+                    "module {module_id} default {component} {property} = {value}"
+                ));
             }
         }
         for rule in &module.rules {
             for (property, value) in &rule.declarations {
-                lines.push(format!("module {module_id} rule {:?} {property} = {value}", rule.selector));
+                lines.push(format!(
+                    "module {module_id} rule {:?} {property} = {value}",
+                    rule.selector
+                ));
             }
         }
     }
     for rule in theme.style_rules() {
         for (property, value) in &rule.declarations {
-            lines.push(format!("rule {:?} {property} = {}", rule.selector, resolve(value)));
+            lines.push(format!(
+                "rule {:?} {property} = {}",
+                rule.selector,
+                resolve(value)
+            ));
         }
     }
     for (name, stops) in &theme.keyframes {
@@ -1096,7 +1106,10 @@ fn format_runtime_doctor_report(report: &RuntimeDoctorReport) -> String {
         );
     }
     if report.modules.is_empty() {
-        let _ = writeln!(out, "No installed module needs a newer runtime than this binary.");
+        let _ = writeln!(
+            out,
+            "No installed module needs a newer runtime than this binary."
+        );
     }
     for module in &report.modules {
         let _ = writeln!(
@@ -1502,20 +1515,12 @@ fn cmd_install(args: &[String]) {
         allow_high: args.iter().any(|arg| arg == "--allow-high"),
     };
     let installed = match &registry_plan {
-        Some(plan) => transaction.install_registry_plan(
-            &root_path,
-            plan,
-            selected,
-            available_only,
-            approval,
-        ),
-        None => transaction.install_package(
-            &root_path,
-            source_arg,
-            selected,
-            available_only,
-            approval,
-        ),
+        Some(plan) => {
+            transaction.install_registry_plan(&root_path, plan, selected, available_only, approval)
+        }
+        None => {
+            transaction.install_package(&root_path, source_arg, selected, available_only, approval)
+        }
     };
     let installed = match installed {
         Ok(installed) => installed,
@@ -1740,9 +1745,8 @@ fn cmd_module_fork(args: &[String]) {
             })
         })
         .collect::<Vec<_>>();
-    let inherited =
-        mesh_core_module::package::inherited_roots(&profile, manifests.iter().copied())
-            .unwrap_or_else(|error| exit_error(error));
+    let inherited = mesh_core_module::package::inherited_roots(&profile, manifests.iter().copied())
+        .unwrap_or_else(|error| exit_error(error));
     let (next, changed) = mesh_core_module::package::rewire_profile(
         &profile,
         &effective,
@@ -1957,7 +1961,9 @@ fn in_package_transaction<T>(
         }
         Err(error) => match transaction.abort() {
             Ok(()) => Err(error),
-            Err(abort) => Err(format!("{error}; restoring the previous state failed: {abort}")),
+            Err(abort) => Err(format!(
+                "{error}; restoring the previous state failed: {abort}"
+            )),
         },
     }
 }
@@ -1982,9 +1988,11 @@ fn run_update(root_path: &std::path::Path, options: &update::UpdateOptions) -> R
         }
         println!("lock generation {generation}");
         if let Ok(graph) = load_authoring_snapshot_at(root_path) {
-            report_running_shell_holds(graph.modules().into_iter().filter_map(|module| {
-                Some((module.id.clone(), module.manifest.mesh.min_runtime?))
-            }));
+            report_running_shell_holds(
+                graph.modules().into_iter().filter_map(|module| {
+                    Some((module.id.clone(), module.manifest.mesh.min_runtime?))
+                }),
+            );
         }
     }
     Ok(())
@@ -2119,8 +2127,14 @@ fn cmd_rollback(args: &[String]) {
             transaction
                 .protect_package_state(&root_path, &modules_dir)
                 .map_err(|error| error.to_string())?;
-            update::rollback(&root_path, &modules_dir, config_dir, generation, transaction)
-                .map(Some)
+            update::rollback(
+                &root_path,
+                &modules_dir,
+                config_dir,
+                generation,
+                transaction,
+            )
+            .map(Some)
         },
     )
     .unwrap_or_else(|error| exit_error(error));
@@ -2201,12 +2215,10 @@ fn cmd_lock(args: &[String]) {
             Err(error) if error.is_absent_shell() => {
                 exit_error("the MESH shell is not running; nothing locked the session")
             }
-            Err(IpcCommandError::TimedOut(timeout)) => {
-                exit_error(format!(
-                    "the compositor did not confirm the lock within {}s; the request stays pending",
-                    timeout.as_secs()
-                ))
-            }
+            Err(IpcCommandError::TimedOut(timeout)) => exit_error(format!(
+                "the compositor did not confirm the lock within {}s; the request stays pending",
+                timeout.as_secs()
+            )),
             Err(error) => exit_error(error.to_string()),
         },
         Some("verify") => {
@@ -2617,10 +2629,8 @@ fn cmd_doctor(args: &[String]) {
             other => exit_error(format!("unknown doctor option: {other}\n{DOCTOR_USAGE}")),
         }
     }
-    let selected = usize::from(grain)
-        + usize::from(contracts)
-        + usize::from(profiles)
-        + usize::from(runtime);
+    let selected =
+        usize::from(grain) + usize::from(contracts) + usize::from(profiles) + usize::from(runtime);
     if selected != 1 {
         exit_error(DOCTOR_USAGE);
     }
@@ -2681,7 +2691,9 @@ fn cmd_doctor(args: &[String]) {
     }
 }
 
-fn format_profiles_doctor_report(report: &mesh_core_shell::harness::ProfilesDoctorReport) -> String {
+fn format_profiles_doctor_report(
+    report: &mesh_core_shell::harness::ProfilesDoctorReport,
+) -> String {
     use std::fmt::Write as _;
     let mut out = String::new();
     for entry in &report.profiles {
@@ -2708,8 +2720,15 @@ fn format_profiles_doctor_report(report: &mesh_core_shell::harness::ProfilesDoct
             if let Some(reason) = &variant.recovery_reason {
                 let _ = writeln!(out, "       [{}] recovery: {reason}", variant.hour_cycle);
             }
-            if variant.root_count == 0 && variant.recovery_reason.is_none() && variant.error.is_none() {
-                let _ = writeln!(out, "       [{}] no root components mounted", variant.hour_cycle);
+            if variant.root_count == 0
+                && variant.recovery_reason.is_none()
+                && variant.error.is_none()
+            {
+                let _ = writeln!(
+                    out,
+                    "       [{}] no root components mounted",
+                    variant.hour_cycle
+                );
             }
             for surface in &variant.error_placeholders {
                 let _ = writeln!(
@@ -2819,13 +2838,24 @@ fn format_grain_report(report: &mesh_core_module::package::GrainReport) -> Strin
         report.single_consumer.len()
     );
     for entry in &report.single_consumer {
-        let _ = writeln!(out, "  {:<40} {:<10} used only by {}", entry.module, entry.kind, entry.consumer);
+        let _ = writeln!(
+            out,
+            "  {:<40} {:<10} used only by {}",
+            entry.module, entry.kind, entry.consumer
+        );
     }
 
     let ui_lines: usize = report.ui_rooting.iter().map(|module| module.lines).sum();
-    let _ = writeln!(out, "\nUI modules by rooting compositions ({ui_lines} lines in all):");
+    let _ = writeln!(
+        out,
+        "\nUI modules by rooting compositions ({ui_lines} lines in all):"
+    );
     for (count, modules, lines) in report.rooting_histogram() {
-        let share = if ui_lines == 0 { 0.0 } else { lines as f64 * 100.0 / ui_lines as f64 };
+        let share = if ui_lines == 0 {
+            0.0
+        } else {
+            lines as f64 * 100.0 / ui_lines as f64
+        };
         let _ = writeln!(
             out,
             "  rooted by {count:<2} {modules:>4} modules {lines:>7} lines ({share:.0}%)"
@@ -2843,7 +2873,10 @@ fn format_grain_report(report: &mesh_core_module::package::GrainReport) -> Strin
         .filter(|module| module.capabilities > 0)
         .collect::<Vec<_>>();
     widest.sort_by(|left, right| {
-        right.capabilities.cmp(&left.capabilities).then_with(|| left.module.cmp(&right.module))
+        right
+            .capabilities
+            .cmp(&left.capabilities)
+            .then_with(|| left.module.cmp(&right.module))
     });
     for module in widest.iter().take(10) {
         let _ = writeln!(
@@ -3164,10 +3197,14 @@ fn cmd_help() {
         "            targets: luau (default), luau-provider, luau-mock, rust, descriptor, docs, typescript"
     );
     println!("  test      Run module component tests (tests/**/*.test.luau) headless");
-    println!("            [<module dir or id>...] [--filter <text>] [--json] [--update-images]  (default: the module in ., else every module with tests/)");
+    println!(
+        "            [<module dir or id>...] [--filter <text>] [--json] [--update-images]  (default: the module in ., else every module with tests/)"
+    );
     println!("  debug     Toggle the debug overlay on the running shell");
     println!("            subcommands: profiling, tab");
-    println!("            render-path [--json]  print whether the running shell paints on the GPU, and why not");
+    println!(
+        "            render-path [--json]  print whether the running shell paints on the GPU, and why not"
+    );
     println!("  focus <surface-id>  Give a visible surface the keyboard (for compositor keybinds)");
     println!("  surface <show|hide|toggle|focus> <surface>");
     println!("            Drive a surface by instance id, module id or alias");
@@ -3223,7 +3260,9 @@ fn cmd_help() {
     println!("  doctor --contracts [--json]  Warn about required interface state fields");
     println!("            without a contract default");
     println!("  doctor --profiles [--json]   Boot every shipped profile headless (h23 & h12)");
-    println!("  doctor --runtime [--json]    Runtime revision of this binary and the running shell,");
+    println!(
+        "  doctor --runtime [--json]    Runtime revision of this binary and the running shell,"
+    );
     println!("                               and installed modules that need a newer one");
     println!("            and fail on recovery, error placeholders, or template/runtime errors");
     println!("  resources Inspect the effective host/module resource snapshot");
@@ -3321,9 +3360,13 @@ mod tests {
     #[test]
     fn doctor_contracts_warns_about_required_state_without_a_default() {
         let contract = |state: serde_json::Value| {
-            mesh_core_service::parse_compiled_contract("t.audio", "1.0", &serde_json::json!({ "state": state }))
-                .unwrap()
-                .to_interface_contract()
+            mesh_core_service::parse_compiled_contract(
+                "t.audio",
+                "1.0",
+                &serde_json::json!({ "state": state }),
+            )
+            .unwrap()
+            .to_interface_contract()
         };
         let contracts = [
             (
@@ -3335,7 +3378,10 @@ mod tests {
                     "source_module": "string"
                 })),
             ),
-            ("t.clean".to_string(), contract(serde_json::json!({ "level": { "type": "int", "default": 0 } }))),
+            (
+                "t.clean".to_string(),
+                contract(serde_json::json!({ "level": { "type": "int", "default": 0 } })),
+            ),
         ];
         let warnings = contract_default_warnings(contracts.iter().map(|(name, c)| (name, c)));
         assert_eq!(
@@ -3391,7 +3437,10 @@ mod tests {
         ] {
             assert!(action_ipc_command(&args(invalid)).is_err(), "{invalid:?}");
         }
-        assert_eq!(parse_action_ack("{\"ok\":true,\"status\":\"invoked\"}\n"), Ok(()));
+        assert_eq!(
+            parse_action_ack("{\"ok\":true,\"status\":\"invoked\"}\n"),
+            Ok(())
+        );
         assert_eq!(
             parse_action_ack("{\"ok\":false,\"status\":\"refused\",\"reason\":\"locked\"}"),
             Err("locked".to_string())
@@ -3543,8 +3592,11 @@ mod tests {
         let profile = directory.join("profiles/desk.json");
         std::fs::create_dir_all(directory.join("modules")).unwrap();
         std::fs::create_dir_all(directory.join("profiles")).unwrap();
-        std::fs::write(&root_path, r#"{"mesh":{"schemaVersion":1,"modulesDir":"modules"}}"#)
-            .unwrap();
+        std::fs::write(
+            &root_path,
+            r#"{"mesh":{"schemaVersion":1,"modulesDir":"modules"}}"#,
+        )
+        .unwrap();
         std::fs::write(&profile, "before").unwrap();
         let journal = directory.join(".mesh-package-transaction.json");
         let edit_and_recover = |edited: &str| {
@@ -3567,6 +3619,113 @@ mod tests {
         })
         .expect_err("the body's error is returned");
         edit_and_recover("after rollback");
+
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    /// A library module moves to the latest version the index names, and stays
+    /// where it is when that one is older.
+    #[test]
+    fn a_library_module_updates_but_never_downgrades() {
+        use mesh_core_module::package::{
+            InstallApproval, MeshLock, PackageOperation, PackageOwner, PackageTransaction,
+            Registry, module_tree_digest,
+        };
+
+        let directory =
+            std::env::temp_dir().join(format!("mesh-cli-registry-update-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        let repository = directory.join("repository");
+        let config = directory.join("config");
+        std::fs::create_dir_all(repository.join("kit")).unwrap();
+        std::fs::create_dir_all(config.join("modules")).unwrap();
+        let git = |arguments: &[&str]| {
+            let output = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repository)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.org"])
+                .args(arguments)
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            String::from_utf8(output.stdout).unwrap().trim().to_string()
+        };
+        git(&["init", "--quiet"]);
+        let publish = |version: &str| {
+            std::fs::write(
+                repository.join("kit/module.json"),
+                format!(
+                    r#"{{"name":"@me/kit","version":"{version}","mesh":{{"apiVersion":"0.1","kind":"library"}}}}"#
+                ),
+            )
+            .unwrap();
+            git(&["add", "-A"]);
+            git(&["commit", "--quiet", "-m", version]);
+            serde_json::json!({
+                "revision": git(&["rev-parse", "HEAD"]),
+                "path": "kit",
+                "digest": module_tree_digest(&repository.join("kit")).unwrap(),
+            })
+        };
+        let index = config.join("index.json");
+        let write_index = |latest: &str, versions: serde_json::Value| {
+            std::fs::write(
+                &index,
+                serde_json::json!({"schemaVersion": 1, "packages": {"@me/kit": {
+                    "kind": "library", "repository": repository, "latest": latest,
+                    "versions": versions,
+                }}})
+                .to_string(),
+            )
+            .unwrap();
+        };
+        let first = publish("1.0.0");
+        write_index("1.0.0", serde_json::json!({"1.0.0": first}));
+        let root_path = config.join("module.json");
+        std::fs::write(
+            &root_path,
+            r#"{"mesh":{"schemaVersion":1,"modulesDir":"modules"}}"#,
+        )
+        .unwrap();
+
+        let registry = Registry::load(index.to_str().unwrap(), None).unwrap();
+        let plan = registry
+            .index
+            .plan_install(&registry.location, "@me/kit", &[])
+            .unwrap();
+        let mut transaction =
+            PackageTransaction::begin(&config, PackageOwner::Cli, PackageOperation::Install)
+                .unwrap();
+        transaction
+            .install_registry_plan(&root_path, &plan, None, true, InstallApproval::default())
+            .unwrap();
+        transaction.commit().unwrap();
+        let locked = || {
+            MeshLock::from_path(&config.join("mesh.lock"))
+                .unwrap()
+                .modules["@me/kit"]
+                .version
+                .clone()
+        };
+        assert_eq!(locked(), "1.0.0");
+
+        let second = publish("1.1.0");
+        write_index(
+            "1.1.0",
+            serde_json::json!({"1.0.0": first, "1.1.0": second}),
+        );
+        let options = crate::update::UpdateOptions::parse(&["--all".to_string()]).unwrap();
+        run_update(&root_path, &options).unwrap();
+        assert_eq!(locked(), "1.1.0");
+        assert_eq!(installed_manifests(&root_path)["@me/kit"].version, "1.1.0");
+
+        // An index whose latest release is older than what is installed.
+        write_index(
+            "1.0.0",
+            serde_json::json!({"1.0.0": first, "1.1.0": second}),
+        );
+        run_update(&root_path, &options).unwrap();
+        assert_eq!(locked(), "1.1.0");
 
         std::fs::remove_dir_all(&directory).unwrap();
     }

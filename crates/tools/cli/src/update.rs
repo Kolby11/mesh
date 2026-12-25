@@ -22,7 +22,9 @@ use mesh_core_module::package::{
     TrustTier, has_local_edits, load_authoring_snapshot, load_module_signature, module_tree_digest,
     validate_module_tree,
 };
-use mesh_core_service::{CompatibilityClass, diff_contracts, parse_interface_contract};
+use mesh_core_service::{
+    CompatibilityClass, diff_contracts, parse_contract_version, parse_interface_contract,
+};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -528,9 +530,18 @@ fn collect_update_candidates(
                     );
                     continue;
                 };
+                // `latest` leaves prereleases out, so it can be older than an
+                // installed one.
+                let latest = if parse_contract_version(&package.latest)
+                    < parse_contract_version(&locked.version)
+                {
+                    &locked.version
+                } else {
+                    &package.latest
+                };
                 Some(
                     index
-                        .step(registry, module_id, &package.latest)
+                        .step(registry, module_id, latest)
                         .map_err(|error| error.to_string())?,
                 )
             }
