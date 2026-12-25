@@ -1,13 +1,14 @@
 {
   "name": "@mesh/modern-widgets",
   "version": "0.1.0",
-  "description": "Dark Modern widgets",
+  "description": "Dark Modern desktop cards: a market quote, local Git commits and recent replies.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
     "uses": {
       "modules": {
-        "@mesh/insights-interface": "^1.0.0"
+        "@mesh/insights-interface": "^2.0.0",
+        "@mesh/quotes-interface": "^1.0.0"
       },
       "resources": {
         "icons": [
@@ -18,10 +19,14 @@
         "shell.surface",
         "theme.read",
         "locale.read",
-        "service.insights.read"
+        "service.insights.read",
+        "service.quotes.read"
       ],
       "interfaces": {
-        "mesh.insights": ">=1.0"
+        "mesh.insights": ">=2.0"
+      },
+      "optionalInterfaces": {
+        "mesh.quotes": ">=1.0"
       }
     },
     "entry": "src/main.mesh",

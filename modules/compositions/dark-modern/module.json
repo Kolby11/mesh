@@ -141,6 +141,9 @@
           "enabled": true,
           "spotify_lyrics": true
         },
+        "@mesh/coinbase-quotes": {
+          "enabled": true
+        },
         "@mesh/mpris-media": {
           "prefer_spotify": true
         }
@@ -155,7 +158,8 @@
         "mesh.tray": "@mesh/status-notifier-tray",
         "mesh.system": "@mesh/proc-system",
         "mesh.visualizer": "@mesh/cava-visualizer",
-        "mesh.insights": "@mesh/modern-insights"
+        "mesh.insights": "@mesh/modern-insights",
+        "mesh.quotes": "@mesh/coinbase-quotes"
       },
       "resources": {
         "theme": "@mesh/ink",

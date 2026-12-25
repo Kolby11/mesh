@@ -1,0 +1,40 @@
+{
+  "name": "@mesh/coinbase-quotes",
+  "version": "0.1.0",
+  "description": "Quote provider backed by keyless Coinbase Exchange hourly candles, with Kraken as fallback. Off until its `enabled` setting is set.",
+  "private": true,
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "backend",
+    "uses": {
+      "capabilities": [
+        "net.http"
+      ],
+      "modules": {
+        "@mesh/quotes-interface": "^1.0.0"
+      }
+    },
+    "entry": "src/main.luau",
+    "implements": [
+      {
+        "demand": "consumers",
+        "interface": "mesh.quotes",
+        "version": "1.0",
+        "provider": "coinbase",
+        "label": "Coinbase Exchange",
+        "priority": 100
+      }
+    ],
+    "provides": {
+      "settings": {
+        "namespace": "@mesh/coinbase-quotes",
+        "schema": {
+          "enabled": { "type": "boolean", "default": false, "description": "Fetch quotes from api.exchange.coinbase.com, and from api.kraken.com when that fails." },
+          "instrument": { "type": "string", "default": "BTC-USD", "description": "Coinbase Exchange product, as BASE-QUOTE." },
+          "name": { "type": "string", "description": "Display name for the instrument; the source does not send one." },
+          "interval_minutes": { "type": "number", "minimum": 1, "maximum": 60, "default": 5, "description": "Minutes between refreshes while a component reads quotes." }
+        }
+      }
+    }
+  }
+}

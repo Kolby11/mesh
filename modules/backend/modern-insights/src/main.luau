@@ -1,5 +1,61 @@
-state = { available = false, usage = "", cards = "", lyrics = "" }
+local DAYS = 49
+
+state = { available = false, usage = "", lyrics = "", history_day = "", daily_seconds = {}, commits = {} }
 local stream
+
+-- Whole non-negative counts, at most `DAYS` of them; anything else is nil.
+local function counts(value)
+    if type(value) ~= "table" or #value > DAYS then
+        return nil
+    end
+    local seen = 0
+    for _ in value do
+        seen += 1
+    end
+    if seen ~= #value then
+        return nil
+    end
+    for _, count in value do
+        if type(count) ~= "number" or count < 0 or count % 1 ~= 0 then
+            return nil
+        end
+    end
+    return value
+end
+
+local function decode(data)
+    local ok, value = pcall(mesh.json.decode, data)
+    if ok then
+        return value
+    end
+    return nil
+end
+
+-- A line the collector did not write this way is ignored whole.
+local function apply(key, data)
+    if key == "usage" or key == "lyrics" then
+        state[key] = data
+    elseif key == "history" then
+        local value = decode(data)
+        local day = type(value) == "table" and value.day
+        local seconds = type(value) == "table" and counts(value.seconds)
+        local commits = type(value) == "table" and counts(value.commits)
+        if type(day) ~= "string" or not string.match(day, "^%d%d%d%d%-%d%d%-%d%d$") or not seconds or not commits
+            or (#commits ~= 0 and #commits ~= #seconds) then
+            return false
+        end
+        state.history_day, state.daily_seconds, state.commits = day, seconds, commits
+    elseif key == "responses" then
+        local value = if data == "null" then nil else decode(data)
+        if data ~= "null" and (type(value) ~= "number" or value < 0 or value % 1 ~= 0) then
+            return false
+        end
+        state.responses = value
+    else
+        return false
+    end
+    return true
+end
 
 local function launch()
     local config = mesh.config() or {}
@@ -21,8 +77,7 @@ function on_stream_batch(self, program, lines, id)
     if not stream or id ~= stream.id then return end
     for _, line in lines do
         local key, data = line:match("^(%a+)\t(.+)$")
-        if key == "usage" or key == "cards" or key == "lyrics" then
-            state[key] = data
+        if key and apply(key, data) then
             state.available = true
         end
     end

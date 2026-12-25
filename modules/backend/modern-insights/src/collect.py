@@ -1,4 +1,4 @@
-"""Dark Modern's line-oriented data source. Only hourly app totals persist."""
+"""Line-oriented source of local activity data. Only hourly app totals persist."""
 import collections
 import datetime as dt
 import json
@@ -13,6 +13,8 @@ from urllib.parse import urlencode
 HOME = Path.home()
 STORE = Path(os.getenv("XDG_STATE_HOME", HOME / ".local/state")) / "mesh/dark-modern"
 HISTORY = STORE / "hours.json"
+# Seven weeks of days: the span of the activity and commit grids.
+DAYS = 49
 
 
 def command(*args):
@@ -29,18 +31,8 @@ def get(url):
         return None
 
 
-def quote():
-    candles = get("https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=3600")
-    if not isinstance(candles, list) or len(candles) < 25:
-        backup = get("https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=60")
-        candles = (backup or {}).get("result", {}).get("XXBTZUSD", [])
-        if len(candles) < 25:
-            return {}
-    values = [float(row[4]) for row in sorted(candles)[-25:]]
-    return dict(price=f"${values[-1]:,.0f}", change=f"{(values[-1]/values[0]-1)*100:+.2f}%", values=values)
-
-
-def contributions(today):
+def contributions():
+    """Commits per local calendar day across the workspace's repositories."""
     days = collections.Counter()
     seen = set()
     for repo in (HOME / "projects").glob("*/.git"):
@@ -53,7 +45,7 @@ def contributions(today):
             if stamp.isdigit() and sha not in seen:
                 days[dt.date.fromtimestamp(int(stamp))] += 1
                 seen.add(sha)
-    return [days[today - dt.timedelta(days=i)] for i in reversed(range(49))]
+    return days
 
 
 def claude_turns():
@@ -131,6 +123,46 @@ def report(hours, now, days):
     return dict(bars=bars, total=sum(bars), apps=apps.most_common(5))
 
 
+def stored(raw):
+    """The usable part of a stored history: hour keys mapping apps to seconds."""
+    hours = {}
+    for key, counts in raw.items() if isinstance(raw, dict) else ():
+        try:
+            moment = dt.datetime.fromisoformat(key)
+        except (TypeError, ValueError):
+            continue
+        if moment.tzinfo is not None or not isinstance(counts, dict):
+            continue
+        apps = {app: seconds for app, seconds in counts.items()
+                if isinstance(seconds, int) and not isinstance(seconds, bool) and seconds > 0}
+        if apps:
+            hours[moment.isoformat(timespec="hours")] = apps
+    return hours
+
+
+def credit(hours, now, seconds, app):
+    """Add the `seconds` that ended at local `now` to the hours they fell in."""
+    top = now.replace(minute=0, second=0, microsecond=0)
+    after = min(seconds, int((now - top).total_seconds()))
+    for moment, part in ((top - dt.timedelta(hours=1), seconds - after), (top, after)):
+        if part > 0:
+            bucket = hours.setdefault(moment.isoformat(timespec="hours"), {})
+            bucket[app] = bucket.get(app, 0) + part
+
+
+def prune(hours, today):
+    cutoff = (today - dt.timedelta(days=DAYS - 1)).isoformat()
+    return {key: counts for key, counts in hours.items() if key >= cutoff}
+
+
+def history(hours, now, commit_days):
+    """Daily totals ending today. `commit_days` is None until commits are counted."""
+    today = now.date()
+    commits = [] if commit_days is None else [
+        commit_days[today - dt.timedelta(days=back)] for back in reversed(range(DAYS))]
+    return dict(day=today.isoformat(), seconds=report(hours, now, DAYS)["bars"], commits=commits)
+
+
 def emit(key, data):
     print(key, json.dumps(data, separators=(",", ":"), ensure_ascii=False), sep="\t", flush=True)
 
@@ -139,9 +171,10 @@ def main():
     os.umask(0o077)
     STORE.mkdir(parents=True, exist_ok=True)
     try:
-        hours = json.loads(HISTORY.read_text())
+        hours = stored(json.loads(HISTORY.read_text()))
     except (OSError, ValueError):
         hours = {}
+    commit_days = None
     last_app = last_cards = last_song = 0
     song = None
     retry_at = float("inf")
@@ -151,14 +184,13 @@ def main():
         if tick - last_app >= 15:
             app = sample_app()
             if app and last_app and tick - last_app < 40:
-                bucket = hours.setdefault(now.isoformat(timespec="hours"), {})
-                bucket[app] = bucket.get(app, 0) + round(tick - last_app)
-                cutoff = (now.date() - dt.timedelta(days=29)).isoformat()
-                hours = {k:v for k,v in hours.items() if k >= cutoff}
+                credit(hours, now, round(tick - last_app), app)
+                hours = prune(hours, now.date())
                 tmp = HISTORY.with_suffix(".tmp")
                 tmp.write_text(json.dumps(hours))
                 tmp.replace(HISTORY)
             emit("usage", [report(hours, now, d) for d in (1, 7, 30)])
+            emit("history", history(hours, now, commit_days))
             last_app = tick
         if "spotify" in sys.argv and tick - last_song >= 5:
             current = spotify()
@@ -172,15 +204,12 @@ def main():
                 retry_at = tick + 300 if song and not result.get("lines") else float("inf")
             last_song = tick
         if tick - last_cards >= 300:
+            commit_days = contributions()
+            emit("history", history(hours, now, commit_days))
             try:
-                market = quote()
-            except (TypeError, ValueError, IndexError, KeyError, AttributeError, ZeroDivisionError):
-                market = {}
-            try:
-                turns = claude_turns()
+                emit("responses", claude_turns())
             except OSError:
-                turns = None
-            emit("cards", dict(commits=contributions(now.date()), turns=turns, **market))
+                emit("responses", None)
             last_cards = tick
         time.sleep(5)
 

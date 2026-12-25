@@ -2,13 +2,14 @@
     <column class="market-card" aria-label={t("market.title")}>
         <row class="market-heading">
             <icon class="market-glyph" name="finance" size="24" />
-            <text class="market-label">{t("market.title")}</text>
-            <text class="market-pair" hidden={not quoted}>{t("market.pair")}</text>
+            <text class="market-label">{heading}</text>
+            <text class="market-pair" hidden={instrument == ""}>{instrument}</text>
         </row>
-        <row class="market-body">
+        <row class="market-body" class:market-stale={stale}>
             <column class="market-numbers">
                 <text class="market-value">{price}</text>
-                <text class="market-caption" class:market-up={quoted and not falling} class:market-down={quoted and falling}>{caption}</text>
+                <text class="market-caption" class:market-up={rising} class:market-down={falling}>{caption}</text>
+                <text class="market-note" hidden={note == ""}>{note}</text>
             </column>
             <shape class="market-chart" class:market-chart-down={falling} type="polyline" points={points} hidden={not charted} role="img" aria-label={chart_label} />
         </row>
@@ -17,45 +18,83 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local found, insights = pcall(require, "mesh.insights")
+local found, quotes = pcall(require, "mesh.quotes")
 
+-- What the card says while the contract holds no quote, by `status`.
+local WITHOUT_QUOTE = {
+    off = "market.disabled",
+    loading = "market.loading",
+    offline = "market.offline",
+    error = "market.error",
+}
+
+heading = t("market.title")
+instrument = ""
 price = "—"
 caption = t("market.off")
-quoted = false
+note = ""
+rising = false
 falling = false
+stale = false
 charted = false
 points = "0,50 100,50"
 chart_label = ""
 
+local function finite(value)
+    return type(value) == "number" and value == value and math.abs(value) ~= math.huge
+end
+
 local function amount(value)
-    return string.format(value >= 100 and "%.0f" or "%.2f", value)
+    local size = math.abs(value)
+    local decimals = size >= 1000 and 0 or size >= 1 and 2 or 6
+    return mesh.locale.format_number(string.format("%." .. decimals .. "f", value))
+end
+
+local function span(seconds)
+    local hours = math.floor(seconds / 3600 + 0.5)
+    if hours >= 1 then
+        return t("market.hours", { hours = tostring(hours) })
+    end
+    return t("market.minutes", { minutes = tostring(math.max(1, math.floor(seconds / 60 + 0.5))) })
 end
 
 effect(function()
-    local available = found and insights.available == true
-    local decoded, payload = pcall(mesh.json.decode, available and insights.cards or "")
-    local info = decoded and type(payload) == "table" and payload or {}
-    quoted = type(info.price) == "string" and info.price ~= ""
-    if not quoted then
-        price = "—"
-        caption = available and t("market.empty") or t("market.off")
-        falling = false
-        charted = false
+    local available = found and quotes.available == true
+    local status = available and quotes.status or ""
+    local list = available and quotes.quotes or nil
+    local quote = type(list) == "table" and list[1] or nil
+    if type(quote) ~= "table" or not finite(quote.price) or type(quote.instrument) ~= "string" then
+        heading, instrument, price, note = t("market.title"), "", "—", ""
+        caption = t(not available and "market.off" or WITHOUT_QUOTE[status] or "market.empty")
+        rising, falling, stale, charted = false, false, false, false
         return
     end
-    price = info.price
-    local change = type(info.change) == "string" and info.change or ""
-    falling = string.sub(change, 1, 1) == "-"
-    caption = change ~= "" and t("market.change", { change = change }) or t("market.window")
+
+    heading = type(quote.name) == "string" and quote.name ~= "" and quote.name or t("market.title")
+    instrument = quote.instrument
+    local currency = type(quote.currency) == "string" and quote.currency or ""
+    price = t("market.price", { amount = amount(quote.price), currency = currency })
+    local window = finite(quote.window_seconds) and quote.window_seconds > 0 and span(quote.window_seconds) or ""
+    local change = ""
+    rising, falling = false, false
+    if finite(quote.change_percent) then
+        rising, falling = quote.change_percent > 0, quote.change_percent < 0
+        change = (falling and "−" or "+") .. mesh.locale.format_number(string.format("%.2f", math.abs(quote.change_percent))) .. "%"
+    end
+    caption = change ~= "" and window ~= "" and t("market.change", { change = change, window = window }) or change .. window
+    stale = status ~= "ready"
+    note = ""
+    if stale and finite(quote.as_of) then
+        note = t("market.stale", { when = mesh.locale.format_date(quote.as_of, "month_day") .. " " .. mesh.locale.format_time(quote.as_of) })
+    end
 
     local values = {}
-    for _, value in type(info.values) == "table" and info.values or {} do
-        local number = tonumber(value)
-        if number ~= nil and number == number then
-            values[#values + 1] = number
+    for _, sample in type(quote.samples) == "table" and quote.samples or {} do
+        if type(sample) == "table" and finite(sample.value) then
+            values[#values + 1] = sample.value
         end
     end
-    charted = #values >= 2
+    charted = #values >= 2 and window ~= ""
     if not charted then
         return
     end
@@ -64,15 +103,17 @@ effect(function()
         low = math.min(low, value)
         high = math.max(high, value)
     end
-    local span = high - low
+    local range = high - low
     local plotted = {}
     for index, value in values do
         local x = (index - 1) / (#values - 1) * 100
-        local y = span > 0 and 96 - (value - low) / span * 92 or 50
+        local y = range > 0 and 96 - (value - low) / range * 92 or 50
         plotted[index] = string.format("%.1f,%.1f", x, y)
     end
     points = table.concat(plotted, " ")
-    chart_label = t("market.chart", { price = price, low = amount(low), high = amount(high), change = change })
+    chart_label = t(change ~= "" and "market.chart" or "market.chart_plain", {
+        instrument = instrument, window = window, price = price, low = amount(low), high = amount(high), change = change,
+    })
 end)
 </script>
 
@@ -86,6 +127,8 @@ end)
 .market-numbers { flex-grow: 1; flex-basis: 0; min-width: 0; gap: 2px; }
 .market-value { height: 46px; font-size: 32px; line-height: 1.2; font-weight: 700; }
 .market-caption { font-size: 12px; white-space: normal; height: auto; color: var(--color-on-surface-variant); }
+.market-note { font-size: 12px; white-space: normal; height: auto; color: var(--color-on-surface-variant); }
+.market-stale { opacity: 0.6; }
 .market-up { color: var(--color-primary); }
 .market-down { color: var(--color-error); }
 .market-chart { width: 46%; height: 96px; flex-shrink: 0; background: transparent; border: 2px solid var(--color-primary); transition: none; }

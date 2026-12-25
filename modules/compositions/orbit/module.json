@@ -88,7 +88,8 @@
         "mesh.weather": "@mesh/open-meteo-weather",
         "mesh.system": "@mesh/proc-system",
         "mesh.notifications": "@mesh/freedesktop-notifications",
-        "mesh.insights": "@mesh/modern-insights"
+        "mesh.insights": "@mesh/modern-insights",
+        "mesh.quotes": "@mesh/coinbase-quotes"
       },
       "resources": {
         "icons": [

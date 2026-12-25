@@ -719,7 +719,7 @@
       "@mesh/modern-insights": ["exec.argv:python3:[\"-I\",\"-u\",\"modules/backend/modern-insights/src/collect.py\",\"spotify\"]", "exec.argv:python3:[\"-I\",\"-u\",\"modules/backend/modern-insights/src/collect.py\",\"offline\"]"],
       "@mesh/modern-reserve": ["shell.surface"],
       "@mesh/modern-bar": ["shell.surface", "theme.read", "locale.read", "service.media.read", "service.media.control", "service.wm.read", "service.wm.control", "service.insights.read"],
-      "@mesh/modern-widgets": ["shell.surface", "theme.read", "locale.read", "service.insights.read"],
+      "@mesh/modern-widgets": ["shell.surface", "theme.read", "locale.read", "service.insights.read", "service.quotes.read"],
       "@mesh/lock-screen": [
         "service.insights.read",
         "service.system.read",
@@ -890,9 +890,10 @@
       ],
       "@mesh/prism-shelf": ["shell.surface", "theme.read", "locale.read", "service.wm.read", "service.network.read", "service.power.read", "service.system.read", "service.media.read", "service.audio.read", "service.brightness.read", "service.bluetooth.read", "service.notifications.read", "service.display.read", "service.wm.control", "service.media.control", "service.audio.control", "service.brightness.control", "service.bluetooth.control", "service.notifications.control", "service.display.control", "service.session.read", "service.session.control"],
       "@mesh/orbit-bar": ["shell.surface", "theme.read", "service.media.read", "service.media.control", "service.wm.read", "service.wm.control", "service.network.read", "service.power.read", "locale.read"],
-      "@mesh/orbit-widgets": ["shell.surface", "theme.read", "locale.read", "service.notifications.read", "service.notifications.control", "service.weather.read", "service.system.read", "service.insights.read"],
+      "@mesh/orbit-widgets": ["shell.surface", "theme.read", "locale.read", "service.notifications.read", "service.notifications.control", "service.weather.read", "service.system.read", "service.insights.read", "service.quotes.read"],
       "@mesh/opacity-test": ["shell.surface", "theme.read"],
       "@mesh/open-meteo-weather": ["net.http"],
+      "@mesh/coinbase-quotes": ["net.http"],
       "@mesh/pipewire-audio": [
         "pipewire.observe",
         "exec.argv:wpctl:[\"get-volume\",\"*\"]",

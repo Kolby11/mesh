@@ -8019,6 +8019,8 @@ fn bundled_providers_pass_their_mocked_host_checks() {
         ("sysfs-hardware", "first-poll-after-start"),
         ("wpctl-audio-devices", "first-poll-after-start"),
         ("proc-system", "system-first-sample"),
+        ("coinbase-quotes", "quotes-states"),
+        ("modern-insights", "insights-lines"),
     ] {
         // One chunk: Luau may cache `mesh` and `os` lookups across chunks, which
         // would hide functions a check replaces.
@@ -8150,4 +8152,107 @@ end
     let payload = report(&mut ctx).expect("the daemon's return is reported");
     assert_eq!(payload["state"], "degraded");
     assert_eq!(payload["degraded_features"], serde_json::json!(["live-updates"]));
+}
+
+#[test]
+fn quotes_provider_snapshots_satisfy_the_quotes_contract() {
+    let (settings, updates) =
+        tokio::sync::watch::channel(serde_json::json!({"enabled": true, "name": "Bitcoin"}));
+    let mut ctx = BackendScriptContext::new_with_live_settings_and_capabilities(
+        "@mesh/coinbase-quotes",
+        updates,
+        mesh_core_capability::CapabilitySet::default(),
+    );
+    ctx.load_script(&bundled_backend_script(
+        "../../../../modules/backend/coinbase-quotes/src/main.luau",
+    ))
+    .unwrap();
+    ctx.ensure_lua()
+        .unwrap()
+        .load(
+            r#"
+        reply = nil
+        mesh.http_request = function(request)
+            return reply or { success = false, status = 0, error = "unreachable" }
+        end
+        function serve_candles()
+            local hour = os.time() - os.time() % 3600
+            local rows = {}
+            for index = 0, 29 do
+                rows[#rows + 1] = string.format("[%d,1,2,3,%d.5,9]", hour - index * 3600, 200 - index)
+            end
+            reply = { success = true, status = 200, body = "[" .. table.concat(rows, ",") .. "]" }
+        end
+    "#,
+        )
+        .exec()
+        .unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(&bundled_backend_script(
+        "../../../../modules/interfaces/quotes/module.json",
+    ))
+    .unwrap();
+    let interface = &manifest["mesh"]["interface"];
+    let contract = mesh_core_service::contract::parse_compiled_contract(
+        "mesh.quotes",
+        interface["version"].as_str().unwrap(),
+        &interface["contract"],
+    )
+    .unwrap();
+    // An empty Luau table has no array shape until the contract normalizes it.
+    let no_quotes = |state: &serde_json::Value| match &state["quotes"] {
+        serde_json::Value::Array(list) => list.is_empty(),
+        serde_json::Value::Object(map) => map.is_empty(),
+        _ => false,
+    };
+    let valid = |state: &serde_json::Value| {
+        assert_eq!(contract.state_warnings(state), Vec::<String>::new());
+    };
+
+    let loading = ctx.call_init().unwrap().unwrap();
+    assert_eq!(loading["status"], "loading");
+    valid(&loading);
+
+    let offline = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(offline["status"], "offline");
+    assert_eq!(offline["error"], "offline");
+    assert!(no_quotes(&offline));
+    valid(&offline);
+
+    // A changed setting makes the next poll due without waiting out the retry.
+    ctx.ensure_lua()
+        .unwrap()
+        .load("serve_candles()")
+        .exec()
+        .unwrap();
+    settings.send_replace(serde_json::json!({"enabled": true}));
+    let ready = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(ready["status"], "ready");
+    assert!(ready.get("error").is_none());
+    let quote = &ready["quotes"][0];
+    assert_eq!(quote["instrument"], "BTC-USD");
+    assert_eq!(quote["currency"], "USD");
+    assert_eq!(quote["price"], 200.5);
+    assert_eq!(quote["change"], 24.0);
+    assert_eq!(quote["window_seconds"], 86400);
+    assert_eq!(quote["samples"].as_array().unwrap().len(), 25);
+    assert!(quote.get("name").is_none());
+    valid(&ready);
+
+    ctx.ensure_lua()
+        .unwrap()
+        .load("reply = { success = true, status = 200, body = '[[1,2' }")
+        .exec()
+        .unwrap();
+    settings.send_replace(serde_json::json!({"enabled": true, "interval_minutes": 9}));
+    let stale = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(stale["status"], "stale");
+    assert_eq!(stale["error"], "invalid_response");
+    assert_eq!(stale["quotes"][0]["price"], 200.5);
+    valid(&stale);
+
+    settings.send_replace(serde_json::json!({"enabled": false}));
+    let off = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(off["status"], "off");
+    assert!(no_quotes(&off));
+    valid(&off);
 }
