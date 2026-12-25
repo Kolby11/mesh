@@ -31,7 +31,10 @@ hl.bind("CTRL + SUPER + P", hl.dsp.exec_cmd("mesh-shell profile next"))
 shipped aliases are `launcher`, `control-center`, `notifications`, `session`,
 `settings`, `keybinds`, `cheatsheet`, `wallpapers`, `bar`, `switcher`,
 `inspector` and `layout-editor`. A profile that has no surface with an alias ignores the
-command. `mesh-shell keys help` toggles the keybind help window.
+command. `mesh-shell action <surface> <action>` runs an action a module
+declares, which reaches one panel of a surface that has many
+([module actions](../spec/11-automation-ipc.md#44-module-actions)).
+`mesh-shell keys help` toggles the keybind help window.
 
 ## Generated configuration
 
@@ -254,6 +257,19 @@ An empty value leaves the action unbound. `extra_binds` adds more:
   "extra_binds": { "SUPER + O": "surface toggle @mesh/glass-widgets" }
 }
 ```
+
+In the Island shell the aliases open panels of one surface. Panels without an
+alias take binds through the module's actions:
+
+```json
+"extra_binds": {
+  "SUPER + S": "action @mesh/dynamic-island search",
+  "SUPER + C": "action @mesh/dynamic-island clock"
+}
+```
+
+Your entries are added to the composition's; repeating one of its chords
+replaces that entry.
 
 Chords may contain only letters, digits, spaces, `+`, `_`, `:`, `-` and `.`;
 `mesh-shell` arguments only letters, digits, spaces and `@/#:._-`. Anything

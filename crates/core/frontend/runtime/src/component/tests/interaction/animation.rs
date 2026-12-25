@@ -3052,3 +3052,144 @@ button { width: 20px; height: 10px; }
         );
     }
 }
+
+/// Children that leave the box of an animated-transform container are drawn on
+/// every frame and leave nothing behind, whatever that box is.
+#[test]
+fn animated_containers_repaint_children_outside_their_box() {
+    let theme = default_theme();
+    let extent = SurfaceExtent::unpadded(240, 120);
+    for strip in [
+        "width: 0; height: 60px;",
+        "width: 0; height: 0;",
+        "position: absolute; left: 50%; width: 0; height: 60px;",
+        "position: absolute; left: 0; top: 0; width: 200px; height: 60px;",
+    ] {
+        for stage in ["", "overflow: hidden; transform: skewX(-12deg);"] {
+            let source = format!(
+                r#"
+<template><box class="scene"><box class="stage"><box class="strip">
+<box class="card a" /><box class="card b"><box class="art" /></box><box class="card c" />
+</box></box></box></template>
+<style>
+.scene {{ width: 240px; height: 120px; background: linear-gradient(#1c2840, #697885); }}
+.stage {{ position: absolute; left: 20px; top: 20px; width: 200px; height: 80px; {stage} }}
+.strip {{ {strip} animation: slide 180ms linear infinite alternate; }}
+@keyframes slide {{ from {{ transform: translateX(-70px); }} to {{ transform: translateX(60px); }} }}
+.card {{ position: absolute; top: 5px; width: 50px; height: 60px; }}
+.a {{ left: -40px; background: #d35770; }}
+.b {{ left: 30px; background: #32a589; transform: skewX(12deg); overflow: hidden; }}
+.c {{ left: 170px; background: #eec04d; box-shadow: 0 8px 0 #000; }}
+.art {{ width: 90px; height: 20px; background: #fff; }}
+</style>"#
+            );
+            let mut component = test_frontend_component(&source);
+            let mut buffer = PixelBuffer::new(240, 120);
+            for frame in 0..24 {
+                component
+                    .paint_raster(&theme, extent, &mut buffer, 1.0)
+                    .unwrap();
+                let tree = component.last_tree.as_ref().unwrap();
+                let mut list = mesh_core_render::RetainedDisplayList::default();
+                list.update(tree, 240, 120, true, true);
+                let selected = list.select_paint_commands(
+                    Some(DamageRect {
+                        x: 0,
+                        y: 0,
+                        width: 240,
+                        height: 120,
+                    }),
+                    mesh_core_render::DisplayListRepaintPolicy::FullSurface,
+                );
+                let mut fresh = PixelBuffer::new(240, 120);
+                mesh_core_render::paint_selected_display_list_for_module_with_profiling_metrics(
+                    &selected,
+                    &mut fresh,
+                    1.0,
+                    None,
+                    None,
+                    None,
+                    Some(component.id()),
+                );
+                let differing = buffer
+                    .data()
+                    .chunks(4)
+                    .zip(fresh.data().chunks(4))
+                    .filter(|(painted, full)| painted != full)
+                    .count();
+                assert_eq!(differing, 0, "frame {frame}, strip {strip}, stage {stage}");
+                let shown = buffer
+                    .data()
+                    .chunks(4)
+                    .filter(|pixel| pixel[..3] == [0x89, 0xa5, 0x32])
+                    .count();
+                assert!(shown > 200, "{shown} card pixels, strip {strip}, stage {stage}");
+                std::thread::sleep(Duration::from_millis(8));
+            }
+        }
+    }
+}
+
+/// What a fade costs on CPU paint, for a popup its card fills and for a card in
+/// a larger surface.
+#[test]
+#[ignore = "release fade damage profile"]
+fn fading_popup_profile() {
+    let theme = default_theme();
+    let row = r#"<row class="row"><box class="icon" /><column class="copy"><text class="name">Balanced power</text><text class="note">Fans follow the load</text></column><box class="pill" /></row>"#;
+    let shadow = "background: #20242e; border-radius: 18px; box-shadow: 0 8px 24px #0008;";
+    for (name, (width, height), card) in [
+        ("popup", (400, 440), shadow.to_owned()),
+        ("card", (1280, 800), shadow.to_owned()),
+        ("skewed card", (1280, 800), format!("{shadow} transform: skewX(-12deg);")),
+    ] {
+        let extent = SurfaceExtent::unpadded(width, height);
+        let source = format!(
+            r#"
+<template><box class="scene"><box class="fade"><column class="card">{}</column></box></box></template>
+<style>
+.scene {{ width: {width}px; height: {height}px; background: linear-gradient(#1c2840, #697885); }}
+.fade {{ position: absolute; left: 40px; top: 32px; width: 320px; height: 360px; animation: fade 400ms linear infinite alternate; }}
+@keyframes fade {{ from {{ opacity: 0.02; }} to {{ opacity: 0.98; }} }}
+.card {{ width: 320px; height: 360px; padding: 12px; gap: 8px; {card} }}
+.row {{ width: 100%; height: 48px; align-items: center; gap: 10px; padding: 8px; background: #ffffff14; border-radius: 12px; }}
+.icon {{ width: 32px; height: 32px; border-radius: 16px; background: linear-gradient(#58a4dc, #32a589); }}
+.copy {{ flex-grow: 1; }}
+.name {{ font-size: 14px; color: #fff; }}
+.note {{ font-size: 11px; color: #ccd; }}
+.pill {{ width: 44px; height: 22px; border-radius: 11px; background: #d35770; }}
+</style>"#,
+            row.repeat(6)
+        );
+        let mut component = test_frontend_component(&source);
+        let mut buffer = PixelBuffer::new(width, height);
+        for _ in 0..4 {
+            component
+                .paint_raster(&theme, extent, &mut buffer, 1.0)
+                .unwrap();
+        }
+        component.take_present_damage();
+        let mut times = Vec::new();
+        let mut damaged = 0u64;
+        for _ in 0..200 {
+            std::thread::sleep(Duration::from_millis(2));
+            let started = Instant::now();
+            component
+                .paint_raster(&theme, extent, &mut buffer, 1.0)
+                .unwrap();
+            times.push(started.elapsed().as_secs_f64() * 1000.0);
+            damaged += component
+                .take_present_damage()
+                .iter()
+                .map(|rect| u64::from(rect.width) * u64::from(rect.height))
+                .sum::<u64>();
+        }
+        times.sort_by(f64::total_cmp);
+        println!(
+            "MESH_PERF fading_popup {name}: frame p50 {:.2} ms, p90 {:.2} ms, {} px damaged per frame",
+            times[100],
+            times[180],
+            damaged / 200
+        );
+    }
+}

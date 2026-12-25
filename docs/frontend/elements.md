@@ -234,7 +234,8 @@ write false and emit `openchange` with `{ open, reason }`; expression bindings
 use an `onopenchange` handler to accept the proposal. Outside modal presses are
 consumed, including release, so background controls cannot activate. A dialog
 or sheet without `open` remains visible as a structural container. Explicit
-`open=false` hides dialogs, sheets and menus from layout, paint and semantics.
+`open=false` hides dialogs, sheets, menus, `details` and `accordion` from
+layout, paint, focus order and semantics.
 Backdrop appearance remains authored styling.
 
 Menus support `Home`/`End`, enabled-row Up/Down navigation across grouping
@@ -263,6 +264,11 @@ on the next frame, even when it inherits transitions from the theme.
 Anchors, offsets and screen-edge constraints use the popup's laid-out content
 box. Shadow/filter reserves paint outside that geometry, so large shadows do
 not add an invisible gap between the popup and its trigger or the screen edge.
+
+Write a popover's `transform-origin` for the placement you ask for, such as
+`50% 0%` below a trigger. When the compositor flips or slides the popup to keep
+it on screen, the gap you wrote as `offset-x` or `offset-y` is kept on the new
+side and the origin [stays at the trigger](../spec/04-styling.md#transform-origin-of-a-moved-popup).
 
 ### Popover disclosure
 
@@ -457,6 +463,84 @@ from it. Their look comes from the kit's `--overlay-*` tokens
 ([04 §4.1](../spec/04-styling.md#41-token-families)), and their entrance
 animation is dropped under reduced motion. The kit's own root is a sample of
 both, for theme authors.
+
+### Progressive disclosure
+
+Keep advanced settings out of the way with a button and a `<details>` body. The
+button is the control; `details` is only the collapsible region, has no
+built-in summary row and toggles nothing itself:
+
+```xml
+<button aria-expanded={advanced} aria-controls="advanced" onclick={toggle_advanced}>
+  Advanced
+</button>
+<details id="advanced" open={advanced} aria-label="Advanced settings">
+  <switch checked={verbose} onchange={set_verbose} aria-label="Verbose log" />
+  <button aria-expanded={more} aria-controls="more" onclick={toggle_more}>More</button>
+  <details id="more" open={more} aria-label="More settings">…</details>
+</details>
+```
+
+- While `open` is false the body takes no space and its controls are in neither
+  Tab order nor the accessibility tree. Without `open` it is always shown.
+- Opening leaves focus on the button; Tab goes into the body.
+- When the body collapses around the focus, focus moves to the control whose
+  `aria-controls` names it, else to the Tab stop before it. Collapsing never
+  moves focus that is elsewhere.
+- `Escape` does not collapse it. Content that should close on Escape or an
+  outside press is a [popover](#popover-disclosure).
+- Levels nest. Collapsing an outer level leaves the inner `open` as it was, so
+  reopening shows what the user had open.
+
+A collapsed body is still built, and child components in it run from the start.
+Put expensive content in `{#if advanced}…{/if}` inside the `details`: its
+components start when the body first opens, and collapsing drops their nodes. It
+does not stop them. A component that has started keeps its state, effects and
+service subscriptions until its surface unloads, so reopening shows it as it
+was. Only an item leaving a keyed `{#for}` unmounts its component
+([03 §1](../spec/03-components.md#1-the-mesh-file)).
+
+### Light dismiss
+
+Content that expands in place inside a surface, such as a panel growing out of
+a bar, is not a popup, so nothing closes it when the user turns elsewhere. Any
+element can ask for that with `light-dismiss`:
+
+```xml
+<box light-dismiss={expanded} ondismiss={close}>…</box>
+```
+
+While `light-dismiss` is true, an interaction outside the element fires its
+`dismiss` event. The element does not change by itself; the handler decides.
+`event.reason` is:
+
+| `reason` | The user |
+| --- | --- |
+| `outside` | pressed the primary button outside the element: elsewhere in the surface, on another MESH surface, or on a window or the desktop |
+| `focus` | moved keyboard focus to another client, on a compositor that does not report outside presses |
+
+A press in a popover declared inside the element counts as inside. A press on a
+MESH surface also does its usual work there.
+
+Presses outside MESH depend on the compositor, and the surface needs
+`keyboard_mode` `on_demand` or `exclusive`:
+
+- With `hyprland_focus_grab_v1` (Hyprland), the shell holds a focus grab while
+  an element waits. The grab gives the surface the keyboard, and the press that
+  ends it goes to no window, as with a `grab="click"` popover.
+- Elsewhere the signal is the keyboard leaving the surface, reported as
+  `focus`. A surface that never had the keyboard gets no signal, and with
+  focus-follows-mouse, moving the pointer onto a window is enough.
+
+Set `light-dismiss` only while there is something to dismiss: a value that is
+always true holds the grab all the time. A handler that leaves it true after a
+press outside MESH is not asked about later ones until the value has been
+false.
+
+Do not set `light-dismiss` for content that opened on hover: it would take the
+keyboard from the window the user is typing in. Set it once the user uses the
+content, which `onpresswithin` on the element reports for a press on anything
+inside it.
 
 Tabs are an activatable group:
 

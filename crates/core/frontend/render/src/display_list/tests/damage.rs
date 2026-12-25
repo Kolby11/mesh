@@ -995,6 +995,48 @@ fn blur_regions_come_from_full_tree_not_scoped_paint_commands() {
 }
 
 #[test]
+fn compositor_blur_leaves_with_the_opacity_of_its_element() {
+    let mut root = node(1, "box", 0.0, 0.0, 200.0, 100.0);
+    let mut slot = node(2, "box", 10.0, 10.0, 100.0, 60.0);
+    let mut card = node(3, "box", 0.0, 0.0, 100.0, 60.0);
+    card.computed_style.backdrop_filter = VisualFilter::blur(12.0);
+    slot.children.push(card);
+    root.children.push(slot);
+    let mut objects = crate::RenderObjectTree::default();
+    objects.update(&root);
+    let mut list = RetainedDisplayList::default();
+    list.set_backdrop_blur_policy(BackdropBlurPolicy::CompositorRegion);
+    list.update(&root, 200, 100, true, true);
+    for (slot_opacity, card_opacity, blurred) in [
+        (1.0, 0.9, true),
+        (1.0, 0.3, false),
+        (1.0, 0.0, false),
+        (0.7, 0.8, true),
+        (0.7, 0.6, false),
+        (0.0, 1.0, false),
+        (1.0, 1.0, true),
+    ] {
+        root.children[0].computed_style.opacity = slot_opacity;
+        root.children[0].children[0].computed_style.opacity = card_opacity;
+        let dirty = objects.update(&root);
+        list.update_with_dirty_nodes(
+            &root,
+            dirty,
+            objects.dirty_node_ids(),
+            200,
+            100,
+            false,
+            true,
+        );
+        assert_eq!(
+            !list.blur_regions().is_empty(),
+            blurred,
+            "slot {slot_opacity}, card {card_opacity}"
+        );
+    }
+}
+
+#[test]
 fn expand_damage_for_blur_regions_grows_intersecting_rects() {
     let mut root = node(1, "box", 0.0, 0.0, 100.0, 100.0);
     root.computed_style.background_color = Color::TRANSPARENT;

@@ -99,6 +99,12 @@ fn layout_change_paints_from_the_previous_rect_toward_the_final_layout() {
         "the painted width grows monotonically: {widths:?}"
     );
     assert_eq!(*widths.last().unwrap(), 300.0);
+    // The last fraction of a pixel snaps onto the final box while the track
+    // still has a moment to run.
+    if let Some(ends_at) = component.layout_animator.next_deadline() {
+        std::thread::sleep(ends_at.saturating_duration_since(Instant::now()));
+        paint(&mut component);
+    }
     assert!(component.layout_animator.is_idle());
     // The label keeps its own final rect: content never re-wraps.
     assert_eq!(node(&component, "label").paint_geometry, None);

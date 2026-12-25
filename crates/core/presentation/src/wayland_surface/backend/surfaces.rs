@@ -1,4 +1,5 @@
 use super::*;
+use super::super::keyboard_hold::{KeyboardHold, compositor_is_sway};
 use crate::NegotiatedCapabilities;
 use crate::{TextInputState, validate_text_input_state};
 use std::sync::Arc;
@@ -55,6 +56,7 @@ impl WaylandSurfaceBackend {
         let seat_state = SeatState::new(&globals, &qh);
 
         let pool = SlotPool::new(INITIAL_SHM_POOL_BYTES, &shm).ok();
+        let keyboard_hold = KeyboardHold::new(compositor_is_sway(&conn));
         let session_lock = super::session_lock::SessionLockRuntime::bind(&globals, &qh);
         #[cfg(feature = "gpu")]
         let dmabuf = DmabufProtocol::bind(&globals, &qh);
@@ -103,6 +105,9 @@ impl WaylandSurfaceBackend {
             pinch_seats: HashMap::new(),
             hold_seats: HashMap::new(),
             focus_grab_seats: HashMap::new(),
+            keyboard_hold,
+            outside_dismissal: Default::default(),
+            outside_dismissal_grab: None,
             pending_keyboard_focus: std::collections::HashSet::new(),
             events: Vec::new(),
             xdg_shell,
@@ -164,6 +169,11 @@ impl WaylandSurfaceBackend {
     /// pointer press uses; `none` surfaces never take the keyboard.
     pub fn request_keyboard_focus(&mut self, surface_id: &str) {
         self.state.request_keyboard_focus(surface_id);
+    }
+
+    /// See [`crate::PresentationEngine::set_outside_dismissal_surfaces`].
+    pub fn set_outside_dismissal_surfaces(&mut self, surfaces: &[&str]) {
+        self.state.set_outside_dismissal_surfaces(surfaces);
     }
 
     /// Publish the shell's current editable-text state to every seat's
@@ -230,7 +240,11 @@ impl WaylandSurfaceBackend {
             if cfg.keyboard_mode != KeyboardMode::OnDemand {
                 self.state.release_surface_focus_grab(surface_id);
             }
+            let held = self.state.keyboard_hold.holds(surface_id);
             self.destroy_surface(surface_id);
+            if held && cfg.keyboard_mode == KeyboardMode::OnDemand {
+                self.state.pending_keyboard_focus.insert(surface_id.to_string());
+            }
             self.install_surface_role(
                 surface_id,
                 role,
@@ -243,6 +257,7 @@ impl WaylandSurfaceBackend {
 
         if cfg.keyboard_mode != KeyboardMode::OnDemand {
             self.state.release_surface_focus_grab(surface_id);
+            self.state.keyboard_hold.forget(surface_id);
         }
 
         match self.state.surfaces.get_mut(surface_id) {
@@ -286,6 +301,12 @@ impl WaylandSurfaceBackend {
         let mut entry = SurfaceEntry::new(role, cfg, effective_keyboard_mode, object_generation);
         entry.layer_namespace = namespace;
         self.state.insert_surface(surface_id.to_string(), entry);
+        // Inserting runs a focus request made before the surface existed.
+        let effective_keyboard_mode = if self.state.keyboard_hold.holds(surface_id) {
+            KeyboardMode::Exclusive
+        } else {
+            effective_keyboard_mode
+        };
         if let Some(entry) = self.state.surfaces.get_mut(surface_id) {
             let cfg = entry.cfg.clone();
             entry.apply_config(cfg, effective_keyboard_mode);
@@ -394,6 +415,37 @@ impl WaylandSurfaceBackend {
             WaylandRole::Lock(role) => role.compositor_size,
             _ => None,
         }
+    }
+
+    /// Where a popup's content is on its parent surface. Until the first
+    /// configure this is the unconstrained placement; `None` while the
+    /// compositor has yet to answer a reposition.
+    pub fn placed_popup(&self, surface_id: &str) -> Option<PlacedPopup> {
+        let entry = self.state.surfaces.get(surface_id)?;
+        let WaylandRole::Popup(role) = &entry.role else {
+            return None;
+        };
+        if role.pending_reposition_token.is_some() {
+            return None;
+        }
+        let config = PopupConfig {
+            parent_surface_id: role.parent_id.clone(),
+            placement: role.placement,
+            padding: entry.padding,
+            input_passthrough: entry.input_passthrough,
+            grab: false,
+            grab_identity: None,
+        };
+        let mut placed = config.placed(entry.configured.then_some(role.position));
+        // `configure_popup` made the anchor relative to the window geometry.
+        if let Some(parent) = self.state.surfaces.get(&role.parent_id)
+            && let WaylandRole::Window(parent) = &parent.role
+            && let Some(geometry) = parent.applied_geometry
+        {
+            placed.position.0 += geometry.x as i32;
+            placed.position.1 += geometry.y as i32;
+        }
+        Some(placed)
     }
 
     /// The `xdg_toplevel` states from the window's last configure. Layer
@@ -625,6 +677,9 @@ impl WaylandSurfaceBackend {
             (popup, focus_grab)
         };
         let (popup, focus_grab) = popup;
+        if focus_grab.is_some() {
+            self.state.end_outside_dismissal_grab();
+        }
 
         let surface = ContentExtent::from_size(config.placement.size)
             .and_then(|surface| SurfaceExtent::from_surface_and_padding(surface, config.padding))

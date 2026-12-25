@@ -270,7 +270,7 @@ fn direct_audio_service_component_with_hook_body(
     )
 }
 
-fn apply_audio_update(component: &mut FrontendSurfaceComponent, percent: u64, muted: bool) {
+pub(super) fn apply_audio_update(component: &mut FrontendSurfaceComponent, percent: u64, muted: bool) {
     component
         .handle_service_event(&ServiceEvent::Updated {
             service: "mesh.audio".into(),
@@ -280,7 +280,7 @@ fn apply_audio_update(component: &mut FrontendSurfaceComponent, percent: u64, mu
         .unwrap();
 }
 
-fn prime_audio_component(
+pub(super) fn prime_audio_component(
     component: &mut FrontendSurfaceComponent,
     theme: &Theme,
     buffer: &mut PixelBuffer,

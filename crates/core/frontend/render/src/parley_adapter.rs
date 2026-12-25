@@ -34,7 +34,7 @@ fn build_layout(
     if content.is_empty() {
         return None;
     }
-    let font_size = node.computed_style.font_size.max(1.0);
+    let font_size = node.computed_style.used_font_size().max(1.0);
     let font_weight = node.computed_style.font_weight;
     let max_width = if node.layout.width > 0.0 {
         Some(node.layout.width)

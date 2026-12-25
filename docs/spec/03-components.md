@@ -127,7 +127,10 @@ and line and keep the last value; cycles fail naming their path.
 public globals (scalar and table) and service fields, conservative prop and
 settings invalidation, per-callback budgets, and bounded settling. A table
 global an effect reads by name re-runs it on replacement or in-place change;
-one it holds only through an earlier alias re-runs it on in-place change. Host requests and published events produced by
+one it holds only through an earlier alias re-runs it on in-place change. A
+service update re-runs only the effects that read a changed field, whatever
+order they are registered in. A component's first effect run sees the values its
+parent's markup set. Host requests and published events produced by
 paint-time effects are queued at that paint boundary with the component's
 origin; the shell schedules immediate work instead of waiting for another input
 handler. A returned cleanup runs before replacement and on reload or unmount; the returned handle supports idempotent `cancel()`.
@@ -185,7 +188,9 @@ Keyframe names resolve in the node's authoring component first, then the module
 entrypoint and active theme. Local/imported component source ownership is preserved
 through composition, and animation source caches include that ownership so matching
 names in separate components do not share rules. Animation durations use explicit
-CSS time units (`240ms`, `0.24s`); bare integers are iteration counts.
+CSS time units (`240ms`, `0.24s`) or a theme duration token
+(`var(--animation-duration-short)`), which counts as milliseconds; small bare
+integers are iteration counts ([04 §10](04-styling.md)).
 
 A keyed loop preserves the runtime of a child whose key remains rendered,
 including when the items reorder. Removing a keyed child from the rendered
@@ -261,7 +266,15 @@ An absolutely positioned box that escapes its surface (and no clipping
 ancestor or popover holds it) gets an overflow copy: a child popup at the
 box's exact position, never flipped or slid by the compositor, painting the
 box's whole subtree. Escaping descendants of a copied box get no copy of their
-own.
+own. While another component shows a popover on the same output, the copies are
+taken down, and the box is clipped at its surface until that popover has closed:
+popups of different surfaces have no order MESH could set, so a copy might
+otherwise cover the open menu. A popover opened from the box's own surface
+leaves its copy in place.
+
+A popup whose content changes while the compositor still holds its last frame
+is painted when that frame is released, even if its component has nothing else
+to render.
 
 Tooltips that do not fit inside their owning surface are promoted to a child
 popup. Their enter animation repaints that popup independently; it does not
@@ -330,10 +343,14 @@ The instance's synthetic wrapper node (which carries instance identity, slot
 provenance and the instance's props) takes those properties during layout and
 its root fills it exactly, so the wrapper and the root report the same box.
 This holds for local and imported components and through a component whose
-root is itself a component. It applies when the template has exactly one root
-in flow; a template with several roots, an absolutely or fixed positioned
-root, and a promoted popover keep the wrapper as an ordinary box sized by its
-contents.
+root is itself a component. An `absolute` or `fixed` root is out of the
+parent's flow too: it takes no space or `gap` there, and its insets and
+percentages resolve as they would for a direct child of that parent. `z-index`
+is the exception: on a component root it orders nothing outside the
+component, so stack a positioned component by its place in the parent's
+markup, or set `z-index` on a box around it. All this applies when the
+template has exactly one root; a template with several roots and a promoted
+popover keep the wrapper as an ordinary box sized by its contents.
 
 ### 2.3 Content projection
 

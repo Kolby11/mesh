@@ -119,6 +119,15 @@ impl Shell {
                 continue;
             }
 
+            if let WindowEvent::OutsideInteraction {
+                surface_id,
+                interaction,
+            } = &event
+            {
+                self.report_outside_interaction(surface_id, *interaction);
+                continue;
+            }
+
             let input_started = self.profiling_enabled().then(std::time::Instant::now);
             let trigger_kind = profiling_trigger_for_event(&event);
             if let Some(trace) = self.interaction_trace.as_mut()
@@ -217,6 +226,9 @@ impl Shell {
             }
 
             let Some((index, target)) = self.component_target_for_surface(route_surface_id) else {
+                if matches!(event, RoutedWindowEvent::PointerLeave) {
+                    self.leave_retired_child_surface(&physical_surface_id);
+                }
                 tracing::debug!(
                     "[hover] dispatch_wayland: no component target for surface_id={route_surface_id}"
                 );
@@ -459,7 +471,8 @@ impl Shell {
             // A compositor gives an exclusive layer every pointer event, even
             // ones outside it, so a press beyond its bounds is the user
             // clicking away: dismiss it instead of delivering a click that
-            // hits nothing.
+            // hits nothing. A component with something of its own to dismiss
+            // sees the press and closes that first.
             if matches!(target, TargetRef::Parent)
                 && let RoutedWindowEvent::PointerButton { x, y, button, pressed: true }
                 | RoutedWindowEvent::PointerButtonWithIdentity { x, y, button, pressed: true, .. } =
@@ -467,6 +480,7 @@ impl Shell {
                 && *button == mesh_core_presentation::PRIMARY_POINTER_BUTTON
                 && self.components[index].component.surface_keyboard_mode()
                     == mesh_core_wayland::KeyboardMode::Exclusive
+                && !self.components[index].component.awaits_outside_interaction()
                 && (*x < 0.0
                     || *y < 0.0
                     || *x >= component_surface_size.0 as f32
@@ -731,6 +745,40 @@ impl Shell {
         Ok(())
     }
 
+    /// A child surface torn down under the pointer reports its leave after its
+    /// identity is gone. An overflow copy's node lives on in the parent, so
+    /// without this its hover state and tooltip would stay while the pointer
+    /// is on another surface.
+    fn leave_retired_child_surface(&mut self, surface_id: &str) {
+        let Some((parent, node_key)) = super::render::retired_child_owner(surface_id) else {
+            return;
+        };
+        let Some(index) = self.component_index_for_surface(parent) else {
+            return;
+        };
+        if self.component_is_quarantined(index) {
+            return;
+        }
+        self.leave_hover_target(surface_id);
+        let runtime = &mut self.components[index];
+        let (width, height) = runtime.parent.known_surface_size.unwrap_or((1, 1));
+        let theme = runtime.pinned_theme.as_deref().unwrap_or(self.theme.active());
+        match runtime.component.handle_child_surface_input(
+            &node_key,
+            theme,
+            width,
+            height,
+            (0.0, 0.0),
+            ComponentInput::PointerLeave,
+        ) {
+            Ok(emitted) => {
+                let origin = self.components[index].effect_origin();
+                self.enqueue_effects(origin.attribute(emitted));
+            }
+            Err(error) => self.contain_component_failure(index, "callback", &error),
+        }
+    }
+
     pub(in crate::shell) fn flush_wayland(&mut self) -> Result<(), ShellRunError> {
         if !tracing::enabled!(tracing::Level::TRACE) {
             return Ok(());
@@ -772,6 +820,46 @@ impl Shell {
         if self.keyboard_focus_surface.as_deref() != Some(owner.as_str()) {
             tracing::debug!(surface_id = owner, "[focus] key routing follows compositor focus");
             self.claim_keyboard_focus_for_surface(&owner);
+        }
+    }
+
+    /// Tell the presentation backend which visible surfaces wait for an
+    /// interaction outside the shell.
+    pub(in crate::shell) fn sync_outside_dismissal_surfaces(&mut self) {
+        let waiting = self
+            .components
+            .iter()
+            .filter(|runtime| {
+                runtime.component.awaits_outside_interaction()
+                    && self.surface_is_effectively_visible(&runtime.surface_id)
+            })
+            .map(|runtime| runtime.surface_id.as_str())
+            .collect::<Vec<_>>();
+        self.presentation_engine
+            .set_outside_dismissal_surfaces(&waiting);
+    }
+
+    fn report_outside_interaction(
+        &mut self,
+        surface_id: &str,
+        interaction: mesh_core_presentation::OutsideInteraction,
+    ) {
+        let Some(index) = self.component_index_for_surface(surface_id) else {
+            return;
+        };
+        if self.component_is_quarantined(index) {
+            return;
+        }
+        let focus_left = interaction == mesh_core_presentation::OutsideInteraction::FocusLeft;
+        match self.components[index]
+            .component
+            .interacted_outside_shell(focus_left)
+        {
+            Ok(emitted) => {
+                let origin = self.components[index].effect_origin();
+                self.enqueue_effects(origin.attribute(emitted));
+            }
+            Err(error) => self.contain_component_failure(index, "callback", &error),
         }
     }
 
@@ -1081,6 +1169,9 @@ fn split_window_event(event: WindowEvent) -> (std::sync::Arc<str>, RoutedWindowE
         WindowEvent::KeyboardEnter { .. } => {
             unreachable!("keyboard enter is consumed before routing")
         }
+        WindowEvent::OutsideInteraction { .. } => {
+            unreachable!("outside interactions are consumed before routing")
+        }
         WindowEvent::PointerButton {
             surface_id,
             x,
@@ -1276,6 +1367,7 @@ fn profiling_trigger_for_event(event: &WindowEvent) -> &'static str {
         WindowEvent::PointerMove { .. } => "pointer_move",
         WindowEvent::PointerLeave { .. } => "pointer_leave",
         WindowEvent::KeyboardEnter { .. } => "keyboard_enter",
+        WindowEvent::OutsideInteraction { .. } => "outside_interaction",
         WindowEvent::PointerButton { .. } => "pointer_button",
         WindowEvent::PointerButtonWithIdentity { .. } => "pointer_button",
         WindowEvent::Scroll { .. } => "scroll",

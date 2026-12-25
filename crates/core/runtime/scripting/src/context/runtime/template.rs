@@ -350,25 +350,6 @@ impl ScriptContext {
     /// Mark the pending public-member writes as applied without a template
     /// rebuild, after the caller re-evaluated every expression that reads them.
     pub fn consume_template_changes(&mut self) {
-        // A list patched from its item delta was not re-evaluated, so a
-        // memoized value of any expression reading it is stale.
-        if self.changed_list_items.values().any(Option::is_some) {
-            let cache = self.template_expression_cache.get_mut().unwrap();
-            let TemplateExpressionCache {
-                member_reads,
-                values,
-                ..
-            } = &mut *cache;
-            values.retain(|source, _| {
-                member_reads.get(source).is_none_or(|reads| {
-                    !reads.iter().any(|read| {
-                        self.changed_list_items
-                            .get(read)
-                            .is_some_and(Option::is_some)
-                    })
-                })
-            });
-        }
         self.changed_public_members.clear();
         self.changed_list_items.clear();
         self.state.clear_dirty();

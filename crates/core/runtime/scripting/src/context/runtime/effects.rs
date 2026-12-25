@@ -263,6 +263,34 @@ impl ScriptContext {
         }
     }
 
+    /// Whether the script or its host changed member `key` since an effect
+    /// recorded `previous`.
+    ///
+    /// The host also stores each service's payload in the state under the
+    /// service's name, where the next state sync replaces it with the script's
+    /// own value of that name (often the interface proxy it was imported as).
+    /// Counting that copy would re-run whichever effect is checked first after
+    /// a service update, even for fields it does not read.
+    fn member_input_changed(&self, key: &str, previous: Option<&Arc<serde_json::Value>>) -> bool {
+        let next = self.state.variables.get(key);
+        let changed = match (previous, next) {
+            (Some(previous), Some(next)) => {
+                !Arc::ptr_eq(previous, next) && !same_input(previous, next)
+            }
+            (None, None) => false,
+            _ => true,
+        };
+        changed
+            && (key == "settings"
+                || !next.is_some_and(|next| {
+                    self.service_context_state
+                        .lock()
+                        .unwrap()
+                        .payload(key)
+                        .is_some_and(|payload| Arc::ptr_eq(&payload, next) || payload == *next)
+                }))
+    }
+
     /// Whether an effect must run. With `evaluate`, stale computeds it read
     /// are evaluated first, so only a changed value counts; without, any
     /// possibly stale computed does.
@@ -289,15 +317,10 @@ impl ScriptContext {
             return true;
         }
         if inputs.generation != self.state.mutation_generation()
-            && inputs.public.iter().any(|(key, previous)| {
-                match (previous, self.state.variables.get(key)) {
-                    (Some(previous), Some(next)) => {
-                        !Arc::ptr_eq(previous, next) && !same_input(previous, next)
-                    }
-                    (None, None) => false,
-                    _ => true,
-                }
-            })
+            && inputs
+                .public
+                .iter()
+                .any(|(key, previous)| self.member_input_changed(key, previous.as_ref()))
         {
             return true;
         }
@@ -305,13 +328,7 @@ impl ScriptContext {
             && inputs.aliased.iter().any(|(key, (identity, previous))| {
                 *identity != 0
                     && self.global_table_identity(key) == *identity
-                    && match (previous, self.state.variables.get(key)) {
-                        (Some(previous), Some(next)) => {
-                            !Arc::ptr_eq(previous, next) && !same_input(previous, next)
-                        }
-                        (None, None) => false,
-                        _ => true,
-                    }
+                    && self.member_input_changed(key, previous.as_ref())
             })
         {
             return true;

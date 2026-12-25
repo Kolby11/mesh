@@ -76,11 +76,11 @@ pub fn scroll_limits(node: &WidgetNode) -> (f32, f32) {
 /// Root-to-target node chain, inclusive of both ends, or `None` if the key is
 /// absent. `[..len-1]` are the target's ancestors, outer to inner.
 fn node_path_by_key<'a>(node: &'a WidgetNode, target_key: &str) -> Option<Vec<&'a WidgetNode>> {
-    if !node_allows(node, InteractionTarget::Scroll) {
+    if !node_admits(node, InteractionTarget::Scroll) {
         return None;
     }
     if node.mesh_key().is_some_and(|value| value == target_key) {
-        return Some(vec![node]);
+        return node_allows(node, InteractionTarget::Scroll).then(|| vec![node]);
     }
     for child in &node.children {
         if let Some(mut path) = node_path_by_key(child, target_key) {
@@ -374,7 +374,7 @@ fn find_scrollable_at_affine(
     parent_transform: AffineTransform,
     clips: &AffineClipStack,
 ) -> Option<ScrollableHit> {
-    if !node_allows(node, InteractionTarget::Scroll) || !clips.contains(x, y) {
+    if !node_admits(node, InteractionTarget::Scroll) || !clips.contains(x, y) {
         return None;
     }
     let world = node_world_transform(parent_transform, node);
@@ -407,7 +407,7 @@ fn find_scrollbar_at_affine(
     parent_transform: AffineTransform,
     clips: &AffineClipStack,
 ) -> Option<ScrollbarHit> {
-    if !node_allows(node, InteractionTarget::Scroll) || !clips.contains(x, y) {
+    if !node_admits(node, InteractionTarget::Scroll) || !clips.contains(x, y) {
         return None;
     }
     let world = node_world_transform(parent_transform, node);
@@ -806,6 +806,28 @@ mod scroll_into_view_tests {
         tree.children[0].children.push(popover);
 
         assert_eq!(annotate(&mut tree), expected);
+    }
+
+    #[test]
+    fn clipping_box_leaves_the_wheel_to_the_scrolling_ancestor() {
+        use mesh_core_elements::style::Overflow;
+
+        let mut tree = list_tree();
+        tree.children[0].computed_style.overflow_y = Overflow::Hidden;
+        let clipped_id = tree.children[0].id;
+        let mut outer = node("outer", "box", 0.0, 0.0, 100.0, 100.0);
+        outer.computed_style.overflow_y = Overflow::Auto;
+        outer.children.push(tree);
+        let outer_id = outer.id;
+        let mut root = node("surface", "box", 0.0, 0.0, 100.0, 100.0);
+        root.children.push(outer);
+        let mut offsets = HashMap::new();
+        annotate_overflow_tree(&mut root, &mut offsets);
+
+        let clipped = &root.children[0].children[0].children[0];
+        assert_eq!(clipped.id, clipped_id);
+        assert_eq!(clipped.scroll_metrics.unwrap().max_y, 0.0);
+        assert_eq!(find_scrollable_at(&root, 10.0, 10.0), Some(outer_id));
     }
 
     #[test]

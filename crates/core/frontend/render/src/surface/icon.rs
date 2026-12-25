@@ -32,8 +32,6 @@ use skia_safe::{
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-#[cfg(test)]
-use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -56,7 +54,10 @@ const MAX_TRANSFORM_RASTER_SCALE: f32 = 4.0;
 const MAX_SOURCE_IMAGE_DIMENSION: u32 = 8192;
 const MAX_SOURCE_IMAGE_BYTES: usize = 64 * 1024 * 1024;
 #[cfg(test)]
-static FILE_FRESHNESS_STAT_PROBES: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    /// Per thread, so tests running beside a counting one do not add to it.
+    static FILE_FRESHNESS_STAT_PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CachedResourceOpacity {
@@ -1097,7 +1098,7 @@ fn encode_tint(color: Color) -> u32 {
 
 fn file_freshness(path: &Path) -> Option<FileFreshness> {
     #[cfg(test)]
-    FILE_FRESHNESS_STAT_PROBES.fetch_add(1, Ordering::Relaxed);
+    FILE_FRESHNESS_STAT_PROBES.set(FILE_FRESHNESS_STAT_PROBES.get() + 1);
 
     resource_fingerprint(path)
 }
@@ -2516,7 +2517,7 @@ mod tests {
         }
         ICON_RASTER_RESULTS_READY.store(false, Ordering::Release);
         IMAGE_DECODE_RESULTS_READY.store(false, Ordering::Release);
-        FILE_FRESHNESS_STAT_PROBES.store(0, Ordering::Relaxed);
+        FILE_FRESHNESS_STAT_PROBES.set(0);
         profiling::reset_raster_metrics();
     }
 
@@ -2551,7 +2552,7 @@ mod tests {
     }
 
     fn file_freshness_stat_probes() -> usize {
-        FILE_FRESHNESS_STAT_PROBES.load(Ordering::Relaxed)
+        FILE_FRESHNESS_STAT_PROBES.get()
     }
 
     fn write_test_svg(path: &Path) {

@@ -37,6 +37,7 @@ impl FrontendSurfaceComponent {
         {
             self.apply_primitive_focus(Some(key));
         }
+        self.leave_collapsed_details(tree);
         for scope in scopes {
             let Some(key) = scope.mesh_key() else {
                 continue;
@@ -65,6 +66,26 @@ impl FrontendSurfaceComponent {
         {
             let target = initial_focus_target(tree, scope)
                 .or_else(|| scope.mesh_key().map(str::to_owned));
+            self.apply_primitive_focus(target);
+        }
+    }
+
+    /// Collapsing `<details>` around the focus moves it to the control that
+    /// names them in `aria-controls`, else to the Tab stop before them.
+    fn leave_collapsed_details(&mut self, tree: &WidgetNode) {
+        let Some(focused) = self.focused_key.as_deref() else {
+            return;
+        };
+        if node_can_receive_interaction(tree, focused, InteractionTarget::Focus) {
+            return;
+        }
+        let Some(details) = collapsed_details_around(tree, focused) else {
+            return;
+        };
+        let stops = mesh_core_interaction::collect_focus_traversal(tree);
+        let target = controlling_stop(tree, &stops, details)
+            .or_else(|| stop_before(tree, &stops, details));
+        if target.is_some() {
             self.apply_primitive_focus(target);
         }
     }
@@ -389,6 +410,64 @@ impl FrontendSurfaceComponent {
         self.invalidate_interaction_restyle();
         Ok(Some(requests))
     }
+}
+
+/// The outermost collapsed `<details>` on the path to `focused`, which itself
+/// may already be gone from the tree.
+fn collapsed_details_around<'a>(node: &'a WidgetNode, focused: &str) -> Option<&'a WidgetNode> {
+    if node.is_closed_container() && node_is_source(node, &["details", "accordion"]) {
+        return Some(node);
+    }
+    node.children
+        .iter()
+        .filter(|child| {
+            child
+                .mesh_key()
+                .is_none_or(|key| input::focus_is_within(focused, key))
+        })
+        .find_map(|child| collapsed_details_around(child, focused))
+}
+
+/// The focusable element whose `aria-controls` names `details`.
+fn controlling_stop(tree: &WidgetNode, stops: &[String], details: &WidgetNode) -> Option<String> {
+    stops
+        .iter()
+        .find(|key| {
+            find_node_by_key(tree, key)
+                .and_then(|node| node.attributes.get(Prop::AriaControls))
+                .is_some_and(|targets| {
+                    targets
+                        .split_whitespace()
+                        .any(|target| disclosure::node_matches_reference(details, target))
+                })
+        })
+        .cloned()
+}
+
+/// The last of `stops` authored before `details`. Its own place in the visual
+/// Tab order is gone with its layout.
+fn stop_before(tree: &WidgetNode, stops: &[String], details: &WidgetNode) -> Option<String> {
+    fn visit<'a>(
+        node: &'a WidgetNode,
+        stops: &[String],
+        details: &WidgetNode,
+        last: &mut Option<&'a str>,
+    ) -> bool {
+        if std::ptr::eq(node, details) {
+            return true;
+        }
+        if let Some(key) = node.mesh_key()
+            && stops.iter().any(|stop| stop == key)
+        {
+            *last = Some(key);
+        }
+        node.children
+            .iter()
+            .any(|child| visit(child, stops, details, last))
+    }
+    let mut last = None;
+    visit(tree, stops, details, &mut last);
+    last.map(str::to_owned)
 }
 
 /// `autofocus="false"` on a scope keeps focus where it was when it opens.

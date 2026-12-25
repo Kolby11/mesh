@@ -662,7 +662,7 @@ pub(super) enum IndexedProperty {
         strict_animation: bool,
         /// `background-image` or `mask-image`, whose resolved value is
         /// checked before it applies.
-        validates_image: bool,
+        checks_value: bool,
         literal_property: Option<LiteralProperty>,
     },
     StaticDiagnostic {
@@ -835,7 +835,7 @@ impl IndexedProperty {
         Self::Lowered {
             name: property.to_owned(),
             strict_animation: is_strict_animation_property(property),
-            validates_image: matches!(property, "background-image" | "mask-image"),
+            checks_value: super::declaration::has_value_check(property),
             literal_property: LiteralProperty::from_name(property),
         }
     }

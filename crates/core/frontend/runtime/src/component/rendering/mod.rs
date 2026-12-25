@@ -77,6 +77,7 @@ fn state_rule_requires_layout<'a>(
                     | "mix-blend-mode"
                     | "mask-image"
                     | "scroll-fade"
+                    | "color-interpolation-method"
                     | "z-index"
                     | "visibility"
                     | "text-align"
@@ -404,6 +405,30 @@ impl FrontendSurfaceComponent {
             .or(self.initial_style_container_size.map(|size| size.0))?;
         let margins = root.computed_style.margin.left + root.computed_style.margin.right;
         Some((output_width as f32 - margins).max(1.0))
+    }
+
+    /// The space a paint lays the surface root out in. An axis neither the
+    /// shell nor a measurement has sized yet offers the output's extent less
+    /// the root's margins, the most the surface can be given. A popup is
+    /// already bounded by its parent surface.
+    fn layout_available_size(&self, tree: &WidgetNode, width: u32, height: u32) -> (f32, f32) {
+        let mut available = (width as f32, height as f32);
+        if self.popup_promoted {
+            return available;
+        }
+        let (Some(output), Some(root)) = (self.initial_style_container_size, tree.children.first())
+        else {
+            return available;
+        };
+        let margin = root.computed_style.margin;
+        let (origin_x, origin_y) = self.surface_content_origin;
+        if self.unmeasured_root_axes.0 {
+            available.0 = (output.0 as f32 - margin.horizontal()).max(1.0) + origin_x as f32;
+        }
+        if self.unmeasured_root_axes.1 {
+            available.1 = (output.1 as f32 - margin.vertical()).max(1.0) + origin_y as f32;
+        }
+        available
     }
 
     pub(super) fn render_layout(&self, surface: &mut dyn ShellSurface) {
@@ -1068,6 +1093,16 @@ impl FrontendSurfaceComponent {
                 node.state.insert(NodeState::SURFACE_ENTERING);
             }
         }
+        self.popup_placements.retain(|node_key, placement| {
+            if let Some(node) =
+                lifecycle_node_mut(tree, self.last_frame_snapshot.as_ref(), node_key)
+                && node.placed_popup() != *placement
+            {
+                node.set_placed_popup(*placement);
+                annotation_dirty.insert(node.id);
+            }
+            placement.is_some()
+        });
         if trigger_kind == "rebuild" {
             self.node_service_field_deps = NodeServiceFieldDependencies::build(tree);
         }
@@ -1421,6 +1456,7 @@ impl FrontendSurfaceComponent {
             self.animation_pass_dirty_roots = Some(sampled);
         }
         let layout_work_required = !reused_retained_layout || !self.layout_state.valid;
+        let available = self.layout_available_size(tree, width, height);
         // Enter the retained layout path on every finalized tree. On
         // VISUAL_REPAINT-only frames `compute_incremental` updates retained
         // styles and intentionally skips Taffy `compute_layout`; on invalid,
@@ -1455,8 +1491,8 @@ impl FrontendSurfaceComponent {
                 &mut self.layout_state,
                 snapshot,
                 nodes,
-                width as f32,
-                height as f32,
+                available.0,
+                available.1,
                 &mut self.intrinsic_layout_cache,
                 Some(&measurer),
             );
@@ -1464,8 +1500,8 @@ impl FrontendSurfaceComponent {
             LayoutEngine::compute_incremental_with_dirty_node_snapshots(
                 tree,
                 &mut self.layout_state,
-                width as f32,
-                height as f32,
+                available.0,
+                available.1,
                 dirty_layout,
                 dirty_structural,
                 None,

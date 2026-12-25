@@ -90,6 +90,9 @@ editing = false
 home_top = 180
 board_empty = false
 board_height = 0
+-- The widget the user last moved, resized or added keeps its place; the
+-- others make room for it.
+active_id = ""
 
 local function finite(value)
     value = tonumber(value)
@@ -241,10 +244,6 @@ local function board_width()
     return width > 0 and width or 1920
 end
 
--- The widget the user last moved, resized or added keeps its place; the
--- others make room for it.
-local active_id = nil
-
 -- Cards never overlap and never leave the board's sides, whatever the
 -- stored positions and the output's width: an overlapping card moves beside
 -- the one it meets when the row has room, otherwise below it, and a card
@@ -292,7 +291,10 @@ local function separate(list, width)
 end
 
 -- Placed widgets set the board's height; while editing it fills the output.
-local function refresh_board()
+effect(function()
+    -- Effects do not observe refs: starting or ending an edit re-reads the
+    -- board's published width.
+    local _ = editing
     home_top = offset(props.top_offset) or 180
     local list = layout(widgets)
     board_empty = #list == 0
@@ -305,9 +307,7 @@ local function refresh_board()
     -- The stylesheet places widgets at home; `home_position` mirrors it so
     -- the board is tall enough for them, offsets and resized cards included.
     board_height = home and math.max(bottom, home_top + 320) or bottom
-end
-
-effect(refresh_board)
+end)
 
 effect(function()
     local present = {}
@@ -406,17 +406,14 @@ end
 -- no effect observes.
 function onEdit()
     editing = not editing
-    refresh_board()
 end
 
 function onOpenLibrary()
     editing = true
-    refresh_board()
 end
 
 function onDone()
     editing = false
-    refresh_board()
 end
 
 function onMove(id, x, y, done)

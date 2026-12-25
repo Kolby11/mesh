@@ -66,12 +66,11 @@ pub(super) fn keyframe_rule_animation_bucket(
         .animation_bucket()
 }
 
-/// The authored values of a node's keyframe-animated properties, and the
-/// values the last animation pass wrote over them.
+/// The authored values of a node's keyframe-animated properties, kept while
+/// the node's computed style holds samples instead.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct KeyframeBaseStyle {
     authored: AnimatableStyle,
-    applied: AnimatableStyle,
 }
 
 /// One named animation declared on a node, with its resolved stops.
@@ -597,6 +596,18 @@ impl FrontendSurfaceComponent {
                 .fold(TransitionProperties::none(), |properties, animation| {
                     properties.union(animation.source.properties)
                 });
+            // An animation outside its delay, run and fill leaves its
+            // properties to the authored style, whose changes transition.
+            let overridden = keyframes
+                .iter()
+                .filter(|animation| self.keyframe_animation_in_effect(node_id, animation, now))
+                .fold(TransitionProperties::none(), |properties, animation| {
+                    properties.union(animation.source.properties)
+                });
+            let released = self
+                .keyframe_base_styles
+                .get(&node_id)
+                .map(|base| (base.authored, keyframe_properties.difference(overridden)));
             if !keyframe_properties.is_empty() {
                 self.restore_keyframe_base(node, keyframe_properties);
             }
@@ -615,7 +626,8 @@ impl FrontendSurfaceComponent {
                     previous_styles,
                     now,
                     has_active_animation,
-                    keyframe_properties,
+                    overridden,
+                    released,
                 )
             };
             let mut animation_is_live = false;
@@ -639,10 +651,11 @@ impl FrontendSurfaceComponent {
                 active_keyframe_bucket,
             );
             if !keyframe_properties.is_empty()
-                && let Some(base) = self.keyframe_base_styles.get_mut(&node_id)
+                && let Some(base) = self.keyframe_base_styles.get(&node_id)
             {
-                base.applied =
-                    AnimatableStyle::from_node_in_containing_block(node, containing_block);
+                let applied = AnimatableStyle::from_node(node);
+                node.computed_style.animated_sample |=
+                    applied.differs(&base.authored, keyframe_properties);
             }
             // Live animations stay dirty even when a delay or a repeated pass
             // holds their sample constant. Completion can write an endpoint
@@ -715,25 +728,32 @@ impl FrontendSurfaceComponent {
         previous_styles: &HashMap<NodeId, AnimatableStyle>,
         now: Instant,
         has_active_animation: &mut bool,
-        keyframe_properties: TransitionProperties,
+        overridden: TransitionProperties,
+        released: Option<(AnimatableStyle, TransitionProperties)>,
     ) -> Option<AnimatableStyle> {
-        // The value shown for this node last frame: the in-flight transition's
-        // current value if one exists, otherwise the previous tree snapshot,
-        // otherwise the node's own desired style (nothing to animate from).
+        // The value shown for this node last frame: per property, the
+        // in-flight transition's current value if one exists, otherwise the
+        // previous tree snapshot, otherwise the node's own desired style
+        // (nothing to animate from).
         let desired = AnimatableStyle::from_node_in_containing_block(node, containing_block);
         if self.slider_snap_nodes.contains(&key) {
             self.transitions.remove(key);
             return Some(desired);
         }
+        let mut previous = previous_styles.get(&key).copied().unwrap_or(desired);
+        // The snapshot can hold the last sample of an animation that ended.
+        // Its end shows the authored style at once, so only a change of the
+        // authored value itself may transition.
+        if let Some((authored, properties)) = released {
+            previous = AnimatableStyle::overlay(previous, authored, properties);
+        }
         let previous_displayed = self
             .transitions
-            .displayed_style(key, now, desired)
-            .or_else(|| previous_styles.get(&key).copied())
-            .unwrap_or(desired);
-        // Keyframe animations own the properties they animate: their values
+            .displayed_style(key, now, previous)
+            .unwrap_or(previous);
+        // A keyframe animation in effect owns its properties: their values
         // never start a transition, and the keyframe pass overwrites them.
-        let previous_displayed =
-            AnimatableStyle::overlay(previous_displayed, desired, keyframe_properties);
+        let previous_displayed = AnimatableStyle::overlay(previous_displayed, desired, overridden);
 
         if self
             .transitions
@@ -750,6 +770,50 @@ impl FrontendSurfaceComponent {
             *has_active_animation = true;
         }
         Some(previous_displayed)
+    }
+
+    /// The timeline of a declaration that starts at `now`.
+    fn start_keyframe_animation(
+        &self,
+        style: &AnimationStyle,
+        rule_name: String,
+        now: Instant,
+    ) -> ActiveKeyframeAnimation {
+        let duration = |ms: u32| {
+            self.motion_policy
+                .duration(Duration::from_millis(u64::from(ms)), false)
+        };
+        ActiveKeyframeAnimation {
+            rule_name,
+            started_at: now,
+            duration: duration(style.duration_ms),
+            delay: duration(style.delay_ms),
+            easing: style.easing.into(),
+            iteration_count: style.iteration_count,
+            direction: style.direction,
+            fill_mode: style.fill_mode,
+            play_state: AnimationPlayState::Running,
+            paused_at: None,
+        }
+    }
+
+    /// Whether this declaration's animation supplies values at `now`, before
+    /// this frame has reconciled it with the running instances.
+    fn keyframe_animation_in_effect(
+        &self,
+        node_id: NodeId,
+        animation: &NodeKeyframeAnimation,
+        now: Instant,
+    ) -> bool {
+        let generation =
+            Self::animation_declaration_generation(&animation.style, animation.source.fingerprint);
+        let id = AnimationInstanceId::new(node_id, animation.list_index, generation);
+        match self.keyframe_animations.get(&id) {
+            Some(running) => running.in_effect(now),
+            None => self
+                .start_keyframe_animation(&animation.style, String::new(), now)
+                .in_effect(now),
+        }
     }
 
     /// The named animations declared on `node`, with their stops. An
@@ -821,11 +885,11 @@ impl FrontendSurfaceComponent {
     /// from those would drift, and `fill-mode: none` would never restore.
     fn restore_keyframe_base(&mut self, node: &mut WidgetNode, properties: TransitionProperties) {
         let current = AnimatableStyle::from_node(node);
-        // A node still showing what the last pass wrote was not restyled, so
-        // its authored value is the stored one. Any other value is freshly
+        // A node still marked as holding samples was not restyled, so its
+        // authored value is the stored one. Any other value is freshly
         // resolved and becomes the new authored value.
         let authored = match self.keyframe_base_styles.get(&node.id) {
-            Some(base) if !current.differs(&base.applied, properties) => {
+            Some(base) if node.computed_style.animated_sample => {
                 AnimatableStyle::overlay(current, base.authored, properties)
             }
             _ => current,
@@ -833,13 +897,8 @@ impl FrontendSurfaceComponent {
         if authored != current {
             authored.apply_to_node(node);
         }
-        self.keyframe_base_styles.insert(
-            node.id,
-            KeyframeBaseStyle {
-                authored,
-                applied: authored,
-            },
-        );
+        self.keyframe_base_styles
+            .insert(node.id, KeyframeBaseStyle { authored });
     }
 
     /// Returns whether this node still has a running, unfinished keyframe
@@ -919,33 +978,18 @@ impl FrontendSurfaceComponent {
             if lifecycle != AnimationLifecycle::Continued {
                 self.keyframe_animations.remove(&instance_id);
             }
+            // The instance id covers every timing field but the delay, which
+            // applies when an animation starts, and a motion policy
+            // change drops all instances, so a running one is current.
+            if !self.keyframe_animations.contains_key(&instance_id) {
+                let started =
+                    self.start_keyframe_animation(&animation_style, render_rule.name.clone(), now);
+                self.keyframe_animations.insert(instance_id, started);
+            }
             let active = self
                 .keyframe_animations
-                .entry(instance_id)
-                .or_insert_with(|| ActiveKeyframeAnimation {
-                    rule_name: render_rule.name.clone(),
-                    started_at: now,
-                    duration: Duration::ZERO,
-                    delay: Duration::ZERO,
-                    easing: animation_style.easing.into(),
-                    iteration_count: animation_style.iteration_count,
-                    direction: animation_style.direction,
-                    fill_mode: animation_style.fill_mode,
-                    play_state: AnimationPlayState::Running,
-                    paused_at: None,
-                });
-            active.duration = self.motion_policy.duration(
-                Duration::from_millis(u64::from(animation_style.duration_ms)),
-                false,
-            );
-            active.delay = self.motion_policy.duration(
-                Duration::from_millis(u64::from(animation_style.delay_ms)),
-                false,
-            );
-            active.easing = animation_style.easing.into();
-            active.iteration_count = animation_style.iteration_count;
-            active.direction = animation_style.direction;
-            active.fill_mode = animation_style.fill_mode;
+                .get_mut(&instance_id)
+                .expect("the instance was just started");
             // Nobody watches an idle session, and a loop that never ends
             // would keep presenting frames to it.
             let play_state = if self.session_idle
@@ -989,10 +1033,11 @@ impl FrontendSurfaceComponent {
         // Play state is a control operation on the same instance, not a new
         // declaration. Keep it out of the fingerprint so pause/resume can
         // preserve the timeline while timing, direction, and fill changes
-        // still replace the instance explicitly.
+        // still replace the instance explicitly. The delay is read when an
+        // animation starts: a stagger computed from the list position changes
+        // for every item an insertion moves, and must not replay them.
         animation_style.name.hash(&mut hasher);
         animation_style.duration_ms.hash(&mut hasher);
-        animation_style.delay_ms.hash(&mut hasher);
         animation_style.easing.hash(&mut hasher);
         animation_style.iteration_count.hash(&mut hasher);
         animation_style.direction.hash(&mut hasher);

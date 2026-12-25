@@ -48,6 +48,8 @@ mesh update [<module-id>|--all]  # fetch candidates, gate, then commit (§1.3)
 mesh rollback [<generation>]     # restore a previous lock generation
 mesh lock verify                 # recompute digests; report local edits
 mesh uninstall <module-id>       # refuses while something still requires it
+mesh profile create <profile> [composition]  # an empty profile, or one started
+                                 # from an installed composition
 mesh profile add <profile> <module-id>     # add a root or provider choice
 mesh profile remove <profile> <module#instance>  # delete an added root, reset an
                                  # override, or disable an inherited root
@@ -518,7 +520,9 @@ signing is shipped without registry key distribution.**
   not a new model.
 - Signing attaches at the module-directory boundary in `module.sig`, a
   detached Ed25519 signature over the canonical module id/version/digest
-  payload. Root-graph `trustPolicy.keys` provide the local trust anchors;
+  payload. Root-graph `trustPolicy.keys` provide the local trust anchors, each
+  a PEM `PUBLIC KEY` block holding an Ed25519 key. Every graph load verifies
+  each signature again, inside the process; no external tool is needed;
   unsigned sources retain `local`/`community` tier behavior.
 - Registry integrity and registry key distribution can extend the same lock
   provenance without changing the editable module layout.

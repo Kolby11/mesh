@@ -1134,3 +1134,53 @@ fn named_component_exports_parse_into_the_runtime_manifest() {
         assert!(error.contains(expected), "{components}: {error}");
     }
 }
+
+fn manifest_with_action(kind: &str, id: &str, action: &str) -> Result<ModuleManifest, String> {
+    ModuleManifest::from_json_str(&format!(
+        r#"{{"name":"@mesh/module","version":"1.0.0","mesh":{{"apiVersion":"0.1","kind":"{kind}","entry":"src/main.mesh","contributes":{{"actions":{{"{id}":{action}}}}}}}}}"#
+    ))
+    .map_err(|error| error.to_string())
+}
+
+#[test]
+fn module_actions_reach_the_runtime_manifest() {
+    let manifest = manifest_with_action(
+        "ui",
+        "open-search",
+        r#"{"label":{"t":"panel.search","fallback":"Search"},"handler":"togglePanel","args":["search"],"focus":true}"#,
+    )
+    .unwrap()
+    .into_runtime_manifest();
+    let action = &manifest.actions["open-search"];
+    assert_eq!(action.handler, "togglePanel");
+    assert_eq!(action.args, [serde_json::json!("search")]);
+    assert_eq!(action.label.fallback_text(), "Search");
+    assert!(action.focus);
+}
+
+#[test]
+fn malformed_module_actions_are_rejected() {
+    let valid = r#"{"label":"Search","handler":"open"}"#;
+    assert!(manifest_with_action("ui", "search", valid).is_ok());
+    for (kind, id, action, expected) in [
+        ("backend", "search", valid, "only supported for ui modules"),
+        ("ui", "a:b", valid, "must start with a lowercase letter"),
+        ("ui", "", valid, "must start with a lowercase letter"),
+        (
+            "ui",
+            "search",
+            r#"{"label":"Search","handler":"os.exit()"}"#,
+            "must be the name of a script function",
+        ),
+        ("ui", "search", r#"{"handler":"open"}"#, "label"),
+        (
+            "ui",
+            "search",
+            r#"{"label":"Search","handler":"open","keyboard":true}"#,
+            "unknown field",
+        ),
+    ] {
+        let error = manifest_with_action(kind, id, action).unwrap_err();
+        assert!(error.contains(expected), "{kind} {id} {action}: {error}");
+    }
+}

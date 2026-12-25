@@ -8,7 +8,7 @@ pub use lifecycle::{
     module_health_revision,
 };
 pub use manifest::{
-    AccessibilitySection, ComponentExport, DependencyGraphError, ExportsSection,
+    AccessibilitySection, ActionContribution, ComponentExport, DependencyGraphError, ExportsSection,
     ExtensionPointContribution, HostedExtensionPoint, IconRequirementsSection, KeybindAction,
     KeybindScope, KeybindTrigger, KeybindTriggerKind, KeybindsSection, LoadedManifest,
     LocalizedText, Manifest, ManifestSource, ModuleSection, ModuleType, ProvidedInterface,

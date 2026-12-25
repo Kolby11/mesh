@@ -1250,13 +1250,15 @@ impl FrontendSurfaceComponent {
         }
 
         let mut runtime = self.create_runtime(instance_key, compiled, props)?;
-        Self::flush_runtime_effects(&self.diagnostics, &mut runtime);
+        // The script body has just assigned its own defaults, so the parent's
+        // values land before the first effect run.
         apply_runtime_props(&mut runtime, props, false).map_err(|source| {
             ComponentError::Script {
                 component_id: runtime.module_id.clone(),
                 source,
             }
         })?;
+        Self::flush_runtime_effects(&self.diagnostics, &mut runtime);
         let generation = runtime.script_ctx.state().mutation_generation();
         self.runtimes.lock().unwrap().insert(
             self.instance_keys.borrow_mut().intern(instance_key),
@@ -1353,13 +1355,15 @@ impl FrontendSurfaceComponent {
             source_path,
             props,
         )?;
-        Self::flush_runtime_effects(&self.diagnostics, &mut runtime);
+        // The script body has just assigned its own defaults, so the parent's
+        // values land before the first effect run.
         apply_runtime_props(&mut runtime, props, false).map_err(|source| {
             ComponentError::Script {
                 component_id: runtime.module_id.clone(),
                 source,
             }
         })?;
+        Self::flush_runtime_effects(&self.diagnostics, &mut runtime);
         let generation = runtime.script_ctx.state().mutation_generation();
         self.runtimes.lock().unwrap().insert(
             self.instance_keys.borrow_mut().intern(instance_key),

@@ -9,7 +9,7 @@ use mesh_core_frontend_shell_adapter::{
     ComponentError, ComponentInput, ComponentProfilingRecord, CoreEvent, CoreRequest,
     FrontendEffectRevision, FrontendFrame, FrontendFrameEffects, FrontendFrameRevisions,
     FrontendInvalidation, FrontendPaintMetadata, FrontendServiceSnapshot, KeyModifiers,
-    PaintOverflow, ServiceEvent, ShellComponent, SurfaceExtent, TabFocusTarget,
+    ModuleActionOutcome, PaintOverflow, ServiceEvent, ShellComponent, SurfaceExtent, TabFocusTarget,
 };
 use mesh_core_config::SettingsStore;
 use mesh_core_interaction::{
@@ -31,6 +31,7 @@ pub use error_placeholder::error_placeholder_translations;
 mod input;
 mod interaction_state;
 mod layout_animation;
+mod light_dismiss;
 mod memo;
 mod primitives;
 mod rendering;
@@ -912,6 +913,10 @@ pub struct FrontendSurfaceComponent {
     /// `_mesh_key`s of newly opened child popovers receiving a controlled
     /// first paint in their collapsed entrance state.
     entering_child_keys: HashSet<String>,
+    /// Where the shell last reported each child popover's popup, by
+    /// `_mesh_key`. `finalize_tree` writes it to the popover's node; `None`
+    /// clears the node of a popup that is gone and is then dropped.
+    popup_placements: HashMap<String, Option<mesh_core_elements::PlacedPopup>>,
     dirty: bool,
     /// Set when only appearance changed (e.g. hover) without script-state
     /// changes. Triggers a paint via `wants_render`, but lets `paint` skip the
@@ -1000,6 +1005,7 @@ pub struct FrontendSurfaceComponent {
     combobox_active_id: Option<NodeId>,
     combobox_active_key: Option<String>,
     previous_combobox_active_id: Option<NodeId>,
+    light_dismissals: light_dismiss::LightDismissals,
     primitives: primitives::PrimitiveState,
     /// Set when focus is transferred INTO this surface from another via Tab.
     /// `(surface_id, key)` of the trigger element to return to when Tab/
@@ -1614,6 +1620,7 @@ impl FrontendSurfaceComponent {
     ) -> Self {
         let compiled = compiled.into();
         let settings = settings.into();
+        mesh_core_render::install_font_metrics();
         let motion_policy = MotionPolicy::new(settings.shell().motion.reduced);
         let settings_namespace = compiled.manifest.package.id.clone();
         let settings_state = resolve_frontend_module_settings_with_props(
@@ -1681,6 +1688,7 @@ impl FrontendSurfaceComponent {
             closing_child_keys: HashSet::new(),
             promoted_window_keys: HashSet::new(),
             entering_child_keys: HashSet::new(),
+            popup_placements: HashMap::new(),
             dirty: true,
             style_only_dirty: false,
             dirty_types: ComponentDirtyFlags::TREE_REBUILD | ComponentDirtyFlags::SURFACE_CONFIG,
@@ -1725,6 +1733,7 @@ impl FrontendSurfaceComponent {
             combobox_active_id: None,
             combobox_active_key: None,
             previous_combobox_active_id: None,
+            light_dismissals: Default::default(),
             primitives: primitives::PrimitiveState::default(),
             return_focus: None,
             close_on_focus_leave: false,

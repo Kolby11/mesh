@@ -246,6 +246,36 @@ fn pure_public_member_expressions_reuse_unchanged_values() {
     assert_eq!(ctx.template_expression_cache_hits(), 1);
 }
 
+/// A build need not reach every expression: the reader of a changed member may
+/// sit in an empty list or an untaken branch.
+#[test]
+fn template_expression_cache_drops_values_whose_change_no_build_evaluated() {
+    let mut ctx =
+        ScriptContext::new("@test/template-value-cache", CapabilitySet::default()).unwrap();
+    ctx.compile_and_execute_component(
+        r#"left, right = "a", "b"
+function update_left() left = "c" end
+function update_right() right = "d" end"#,
+        &[],
+        &["left".into(), "right".into()],
+    )
+    .unwrap();
+    let read = |ctx: &ScriptContext, source: &str| {
+        ctx.evaluate_template_expression(source, &serde_json::Map::new())
+            .unwrap()
+            .0
+    };
+    assert_eq!(read(&ctx, "left"), "a");
+    ctx.mark_template_dependencies_ready();
+
+    ctx.call_handler("update_left", &[]).unwrap();
+    assert_eq!(read(&ctx, "right"), "b");
+    ctx.mark_template_dependencies_ready();
+
+    ctx.call_handler("update_right", &[]).unwrap();
+    assert_eq!(read(&ctx, "left"), "c");
+}
+
 #[test]
 fn template_expression_cache_accumulates_changes_until_template_evaluation() {
     let mut ctx =

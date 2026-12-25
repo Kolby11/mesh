@@ -48,6 +48,12 @@ impl ScriptContext {
             .ok_or_else(|| ScriptError::LuaError(format!("event binding `{source}` is disabled")))
     }
 
+    /// The lifetime of the callbacks bound so far: it ends when the script
+    /// reloads or unmounts, and they fail from then on.
+    pub fn callback_scope(&self) -> Weak<()> {
+        Arc::downgrade(&self.callback_scope)
+    }
+
     pub fn bind_event_expression(
         &self,
         expression: &CompiledExpression,

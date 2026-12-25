@@ -629,3 +629,97 @@ fn compound_global_effect_run_profile() {
         }
     }
 }
+
+/// A payload the host publishes, stored as the frontend runtime stores it:
+/// once for the interface proxy and once in the state under the service name.
+fn publish_media(ctx: &mut ScriptContext, position: u32) {
+    let payload = std::sync::Arc::new(json!({"title": "Track", "position": position}));
+    let fingerprint = u64::from(position);
+    ctx.apply_shared_service_payload_with_generation("media", &payload, fingerprint, None, 0);
+    ctx.state_mut()
+        .set_shared_value_with_fingerprint("media", &payload, fingerprint, true);
+}
+
+fn media_effect_context(script: &str) -> ScriptContext {
+    let mut catalog = mesh_core_service::InterfaceCatalog::default();
+    catalog.register_contract(
+        mesh_core_service::contract::parse_interface_contract(
+            "mesh.media",
+            "1.0",
+            &json!({"state": {"title": "string", "position": "float"}}),
+        )
+        .unwrap(),
+    );
+    let mut ctx = ScriptContext::new(
+        "@test/effect-order",
+        CapabilitySet::from_ids(["service.media.read"]),
+    )
+    .unwrap();
+    ctx.set_interface_catalog(catalog);
+    publish_media(&mut ctx, 1);
+    ctx.load_script_with_interface_imports(
+        script,
+        &[crate::ScriptInterfaceImport {
+            alias: "media".into(),
+            interface: "mesh.media".into(),
+            version: None,
+        }],
+    )
+    .unwrap();
+    assert!(ctx.run_reactive_effects().is_empty());
+    ctx
+}
+
+#[test]
+fn a_service_update_reruns_the_same_effects_whatever_their_order() {
+    let title = "effect(function() title_runs += 1; title = media.title end)\n";
+    let props =
+        "effect(function() props_runs += 1; local width = props and props.card_width end)\n";
+    let position = "effect(function() position_runs += 1; position = media.position end)\n";
+    for order in [
+        [title, props, position],
+        [props, title, position],
+        [props, position, title],
+        [position, title, props],
+    ] {
+        let mut ctx = media_effect_context(&format!(
+            "local media = require(\"mesh.media\")\n\
+             title_runs, props_runs, position_runs = 0, 0, 0\n{}",
+            order.concat()
+        ));
+        for update in 2..4 {
+            publish_media(&mut ctx, update);
+            assert!(ctx.run_reactive_effects().is_empty());
+            assert_eq!(ctx.state().get("position"), Some(json!(update)));
+        }
+        for (name, runs) in [("title_runs", 1), ("props_runs", 1), ("position_runs", 3)] {
+            assert_eq!(
+                ctx.state().get(name),
+                Some(json!(runs)),
+                "{name} in {order:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_table_named_like_a_service_reruns_effects_only_for_script_writes() {
+    let mut ctx = media_effect_context(
+        r#"
+media = { favourite = "a" }
+runs = 0
+effect(function() runs += 1; favourite = media.favourite end)
+function replace() media = { favourite = "b" } end
+function edit() media.favourite = "c" end
+"#,
+    );
+    publish_media(&mut ctx, 2);
+    assert!(ctx.run_reactive_effects().is_empty());
+    assert_eq!(ctx.state().get("runs"), Some(json!(1)));
+    for (handler, favourite, runs) in [("replace", "b", 2), ("edit", "c", 3)] {
+        ctx.call_handler(handler, &[]).unwrap();
+        assert!(ctx.run_reactive_effects().is_empty());
+        assert_eq!(ctx.state().get("favourite"), Some(json!(favourite)));
+        assert_eq!(ctx.state().get("runs"), Some(json!(runs)), "{handler}");
+    }
+}

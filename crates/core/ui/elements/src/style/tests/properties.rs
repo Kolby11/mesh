@@ -557,6 +557,119 @@ fn em_gaps_resolve_against_the_final_font_size() {
 }
 
 #[test]
+fn font_relative_lengths_resolve_against_the_final_font() {
+    let theme = mesh_core_theme::default_theme();
+    let resolver = StyleResolver::new(&theme);
+    let px = Dimension::Px;
+    for (css, max_width, height, letter_spacing) in [
+        (
+            "max-width: 60ch; font-size: 20px",
+            px(600.0),
+            Dimension::Fit,
+            0.0,
+        ),
+        (
+            "font-size: 20px; max-width: 60ch; max-width: 80px",
+            px(80.0),
+            Dimension::Fit,
+            0.0,
+        ),
+        (
+            "font-size: 20px; max-width: 80px; max-width: 60ch",
+            px(600.0),
+            Dimension::Fit,
+            0.0,
+        ),
+        (
+            "font-size: 20px; --measure: 30ch; max-width: var(--measure)",
+            px(300.0),
+            Dimension::Fit,
+            0.0,
+        ),
+        (
+            "font-size: 20px; height: 3ex; max-width: 2em",
+            px(40.0),
+            px(30.0),
+            0.0,
+        ),
+        (
+            "letter-spacing: 0.1em; font-size: 20px",
+            Dimension::Auto,
+            Dimension::Fit,
+            2.0,
+        ),
+        (
+            "font-size: 20px; letter-spacing: 0.1em; letter-spacing: 3px",
+            Dimension::Auto,
+            Dimension::Fit,
+            3.0,
+        ),
+        (
+            "font-size: 20px; letter-spacing: 0.1em; letter-spacing: normal",
+            Dimension::Auto,
+            Dimension::Fit,
+            0.0,
+        ),
+        // Without a font to ask, the x-height is taken as half the size.
+        (
+            "font-size: 20px; font-size-adjust: 0.6; max-width: 10ch; height: 1ex",
+            px(120.0),
+            px(12.0),
+            0.0,
+        ),
+    ] {
+        let rules = parse_fixture_style(&format!("<style>.proof {{ {css}; }}</style>"));
+        let (style, diagnostics) = resolve_class(&resolver, &rules, "proof");
+        assert!(diagnostics.is_empty(), "{css}: {diagnostics:?}");
+        assert_eq!(
+            (style.max_width, style.height),
+            (max_width, height),
+            "{css}"
+        );
+        assert!(
+            (style.letter_spacing - letter_spacing).abs() < 0.001,
+            "{css}"
+        );
+    }
+}
+
+#[test]
+fn font_relative_lengths_follow_scale_and_inherit_as_css_does() {
+    let mut theme = mesh_core_theme::default_theme();
+    theme.set_ui_scale(1.5);
+    let resolver = StyleResolver::new(&theme);
+    let rules = parse_fixture_style(
+        "<style>.parent { font-size: 20px; letter-spacing: 0.1em; font-size-adjust: 0.6; } .child { max-width: 10ch; } .big { font-size: 40px; }</style>",
+    );
+    let node = |id, class: &str| {
+        let mut node = crate::tree::WidgetNode::new("text");
+        node.id = id;
+        node.attributes.insert(crate::Prop::Class, class.into());
+        node
+    };
+    let mut root = node(1, "parent");
+    root.children.push(node(2, "child"));
+    root.children.push(node(3, "child big"));
+    resolver.restyle_subtree_cached(&mut root, &rules, StyleContext::default(), &mut None);
+    let [child, big] = &root.children[..] else {
+        unreachable!()
+    };
+    assert_eq!(child.computed_style.max_width, Dimension::Px(180.0));
+    assert_eq!(big.computed_style.max_width, Dimension::Px(360.0));
+    for child in [child, big] {
+        assert_eq!(child.computed_style.font_size_adjust, Some(0.6));
+        assert!(
+            (child.computed_style.letter_spacing - 3.0).abs() < 0.001,
+            "children inherit the computed length, not the em"
+        );
+    }
+
+    let mut rescaled = child.computed_style.clone();
+    rescaled.rescale_text(2.0);
+    assert_eq!(rescaled.max_width, Dimension::Px(360.0));
+}
+
+#[test]
 fn em_gaps_follow_shell_and_text_scale_through_the_font_size() {
     let mut theme = mesh_core_theme::default_theme();
     theme.set_ui_scale(1.5);
@@ -1299,4 +1412,80 @@ fn mask_image_and_scroll_fade_resolve_paint_only_and_scale_their_lengths() {
             .any(|d| d.property == "mask-image" && d.message.contains("unsupported mask-image")),
         "{diagnostics:?}"
     );
+}
+
+#[test]
+fn color_interpolation_method_resolves_and_reports_unknown_values() {
+    let theme = mesh_core_theme::default_theme();
+    let resolver = StyleResolver::new(&theme);
+    let rules = parse_fixture_style(
+        "<style>.proof { --mix: in oklch longer hue; color-interpolation-method: var(--mix); }
+        .bad { color-interpolation-method: in oklab; color-interpolation-method: oklch; }</style>",
+    );
+    let (style, diagnostics) = resolve_class(&resolver, &rules, "proof");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert_eq!(
+        style.color_interpolation,
+        ColorInterpolation::Oklch(HueInterpolation::Longer)
+    );
+    assert!(ComputedStyle { color_interpolation: ColorInterpolation::Auto, ..style.clone() }
+        .same_layout_inputs(&style));
+
+    let (style, diagnostics) = resolve_class(&resolver, &rules, "bad");
+    assert_eq!(style.color_interpolation, ColorInterpolation::Oklab);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert!(diagnostics[0].message.contains("unsupported color-interpolation-method 'oklch'"));
+}
+
+#[test]
+fn gradient_interpolation_methods_lower_to_srgb_stops() {
+    let gradient = |value: &str| match parse_background_image(value) {
+        BackgroundPaint::Gradient(gradient) => gradient,
+        other => panic!("{value} lowered to {other:?}"),
+    };
+    let expected = gradient("linear-gradient(in oklch longer hue to right, red, blue 60%)");
+    assert_eq!(expected.geometry, GradientGeometry::Linear { angle_degrees: 90.0 });
+    assert!(expected.stops.len() > 16);
+    assert_eq!(expected.stops.last().unwrap().color, Color::from_css("blue").unwrap());
+    assert_eq!(
+        gradient("linear-gradient(to right in oklch longer hue, red, blue 60%)"),
+        expected
+    );
+    let radial = gradient("radial-gradient(circle at top in oklab, red, blue)");
+    assert_eq!(radial.interpolation.unwrap().method, ColorInterpolation::Oklab);
+    assert_eq!(
+        gradient("linear-gradient(in oklab, red, blue)").geometry,
+        GradientGeometry::Linear { angle_degrees: 180.0 }
+    );
+    for invalid in [
+        "linear-gradient(in hsl, red, blue)",
+        "linear-gradient(in oklch longer, red, blue)",
+        "linear-gradient(to right in oklab to left, red, blue)",
+        "linear-gradient(in oklab, red)",
+    ] {
+        assert_eq!(parse_background_image(invalid), BackgroundPaint::None, "{invalid}");
+    }
+}
+
+#[test]
+fn a_perceptual_gradient_follows_current_color() {
+    let theme = mesh_core_theme::default_theme();
+    let resolver = StyleResolver::new(&theme);
+    let rules = parse_fixture_style(
+        "<style>.proof { color: #ff0000; background-image: linear-gradient(in oklch, currentColor, blue); }</style>",
+    );
+    let (mut style, diagnostics) = resolve_class(&resolver, &rules, "proof");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let image = |css: &str| match parse_background_image(css) {
+        BackgroundPaint::Gradient(gradient) => gradient.stops,
+        other => panic!("{other:?}"),
+    };
+    let stops = |style: &ComputedStyle| match &style.background_paint {
+        BackgroundPaint::Gradient(gradient) => gradient.stops.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(stops(&style), image("linear-gradient(in oklch, #ff0000, blue)"));
+    style.color = Color::from_css("#00ff00").unwrap();
+    style.resolve_current_color();
+    assert_eq!(stops(&style), image("linear-gradient(in oklch, #00ff00, blue)"));
 }

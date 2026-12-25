@@ -1,7 +1,7 @@
 use super::*;
 use mesh_core_frontend_shell_adapter::ShellComponent;
 
-fn host(contents: &str, script: &str) -> FrontendSurfaceComponent {
+pub(super) fn host(contents: &str, script: &str) -> FrontendSurfaceComponent {
     let mut component = test_frontend_component_with_required_icons(
         &format!(
             r#"
@@ -22,7 +22,7 @@ button {{ width: 80px; height: 24px; }}
     component
 }
 
-fn paint(component: &mut FrontendSurfaceComponent) {
+pub(super) fn paint(component: &mut FrontendSurfaceComponent) {
     component
         .paint_raster(
             &default_theme(),
@@ -33,7 +33,7 @@ fn paint(component: &mut FrontendSurfaceComponent) {
         .unwrap();
 }
 
-fn key_for(component: &FrontendSurfaceComponent, reference: &str) -> String {
+pub(super) fn key_for(component: &FrontendSurfaceComponent, reference: &str) -> String {
     first_node_with_ref(component.last_tree.as_ref().unwrap(), reference)
         .unwrap()
         .mesh_key()
@@ -45,7 +45,7 @@ fn focus(component: &mut FrontendSurfaceComponent, reference: &str) {
     component.focused_key = Some(key_for(component, reference));
 }
 
-fn input(component: &mut FrontendSurfaceComponent, input: ComponentInput) {
+pub(super) fn input(component: &mut FrontendSurfaceComponent, input: ComponentInput) {
     component
         .handle_input(&default_theme(), 400, 400, input)
         .unwrap();
@@ -578,4 +578,87 @@ fn a_closed_popover_does_not_extend_its_scroll_container() {
     let scroller = first_node_with_ref(component.last_tree.as_ref().unwrap(), "scroller").unwrap();
     let metrics = scroller.scroll_metrics.unwrap();
     assert_eq!((metrics.max_x, metrics.max_y), (0.0, 0.0), "{metrics:?}");
+}
+
+#[test]
+fn input_after_an_if_chain_keeps_focus_when_the_chain_changes_branch() {
+    let mut component = host(
+        r#"{#if searching}
+  <column class="item" ref="results"><text>results</text></column>
+{:else}
+  <column class="item" ref="pinned"><text>pinned</text></column>
+  <column class="item" ref="recent"><text>recent</text></column>
+{/if}
+<input ref="search" class="item" aria-label="Search" value={query} oninput={onSearch}/>"#,
+        r#"
+query = ""
+searching = false
+function onSearch(value)
+    query = value
+    searching = value ~= ""
+end
+"#,
+    );
+
+    focus(&mut component, "search");
+    for (typed, expected) in [("a", "a"), ("b", "ab"), ("c", "abc")] {
+        input(
+            &mut component,
+            ComponentInput::Char {
+                ch: typed.chars().next().unwrap(),
+            },
+        );
+        assert_focus(&component, "search");
+        assert_eq!(input_value(&component, "search"), expected);
+    }
+    input(
+        &mut component,
+        ComponentInput::TextInput { text: "d".into() },
+    );
+    assert_eq!(input_value(&component, "search"), "abcd");
+}
+
+#[test]
+fn rows_of_a_loop_with_a_conditional_body_have_unique_keys_and_act_on_their_own_row() {
+    for keyed in [false, true] {
+        let key_attr = if keyed { " key={row.id}" } else { "" };
+        let mut component = host(
+            &format!(
+                r#"{{#for row in rows{key_attr}}}
+  {{#if row.shown}}
+    <button class="item" aria-label={{row.id}} onclick={{pick}}>{{row.id}}</button>
+  {{/if}}
+{{/for}}"#
+            ),
+            r#"
+rows = { {id="a", shown=true}, {id="a", shown=true}, {id="a", shown=true} }
+picked = ""
+function pick(event) picked = "hit" end
+"#,
+        );
+        let mut keys = Vec::new();
+        collect_button_keys(component.last_tree.as_ref().unwrap(), &mut keys);
+        let unique: std::collections::HashSet<_> = keys.iter().collect();
+        assert_eq!(keys.len(), 3, "keyed={keyed}");
+        assert_eq!(unique.len(), 3, "keyed={keyed}: {keys:?}");
+
+        component.focused_key = Some(keys[1].clone());
+        paint(&mut component);
+        assert_eq!(component.focused_key.as_deref(), Some(keys[1].as_str()));
+        key(&mut component, "Tab", false);
+        assert_eq!(
+            component.focused_key.as_deref(),
+            Some(keys[2].as_str()),
+            "keyed={keyed}: Tab from row 2 reaches row 3"
+        );
+    }
+}
+
+fn collect_button_keys(node: &mesh_core_elements::WidgetNode, keys: &mut Vec<String>) {
+    if node.tag == "button" {
+        keys.push(node.mesh_key().unwrap().to_owned());
+    }
+    for child in &node.children {
+        collect_button_keys(child, keys);
+    }
 }

@@ -203,6 +203,68 @@ settings.unset { namespace, key }
 Validated against the owning props declaration like every other writer
 ([08 §1](08-settings.md)).
 
+### 4.4 Module actions
+
+**Status: shipped** on the raw line protocol.
+
+Surface commands change visibility; a *module action* asks a module to do one
+of the things it offers, such as opening one panel of a surface that has many.
+A `ui` module declares each action in its manifest:
+
+```json
+"contributes": {
+  "actions": {
+    "launcher": {
+      "label": { "t": "panel.launcher", "fallback": "Apps" },
+      "handler": "togglePanel",
+      "args": ["launcher"],
+      "focus": true
+    }
+  }
+}
+```
+
+| Field | Meaning |
+| ----- | ------- |
+| key | Action id: a lowercase letter, then lowercase letters, digits, `-` or `_` |
+| `label` | Localized name (required); `description` is optional |
+| `handler` | Function of the module's entry component |
+| `args` | Fixed arguments the handler receives (default none) |
+| `focus` | After the handler ran, show the surface if it is hidden and give it the keyboard (default `false`). A handler that returns `false` declines it, for example when it closed a panel |
+
+`shell:action:<surface>:<action>` (CLI `mesh-shell action <surface> <action>`)
+runs one. `<surface>` is an instance id, module id or alias, as for the surface
+commands. The answer is one JSON line once the handler returned:
+`{"ok":true,"status":"invoked","surface":…,"action":…}`, or
+`{"ok":false,"status":"refused","reason":…}`. The CLI prints the reason and
+exits non-zero on a refusal.
+
+Rules:
+
+- Only declared ids run. The caller cannot name a function or pass arguments,
+  so the manifest states everything another process can start.
+- The handler runs in the module's own environment with the module's grants.
+  The caller neither lends nor gains a capability.
+- Nothing runs while the session is locked, or for a surface stopped after
+  repeated failures.
+- An action runs once per command. When an alias names several surfaces that
+  declare it, the command is refused and lists them. A surface shown on several
+  outputs runs it on its root instance only.
+- Actions belong to active root surfaces. A component embedded in another
+  surface cannot be addressed; its host declares the action.
+- A JavaScript or TypeScript component names `dispatch` as the handler and its
+  own action as the first of `args`. It cannot decline the keyboard, because
+  `dispatch` returns nothing to the shell.
+- A handler error is recorded like any other and reported as a refusal.
+- Without `focus`, a surface the handler itself opens still takes the keyboard,
+  as one opened by `shell:show_surface` does.
+
+When the scopes of §2 land, running an action is part of `automation.act`.
+
+```
+hl.bind("SUPER + D", hl.dsp.exec_cmd("mesh-shell action @mesh/dynamic-island launcher"))
+```
+
 ## 5. Testing & tooling consumers
 
 The IPC is the intended substrate for end-to-end shell tests (drive a real

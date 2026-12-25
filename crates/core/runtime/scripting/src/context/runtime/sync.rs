@@ -4,7 +4,7 @@ use mesh_core_elements::VariableStore;
 use mlua::{LuaSerdeExt, Value as LuaValue};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, atomic::Ordering};
+use std::sync::{Arc, Mutex, atomic::Ordering};
 
 /// Record a changed public member for the template-dependency gate.
 ///
@@ -12,7 +12,25 @@ use std::sync::{Arc, atomic::Ordering};
 /// writes touch no template input never rebuilds, so pushing blindly would let
 /// a member that changes every frame grow the list without bound and make the
 /// gate's scan progressively slower.
-pub(super) fn record_changed_public_member(changed: &mut Vec<String>, name: &str) {
+///
+/// Memoized template values that read the member are dropped here, because the
+/// build that consumes the change need not evaluate every expression.
+pub(super) fn record_changed_public_member(
+    changed: &mut Vec<String>,
+    expressions: &Mutex<TemplateExpressionCache>,
+    name: &str,
+) {
+    let mut cache = expressions.lock().unwrap();
+    let TemplateExpressionCache {
+        member_reads,
+        values,
+        ..
+    } = &mut *cache;
+    values.retain(|source, _| {
+        member_reads
+            .get(source)
+            .is_none_or(|reads| reads.iter().all(|read| read != name))
+    });
     if changed.iter().any(|recorded| recorded == name) {
         return;
     }
@@ -337,7 +355,11 @@ impl ScriptContext {
     /// Record a written public member for template patching and mark the
     /// computeds that read it.
     pub(super) fn record_member_change(&mut self, name: &str, delta: Option<Vec<usize>>) {
-        record_changed_public_member(&mut self.changed_public_members, name);
+        record_changed_public_member(
+            &mut self.changed_public_members,
+            &self.template_expression_cache,
+            name,
+        );
         record_changed_items(&mut self.changed_list_items, name, delta);
         self.invalidate_computed_readers(name);
     }
@@ -408,7 +430,11 @@ impl ScriptContext {
                 if let Ok(lua_value) = self.env().get::<LuaValue>(key.as_str()) {
                     if matches!(lua_value, LuaValue::Nil) {
                         if self.state.remove(key) {
-                            record_changed_public_member(&mut self.changed_public_members, key);
+                            record_changed_public_member(
+                                &mut self.changed_public_members,
+                                &self.template_expression_cache,
+                                key,
+                            );
                             record_changed_items(&mut self.changed_list_items, key, None);
                             if let Some(computeds) = &self.computeds {
                                 computeds.invalidate_member(key);
@@ -506,7 +532,11 @@ impl ScriptContext {
                             delta
                         };
                         if self.state.mutation_generation() != generation {
-                            record_changed_public_member(&mut self.changed_public_members, key);
+                            record_changed_public_member(
+                                &mut self.changed_public_members,
+                                &self.template_expression_cache,
+                                key,
+                            );
                             record_changed_items(&mut self.changed_list_items, key, delta);
                             if let Some(computeds) = &self.computeds {
                                 computeds.invalidate_member(key);

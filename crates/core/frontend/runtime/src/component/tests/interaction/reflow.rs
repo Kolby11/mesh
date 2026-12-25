@@ -1582,6 +1582,51 @@ text { font-size: 14px; height: auto; }
     assert_eq!(component.requested_layout_size().0, 0, "the bar still spans");
 }
 
+/// Before its first configure a content-sized root may use the output less its
+/// margins, not the 1px stand-in, which wraps text one word per line.
+#[test]
+fn first_stand_in_paint_sizes_a_fit_root_within_the_output() {
+    let text = "One two three four five six seven eight nine ten eleven twelve thirteen fourteen";
+    let measure = |edge: mesh_core_wayland::Edge, output: (u32, u32)| {
+        let mut component = test_frontend_component(&format!(
+            r#"
+<style>
+.toast {{ width: fit-content; height: fit-content; margin: 0 10px; }}
+text {{ font-size: 14px; height: auto; }}
+</style>
+<template><column class="toast"><text>{text}</text></column></template>
+"#
+        ));
+        component.surface_layout.edge = edge;
+        component.set_initial_style_container_size(output);
+        let mut buffer = PixelBuffer::new(1, 1);
+        component
+            .paint_raster(
+                &default_theme(),
+                SurfaceExtent::padded((0, 0), (1, 1)),
+                &mut buffer,
+                1.0,
+            )
+            .unwrap();
+        component.measured_size.unwrap()
+    };
+    for edge in [mesh_core_wayland::Edge::Top, mesh_core_wayland::Edge::Left] {
+        let (natural, line) = measure(edge, (1920, 1080));
+        assert!(line < 40, "one line of text measured {natural}x{line}");
+        assert!((300..1900).contains(&natural), "{natural}");
+
+        let (narrow, wrapped) = measure(edge, (natural, 1080));
+        assert!(
+            narrow <= natural - 20,
+            "{narrow} leaves room for the margins"
+        );
+        assert!(
+            wrapped.abs_diff(line * 2) <= 1,
+            "{edge:?}: {natural} became {narrow}x{wrapped}, not two lines of {line}"
+        );
+    }
+}
+
 #[test]
 fn a_clamped_dock_label_sizes_to_its_wrapped_lines() {
     let mut component = test_frontend_component(
@@ -1756,4 +1801,118 @@ fn theme_switch_retains_source_rules_and_refreshes_theme_dependencies() {
     component.paint_raster(&first, SurfaceExtent::unpadded(64, 32), &mut buffer, 1.0).unwrap();
     assert!(!component.cached_restyle_state_dependencies.contains(mesh_core_elements::PseudoState::Hovered));
     assert!(!component.cached_restyle_rules_animate);
+}
+
+#[test]
+fn an_absolute_component_root_is_placed_by_its_parent_and_follows_a_prop() {
+    let mut component = test_frontend_component_with_local_components(
+        r#"
+<template>
+  <column class="host">
+    <box class="bar" />
+    <Pin offset={offset} />
+    <box class="bar second" />
+  </column>
+</template>
+<script lang="luau">
+local Pin = require("./components/pin.mesh")
+offset = "5px"
+function move() offset = "90px" end
+</script>
+<style>
+.host { position: relative; width: 200px; height: 100px; padding: 10px; gap: 8px; }
+.bar { width: 100%; height: 20px; }
+</style>
+"#,
+        &[(
+            "Pin",
+            r#"
+<props>{ offset = { type = "string", default = "0px" } }</props>
+<template><box class="badge" style:left={props.offset} /></template>
+<style>.badge { position: absolute; bottom: 0; width: 25%; height: 12px; }</style>
+"#,
+        )],
+        audio_network_catalog(),
+        &[],
+    );
+    let theme = mesh_core_theme::default_theme();
+    let mut buffer = PixelBuffer::new(200, 100);
+    let extent = SurfaceExtent::unpadded(200, 100);
+    let mut check = |component: &mut FrontendSurfaceComponent, left: f32| {
+        component.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+        let tree = component.last_tree.as_ref().unwrap();
+        let badge = first_node_by_class(tree, "badge").unwrap().layout;
+        assert_eq!((badge.x, badge.y, badge.width, badge.height), (left, 88.0, 50.0, 12.0));
+        assert_eq!(first_node_by_class(tree, "second").unwrap().layout.y, 38.0);
+    };
+    check(&mut component, 5.0);
+    component.call_namespaced_handler("move", &[]).unwrap();
+    check(&mut component, 90.0);
+}
+
+#[test]
+fn a_size_bound_on_a_component_root_moves_its_siblings_when_it_changes_alone() {
+    let mut component = test_frontend_component_with_local_components(
+        r#"
+<template><row class="host"><Pin span={span} /><box class="after" /></row></template>
+<script lang="luau">
+local Pin = require("./components/pin.mesh")
+span = "20px"
+function grow() span = "70px" end
+</script>
+<style>.host { width: 200px; height: 40px; gap: 0; } .after { width: 10px; height: 10px; }</style>
+"#,
+        &[(
+            "Pin",
+            r#"
+<props>{ span = { type = "string", default = "0px" } }</props>
+<template><box class="pin" style:width={props.span} /></template>
+<style>.pin { height: 12px; flex-shrink: 0; }</style>
+"#,
+        )],
+        audio_network_catalog(),
+        &[],
+    );
+    let theme = mesh_core_theme::default_theme();
+    let mut buffer = PixelBuffer::new(200, 40);
+    let extent = SurfaceExtent::unpadded(200, 40);
+    let mut check = |component: &mut FrontendSurfaceComponent, span: f32| {
+        component.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+        let tree = component.last_tree.as_ref().unwrap();
+        assert_eq!(first_node_by_class(tree, "pin").unwrap().layout.width, span);
+        assert_eq!(first_node_by_class(tree, "after").unwrap().layout.x, span);
+    };
+    check(&mut component, 20.0);
+    component.call_namespaced_handler("grow", &[]).unwrap();
+    check(&mut component, 70.0);
+}
+
+#[test]
+fn a_measure_in_ch_holds_that_many_characters() {
+    let lines = |text: &str, output_scale: f32| {
+        let mut component = test_frontend_component(&format!(
+            r#"
+<style>
+text {{ font-family: "DejaVu Sans Mono", monospace; font-size: 15px; line-height: 1; height: auto; max-width: 20ch; }}
+</style>
+<template><column><text>{text}</text></column></template>
+"#
+        ));
+        let mut buffer =
+            PixelBuffer::new((600.0 * output_scale) as u32, (100.0 * output_scale) as u32);
+        component
+            .paint_raster(
+                &default_theme(),
+                SurfaceExtent::unpadded(600, 100),
+                &mut buffer,
+                output_scale,
+            )
+            .unwrap();
+        let node = node_by_mesh_key(component.last_tree.as_ref().unwrap(), "root/0/0");
+        (node.layout.height / 15.0).round() as u32
+    };
+    for scale in [1.0, 1.5] {
+        assert_eq!(lines("ten chars, ten chars", scale), 1);
+        assert_eq!(lines("ten chars, ten chars!", scale), 2);
+    }
 }

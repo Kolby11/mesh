@@ -196,8 +196,7 @@ module.
 
 ## 5. Resolution order
 
-For `<icon name="X"/>` inside module `<id>` (steps 1–6 shipped in outline;
-step 5 is **target**):
+For `<icon name="X"/>` inside module `<id>` (steps 1–7 shipped):
 
 1. **User per-module override** — `<id>.icons.overrides.X`.
 2. **Author override** — manifest `icons.overrides.X`.
@@ -211,6 +210,10 @@ step 5 is **target**):
    (`network-wireless-signal-weak` → `network-wireless-signal` →
    `network-wireless` → `network`). A pack covering only base names still
    renders something semantically close for long-tail requests.
+   Each name is followed by its canonical alias where one exists
+   (`network-wireless` ↔ `wifi`). `mesh-shell resources coverage` uses the same
+   names and the same per-module vocabularies, so it reports no gap for a name
+   a mapping in the chain serves.
 6. **System hicolor fallback** — bare-name XDG lookup.
 7. **Built-in missing-icon glyph** — embedded SVG; always renders; one
    warning per `(module, name)`.

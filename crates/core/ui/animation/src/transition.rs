@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use mesh_core_elements::{
     BoxShadow, Corners, Dimension, Edges, NodeId, TextShadow, TransitionProperties,
     TransitionStyle, VisualFilter, WidgetNode,
-    style::{BorderColors, Color, ComputedStyle, Visibility},
+    style::{BorderColors, Color, ColorInterpolation, ComputedStyle, Visibility},
 };
 
 use super::easing::{Easing, apply_easing, step_count};
@@ -60,6 +60,8 @@ pub struct AnimatableStyle {
     pub inset_bottom: Option<f32>,
     pub inset_left: Option<f32>,
     pub visibility: Visibility,
+    /// How colors mix; the style being moved toward decides.
+    pub color_interpolation: ColorInterpolation,
 }
 
 impl AnimatableStyle {
@@ -114,6 +116,7 @@ impl AnimatableStyle {
             inset_bottom: s.inset_bottom,
             inset_left: s.inset_left,
             visibility: s.visibility,
+            color_interpolation: s.color_interpolation,
         }
     }
 
@@ -363,6 +366,7 @@ impl AnimatableStyle {
             // value that was actually displayed. `lerp_visibility` keeps this
             // snapshot visible during an exit until the transition endpoint.
             visibility: previous.visibility,
+            color_interpolation: desired.color_interpolation,
         }
     }
 
@@ -490,6 +494,7 @@ fn pick<T>(use_previous: bool, previous: T, desired: T) -> T {
 
 impl Interpolate for AnimatableStyle {
     fn lerp(self, other: Self, progress: f32) -> Self {
+        let mix = |from: Color, to: Color| other.color_interpolation.mix(from, to, progress);
         Self {
             containing_block: other.containing_block,
             used_width: self.used_width.lerp(other.used_width, progress),
@@ -497,9 +502,14 @@ impl Interpolate for AnimatableStyle {
             border_radius: self.border_radius.lerp(other.border_radius, progress),
             border_width: self.border_width.lerp(other.border_width, progress),
             opacity: self.opacity.lerp(other.opacity, progress),
-            background_color: self.background_color.lerp(other.background_color, progress),
-            border_color: self.border_color.lerp(other.border_color, progress),
-            color: self.color.lerp(other.color, progress),
+            background_color: mix(self.background_color, other.background_color),
+            border_color: BorderColors {
+                top: mix(self.border_color.top, other.border_color.top),
+                right: mix(self.border_color.right, other.border_color.right),
+                bottom: mix(self.border_color.bottom, other.border_color.bottom),
+                left: mix(self.border_color.left, other.border_color.left),
+            },
+            color: mix(self.color, other.color),
             icon_fill: lerp_icon_axis(self.icon_fill, other.icon_fill, progress),
             icon_weight: lerp_icon_axis(self.icon_weight, other.icon_weight, progress),
             icon_grade: lerp_icon_axis(self.icon_grade, other.icon_grade, progress),
@@ -517,7 +527,10 @@ impl Interpolate for AnimatableStyle {
             padding: self.padding.lerp(other.padding, progress),
             margin: self.margin.lerp(other.margin, progress),
             transform: self.transform.lerp(other.transform, progress),
-            box_shadow: lerp_box_shadow(self.box_shadow, other.box_shadow, progress),
+            box_shadow: BoxShadow {
+                color: mix(self.box_shadow.color, other.box_shadow.color),
+                ..lerp_box_shadow(self.box_shadow, other.box_shadow, progress)
+            },
             // A shadow that leaves or joins `currentColor` interpolates its
             // sampled color and follows `color` again once it arrives.
             box_shadow_follows_color: if progress >= 1.0 {
@@ -525,7 +538,10 @@ impl Interpolate for AnimatableStyle {
             } else {
                 self.box_shadow_follows_color && other.box_shadow_follows_color
             },
-            text_shadow: lerp_text_shadow(self.text_shadow, other.text_shadow, progress),
+            text_shadow: TextShadow {
+                color: mix(self.text_shadow.color, other.text_shadow.color),
+                ..lerp_text_shadow(self.text_shadow, other.text_shadow, progress)
+            },
             filter: lerp_visual_filter(self.filter, other.filter, progress),
             backdrop_filter: lerp_visual_filter(
                 self.backdrop_filter,
@@ -543,6 +559,7 @@ impl Interpolate for AnimatableStyle {
             inset_bottom: lerp_option_f32(self.inset_bottom, other.inset_bottom, progress),
             inset_left: lerp_option_f32(self.inset_left, other.inset_left, progress),
             visibility: lerp_visibility(self.visibility, other.visibility, progress),
+            color_interpolation: other.color_interpolation,
         }
     }
 }
@@ -1502,6 +1519,42 @@ mod tests {
     }
 
     #[test]
+    fn transitions_mix_colors_in_the_authored_method() {
+        let red = Color { r: 255, g: 0, b: 0, a: 255 };
+        let method = ColorInterpolation::from_css("in oklch longer hue").unwrap();
+        let mut node = WidgetNode::new("box");
+        node.computed_style.color_interpolation = method;
+        node.computed_style.background_color = Color::TRANSPARENT;
+        node.computed_style.border_color.left = Color::BLACK;
+        node.computed_style.transitions = [TransitionStyle {
+            duration_ms: 100,
+            easing: mesh_core_elements::TransitionEasing::Linear,
+            properties: TransitionProperties::all(),
+            ..Default::default()
+        }]
+        .into();
+        let desired = AnimatableStyle::from_node(&node);
+        let previous = AnimatableStyle {
+            background_color: red,
+            border_color: BorderColors::all(red),
+            color_interpolation: ColorInterpolation::Auto,
+            ..desired
+        };
+        let mut animator = TransitionAnimator::new();
+        let start = Instant::now();
+        let key = node.id;
+        animator.step_node(key, &mut node, previous, start);
+        let halfway = start + Duration::from_millis(50);
+        let shown = animator.displayed_style(key, halfway, desired).unwrap();
+        assert_eq!(shown.background_color, method.mix(red, Color::TRANSPARENT, 0.5));
+        assert_eq!(shown.border_color.left, method.mix(red, Color::BLACK, 0.5));
+        let end = start + Duration::from_millis(100);
+        let shown = animator.displayed_style(key, end, desired).unwrap();
+        assert!(!animator.step_node(key, &mut node, shown, end));
+        assert_eq!(AnimatableStyle::from_node(&node), desired);
+    }
+
+    #[test]
     fn repeated_reversals_shorten_by_eased_distance() {
         let mut node = WidgetNode::new("box");
         node.computed_style.opacity = 1.0;
@@ -2048,6 +2101,7 @@ mod tests {
             inset_bottom: None,
             inset_left: None,
             visibility: Visibility::Visible,
+            color_interpolation: ColorInterpolation::Auto,
         };
         let to = AnimatableStyle {
             opacity: 1.0,

@@ -105,6 +105,54 @@ fn selection_clipboard_returns_visible_selected_text_for_ctrl_c() {
 }
 
 #[test]
+fn a_copy_takes_the_characters_the_tracked_text_shows_selected() {
+    let copied = |letter_spacing: f32| {
+        let mut component = test_frontend_component("<template><box /></template>");
+        let mut text = text_node("root/0", 0.0, 0.0, 600.0, 40.0, true);
+        text.computed_style.letter_spacing = letter_spacing;
+        text.computed_style.text_transform = mesh_core_elements::style::TextTransform::Uppercase;
+        component.last_tree = Some(root_with(vec![text]));
+        let point = |x| TextSelectionPoint {
+            node_key: "root/0".into(),
+            x,
+            y: 4.0,
+        };
+        component.selection = Some(TextSelectionState {
+            anchor: point(0.0),
+            focus: point(100.0),
+            dragging: false,
+        });
+        let requests = component
+            .handle_input(
+                &default_theme(),
+                640,
+                160,
+                ComponentInput::KeyPressed {
+                    key: "c".into(),
+                    modifiers: KeyModifiers {
+                        ctrl: true,
+                        shift: false,
+                        alt: false,
+                    },
+                },
+            )
+            .unwrap();
+        match requests.as_slice() {
+            [CoreRequest::WriteClipboard { text }] => text.clone(),
+            other => panic!("expected one copy, got {other:?}"),
+        }
+    };
+
+    let (plain, tracked) = (copied(0.0), copied(20.0));
+    assert!("SELECTABLE TEXT".starts_with(&plain), "{plain}");
+    assert!(plain.starts_with(&tracked), "{plain} then {tracked}");
+    assert!(
+        tracked.len() <= 5 && tracked.len() < plain.len(),
+        "20px after each character leaves room for few in 100px: {tracked}"
+    );
+}
+
+#[test]
 fn selection_clipboard_rejects_clipped_text_payloads() {
     let mut component = test_frontend_component("<template><box /></template>");
     let mut clipped = text_node("root/0", 0.0, 0.0, 80.0, 20.0, true);

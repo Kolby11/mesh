@@ -245,35 +245,7 @@ fn resource_explanation_snapshot(
             let pack = icon_packs
                 .iter()
                 .find(|pack| &pack.module_id == module_id)?;
-            let mut mappings = pack
-                .mappings
-                .iter()
-                .map(
-                    |(semantic_name, mapping)| mesh_core_resources::ResourceMappingExplanation {
-                        semantic_name: semantic_name.clone(),
-                        target: mapping.target.clone(),
-                        multicolor: mapping.multicolor,
-                        owner_module: pack.module_id.clone(),
-                        fallback_stage: "pack-chain".into(),
-                    },
-                )
-                .collect::<Vec<_>>();
-            mappings.extend(
-                pack.vocabularies
-                    .iter()
-                    .flat_map(|(owner, owner_mappings)| {
-                        owner_mappings.iter().map(move |(semantic_name, mapping)| {
-                            mesh_core_resources::ResourceMappingExplanation {
-                                semantic_name: format!("{owner}:{semantic_name}"),
-                                target: mapping.target.clone(),
-                                multicolor: mapping.multicolor,
-                                owner_module: pack.module_id.clone(),
-                                fallback_stage: "vocabulary-chain".into(),
-                            }
-                        })
-                    }),
-            );
-            mappings.sort_by(|left, right| left.semantic_name.cmp(&right.semantic_name));
+            let mappings = pack.mapping_explanations();
 
             let mut assets = Vec::new();
             for (alias, font) in &pack.font_aliases {

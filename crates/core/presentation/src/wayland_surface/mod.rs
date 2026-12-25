@@ -6,6 +6,8 @@
 
 mod backend;
 mod handlers;
+mod keyboard_hold;
+mod outside_dismissal;
 mod popup;
 mod session_lock;
 mod state;
@@ -15,7 +17,9 @@ pub use backend::{
     SurfaceExtent, SurfaceExtentError, SurfacePadding, UnmeasuredSize, WaylandSurfaceBackend,
 };
 pub use state::PresentationSample;
-pub use popup::{PopupAnchor, PopupConfig, PopupConstraint, PopupGravity, PopupPlacement};
+pub use popup::{
+    PlacedPopup, PopupAnchor, PopupConfig, PopupConstraint, PopupGravity, PopupPlacement,
+};
 
 use crate::dev_window::{DevWindowEvent, DevWindowKeyEvent, KeyMods};
 use crate::{

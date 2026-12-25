@@ -113,6 +113,53 @@ fn invalid_keybind_declaration_is_rejected() {
 }
 
 #[test]
+fn combined_keybind_trigger_key_is_rejected() {
+    for key in ["ctrl+Tab", "Shift+F1"] {
+        let input = format!(
+            r#"{{
+  "name": "@mesh/panel",
+  "version": "0.1.0",
+  "mesh": {{
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "keybinds": {{
+      "next": {{
+        "trigger": {{ "kind": "shortcut", "key": "{key}" }}
+      }}
+    }}
+  }}
+}}"#
+        );
+
+        let err = crate::package::ModuleManifest::from_json_str(&input).unwrap_err();
+
+        assert!(
+            err.to_string().contains("use \"modifiers\""),
+            "{key}: {err}"
+        );
+    }
+}
+
+#[test]
+fn plus_key_with_modifiers_is_accepted() {
+    let input = r#"{
+  "name": "@mesh/panel",
+  "version": "0.1.0",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "keybinds": {
+      "zoom_in": {
+        "trigger": { "kind": "shortcut", "key": "+", "modifiers": ["ctrl"] }
+      }
+    }
+  }
+}"#;
+
+    crate::package::ModuleManifest::from_json_str(input).unwrap();
+}
+
+#[test]
 fn parses_canonical_module_json_module_manifest() {
     let dir = std::env::temp_dir().join(format!("mesh-canonical-module-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -439,6 +486,7 @@ fn manifest_with_dependencies(
         },
         accessibility: None,
         keybinds: KeybindsSection::default(),
+        actions: Default::default(),
         i18n: None,
         theme: None,
         service: None,

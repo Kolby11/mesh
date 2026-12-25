@@ -24,6 +24,19 @@ fn ellipsis_cache() -> &'static Mutex<ByteLruCache<u64, EllipsisCacheEntry>> {
     })
 }
 
+/// The device pixels text wraps and truncates at in a content box `width`
+/// wide. Layout measures at the logical size and paint shapes at the device
+/// size, so text that fills its box exactly can come out a rounding error
+/// wider; without this slack it would wrap or lose its end.
+pub(in crate::surface) fn text_room(width: f32) -> f32 {
+    const ROUNDING_SLACK: f32 = 0.05;
+    if width > 0.0 {
+        width + ROUNDING_SLACK
+    } else {
+        0.0
+    }
+}
+
 pub(super) fn display_text_style(style: &DisplayPaintStyle, scale: f32) -> TextPaintStyle<'_> {
     TextPaintStyle {
         font_family: &style.font_family,
@@ -998,7 +1011,7 @@ impl FrontendRenderEngine {
 
         let inset = style.padding.plus(style.border_width);
         let tx = x + (inset.left * scale) as i32;
-        let inner_width = ((node.paint_width() - inset.horizontal()) * scale).max(0.0);
+        let inner_width = text_room((node.paint_width() - inset.horizontal()) * scale);
         let text_style = display_text_style(style, scale);
         let effective_align =
             if style.text_direction == TextDirection::Rtl && style.text_align == TextAlign::Left {

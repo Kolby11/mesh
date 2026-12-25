@@ -13,7 +13,9 @@ use crate::display_list::DisplayMaterial;
 use super::ClipRect;
 
 const MAX_SOURCE_BYTES: usize = 2048;
-const MAX_LAYER_PIXELS: i64 = 4 * 1024 * 1024;
+/// One 8K output. A layer covers only the box's visible part, so every box
+/// on a supported output fits.
+const MAX_LAYER_PIXELS: f32 = 7680.0 * 4320.0;
 const MATERIAL_CACHE_ENTRIES: usize = 32;
 
 #[derive(Debug, Clone)]
@@ -58,8 +60,7 @@ impl PainterMaterial {
         let height = i64::from(self.bounds.height);
         if width <= 0
             || height <= 0
-            || width * height > MAX_LAYER_PIXELS
-            || crop.width() * crop.height() > MAX_LAYER_PIXELS as f32
+            || crop.width() * crop.height() > MAX_LAYER_PIXELS
         {
             return Err("Material box exceeds the offscreen pixel limit".into());
         }
@@ -221,6 +222,30 @@ mod tests {
         assert!((50..=52).contains(&tinted[2]), "{tinted:?}");
         assert_eq!(tinted[3], 255);
         assert_eq!(pixel(&buffer, 30, 8), [0; 4]);
+    }
+
+    #[test]
+    fn full_screen_and_partly_offscreen_boxes_keep_their_material() {
+        let engine = FrontendRenderEngine::new();
+        for (output, layout) in [
+            ((2880, 1800), (0.0, 0.0, 2880.0, 1800.0)),
+            ((64, 48), (-3000.0, -3000.0, 9000.0, 9000.0)),
+        ] {
+            let mut root = material_tree("return half4(0, 1, 0, 1);");
+            root.children.clear();
+            root.layout = LayoutRect {
+                x: layout.0,
+                y: layout.1,
+                width: layout.2,
+                height: layout.3,
+            };
+            let mut buffer = PixelBuffer::new(output.0, output.1);
+            engine.render_tree(&root, &mut buffer, 1.0);
+            assert!(engine.painter_diagnostics().is_empty(), "{output:?}");
+            let corner = (output.0 as usize - 1, output.1 as usize - 1);
+            assert_eq!(pixel(&buffer, 0, 0), [0, 255, 0, 255], "{output:?}");
+            assert_eq!(pixel(&buffer, corner.0, corner.1), [0, 255, 0, 255], "{output:?}");
+        }
     }
 
     #[test]

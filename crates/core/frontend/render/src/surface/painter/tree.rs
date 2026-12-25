@@ -2162,6 +2162,7 @@ fn vertical_style_gradient(colors: &[Color]) -> mesh_core_elements::style::Style
                 position: index as f32 / last,
             })
             .collect(),
+        interpolation: None,
     }
 }
 

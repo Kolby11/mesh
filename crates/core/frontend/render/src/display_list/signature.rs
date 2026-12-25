@@ -246,7 +246,7 @@ pub(super) fn hash_batch_material(
         DisplayPrimitiveSlot::Icon => {
             hash_color(node.computed_style.color, hasher);
             node.computed_style.font_family.hash(hasher);
-            node.computed_style.font_size.to_bits().hash(hasher);
+            node.computed_style.used_font_size().to_bits().hash(hasher);
             node.computed_style.font_weight.hash(hasher);
             std::mem::discriminant(&node.computed_style.font_style).hash(hasher);
             node.computed_style.icon_fill.map(f32::to_bits).hash(hasher);
@@ -286,13 +286,16 @@ pub(super) fn hash_generic_batch_material(node: &WidgetNode, hasher: &mut Displa
 pub(super) fn hash_text_batch_material(node: &WidgetNode, hasher: &mut DisplaySignatureHasher) {
     hash_color(node.computed_style.color, hasher);
     node.computed_style.font_family.hash(hasher);
-    node.computed_style.font_size.to_bits().hash(hasher);
+    node.computed_style.used_font_size().to_bits().hash(hasher);
     node.computed_style.font_weight.hash(hasher);
     std::mem::discriminant(&node.computed_style.font_style).hash(hasher);
     node.computed_style.letter_spacing.to_bits().hash(hasher);
     node.computed_style.text_transform.hash(hasher);
     node.computed_style.font_feature_settings.hash(hasher);
-    node.computed_style.line_height.to_bits().hash(hasher);
+    node.computed_style
+        .used_line_height()
+        .to_bits()
+        .hash(hasher);
     std::mem::discriminant(&node.computed_style.text_align).hash(hasher);
     std::mem::discriminant(&node.computed_style.text_direction).hash(hasher);
     std::mem::discriminant(&node.computed_style.white_space).hash(hasher);

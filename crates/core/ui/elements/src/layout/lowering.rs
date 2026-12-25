@@ -35,11 +35,11 @@ impl TextMeasureData {
                 .map(|content| Arc::<str>::from(node.shaped_text(content).as_ref()))
                 .unwrap_or_default(),
             font_family: node.computed_style.font_family.clone(),
-            font_size: node.computed_style.font_size,
+            font_size: node.computed_style.used_font_size(),
             font_weight: node.computed_style.font_weight,
             font_style: node.computed_style.font_style,
             letter_spacing: node.computed_style.letter_spacing,
-            line_height: node.computed_style.line_height,
+            line_height: node.computed_style.used_line_height(),
             text_direction: node.computed_style.text_direction,
             white_space: node.computed_style.white_space,
             max_lines: node.computed_style.text_line_limit(),
@@ -133,7 +133,7 @@ fn input_line_min_height(node: &WidgetNode) -> Option<f32> {
     if node.tag != "input" || !matches!(style.height, Dimension::Auto) {
         return None;
     }
-    let line = style.font_size.max(1.0) * style.line_height.max(1.0);
+    let line = style.used_font_size().max(1.0) * style.used_line_height().max(1.0);
     let line_box = line
         + style.padding.top
         + style.padding.bottom
@@ -184,10 +184,12 @@ pub(super) fn item_taffy_style(
 /// Give a component wrapper the outer box of its root: the root's size
 /// constraints, margins and flex-item properties resolve against the
 /// wrapper's parent, as they would if the root were that parent's child. An
-/// out-of-flow root leaves the wrapper's own style in place.
+/// out-of-flow root takes its wrapper out of flow with it, placed by the
+/// root's insets; a relative root keeps its insets, which only offset it.
 pub(super) fn hoist_component_root(wrapper: &mut taffy_style::Style, root: &taffy_style::Style) {
     if root.position == taffy_style::Position::Absolute {
-        return;
+        wrapper.position = root.position;
+        wrapper.inset = root.inset;
     }
     if root.display == taffy_style::Display::None {
         wrapper.display = taffy_style::Display::None;
@@ -214,10 +216,16 @@ pub(super) fn hoist_component_root(wrapper: &mut taffy_style::Style, root: &taff
 }
 
 /// Size a component root to exactly its wrapper, whose outer box already
-/// carries the root's own constraints.
+/// carries the root's own constraints and placement.
 pub(super) fn fill_component_wrapper(root: &mut taffy_style::Style) {
     if root.position == taffy_style::Position::Absolute {
-        return;
+        root.position = taffy_style::Position::Relative;
+        root.inset = TaffyRect {
+            left: taffy_style::LengthPercentageAuto::auto(),
+            right: taffy_style::LengthPercentageAuto::auto(),
+            top: taffy_style::LengthPercentageAuto::auto(),
+            bottom: taffy_style::LengthPercentageAuto::auto(),
+        };
     }
     let auto = taffy_style::Dimension::auto();
     let zero = taffy_style::Dimension::length(0.0);

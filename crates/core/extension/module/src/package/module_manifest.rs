@@ -266,6 +266,7 @@ impl ModuleManifest {
             },
             accessibility: mesh.accessibility,
             keybinds: effective_keybinds,
+            actions: mesh.contributes.actions,
             i18n,
             theme: manifest_theme,
             service: None,
@@ -874,6 +875,16 @@ impl MeshModuleSection {
             .keybinds
             .validate_at("mesh.contributes.keybinds")
             .map_err(ModuleManifestError::Validation)?;
+        if !self.contributes.actions.is_empty() && self.kind != ModuleKind::Ui {
+            return Err(ModuleManifestError::Validation(
+                "mesh.contributes.actions is only supported for ui modules".into(),
+            ));
+        }
+        for (action_id, action) in &self.contributes.actions {
+            action
+                .validate(action_id, "mesh.contributes.actions")
+                .map_err(ModuleManifestError::Validation)?;
+        }
         for provided in self.implementations() {
             provided.validate()?;
         }
@@ -919,12 +930,28 @@ impl MeshModuleSection {
     ) -> Vec<ModuleManifestDiagnostic> {
         let mut diagnostics = Vec::new();
 
-        for (action_id, action) in &self.effective_keybinds().actions {
-            for (field, value) in [
-                ("label", action.label.as_ref()),
+        let keybinds = self
+            .effective_keybinds()
+            .actions
+            .iter()
+            .map(|(action_id, action)| {
+                let fields = [
+                    ("label", action.label.as_ref()),
+                    ("description", action.description.as_ref()),
+                    ("category", action.category.as_ref()),
+                ];
+                ("keybinds", action_id, fields)
+            });
+        let actions = self.contributes.actions.iter().map(|(action_id, action)| {
+            let fields = [
+                ("label", Some(&action.label)),
                 ("description", action.description.as_ref()),
-                ("category", action.category.as_ref()),
-            ] {
+                ("category", None),
+            ];
+            ("actions", action_id, fields)
+        });
+        for (bucket, action_id, fields) in keybinds.chain(actions) {
+            for (field, value) in fields {
                 let Some(value) = value else {
                     continue;
                 };
@@ -932,7 +959,7 @@ impl MeshModuleSection {
                     continue;
                 }
 
-                let field_path = format!("mesh.contributes.keybinds.{action_id}.{field}");
+                let field_path = format!("mesh.contributes.{bucket}.{action_id}.{field}");
                 let key = value.fallback_text();
                 diagnostics.push(ModuleManifestDiagnostic::warning(
                     path,
@@ -1822,6 +1849,7 @@ impl MeshProvides {
             libraries: self.libraries.clone(),
             components: self.components.clone(),
             keybinds: manifest::KeybindsSection::default(),
+            actions: Default::default(),
         }
         .validate()
     }
@@ -1870,6 +1898,8 @@ pub struct MeshContributes {
     pub components: std::collections::BTreeMap<String, ComponentExportContribution>,
     #[serde(default)]
     pub keybinds: manifest::KeybindsSection,
+    #[serde(default)]
+    pub actions: std::collections::BTreeMap<String, manifest::ActionContribution>,
 }
 
 impl MeshContributes {

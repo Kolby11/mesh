@@ -3,7 +3,9 @@
 -- Reads the Lua config, not the compositor: `hyprctl binds` has no section
 -- titles. A `--##! Name` comment starts a section; an `hl.bind(...)` or
 -- `replace_bind(...)` call (it may span lines) becomes a row when its options carry a `description`.
--- Undescribed binds are left out, as they are in a cheatsheet.
+-- Undescribed binds are left out, as they are in a cheatsheet. The files are
+-- read in the order Hyprland loads them, so an `hl.unbind(...)` or
+-- `replace_bind(...)` drops the rows an earlier bind of its chord added.
 
 local HOME_SCRIPT = "printf '%s' \"$HOME\""
 local FILES = { "/.config/hypr/hyprland/keybinds.lua", "/.config/hypr/custom/keybinds.lua", "/.config/hypr/mesh/generated.lua" }
@@ -40,15 +42,41 @@ local function chord(text)
     return mods, key
 end
 
+-- One spelling per chord: Hyprland ignores case and the order of modifiers.
+local function chord_id(text)
+    local mods, key = chord(text)
+    for index, mod in mods do
+        mods[index] = mod == "Control" and "Ctrl" or mod
+    end
+    table.sort(mods)
+    mods[#mods + 1] = key:lower()
+    return table.concat(mods, "+")
+end
+
 local function parse(source)
     local sections, by_name = {}, {}
+    local chords = {}
     local current = "Uncategorised"
     local pending, open = nil, 0
 
+    local function drop(id)
+        for _, row in chords[id] or {} do
+            table.remove(row.section.binds, table.find(row.section.binds, row.bind))
+        end
+        chords[id] = nil
+    end
+
     local function add(call)
-        local keys = call:match("^[%w_%.]*bind%(%s*\"([^\"]*)\"")
+        local name, keys = call:match("^([%w_%.]*bind)%(%s*\"([^\"]*)\"")
+        if not keys then
+            return
+        end
+        local id = chord_id(keys)
+        if name == "replace_bind" or name:match("unbind$") then
+            drop(id)
+        end
         local comment = call:match("description%s*=%s*\"([^\"]*)\"")
-        if not keys or not comment then
+        if not comment then
             return
         end
         local prefix = current .. ": "
@@ -62,7 +90,10 @@ local function parse(source)
             by_name[current] = section
             sections[#sections + 1] = section
         end
-        section.binds[#section.binds + 1] = { mods = mods, key = key, comment = comment }
+        local bind = { mods = mods, key = key, comment = comment }
+        section.binds[#section.binds + 1] = bind
+        chords[id] = chords[id] or {}
+        table.insert(chords[id], { section = section, bind = bind })
     end
 
     for line in source:gmatch("[^\n]*") do
@@ -88,7 +119,13 @@ local function parse(source)
             end
         end
     end
-    return sections
+    local filled = {}
+    for _, section in sections do
+        if #section.binds > 0 then
+            filled[#filled + 1] = section
+        end
+    end
+    return filled
 end
 
 local function resolve_paths()

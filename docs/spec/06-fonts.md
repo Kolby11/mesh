@@ -65,6 +65,39 @@ same way they consume every other design value:
 - A value matching an installed family name verbatim (`font-family: Inter`)
   selects that family ahead of role lookup in the pack chain.
 
+### 3.1 Metrics, measures and spacing
+
+**Status: shipped.** Measuring and painting shape text with one set of
+inputs, so everything below changes both alike.
+
+| Style | Accepts | Meaning |
+| --- | --- | --- |
+| `width`, `height`, `min-*`, `max-*` | `em`, `ch`, `ex` | `ch` is the advance of the font's `0`, `ex` the height of its `x`, `em` the font size. |
+| `letter-spacing` | px, `em`, `ch`, `ex`, `normal` | Added after every character, the last one included. Children inherit the resolved length, as in CSS. |
+| `line-height` | a number | Line distance as a multiple of `font-size`, never less than 1. A unit is ignored: `20px` means 20 times. |
+| `font-size-adjust` | `none`, a number | Draws text at the size whose x-height is that share of `font-size`; inherited. The line distance stays that of the authored size, down to one adjusted font size. |
+| `font-feature-settings`, `font-features` | OpenType tags | `"kern" 0` turns kerning off, `"tnum"` gives digits one width. A font without a feature ignores it. |
+
+```css
+.prose   { max-width: 60ch; line-height: 1.5; }
+.counter { font-feature-settings: "tnum"; }
+.caps    { text-transform: uppercase; letter-spacing: 0.08em; }
+```
+
+- **Readable text.** Keep running text to 45–75 `ch`. A `ch` width is rounded
+  up to a whole pixel, so `20ch` of a monospace font holds 20 characters. In a
+  proportional font `0` is usually wider than the average letter, so a line
+  holds more characters than its `ch` count.
+- **Kerning is on by default**; no style is needed for it.
+- **Metrics come from the face the text is drawn with**, after aliases and
+  fallback, and follow the interface and text scale. A font without a stored
+  x-height is measured from its `x`; one without either glyph counts half the
+  font size for `ch` and `ex`. A changed font restyles the surface.
+- **Baselines.** `align-items` aligns boxes; there is no baseline value. Texts
+  of different sizes, and icons that are not symmetric, need an authored offset.
+
+`em` also works in `gap`. Padding, margins and `flex-basis` take px only.
+
 ## 4. Font-pack module shape
 
 ```json

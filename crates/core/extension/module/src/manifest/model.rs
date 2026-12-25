@@ -5,7 +5,7 @@ use mesh_core_surface_policy::{
 };
 use mesh_core_theme::TokenValue;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// The normalized contents of a module manifest, regardless of source format.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -23,6 +23,9 @@ pub struct Manifest {
     pub accessibility: Option<AccessibilitySection>,
     #[serde(default)]
     pub keybinds: KeybindsSection,
+    /// Actions another process may invoke by id, keyed by that id.
+    #[serde(default)]
+    pub actions: BTreeMap<String, ActionContribution>,
     #[serde(default)]
     pub i18n: Option<I18nSection>,
     #[serde(default)]
@@ -559,6 +562,7 @@ impl KeybindAction {
                     "{field_path}.{action_id}.localized_triggers cannot contain empty locale ids"
                 ));
             }
+            trigger.validate_single_key(action_id, field_path)?;
             trigger.validate_modifiers(action_id, field_path)?;
         }
         Ok(())
@@ -588,6 +592,62 @@ fn validate_optional_keybind_text(
         value.validate(&format!("{field_path}.{action_id}.{field}"))?;
     }
     Ok(())
+}
+
+/// One `mesh.contributes.actions` entry: a function of the module's entry
+/// component that another process may call by action id.
+///
+/// The declaration is the whole public surface. A caller names the action and
+/// supplies nothing else, so `handler` only ever receives `args`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ActionContribution {
+    pub label: LocalizedText,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<LocalizedText>,
+    pub handler: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<serde_json::Value>,
+    /// Show the surface if it is hidden and give it the keyboard once the
+    /// handler ran, unless the handler returned `false`.
+    #[serde(default)]
+    pub focus: bool,
+}
+
+impl ActionContribution {
+    pub fn validate(&self, action_id: &str, field_path: &str) -> Result<(), String> {
+        let mut id = action_id.bytes();
+        // ':' separates the surface from the action in the IPC command.
+        if !id.next().is_some_and(|first| first.is_ascii_lowercase())
+            || !id.all(|byte| {
+                byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-')
+            })
+        {
+            return Err(format!(
+                "{field_path} id '{action_id}' must start with a lowercase letter and contain \
+                 only lowercase letters, digits, '-' and '_'"
+            ));
+        }
+        let mut handler = self.handler.bytes();
+        if !handler
+            .next()
+            .is_some_and(|first| first.is_ascii_alphabetic() || first == b'_')
+            || !handler.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        {
+            return Err(format!(
+                "{field_path}.{action_id}.handler '{}' must be the name of a script function",
+                self.handler
+            ));
+        }
+        self.label
+            .validate(&format!("{field_path}.{action_id}.label"))?;
+        validate_optional_keybind_text(
+            action_id,
+            field_path,
+            "description",
+            self.description.as_ref(),
+        )
+    }
 }
 
 /// A key with its modifiers. `"key": "ctrl+Tab"` and
@@ -661,7 +721,21 @@ impl KeybindTrigger {
             }
         }
 
+        self.validate_single_key(action_id, field_path)?;
         self.validate_modifiers(action_id, field_path)
+    }
+
+    fn validate_single_key(&self, action_id: &str, field_path: &str) -> Result<(), String> {
+        if self
+            .key
+            .as_ref()
+            .is_some_and(|key| key.trim().len() > 1 && key.contains('+'))
+        {
+            return Err(format!(
+                "{field_path}.{action_id}.trigger.key must be a single key; use \"modifiers\" for combinations such as ctrl"
+            ));
+        }
+        Ok(())
     }
 
     fn validate_modifiers(&self, action_id: &str, field_path: &str) -> Result<(), String> {

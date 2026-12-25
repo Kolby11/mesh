@@ -428,6 +428,9 @@ removed, so each row keeps its identity and state. The loop variable
 shadows a script local or global of the same name inside the loop body, as in
 Lua.
 
+Siblings that follow an `{#if}` keep their identity, and so their focus and typed
+text, when the block switches branch or changes how many nodes it emits.
+
 ```xml
 {#if devices and #devices > 0}
   {#for device in devices key={device.id}}
@@ -835,6 +838,7 @@ Common event attributes:
 | `onclick`      | element is clicked         |
 | `onauxdown` | non-primary press on a hit target, without activation or drag capture. Read `event.pointer.button` for right (`0x111`) or middle (`0x112`) |
 | `onpointerdown` | primary pointer button pressed on the element |
+| `onpresswithin` | primary button pressed anywhere inside the element, on any descendant or in a popover it declares; `onpointerdown` reaches only the innermost target |
 | `onpointermove` | pointer moves while the pressed element holds capture |
 | `onpointerup`   | primary pointer button released, including outside the pressed element |
 | `oninput`      | input value changes        |
@@ -843,6 +847,7 @@ Common event attributes:
 | `onkeyup`      | key released while focused |
 | `onfocus`      | element gains focus        |
 | `onblur`       | element loses focus        |
+| `ondismiss`    | user interacts outside the element while its `light-dismiss` is true ([elements](elements.md#light-dismiss)) |
 | `onmouseenter` | pointer enters element     |
 | `onmouseleave` | pointer leaves element     |
 | `onscroll`     | wheel/scroll over element; `event.delta.y` is positive when scrolling up; touchpad motion arrives in wheel-sized steps unless the element handles `ontwofingerscroll`. A scroll region inside the element takes the motion first; the handler runs once that region cannot scroll further in that direction |
@@ -1208,7 +1213,9 @@ an input they observed changes: a global they read by name, a service field,
 `props`, `settings`, or a storage key. A table global counts as changed when it
 is replaced or edited in place (a field, a nested field, an appended item),
 whether a handler, a task or another effect wrote it; an effect's own writes do
-not re-run it. Three things are not observed:
+not re-run it. An effect observes what its last run read: one that returns before
+reading `media.position` does not re-run when the position changes, so read what
+must be followed before any early return. Three things are not observed:
 
 - `local` variables. State that another effect or the template must react to
   is a global.
@@ -1223,7 +1230,8 @@ Two effects that keep rewriting each other's inputs stop with a "did not
 settle within eight rounds" error. Props and settings use conservative
 invalidation. When a parent or a settings
 change publishes new props, effects rerun before the component's template is
-built, so values they derive render in the same frame. Return a cleanup function to
+built, so values they derive render in the same frame; the first run already sees
+the parent's values. Return a cleanup function to
 release resources before the next run and on reload or unmount. The returned
 handle supports `handle:cancel()`, which runs cleanup once. Effects run in
 registration order with bounded settling and a callback budget; one failing
@@ -1473,7 +1481,8 @@ slot or a compact bar, `useful` at regular size, `detail` in an expanded panel)
 is left out of layout, paint and the semantic tree. `text-transform` and
 `font-feature-settings` are inherited text properties; pair them with the
 `--typography-label-transform` and `--typography-numeric-features` tokens so a
-design language decides the label case and figure style.
+design language decides the label case and figure style. Widths can follow the
+font (`max-width: 60ch`); see [font metrics and spacing](../spec/06-fonts.md#31-metrics-measures-and-spacing).
 
 Transitions currently interpolate `background-color`, `border-color` (each
 side separately, including `border-<side>-color`), `border-radius`, `border-width`, `color`, `opacity`, `width`, `height`,
@@ -1491,6 +1500,17 @@ translation, then rotation, skew and scale about `transform-origin`. Repeated
 functions accumulate. A child skewed opposite to an `overflow: hidden` parent
 about the same centre stays upright while clipped to the parent's
 parallelogram.
+
+Colors mix in sRGB unless the element sets `color-interpolation-method`:
+`in oklab` for even steps, or `in oklch` to keep colors vivid while the hue
+turns. Gradients take the method themselves:
+`linear-gradient(in oklch, var(--color-primary), var(--color-tertiary))`. See
+[color interpolation](../spec/04-styling.md#125-color-interpolation-color-interpolation-method).
+
+Hiding and showing a surface quickly is safe to animate with transitions: they
+reverse from the pose on screen. Entrance keyframes play on a real open only,
+and override the exit transition while they are in effect; give the exit style
+`animation: none` when it must fade during the entrance.
 
 Component `<style>` selectors are scoped to their module: they match only
 nodes that module's own templates authored, never a host's, an imported
@@ -1544,6 +1564,41 @@ on the animation shorthand itself, for example
 `animation: pulse var(--animation-duration-fast) var(--animation-curves-bezier-standard)`.
 Each percentage stop may also declare `animation-timing-function`; the
 validated timing function is used for interpolation until the next stop.
+
+#### Staggered lists
+
+Sequence a list by giving each row a delay computed from its position:
+
+```lua
+local rows = {}
+for index, app in ipairs(apps) do
+    rows[index] = { id = app.id, name = app.name, delay = math.min(index - 1, 8) * 40 .. "ms" }
+end
+tiles = rows
+```
+
+```xml
+{#for tile in tiles key={tile.id}}
+  <box class="tile" style:animation-delay={tile.delay}><text>{tile.name}</text></box>
+{/for}
+```
+
+```css
+.tile { animation: rise 200ms ease-out backwards; }
+@keyframes rise { 0% { opacity: 0; transform: translate(0px, 8px); } 100% { opacity: 1; } }
+```
+
+- **Key the loop.** An item animates when its key first appears. Reordering,
+  or an insertion that changes its delay, does not replay it. A key that leaves
+  and returns is a new item.
+- **Cap the delay**, as `math.min` does here, so a long list is not still
+  arriving after a second. A new item in a list that is already open waits for
+  its position's delay too; set the delay to `"0ms"` once the list has opened if
+  it should appear at once.
+- **Use `backwards`**, or an item shows its final style during its delay, then
+  jumps to the first stop.
+- An item removed from the list disappears at once, running or not.
+- Under reduced motion the delay is dropped with the duration.
 
 ---
 

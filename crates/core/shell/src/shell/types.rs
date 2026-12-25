@@ -4,7 +4,7 @@ pub use mesh_core_frontend_shell_adapter::{
     ComponentError, ComponentInput, ComponentProfilingRecord, CoreEvent, CoreRequest,
     FrontendEffectRevision, FrontendFrame, FrontendFrameEffects, FrontendFrameError,
     FrontendFrameRevision, FrontendFrameRevisions, FrontendInvalidation, FrontendPaintMetadata,
-    FrontendServiceSnapshot, KeyModifiers, PopoverSurfaceRelationship, PopoverTriggerReference,
+    FrontendServiceSnapshot, KeyModifiers, ModuleActionOutcome, PopoverSurfaceRelationship, PopoverTriggerReference,
     ServiceEvent, ServiceInterfaceEventSubscription, ServiceObservationSummary, ShellComponent,
     SurfaceExtent, SurfaceId, TabFocusTarget,
 };
@@ -172,6 +172,9 @@ pub(super) struct ComponentRuntime {
     /// request is absent for a frame; overflow surfaces are retried because
     /// their geometry, rather than an outside-click state, owns their life.
     pub(super) dismissed_child_surfaces: HashSet<(ChildSurfaceKind, String)>,
+    /// Overflow copies are withheld while another component has a popup open;
+    /// see `Shell::yield_overflow_copies`.
+    pub(super) overflow_yielded: bool,
     /// Newly requested child nodes waiting for one parent repaint with the
     /// scoped entrance class before their popup surface is mapped.
     pub(super) entering_child_node_keys: HashSet<String>,
@@ -504,6 +507,7 @@ impl ComponentRuntime {
             parent: SurfaceTarget::new(surface_id.clone(), surface_size_policy),
             children: Vec::new(),
             dismissed_child_surfaces: HashSet::new(),
+            overflow_yielded: false,
             entering_child_node_keys: HashSet::new(),
             surface_id,
             component,
@@ -725,6 +729,14 @@ pub(super) enum IpcLockResponse {
 
 pub(super) type IpcLockResponseSender = oneshot::Sender<IpcLockResponse>;
 
+/// How a `shell:action:<surface>:<action>` request ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum IpcActionResponse {
+    /// The handler ran without an error.
+    Invoked { surface: SurfaceId, action: String },
+    Refused { reason: String },
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct ThemeWatchState {
     pub(super) path: PathBuf,
@@ -812,6 +824,12 @@ pub(super) enum ShellMessage {
     /// Answered once the session is locked or the lock was refused.
     IpcLock {
         response: IpcLockResponseSender,
+    },
+    /// Answered once the action's handler returned or was refused.
+    IpcAction {
+        surface: String,
+        action: String,
+        response: oneshot::Sender<IpcActionResponse>,
     },
     /// Answered with the render path as of this shell turn.
     IpcRenderPath {

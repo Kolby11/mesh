@@ -188,6 +188,10 @@ Modules declare actions; controls subscribe; users remap.
 }
 ```
 
+- A trigger's `key` is one key (`"Tab"`, `"m"`, `"+"`); modifiers go in
+  `"modifiers": ["ctrl"]`. A combined string such as `"ctrl+Tab"` is a
+  manifest error naming the action. User overrides in settings do take
+  `ctrl+h` chords.
 - Identity = declaring module + action id. Labels/descriptions/categories
   are field-local localized text ([07 §6](07-i18n.md)).
 - `trigger` is the default; `localizedTriggers` supply locale-specific
@@ -329,8 +333,7 @@ Enter or Space that opens a surface cannot also activate its focused control.
 **A surface the user opens takes the keyboard.** A surface shown by a press or
 key press handled in another surface, within one second, or by an IPC
 `show`/`toggle` command, receives key routing at once, and an `on_demand`
-surface asks the compositor for focus as a press on it would (through the
-same temporary focus grab). Hiding it hands the keyboard back to the surface
+surface asks the compositor for focus as a press on it would ([how](#31-asking-the-compositor-for-focus)). Hiding it hands the keyboard back to the surface
 that opened it while that surface is visible. A surface shown without a user
 gesture, such as a notification raised by a service, leaves the keyboard where
 it is. `none` surfaces never take it.
@@ -343,12 +346,30 @@ element, else its first Tab stop, and shows a ring. Hidden and `none` surfaces
 are ignored.
 
 ```
+# Hyprland
 bind = SUPER, F10, exec, mesh-shell focus @mesh/glass-bar
+# sway
+bindsym Mod4+F10 exec mesh-shell focus @mesh/glass-bar
 ```
+
+No `on_demand` surface asks for focus by itself when the shell starts, so this
+bind is the way in without a pointer.
 
 Because the compositor delivers every pointer event to an exclusive layer, a
 primary press outside an exclusive surface's bounds dismisses it instead of
-reaching its content.
+reaching its content. When an element in it has `light-dismiss` true, the press
+fires that element's `dismiss` event and the surface stays.
+
+**Light dismiss** (**Shipped**). While a visible surface has an element with
+`light-dismiss` true, a primary press outside that element fires its `dismiss`
+event, wherever the press lands: the same surface, another MESH surface, or
+another client. On compositors with `hyprland_focus_grab_v1` the shell keeps
+one focus grab for this, whitelisting its popups and every surface whose
+keyboard mode is not `none`; the waiting surface takes the keyboard, and the
+grab ends with the first press elsewhere. A popup or keyboard-focus grab
+replaces it while that lasts. Other compositors report the keyboard leaving the
+surface for another client instead
+([elements guide](../frontend/elements.md#light-dismiss)).
 
 **Initial focus.** When a surface is shown, a dialog or sheet opens, or a
 popover opens by press or key, focus starts at the first element in Tab order
@@ -375,6 +396,26 @@ own; focus then moves into the popup. `Escape` on the trigger or inside the
 popup closes it and returns focus to the trigger, with a ring only if the
 popup's focus showed one, and `Tab` out of both closes
 it ([elements guide](../frontend/elements.md#popover-disclosure)).
+
+### 3.1 Asking the compositor for focus
+
+Layer-shell has no request for keyboard focus, so how an `on_demand` surface
+gets it for a press, for being opened or for `mesh-shell focus` depends on the
+compositor:
+
+- **Hyprland:** a short `hyprland_focus_grab_v1` on the surface.
+- **sway** (up to 1.12): the surface is committed as `exclusive` while it holds
+  the keyboard. Sway focuses an `on_demand` layer when it is pressed or mapped,
+  but takes that focus away again at the next commit that arranges the output's
+  layers, so its keys would go to the window behind. When the user focuses a
+  window, the surface goes back to `on_demand` and sway completes the move.
+  Keys typed during that round trip can still reach the surface. Sway is
+  recognized by the process behind the Wayland socket.
+- **Others:** an xdg-activation token, which a compositor may ignore for
+  layers. The surface then gets keys once it is pressed.
+
+The effective mode is a transport detail: `keyboard_mode` in the manifest and
+in `surface` state stays `on_demand`.
 
 ## 4. Settings shapes
 
@@ -409,7 +450,10 @@ category, current effective binding, conflicts) and writes
 MESH surfaces are layer-shell clients; compositor-global hotkeys belong to the
 compositor. Keybinds here are focused-surface scoped by design. If a
 global-hotkey story arrives, it will be a separate capability-gated contract,
-not an extension of `mesh.contributes.keybinds` semantics.
+not an extension of `mesh.contributes.keybinds` semantics. Module actions
+([11 §4.4](11-automation-ipc.md#44-module-actions)) are that separate
+declaration: they have no key, and a keybind action is not reachable from
+outside the shell.
 
 A compositor bind reaches the shell through the CLI, which sends a line on the
 shell's IPC socket:
@@ -417,6 +461,7 @@ shell's IPC socket:
 | Command | Effect |
 | ------- | ------ |
 | `mesh-shell surface toggle\|show\|hide\|focus <name>` | Drive a surface by instance id, module id or alias ([01 §3.3](01-module-system.md#33-surface-placement-meshsurface)) |
+| `mesh-shell action <surface> <action>` | Run an action the module declares in `mesh.contributes.actions`, such as one panel of the dynamic island ([11 §4.4](11-automation-ipc.md#44-module-actions)) |
 | `mesh-shell keys help` | Toggle the keybind help window |
 | `mesh-shell profile next` | Switch to the next profile |
 | `mesh-shell focus <surface>` | Give a visible surface the keyboard |
@@ -435,4 +480,5 @@ chords to `mesh-shell` arguments. See the
 [compositor integration guide](../guides/compositor-integration.md).
 
 **Target:** the `hyprland_global_shortcuts_v1` protocol, so binds could name
-`hl.dsp.global("mesh:<action>")` without starting a process per press.
+`hl.dsp.global("mesh:<action>")` without starting a process per press. The
+actions offered there are the declared module actions.

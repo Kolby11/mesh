@@ -4,7 +4,7 @@ use std::sync::Arc;
 use mesh_core_component::style::StyleValue;
 use mesh_core_theme::TokenValue;
 
-use super::TransitionEasing;
+use super::{ColorInterpolation, FontLengths, TransitionEasing};
 
 /// Author-facing style diagnostic emitted while resolving supported shell CSS.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +30,7 @@ pub struct StylePropertyMask {
     pub text_shadow: bool,
     pub text_transform: bool,
     pub font_feature_settings: bool,
+    pub font_size_adjust: bool,
 }
 
 impl StylePropertyMask {
@@ -55,6 +56,7 @@ impl StylePropertyMask {
             "text-shadow" => self.text_shadow = true,
             "text-transform" => self.text_transform = true,
             "font-feature-settings" => self.font_feature_settings = true,
+            "font-size-adjust" => self.font_size_adjust = true,
             _ => {}
         }
     }
@@ -73,6 +75,7 @@ impl StylePropertyMask {
             && (!self.text_shadow || accumulated.text_shadow)
             && (!self.text_transform || accumulated.text_transform)
             && (!self.font_feature_settings || accumulated.font_feature_settings)
+            && (!self.font_size_adjust || accumulated.font_size_adjust)
     }
 }
 
@@ -90,6 +93,7 @@ impl std::ops::BitOrAssign for StylePropertyMask {
         self.text_shadow |= rhs.text_shadow;
         self.text_transform |= rhs.text_transform;
         self.font_feature_settings |= rhs.font_feature_settings;
+        self.font_size_adjust |= rhs.font_size_adjust;
     }
 }
 
@@ -476,6 +480,11 @@ const STYLE_PROFILE_PROPERTIES: &[StyleProfileProperty] = &[
         status: StyleProfileStatus::Implemented,
     },
     StyleProfileProperty {
+        property: "font-size-adjust",
+        category: "font",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
         property: "text-align",
         category: "font",
         status: StyleProfileStatus::Implemented,
@@ -788,6 +797,11 @@ const STYLE_PROFILE_PROPERTIES: &[StyleProfileProperty] = &[
     StyleProfileProperty {
         property: "background-repeat",
         category: "image",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "color-interpolation-method",
+        category: "transition",
         status: StyleProfileStatus::Implemented,
     },
     StyleProfileProperty {
@@ -1123,6 +1137,8 @@ pub struct ComputedStyle {
     /// `scroll-fade`: the length over which a scroll container fades its
     /// edges, applied only at edges with content scrolled out of view.
     pub scroll_fade: f32,
+    /// How transitions and keyframes on this element mix colors.
+    pub color_interpolation: ColorInterpolation,
     pub transitions: Arc<[TransitionStyle]>,
     /// The independently authored transition longhand lists used to rebuild
     /// `transitions` while declarations are being applied. Keeping the source
@@ -1145,6 +1161,11 @@ pub struct ComputedStyle {
     /// OpenType features as `tag` or `tag=value` entries separated by commas,
     /// the form the `font-features` attribute takes. Empty for none.
     pub font_feature_settings: Arc<str>,
+    /// `font-size-adjust`: the x-height, as a share of `font_size`, that text
+    /// is drawn at whatever its font. `None` is `none`.
+    pub font_size_adjust: Option<f32>,
+    /// What `font_size_adjust` multiplies `font_size` by for the current font.
+    pub font_size_ratio: f32,
     pub text_overflow: TextOverflow,
     /// `line-clamp` / `-webkit-line-clamp`: wrapped text shows at most this
     /// many lines and ends the last one in an ellipsis. `None` is `none`.
@@ -1169,6 +1190,9 @@ pub struct ComputedStyle {
     /// Gaps authored in `em`. `row_gap`/`column_gap` hold their pixel values
     /// for the node's current `font_size`.
     pub gap_em: GapEm,
+    /// Lengths authored in `em`, `ch` or `ex`; the fields they belong to hold
+    /// the pixel values for the current font. `None` when there are none.
+    pub font_lengths: Option<Arc<FontLengths>>,
     /// Color properties authored as `currentColor`. Their fields hold `color`
     /// as of the last [`ComputedStyle::resolve_current_color`].
     pub current_color: CurrentColorUses,
@@ -1241,9 +1265,24 @@ impl ComputedStyle {
         }
     }
 
-    /// Recompute `em` gaps from `font_size`. Anything that replaces the
-    /// font size after the cascade (inheritance, text scaling) calls this.
-    pub fn resolve_em_gaps(&mut self) {
+    /// The size text is shaped and drawn at, after `font-size-adjust`.
+    pub fn used_font_size(&self) -> f32 {
+        self.font_size * self.font_size_ratio
+    }
+
+    /// `line_height` relative to [`Self::used_font_size`], so an adjusted
+    /// font keeps the line spacing of its authored size.
+    pub fn used_line_height(&self) -> f32 {
+        self.line_height / self.font_size_ratio
+    }
+
+    /// Recompute every font-relative value. Anything that replaces the font
+    /// or its size after the cascade (inheritance, text scaling) calls this.
+    pub fn resolve_font_lengths(&mut self) {
+        self.font_size_ratio = 1.0;
+        if self.font_size_adjust.is_some() || self.font_lengths.is_some() {
+            self.resolve_font_metric_lengths();
+        }
         if let Some(em) = self.gap_em.row {
             self.row_gap = Some(em * self.font_size);
         }
@@ -1343,6 +1382,7 @@ impl ComputedStyle {
         probe.mix_blend_mode = self.mix_blend_mode;
         probe.mask_image = self.mask_image.clone();
         probe.scroll_fade = self.scroll_fade;
+        probe.color_interpolation = self.color_interpolation;
         probe.transitions = self.transitions.clone();
         probe.transition_longhands = self.transition_longhands.clone();
         probe.animations = self.animations.clone();
@@ -1406,6 +1446,7 @@ impl Default for ComputedStyle {
             mix_blend_mode: BlendMode::Normal,
             mask_image: None,
             scroll_fade: 0.0,
+            color_interpolation: ColorInterpolation::Auto,
             transitions: Arc::clone(&DEFAULT_TRANSITIONS),
             transition_longhands: None,
             animations: Arc::clone(&DEFAULT_ANIMATIONS),
@@ -1421,6 +1462,8 @@ impl Default for ComputedStyle {
             letter_spacing: 0.0,
             text_transform: TextTransform::None,
             font_feature_settings: Arc::from(""),
+            font_size_adjust: None,
+            font_size_ratio: 1.0,
             text_overflow: TextOverflow::Clip,
             line_clamp: None,
             white_space: WhiteSpace::Normal,
@@ -1438,6 +1481,7 @@ impl Default for ComputedStyle {
             row_gap: None,
             column_gap: None,
             gap_em: GapEm::default(),
+            font_lengths: None,
             current_color: CurrentColorUses::default(),
             aspect_ratio: None,
             flex_grow: 0.0,
@@ -2400,17 +2444,34 @@ impl BackgroundPaint {
             Self::None | Self::Image(_) => Vec::new(),
             Self::LinearGradient(gradient) => vec![&mut gradient.from, &mut gradient.to],
             Self::MultiStopLinearGradient(colors) => colors.iter_mut().collect(),
-            Self::Gradient(gradient) => gradient.stops.iter_mut().map(|stop| &mut stop.color).collect(),
+            Self::Gradient(gradient) => {
+                let stops = match &mut gradient.interpolation {
+                    Some(interpolation) => &mut interpolation.stops,
+                    None => &mut gradient.stops,
+                };
+                stops.iter_mut().map(|stop| &mut stop.color).collect()
+            }
         }
     }
 
     fn set_stop_colors(&mut self, mask: u64, color: Color) {
         let mut stops = self.stop_colors_mut();
+        let mut changed = false;
         for_each_bit(mask, |index| {
             if let Some(stop) = stops.get_mut(index) {
+                changed |= **stop != color;
                 **stop = color;
             }
         });
+        if changed
+            && let Self::Gradient(StyleGradient {
+                stops,
+                interpolation: Some(interpolation),
+                ..
+            }) = self
+        {
+            *stops = interpolation.method.lower_stops(&interpolation.stops);
+        }
     }
 }
 
@@ -2599,7 +2660,37 @@ pub enum RadialExtent {
 #[derive(Debug, Clone, PartialEq)]
 pub struct StyleGradient {
     pub geometry: GradientGeometry,
+    /// The stops the painter mixes linearly in sRGB. A gradient with an
+    /// explicit interpolation method holds its lowered samples here.
     pub stops: Vec<GradientStop>,
+    /// The method and stops as authored; `None` without a method.
+    pub interpolation: Option<GradientInterpolation>,
+}
+
+/// `linear-gradient(in <method>, ...)`: what [`StyleGradient::stops`] was
+/// lowered from. `currentColor` stops change after parsing, so the authored
+/// stops stay available.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GradientInterpolation {
+    pub method: ColorInterpolation,
+    pub stops: Vec<GradientStop>,
+}
+
+impl StyleGradient {
+    pub fn new(
+        geometry: GradientGeometry,
+        stops: Vec<GradientStop>,
+        method: ColorInterpolation,
+    ) -> Self {
+        if method == ColorInterpolation::Auto {
+            return Self { geometry, stops, interpolation: None };
+        }
+        Self {
+            geometry,
+            stops: method.lower_stops(&stops),
+            interpolation: Some(GradientInterpolation { method, stops }),
+        }
+    }
 }
 
 impl Default for StyleGradient {
@@ -2609,6 +2700,7 @@ impl Default for StyleGradient {
                 angle_degrees: 180.0,
             },
             stops: Vec::new(),
+            interpolation: None,
         }
     }
 }

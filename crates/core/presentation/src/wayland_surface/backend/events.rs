@@ -11,6 +11,7 @@ impl WaylandSurfaceBackend {
     /// progress the shared Wayland connection so independent surfaces can be
     /// prepared and painted before one outbound flush.
     pub fn finish_frame(&mut self) -> Result<(), PresentationError> {
+        self.state.sync_outside_dismissal_grab();
         self.flush_requests()?;
         self.dispatch_queued_events()?;
         self.release_expired_surface_focus_grab()
@@ -31,6 +32,7 @@ impl WaylandSurfaceBackend {
         self.dispatched_since_input_poll = false;
         self.release_expired_surface_focus_grab()?;
         self.state.push_due_keyboard_repeats();
+        self.state.queue_keyboard_left_dismissal();
         let events = std::mem::take(&mut self.state.events)
             .into_iter()
             .map(|queued| queued.event)

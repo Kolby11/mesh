@@ -1180,6 +1180,16 @@ fn mesh_contributes(doc: &'static str) -> Node {
                     Kind::Map(Box::new(keybind_node())),
                 ),
             ),
+            field(
+                "actions",
+                false,
+                node(
+                    "Actions a compositor bind or script may run with \
+                     `mesh-shell action <surface> <id>`, keyed by action id.",
+                    "object",
+                    Kind::Map(Box::new(action_node())),
+                ),
+            ),
         ],
     )
 }
@@ -1237,6 +1247,41 @@ fn path_contribution_array(doc: &'static str) -> Node {
                 field("label", false, localized_text("Display label.")),
             ],
         ))),
+    )
+}
+
+fn action_node() -> Node {
+    obj(
+        "A module action. Callers name it and pass nothing else.",
+        vec![
+            field("label", true, localized_text("Localized name of the action.")),
+            field(
+                "description",
+                false,
+                localized_text("Localized description."),
+            ),
+            field(
+                "handler",
+                true,
+                scalar(
+                    "Function of the entry component to call. Returning `false` declines the keyboard.",
+                    "string",
+                ),
+            ),
+            field(
+                "args",
+                false,
+                scalar("Fixed arguments passed to the handler.", "array"),
+            ),
+            field(
+                "focus",
+                false,
+                scalar(
+                    "Show the surface if hidden and give it the keyboard after the handler ran (default `false`).",
+                    "boolean",
+                ),
+            ),
+        ],
     )
 }
 

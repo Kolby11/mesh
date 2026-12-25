@@ -49,6 +49,7 @@ fn main() {
         Some("ipc") => cmd_ipc(&args[2..]),
         Some("focus") => cmd_focus(&args[2..]),
         Some("surface") => cmd_surface(&args[2..]),
+        Some("action") => cmd_action(&args[2..]),
         Some("keys") => cmd_keys(&args[2..]),
         Some("ipc-socket-path") => cmd_ipc_socket_path(),
         Some("config") => cmd_config(&args[2..]),
@@ -757,6 +758,46 @@ fn cmd_surface(args: &[String]) {
     }
 }
 
+const ACTION_USAGE: &str = "usage: mesh-shell action <surface> <action>";
+
+fn action_ipc_command(args: &[String]) -> Result<String, &'static str> {
+    let [surface, action] = args else {
+        return Err(ACTION_USAGE);
+    };
+    if surface.trim().is_empty() || action.trim().is_empty() || action.contains(':') {
+        return Err(ACTION_USAGE);
+    }
+    Ok(format!("shell:action:{surface}:{action}"))
+}
+
+/// Runs an action a module declares in `mesh.contributes.actions`. Exits
+/// non-zero with the shell's reason when it did not run.
+fn cmd_action(args: &[String]) {
+    let command = action_ipc_command(args).unwrap_or_else(|usage| exit_error(usage));
+    let response = match try_send_ipc_command(&command) {
+        Ok(response) => response,
+        Err(IpcCommandError::Rejected(response)) if response.contains("unknown-command") => {
+            exit_error("the running shell predates `shell:action`; restart it with this build")
+        }
+        Err(error) => exit_error(error.to_string()),
+    };
+    if let Err(reason) = parse_action_ack(&response) {
+        exit_error(reason);
+    }
+}
+
+fn parse_action_ack(response: &str) -> Result<(), String> {
+    let ack: serde_json::Value = serde_json::from_str(response.trim())
+        .map_err(|error| format!("invalid action response: {error}"))?;
+    if ack["ok"] == true {
+        return Ok(());
+    }
+    Err(ack["reason"]
+        .as_str()
+        .unwrap_or("the shell refused the action")
+        .to_string())
+}
+
 fn cmd_keys(args: &[String]) {
     match args.first().map(String::as_str) {
         Some("help") => send_ipc_command("shell:keys_help"),
@@ -1119,20 +1160,42 @@ fn cmd_profile(args: &[String]) {
             }
         }
         Some("create") => {
-            let profile_id = required_arg(args, 1, "mesh-shell profile create <profile>");
+            let profile_id =
+                required_arg(args, 1, "mesh-shell profile create <profile> [composition]");
             let path = paths
                 .profile_path(profile_id)
                 .unwrap_or_else(|error| exit_error(error));
             if path.exists() {
                 exit_error(format!("profile {profile_id} already exists"));
             }
-            save_profile_revision(
-                &paths,
-                profile_id,
-                &mesh_core_module::package::ShellProfile::new(),
-            )
-            .unwrap_or_else(|error| exit_error(error));
-            println!("created profile {profile_id}; add roots, then select it with 'profile use'");
+            let mut profile = mesh_core_module::package::ShellProfile::new();
+            let next = match args.get(2) {
+                Some(composition_id) => {
+                    let graph = load_authoring_snapshot();
+                    let composition = graph
+                        .module(composition_id)
+                        .filter(|module| {
+                            module.manifest.mesh.kind
+                                == mesh_core_module::package::ModuleKind::Composition
+                        })
+                        .unwrap_or_else(|| {
+                            exit_error(format!("{composition_id} is not an installed composition"))
+                        });
+                    let manifests = graph
+                        .modules()
+                        .into_iter()
+                        .map(|module| (*module.manifest).clone())
+                        .collect::<Vec<_>>();
+                    profile
+                        .start_from(&composition.manifest, &manifests)
+                        .unwrap_or_else(|error| exit_error(error));
+                    "select it with 'profile use'"
+                }
+                None => "add roots, then select it with 'profile use'",
+            };
+            save_profile_revision(&paths, profile_id, &profile)
+                .unwrap_or_else(|error| exit_error(error));
+            println!("created profile {profile_id}; {next}");
         }
         Some("next") => match try_send_ipc_command("shell:switch_profile_next") {
             Ok(response) => match serde_json::from_str::<ProfileSwitchAck>(response.trim()) {
@@ -3047,6 +3110,8 @@ fn cmd_help() {
     println!("  surface <show|hide|toggle|focus> <surface>");
     println!("            Drive a surface by instance id, module id or alias");
     println!("            (launcher, control-center, settings, ...; for compositor keybinds)");
+    println!("  action <surface> <action>");
+    println!("            Run an action a module declares, e.g. @mesh/dynamic-island launcher");
     println!("  keys help           Toggle the keybind help window");
     println!("  ipc       Send an IPC command to the running shell (shell:restart restarts");
     println!("            it into the binary on disk)");
@@ -3060,7 +3125,8 @@ fn cmd_help() {
     println!("            reset <namespace>    drop a namespace's overrides");
     println!("  profile   Manage shell compositions");
     println!("            list                 list profiles (* is active)");
-    println!("            create <profile>     create an empty profile");
+    println!("            create <profile> [composition]");
+    println!("                                 create a profile, empty or from a composition");
     println!("            use <profile>        select the active profile");
     println!("            next                 switch the running shell to the next profile");
     println!("            show [profile]       print a profile");
@@ -3243,6 +3309,30 @@ mod tests {
         assert!(surface_ipc_command(&args(&["toggle"])).is_err());
         assert!(surface_ipc_command(&args(&["open", "launcher"])).is_err());
         assert!(surface_ipc_command(&args(&["toggle", " "])).is_err());
+    }
+
+    #[test]
+    fn action_subcommand_sends_the_action_and_reports_a_refusal() {
+        let args = |values: &[&str]| values.iter().map(|v| v.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            action_ipc_command(&args(&["@mesh/dynamic-island", "launcher"])).unwrap(),
+            "shell:action:@mesh/dynamic-island:launcher"
+        );
+        for invalid in [
+            &["launcher"][..],
+            &["bar", ""],
+            &[" ", "launcher"],
+            &["bar", "a:b"],
+            &["bar", "launcher", "extra"],
+        ] {
+            assert!(action_ipc_command(&args(invalid)).is_err(), "{invalid:?}");
+        }
+        assert_eq!(parse_action_ack("{\"ok\":true,\"status\":\"invoked\"}\n"), Ok(()));
+        assert_eq!(
+            parse_action_ack("{\"ok\":false,\"status\":\"refused\",\"reason\":\"locked\"}"),
+            Err("locked".to_string())
+        );
+        assert!(parse_action_ack("ok\n").is_err());
     }
 
     #[test]

@@ -5,7 +5,7 @@ mod focus;
 pub(in crate::component) use deferred_focus::DeferredScriptFocus;
 pub(in crate::component) use focus::FocusReveal;
 mod keyboard;
-pub(in crate::component) use keyboard::KeyHintState;
+pub(in crate::component) use keyboard::{KeyHintState, focus_is_within};
 mod combobox;
 pub(in crate::component) use combobox::{ComboboxKey, ComboboxRegistry};
 mod widgets;
@@ -43,6 +43,14 @@ fn hover_path_suffixes<'a>(
     (
         &previous_path[shared_prefix_len..],
         &new_path[shared_prefix_len..],
+    )
+}
+
+fn is_primary_press(input: &ComponentInput) -> bool {
+    matches!(
+        input,
+        ComponentInput::PointerButton { button, pressed: true, .. }
+            if *button == mesh_core_wayland::PRIMARY_POINTER_BUTTON
     )
 }
 
@@ -296,7 +304,21 @@ impl FrontendSurfaceComponent {
         let held = self.begin_held_tree_dispatch();
         self.child_input_offset = Some(offset);
         let left = matches!(input, ComponentInput::PointerLeave);
-        let result = self.handle_component_input_with_tree(root, input);
+        let primary_press = is_primary_press(&input);
+        let mut result = self.handle_component_input_with_tree(root, input);
+        if primary_press
+            && let Some(tree) = &tree
+            && let Ok(requests) = &mut result
+        {
+            let observed = self.press_within(tree).and_then(|mut observed| {
+                observed.extend(self.light_dismiss_pressed(tree)?);
+                Ok(observed)
+            });
+            match observed {
+                Ok(observed) => requests.extend(observed),
+                Err(error) => result = Err(error),
+            }
+        }
         self.child_hover_interactive = Some(
             !left && self.pointer_event_target_key(root, self.hovered_pos.0, self.hovered_pos.1)
                 .is_some(),
@@ -348,6 +370,10 @@ impl FrontendSurfaceComponent {
             requests.extend(primitive);
             return Ok(requests);
         }
+        if self.child_input_offset.is_none() && is_primary_press(&input) {
+            requests.extend(self.press_within(tree)?);
+            requests.extend(self.light_dismiss_pressed(tree)?);
+        }
         if let ComponentInput::KeyPressed { key, modifiers } = &input {
             match self.combobox_key_pressed(tree, key, *modifiers)? {
                 ComboboxKey::Pass => {}
@@ -392,10 +418,12 @@ impl FrontendSurfaceComponent {
                 } else if key == "Tab" {
                     moved_focus = true;
                 } else if let Some(focused_key) = self.normalized_focused_key(tree) {
-                    let activation = Self::key_matches_any_binding(
-                        key,
-                        &self.current_keyboard_settings().button_activation_keys,
-                    );
+                    // Enter and Space are text entry in a field.
+                    let activation = !is_input_key(tree, &focused_key)
+                        && Self::key_matches_any_binding(
+                            key,
+                            &self.current_keyboard_settings().button_activation_keys,
+                        );
                     if let Some(toggled) =
                         self.disclosure_trigger_key(tree, &focused_key, key, activation)?
                     {
@@ -417,7 +445,10 @@ impl FrontendSurfaceComponent {
             {
                 // Like buttons, a trigger activates on release only when its
                 // press was not already handled.
-                if let Some(focused_key) = self.normalized_focused_key(tree) {
+                if let Some(focused_key) = self
+                    .normalized_focused_key(tree)
+                    .filter(|key| !is_input_key(tree, key))
+                {
                     if self.disclosures.take_key_press(&focused_key, key) {
                         return Ok(Vec::new());
                     }

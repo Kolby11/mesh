@@ -133,6 +133,8 @@ struct NodeLocation {
     start: usize,
     /// Whether the node and all its ancestors were visible at the last rebuild.
     visible: bool,
+    /// Whether the node itself was hidden at the last rebuild.
+    hidden: bool,
     viewport: Option<DamageRect>,
     retains_content: bool,
     /// Whether the node itself allows a scroll container above it to retain
@@ -241,6 +243,7 @@ impl BatchIndex {
                 parent_transform,
                 start,
                 visible,
+                hidden,
                 viewport,
                 retains_content: retained,
                 plain: hidden || super::scroll::is_plain(node),
@@ -451,6 +454,18 @@ impl BatchIndex {
             self.move_subtree(child, space, limit, moved)?;
         }
         Some(())
+    }
+
+    /// Whether no node in `dirty` was hidden or shown together with clean
+    /// descendants, whose entries come and go with it.
+    pub(super) fn keeps_visibility(&self, root: &WidgetNode, dirty: &HashSet<NodeId>) -> bool {
+        self.live_locations(root, dirty, || {}, |_| {})
+            .is_some_and(|located| {
+                located.iter().all(|live| {
+                    live.node.children.is_empty()
+                        || live.recorded.hidden == node_is_explicitly_hidden(live.node)
+                })
+            })
     }
 
     /// Re-collect display entries for `dirty` alone, descending to each node by

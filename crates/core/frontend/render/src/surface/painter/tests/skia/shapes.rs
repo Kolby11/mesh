@@ -422,6 +422,7 @@ fn style_gradient(
                 position: *position,
             })
             .collect(),
+        interpolation: None,
     }
 }
 

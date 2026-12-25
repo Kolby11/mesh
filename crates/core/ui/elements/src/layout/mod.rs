@@ -309,6 +309,36 @@ impl PerSurfaceLayoutState {
             fail_next_layout: false,
         }
     }
+
+    /// Fold the change reports of an earlier pass over the same frame into
+    /// the last pass's, so they describe the frame rather than its final pass.
+    pub fn merge_previous_pass(
+        &mut self,
+        changed_nodes: Option<HashSet<NodeId>>,
+        layout_changes: Vec<LayoutChange>,
+    ) {
+        self.changed_nodes = match (self.changed_nodes.take(), changed_nodes) {
+            (Some(mut last), Some(previous)) => {
+                last.extend(previous);
+                Some(last)
+            }
+            _ => None,
+        };
+        let mut last = std::mem::take(&mut self.layout_changes);
+        let finals: HashMap<NodeId, LayoutRect> =
+            last.iter().map(|change| (change.id, change.after)).collect();
+        let earlier: HashSet<NodeId> = layout_changes.iter().map(|change| change.id).collect();
+        last.retain(|change| !earlier.contains(&change.id));
+        self.layout_changes = layout_changes
+            .into_iter()
+            .map(|change| LayoutChange {
+                after: finals.get(&change.id).copied().unwrap_or(change.after),
+                ..change
+            })
+            .filter(|change| change.before != change.after)
+            .chain(last)
+            .collect();
+    }
 }
 
 impl Default for PerSurfaceLayoutState {
@@ -654,12 +684,14 @@ impl LayoutEngine {
             return;
         }
 
+        let measurement_changed = state.text_measure_revisions != text_measure_revisions;
         if dirty_structural {
             compute_structural_retained_layout(
                 root,
                 state,
                 available_width,
                 available_height,
+                measurement_changed,
                 intrinsic_cache,
                 measurer,
             );
@@ -681,7 +713,6 @@ impl LayoutEngine {
         };
 
         let available_changed = state.last_available != (available_width, available_height);
-        let measurement_changed = state.text_measure_revisions != text_measure_revisions;
         // Paint-only frames cannot change geometry. Leave the retained Taffy
         // tree untouched and defer style/context synchronization until a
         // layout-dirty frame, when it is needed immediately before layout.

@@ -169,6 +169,7 @@ props! {
     Lang = "lang": Text, LAYOUT | PAINT | A11Y;
     Layer = "layer": Number, PAINT;
     Listbox = "listbox": Text, A11Y | HIT | STRUCTURE;
+    LightDismiss = "light-dismiss": Bool, STRUCTURE;
     Masked = "masked": Bool, PAINT;
     Material = "material": Text, PAINT;
     MaterialSource = "material-source": Text, PAINT;

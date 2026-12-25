@@ -1,6 +1,6 @@
 use super::super::*;
-use mesh_core_elements::Prop;
 use mesh_core_elements::style::{Overflow, TextAlign, TextDirection, TextOverflow};
+use mesh_core_elements::{Prop, TextMeasureContext, TextMeasureRevisions};
 
 /// How long a keyboard reveal keeps following the focused control's focus
 /// transitions; it stops there so an endless animation cannot pin the scroll.
@@ -479,14 +479,25 @@ impl FrontendSurfaceComponent {
             };
         let text_x = node.layout.x + inset.left;
         let text_y = node.layout.y + inset.top;
-        let geometry = SharedTextMeasurer.selection_geometry(
-            text,
-            &style.font_family,
-            style.font_size,
-            style.font_weight,
-            style.line_height,
+        let text = node.shaped_text(text);
+        let geometry = SharedTextMeasurer.selection_geometry_in_context(
+            &TextMeasureContext {
+                text: &text,
+                font_family: &style.font_family,
+                font_size: style.used_font_size(),
+                font_weight: style.font_weight,
+                font_style: style.font_style,
+                letter_spacing: style.letter_spacing,
+                line_height: style.used_line_height(),
+                text_direction: style.text_direction,
+                white_space: style.white_space,
+                max_lines: None,
+                language: node.attributes.get(Prop::Lang).map_or("", String::as_str),
+                shaping_features: node.shaping_features(),
+                max_width: Some(inner_width),
+                revisions: TextMeasureRevisions::default(),
+            },
             text_align,
-            Some(inner_width),
             (selection.anchor.x - text_x, selection.anchor.y - text_y),
             (selection.focus.x - text_x, selection.focus.y - text_y),
         )?;

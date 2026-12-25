@@ -203,9 +203,13 @@ pub(crate) fn inherit_text_style(
         style.font_feature_settings = parent_style.font_feature_settings.clone();
         inherited.font_feature_settings = true;
     }
+    if !explicit.font_size_adjust {
+        style.font_size_adjust = parent_style.font_size_adjust;
+        inherited.font_size_adjust = true;
+    }
     style.explicit_properties = explicit;
     style.inherited_properties = inherited;
-    style.resolve_em_gaps();
+    style.resolve_font_lengths();
     style.resolve_current_color();
 }
 

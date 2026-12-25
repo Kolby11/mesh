@@ -113,6 +113,7 @@ fn svg_path_masks_background_layers_and_paints_outline_on_the_contour() {
                 position: 1.0,
             },
         ],
+        interpolation: None,
     });
     node.computed_style.outline = Outline {
         width: 2.0,

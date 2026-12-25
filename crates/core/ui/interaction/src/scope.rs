@@ -18,11 +18,12 @@ pub fn open_focus_scopes(tree: &WidgetNode) -> Vec<&WidgetNode> {
             mesh_core_elements::frame_work::Pass::FocusScopeRefresh,
         );
         let policy = policy.child(node);
-        if !policy.allows(InteractionTarget::Focus) {
+        if !policy.admits(InteractionTarget::Focus) {
             return;
         }
-        if node_is_source(node, &["dialog", "sheet"])
-            || bool_attribute(node, Prop::FocusScope, false)
+        if policy.allows(InteractionTarget::Focus)
+            && (node_is_source(node, &["dialog", "sheet"])
+                || bool_attribute(node, Prop::FocusScope, false))
         {
             out.push(node);
         }

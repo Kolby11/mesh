@@ -2304,6 +2304,7 @@ local Child = require("./child.mesh")
             },
             accessibility: None,
             keybinds: Default::default(),
+            actions: Default::default(),
             i18n: None,
             theme: None,
             service: None,

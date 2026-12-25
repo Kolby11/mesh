@@ -155,6 +155,26 @@ impl ActiveKeyframeAnimation {
         Some(self.sample_rule(rule, base, self.directed_progress(active_elapsed)))
     }
 
+    /// Whether the animation supplies values at `now`: while it plays, and
+    /// before or after that only where its fill mode covers the gap. Outside
+    /// that its properties show the underlying style and may transition.
+    pub fn in_effect(&self, now: Instant) -> bool {
+        if self.finished(now) {
+            return matches!(
+                self.fill_mode,
+                AnimationFillMode::Forwards | AnimationFillMode::Both
+            );
+        }
+        let elapsed = self
+            .effective_now(now)
+            .saturating_duration_since(self.started_at);
+        elapsed >= self.delay
+            || matches!(
+                self.fill_mode,
+                AnimationFillMode::Backwards | AnimationFillMode::Both
+            )
+    }
+
     pub fn finished(&self, now: Instant) -> bool {
         let Some(total_active_duration) = self.total_active_duration() else {
             return false;
@@ -401,6 +421,10 @@ impl ActiveKeyframeAnimation {
                     from_style
                 } else {
                     let local = ((progress - from_offset) / span).clamp(0.0, 1.0);
+                    let to_style = AnimatableStyle {
+                        color_interpolation: base.color_interpolation,
+                        ..to_style
+                    };
                     from_style.lerp(to_style, apply_easing(easing, local))
                 };
                 sampled = AnimatableStyle::overlay(sampled, value, properties);
@@ -415,7 +439,7 @@ mod tests {
     use super::*;
     use mesh_core_elements::{
         BoxShadow, Corners, Edges, Transform2D, VisualFilter,
-        style::{BorderColors, Color},
+        style::{BorderColors, Color, ColorInterpolation},
     };
 
     fn style(opacity: f32, translate_x: f32) -> AnimatableStyle {
@@ -461,6 +485,7 @@ mod tests {
             inset_bottom: None,
             inset_left: None,
             visibility: mesh_core_elements::style::Visibility::Visible,
+            color_interpolation: Default::default(),
         }
     }
 
@@ -519,6 +544,53 @@ mod tests {
             fill_mode: AnimationFillMode::None,
             play_state: AnimationPlayState::Running,
             paused_at: None,
+        }
+    }
+
+    #[test]
+    fn keyframes_mix_colors_in_the_animated_element_s_method() {
+        let red = Color { r: 255, g: 0, b: 0, a: 255 };
+        let blue = Color { r: 0, g: 0, b: 255, a: 255 };
+        let stop = |offset, color| KeyframeStop {
+            offset,
+            style: AnimatableStyle { background_color: color, ..style(1.0, 0.0) },
+            easing: None,
+            properties: TransitionProperties::of_property("background-color"),
+        };
+        let mut registry = KeyframeRegistry::new();
+        registry.insert(KeyframeRule {
+            name: "pulse".into(),
+            stops: vec![stop(0.0, red), stop(1.0, blue)],
+        });
+        let animation = animation();
+        let method = ColorInterpolation::from_css("in oklch").unwrap();
+        let base = AnimatableStyle { color_interpolation: method, ..style(1.0, 0.0) };
+        let halfway = animation.started_at + Duration::from_millis(500);
+        let sample = animation.current(&registry, base, halfway).unwrap();
+        assert_eq!(sample.background_color, method.mix(red, blue, 0.5));
+    }
+
+    #[test]
+    fn in_effect_agrees_with_the_sampled_style() {
+        for fill_mode in [
+            AnimationFillMode::None,
+            AnimationFillMode::Forwards,
+            AnimationFillMode::Backwards,
+            AnimationFillMode::Both,
+        ] {
+            let animation = ActiveKeyframeAnimation {
+                delay: Duration::from_millis(200),
+                fill_mode,
+                ..animation()
+            };
+            for elapsed in [0, 199, 200, 700, 1199, 1200, 5000] {
+                let now = animation.started_at + Duration::from_millis(elapsed);
+                assert_eq!(
+                    animation.in_effect(now),
+                    animation.current(&registry(), style(1.0, 0.0), now).is_some(),
+                    "{fill_mode:?} at {elapsed} ms"
+                );
+            }
         }
     }
 

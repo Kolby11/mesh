@@ -568,6 +568,7 @@ impl PointerHandler for State {
                     }
                     tracing::debug!("[hover] layer_shell: pointer enter surface_id={surface_id}");
                     self.note_input_output(&surface_id);
+                    self.move_pointer_focus(&seat_id, &surface_id);
                     if let Some(pointer) = self
                         .input_seats
                         .get(&seat_id)
@@ -584,14 +585,25 @@ impl PointerHandler for State {
                     let (x, y) = (event.position.0 as f32, event.position.1 as f32);
                     self.queue_event(&seat_id, DevWindowEvent::PointerMove { surface_id, x, y });
                 }
+                PointerEventKind::Leave { .. } => {
+                    tracing::debug!("[hover] layer_shell: pointer leave surface_id={surface_id}");
+                    if let Some(input) = self.input_seats.get_mut(&seat_id)
+                        && input.pointer_focus.as_ref() == Some(&surface_id)
+                    {
+                        input.pointer_focus = None;
+                    }
+                    self.pointer_left_surface(&seat_id, surface_id);
+                }
                 PointerEventKind::Motion { .. } => {
                     let (x, y) = (event.position.0 as f32, event.position.1 as f32);
                     tracing::trace!(
                         "[hover] layer_shell: pointer motion surface_id={surface_id} x={x:.1} y={y:.1}"
                     );
+                    self.move_pointer_focus(&seat_id, &surface_id);
                     self.queue_event(&seat_id, DevWindowEvent::PointerMove { surface_id, x, y });
                 }
                 PointerEventKind::Press { button, serial, .. } => {
+                    self.move_pointer_focus(&seat_id, &surface_id);
                     if button == crate::PRIMARY_POINTER_BUTTON {
                         self.request_surface_focus(&seat_id, &surface_id, event);
                     }
@@ -639,6 +651,7 @@ impl PointerHandler for State {
                     let (x, y) = (event.position.0 as f32, event.position.1 as f32);
                     let dx = normalized_axis_delta(horizontal.absolute, horizontal.discrete);
                     let dy = normalized_axis_delta(vertical.absolute, vertical.discrete);
+                    self.move_pointer_focus(&seat_id, &surface_id);
                     if dx.abs() > f32::EPSILON || dy.abs() > f32::EPSILON {
                         tracing::debug!(
                             surface_id = surface_id.as_ref(),
@@ -951,6 +964,8 @@ impl KeyboardHandler for State {
         if let Some(surface_id) = focused.clone() {
             tracing::debug!("[focus] layer_shell: keyboard enter surface_id={surface_id}");
             self.note_input_output(&surface_id);
+            self.outside_dismissal.keyboard_entered();
+            self.keyboard_hold_entered(&surface_id);
             self.queue_event(&seat_id, DevWindowEvent::KeyboardEnter { surface_id });
         }
         if let Some(surface_id) = focused
@@ -974,7 +989,12 @@ impl KeyboardHandler for State {
         let Some(seat_id) = self.seat_id_for_keyboard(keyboard) else {
             return;
         };
-        if let Some(surface_id) = self.surface_id_for_wl_surface(surface)
+        let left = self.surface_id_for_wl_surface(surface);
+        if let Some(surface_id) = &left {
+            self.note_keyboard_left(surface_id);
+            self.keyboard_hold.left(surface_id);
+        }
+        if let Some(surface_id) = left
             && self
                 .input_seats
                 .get(&seat_id)

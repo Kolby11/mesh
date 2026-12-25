@@ -649,8 +649,8 @@ impl RetainedDisplayList {
             damage = union_damage(damage, rect);
             push_sparse_damage_rect(&mut damage_rects, rect, surface);
         }
-        // Entries hold a node's own box. Its opacity, blend, mask and filter
-        // also reach descendants painted outside that box.
+        // Entries hold a node's own box. Its opacity, blend, mask, filter and
+        // overflow clip also reach descendants painted outside that box.
         let mut group_changed = false;
         for rect in changed_group_bounds(&self.subtrees, &subtrees, surface) {
             group_changed = true;
@@ -1761,6 +1761,7 @@ impl RetainedDisplayList {
             && dirty_summary.reordered == 0
             && dirty_summary.transform == 0
             && dirty_summary.opacity == 0
+            && self.batch_index.keeps_visibility(root, dirty_node_ids)
             && (dirty_summary.geometry == 0 && dirty_summary.clip == 0
                 || self
                     .batch_index
@@ -1964,7 +1965,7 @@ fn retired_subtree_ids(
 }
 
 /// The areas painted before and after by every subtree whose group effects
-/// changed.
+/// changed, or which started or stopped clipping its children.
 fn changed_group_bounds<'a>(
     previous: &'a HashMap<NodeId, Arc<RetainedPaintSubtree>>,
     next: &'a HashMap<NodeId, Arc<RetainedPaintSubtree>>,
@@ -2000,12 +2001,20 @@ fn changed_group_bounds<'a>(
                 (Some(before), Some(after)) => same_effects(before, after),
                 _ => false,
             };
-            if same {
+            let clip_changed = old.clips_children != subtree.clips_children;
+            if same && !clip_changed {
                 return None;
             }
             // Scroll content is bounded in content space. A changed entry
             // damages its whole viewport, but an empty box has no entry.
-            if let Some(node) = before.or(after).filter(|node| node.in_scroll_content) {
+            let painted = before.or(after).or_else(|| {
+                let first = old.commands.first().or(subtree.commands.first())?;
+                Some(&*first.node)
+            });
+            if let Some(node) = painted.filter(|node| node.in_scroll_content) {
+                if clip_changed {
+                    return Some([Some(surface), None]);
+                }
                 let empty = node.layout.width <= 0.0 || node.layout.height <= 0.0;
                 return Some([empty.then_some(surface), None]);
             }

@@ -316,6 +316,9 @@ heap delta after two collections. Run separate processes for repeated samples.
 
 For launcher typing, run
 `MESH_TYPING_ROUNDS=6 MESH_TYPING_QUERY="n 2" MESH_TYPING_STAGES=1 cargo test --release -p mesh-core-frontend-runtime --features allocation-profiling --lib launcher_typing_profile -- --ignored --nocapture --test-threads=1`.
+`MESH_TYPING_APPS=90` installs fewer apps; below 100 the launcher builds every
+row. `row_build` counts the rows built. `keyed_row_reuse_profile` compares reused
+with rebuilt rows while a 90-row list gains and loses an item.
 The last round reports individual key timings and requested allocation bytes
 from input through painting a 1920 × 180 CPU buffer. The last character
 narrows 300 applications to 111 matches. Check the visible cell count and

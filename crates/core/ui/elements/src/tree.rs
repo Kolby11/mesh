@@ -518,6 +518,19 @@ pub struct WidgetCompositionMetadata {
     /// Synthetic node that holds one embedded component instance. Layout
     /// treats a sole authored root below it as the parent's flex item.
     pub component_wrapper: bool,
+    /// Where the compositor shows this node's popup.
+    pub placed_popup: Option<PlacedPopup>,
+}
+
+/// Where the popup of a promoted popover is on its parent surface, in layout
+/// units and without the popup's paint reserve.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PlacedPopup {
+    /// Top-left corner of the popover's box in the parent surface.
+    pub position: (i32, i32),
+    /// How far the compositor moved the box from its authored placement to
+    /// keep it on the output, by a flip, a slide or both.
+    pub displacement: (i32, i32),
 }
 
 /// A node produced by evaluating a template against script state.
@@ -704,8 +717,10 @@ impl WidgetNode {
             .get(Prop::DataMeshElement)
             .map(String::as_str)
             .unwrap_or(self.tag.as_str());
-        matches!(source, "dialog" | "sheet" | "menu")
-            && self.attributes.get(Prop::Open).is_some_and(|value| {
+        matches!(
+            source,
+            "dialog" | "sheet" | "menu" | "details" | "accordion"
+        ) && self.attributes.get(Prop::Open).is_some_and(|value| {
                 let value = value.trim();
                 value.is_empty()
                     || value == "0"
@@ -937,6 +952,14 @@ impl WidgetNode {
 
     pub fn is_promoted_popover(&self) -> bool {
         self.composition.promoted_popover
+    }
+
+    pub fn placed_popup(&self) -> Option<PlacedPopup> {
+        self.composition.placed_popup
+    }
+
+    pub fn set_placed_popup(&mut self, placement: Option<PlacedPopup>) {
+        self.composition.placed_popup = placement;
     }
 
     pub fn mark_promoted_window(&mut self) {

@@ -5,7 +5,7 @@ use crate::TextInputState;
 use std::sync::Arc;
 
 const MAX_REPEAT_EVENTS_PER_POLL: usize = 64;
-const SURFACE_FOCUS_GRAB_TIMEOUT: Duration = Duration::from_millis(750);
+pub(super) const SURFACE_FOCUS_GRAB_TIMEOUT: Duration = Duration::from_millis(750);
 
 #[derive(Clone, Copy)]
 pub(super) enum GestureKind {
@@ -398,6 +398,9 @@ pub(super) struct State {
     pub(super) pinch_seats: HashMap<ObjectId, SeatId>,
     pub(super) hold_seats: HashMap<ObjectId, SeatId>,
     pub(super) focus_grab_seats: HashMap<ObjectId, SeatId>,
+    pub(super) keyboard_hold: super::keyboard_hold::KeyboardHold,
+    pub(super) outside_dismissal: super::outside_dismissal::OutsideDismissalWaiters,
+    pub(super) outside_dismissal_grab: Option<HyprlandFocusGrabV1>,
     /// Surfaces asked to take keyboard focus before their compositor object
     /// existed; the request runs when the surface is installed.
     pub(super) pending_keyboard_focus: std::collections::HashSet<String>,
@@ -659,6 +662,7 @@ impl State {
                         .unwrap_or(now),
                 )
             })
+            .chain(self.keyboard_hold.deadline())
             .min()
     }
 
@@ -683,23 +687,24 @@ impl State {
         surface_id: &str,
         requested: KeyboardMode,
     ) -> KeyboardMode {
-        if requested == KeyboardMode::OnDemand
-            && self
-                .input_seats
-                .values()
-                .any(|seat| seat.focus_grab_surface_id.as_deref() == Some(surface_id))
-        {
+        if requested == KeyboardMode::OnDemand && self.keeps_keyboard(surface_id) {
             KeyboardMode::Exclusive
         } else {
             requested
         }
     }
 
+    /// Whether an `on_demand` surface is committed as `exclusive` for now.
+    fn keeps_keyboard(&self, surface_id: &str) -> bool {
+        self.keyboard_hold.holds(surface_id)
+            || self
+                .input_seats
+                .values()
+                .any(|seat| seat.focus_grab_surface_id.as_deref() == Some(surface_id))
+    }
+
     pub(super) fn reapply_surface_config(&mut self, surface_id: &str) {
-        let grabbed = self
-            .input_seats
-            .values()
-            .any(|seat| seat.focus_grab_surface_id.as_deref() == Some(surface_id));
+        let grabbed = self.keeps_keyboard(surface_id);
         let Some(entry) = self.surfaces.get_mut(surface_id) else {
             return;
         };
@@ -727,6 +732,7 @@ impl State {
         surface_id: &str,
         event: &PointerEvent,
     ) {
+        self.request_keyboard_hold(surface_id);
         if self.request_surface_focus_grab(seat_id, surface_id) {
             return;
         }
@@ -750,6 +756,7 @@ impl State {
                 self.request_surface_focus_grab(&seat_id, surface_id);
             }
         }
+        self.request_keyboard_hold(surface_id);
     }
 
     fn request_surface_focus_grab(&mut self, seat_id: &SeatId, surface_id: &str) -> bool {
@@ -816,6 +823,7 @@ impl State {
             previous_surface_id
         };
         if changed {
+            self.end_outside_dismissal_grab();
             if let Some(previous_surface_id) = previous_surface_id.as_deref()
                 && previous_surface_id != surface_id
             {
@@ -829,7 +837,7 @@ impl State {
 
     pub(super) fn release_expired_surface_focus_grab(&mut self) -> bool {
         let seat_ids = self.input_seat_order.clone();
-        let mut changed = false;
+        let mut changed = self.settle_keyboard_hold();
         for seat_id in seat_ids {
             let Some((surface_id, requested_at, keyboard_focus)) =
                 self.input_seats.get(&seat_id).and_then(|seat| {
@@ -971,6 +979,7 @@ impl State {
         if self.pending_keyboard_focus.remove(&surface_id) {
             self.request_keyboard_focus(&surface_id);
         }
+        self.admit_to_outside_dismissal_grab(&surface_id);
         self.surface_ids_by_wl_id
             .insert(wl_id, Arc::from(surface_id));
     }
@@ -1064,6 +1073,7 @@ impl State {
             return false;
         }
         self.cancel_surface_input(surface_id);
+        self.keyboard_hold.forget(surface_id);
         if reapply_focus {
             self.release_surface_focus_grab(surface_id);
         } else {
@@ -1209,7 +1219,10 @@ impl State {
         self.hold_seats.clear();
         self.text_input_seats.clear();
         self.focus_grab_seats.clear();
+        self.outside_dismissal = Default::default();
+        self.outside_dismissal_grab = None;
         self.pending_keyboard_focus.clear();
+        self.keyboard_hold = Default::default();
         self.close_requests.clear();
 
         let mut surface_ids = self.surfaces.keys().cloned().collect::<Vec<_>>();
@@ -1269,6 +1282,37 @@ impl State {
         recovered
     }
 
+    /// Record that the seat's pointer is over `surface_id`, first leaving the
+    /// surface it was last seen on when the compositor sent no `leave` for it
+    /// (popup grabs and unmapping surfaces can hand the pointer over silently).
+    pub(super) fn move_pointer_focus(&mut self, seat_id: &SeatId, surface_id: &Arc<str>) {
+        let left = self
+            .input_seats
+            .get_mut(seat_id)
+            .and_then(|input| hand_over_pointer_focus(&mut input.pointer_focus, surface_id));
+        if let Some(left) = left {
+            tracing::debug!(
+                "[hover] layer_shell: pointer moved from surface_id={left} to surface_id={surface_id} without a leave"
+            );
+            self.pointer_left_surface(seat_id, left);
+        }
+    }
+
+    pub(super) fn pointer_left_surface(&mut self, seat_id: &SeatId, surface_id: Arc<str>) {
+        let focus_grabbed = self
+            .input_seats
+            .get(seat_id)
+            .and_then(|input| input.focus_grab_surface_id.as_deref())
+            == Some(surface_id.as_ref());
+        if focus_grabbed {
+            tracing::debug!(
+                "[focus] layer_shell: pointer left grabbed surface_id={surface_id}; releasing focus grab"
+            );
+            self.release_surface_focus_grab_for_seat(seat_id, &surface_id, true);
+        }
+        self.queue_event(seat_id, DevWindowEvent::PointerLeave { surface_id });
+    }
+
     pub(super) fn bind_fractional_scale(
         &self,
         surface: &wl_surface::WlSurface,
@@ -1279,6 +1323,18 @@ impl State {
             .as_ref()
             .map(|mgr| mgr.get_fractional_scale(surface, qh, surface_id))
     }
+}
+
+/// Point the seat at `surface_id` and return the surface it was still
+/// recorded on, which has not been told the pointer left.
+fn hand_over_pointer_focus(
+    pointer_focus: &mut Option<Arc<str>>,
+    surface_id: &Arc<str>,
+) -> Option<Arc<str>> {
+    if pointer_focus.as_ref() == Some(surface_id) {
+        return None;
+    }
+    pointer_focus.replace(Arc::clone(surface_id))
 }
 
 fn cancel_surface_input_state_for_seat(
@@ -1808,6 +1864,21 @@ mod performance_tests {
 #[cfg(test)]
 mod input_teardown_tests {
     use super::*;
+
+    #[test]
+    fn pointer_handover_leaves_the_surface_that_got_no_leave() {
+        let bar: Arc<str> = Arc::from("bar");
+        let dock: Arc<str> = Arc::from("dock");
+        let mut focus = None;
+        assert_eq!(hand_over_pointer_focus(&mut focus, &bar), None);
+        assert_eq!(hand_over_pointer_focus(&mut focus, &bar), None);
+        assert_eq!(
+            hand_over_pointer_focus(&mut focus, &dock),
+            Some(bar),
+            "the first surface must be told the pointer is gone"
+        );
+        assert_eq!(focus, Some(dock));
+    }
 
     #[test]
     fn surface_input_cancellation_clears_ownership_and_emits_local_cancels() {
