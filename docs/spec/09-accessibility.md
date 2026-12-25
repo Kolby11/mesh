@@ -29,7 +29,8 @@ Each `WidgetNode` contributes a semantic node with:
 | **focus metadata** | focusable, tab position, keyboard shortcut metadata from resolved keybinds |
 | **set size / position** | `aria-setsize` / `aria-posinset` (positive integers); a windowed `{#for}` list sets both on every built item so the unbuilt items still count |
 | **tab sets** | `tabs` is role `tab-list` (AccessKit `TabList`) and `tab` is role `tab`. A tab list publishes `aria-orientation` (`horizontal` or `vertical`; horizontal when absent or invalid), exposed as the AccessKit orientation, so a vertical list such as the Settings sidebar announces up/down arrows. Each visible tab, at any depth under its list and outside nested tab lists, gets `position_in_set` and `set_size` automatically; an authored `aria-posinset` / `aria-setsize` wins and hidden tabs are not counted |
-| **relationships** | parent/child order, tooltip ownership, popover trigger ↔ surface |
+| **combobox** | A text field with `listbox="ref"` is role `combobox` and `controls` that list box, including one presented in a promoted popup. It is `expanded` while the list box is shown. A node with `role="listbox"` is role `listbox`; its visible `list-item`/`option` descendants, at any depth and outside nested lists, are role `option` with `position_in_set` and `set_size` (authored values win, so a windowed list still counts unbuilt options), `selected` and `disabled`. While the field is focused its `active_descendant` names the active option, as does the list box's; the option is never `focused` ([10 §1.1](10-keyboard.md#11-editable-combobox)) |
+| **relationships** | parent/child order, tooltip ownership, popover trigger ↔ surface, `controls`, `active_descendant` |
 
 Core elements come with correct default semantics — a `button` is focusable
 with role `button` without author work. Authors add meaning, not plumbing.

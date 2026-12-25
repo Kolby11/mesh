@@ -139,6 +139,8 @@ pub(in crate::component) struct RuntimeAnnotationContext<'a> {
     retained: bool,
     pub(super) focused_id: Option<NodeId>,
     pub(super) focus_visible_id: Option<NodeId>,
+    /// A combobox's active option: it shows focus without holding it.
+    pub(super) active_descendant_id: Option<NodeId>,
     pub(super) hovered_ids: HashSet<NodeId>,
     pub(super) active_id: Option<NodeId>,
     pub(super) active_slider_id: Option<NodeId>,
@@ -193,6 +195,7 @@ impl<'a> RuntimeAnnotationContext<'a> {
             retained: false,
             focused_id,
             focus_visible_id,
+            active_descendant_id: None,
             hovered_ids: hovered_path.iter().copied().collect(),
             active_id,
             active_slider_id,
@@ -222,6 +225,11 @@ impl<'a> RuntimeAnnotationContext<'a> {
         keys: &'a HashSet<String>,
     ) -> Self {
         self.promoted_windows = Some(keys);
+        self
+    }
+
+    pub(in crate::component) fn with_active_descendant(mut self, id: Option<NodeId>) -> Self {
+        self.active_descendant_id = id;
         self
     }
 
@@ -397,6 +405,7 @@ fn needs_projection(
         || node.state.contains(NodeState::FOCUSED) != (context.focused_id == Some(node_id))
         || node.state.contains(NodeState::FOCUS_VISIBLE)
             != (context.focus_visible_id == Some(node_id)
+                || context.active_descendant_id == Some(node_id)
                 || (context.focus_visible_id.is_none()
                     && context.focused_id == Some(node_id)
                     && node.tag == "input"))
@@ -469,6 +478,7 @@ fn project_runtime_node(
     state.set(
         NodeState::FOCUS_VISIBLE,
         context.focus_visible_id == Some(node_id)
+            || context.active_descendant_id == Some(node_id)
             || (context.focus_visible_id.is_none()
                 && context.focused_id == Some(node_id)
                 && is_input),
@@ -635,6 +645,7 @@ pub(super) fn float_eq(left: f32, right: f32) -> bool {
 pub(in crate::component) struct RuntimeAnnotationInputs {
     pub(in crate::component) focused_id: Option<NodeId>,
     pub(in crate::component) focus_visible_id: Option<NodeId>,
+    pub(in crate::component) active_descendant_id: Option<NodeId>,
     pub(in crate::component) hovered_path: Vec<NodeId>,
     pub(in crate::component) active_id: Option<NodeId>,
     pub(in crate::component) active_slider_id: Option<NodeId>,

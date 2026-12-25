@@ -35,9 +35,12 @@ impl FrontendSurfaceComponent {
     /// any changed. The range lives in the owning instance's script state, so
     /// the ordinary state-change path invalidates its memo.
     pub(super) fn update_virtual_windows(&mut self, tree: &WidgetNode) {
+        // A combobox's active option is kept built like a focused row.
         let (choices, seen) = choose_virtual_windows(
             tree,
-            self.focused_key.as_deref(),
+            self.combobox_active_key
+                .as_deref()
+                .or(self.focused_key.as_deref()),
             &mut self.virtual_pitches,
         );
         self.virtual_lists_seen = seen;

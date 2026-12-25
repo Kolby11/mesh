@@ -970,6 +970,7 @@ impl FrontendSurfaceComponent {
             .with_window_state(self.window_states)
             .with_promoted_windows(&self.promoted_window_keys)
             .with_expanded_triggers(&self.expanded_triggers)
+            .with_active_descendant(self.combobox_active_id)
             .with_shortcuts(
                 shortcut_cache
                     .as_ref()
@@ -1589,6 +1590,7 @@ impl FrontendSurfaceComponent {
                 .map(runtime_node_id_for_key)
         });
         self.previous_active_key = self.pointer_down_id;
+        self.previous_combobox_active_id = self.combobox_active_id;
         // Not gated on a selector dependency: checkable parts follow `checked`
         // and a slider value is painted content, whether or not any rule
         // selects on them.
@@ -1733,6 +1735,7 @@ impl FrontendSurfaceComponent {
         RuntimeAnnotationInputs {
             focused_id,
             focus_visible_id,
+            active_descendant_id: self.combobox_active_id,
             hovered_path: self.hovered_path.clone(),
             active_id: self.pointer_down_id,
             active_slider_id: self.active_slider_id,
@@ -1779,6 +1782,7 @@ impl FrontendSurfaceComponent {
         for (before, now) in [
             (previous.active_id, self.pointer_down_id),
             (previous.active_slider_id, self.active_slider_id),
+            (previous.active_descendant_id, self.combobox_active_id),
         ] {
             if before != now {
                 changed.extend(before.into_iter().chain(now));
@@ -1854,6 +1858,16 @@ impl FrontendSurfaceComponent {
             // no explicit focus-visible key is stored, so logical focus is
             // part of the dependency for this pseudo-state too.
             changed_ids.extend(self.previous_focused_key.into_iter().chain(focused_id));
+        }
+
+        if dependencies.contains(mesh_core_elements::PseudoState::FocusVisible)
+            && self.previous_combobox_active_id != self.combobox_active_id
+        {
+            changed_ids.extend(
+                self.previous_combobox_active_id
+                    .into_iter()
+                    .chain(self.combobox_active_id),
+            );
         }
 
         if dependencies.contains(mesh_core_elements::PseudoState::Active)

@@ -76,6 +76,7 @@ pub(crate) use catalog::{
     FrontendCatalog, FrontendCatalogHandle, SharedCompiledFrontendModule,
 };
 use disclosure::DisclosureRegistry;
+use input::ComboboxRegistry;
 #[cfg(test)]
 pub(crate) use input::KeybindResolutionSource;
 use input::{DeferredScriptFocus, FocusReveal, ResolvedSurfaceShortcut};
@@ -986,6 +987,12 @@ pub struct FrontendSurfaceComponent {
     pending_embedded_popover_focus_restore: Option<bool>,
     /// Triggers and hover/deadline state of this surface's `<popover>`s.
     disclosures: DisclosureRegistry,
+    comboboxes: ComboboxRegistry,
+    /// The active option of the focused combobox field: it shows focus
+    /// without holding it.
+    combobox_active_id: Option<NodeId>,
+    combobox_active_key: Option<String>,
+    previous_combobox_active_id: Option<NodeId>,
     primitives: primitives::PrimitiveState,
     /// Set when focus is transferred INTO this surface from another via Tab.
     /// `(surface_id, key)` of the trigger element to return to when Tab/
@@ -1701,6 +1708,10 @@ impl FrontendSurfaceComponent {
             embedded_popover_return_focus: None,
             pending_embedded_popover_focus_restore: None,
             disclosures: DisclosureRegistry::default(),
+            comboboxes: ComboboxRegistry::default(),
+            combobox_active_id: None,
+            combobox_active_key: None,
+            previous_combobox_active_id: None,
             primitives: primitives::PrimitiveState::default(),
             return_focus: None,
             close_on_focus_leave: false,

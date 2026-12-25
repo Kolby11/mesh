@@ -59,6 +59,7 @@ impl FrontendSurfaceComponent {
             if let Some(previous_key) = previous_key.as_deref() {
                 let event = self.build_focus_event(tree, previous_key, "blur");
                 requests.extend(self.call_node_handler(tree, previous_key, "blur", &[event])?);
+                requests.extend(self.combobox_blurred(tree, previous_key)?);
             }
             self.focused_key = next_key.clone();
             self.focused_id = next_key
@@ -136,7 +137,7 @@ impl FrontendSurfaceComponent {
         });
     }
 
-    fn scroll_focus_into_view(&mut self, tree: &WidgetNode, key: &str) {
+    pub(super) fn scroll_focus_into_view(&mut self, tree: &WidgetNode, key: &str) {
         let options = serde_json::json!({ "smooth": true, "duration": 160 });
         let mut moved = false;
         // The parent surface can clip the entire child popup.

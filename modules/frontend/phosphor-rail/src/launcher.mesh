@@ -9,19 +9,19 @@
             </row>
             <row class="pp-search">
                 <icon class="pp-search-glyph" name="system-search" size="16" />
-                <input class="pp-input" ref="phosphorQuery" value={query} oninput={onQuery} onkeydown={onKey} placeholder={t("launcher.placeholder")} aria-label={t("launcher.search")} />
+                <input class="pp-input" ref="phosphorQuery" listbox="phosphorResults" must-match="true" autoselect="true" value={query} oninput={onQuery} placeholder={t("launcher.placeholder")} aria-label={t("launcher.search")} />
             </row>
             <scroll class="pp-scroll">
-                <column class="pp-list" role="menu" aria-label={t("launcher.title")}>
+                <list class="pp-list" ref="phosphorResults" role="listbox" aria-label={t("launcher.title")}>
                     {#for app in filtered key={app.id} window=40}
-                        <button class="pp-row" class:pp-row-first={app.first} role="menuitem" onclick={onLaunch(app.id)} aria-label={app.name} title={app.name}>
+                        <list-item class="pp-row" value={app.id} label={app.name} onactivate={onLaunch(app.id)} title={app.name}>
                             <box class="pp-row-dot" class:pp-row-dot-on={app.running} />
                             <text class="pp-row-text">{app.name}</text>
-                            <text class="pp-row-meta">{app.freq}</text>
-                        </button>
+                            <text class="pp-row-meta" aria-hidden="true">{app.freq}</text>
+                        </list-item>
                     {/for}
                     <text class="pp-empty" hidden={#filtered > 0}>{t("launcher.empty")}</text>
-                </column>
+                </list>
             </scroll>
         </column>
     </popover>
@@ -55,7 +55,6 @@ filtered = computed(function()
                 id = entry.id,
                 name = entry.name,
                 running = entry.running,
-                first = index == 1 and needle ~= "",
                 freq = string.format("%05.1f", 88 + (index * 0.7) % 20),
             }
         end
@@ -65,12 +64,6 @@ end)
 
 function onQuery(value)
     query = tostring(value or "")
-end
-
-function onKey(event)
-    if event and event.key == "Enter" and filtered[1] then
-        onLaunch(filtered[1].id)
-    end
 end
 
 function onLaunch(id)
@@ -187,14 +180,14 @@ end
         transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard), border-color var(--animation-duration-short) var(--animation-curves-bezier-standard), color var(--animation-duration-short) var(--animation-curves-bezier-standard);
     }
 
-    .pp-row-first { border-color: var(--crt-phosphor-dim); }
-
     .pp-row:hover {
         border-color: var(--crt-phosphor);
         background: var(--crt-screen-glow);
         color: var(--crt-phosphor-bright);
     }
+    /* The search field's active result shows focus here too. */
     .pp-row:focus-visible {
+        border-color: var(--crt-phosphor-dim);
         background: var(--crt-screen-glow);
         color: var(--crt-phosphor-bright);
     }
