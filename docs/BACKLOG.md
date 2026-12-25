@@ -367,8 +367,6 @@ at the top of this file; prefer it over further single-pass scoping.
 - [ ] The parallax wallpaper picker misses a 120 Hz vblank on about a quarter of its scroll frames (`live_parallax_scroll_load`) while the shell thread needs 3.6–3.9 ms; measure GPU raster of the skewed panoramas.
 - [ ] `child_surface_reuses_buffer_for_unchanged_authoritative_generation` fails in about half of the full parallel shell test runs and never
       with one test thread; find the process-wide state another test changes.
-- [ ] A switch still commits in 55–125 ms: the theme state costs ~21 ms, `sync_packages_service_state` ~14 ms, and the
-      active-profile pointer waits ~10 ms for `fsync` (2026-12-25 performance log).
 - [ ] The build that merged the December 22 sweep keeps about 14 MB more RssAnon after six profile switches than the one before it, and returns
       about 40 MB of freed heap later. Find both causes (2026-12-25 performance log).
 - [ ] Profile round trips keep about 65 MB RssAnon after the first Glass visit (Desk 98 → 163 MiB, 2026-12-14 performance log). Live heap grows only ~21 MB once and does not leak per trip; the rest is glibc retention from Glass allocations interleaved with long-lived ones. Try building the replacement profile's components after the old ones are dropped, or a separate allocator region for the shared Luau realm.
@@ -525,9 +523,9 @@ of payoff.
       alone is 120–190 ms wall for 75–110 ms CPU, the rest futex waits on the
       helper-spawn and resource threads. Tree builds share one Luau realm, so
       they cannot move off the shell thread as they are (2026-12-16 log).
-- [ ] A profile switch loads the candidate graph on the shell thread
-      (70–150 ms) and its commit still takes 170–210 ms, mostly the theme
-      publish and service seeding; neither runs on a worker yet.
+- [ ] A profile switch loads the candidate graph on the shell thread, and its
+      commit publishes theme and packages state and waits for the active-profile
+      `fsync` there. Move them off it.
 - [ ] Narrow frontend catalog index rebuilds to graph deltas. Compiled sources
       now survive live graph changes by manifest/source fingerprint, but slot
       and validation indexes still rebuild across the catalog.

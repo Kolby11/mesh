@@ -1,5 +1,39 @@
 # MESH Performance Log
 
+## 2026-12-26 — Graph loads and commits of a profile switch repeat less
+
+`module-library` · area: `mesh-core-module` graph loading, theme state, provider launch
+
+**Problem.** A warm graph load took about 51 ms. It parsed every active
+module's sources for event diagnostics, walked each module tree twice and
+validated shared manifests again. The commit built a JSON value per theme token
+only to serialize it, copied finished arrays through `json!`, and copied the
+theme snapshot. Launching providers attached the token map to every candidate
+of both graphs, then copied it, before a comparison that ignores it.
+
+**Change.** Event names are kept per module until its source digest changes.
+One walk checks and digests a module tree. A shared manifest parse is validated
+once. Theme tokens and provenance are serialized from the snapshot. Only
+providers a switch starts get the ambient theme context.
+
+**Workload.** Release builds. `installed_graph_load_loop`, 60 warm loads per
+run, 3 runs per build. Switches: headless sway 1920x1080 scale 1, `glass` and
+`desk` in turn, 10 switches each per build in 2 interleaved runs, times since
+the request.
+
+| | before | after |
+| --- | --- | --- |
+| Warm graph load | 50.6–52.0 ms | 20.0–20.9 ms |
+| Graph loaded, Glass | 57–86 ms | 26–53 ms |
+| Graph loaded, Desk | 62–72 ms | 24–31 ms |
+| Glass committed | 241–318 ms, median 282 | 166–267 ms, median 207 |
+| Desk committed | 212–239 ms, median 235 | 160–192 ms, median 168 |
+| Glass painted | 449–548 ms, median 500 | 348–535 ms, median 419 |
+| Desk painted | 428–496 ms, median 471 | 381–442 ms, median 414 |
+
+The switch changes were measured together, so their shares are unknown. The
+stage from commit to paint did not change (about 170–270 ms).
+
 ## 2026-12-25 — Profile switches do less repeated work
 
 `module-library` · area: profile switches, script loading, service delivery, style hashing
