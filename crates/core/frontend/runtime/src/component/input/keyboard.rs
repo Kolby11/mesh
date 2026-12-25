@@ -188,22 +188,7 @@ impl FrontendSurfaceComponent {
                     &keyboard_settings.slider_increment_keys,
                 )
             {
-                let value = value as f32;
-                self.clear_selection();
-                self.preserve_slider_value(tree, &focused_key, value);
-                self.invalidate_interaction_restyle();
-                requests.extend(self.call_node_handler(
-                    tree,
-                    &focused_key,
-                    "change",
-                    &[serde_json::json!(value)],
-                )?);
-                requests.extend(self.call_node_handler(
-                    tree,
-                    &focused_key,
-                    "release",
-                    &[serde_json::json!(value)],
-                )?);
+                requests.extend(self.commit_slider_value(tree, &focused_key, value as f32)?);
                 return Ok(requests);
             }
 

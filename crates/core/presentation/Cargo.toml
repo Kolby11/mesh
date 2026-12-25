@@ -15,6 +15,9 @@ mesh-core-render = { workspace = true }
 mesh-core-surface-policy = { workspace = true }
 mesh-core-wayland = { workspace = true }
 
+accesskit = { workspace = true }
+accesskit_unix = { workspace = true }
+
 minifb = { version = "0.27", default-features = false, features = ["wayland"] }
 rustix = { version = "0.38", features = ["event", "fs", "mm", "shm"] }
 smithay-client-toolkit = { version = "0.19", default-features = false, features = [

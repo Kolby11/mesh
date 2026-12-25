@@ -291,6 +291,14 @@ event; teardown runs immediately.
 Wayland dispatch and completed GPU scenes already queued in the backend wake the
 next shell turn without another socket or worker notification.
 
+Once the desktop's accessibility switch turns on, each shown top-level
+surface is published on the AT-SPI bus as a window holding its semantic tree,
+with promoted popovers inside their owner's window. Until then the shell opens
+no window and converts no tree. A frame sends only the nodes its semantic diff
+names; assistive-technology requests return as element actions on the shell
+thread. The adapter's own thread does all D-Bus work. See
+[09 §3](../spec/09-accessibility.md#3-accesskit-integration).
+
 Backend bridges replace adjacent queued state snapshots from the same provider
 incarnation before they reach the shell. A shared bound applies to backend
 messages through the final inbox. Ordered results and events apply backpressure

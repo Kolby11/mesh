@@ -221,6 +221,96 @@ impl FrontendSurfaceComponent {
         }
     }
 
+    /// Move a slider as a key press does: `change` then `release` run with
+    /// the new value.
+    pub(super) fn commit_slider_value(
+        &mut self,
+        tree: &WidgetNode,
+        slider_key: &str,
+        value: f32,
+    ) -> Result<Vec<CoreRequest>, ComponentError> {
+        self.clear_selection();
+        self.preserve_slider_value(tree, slider_key, value);
+        self.invalidate_interaction_restyle();
+        let mut requests =
+            self.call_node_handler(tree, slider_key, "change", &[serde_json::json!(value)])?;
+        requests.extend(self.call_node_handler(
+            tree,
+            slider_key,
+            "release",
+            &[serde_json::json!(value)],
+        )?);
+        Ok(requests)
+    }
+
+    /// Move a slider by `steps` of its step, clamped to its range.
+    pub(in crate::component) fn step_slider(
+        &mut self,
+        tree: &WidgetNode,
+        slider_key: &str,
+        steps: f64,
+    ) -> Result<Vec<CoreRequest>, ComponentError> {
+        if !is_slider_key(tree, slider_key) || !steps.is_finite() {
+            return Ok(Vec::new());
+        }
+        let Some(state) = self.slider_behavior_state(tree, slider_key) else {
+            return Ok(Vec::new());
+        };
+        let value = (state.value + state.step * steps).clamp(state.min, state.max);
+        if value == state.value {
+            return Ok(Vec::new());
+        }
+        self.commit_slider_value(tree, slider_key, value as f32)
+    }
+
+    /// Set a control's value as a user edit: a slider runs the handlers a key
+    /// press runs, an editable input the ones typing runs. A disabled or
+    /// read-only control, or any other element, is left alone.
+    pub(in crate::component) fn commit_user_value(
+        &mut self,
+        tree: &WidgetNode,
+        key: &str,
+        value: &serde_json::Value,
+    ) -> Result<Vec<CoreRequest>, ComponentError> {
+        if is_slider_key(tree, key) {
+            let number = value
+                .as_f64()
+                .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
+                .filter(|number| number.is_finite());
+            let (Some(number), Some(state)) = (number, self.slider_behavior_state(tree, key))
+            else {
+                return Ok(Vec::new());
+            };
+            return self.commit_slider_value(tree, key, number.clamp(state.min, state.max) as f32);
+        }
+        if !is_editable_input_key(tree, key)
+            || !node_can_receive_interaction(tree, key, InteractionTarget::Focus)
+        {
+            return Ok(Vec::new());
+        }
+        let Some(node) = find_node_by_key(tree, key) else {
+            return Ok(Vec::new());
+        };
+        let text: String = match value {
+            serde_json::Value::String(text) => text.clone(),
+            serde_json::Value::Null => String::new(),
+            other => other.to_string(),
+        }
+        .chars()
+        .filter(|character| input_accepts_char(node, *character))
+        .collect();
+        self.ensure_input_value_seeded(node);
+        if self.input_values.get(&node.id) == Some(&text) {
+            return Ok(Vec::new());
+        }
+        self.clear_selection();
+        self.input_cursors.insert(node.id, text.len());
+        self.input_preedits.remove(&node.id);
+        self.input_values.insert(node.id, text.clone());
+        self.invalidate_text_state();
+        self.dispatch_text_input_value_handlers(tree, key, &text)
+    }
+
     pub(super) fn update_slider_from_position(
         &mut self,
         tree: &WidgetNode,

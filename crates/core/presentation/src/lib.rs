@@ -1,3 +1,4 @@
+pub mod accessibility;
 mod dev_window;
 #[cfg(feature = "gpu")]
 pub mod egl_vendor;
@@ -705,6 +706,23 @@ impl PresentationEngine {
         Self {
             backend: Backend::DevWindow(DevWindowBackend::new()),
         }
+    }
+
+    /// The platform that publishes accessibility trees for this engine's
+    /// surfaces, or `None` when it presents nothing assistive technology
+    /// could reach (the dev window and the in-memory testing backend) or
+    /// `MESH_ACCESSIBILITY=0` turns publication off. `wake` is called from
+    /// another thread whenever the platform queues an event.
+    pub fn accessibility_platform(
+        &self,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Option<Box<dyn accessibility::AccessibilityPlatform>> {
+        if !matches!(self.backend, Backend::WaylandSurface(_))
+            || std::env::var_os("MESH_ACCESSIBILITY").is_some_and(|value| value == "0")
+        {
+            return None;
+        }
+        Some(Box::new(accessibility::AtSpiAccessibility::new(wake)))
     }
 
     #[doc(hidden)]

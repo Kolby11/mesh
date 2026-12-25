@@ -664,6 +664,14 @@ impl Shell {
             resource_wake.wake()
         })));
 
+        if self.accessibility.is_none() {
+            let accessibility_wake = wake.clone();
+            let platform = self
+                .presentation_engine
+                .accessibility_platform(move || accessibility_wake.wake());
+            self.set_accessibility_platform(platform);
+        }
+
         if let Err(error) =
             super::signals::spawn_signal_shutdown(&runtime, tx.clone(), wake.clone())
         {
@@ -770,6 +778,7 @@ impl Shell {
                     break;
                 }
 
+                pending.extend(self.dispatch_accessibility_events());
                 pending.extend(self.sync_session_lock()?);
                 pending.extend(self.tick_components()?);
                 pending.extend(self.complete_due_surface_transitions()?);
@@ -797,6 +806,7 @@ impl Shell {
                 }
                 self.flush_throttled_commands();
                 self.render_components_inner()?;
+                self.publish_accessibility();
                 self.presentation_engine
                     .finish_frame()
                     .map_err(ShellRunError::Presentation)?;
@@ -922,6 +932,7 @@ impl Shell {
         self.backend_supervision.clear();
 
         self.advance_shutdown_phase(ShellShutdownPhase::DestroyingPresentation);
+        self.accessibility = None;
         self.destroy_presentation_surfaces();
 
         self.advance_shutdown_phase(ShellShutdownPhase::StoppingWorkers);

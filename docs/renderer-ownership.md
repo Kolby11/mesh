@@ -231,9 +231,16 @@ running shell answers both through `mesh-shell debug render-path`
 
 ## Adapter boundaries
 
-`library_adapters.rs`, `parley_adapter.rs`, `accesskit_adapter.rs`,
-`anyrender_adapter.rs`, and proof snapshots are internal integration seams.
-They may change without modifying `.mesh` authoring contracts.
+`library_adapters.rs`, `parley_adapter.rs`, `anyrender_adapter.rs`, and proof
+snapshots are internal integration seams. They may change without modifying
+`.mesh` authoring contracts.
+
+`accesskit_adapter.rs` is shipped: it converts a surface's frame snapshot into
+AccessKit nodes and keeps the mirror that makes updates incremental. It does no
+I/O. The AT-SPI adapter that puts those nodes on the bus lives in
+`mesh-core-presentation` (`accessibility.rs`), and the shell decides which
+surfaces are published and routes actions
+([09 §3](spec/09-accessibility.md#3-accesskit-integration)).
 
 ## Replacement rule
 

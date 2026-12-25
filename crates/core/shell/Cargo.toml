@@ -56,7 +56,14 @@ mlua = { version = "0.11", features = ["luau", "serialize", "send"], optional = 
 tempfile = { version = "3", optional = true }
 png = { version = "0.17", optional = true }
 
+[[test]]
+name = "atspi_publication"
+required-features = ["harness"]
+
 [dev-dependencies]
+accesskit = { workspace = true }
+accesskit_consumer = { workspace = true }
+zbus = { version = "~5.12.0", default-features = false, features = ["tokio"] }
 mesh-core-frontend-runtime = { workspace = true, features = ["test-support"] }
 mlua = { version = "0.11", features = ["luau", "serialize", "send"] }
 libc = { workspace = true }

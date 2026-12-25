@@ -1901,6 +1901,7 @@ impl Shell {
             debug_overlay: DebugOverlay::new(),
             active_key_modifiers: KeyModifiers::default(),
             keyboard_focus_surface: None,
+            accessibility: None,
             keybind_help_context: None,
             last_keybind_payload: None,
             packages_state_inputs: None,

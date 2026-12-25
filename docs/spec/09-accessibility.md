@@ -6,15 +6,15 @@ Accessibility is a **by-design property of the element model**, not an
 opt-in layer. Every rendered node carries semantic metadata; the same
 semantic tree serves keyboard navigation ([10](10-keyboard.md)), assistive
 technology (via AccessKit, §3) and machine consumers — automation and
-LLMs ([11](11-automation-ipc.md)). One tree, three audiences. Nothing publishes
-the tree outside the shell process yet, so screen readers cannot see a MESH
-surface.
+LLMs ([11](11-automation-ipc.md)). One tree, three audiences. A running shell
+publishes it on the AT-SPI bus (§3), so a screen reader such as Orca reads MESH
+surfaces.
 
 ## 1. The semantic tree
 
 **Status: shipped** (roles, names, states and relationships for shipped
-element families); publishing the tree to assistive technology (§3) and
-exporting it over IPC are **target**.
+element families) and publishing the tree to assistive technology (§3);
+exporting it over IPC is **target**.
 
 Each `WidgetNode` contributes a semantic node with:
 
@@ -77,18 +77,72 @@ Rules:
 
 ## 3. AccessKit integration
 
-**Status: target.** `mesh-core-render` can convert a semantic tree
-into an AccessKit `TreeUpdate`, but only behind the `renderer-accesskit`
-feature, which no shipped build enables. Nothing calls the conversion outside
-that feature's own checks and there is no platform (AT-SPI) adapter, so no
-accessibility tree reaches the desktop.
+**Status: shipped** on the Wayland backend, through AccessKit and its AT-SPI
+adapter. Not yet published: the caret, the selection and edits inside a text
+input.
 
-When it lands, roles, names, values, states, set size and position, and
-keyboard shortcut metadata flow into the platform accessibility tree per
-surface, including promoted child surfaces (popovers). Focus and semantics
-cross the surface boundary with the component tree, so a popover reads as part
-of its logical parent. Until then, "mapped to AccessKit" elsewhere in this
-chapter describes that conversion.
+**What is published.** Each shown top-level surface is one window of the
+`mesh-shell` application on the accessibility bus, named by its root's
+accessible name (the manifest's `mesh.accessibility.label`), else its module
+id. Below it sit the surface's semantic nodes with their role, name,
+description, value, range and step, states (disabled, checked, pressed,
+selected, expanded, busy, invalid, required, read-only), set size and
+position, orientation, heading level, keyboard shortcut and relationships.
+`alert` and `status` nodes are live regions. A text input also publishes its
+text as a text run, which is what AT-SPI's text interface reads.
+
+| Case | Behavior |
+| ---- | -------- |
+| Promoted popover or window | Published inside its owner's window, under the node that holds it; it never gets a window of its own. Focus inside it is the owner's focus |
+| Tooltip | Not a node: its text is its trigger's description |
+| Hidden surface | Has no window; showing it publishes it again |
+| Several outputs | Each per-output instance of a root is its own window |
+| Locked session | Only lock-screen surfaces are published or accept actions |
+| Masked input (`type="password"`, `masked`) | Role `password`; its value and text are never published |
+| Focus | The focused node of the surface; the window itself when none is focused or the focused node was removed. The window whose surface (or one of its popups) holds the keyboard is the active one |
+
+**Actions.** A request from assistive technology runs the element action a
+script's `refs.<name>` call or the keyboard would run, on the shell thread, so
+the element's handlers and the capability checks on what they request apply
+unchanged. Only a published node can be acted on, and only with an action it
+was published with. Press (and expand or collapse) is offered by a node that
+has its own `onclick` or `onactivate`; a node without one offers no press, and
+AT-SPI gives it no action interface. A disabled control offers no action. A
+checkbox, switch, radio or option that only has `onchange` therefore cannot be
+pressed through assistive technology yet.
+
+| Request | Effect |
+| ------- | ------ |
+| press | The element's click or activation handlers |
+| focus / blur | Moves the surface's focus; it cannot give the surface the keyboard |
+| expand / collapse | Activates the trigger when its expanded state differs |
+| set value | A slider takes the clamped number and runs `onchange` then `onrelease`; an editable input takes the text and runs `oninput` then `onchange` |
+| increment / decrement | One slider step |
+| scroll into view | As `refs.<name>:scroll_into_view()` |
+
+AT-SPI itself offers a screen reader press, focus, scroll into view and a
+numeric set value; the others are reachable through AccessKit only.
+
+**Cost.** Publication starts when the desktop's accessibility switch
+(`org.a11y.Status.IsEnabled`, which a starting screen reader sets) turns on.
+Before that the shell holds one idle thread watching that switch, opens no
+window and converts no tree, and it drops every window when the switch turns
+off. While it is on, a frame whose semantic diff holds only in-place changes
+converts those nodes alone; a structural frame converts the surface's tree and
+still sends only the nodes that differ. A promoted popover has no dirty record
+of its own, so its subtree is converted on every frame of its owner while it
+is open. All D-Bus work happens on the adapter's thread. A missing session
+bus, a missing accessibility bus or a bus that goes away stops publication
+until the shell restarts, and affects nothing else. `MESH_ACCESSIBILITY=0`
+turns it off.
+
+**Limits.** A Wayland client cannot learn where its surface is on screen, so
+bounds are relative to the surface in logical pixels, and AT-SPI's screen
+coordinates equal its window coordinates: pointer review by screen position
+does not work. Bounds inside a promoted popup are placed at its trigger's
+anchor rectangle, not where the compositor put the popup. A layer surface that
+never takes the keyboard is never the active window, so a screen reader reaches
+it through its object tree rather than by focus.
 
 ## 4. Keyboard access
 

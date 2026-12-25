@@ -2103,6 +2103,10 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.last_tree.as_ref()
     }
 
+    fn semantic_frame(&self) -> Option<&mesh_core_elements::FrameSnapshot> {
+        self.last_frame_snapshot.as_ref()
+    }
+
     fn apply_element_action(
         &mut self,
         node_key: &str,

@@ -11,6 +11,8 @@ mod stand_ins;
 pub use stand_ins::{RecordedServiceCall, RecordedSurfaceRequest, ServiceStandIns};
 
 #[cfg(any(test, feature = "harness"))]
+mod accessibility;
+#[cfg(any(test, feature = "harness"))]
 mod component;
 #[cfg(any(test, feature = "harness"))]
 mod luau;

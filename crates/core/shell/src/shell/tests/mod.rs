@@ -1,3 +1,4 @@
+mod accessibility;
 mod appearance_fade;
 mod backend_lifecycle;
 mod benchmarks;
