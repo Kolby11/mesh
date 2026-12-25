@@ -2630,12 +2630,14 @@ fn parse_theme_source(
     // Relative `url(...)` assets resolve against the stylesheet's directory,
     // like GTK: a theme pack ships its images next to the CSS that names them.
     let asset_base = path.parent().unwrap_or(Path::new("/"));
-    parse_theme_css_with_asset_base(id, name, content, Some(asset_base)).map_err(|message| {
-        ThemeError::CssParse {
+    let theme = parse_theme_css_with_asset_base(id, name, content, Some(asset_base)).map_err(
+        |message| ThemeError::CssParse {
             path: path.to_path_buf(),
             message,
-        }
-    })
+        },
+    )?;
+    ModuleTargetMemo::remember(content, &theme);
+    Ok(theme)
 }
 
 fn embedded_default_theme() -> Theme {
@@ -2690,36 +2692,45 @@ pub struct ThemeModuleTarget {
 /// diagnostics and every theme service payload ask for each installed theme,
 /// and parsing them all costs hundreds of milliseconds.
 pub fn theme_module_targets(source: &str) -> Result<Vec<ThemeModuleTarget>, String> {
-    const MAX_ENTRIES: usize = 128;
-    type Memo = HashMap<u64, Vec<(Arc<str>, Arc<Vec<ThemeModuleTarget>>)>>;
-    static MEMO: LazyLock<std::sync::Mutex<Memo>> = LazyLock::new(Default::default);
-    let key = {
-        use std::hash::{BuildHasher, BuildHasherDefault};
-        BuildHasherDefault::<std::collections::hash_map::DefaultHasher>::default().hash_one(source)
-    };
-    let cached = MEMO.lock().ok().and_then(|memo| {
-        memo.get(&key)?
-            .iter()
-            .find(|(text, _)| &**text == source)
-            .map(|(_, targets)| Arc::clone(targets))
-    });
-    if let Some(targets) = cached {
+    if let Some(targets) = ModuleTargetMemo::get(source) {
         return Ok(targets.as_ref().clone());
     }
-    let targets = Arc::new(parse_theme_module_targets(source)?);
-    if let Ok(mut memo) = MEMO.lock() {
-        if memo.values().map(Vec::len).sum::<usize>() >= MAX_ENTRIES {
-            memo.clear();
-        }
-        memo.entry(key)
-            .or_default()
-            .push((Arc::from(source), Arc::clone(&targets)));
-    }
-    Ok(Arc::unwrap_or_clone(targets))
+    let theme = parse_theme_css("module-targets", "Module targets", source)?;
+    Ok(ModuleTargetMemo::remember(source, &theme).as_ref().clone())
 }
 
-fn parse_theme_module_targets(source: &str) -> Result<Vec<ThemeModuleTarget>, String> {
-    let theme = parse_theme_css("module-targets", "Module targets", source)?;
+/// Module targets by full stylesheet text. Loading a pack fills it, so asking
+/// for the coverage of loaded themes parses nothing.
+struct ModuleTargetMemo;
+
+type ModuleTargetEntries = HashMap<Arc<str>, Arc<Vec<ThemeModuleTarget>>>;
+static MODULE_TARGETS: LazyLock<std::sync::Mutex<ModuleTargetEntries>> =
+    LazyLock::new(Default::default);
+
+impl ModuleTargetMemo {
+    /// Far above the installed pack modes, so a full pass never evicts itself.
+    const MAX_ENTRIES: usize = 1024;
+
+    fn get(source: &str) -> Option<Arc<Vec<ThemeModuleTarget>>> {
+        MODULE_TARGETS.lock().ok()?.get(source).cloned()
+    }
+
+    fn remember(source: &str, theme: &Theme) -> Arc<Vec<ThemeModuleTarget>> {
+        if let Some(targets) = Self::get(source) {
+            return targets;
+        }
+        let targets = Arc::new(module_targets(theme));
+        if let Ok(mut memo) = MODULE_TARGETS.lock() {
+            if memo.len() >= Self::MAX_ENTRIES {
+                memo.clear();
+            }
+            memo.insert(source.into(), Arc::clone(&targets));
+        }
+        targets
+    }
+}
+
+fn module_targets(theme: &Theme) -> Vec<ThemeModuleTarget> {
     let mut targets = theme
         .modules
         .iter()
@@ -2736,7 +2747,7 @@ fn parse_theme_module_targets(source: &str) -> Result<Vec<ThemeModuleTarget>, St
         })
         .collect::<Vec<_>>();
     targets.sort_by(|left, right| left.module_id.cmp(&right.module_id));
-    Ok(targets)
+    targets
 }
 
 /// Parse a theme stylesheet held in memory. Relative `url(...)` assets stay
@@ -4483,6 +4494,20 @@ mod tests {
         };
         assert_eq!(composed.provenance_for("color.primary"), Some(&from("@t/nord:nord")));
         assert_eq!(composed.provenance_for("spacing.md"), Some(&from("@t/base:base")));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn loading_a_pack_answers_its_module_targets() {
+        let css = ":root { --color-primary: #123123; }\n\
+                   @module \"@t/targets\" { :root { --widget-fill: #222222; } button { padding: 3; } }";
+        let (root, catalog) = extends_fixture("targets", &[("solo", "", css)]);
+        assert!(ModuleTargetMemo::get(css).is_none());
+        catalog.load_pack("@t/solo:solo", "dark").unwrap();
+        let loaded = ModuleTargetMemo::get(css).expect("the pack's parse is kept");
+        let fresh = parse_theme_css("module-targets", "Module targets", css).unwrap();
+        assert_eq!(*loaded, module_targets(&fresh));
+        assert_eq!(loaded[0].module_id, "@t/targets");
         let _ = std::fs::remove_dir_all(root);
     }
 
