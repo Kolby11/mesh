@@ -12,22 +12,46 @@ thread_local! {
     pub(in crate::shell) static THEME_PAYLOAD_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-fn prepared_theme_details(
-    cached: &mut Option<(
-        serde_json::Value,
-        mesh_core_theme::transport::PreparedDetails,
-    )>,
-    full: &serde_json::Value,
+/// Everything the theme service payload is built from. Settings and catalog
+/// facts can change without a new theme revision.
+#[derive(Clone, PartialEq)]
+pub(in crate::shell) struct ThemePayloadInputs {
+    theme: (String, u64),
+    graph_revision: Option<u64>,
+    durable_revision: DurableControlPlaneRevision,
+    source_fingerprint: Option<u64>,
+    active_profile: Option<String>,
+    resource_revision: u64,
+    mode_policy: mesh_core_theme::ThemeModePolicy,
+    icon_pack: Option<String>,
+    font_family: Option<String>,
+    backdrop: Option<String>,
+}
+
+type CachedThemeDetails<K> = Option<(K, mesh_core_theme::transport::PreparedDetails)>;
+
+fn remember_theme_details<K>(
+    cached: &mut CachedThemeDetails<K>,
+    inputs: K,
+    prepared: &mesh_core_theme::transport::PreparedDetails,
+) {
+    *cached = (prepared.descriptor()["bytes"].as_u64().unwrap_or(u64::MAX)
+        <= THEME_DETAIL_CACHE_BYTES)
+        .then(|| (inputs, prepared.clone()));
+}
+
+fn prepared_theme_details<K: PartialEq>(
+    cached: &mut CachedThemeDetails<K>,
+    inputs: K,
+    build: impl FnOnce() -> serde_json::Value,
 ) -> mesh_core_theme::transport::PreparedDetails {
-    if let Some((source, prepared)) = cached
-        && source == full
+    if let Some((known, prepared)) = cached
+        && *known == inputs
     {
         return prepared.clone();
     }
-    let prepared = mesh_core_theme::transport::PreparedDetails::new(full);
-    *cached = (prepared.descriptor()["bytes"].as_u64().unwrap_or(u64::MAX)
-        <= THEME_DETAIL_CACHE_BYTES)
-        .then(|| (full.clone(), prepared.clone()));
+    let prepared = mesh_core_theme::transport::PreparedDetails::new(&build());
+    remember_theme_details(cached, inputs, &prepared);
     prepared
 }
 
@@ -328,10 +352,10 @@ impl Shell {
             return change.read(payload);
         }
         let mut documents = self.theme_detail_documents.borrow_mut();
-        // Include catalog and settings facts, which can change without advancing
-        // the rendered theme revision, and revalidate after activation rollback.
-        prepared_theme_details(&mut documents.snapshot, &self.full_theme_service_payload())
-            .read(payload)
+        prepared_theme_details(&mut documents.snapshot, self.theme_payload_inputs(), || {
+            self.full_theme_service_payload()
+        })
+        .read(payload)
     }
 
     pub(in crate::shell) fn list_theme_font_families(
@@ -1412,6 +1436,22 @@ impl Shell {
         mesh_core_theme::transport::bounded_snapshot(self.full_theme_service_payload())
     }
 
+    fn theme_payload_inputs(&self) -> ThemePayloadInputs {
+        let theme = self.theme.active();
+        ThemePayloadInputs {
+            theme: (theme.id.clone(), theme.revision()),
+            graph_revision: self.installed_module_graph.as_ref().map(|graph| graph.revision()),
+            durable_revision: self.control_plane_revision,
+            source_fingerprint: self.theme_watch.fingerprint,
+            active_profile: self.active_profile_id.clone(),
+            resource_revision: self.resource_snapshot.host_catalog.revision,
+            mode_policy: self.settings.theme.mode_policy.clone(),
+            icon_pack: self.settings.icons.default_pack.clone(),
+            font_family: self.settings.fonts.ui_family.clone(),
+            backdrop: self.settings.render.backdrop.image.clone(),
+        }
+    }
+
     fn full_theme_service_payload(&self) -> serde_json::Value {
         #[cfg(test)]
         THEME_PAYLOAD_BUILDS.with(|count| count.set(count.get() + 1));
@@ -1557,7 +1597,13 @@ impl Shell {
         #[cfg(test)]
         profile_theme_phase!("build_payload");
         let modes = full_payload["modes"].clone();
-        let payload = mesh_core_theme::transport::bounded_snapshot(full_payload);
+        let (payload, prepared) = mesh_core_theme::transport::prepare_snapshot(full_payload);
+        // Subscribers page through the details as soon as the state arrives.
+        remember_theme_details(
+            &mut self.theme_detail_documents.borrow_mut().snapshot,
+            self.theme_payload_inputs(),
+            &prepared,
+        );
         #[cfg(test)]
         profile_theme_phase!("bound_snapshot");
         let durable_revision = self.control_plane_revision.as_string();
@@ -2142,17 +2188,17 @@ mod part_tests {
     fn theme_detail_documents_retain_only_bounded_current_sources() {
         let mut cached = None;
         let first = serde_json::json!({"tokens":{"test":"first"}});
-        let prepared = prepared_theme_details(&mut cached, &first);
-        assert_eq!(cached.as_ref().unwrap().0, first);
+        let prepared = prepared_theme_details(&mut cached, 1, || first);
+        prepared_theme_details(&mut cached, 1, || unreachable!("unchanged inputs reuse the document"));
         let changed = serde_json::json!({"tokens":{"test":"changed"}});
-        let replacement = prepared_theme_details(&mut cached, &changed);
-        assert_eq!(cached.as_ref().unwrap().0, changed);
+        let replacement = prepared_theme_details(&mut cached, 2, || changed);
+        assert_eq!(cached.as_ref().unwrap().0, 2);
         assert_eq!(
             replacement.read(&serde_json::json!({"revision":prepared.descriptor()["revision"]}))["error"],
             "stale_revision"
         );
         let oversized = serde_json::json!({"value":"x".repeat(THEME_DETAIL_CACHE_BYTES as usize)});
-        let transient = prepared_theme_details(&mut cached, &oversized);
+        let transient = prepared_theme_details(&mut cached, 3, || oversized);
         assert!(cached.is_none());
         assert_eq!(
             transient.read(&serde_json::json!({"revision":transient.descriptor()["revision"]}))["ok"],

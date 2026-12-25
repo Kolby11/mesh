@@ -2084,6 +2084,28 @@ fn authoritative_theme_publication_preserves_pending_bound_fields() {
 }
 
 #[test]
+fn paging_through_published_theme_details_builds_no_payload() {
+    let mut shell = Shell::new();
+    shell.sync_theme_service_state().unwrap();
+    let state = shell.latest_service_state["mesh.theme"].state.clone();
+    crate::shell::runtime::THEME_PAYLOAD_BUILDS.with(|count| count.set(0));
+    let mut offset = 0;
+    loop {
+        let page = shell.read_theme_details(&serde_json::json!({
+            "revision": state["details"]["revision"], "offset": offset
+        }));
+        assert_eq!(page["ok"], true, "{page}");
+        let Some(next) = page["next_offset"].as_u64() else {
+            break;
+        };
+        offset = next;
+    }
+    assert!(offset > 0, "the document spans several pages");
+    let builds = crate::shell::runtime::THEME_PAYLOAD_BUILDS.with(|count| count.get());
+    assert_eq!(builds, 0);
+}
+
+#[test]
 fn authoritative_theme_publication_builds_payload_once() {
     let mut shell = Shell::new();
     crate::shell::runtime::THEME_PAYLOAD_BUILDS.with(|count| count.set(0));

@@ -23,7 +23,9 @@ pub(in crate::shell) use request::{
 };
 #[cfg(test)]
 pub(in crate::shell) use theme::THEME_PAYLOAD_BUILDS;
-pub(in crate::shell) use theme::{ControlPlaneSettingsCandidate, ControlPlaneSettingsCommit};
+pub(in crate::shell) use theme::{
+    ControlPlaneSettingsCandidate, ControlPlaneSettingsCommit, ThemePayloadInputs,
+};
 
 pub(in crate::shell) struct PendingControlPlaneCommit {
     pub(in crate::shell) worker: std::thread::JoinHandle<()>,

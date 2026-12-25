@@ -705,7 +705,7 @@ fn update_modifiers_for_key_release(modifiers: &mut KeyModifiers, key: &str) {
 #[derive(Default)]
 struct ThemeDetailDocuments {
     snapshot: Option<(
-        serde_json::Value,
+        runtime::ThemePayloadInputs,
         mesh_core_theme::transport::PreparedDetails,
     )>,
 }

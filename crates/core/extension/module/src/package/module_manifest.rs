@@ -11,7 +11,7 @@ use std::sync::{Arc, LazyLock, RwLock};
 const MANIFEST_MEMO_ENTRIES: usize = 4096;
 
 /// Parsed manifests by path, with the text each was parsed from.
-type ManifestMemo = HashMap<PathBuf, (Box<str>, Arc<ModuleManifest>)>;
+type ManifestMemo = HashMap<PathBuf, (Arc<str>, Arc<ModuleManifest>)>;
 static MANIFEST_MEMO: LazyLock<RwLock<ManifestMemo>> = LazyLock::new(Default::default);
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -64,9 +64,10 @@ impl ModuleManifest {
 
     /// The manifest already parsed from exactly `content` at `path`.
     pub(crate) fn parsed_from(path: &Path, content: &str) -> Option<Arc<Self>> {
-        let memo = MANIFEST_MEMO.read().ok()?;
-        let (text, manifest) = memo.get(path)?;
-        (&**text == content).then(|| Arc::clone(manifest))
+        // Compared after the lock is released: a graph load asks from every
+        // worker at once.
+        let (text, manifest) = MANIFEST_MEMO.read().ok()?.get(path)?.clone();
+        (*text == *content).then_some(manifest)
     }
 
     fn parse(input: &str, path: &Path) -> Result<Self, ModuleManifestError> {
