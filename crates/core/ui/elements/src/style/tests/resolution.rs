@@ -298,7 +298,7 @@ fn style_background_image_unsupported_value_records_diagnostic() {
 #[test]
 fn module_component_defaults_are_subtree_scoped() {
     let mut theme = mesh_core_theme::Theme::new("scoped", "Scoped");
-    *theme.tokens_mut() = std::collections::HashMap::from([
+    *theme.tokens_mut() = std::collections::HashMap::from_iter([
         (
             "color.on-background".into(),
             mesh_core_theme::TokenValue::String("#112233".into()),
@@ -313,7 +313,7 @@ fn module_component_defaults_are_subtree_scoped() {
         ),
     ]);
     *theme.defaults_mut() = mesh_core_theme::ThemeDefaults {
-        components: std::collections::HashMap::from([(
+        components: std::collections::HashMap::from_iter([(
             "base".into(),
             [("color".into(), "var(--color-on-background)".into())]
                 .into_iter()
@@ -323,12 +323,12 @@ fn module_component_defaults_are_subtree_scoped() {
     theme.modules_mut().insert(
         "@mesh/weather".into(),
         mesh_core_theme::ThemeModule {
-            tokens: std::collections::HashMap::from([(
+            tokens: std::collections::HashMap::from_iter([(
                 "weather.color.sunny".into(),
                 mesh_core_theme::TokenValue::String("#f6b73c".into()),
             )]),
             defaults: mesh_core_theme::ThemeDefaults {
-                components: std::collections::HashMap::from([
+                components: std::collections::HashMap::from_iter([
                     (
                         "base".into(),
                         [(
@@ -1516,7 +1516,7 @@ fn finalized_memo_environment_and_container_changes_invalidate_styles() {
         (300.0, "24px"),
         (100.0, "24px"),
     ] {
-        let props = std::collections::HashMap::from([(
+        let props = std::collections::HashMap::from_iter([(
             "--mesh-prop-size".into(),
             StyleValue::Literal(size.into()),
         )]);

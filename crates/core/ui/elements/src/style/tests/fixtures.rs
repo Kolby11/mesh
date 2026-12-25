@@ -126,7 +126,7 @@ fn shipped_navigation_style_fixtures_parse_without_syntax_regression() {
 #[test]
 fn shipped_navigation_style_expected_diagnostics_do_not_block_tokens() {
     let theme = mesh_core_theme::default_theme();
-    let resolver = StyleResolver::new(&theme).with_props(std::collections::HashMap::from([(
+    let resolver = StyleResolver::new(&theme).with_props(std::collections::HashMap::from_iter([(
         prop_variable_key("blur_background"),
         StyleValue::Var("--effect-backdrop-blur-surface-background".into()),
     )]));
@@ -185,7 +185,7 @@ fn shipped_navigation_style_expected_diagnostics_do_not_block_tokens() {
 #[test]
 fn shipped_audio_style_fixture_resolves_painter_relevant_values() {
     let theme = mesh_core_theme::default_theme();
-    let resolver = StyleResolver::new(&theme).with_props(std::collections::HashMap::from([(
+    let resolver = StyleResolver::new(&theme).with_props(std::collections::HashMap::from_iter([(
         prop_variable_key("blur_background"),
         StyleValue::Var("--effect-backdrop-blur-popup-background".into()),
     )]));

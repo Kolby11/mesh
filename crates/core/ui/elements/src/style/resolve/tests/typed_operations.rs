@@ -67,10 +67,10 @@ fn indexed_literal_operations_preserve_string_resolution_semantics() {
                 &mut control,
                 property,
                 &value,
-                &mut HashMap::new(),
+                &mut HashMap::default(),
             );
             let mut typed = ComputedStyle::default();
-            resolver.apply_indexed_declaration(&mut typed, &indexed, None, &mut HashMap::new());
+            resolver.apply_indexed_declaration(&mut typed, &indexed, None, &mut HashMap::default());
             assert_eq!(typed, control, "property={property}, value={raw}");
         }
     }
@@ -88,7 +88,7 @@ fn inherited_text_literals_do_not_mark_properties_explicit() {
         };
         let indexed = IndexedDeclaration::from_declaration(&declaration);
         assert!(!indexed.literal.is_static());
-        resolver.apply_indexed_declaration(&mut style, &indexed, None, &mut HashMap::new());
+        resolver.apply_indexed_declaration(&mut style, &indexed, None, &mut HashMap::default());
     }
     assert!(style.current_color.color, "`color: inherit` replaces an earlier color");
     style.current_color.color = false;
@@ -110,25 +110,25 @@ fn indexed_theme_operations_respect_overrides_and_theme_revisions() {
     let indexed = IndexedDeclaration::from_declaration(&declaration);
     let mut style = ComputedStyle::default();
     let resolver = StyleResolver::new(&theme);
-    resolver.apply_indexed_declaration(&mut style, &indexed, None, &mut HashMap::new());
+    resolver.apply_indexed_declaration(&mut style, &indexed, None, &mut HashMap::default());
     assert_eq!(style.font_size, 12.0);
     assert!(style.explicit_properties.font_size);
     assert!(
         matches!(indexed.literal.theme_operation(), Some((revision, _)) if revision == theme.revision())
     );
-    let mut local = HashMap::from([(
+    let mut local = HashMap::from_iter([(
         "--mesh-prop-size".into(),
         StyleValue::Literal("24px".into()),
     )]);
     resolver.apply_indexed_declaration(&mut style, &indexed, None, &mut local);
     assert_eq!(style.font_size, 24.0);
-    let props = StyleResolver::new(&theme).with_props(HashMap::from([(
+    let props = StyleResolver::new(&theme).with_props(HashMap::from_iter([(
         "--mesh-prop-size".into(),
         StyleValue::Literal("36px".into()),
     )]));
-    props.apply_indexed_declaration(&mut style, &indexed, None, &mut HashMap::new());
+    props.apply_indexed_declaration(&mut style, &indexed, None, &mut HashMap::default());
     assert_eq!(style.font_size, 36.0);
-    resolver.apply_indexed_declaration(&mut style, &indexed, None, &mut HashMap::new());
+    resolver.apply_indexed_declaration(&mut style, &indexed, None, &mut HashMap::default());
     assert_eq!(style.font_size, 12.0);
     theme.tokens_mut().insert(
         "mesh.prop.size".into(),
@@ -138,7 +138,7 @@ fn indexed_theme_operations_respect_overrides_and_theme_revisions() {
         &mut style,
         &indexed,
         None,
-        &mut HashMap::new(),
+        &mut HashMap::default(),
     );
     assert_eq!(style.font_size, 48.0);
     assert!(
@@ -195,7 +195,7 @@ fn indexed_theme_operations_keep_diagnostics_and_numeric_cast_semantics() {
                 &mut typed,
                 &indexed,
                 Some((".test", &mut actual_diagnostics)),
-                &mut HashMap::new(),
+                &mut HashMap::default(),
             );
             assert_eq!(typed, control, "{property}: {reference}");
             assert_eq!(actual_diagnostics, diagnostics, "{property}: {reference}");
@@ -230,7 +230,7 @@ fn shared_indexes_keep_theme_assignments_separate_from_node_overrides() {
             scope.spawn(move || {
                 let resolver = StyleResolver::new(theme);
                 let declaration = &index.declarations(0, &rules[0])[0];
-                let mut variables = HashMap::new();
+                let mut variables = HashMap::default();
                 if let Some(value) = override_value {
                     variables.insert(
                         "--spacing-base".into(),
@@ -281,7 +281,7 @@ fn typed_keyword_declaration_profile() {
         .collect::<Vec<_>>();
     assert!(indexed.iter().all(|decl| decl.literal.is_static()));
     let rounds = 100_000;
-    let mut variables = HashMap::new();
+    let mut variables = HashMap::default();
     let mut style = ComputedStyle::default();
     let started = std::time::Instant::now();
     for _ in 0..rounds {

@@ -281,7 +281,7 @@ fn indexed_declarations_match_uncached_no_diagnostics_application() {
     let index = StyleRuleIndex::new(&rules);
 
     let mut uncached = ComputedStyle::default();
-    let mut uncached_variables = HashMap::new();
+    let mut uncached_variables = HashMap::default();
     for declaration in &declarations {
         resolver.apply_declaration_no_diagnostics(
             &mut uncached,
@@ -291,7 +291,7 @@ fn indexed_declarations_match_uncached_no_diagnostics_application() {
     }
 
     let mut indexed = ComputedStyle::default();
-    let mut indexed_variables = HashMap::new();
+    let mut indexed_variables = HashMap::default();
     for declaration in index.declarations(0, &rules[0]) {
         resolver.apply_indexed_declaration(&mut indexed, declaration, None, &mut indexed_variables);
     }

@@ -42,7 +42,7 @@ pub struct StyleResolver<'a> {
     /// Per-instance resolved component-prop values, keyed by `prop_variable_key`
     /// (`--mesh-prop-<name>`). Consulted as a read-only fallback after the
     /// per-node custom-variable scratch. Empty without a `<props>` block.
-    pub(in crate::style::resolve) props: Cow<'a, HashMap<String, StyleValue>>,
+    pub(in crate::style::resolve) props: Cow<'a, StyleVariables>,
     pub(in crate::style::resolve) props_fingerprint: u64,
     /// `props` as a shared value, built the first time a node's style is
     /// remembered.
@@ -60,9 +60,10 @@ pub struct StyleResolver<'a> {
         RefCell<HashMap<String, ThemeDefaultDiagnosticPrototype>>,
     module_theme_default_diagnostic_cache:
         RefCell<HashMap<String, HashMap<String, ThemeDefaultDiagnosticPrototype>>>,
-    pub(in crate::style::resolve) theme_reference_cache: RefCell<HashMap<String, Arc<str>>>,
+    pub(in crate::style::resolve) theme_reference_cache:
+        RefCell<HashMap<String, Arc<str>, ahash::RandomState>>,
     pub(in crate::style::resolve) theme_value_cache:
-        RefCell<HashMap<String, CachedThemeTokenValue>>,
+        RefCell<HashMap<String, CachedThemeTokenValue, ahash::RandomState>>,
 }
 
 impl<'a> StyleResolver<'a> {
@@ -90,16 +91,16 @@ impl<'a> StyleResolver<'a> {
                 .collect(),
             reuse_finalized: false,
             incremental_matching: false,
-            theme_rule_indexes: RefCell::new(HashMap::new()),
-            props: Cow::Owned(HashMap::new()),
-            props_fingerprint: style_props_fingerprint(&HashMap::new()),
+            theme_rule_indexes: RefCell::new(HashMap::default()),
+            props: Cow::Owned(HashMap::default()),
+            props_fingerprint: style_props_fingerprint(&HashMap::default()),
             shared_props: std::cell::OnceCell::new(),
-            module_variable_cache: RefCell::new(HashMap::new()),
+            module_variable_cache: RefCell::new(HashMap::default()),
             theme_default_recent: RefCell::new(Vec::new()),
-            theme_default_diagnostic_cache: RefCell::new(HashMap::new()),
-            module_theme_default_diagnostic_cache: RefCell::new(HashMap::new()),
-            theme_reference_cache: RefCell::new(HashMap::new()),
-            theme_value_cache: RefCell::new(HashMap::new()),
+            theme_default_diagnostic_cache: RefCell::new(HashMap::default()),
+            module_theme_default_diagnostic_cache: RefCell::new(HashMap::default()),
+            theme_reference_cache: RefCell::new(HashMap::default()),
+            theme_value_cache: RefCell::new(HashMap::default()),
         }
     }
 
@@ -176,7 +177,7 @@ impl<'a> StyleResolver<'a> {
 
     /// Attach per-instance component-prop values. `props` is keyed by
     /// `prop_variable_key(name)` and holds the resolved value for each prop.
-    pub fn with_props(mut self, props: HashMap<String, StyleValue>) -> Self {
+    pub fn with_props(mut self, props: StyleVariables) -> Self {
         self.props_fingerprint = style_props_fingerprint(&props);
         self.props = Cow::Owned(props);
         self.shared_props = std::cell::OnceCell::new();
@@ -186,7 +187,7 @@ impl<'a> StyleResolver<'a> {
     /// Borrow per-instance component props when their owner outlives this
     /// resolver. Shell restyles already retain the map for the full cascade,
     /// so borrowing avoids cloning every key and value on each frame.
-    pub fn with_borrowed_props(mut self, props: &'a HashMap<String, StyleValue>) -> Self {
+    pub fn with_borrowed_props(mut self, props: &'a StyleVariables) -> Self {
         self.props_fingerprint = style_props_fingerprint(props);
         self.props = Cow::Borrowed(props);
         self.shared_props = std::cell::OnceCell::new();

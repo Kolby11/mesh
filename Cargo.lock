@@ -2457,6 +2457,7 @@ dependencies = [
 name = "mesh-core-elements"
 version = "0.1.0"
 dependencies = [
+ "ahash",
  "bitflags 2.11.1",
  "kurbo 0.11.3",
  "mesh-core-component",

@@ -5,26 +5,25 @@ use crate::style::*;
 use mesh_core_component::style::StyleValue;
 use mesh_core_theme::{ThemeTokenError, TokenValue};
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
-pub(super) fn empty_variables() -> &'static HashMap<String, StyleValue> {
-    pub(super) static EMPTY: OnceLock<HashMap<String, StyleValue>> = OnceLock::new();
-    EMPTY.get_or_init(HashMap::new)
+pub(super) fn empty_variables() -> &'static StyleVariables {
+    pub(super) static EMPTY: OnceLock<StyleVariables> = OnceLock::new();
+    EMPTY.get_or_init(StyleVariables::default)
 }
 
 /// Where declaration application writes custom properties and reads them
 /// back for `var()` resolution.
 pub(super) trait VariableSink {
-    fn variables(&self) -> &HashMap<String, StyleValue>;
+    fn variables(&self) -> &StyleVariables;
     fn insert_variable(&mut self, name: &str, value: &StyleValue);
 }
 
-impl VariableSink for HashMap<String, StyleValue> {
-    fn variables(&self) -> &HashMap<String, StyleValue> {
+impl VariableSink for StyleVariables {
+    fn variables(&self) -> &StyleVariables {
         self
     }
 
@@ -38,7 +37,7 @@ impl VariableSink for HashMap<String, StyleValue> {
 /// declare no variables and finish with their parent's map unchanged.
 pub(super) struct VariableScope {
     base: CustomProperties,
-    owned: Option<HashMap<String, StyleValue>>,
+    owned: Option<StyleVariables>,
 }
 
 impl VariableScope {
@@ -60,7 +59,7 @@ impl VariableScope {
 }
 
 impl VariableSink for VariableScope {
-    fn variables(&self) -> &HashMap<String, StyleValue> {
+    fn variables(&self) -> &StyleVariables {
         self.owned.as_ref().unwrap_or(&self.base)
     }
 
@@ -230,7 +229,7 @@ pub(super) struct ThemeComponentDefaults {
 }
 
 impl ThemeComponentDefaults {
-    pub(super) fn new(style: ComputedStyle, variables: HashMap<String, StyleValue>) -> Self {
+    pub(super) fn new(style: ComputedStyle, variables: StyleVariables) -> Self {
         Self {
             style,
             variables: if variables.is_empty() {
@@ -263,13 +262,13 @@ pub(super) struct SharedThemeDefaultKey {
 }
 
 pub(super) struct SharedThemePropDefaults {
-    pub(super) props: HashMap<String, StyleValue>,
+    pub(super) props: StyleVariables,
     pub(super) module_id: Option<String>,
     pub(super) tag: String,
     pub(super) defaults: Rc<ThemeComponentDefaults>,
 }
 
-pub(super) fn style_props_fingerprint(props: &HashMap<String, StyleValue>) -> u64 {
+pub(super) fn style_props_fingerprint(props: &StyleVariables) -> u64 {
     let mut fingerprint = props.len() as u64;
     for (name, value) in props {
         let mut entry = DefaultHasher::new();
@@ -300,7 +299,7 @@ pub(super) fn shared_theme_key(
 pub(super) fn shared_theme_defaults(
     revision: u64,
     props_fingerprint: u64,
-    props: &HashMap<String, StyleValue>,
+    props: &StyleVariables,
     tag: &str,
     module_id: Option<&str>,
 ) -> Option<Rc<ThemeComponentDefaults>> {
@@ -322,7 +321,7 @@ pub(super) fn shared_theme_defaults(
 pub(super) fn remember_shared_theme_defaults(
     theme: &mesh_core_theme::Theme,
     props_fingerprint: u64,
-    props: &HashMap<String, StyleValue>,
+    props: &StyleVariables,
     tag: &str,
     module_id: Option<&str>,
     defaults: &Rc<ThemeComponentDefaults>,

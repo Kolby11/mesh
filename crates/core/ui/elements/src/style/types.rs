@@ -941,6 +941,11 @@ impl TooltipAnchor {
     }
 }
 
+/// Custom properties and prop values by name. A cascade looks these up for
+/// every `var()` and copies them for every node that declares one, so the map
+/// uses a hasher that is fast on short names.
+pub type StyleVariables = HashMap<String, StyleValue, ahash::RandomState>;
+
 /// A node's CSS custom properties: immutable, shared between a parent and
 /// every descendant that declares none of its own, and fingerprinted once.
 ///
@@ -953,12 +958,12 @@ impl TooltipAnchor {
 pub struct CustomProperties(Arc<CustomPropertiesInner>);
 
 struct CustomPropertiesInner {
-    map: HashMap<String, StyleValue>,
+    map: StyleVariables,
     fingerprint: u64,
 }
 
 impl CustomProperties {
-    pub fn new(map: HashMap<String, StyleValue>) -> Self {
+    pub fn new(map: StyleVariables) -> Self {
         let fingerprint = custom_properties_fingerprint(&map);
         // A node that declares variables rebuilds the same map on every
         // restyle; sharing it spares each descendant a comparison by entry.
@@ -989,7 +994,7 @@ struct InternedProperties {
 }
 
 impl InternedProperties {
-    fn share(&mut self, map: HashMap<String, StyleValue>, fingerprint: u64) -> CustomProperties {
+    fn share(&mut self, map: StyleVariables, fingerprint: u64) -> CustomProperties {
         if let Some(known) = self
             .by_fingerprint
             .get(&fingerprint)
@@ -1010,7 +1015,7 @@ impl InternedProperties {
     }
 }
 
-fn custom_properties_fingerprint(map: &HashMap<String, StyleValue>) -> u64 {
+fn custom_properties_fingerprint(map: &StyleVariables) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut entries: Vec<_> = map.iter().collect();
     entries.sort_unstable_by(|left, right| left.0.cmp(right.0));
@@ -1026,21 +1031,21 @@ fn custom_properties_fingerprint(map: &HashMap<String, StyleValue>) -> u64 {
 impl Default for CustomProperties {
     fn default() -> Self {
         static EMPTY: std::sync::LazyLock<CustomProperties> =
-            std::sync::LazyLock::new(|| CustomProperties::new(HashMap::new()));
+            std::sync::LazyLock::new(|| CustomProperties::new(HashMap::default()));
         EMPTY.clone()
     }
 }
 
 impl std::ops::Deref for CustomProperties {
-    type Target = HashMap<String, StyleValue>;
+    type Target = StyleVariables;
 
     fn deref(&self) -> &Self::Target {
         &self.0.map
     }
 }
 
-impl From<HashMap<String, StyleValue>> for CustomProperties {
-    fn from(map: HashMap<String, StyleValue>) -> Self {
+impl From<StyleVariables> for CustomProperties {
+    fn from(map: StyleVariables) -> Self {
         Self::new(map)
     }
 }

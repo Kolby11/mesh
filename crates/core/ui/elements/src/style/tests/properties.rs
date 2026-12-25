@@ -7,7 +7,7 @@ use mesh_core_component::style::StyleValue;
 fn resolves_prop_reference_from_resolver_props() {
     use mesh_core_component::style::prop_variable_key;
     let theme = mesh_core_theme::default_theme();
-    let mut props = std::collections::HashMap::new();
+    let mut props = std::collections::HashMap::default();
     props.insert(
         prop_variable_key("track_width"),
         StyleValue::Literal("20px".to_string()),
@@ -1143,7 +1143,7 @@ fn color_prop_holding_a_var_reference_resolves_through_the_theme() {
     let theme = mesh_core_theme::default_theme();
     let primary = Color::from_css(&theme.token("color.primary").unwrap().to_string()).unwrap();
     for property in ["background", "background-color", "color"] {
-        let resolver = StyleResolver::new(&theme).with_props(std::collections::HashMap::from([(
+        let resolver = StyleResolver::new(&theme).with_props(std::collections::HashMap::from_iter([(
             prop_variable_key("tint"),
             StyleValue::Literal("var(--color-primary)".to_string()),
         )]));

@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+ahash = "0.8"
 bitflags = { workspace = true }
 mesh-core-component = { workspace = true }
 mesh-core-files = { workspace = true }

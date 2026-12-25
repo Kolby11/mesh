@@ -115,7 +115,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-pub(super) type SurfaceCssProps = HashMap<String, mesh_core_component::style::StyleValue>;
+pub(super) type SurfaceCssProps = mesh_core_elements::style::StyleVariables;
 
 pub(super) fn find_node_by_id(node: &WidgetNode, node_id: NodeId) -> Option<&WidgetNode> {
     if node.id == node_id {

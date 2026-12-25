@@ -37,8 +37,8 @@ fn shared_theme_defaults_beat_hashed_deep_clone() {
 
     // The previous shape: defaults stored by value behind two hashed
     // lookups, deep-cloned for every node.
-    let mut owned: HashMap<String, HashMap<String, (ComputedStyle, HashMap<String, StyleValue>)>> =
-        HashMap::new();
+    let mut owned: HashMap<String, HashMap<String, (ComputedStyle, StyleVariables)>> =
+        HashMap::default();
     for tag in TAGS {
         let shared = resolver.cached_theme_component_defaults_no_diagnostics(tag, Some(MODULE));
         owned.entry(MODULE.to_string()).or_default().insert(
@@ -281,7 +281,7 @@ fn prop_bearing_resolvers_share_only_matching_values() {
             .collect(),
     );
     let resolver_with = |size: &str| {
-        StyleResolver::new(&theme).with_props(HashMap::from([(
+        StyleResolver::new(&theme).with_props(HashMap::from_iter([(
             prop_variable_key("size"),
             StyleValue::Literal(size.into()),
         )]))
@@ -302,7 +302,7 @@ fn prop_bearing_resolvers_share_only_matching_values() {
 fn borrowed_props_match_owned_resolver_semantics() {
     let theme = mesh_core_theme::default_theme();
     let prop_name = prop_variable_key("panel_width");
-    let props = HashMap::from([(prop_name.clone(), StyleValue::Literal("320px".to_string()))]);
+    let props = HashMap::from_iter([(prop_name.clone(), StyleValue::Literal("320px".to_string()))]);
     let value = StyleValue::Prop("panel_width".to_string());
 
     let owned = StyleResolver::new(&theme).with_props(props.clone());
@@ -373,7 +373,7 @@ fn cached_diagnostic_theme_defaults_match_replayed_defaults() {
 
     let mut replayed_style = ComputedStyle::default();
     let mut replayed_diagnostics = Vec::new();
-    let mut replayed_variables = HashMap::new();
+    let mut replayed_variables = HashMap::default();
     resolver.apply_theme_component_defaults(
         &mut replayed_style,
         "benchmark-card",

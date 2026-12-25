@@ -15,7 +15,7 @@ fn numeric_resolution_matches_string_resolution_for_simple_references() {
         .tokens_mut()
         .insert("opacity.enabled".into(), TokenValue::Bool(true));
     let resolver = StyleResolver::new(&theme);
-    let mut variables = HashMap::new();
+    let mut variables = HashMap::default();
     variables.insert("--local-size".into(), StyleValue::Literal("14px".into()));
     variables.insert(
         prop_variable_key("gap"),
@@ -45,7 +45,7 @@ fn color_resolution_matches_string_resolution_for_simple_references() {
         .tokens_mut()
         .insert("spacing.large".into(), TokenValue::Number(18.0));
     let resolver = StyleResolver::new(&theme);
-    let mut variables = HashMap::new();
+    let mut variables = HashMap::default();
     variables.insert(
         "--local-color".into(),
         StyleValue::Literal("#445566".into()),
@@ -77,7 +77,7 @@ fn keyword_resolution_matches_string_resolution_for_simple_references() {
         .tokens_mut()
         .insert("display.hidden".into(), TokenValue::String("none".into()));
     let resolver = StyleResolver::new(&theme);
-    let mut variables = HashMap::new();
+    let mut variables = HashMap::default();
     variables.insert("--local-display".into(), StyleValue::Literal("none".into()));
     variables.insert(
         prop_variable_key("display"),
@@ -114,7 +114,7 @@ fn dimension_resolution_matches_string_resolution_for_simple_references() {
         .tokens_mut()
         .insert("size.panel".into(), TokenValue::String("320px".into()));
     let resolver = StyleResolver::new(&theme);
-    let mut variables = HashMap::new();
+    let mut variables = HashMap::default();
     variables.insert("--local-width".into(), StyleValue::Literal("75%".into()));
     variables.insert(
         prop_variable_key("width"),
@@ -145,7 +145,7 @@ fn overflow_resolution_matches_string_resolution_for_simple_references() {
         TokenValue::String("hidden auto".into()),
     );
     let resolver = StyleResolver::new(&theme);
-    let mut variables = HashMap::new();
+    let mut variables = HashMap::default();
     variables.insert(
         "--local-overflow".into(),
         StyleValue::Literal("scroll".into()),
@@ -179,7 +179,7 @@ fn time_resolution_matches_string_resolution_for_simple_references() {
         TokenValue::String("120ms".into()),
     );
     let resolver = StyleResolver::new(&theme);
-    let mut variables = HashMap::new();
+    let mut variables = HashMap::default();
     variables.insert(
         "--local-duration".into(),
         StyleValue::Literal("0.2s".into()),
@@ -213,7 +213,7 @@ fn transition_property_resolution_matches_string_resolution_for_simple_reference
         TokenValue::String("opacity, transform, width".into()),
     );
     let resolver = StyleResolver::new(&theme);
-    let mut variables = HashMap::new();
+    let mut variables = HashMap::default();
     variables.insert(
         "--local-properties".into(),
         StyleValue::Literal("all".into()),
@@ -247,7 +247,7 @@ fn filter_resolution_matches_string_resolution_for_simple_references() {
         TokenValue::String("blur(12px)".into()),
     );
     let resolver = StyleResolver::new(&theme);
-    let mut variables = HashMap::new();
+    let mut variables = HashMap::default();
     variables.insert("--local-filter".into(), StyleValue::Literal("none".into()));
     variables.insert(
         prop_variable_key("filter"),
@@ -277,7 +277,7 @@ fn background_image_resolution_matches_string_resolution_for_simple_references()
         TokenValue::String("linear-gradient(#112233, #445566)".into()),
     );
     let resolver = StyleResolver::new(&theme);
-    let mut variables = HashMap::new();
+    let mut variables = HashMap::default();
     variables.insert(
         "--local-background".into(),
         StyleValue::Literal("none".into()),
@@ -312,7 +312,7 @@ fn edge_shorthand_resolution_matches_string_resolution_for_simple_references() {
         TokenValue::String("4px 8px 12px 16px".into()),
     );
     let resolver = StyleResolver::new(&theme);
-    let mut variables = HashMap::new();
+    let mut variables = HashMap::default();
     variables.insert(
         "--local-inset".into(),
         StyleValue::Literal("2px 6px".into()),
@@ -347,7 +347,7 @@ fn corner_shorthand_resolution_matches_string_resolution_for_simple_references()
         TokenValue::String("4px 8px 12px 16px".into()),
     );
     let resolver = StyleResolver::new(&theme);
-    let mut variables = HashMap::new();
+    let mut variables = HashMap::default();
     variables.insert(
         "--local-radius".into(),
         StyleValue::Literal("2px 6px".into()),
@@ -382,7 +382,7 @@ fn border_resolution_matches_string_resolution_for_simple_references() {
         TokenValue::String("2px solid #112233".into()),
     );
     let resolver = StyleResolver::new(&theme);
-    let mut variables = HashMap::new();
+    let mut variables = HashMap::default();
     variables.insert("--local-border".into(), StyleValue::Literal("none".into()));
     variables.insert(
         prop_variable_key("border"),
@@ -426,7 +426,7 @@ fn transform_origin_resolution_matches_string_resolution_for_simple_references()
         TokenValue::String("25% 75%".into()),
     );
     let resolver = StyleResolver::new(&theme);
-    let mut variables = HashMap::new();
+    let mut variables = HashMap::default();
     variables.insert(
         "--local-origin".into(),
         StyleValue::Literal("left top".into()),
@@ -460,7 +460,7 @@ fn transform_resolution_matches_string_resolution_for_simple_references() {
         TokenValue::String("translate(12px, 8px) scale(1.2) rotate(15deg)".into()),
     );
     let resolver = StyleResolver::new(&theme);
-    let mut variables = HashMap::new();
+    let mut variables = HashMap::default();
     variables.insert(
         "--local-transform".into(),
         StyleValue::Literal("translateX(4px)".into()),
@@ -506,7 +506,7 @@ fn box_shadow_resolution_matches_string_resolution_for_simple_references() {
         TokenValue::String("2px 4px 8px 1px #112233".into()),
     );
     let resolver = StyleResolver::new(&theme);
-    let mut variables = HashMap::new();
+    let mut variables = HashMap::default();
     variables.insert("--local-shadow".into(), StyleValue::Literal("none".into()));
     variables.insert(
         prop_variable_key("shadow"),
@@ -554,7 +554,7 @@ fn flex_resolution_matches_string_resolution_for_simple_references() {
         .tokens_mut()
         .insert("flex.panel".into(), TokenValue::String("2 1 240px".into()));
     let resolver = StyleResolver::new(&theme);
-    let mut variables = HashMap::new();
+    let mut variables = HashMap::default();
     variables.insert("--local-flex".into(), StyleValue::Literal("auto".into()));
     variables.insert(
         prop_variable_key("flex"),
@@ -602,7 +602,7 @@ fn animation_keyword_properties_resolve_borrowed_tokens() {
         .tokens_mut()
         .insert("animation.play".into(), TokenValue::String("paused".into()));
     let resolver = StyleResolver::new(&theme);
-    let variables = HashMap::new();
+    let variables = HashMap::default();
     let mut style = ComputedStyle::default();
 
     apply_declaration(
@@ -656,7 +656,7 @@ fn size_constraints_accept_every_dimension_form() {
         .tokens_mut()
         .insert("size.panel".into(), TokenValue::String("320px".into()));
     let resolver = StyleResolver::new(&theme);
-    let mut variables = HashMap::new();
+    let mut variables = HashMap::default();
     variables.insert("--fill".into(), StyleValue::Literal("100%".into()));
 
     let cases = [
@@ -723,7 +723,7 @@ fn fit_content_uses_the_content_bounds_layout_mode() {
         "width",
         &StyleValue::Literal("fit-content".into()),
         &resolver,
-        &HashMap::new(),
+        &HashMap::default(),
     );
 
     assert_eq!(style.width, Dimension::Fit);

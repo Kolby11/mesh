@@ -1,10 +1,9 @@
 use mesh_core_component::PropsBlock;
 use mesh_core_component::style::{StyleRule, StyleValue, prop_variable_key};
-use mesh_core_elements::{StyleResolver, StyleRuleIndex, TemplateLocals, VariableStore};
+use mesh_core_elements::{StyleResolver, StyleRuleIndex, StyleVariables, TemplateLocals, VariableStore};
 use serde_json;
 
 use super::*;
-use std::collections::HashMap;
 
 pub(crate) struct BuildStyleContext<'a, 'theme> {
     pub(super) rules: &'a [StyleRule],
@@ -117,11 +116,14 @@ impl<'a, 'theme> BuildStyleContext<'a, 'theme> {
 pub fn resolve_css_props(
     block: Option<&PropsBlock>,
     state: Option<&dyn VariableStore>,
-) -> HashMap<String, StyleValue> {
+) -> StyleVariables {
     let Some(block) = block else {
-        return HashMap::new();
+        return StyleVariables::default();
     };
-    let mut map = HashMap::with_capacity(block.props.len());
+    let mut map = StyleVariables::with_capacity_and_hasher(
+        block.props.len(),
+        Default::default(),
+    );
     // The shell publishes one `props` table in script state (the precedence-
     // resolved value per name); script writes round-trip back into it.
     let props_state_borrowed = state.and_then(|store| store.get_ref("props"));
@@ -183,7 +185,7 @@ pub fn resolve_css_props(
 /// retained restyle resolves the whole surface against the root's props.
 /// Values that cannot sit in an inline declaration are left to the resolver
 /// props alone.
-pub fn declare_instance_css_props(node: &mut WidgetNode, props: &HashMap<String, StyleValue>) {
+pub fn declare_instance_css_props(node: &mut WidgetNode, props: &StyleVariables) {
     let mut declarations = props
         .iter()
         .filter_map(|(key, value)| match value {

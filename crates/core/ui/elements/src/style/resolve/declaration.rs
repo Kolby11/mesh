@@ -9,7 +9,6 @@ use crate::style::parse::*;
 use crate::style::*;
 use mesh_core_component::style::{Declaration, Selector, StyleValue};
 use mesh_core_theme::TokenValue;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 struct ContextualStyleResolver<'a, 'b> {
@@ -21,7 +20,7 @@ impl<'a, 'b> ContextualStyleResolver<'a, 'b> {
     fn resolve_color_value_with_variables(
         &mut self,
         value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
     ) -> ColorValue {
         self.resolver
             .resolve_color_value_with_variables_context(value, variables, self.context)
@@ -30,7 +29,7 @@ impl<'a, 'b> ContextualStyleResolver<'a, 'b> {
     fn resolve_number_with_variables(
         &mut self,
         value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
     ) -> f32 {
         self.resolver
             .resolve_number_with_variables_context(value, variables, self.context)
@@ -39,7 +38,7 @@ impl<'a, 'b> ContextualStyleResolver<'a, 'b> {
     fn resolve_value_with_variables(
         &mut self,
         value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
     ) -> String {
         self.resolver
             .resolve_value_with_variables_mode_context(value, variables, false, self.context)
@@ -49,7 +48,7 @@ impl<'a, 'b> ContextualStyleResolver<'a, 'b> {
     fn resolve_value_with_variables_mode(
         &mut self,
         value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
         strict_animation_tokens: bool,
     ) -> String {
         self.resolver
@@ -65,7 +64,7 @@ impl<'a, 'b> ContextualStyleResolver<'a, 'b> {
     fn resolve_animation_shorthand(
         &mut self,
         value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
     ) -> String {
         self.resolver
             .resolve_animation_shorthand(value, variables, self.context)
@@ -74,7 +73,7 @@ impl<'a, 'b> ContextualStyleResolver<'a, 'b> {
     fn with_resolved_str<R>(
         &mut self,
         value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
         read: impl FnOnce(&str) -> R,
     ) -> R {
         self.resolver
@@ -93,7 +92,7 @@ macro_rules! css_property_table {
             $property:ident: &str,
             $value:ident: &StyleValue,
             $resolver:ident: &StyleResolver,
-            $variables:ident: &HashMap<String, StyleValue>,
+            $variables:ident: &StyleVariables,
             $context:ident: &mut ResolutionContext,
         ) { $($arms:tt)* }
     ) => {
@@ -146,7 +145,7 @@ macro_rules! css_property_table {
             $property: &str,
             $value: &StyleValue,
             $resolver: &StyleResolver,
-            $variables: &HashMap<String, StyleValue>,
+            $variables: &StyleVariables,
             $context: &mut ResolutionContext,
         ) -> bool {
             let mut $resolver = ContextualStyleResolver {
@@ -235,7 +234,7 @@ impl<'a> StyleResolver<'a> {
             style,
             declarations,
             selector,
-            &HashMap::new(),
+            &StyleVariables::default(),
         )
     }
 
@@ -244,7 +243,7 @@ impl<'a> StyleResolver<'a> {
         style: &mut ComputedStyle,
         declarations: &[mesh_core_component::style::Declaration],
         selector: Option<&str>,
-        inherited_variables: &HashMap<String, StyleValue>,
+        inherited_variables: &StyleVariables,
     ) -> Vec<StyleDiagnostic> {
         style.rescale_text(1.0);
         style.rescale_lengths(1.0);
@@ -272,7 +271,7 @@ impl<'a> StyleResolver<'a> {
         tag: &str,
         module_id: Option<&str>,
         mut diagnostics: Option<&mut Vec<StyleDiagnostic>>,
-        variables: &mut HashMap<String, StyleValue>,
+        variables: &mut StyleVariables,
     ) {
         if let Some(defaults) = self.theme.component_defaults("base") {
             self.apply_theme_defaults_map(style, "base", defaults, &mut diagnostics, variables);
@@ -294,7 +293,7 @@ impl<'a> StyleResolver<'a> {
     pub(super) fn seed_module_theme_variables(
         &self,
         module_id: &str,
-        variables: &mut HashMap<String, StyleValue>,
+        variables: &mut StyleVariables,
     ) {
         let Some(module) = self.theme.modules().get(module_id) else {
             return;
@@ -375,7 +374,7 @@ impl<'a> StyleResolver<'a> {
         component_name: &str,
         defaults: &mesh_core_theme::ComponentDefaults,
         diagnostics: &mut Option<&mut Vec<StyleDiagnostic>>,
-        variables: &mut HashMap<String, StyleValue>,
+        variables: &mut StyleVariables,
     ) {
         let selector = diagnostics
             .as_ref()
@@ -396,7 +395,7 @@ impl<'a> StyleResolver<'a> {
         &self,
         style: &mut ComputedStyle,
         decl: &Declaration,
-        variables: &mut HashMap<String, StyleValue>,
+        variables: &mut StyleVariables,
     ) {
         self.apply_property_value_no_diagnostics(style, &decl.property, &decl.value, variables);
     }
@@ -415,7 +414,7 @@ impl<'a> StyleResolver<'a> {
         &self,
         decl: &IndexedDeclaration,
         property: Option<LiteralProperty>,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
     ) -> Option<TypedLiteralOperation> {
         if let LiteralCache::Static(operation) = &decl.literal {
             return Some(*operation);
@@ -557,7 +556,7 @@ impl<'a> StyleResolver<'a> {
         style: &mut ComputedStyle,
         property: &str,
         value: &StyleValue,
-        variables: &mut HashMap<String, StyleValue>,
+        variables: &mut StyleVariables,
     ) {
         let mut context = ResolutionContext::default();
         if property.starts_with("--") {
@@ -601,7 +600,7 @@ impl<'a> StyleResolver<'a> {
         decl: &Declaration,
         selector: Option<String>,
         diagnostics: &mut Vec<StyleDiagnostic>,
-        variables: &mut HashMap<String, StyleValue>,
+        variables: &mut StyleVariables,
     ) {
         if decl.property.starts_with("--") {
             variables.insert(decl.property.clone(), decl.value.clone());
@@ -811,7 +810,7 @@ pub(super) fn apply_declaration(
     property: &str,
     value: &StyleValue,
     resolver: &StyleResolver,
-    variables: &HashMap<String, StyleValue>,
+    variables: &StyleVariables,
 ) {
     let mut context = ResolutionContext::default();
     if apply_declaration_with_context(style, property, value, resolver, variables, &mut context) {
@@ -832,7 +831,7 @@ fn apply_declaration_with_context(
     property: &str,
         value: &StyleValue,
         resolver: &StyleResolver,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
         context: &mut ResolutionContext,
 ) {
         "background" => {

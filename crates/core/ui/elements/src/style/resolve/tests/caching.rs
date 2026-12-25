@@ -64,7 +64,7 @@ fn bounded_style_caches_evict_one_cold_entry_without_flushing_hot_entries() {
     });
 
     SHARED_THEME_DEFAULT_CACHE.with(|cache| cache.borrow_mut().clear());
-    let props = HashMap::new();
+    let props = HashMap::default();
     let themes: Vec<_> = (0..=MAX_SHARED_THEME_REVISIONS)
         .map(|_| mesh_core_theme::Theme::new("test", "Test"))
         .collect();
@@ -168,8 +168,8 @@ fn typed_static_declarations_match_string_lowering() {
     ];
     let mut old_style = ComputedStyle::default();
     let mut typed_style = ComputedStyle::default();
-    let mut old_variables = HashMap::new();
-    let mut typed_variables = HashMap::new();
+    let mut old_variables = HashMap::default();
+    let mut typed_variables = HashMap::default();
 
     for (property, value) in declarations {
         let declaration = Declaration {
@@ -223,7 +223,7 @@ fn references_style_function_matches_the_contains_pair_it_replaced() {
 fn shared_defaults_retire_only_after_the_last_theme_clone() {
     let remember = |theme: &mesh_core_theme::Theme| {
         let defaults = Rc::new(ThemeComponentDefaults::default());
-        remember_shared_theme_defaults(theme, 0, &HashMap::new(), "row", None, &defaults);
+        remember_shared_theme_defaults(theme, 0, &HashMap::default(), "row", None, &defaults);
         Rc::downgrade(&defaults)
     };
     let theme = mesh_core_theme::Theme::new("first", "First");

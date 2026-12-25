@@ -289,7 +289,7 @@ impl<'a> StyleResolver<'a> {
         }
 
         let mut style = initial_element_style(tag);
-        let mut variables = HashMap::new();
+        let mut variables = HashMap::default();
         self.apply_theme_component_defaults(&mut style, tag, module_id, None, &mut variables);
         let cached = Rc::new(ThemeComponentDefaults::new(style, variables));
         remember_shared_theme_defaults(
@@ -591,7 +591,7 @@ impl<'a> StyleResolver<'a> {
 
         let mut style = initial_element_style(tag);
         let mut diagnostics = Vec::new();
-        let mut default_variables = HashMap::new();
+        let mut default_variables = HashMap::default();
         self.apply_theme_component_defaults(
             &mut style,
             tag,

@@ -181,8 +181,8 @@ pub fn for_each_node_at_paths_mut(
 pub fn validate_widget_tree(root: &WidgetNode) -> Result<(), WidgetTreeValidationError> {
     fn visit<'a>(
         node: &'a WidgetNode,
-        node_ids: &mut HashSet<NodeId>,
-        mesh_keys: &mut HashSet<&'a str>,
+        node_ids: &mut HashSet<NodeId, ahash::RandomState>,
+        mesh_keys: &mut HashSet<&'a str, ahash::RandomState>,
     ) -> Result<(), WidgetTreeValidationError> {
         crate::frame_work::visit(crate::frame_work::Pass::Validation);
         if !node_ids.insert(node.id) {
@@ -226,7 +226,7 @@ pub fn validate_widget_tree(root: &WidgetNode) -> Result<(), WidgetTreeValidatio
         Ok(())
     }
 
-    visit(root, &mut HashSet::new(), &mut HashSet::new())
+    visit(root, &mut HashSet::default(), &mut HashSet::default())
 }
 
 /// Pre-bound handler call from markup like `onclick={handler(arg)}`, kept out

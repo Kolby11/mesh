@@ -8,7 +8,6 @@ use mesh_core_component::style::{StyleValue, prop_variable_key};
 use mesh_core_theme::TokenValue;
 use smallvec::SmallVec;
 use smol_str::SmolStr;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Deepest chain of nested custom-property or prop references one value may
@@ -165,7 +164,7 @@ impl<'a> StyleResolver<'a> {
     pub(super) fn resolve_value_with_variables(
         &self,
         value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
     ) -> String {
         self.resolve_value_with_variables_mode(value, variables, false)
     }
@@ -173,7 +172,7 @@ impl<'a> StyleResolver<'a> {
     pub(super) fn resolve_value_with_variables_mode(
         &self,
         value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
         strict_animation_tokens: bool,
     ) -> String {
         let mut context = ResolutionContext::default();
@@ -189,7 +188,7 @@ impl<'a> StyleResolver<'a> {
     pub(super) fn resolve_value_with_variables_mode_context(
         &self,
         value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
         strict_animation_tokens: bool,
         context: &mut ResolutionContext,
     ) -> Result<String, String> {
@@ -212,7 +211,7 @@ impl<'a> StyleResolver<'a> {
     fn resolve_var_reference(
         &self,
         contents: &str,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
         strict_animation_tokens: bool,
         context: &mut ResolutionContext,
     ) -> Result<String, String> {
@@ -232,7 +231,7 @@ impl<'a> StyleResolver<'a> {
     fn resolve_prop_reference(
         &self,
         contents: &str,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
         strict_animation_tokens: bool,
         context: &mut ResolutionContext,
     ) -> Result<String, String> {
@@ -306,7 +305,7 @@ impl<'a> StyleResolver<'a> {
         &self,
         name: &str,
         fallback: Option<&str>,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
         strict_animation_tokens: bool,
         context: &mut ResolutionContext,
     ) -> Result<String, String> {
@@ -366,7 +365,7 @@ impl<'a> StyleResolver<'a> {
         &self,
         fallback: Option<&str>,
         error: String,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
         strict_animation_tokens: bool,
         context: &mut ResolutionContext,
     ) -> Result<String, String> {
@@ -386,7 +385,7 @@ impl<'a> StyleResolver<'a> {
     pub(super) fn with_resolved_str<R>(
         &self,
         value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
         read: impl FnOnce(&str) -> R,
     ) -> R {
         if let Some(resolved) = self.resolve_simple_str_with_variables(value, variables, 0) {
@@ -399,7 +398,7 @@ impl<'a> StyleResolver<'a> {
     pub(super) fn with_resolved_str_context<R>(
         &self,
         value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
         context: &mut ResolutionContext,
         read: impl FnOnce(&str) -> R,
     ) -> R {
@@ -416,7 +415,7 @@ impl<'a> StyleResolver<'a> {
     pub(super) fn resolve_simple_str_with_variables<'b>(
         &'b self,
         value: &'b StyleValue,
-        variables: &'b HashMap<String, StyleValue>,
+        variables: &'b StyleVariables,
         depth: u8,
     ) -> Option<&'b str> {
         if depth > 16 {
@@ -483,7 +482,7 @@ impl<'a> StyleResolver<'a> {
     pub(super) fn resolve_embedded_references_cached(
         &self,
         value: &str,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
         strict_animation_tokens: bool,
     ) -> Result<String, String> {
         let mut context = ResolutionContext::default();
@@ -498,7 +497,7 @@ impl<'a> StyleResolver<'a> {
     pub(super) fn resolve_embedded_references_cached_context(
         &self,
         value: &str,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
         strict_animation_tokens: bool,
         context: &mut ResolutionContext,
     ) -> Result<String, String> {
@@ -537,7 +536,7 @@ impl<'a> StyleResolver<'a> {
     pub(super) fn resolve_animation_shorthand(
         &self,
         value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
         context: &mut ResolutionContext,
     ) -> String {
         self.resolve_value_with_variables_mode_context(value, variables, true, context)
@@ -550,7 +549,7 @@ impl<'a> StyleResolver<'a> {
     pub(super) fn validate_animation_value_with_variables_context(
         &self,
         value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
         context: &mut ResolutionContext,
     ) -> Result<(), String> {
         self.resolve_value_with_variables_mode_context(value, variables, true, context)
@@ -561,7 +560,7 @@ impl<'a> StyleResolver<'a> {
     pub(super) fn resolve_color_with_variables(
         &self,
         value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
     ) -> Color {
         let mut context = ResolutionContext::default();
         self.resolve_color_with_variables_context(value, variables, &mut context)
@@ -571,7 +570,7 @@ impl<'a> StyleResolver<'a> {
     pub(super) fn resolve_color_with_variables_context(
         &self,
         value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
         context: &mut ResolutionContext,
     ) -> Color {
         match self.resolve_color_value_with_variables_context(value, variables, context) {
@@ -585,7 +584,7 @@ impl<'a> StyleResolver<'a> {
     pub(super) fn resolve_color_value_with_variables_context(
         &self,
         value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
         context: &mut ResolutionContext,
     ) -> ColorValue {
         self.resolve_color_with_variables_inner(value, variables, 0, context)
@@ -604,7 +603,7 @@ impl<'a> StyleResolver<'a> {
     pub(super) fn resolve_color_with_variables_inner(
         &self,
         value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
         depth: u8,
         context: &mut ResolutionContext,
     ) -> Option<ColorValue> {
@@ -670,7 +669,7 @@ impl<'a> StyleResolver<'a> {
     pub(super) fn resolve_number_with_variables(
         &self,
         value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
     ) -> f32 {
         let mut context = ResolutionContext::default();
         self.resolve_number_with_variables_context(value, variables, &mut context)
@@ -679,7 +678,7 @@ impl<'a> StyleResolver<'a> {
     pub(super) fn resolve_number_with_variables_context(
         &self,
         value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
         context: &mut ResolutionContext,
     ) -> f32 {
         self.resolve_number_with_variables_inner(value, variables, 0, context)
@@ -696,7 +695,7 @@ impl<'a> StyleResolver<'a> {
     pub(super) fn resolve_number_with_variables_inner(
         &self,
         value: &StyleValue,
-        variables: &HashMap<String, StyleValue>,
+        variables: &StyleVariables,
         depth: u8,
         context: &mut ResolutionContext,
     ) -> Option<f32> {
@@ -759,7 +758,7 @@ impl<'a> StyleResolver<'a> {
 
     pub(super) fn lookup_variable<'b>(
         &'b self,
-        variables: &'b HashMap<String, StyleValue>,
+        variables: &'b StyleVariables,
         name: &str,
     ) -> Option<&'b StyleValue> {
         variables.get(name).or_else(|| self.props.get(name))

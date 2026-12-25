@@ -87,6 +87,7 @@ pub use style::{
     Outline,
     CornerShapes, Corners, Dimension, Display, Edges, FlexDirection, FlexWrap, FontStyle, TextTransform,
     JustifyContent, Overflow, Position, StepPosition, StyleContext, StyleResolver, StyleRuleIndex,
+    StyleVariables,
     TextAlign, TextDirection, TextOverflow, TextShadow, Transform2D, TransitionEasing, TransitionProperties,
     TransitionStyle, VisualFilter, WhiteSpace, retain_latest_theme_style_caches,
 };

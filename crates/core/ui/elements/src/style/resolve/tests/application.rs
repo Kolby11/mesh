@@ -220,7 +220,7 @@ fn typed_theme_values_are_shared_across_resolvers_and_detach_after_mutation() {
     assert_eq!(
         second.resolve_number_with_variables(
             &StyleValue::Var("--spacing-base".into()),
-            &HashMap::new()
+            &HashMap::default()
         ),
         12.0
     );
@@ -233,11 +233,11 @@ fn typed_theme_values_are_shared_across_resolvers_and_detach_after_mutation() {
     assert_eq!(
         next.resolve_color_with_variables(
             &StyleValue::Var("--color-primary".into()),
-            &HashMap::new()
+            &HashMap::default()
         ),
         Color::from_css("#abcdef").unwrap()
     );
-    let variables = HashMap::from([
+    let variables = HashMap::from_iter([
         (
             "--color-primary".into(),
             StyleValue::Literal("#fedcba".into()),

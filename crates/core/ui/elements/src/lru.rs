@@ -10,7 +10,7 @@ use std::hash::Hash;
 
 pub struct LruCache<K, V> {
     capacity: usize,
-    map: HashMap<K, usize>,
+    map: HashMap<K, usize, ahash::RandomState>,
     nodes: Vec<Option<Node<K, V>>>,
     free: Vec<usize>,
     head: Option<usize>,
@@ -49,7 +49,7 @@ where
     pub fn new(capacity: usize) -> Self {
         Self {
             capacity,
-            map: HashMap::new(),
+            map: HashMap::default(),
             nodes: Vec::new(),
             free: Vec::new(),
             head: None,

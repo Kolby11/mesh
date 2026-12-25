@@ -102,10 +102,10 @@ fn runtime_style_diagnostic_gate_reuses_only_identical_inputs() {
 
 #[test]
 fn runtime_style_diagnostic_props_hash_is_order_independent_and_value_sensitive() {
-    let mut left = SurfaceCssProps::new();
+    let mut left = SurfaceCssProps::default();
     left.insert("accent".into(), StyleValue::Literal("#abcdef".into()));
     left.insert("spacing".into(), StyleValue::Var("--space-md".into()));
-    let mut right = SurfaceCssProps::new();
+    let mut right = SurfaceCssProps::default();
     right.insert("spacing".into(), StyleValue::Var("--space-md".into()));
     right.insert("accent".into(), StyleValue::Literal("#abcdef".into()));
     assert_eq!(
