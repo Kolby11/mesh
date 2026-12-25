@@ -74,6 +74,13 @@ fn material_profile_switch_retires_its_roots_and_restores_them() {
             std::thread::sleep(std::time::Duration::from_millis(1));
             requests.extend(shell.poll_pending_resource_preparation());
         }
+        // The switch publishes the theme state of the profile it commits.
+        let published = &shell.latest_service_state["mesh.theme"].state;
+        let current = shell.authoritative_theme_service_payload();
+        for field in ["current", "scope", "binding", "themes", "compositor_glass"] {
+            assert_eq!(published[field], current[field], "{profile}: {field}");
+        }
+        assert!(shell.candidate_theme_coverages.is_none(), "{profile}");
         let result = receiver.try_recv().unwrap();
         assert!(
             matches!(

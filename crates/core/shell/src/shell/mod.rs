@@ -280,6 +280,30 @@ fn blur_quality_from_settings(
 }
 
 impl Shell {
+    /// Works out how far every theme covers `graph`'s modules on a worker, for
+    /// the first theme publication after the switch commits: it parses each
+    /// theme's stylesheets.
+    pub(in crate::shell) fn start_candidate_theme_coverages(
+        &mut self,
+        graph: &InstalledModuleGraph,
+    ) {
+        let revision = graph.revision();
+        let graph = graph.clone();
+        self.candidate_theme_coverages = std::thread::Builder::new()
+            .name("mesh-theme-coverage".into())
+            .spawn(move || {
+                let ids = graph
+                    .theme_catalog()
+                    .iter()
+                    .map(|theme| theme.id.as_str())
+                    .collect::<Vec<_>>();
+                graph.theme_coverages(&ids)
+            })
+            .inspect_err(|error| tracing::debug!("reading theme coverage later: {error}"))
+            .ok()
+            .map(|load| CandidateThemeCoverages { revision, load });
+    }
+
     /// Decodes the backdrop image `settings` selects on a worker, for
     /// [`Self::apply_backdrop`] to install when the switch commits.
     pub(in crate::shell) fn start_candidate_backdrop(&mut self, settings: &SettingsStore) {
@@ -337,6 +361,23 @@ impl Shell {
         {
             tracing::warn!("backdrop image load panicked; refraction disabled");
         }
+    }
+}
+
+pub(in crate::shell) struct CandidateThemeCoverages {
+    revision: u64,
+    load: std::thread::JoinHandle<HashMap<String, mesh_core_module::package::ThemeCoverage>>,
+}
+
+impl CandidateThemeCoverages {
+    /// The coverages, unless they describe another graph than `revision`.
+    pub(in crate::shell) fn finish(
+        self,
+        revision: Option<u64>,
+    ) -> Option<HashMap<String, mesh_core_module::package::ThemeCoverage>> {
+        (Some(self.revision) == revision)
+            .then(|| self.load.join().ok())
+            .flatten()
     }
 }
 
@@ -842,6 +883,8 @@ pub struct Shell {
     profile_candidates: Option<profile::ProfileCandidateBackends>,
     /// The incoming profile's wallpaper, decoded while the switch prepares.
     candidate_backdrop: Option<CandidateBackdrop>,
+    /// The incoming graph's theme coverages, read while the switch prepares.
+    candidate_theme_coverages: Option<CandidateThemeCoverages>,
     /// The latest switch requested while another transition or provider
     /// preparation was in flight; started once that settles.
     queued_profile_switch: Option<profile::QueuedProfileSwitch>,
@@ -953,6 +996,7 @@ impl Drop for Shell {
         self.pending_profile_switch = None;
         self.profile_candidates = None;
         self.candidate_backdrop = None;
+        self.candidate_theme_coverages = None;
         if let Some(pending) = self.pending_control_plane_commit.take() {
             let _ = pending.worker.join();
         }

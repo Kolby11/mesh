@@ -1495,6 +1495,7 @@ impl Shell {
             }
         };
         self.start_candidate_backdrop(&settings);
+        self.start_candidate_theme_coverages(&graph);
         let launch = match self.launch_profile_candidates(profile_id, &graph, &settings) {
             Ok(launch) => launch,
             Err(error) => {
@@ -3174,6 +3175,24 @@ impl Shell {
             ),
             profile_authoring: None,
         };
+        // The settings, theme and locale states published below describe the
+        // graph and profile being committed.
+        self.installed_module_graph = Some(plan.graph.clone());
+        self.graph_epoch += 1;
+        self.active_profile_authoring = pending
+            .profile_authoring
+            .take()
+            .map(|value| (plan.profile_id.clone(), value));
+        if pending.persist_active_profile {
+            self.active_profile_id = Some(plan.profile_id.clone());
+            self.composition_mode = ShellCompositionMode::ConfiguredProfile {
+                id: plan.profile_id.clone(),
+            };
+        } else {
+            self.active_profile_id = None;
+            self.composition_mode = ShellCompositionMode::LegacyNoProfile;
+        }
+
         match self.apply_control_plane_batch(
             control_plane,
             prepared_theme,
@@ -3194,22 +3213,6 @@ impl Shell {
                     ),
                 );
             }
-        }
-
-        self.installed_module_graph = Some(plan.graph.clone());
-        self.graph_epoch += 1;
-        self.active_profile_authoring = pending
-            .profile_authoring
-            .take()
-            .map(|value| (plan.profile_id.clone(), value));
-        if pending.persist_active_profile {
-            self.active_profile_id = Some(plan.profile_id.clone());
-            self.composition_mode = ShellCompositionMode::ConfiguredProfile {
-                id: plan.profile_id.clone(),
-            };
-        } else {
-            self.active_profile_id = None;
-            self.composition_mode = ShellCompositionMode::LegacyNoProfile;
         }
 
         // Reconcile the active watch inputs after the graph and mounted
@@ -3414,6 +3417,7 @@ impl Shell {
     /// Stops the providers started for a transition that will not commit.
     pub(in crate::shell) fn retire_profile_candidates(&mut self) {
         self.candidate_backdrop = None;
+        self.candidate_theme_coverages = None;
         if let Some(backends) = self.profile_candidates.take() {
             for slot in backends.slots.into_values() {
                 self.retire_backend_runtime_slot(slot);
