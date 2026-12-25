@@ -188,10 +188,9 @@ Modules declare actions; controls subscribe; users remap.
 }
 ```
 
-- A trigger's `key` is one key (`"Tab"`, `"m"`, `"+"`); modifiers go in
-  `"modifiers": ["ctrl"]`. A combined string such as `"ctrl+Tab"` is a
-  manifest error naming the action. User overrides in settings do take
-  `ctrl+h` chords.
+- A trigger's `key` is a key (`"Tab"`, `"m"`, `"+"`) or a chord:
+  `"key": "ctrl+Tab"` and `"key": "Tab", "modifiers": ["ctrl"]` are the same
+  trigger.
 - Identity = declaring module + action id. Labels/descriptions/categories
   are field-local localized text ([07 §6](07-i18n.md)).
 - `trigger` is the default; `localizedTriggers` supply locale-specific

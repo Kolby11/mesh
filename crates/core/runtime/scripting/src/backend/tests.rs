@@ -4347,7 +4347,8 @@ async fn helper_lifetime_child() {
     })
     .join()
     .unwrap();
-    println!("helper-lifetime-ready");
+    // A single test's name is printed first, without a line break.
+    println!("\nhelper-lifetime-ready");
     std::thread::sleep(std::time::Duration::from_secs(600));
     drop(ctx);
 }

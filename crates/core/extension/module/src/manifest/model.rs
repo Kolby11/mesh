@@ -562,7 +562,6 @@ impl KeybindAction {
                     "{field_path}.{action_id}.localized_triggers cannot contain empty locale ids"
                 ));
             }
-            trigger.validate_single_key(action_id, field_path)?;
             trigger.validate_modifiers(action_id, field_path)?;
         }
         Ok(())
@@ -721,21 +720,7 @@ impl KeybindTrigger {
             }
         }
 
-        self.validate_single_key(action_id, field_path)?;
         self.validate_modifiers(action_id, field_path)
-    }
-
-    fn validate_single_key(&self, action_id: &str, field_path: &str) -> Result<(), String> {
-        if self
-            .key
-            .as_ref()
-            .is_some_and(|key| key.trim().len() > 1 && key.contains('+'))
-        {
-            return Err(format!(
-                "{field_path}.{action_id}.trigger.key must be a single key; use \"modifiers\" for combinations such as ctrl"
-            ));
-        }
-        Ok(())
     }
 
     fn validate_modifiers(&self, action_id: &str, field_path: &str) -> Result<(), String> {

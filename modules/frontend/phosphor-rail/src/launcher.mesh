@@ -187,7 +187,6 @@ end
     }
     /* The search field's active result shows focus here too. */
     .pp-row:focus-visible {
-        border-color: var(--crt-phosphor-dim);
         background: var(--crt-screen-glow);
         color: var(--crt-phosphor-bright);
     }

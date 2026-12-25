@@ -113,34 +113,6 @@ fn invalid_keybind_declaration_is_rejected() {
 }
 
 #[test]
-fn combined_keybind_trigger_key_is_rejected() {
-    for key in ["ctrl+Tab", "Shift+F1"] {
-        let input = format!(
-            r#"{{
-  "name": "@mesh/panel",
-  "version": "0.1.0",
-  "mesh": {{
-    "apiVersion": "0.1",
-    "kind": "ui",
-    "keybinds": {{
-      "next": {{
-        "trigger": {{ "kind": "shortcut", "key": "{key}" }}
-      }}
-    }}
-  }}
-}}"#
-        );
-
-        let err = crate::package::ModuleManifest::from_json_str(&input).unwrap_err();
-
-        assert!(
-            err.to_string().contains("use \"modifiers\""),
-            "{key}: {err}"
-        );
-    }
-}
-
-#[test]
 fn plus_key_with_modifiers_is_accepted() {
     let input = r#"{
   "name": "@mesh/panel",
