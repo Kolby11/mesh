@@ -15,7 +15,7 @@
             "required": true,
             "reason": "Draws the title bars, window buttons and frames on every window. Without it windows keep Hyprland's own look.",
             "homepage": "https://github.com/Kolby11/mesh/tree/main/tools/hyprland-titlebars",
-            "install": "./tools/hyprland-titlebars/install"
+            "install": "git clone https://github.com/Kolby11/mesh && ./mesh/tools/hyprland-titlebars/install"
           }
         ]
       },

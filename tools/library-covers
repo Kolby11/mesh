@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Take the module library's cover image of each shipped desktop.
+
+Runs the desktops in a headless session (tools/headless-shell) that shows
+nothing of this machine: wallpapers are drawn from each theme's colours, the
+weather is a fixed city's, and only made-up applications are installed. Writes
+screenshots/desktop.webp and the manifest's `screenshots` field of every
+composition named, or of all of them.
+
+Usage: tools/library-covers [composition directory name...]
+Needs ImageMagick. MESH_HEADLESS_BINARY picks the shell binary.
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SESSION = "library-covers"
+APPLICATIONS = {
+    "Files": "system-file-manager", "Terminal": "utilities-terminal", "Browser": "web-browser",
+    "Mail": "internet-mail", "Music": "multimedia-audio-player", "Photos": "multimedia-photo-viewer",
+    "Calendar": "office-calendar", "Editor": "accessories-text-editor", "Calculator": "accessories-calculator",
+}
+
+
+def modules():
+    found = {}
+    for path in ROOT.glob("modules/**/module.json"):
+        manifest = json.loads(path.read_text())
+        found[manifest.get("name")] = (path.parent, manifest)
+    return found
+
+
+def colors(found, theme_id, seen=()):
+    """The `:root` custom properties of a scoped theme, parents first."""
+    module, _, name = theme_id.partition(":")
+    if module not in found or theme_id in seen:
+        return {}
+    directory, manifest = found[module]
+    themes = manifest["mesh"].get("contributes", {}).get("themes", [])
+    theme = next((theme for theme in themes if theme["id"] == name), themes[0] if themes else None)
+    if theme is None:
+        return {}
+    values = colors(found, theme["extends"], (*seen, theme_id)) if theme.get("extends") else {}
+    mode = theme["modes"].get(theme.get("default_mode")) or next(iter(theme["modes"].values()))
+    css = re.sub(r"/\*.*?\*/", "", (directory / mode).read_text(), flags=re.S)
+    for body in re.findall(r":root\s*\{([^{}]*)\}", css):
+        values.update(re.findall(r"--([\w-]+)\s*:\s*([^;]+)", body))
+    return values
+
+
+def color(values, name, fallback):
+    value = values.get(name, fallback).strip()
+    for _ in range(16):
+        reference = re.fullmatch(r"var\(--([\w-]+)\)", value)
+        if not reference:
+            break
+        value = values.get(reference[1], fallback).strip()
+    return value[:7] if re.fullmatch(r"#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?", value) else fallback
+
+
+def draw_wallpaper(values, path):
+    ground = color(values, "color-background", "#1b2430")
+    first = color(values, "color-primary", "#4a7fc1")
+    second = color(values, "color-tertiary", first)
+    glow = lambda tint, size: ["(", "-size", size, f"radial-gradient:{tint}-none", ")"]
+    subprocess.run([
+        "magick", "-size", "1920x1080", f"xc:{ground}",
+        *glow(first + "b0", "2200x1500"), "-geometry", "-500-500", "-composite",
+        *glow(second + "90", "2000x1500"), "-geometry", "+800+500", "-composite",
+        "-depth", "8", str(path),
+    ], check=True)
+
+
+def prepare_home(home):
+    share = home / ".local/share"
+    (share / "applications").mkdir(parents=True)
+    for name, icon in APPLICATIONS.items():
+        (share / f"applications/{name.lower()}.desktop").write_text(
+            f"[Desktop Entry]\nType=Application\nName={name}\nIcon={icon}\nExec=true\nCategories=Utility;\n")
+    (share / "icons").mkdir()
+    real = Path(os.environ["HOME"])
+    data = os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":")
+    for directory in [real / ".local/share", real / ".nix-profile/share", *map(Path, data)]:
+        for theme in (directory / "icons").glob("*/index.theme"):
+            link = share / "icons" / theme.parent.name
+            if not link.exists():
+                link.symlink_to(theme.parent.resolve())
+    if (real / ".local/share/fonts").exists():
+        (share / "fonts").symlink_to(real / ".local/share/fonts")
+
+
+def main():
+    found = modules()
+    desktops = {
+        directory.name: name for name, (directory, manifest) in found.items()
+        if manifest.get("mesh", {}).get("kind") == "composition"
+    }
+    names = sys.argv[1:] or sorted(desktops)
+    unknown = [name for name in names if name not in desktops]
+    if unknown:
+        sys.exit(f"not a composition directory: {', '.join(unknown)}")
+
+    with tempfile.TemporaryDirectory(prefix="mesh-covers-") as scratch:
+        scratch = Path(scratch)
+        home = scratch / "home"
+        prepare_home(home)
+        env = os.environ | {
+            "HOME": str(home), "XDG_DATA_HOME": str(home / ".local/share"), "XDG_DATA_DIRS": str(home / ".local/share"),
+            "MESH_HEADLESS_NAME": SESSION, "MESH_HEADLESS_KEEP_SANDBOX": "1",
+            "MESH_HEADLESS_CACHE": os.environ.get("MESH_HEADLESS_CACHE", str(Path(os.environ["HOME"]) / ".cache/mesh-headless")),
+        }
+        shell = str(ROOT / "tools/headless-shell")
+        subprocess.run([shell, "refresh"], check=True, env=env)
+        profiles = ROOT / f"target/headless/{SESSION}/config/profiles"
+        for path in profiles.glob("*.json"):
+            path.unlink()
+        for name in names:
+            _, manifest = found[desktops[name]]
+            compose = manifest["mesh"]["compose"]
+            wallpaper = scratch / f"{name}.png"
+            draw_wallpaper(colors(found, compose.get("resources", {}).get("theme", "")), wallpaper)
+            profile = {
+                "schemaVersion": 3,
+                "from": {"module": desktops[name]},
+                "settings": {
+                    "shell": {"render": {"backdrop": {"image": str(wallpaper)}}, "i18n": {"hour_cycle": "h23"}},
+                    "@mesh/open-meteo-weather": {"latitude": 64.15, "longitude": -21.94, "location": "Reykjavik"},
+                },
+            }
+            # A headless session has no audio server, which would show as an
+            # error notification on top of the desktop.
+            toasts = [root for root in compose.get("roots", {}) if root.startswith("@mesh/glass-notifications#")]
+            if toasts:
+                profile["roots"] = {root: {"active": False} for root in toasts}
+            (profiles / f"{name}.json").write_text(json.dumps(profile))
+        (profiles.parent / "active-profile").write_text(names[0] + "\n")
+
+        shots = scratch / "shots"
+        subprocess.run([shell, "gallery", "-o", str(shots), *names], check=True, env=env)
+        for name in names:
+            shot = shots / f"{name}.png"
+            if not shot.exists():
+                print(f"{name}: no screenshot", file=sys.stderr)
+                continue
+            directory, manifest = found[desktops[name]]
+            (directory / "screenshots").mkdir(exist_ok=True)
+            subprocess.run(["magick", str(shot), "-strip", "-resize", "1280x", "-quality", "80",
+                            str(directory / "screenshots/desktop.webp")], check=True)
+            if "screenshots" not in manifest:
+                path = directory / "module.json"
+                text = path.read_text()
+                path.write_text(text.replace('\n  "mesh": {', '\n  "screenshots": ["screenshots/desktop.webp"],\n  "mesh": {', 1))
+    shutil.rmtree(ROOT / f"target/headless/{SESSION}", ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

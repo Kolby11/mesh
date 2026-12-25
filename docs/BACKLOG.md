@@ -22,6 +22,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] The module library's public site is off: the repository owner has to enable GitHub Pages and set `MESH_LIBRARY` ([guide](guides/publishing-modules.md#turn-on-the-public-site)). Until then `mesh-shell search`, `info` and `install @scope/name` need `MESH_REGISTRY`.
 - [ ] `mesh.packages.install` refuses module ids because reading the library's index and fetching would block the shell thread; stage on a worker, then offer the library in Settings.
 - [ ] The library lists no author signing keys, so its modules stay in the `community` tier (02 §6.4).
+- [ ] A desktop whose compositor plugin is missing says so only on a Settings page: the Windows XP desktop without `mesh-titlebars` just leaves the windows unchanged. Notify once after a switch, from `mesh.compositors` or the error `@mesh/hyprland-config` publishes.
 - [ ] Window title bars (`tools/hyprland-titlebars`) and the Windows XP desktop are unverified on a physical Hyprland session: multi-monitor drag, XWayland and fullscreen windows, and coexistence with `hyprglass`. They were checked only in a nested Hyprland 0.57.2.
 - [ ] `@mesh/glass-dock` uses eight literal colours without `mesh-allow-literal`, so `shipped_ui_and_theme_reads_use_the_semantic_contract_or_local_tokens` fails.
 - [ ] A container with only an `aria-label` shows it as a tooltip (hover an empty part of the Windows XP taskbar: "Open windows"); 09 §1 gives tooltips to `title` alone.

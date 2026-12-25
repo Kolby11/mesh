@@ -109,7 +109,7 @@ section > * + * { margin-top: 14px; }
 .shots img { height: 150px; width: auto; border-radius: 8px; }
 .columns { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 56px; }
 .command { display: flex; gap: 8px; align-items: flex-start; padding: 6px 6px 6px 14px; border-radius: 10px; background: var(--raised); }
-.command pre { flex: 1; padding-block: 11px; }
+.command pre { flex: 1; padding-block: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .command button {
   flex: none; min-height: 44px; padding: 0 14px; border: 0; border-radius: 8px;
   background: var(--page); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer;
@@ -122,7 +122,7 @@ section > * + * { margin-top: 14px; }
 .tag.needed { background: var(--alert); color: var(--page); }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 10px 16px 10px 0; border-top: 1px solid var(--rule); text-align: left; vertical-align: top; }
-th { font-weight: 600; }
+th { font-weight: 600; white-space: nowrap; }
 td:last-child { padding-right: 0; color: var(--quiet); font-size: 14px; }
 summary { padding-block: 10px; font-weight: 600; cursor: pointer; }
 summary span, .parts span { color: var(--quiet); font-weight: 400; }
@@ -153,4 +153,6 @@ main.prose { margin-inline: max(20px, (100% - 1240px) / 2); }
   .row { grid-template-columns: minmax(0, 1fr) auto; }
   .row p { grid-column: 1 / -1; }
   .row small { grid-area: 1 / 2; }
+  tr { display: block; padding-block: 10px; border-top: 1px solid var(--rule); }
+  th, td { display: block; padding: 0; border: 0; }
 }

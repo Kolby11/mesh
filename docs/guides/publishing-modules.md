@@ -31,6 +31,11 @@ python3 -m http.server --directory target/library
 The pages read `index.json`, so they need a server; opening the files directly
 does not work.
 
+Cover images of the shipped desktops come from `tools/library-covers [name...]`.
+It runs them in a headless session with drawn wallpapers, a fixed weather city
+and made-up applications, so nothing of your machine is in the pictures. Do not
+use screenshots of a real session.
+
 ## Turn on the public site
 
 `.github/workflows/library.yml` builds and publishes it. It stays off until the

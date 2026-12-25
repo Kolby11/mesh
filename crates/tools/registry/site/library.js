@@ -17,7 +17,7 @@
   const COMPOSITORS = { hyprland: "Hyprland", sway: "Sway", niri: "niri", river: "river", labwc: "labwc", wayfire: "Wayfire" };
   const DISTRIBUTIONS = {
     arch: { name: "Arch", command: "sudo pacman -S --needed" },
-    nixos: { name: "NixOS", command: "nix-shell -p" },
+    nixos: { name: "NixOS" },
     fedora: { name: "Fedora", command: "sudo dnf install" },
     debian: { name: "Debian, Ubuntu", command: "sudo apt install" },
   };
@@ -206,11 +206,14 @@
     draw();
   }
 
-  /** `@mesh/windows-xp-desktop` → `Windows xp`, unless a theme names it. */
+  /** `@mesh/windows-xp-desktop` → `Windows XP`, cased as its author writes it. */
   function title(id, pkg) {
     if (pkg.themes?.length === 1) return pkg.themes[0].label;
     const words = id.split("/")[1].replace(/-(desktop|theme)$/, "").replaceAll("-", " ");
-    return words[0].toUpperCase() + words.slice(1);
+    const text = [pkg.description ?? "", ...(pkg.themes ?? []).map((theme) => theme.label)].join(" ");
+    const at = text.toLowerCase().indexOf(words.toLowerCase());
+    const written = at < 0 ? words : text.slice(at, at + words.length);
+    return written[0].toUpperCase() + written.slice(1);
   }
 
   function byline(id, pkg) {
@@ -297,7 +300,11 @@
     return section("Your compositor", choice("Compositor", "compositor", options, "hyprland", (name) => {
       const { level, entries } = supportIn(found, name);
       if (!level) return el("p", {}, `Its authors have not said how it works on ${name === "*" ? "other compositors" : compositorName(name)}.`);
-      const notes = entries.filter((entry) => entry.notes || entry.version);
+      const notes = new Map();
+      for (const entry of entries) {
+        const text = [entry.version && `Made for ${compositorName(name)} ${entry.version}.`, entry.notes].filter(Boolean).join(" ");
+        if (text) notes.set(text, [...(notes.get(text) ?? []), entry.id]);
+      }
       const plugins = new Map();
       for (const entry of entries) {
         for (const plugin of entry.plugins ?? []) {
@@ -308,8 +315,7 @@
       const sorted = [...plugins.values()].sort((a, b) => Number(b.required ?? false) - Number(a.required ?? false));
       return [
         el("p", { class: `level ${level}` }, LABELS[level]),
-        notes.length && el("ul", {}, notes.map((entry) => el("li", {},
-          entry.version && `Made for ${compositorName(name)} ${entry.version}. `, entry.notes, " ", el("small", {}, entry.id)))),
+        notes.size > 0 && el("ul", {}, [...notes].map(([text, users]) => el("li", {}, text, " ", el("small", {}, users.join(", "))))),
         sorted.map((plugin) => el("div", { class: "plugin" },
           el("h3", {}, plugin.name, " ", el("span", { class: plugin.required ? "tag needed" : "tag" }, plugin.required ? "needed" : "recommended")),
           plugin.reason && el("p", {}, plugin.reason),
@@ -341,9 +347,11 @@
     if (!all.size) return undefined;
     const list = [...all.values()].sort((a, b) => Number(a.optional) - Number(b.optional) || a.name.localeCompare(b.name));
     return section("Programs it uses", choice("Distribution", "distribution", Object.entries(DISTRIBUTIONS).map(([id, { name }]) => [id, name]), "arch", (id) => {
-      const packages = [...new Set(list.map((binary) => own(binary.packages, id)?.split(".").slice(id === "nixos" ? -1 : 0).join(".")).filter((name) => name && PACKAGE_NAME.test(name)))];
+      const packages = [...new Set(list.map((binary) => own(binary.packages, id)).filter((name) => name && PACKAGE_NAME.test(name)))];
       return [
-        packages.length > 0 && command(`${DISTRIBUTIONS[id].command} ${packages.join(" ")}`),
+        packages.length > 0 && command(id === "nixos"
+          ? `environment.systemPackages = with pkgs; [ ${packages.join(" ")} ];`
+          : `${DISTRIBUTIONS[id].command} ${packages.join(" ")}`),
         el("table", {}, el("tbody", {}, list.map((binary) => el("tr", {},
           el("th", { scope: "row" }, binary.name),
           el("td", {}, binary.reason ?? "", binary.optional && " Optional."),
@@ -356,9 +364,18 @@
     const all = new Map();
     for (const [id, pkg] of found) {
       for (const capability of current(pkg).capabilities ?? []) {
-        const entry = all.get(capability.id) ?? { ...capability, users: [] };
-        entry.users.push(id);
-        all.set(capability.id, entry);
+        // One grant per exact command line is precise but unreadable, so
+        // they are shown once per program.
+        const program = /^exec\.argv:([^:]+):/.exec(capability.id)?.[1];
+        const key = program ? `run ${program}` : capability.id;
+        const entry = all.get(key) ?? { ...capability, id: key, commands: 0, users: new Set() };
+        if (program) {
+          entry.commands += 1;
+          entry.description = `Run ${program} (${entry.commands} set command${entry.commands === 1 ? "" : "s"})`;
+          if (LEVELS.indexOf(capability.level) < LEVELS.indexOf(entry.level)) entry.level = capability.level;
+        }
+        entry.users.add(id);
+        all.set(key, entry);
       }
     }
     const asked = [...all.values()].filter((capability) => capability.level !== "standard")
@@ -370,7 +387,7 @@
         ? el("table", {}, el("tbody", {}, asked.map((capability) => el("tr", {},
           el("th", { scope: "row" }, el("span", { class: `tag ${capability.level === "high" ? "needed" : ""}` }, capability.level)),
           el("td", {}, capability.description),
-          el("td", {}, capability.users.slice(0, 3).join(", "), capability.users.length > 3 && ` and ${capability.users.length - 3} more`)))))
+          el("td", {}, [...capability.users].slice(0, 3).join(", "), capability.users.size > 3 && ` and ${capability.users.size - 3} more`)))))
         : el("p", {}, "Nothing that needs your approval."),
       ordinary > 0 && el("p", {}, `${asked.length ? "Also " : ""}${ordinary} ordinary permission${ordinary === 1 ? "" : "s"}, such as reading the current theme.`));
   }
@@ -434,7 +451,7 @@
     const all = everything(index, id);
     const readme = document.getElementById("readme");
     const picture = cover(index, id, pkg);
-    main.replaceChildren(
+    main.replaceChildren(...[
       el("div", { class: picture ? "opening" : "opening plain" },
         picture && el("div", { class: "cover large" }, picture),
         el("div", {},
@@ -450,7 +467,8 @@
           compositors(index, all.found), programs(all.found), permissions(all.found), themes(pkg),
           contents(index, id, all), providers(index, all.found),
         ].filter(Boolean), readme && section("From its author", readme)),
-        facts(id, pkg)));
+        facts(id, pkg)),
+    ].filter(Boolean));
   }
 
   const main = document.getElementById("browse") ?? document.getElementById("module");
