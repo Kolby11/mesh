@@ -135,6 +135,9 @@ struct NodeLocation {
     visible: bool,
     viewport: Option<DamageRect>,
     retains_content: bool,
+    /// Whether the node itself allows a scroll container above it to retain
+    /// its content.
+    plain: bool,
     border_bounds: mesh_core_elements::LayoutRect,
 }
 
@@ -166,14 +169,16 @@ pub(super) struct BatchIndex {
     summaries: Vec<Summary>,
     base: usize,
     root_id: Option<NodeId>,
-    /// Some clipping node overflows. Whether it retains its content depends on
-    /// the transforms around it.
-    has_overflow: bool,
 }
 
 impl BatchIndex {
     pub(super) fn node_path(&self, id: NodeId) -> Option<&[usize]> {
         self.nodes.get(&id).map(|location| location.path.as_ref())
+    }
+
+    #[cfg(test)]
+    pub(super) fn retains_content(&self, id: NodeId) -> bool {
+        self.nodes[&id].retains_content
     }
 
     /// Whether this index still describes `root` and can be patched rather than
@@ -192,7 +197,6 @@ impl BatchIndex {
         entries: &HashMap<DisplayListKey, DisplayListEntry>,
     ) {
         self.nodes.clear();
-        self.has_overflow = false;
         let mut path = Vec::new();
         self.record(
             root,
@@ -225,7 +229,8 @@ impl BatchIndex {
         visible: bool,
         viewport: Option<DamageRect>,
     ) {
-        let visible = visible && !node_is_explicitly_hidden(node);
+        let hidden = node_is_explicitly_hidden(node);
+        let visible = visible && !hidden;
         let world = paint_node_transform(parent_transform, node);
         let retained = viewport.is_none() && super::scroll::can_retain_scroll_content(node, world);
         let start = self.nodes.len() * SLOTS.len();
@@ -238,12 +243,11 @@ impl BatchIndex {
                 visible,
                 viewport,
                 retains_content: retained,
+                plain: hidden || super::scroll::is_plain(node),
                 border_bounds: mesh_core_elements::paint_node_layout_bounds(node, world),
             },
         );
         let scroll = node.resolved_scroll_metrics();
-        self.has_overflow |= (scroll.max_x > f32::EPSILON || scroll.max_y > f32::EPSILON)
-            && node_clips_contents(node);
         let child_transform = paint_child_transform(
             world,
             node,
@@ -387,15 +391,16 @@ impl BatchIndex {
     /// Re-record the coordinate spaces below every node of `dirty` after a
     /// change to nothing but transforms and paint. Returns the nodes whose
     /// entries can differ: `dirty` and all its descendants. `None` when more
-    /// than `limit` nodes moved, a path no longer matches, or a transform can
-    /// change what a scroll container retains; the index then needs a rebuild.
+    /// than `limit` nodes moved, a path no longer matches, or a scroll container
+    /// retains the moved content, or may start to; the index then needs a
+    /// rebuild.
     pub(super) fn move_subtrees(
         &mut self,
         root: &WidgetNode,
         dirty: &HashSet<NodeId>,
         limit: usize,
     ) -> Option<HashSet<NodeId>> {
-        if self.has_overflow || !self.matches_root(root) {
+        if !self.matches_root(root) {
             return None;
         }
         let targets = self
@@ -426,6 +431,17 @@ impl BatchIndex {
         }
         let world = paint_node_transform(parent_transform, node);
         let location = self.nodes.get_mut(&node.id)?;
+        let plain = node_is_explicitly_hidden(node) || super::scroll::is_plain(node);
+        // A container above that retains nothing may do so once all it holds
+        // is plain.
+        if location.viewport.is_some()
+            || location.retains_content
+            || (plain && !location.plain)
+            || super::scroll::can_retain_scroll_content(node, world)
+        {
+            return None;
+        }
+        location.plain = plain;
         location.parent_transform = parent_transform;
         location.border_bounds = mesh_core_elements::paint_node_layout_bounds(node, world);
         let scroll = node.resolved_scroll_metrics();

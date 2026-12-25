@@ -1232,6 +1232,86 @@ fn moving_subtrees_matches_a_full_collection() {
     }
 }
 
+/// Clipped text somewhere on a surface must not send every animated transform
+/// through a rebuild. Only a container that retains the moved content, or
+/// starts to, needs one.
+#[test]
+fn scroll_containers_only_stop_moves_they_retain() {
+    fn overflow(node: &mut WidgetNode) {
+        node.computed_style.overflow_y = mesh_core_elements::style::Overflow::Hidden;
+        node.scroll_metrics = Some(mesh_core_elements::WidgetScrollMetrics {
+            max_y: 30.0,
+            ..Default::default()
+        });
+    }
+    let mut root = display_entry_benchmark_tree(12, 6);
+    overflow(&mut root.children[5]);
+    // Rotated content keeps this one from retaining anything.
+    overflow(&mut root.children[7]);
+    root.children[7].children[0].computed_style.transform.rotation = 0.2;
+    root.children[7].children[1].computed_style.transform.rotation = 0.2;
+    let (width, height) = (root.layout.width as u32, root.layout.height as u32);
+    let mut recorded = RetainedDisplayList::default();
+    recorded.update(&root, width, height, false, true);
+    let retains = |list: &RetainedDisplayList, node: &WidgetNode| {
+        list.batch_index.retains_content(node.id)
+    };
+    assert!(retains(&recorded, &root.children[5]));
+    assert!(!retains(&recorded, &root.children[7]));
+
+    // (row, cell, rotation, whether the index can follow the move)
+    for (row, cell, rotation, follows) in [
+        (2, Some(1), 0.3, true),
+        (5, Some(1), 0.0, false),
+        (5, None, 0.0, false),
+        (7, Some(0), 0.4, true),
+        (7, Some(0), 0.0, false),
+        (7, None, 0.0, true),
+    ] {
+        let mut moved = root.clone();
+        let node = match cell {
+            Some(cell) => &mut moved.children[row].children[cell],
+            None => &mut moved.children[row],
+        };
+        node.computed_style.transform.translate_x = 3.0;
+        if cell.is_some() {
+            node.computed_style.transform.rotation = rotation;
+        }
+        let dirty = std::collections::HashSet::from([node.id]);
+        let mut list = RetainedDisplayList::default();
+        list.update(&root, width, height, false, true);
+        assert_eq!(
+            list.batch_index.move_subtrees(&moved, &dirty, 100).is_some(),
+            follows,
+            "row {row}, cell {cell:?}, rotation {rotation}"
+        );
+
+        let mut list = RetainedDisplayList::default();
+        list.update(&root, width, height, false, true);
+        let metrics = list.update_with_dirty_nodes(
+            &moved,
+            RenderObjectDirtySummary {
+                transform: 1,
+                ..Default::default()
+            },
+            &dirty,
+            width,
+            height,
+            false,
+            true,
+        );
+        let mut full = RetainedDisplayList::default();
+        full.update(&root, width, height, false, true);
+        let expected = full.update(&moved, width, height, false, true);
+        assert_eq!(list.entries, full.entries, "row {row}, cell {cell:?}");
+        assert_eq!(metrics.damage_area, expected.damage_area);
+        assert_eq!(metrics.batch_count, expected.batch_count);
+        for row in &moved.children {
+            assert_eq!(retains(&list, row), retains(&full, row));
+        }
+    }
+}
+
 /// Content of a promoted popup is hidden on its parent surface. Its changes
 /// add no entries there and must not rebuild the parent's index.
 #[test]

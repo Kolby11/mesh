@@ -16,9 +16,12 @@ pub(super) fn can_retain_scroll_content(node: &WidgetNode, world: AffineTransfor
 }
 
 fn plain_content(node: &WidgetNode) -> bool {
-    if super::build::node_is_explicitly_hidden(node) {
-        return true;
-    }
+    super::build::node_is_explicitly_hidden(node)
+        || (is_plain(node) && node.children.iter().all(plain_content))
+}
+
+/// The part of [`plain_content`] that `node` alone decides, when it is visible.
+pub(super) fn is_plain(node: &WidgetNode) -> bool {
     let style = &node.computed_style;
     style.position != Position::Fixed
         && style.transform.is_translation_only()
@@ -33,7 +36,6 @@ fn plain_content(node: &WidgetNode) -> bool {
         && style.backdrop_filter.blur_radius == 0.0
         && !style.backdrop_filter.has_refraction()
         && style.backdrop_filter.grain == 0.0
-        && node.children.iter().all(plain_content)
 }
 
 // A signed logical clip used only while retaining content. The viewport is
