@@ -35,6 +35,8 @@
   "appearance.accent.green": "Green",
   "appearance.accent.pink": "Pink",
   "appearance.accent.orange": "Orange",
+  "nav.group.desktop": "Desktop",
+  "nav.group.panels": "Panels",
   "nav.group.connectivity": "Connectivity",
   "nav.group.devices": "Devices",
   "nav.group.personal": "Personal",

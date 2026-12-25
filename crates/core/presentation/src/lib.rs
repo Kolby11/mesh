@@ -586,6 +586,7 @@ struct TestingBackend {
     lock_indicator: LockIndicator,
     unlock_count: usize,
     caps_lock: bool,
+    keyboard_layout: Option<String>,
 }
 
 impl TestingBackend {
@@ -1479,6 +1480,15 @@ impl PresentationEngine {
         }
     }
 
+    /// The XKB name of the active keyboard layout, such as `English (US)`.
+    pub fn keyboard_layout(&self) -> Option<&str> {
+        match &self.backend {
+            Backend::WaylandSurface(bridge) => bridge.keyboard_layout(),
+            Backend::DevWindow(_) => None,
+            Backend::Testing(backend) => backend.keyboard_layout.as_deref(),
+        }
+    }
+
     #[doc(hidden)]
     pub fn testing_set_session_lock_supported(&mut self, supported: bool) {
         if let Backend::Testing(backend) = &mut self.backend {
@@ -1518,6 +1528,13 @@ impl PresentationEngine {
     pub fn testing_set_caps_lock(&mut self, active: bool) {
         if let Backend::Testing(backend) = &mut self.backend {
             backend.caps_lock = active;
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn testing_set_keyboard_layout(&mut self, layout: Option<&str>) {
+        if let Backend::Testing(backend) = &mut self.backend {
+            backend.keyboard_layout = layout.map(str::to_owned);
         }
     }
 

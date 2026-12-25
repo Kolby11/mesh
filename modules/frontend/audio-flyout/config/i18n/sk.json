@@ -1,0 +1,13 @@
+{
+  "title": "Zvuk",
+  "output": "výstup",
+  "input": "vstup",
+  "applications": "aplikácie",
+  "mute": "stlmiť",
+  "unmute": "zapnúť",
+  "mute.of": "Stlmiť {name}",
+  "unmute.of": "Zrušiť stlmenie {name}",
+  "volume.of": "Hlasitosť {name}",
+  "use": "Použiť {name}",
+  "none": "žiadne zvukové zariadenia"
+}

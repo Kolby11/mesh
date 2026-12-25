@@ -1057,6 +1057,20 @@ impl KeyboardHandler for State {
         );
     }
 
+    fn update_keymap(
+        &mut self,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+        keyboard: &wl_keyboard::WlKeyboard,
+        keymap: Keymap<'_>,
+    ) {
+        if let Some(seat_id) = self.seat_id_for_keyboard(keyboard)
+            && let Some(input) = self.input_seats.get_mut(&seat_id)
+        {
+            input.keyboard_layouts.set_keymap(keymap.as_string());
+        }
+    }
+
     fn update_modifiers(
         &mut self,
         _conn: &Connection,
@@ -1064,13 +1078,14 @@ impl KeyboardHandler for State {
         keyboard: &wl_keyboard::WlKeyboard,
         _serial: u32,
         modifiers: Modifiers,
-        _layout: u32,
+        layout: u32,
     ) {
         let Some(seat_id) = self.seat_id_for_keyboard(keyboard) else {
             return;
         };
         if let Some(input) = self.input_seats.get_mut(&seat_id) {
             input.keyboard_mods = modifiers;
+            input.keyboard_layouts.set_active(layout);
         }
         let mods = KeyMods {
             ctrl: modifiers.ctrl,

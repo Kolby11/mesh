@@ -83,6 +83,7 @@
             "media-record": "ms/fiber_manual_record",
             "audio-x-generic": "ms/music_note",
             "input-keyboard": "ms/keyboard",
+            "caps-lock": "ms/keyboard_capslock_badge",
             "network-wired": "ms/lan",
             "network-wireless-offline": "ms/wifi_off",
             "network-wireless-signal-excellent": "ms/wifi",
@@ -122,6 +123,8 @@
             "finance": "ms/finance",
             "utilities-system-monitor": "ms/speed",
             "memory": "ms/memory",
+            "cpu": "ms/memory",
+            "ram": "ms/memory_alt",
             "drive-harddisk": "ms/hard_drive",
             "sensors-temperature": "ms/device_thermostat",
             "go-previous": "ms/chevron_left",
@@ -138,7 +141,19 @@
             "power-profile": "ms/speed",
             "night-light": "ms/dark_mode",
             "weather-windy": "ms/air",
-            "media-playback-stop": "ms/stop"
+            "media-playback-stop": "ms/stop",
+            "notifications-unread": "ms/notifications_unread",
+            "system-log-out": "ms/logout",
+            "system-sleep": "ms/sleep",
+            "folder-videos": "ms/theaters",
+            "radio-checked": "ms/radio_button_checked",
+            "radio-unchecked": "ms/radio_button_unchecked",
+            "open-menu": "ms/menu",
+            "battery-caution-horizontal": "ms/battery_android_frame_1",
+            "battery-low-horizontal": "ms/battery_android_frame_2",
+            "battery-good-horizontal": "ms/battery_android_frame_4",
+            "battery-full-horizontal": "ms/battery_android_frame_full",
+            "battery-full-charging-horizontal": "ms/battery_android_frame_bolt"
           }
         }
       ]

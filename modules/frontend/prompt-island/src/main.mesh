@@ -1,0 +1,43 @@
+<props>
+{ panel = { type = "enum", options = { "launcher", "wallpapers", "session", "recorder" }, default = "launcher" } }
+</props>
+<template>
+    <box class="overlay" keybind="close" onkeybind={close}>
+        <button class="scrim" tabindex="-1" onclick={close} aria-label={t("close")} data-tooltip-disabled="true" />
+        <box class="island" aria-label={t("panel")}>
+            {#if panel == "launcher"}
+                <Picker kind="apps" onclose={close} onpanel={show} />
+            {:else if panel == "wallpapers"}
+                <Picker kind="walls" onclose={close} onpanel={show} />
+            {:else if panel == "session"}
+                <Session onclose={close} />
+            {:else}
+                <Recorder onclose={close} />
+            {/if}
+        </box>
+    </box>
+</template>
+<script lang="luau">
+local t = import("mesh.i18n","t")
+local Picker = require("./picker.mesh")
+local Session = require("./session.mesh")
+local Recorder = require("./recorder.mesh")
+local SURFACE = "@mesh/prompt-island"
+panel = props.panel
+function show(name) panel = name end
+function close() mesh.shell.hide_surface(SURFACE) end
+function onSurfaceAlias(event)
+    if event.action == "hide" or (event.action == "toggle" and event.visible and panel == event.alias) then
+        if panel == event.alias then mesh.shell.hide_surface(event.id) end
+        return
+    end
+    panel = event.alias
+    if not event.visible then mesh.shell.show_surface(event.id) end
+end
+</script>
+<style>
+    .overlay { position: relative; width: 100%; height: 100%; exclusive-zone: ignore; align-items: flex-start; justify-content: center; padding-top: 2px; }
+    .scrim { position: absolute; top: 0; left: 0; width: 100%; height: 100%; padding: 0; border-radius: 0; background: transparent; }
+    .island { max-width: 100%; max-height: 100%; background-image: var(--prompt-panel); backdrop-filter: var(--prompt-blur); border: 1px solid var(--prompt-rim); border-radius: var(--prompt-radius); transform-origin: top; transition: transform 200ms ease-out, opacity 160ms ease-out; }
+    .island.mesh-surface-entering, .island.mesh-surface-exiting { opacity: 0; transform: scale(0.7); }
+</style>

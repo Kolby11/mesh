@@ -8,7 +8,7 @@
             <row class="appearance-tabs">
                 {#for tab in styleTabs key={tab.id}}
                     <button class="appearance-tab" class:appearance-tab-selected={section == tab.id} aria-pressed={section == tab.id} onclick={selectSection(tab.id)}>
-                        <text>{t(tab.label)}</text>
+                        <text>{lower(t(tab.label))}</text>
                     </button>
                 {/for}
             </row>
@@ -16,11 +16,11 @@
                 <column class="style-controls">
                     <row class="category"><text>{t("style.type")}</text><box class="rule" /></row>
                     <row class="style-row">
-                        <text class="style-key">{t("appearance.fonts")}</text>
+                        <text class="style-key">{lower(t("appearance.fonts"))}</text>
                         <button class="font-link" onclick={selectSection("interface")}><text>{font_value ~= "" and font_value or t("appearance.system_default")}</text></button>
                     </row>
                     <row class="style-row">
-                        <text class="style-key">{t("appearance.base_size")}</text>
+                        <text class="style-key">{lower(t("appearance.base_size"))}</text>
                         <slider class="tune" min="10" max="32" step="1" value={base_size} onchange={onBaseSize} onrelease={onBaseSizeCommit} aria-label={t("appearance.base_size")} />
                         <text class="style-value">{tostring(base_size) .. " px"}</text>
                     </row>
@@ -29,12 +29,12 @@
                             <row class="category"><text>{t(item.group)}</text><box class="rule" /></row>
                         {/if}
                         <row class="style-row">
-                            <text class="style-key">{t(item.label)}</text>
+                            <text class="style-key">{lower(t(item.label))}</text>
                             <slider class="tune" min={item.min} max={item.max} step={item.step} value={item.value} onchange={previewStyle(item.key)} onrelease={saveStyle(item.key)} aria-label={t(item.label)} />
                             <text class="style-value">{changing == item.key and preview or item.text}</text>
                         </row>
                     {/for}
-                    <button class="restore" onclick={resetStyle}><text>{t("style.restore")}</text></button>
+                    <button class="restore" onclick={resetStyle}><text>{lower(t("style.restore"))}</text></button>
                 </column>
             {/if}
         {:else}
@@ -699,6 +699,7 @@ local function slider_number(value)
     return math.clamp(styleNumber(value), 0, 100)
 end
 
+function lower(text) return mesh.locale.lower(text) end
 section = "style"
 styleTabs = {
     {id="style",label="style.title"}, {id="interface",label="common.interface"},
@@ -1198,10 +1199,11 @@ end
         overflow-y: auto;
     }
 
-    .compact-heading { height: 36px; line-height: 1.25; color: var(--color-on-surface); font-size: 23px; font-weight: 600; }
+    .compact-heading { height: 36px; line-height: 1.25; color: var(--color-on-surface); font-size: 24px; font-weight: 400; }
     .appearance-tabs { width: 100%; gap: 6px; }
     .appearance-tab { flex-grow: 1; flex-basis: 0; height: 45px; background: transparent; border-radius: 0; align-items: center; justify-content: center; }
     .appearance-tab-selected { color: var(--color-primary); border-bottom: 2px solid var(--color-primary); }
+    .appearance-tabs, .style-controls { font-size: 16px; }
     .style-controls { width: 100%; gap: 6px; }
     .category, .style-row { width: 100%; gap: 14px; align-items: center; height: 35px; }
     .category { color: var(--color-primary); margin-top: 15px; }
@@ -1213,6 +1215,6 @@ end
     .tune::fill { height: 6px; background: var(--color-primary); }
     .tune::thumb { width: 13px; height: 13px; border-radius: 7px; background: var(--color-primary); }
     .font-link { flex-grow: 1; background: transparent; border-bottom: 1px solid var(--color-outline-variant); }
-    .restore { margin-top: 16px; color: var(--color-primary); background: transparent; }
+    .restore { margin-top: 16px; padding-inline: 0; color: var(--color-primary); background: transparent; }
     .restore:hover, .font-link:hover, .appearance-tab:hover { background: var(--color-surface-container-high); }
 </style>

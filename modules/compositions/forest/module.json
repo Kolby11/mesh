@@ -17,9 +17,9 @@
         "@mesh/glass-wallpaper": ">=0.1.0",
         "@mesh/glass-material": ">=0.1.0",
         "@mesh/glass-notifications": ">=0.1.0",
-        "@mesh/launchpad": ">=0.1.0",
+        "@mesh/prompt-island": ">=0.1.0",
+        "@mesh/level-osd": ">=0.1.0",
         "@mesh/radial-launcher": ">=0.1.0",
-        "@mesh/wallpaper-parallax": ">=0.1.0",
         "@mesh/keybind-help": ">=0.1.0",
         "@mesh/window-switcher": ">=0.1.0",
         "@mesh/cheatsheet": ">=0.1.0",
@@ -56,8 +56,8 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/launchpad#default": {
-          "module": "@mesh/launchpad",
+        "@mesh/prompt-island#default": {
+          "module": "@mesh/prompt-island",
           "entrypoint": "main",
           "active": true
         },
@@ -66,10 +66,13 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/wallpaper-parallax#default": {
-          "module": "@mesh/wallpaper-parallax",
+        "@mesh/level-osd#default": {
+          "module": "@mesh/level-osd",
           "entrypoint": "main",
-          "active": true
+          "active": true,
+          "surface": {
+            "anchor": "top"
+          }
         },
         "@mesh/keybind-help#default": {
           "module": "@mesh/keybind-help",
@@ -122,7 +125,8 @@
         "@mesh/compact-controls": {
           "props": {
             "global": {
-              "variant": "forest"
+              "variant": "forest",
+              "over_bar": true
             }
           }
         },
@@ -150,6 +154,8 @@
         "mesh.network": "@mesh/networkmanager-network",
         "mesh.tray": "@mesh/status-notifier-tray",
         "mesh.recorder": "@mesh/wf-recorder",
+        "mesh.wallpapers": "@mesh/wallpaper-directory",
+        "mesh.session": "@mesh/systemd-session",
         "mesh.system": "@mesh/proc-system",
         "mesh.visualizer": "@mesh/cava-visualizer"
       },

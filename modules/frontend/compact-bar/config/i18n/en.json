@@ -12,5 +12,11 @@
   "play": "Play or pause",
   "unmute": "Unmute",
   "mute": "Mute",
-  "recording": "Recording"
+  "recording": "Recording",
+  "network": "Network",
+  "offline": "offline",
+  "layout": "Keyboard layout",
+  "player": "Now playing",
+  "sound": "Sound",
+  "recorder": "Screen recorder"
 }

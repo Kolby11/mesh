@@ -12,6 +12,9 @@ local IDLE_POLL_MS = 10000
 local STREAMED_IDLE_POLL_MS = 60000
 local live_streams = 0
 local prefer_spotify = false
+-- The player the user picked; nil follows whichever player reports last.
+local chosen = nil
+local players = {}
 
 local function idle_poll_ms()
     return live_streams >= 2 and STREAMED_IDLE_POLL_MS or IDLE_POLL_MS
@@ -22,7 +25,7 @@ local POSITION_TOLERANCE = 1.5
 local SEEK_SETTLE_MS = 300
 
 local EMPTY = {
-    available = false, playback_state = "stopped", player = "", title = "", artist = "",
+    available = false, playback_state = "stopped", player = "", players = {}, title = "", artist = "",
     album = "", art_path = "", position = 0, length = 0, updated_at = 0,
 }
 
@@ -116,7 +119,18 @@ local function keep_extrapolated_position(next_state)
     end
 end
 
+local function read_players()
+    local result = mesh.exec("playerctl", { "--list-all" })
+    local found = {}
+    for name in (result.success and result.stdout or ""):gmatch("[^\n]+") do
+        table.insert(found, name)
+    end
+    players = found
+    if chosen and not table.find(players, chosen) then chosen = nil end
+end
+
 local function commit(self, next_state, url, exact)
+    next_state.players = players
     local track_changed = next_state.title ~= state.title or next_state.artist ~= state.artist
     if not exact then keep_extrapolated_position(next_state) end
     set_poll(next_state.playback_state == "playing" and POSITION_POLL_MS or idle_poll_ms())
@@ -155,7 +169,8 @@ end
 -- `exact` publishes the position read even when it is within the tolerance.
 local function sample(self, exact)
     local args = { "metadata", "--format", FORMAT }
-    local selected = prefer_spotify and { "--player", "spotify,%any", "metadata", "--format", FORMAT } or player_args(args)
+    local selected = chosen and { "--player", chosen, "metadata", "--format", FORMAT }
+        or prefer_spotify and { "--player", "spotify,%any", "metadata", "--format", FORMAT } or player_args(args)
     local result = mesh.exec("playerctl", selected)
     if not result.success and state.player ~= "" then
         result = mesh.exec("playerctl", args)
@@ -178,13 +193,15 @@ function start(self)
     else
         mesh.log.warn("[mpris-media] status stream unavailable; polling")
     end
+    read_players()
     sample(self)
 end
 
 function on_stream_batch(self, program, lines)
     if program ~= "playerctl" or #lines == 0 then return end
     local line = lines[#lines]
-    if prefer_spotify or line == "" or line == "Playing" or line == "Paused" or line == "Stopped" then
+    read_players()
+    if chosen or prefer_spotify or line == "" or line == "Playing" or line == "Paused" or line == "Stopped" then
         sample(self)
     else
         local parsed, url = parse(line)
@@ -197,6 +214,7 @@ function on_stream_closed(self, program, _success)
         return
     end
     live_streams = math.max(0, live_streams - 1)
+    read_players()
     sample(self)
 end
 
@@ -220,6 +238,17 @@ end
 
 function on_command_previous(self)
     return control(self, { "previous" })
+end
+
+function on_command_select_player(self)
+    local player = tostring(mesh.service.payload().player or "")
+    read_players()
+    if not table.find(players, player) then
+        return { ok = false, error = "unknown player" }
+    end
+    chosen = player
+    sample(self, true)
+    return { ok = true, error = "" }
 end
 
 local seek_task

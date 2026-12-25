@@ -38,7 +38,7 @@ use smithay_client_toolkit::{
     registry_handlers,
     seat::{
         Capability as SeatCapability, SeatHandler, SeatState,
-        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RepeatInfo},
+        keyboard::{KeyEvent, KeyboardHandler, Keymap, Keysym, Modifiers, RepeatInfo},
         pointer::{
             CursorIcon, PointerEvent, PointerEventKind, PointerHandler, ThemeSpec, ThemedPointer,
         },

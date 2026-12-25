@@ -1,0 +1,135 @@
+{
+  "name": "@mesh/prompt-island",
+  "version": "0.1.0",
+  "description": "Top-centre panel that shows an app search, a wallpaper grid, a power strip or a recorder strip in one place, each opened by its surface alias.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "uses": {
+      "optionalInterfaces": {
+        "mesh.apps": ">=1.0",
+        "mesh.wallpapers": ">=1.1",
+        "mesh.theme": ">=1.0",
+        "mesh.session": ">=1.1",
+        "mesh.session-lock": ">=1.0",
+        "mesh.recorder": ">=1.1"
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.apps.read",
+        "service.apps.launch",
+        "service.wallpapers.read",
+        "service.theme.control",
+        "service.session.read",
+        "service.session.control",
+        "service.session-lock.read",
+        "service.session-lock.control",
+        "service.recorder.read",
+        "service.recorder.control"
+      ],
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "iconRequirements": {
+        "required": [
+          "system-search",
+          "applications-all",
+          "application-x-executable",
+          "window-close",
+          "preferences-desktop-wallpaper",
+          "settings",
+          "media-record",
+          "media-playback-pause",
+          "media-playback-start",
+          "media-playback-stop",
+          "audio-input-microphone",
+          "microphone-disabled",
+          "folder",
+          "folder-videos",
+          "lock",
+          "system-sleep",
+          "system-log-out",
+          "system-reboot",
+          "system-shutdown"
+        ]
+      }
+    },
+    "theme": {
+      "independent": true,
+      "tokens": {
+        "prompt.panel": "linear-gradient(var(--color-surface-container), var(--color-surface-container-lowest))",
+        "prompt.rim": "var(--color-outline-variant)",
+        "prompt.radius": "20px",
+        "prompt.ink": "var(--color-on-surface)",
+        "prompt.dim": "var(--color-on-surface-variant)",
+        "prompt.accent": "var(--color-primary)",
+        "prompt.tile": "var(--color-surface-container)",
+        "prompt.chosen": "var(--color-primary-container)",
+        "prompt.blur": "blur(18px)"
+      }
+    },
+    "entry": "src/main.mesh",
+    "surface": {
+      "exclusive_group": "overlay",
+      "aliases": [
+        "launcher",
+        "wallpapers",
+        "session",
+        "recorder"
+      ],
+      "anchor": "top",
+      "layer": "overlay",
+      "keyboard_mode": "exclusive",
+      "visible_on_start": false
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Top panel"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "dialog"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ],
+      "keybinds": {
+        "close": {
+          "label": {
+            "t": "keybind.close",
+            "fallback": "Close panel"
+          },
+          "category": {
+            "t": "keybind.category",
+            "fallback": "Top panel"
+          },
+          "trigger": {
+            "kind": "shortcut",
+            "key": "Escape"
+          }
+        }
+      }
+    }
+  }
+}

@@ -12,5 +12,11 @@
   "play": "Prehrať alebo pozastaviť",
   "unmute": "Zrušiť stlmenie",
   "mute": "Stlmiť",
-  "recording": "Nahrávanie"
+  "recording": "Nahrávanie",
+  "network": "Sieť",
+  "offline": "odpojené",
+  "layout": "Rozloženie klávesnice",
+  "player": "Prehráva sa",
+  "sound": "Zvuk",
+  "recorder": "Nahrávanie obrazovky"
 }

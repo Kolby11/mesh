@@ -14,7 +14,8 @@
         "@mesh/system-interface": ">=1.0",
         "@mesh/power-interface": ">=1.0",
         "@mesh/power": ">=0.1.0",
-        "@mesh/insights-interface": "^2.0.0"
+        "@mesh/insights-interface": "^2.0.0",
+        "@mesh/keyboard-layout": ">=0.1.0"
       },
       "interfaces": {
         "mesh.session-lock": ">=1.0",
@@ -48,15 +49,20 @@
       "iconRequirements": {
         "required": [
           "avatar-default",
-          "battery-full",
-          "computer",
+          "battery-caution-horizontal",
+          "battery-full-horizontal",
+          "battery-full-charging-horizontal",
+          "battery-good-horizontal",
+          "battery-low-horizontal",
+          "caps-lock",
+          "cpu",
           "dialog-warning",
           "go-next",
           "input-keyboard",
           "lock",
           "media-skip-backward",
           "media-skip-forward",
-          "memory",
+          "ram",
           "preferences-system-notifications",
           "media-playback-pause",
           "media-playback-start"

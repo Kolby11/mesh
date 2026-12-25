@@ -8,6 +8,7 @@
     "kind": "backend",
     "uses": {
       "capabilities": [
+        "exec.argv:playerctl:[\"--list-all\"]",
         "exec.argv:playerctl:[\"--follow\",\"metadata\",\"--format\",\"*\"]",
         "exec.argv:playerctl:[\"metadata\",\"--format\",\"*\"]",
         "exec.argv:playerctl:[\"play-pause\"]",
@@ -37,14 +38,14 @@
         }
       ],
       "modules": {
-        "@mesh/media-interface": "^2.0.0"
+        "@mesh/media-interface": "^2.1.0"
       }
     },
     "entry": "src/main.luau",
     "implements": [
       {
         "interface": "mesh.media",
-        "version": "2.0",
+        "version": "2.1",
         "provider": "mpris",
         "label": "MPRIS (playerctl)",
         "priority": 100

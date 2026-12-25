@@ -35,6 +35,8 @@
   "appearance.accent.green": "Zelená",
   "appearance.accent.pink": "Ružová",
   "appearance.accent.orange": "Oranžová",
+  "nav.group.desktop": "Plocha",
+  "nav.group.panels": "Panely",
   "nav.group.connectivity": "Pripojenie",
   "nav.group.devices": "Zariadenia",
   "nav.group.personal": "Osobné",

@@ -74,6 +74,7 @@ fn lock_state(overrides: serde_json::Value) -> serde_json::Value {
         "retry_after_ms": 0,
         "last_error": null,
         "caps_lock": false,
+        "keyboard_layout": "English (US)",
         "fallback": false,
         "user": { "name": "ada", "real_name": "Ada Lovelace", "avatar": null },
     });
@@ -138,6 +139,27 @@ fn lock_screen_shows_the_user_and_states_its_errors() {
     );
     let text = paint(&mut component);
     assert!(text.contains("Try again in 2 s"), "{text}");
+}
+
+#[test]
+fn forest_variant_shows_the_login_name_and_the_keyboard_layout_code() {
+    let mut component = mount_lock_screen();
+    component.settings_json = serde_json::json!({ "props": { "global": { "forest": true } } });
+    component.runtimes.lock().unwrap().clear();
+    component.init_root_runtime().unwrap();
+    for (layout, label) in [
+        ("English (US)", "en"),
+        ("Slovak (QWERTY)", "sk"),
+        ("Esperanto (legacy)", "esperanto (legacy)"),
+    ] {
+        publish(
+            &mut component,
+            lock_state(serde_json::json!({ "keyboard_layout": layout })),
+        );
+        let text = paint(&mut component);
+        assert!(text.lines().any(|line| line == label), "{layout}: {text}");
+        assert!(text.lines().any(|line| line == "ada"), "{text}");
+    }
 }
 
 #[test]

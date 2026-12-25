@@ -1,8 +1,12 @@
 <props>
-{ variant = { type = "enum", options = { "minimal", "lickintosh", "forest" }, default = "minimal" } }
+{
+    variant = { type = "enum", options = { "minimal", "lickintosh", "forest" }, default = "minimal" },
+    -- The forest panel opens over the clock of the bar, as if it had grown.
+    over_bar = { type = "bool", default = false },
+}
 </props>
 <template>
-    <box class="overlay" class:right={props.variant == "lickintosh"} class:top={props.variant == "forest"} keybind="close" onkeybind={close}>
+    <box class="overlay" class:right={props.variant == "lickintosh"} class:top={props.variant == "forest"} class:over-bar={props.over_bar} keybind="close" onkeybind={close}>
         <button class="scrim" tabindex="-1" onclick={close} aria-label={t("close")} />
         {#if props.variant == "minimal"}
             <Minimal />
@@ -11,7 +15,7 @@
                 <column class="drawer"><Glass /></column>
             </box>
         {:else}
-            <Forest />
+            <Forest over_bar={props.over_bar} />
         {/if}
     </box>
 </template>
@@ -42,4 +46,5 @@ function close() mesh.shell.hide_surface("@mesh/compact-controls") end
         to { transform: translateY(-676px); }
     }
     .top { align-items: flex-start; padding-top: 37px; }
+    .over-bar { padding-top: 2px; }
 </style>

@@ -1,13 +1,13 @@
 {
   "name": "@mesh/input-interface",
-  "version": "1.0.0",
-  "description": "Standard pointer and touchpad contract, independent of its providers.",
+  "version": "1.1.0",
+  "description": "Standard pointer, touchpad and keyboard layout contract, independent of its providers.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.input",
-      "version": "1.0",
+      "version": "1.1",
       "domain": "input",
       "relationship": "base",
       "contract": {
@@ -45,6 +45,16 @@
             "type": "int",
             "default": 24,
             "description": "Cursor size in pixels"
+          },
+          "keyboard_layout": {
+            "type": "string",
+            "default": "",
+            "description": "Active layout's XKB name, such as English (US); empty when unknown"
+          },
+          "keyboard_layouts": {
+            "type": "int",
+            "default": 0,
+            "description": "How many layouts are configured"
           }
         },
         "methods": {
@@ -62,7 +72,8 @@
             "signature": "(enabled: boolean) -> Result",
             "stateBinding": { "field": "left_handed", "fromArg": "enabled" }
           },
-          "set_cursor_size": "(size: int) -> Result"
+          "set_cursor_size": "(size: int) -> Result",
+          "next_keyboard_layout": "() -> Result"
         },
         "events": {},
         "capabilities": {
@@ -89,6 +100,9 @@
               "service.input.control"
             ],
             "set_cursor_size": [
+              "service.input.control"
+            ],
+            "next_keyboard_layout": [
               "service.input.control"
             ]
           },

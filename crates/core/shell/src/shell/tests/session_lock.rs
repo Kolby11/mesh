@@ -187,7 +187,12 @@ fn lock_wrong_password_then_correct_password_unlocks() {
         "a lock surface starts hidden whatever its manifest says"
     );
 
+    shell
+        .presentation_engine
+        .testing_set_keyboard_layout(Some("Slovak"));
     lock(&mut shell);
+    let state = shell.session_lock.state_payload(true, Instant::now());
+    assert_eq!(state["keyboard_layout"], "Slovak");
     assert!(shell.surface_is_effectively_visible(LOCK_UI));
     assert_eq!(shell.keyboard_focus_surface.as_deref(), Some(LOCK_UI));
 

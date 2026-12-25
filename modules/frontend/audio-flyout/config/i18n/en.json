@@ -1,0 +1,13 @@
+{
+  "title": "Sound",
+  "output": "output",
+  "input": "input",
+  "applications": "applications",
+  "mute": "mute",
+  "unmute": "unmute",
+  "mute.of": "Mute {name}",
+  "unmute.of": "Unmute {name}",
+  "volume.of": "Volume of {name}",
+  "use": "Use {name}",
+  "none": "no audio devices"
+}

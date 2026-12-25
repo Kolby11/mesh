@@ -21,3 +21,9 @@ end
 function on_command_reboot(self)
     return systemctl("reboot")
 end
+
+-- An empty id names the caller's own session.
+function on_command_logout(self)
+    local result = mesh.exec("sh", { "-c", [=[loginctl terminate-session "${XDG_SESSION_ID:-}"]=] })
+    return { ok = result.success, error = result.success and "" or (result.stderr or "") }
+end

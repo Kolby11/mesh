@@ -130,7 +130,8 @@ function model.uptime_parts(seconds)
     }
 end
 
--- Processor load, optional frequency and temperature, and history samples.
+-- Processor load, optional frequency, temperature and logical processor count,
+-- and history samples.
 function model.cpu()
     if not ready() then
         return {
@@ -140,6 +141,7 @@ function model.cpu()
             text = "",
             frequency_mhz = nil,
             frequency_ghz = nil,
+            threads = nil,
             temperature = nil,
             history = {},
             state = "unavailable",
@@ -163,6 +165,7 @@ function model.cpu()
         text = format_percent(percent),
         frequency_mhz = frequency_mhz,
         frequency_ghz = frequency_mhz ~= nil and (frequency_mhz / 1000) or nil,
+        threads = optional_non_negative(system.cpu_threads),
         temperature = finite(system.temperature),
         history = history,
         state = percent >= 90 and "high" or "normal",

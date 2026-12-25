@@ -192,6 +192,7 @@ pub(super) struct SessionLockAuthority {
     /// Typed into the core fallback surfaces.
     fallback_secret: SessionSecret,
     caps_lock: bool,
+    keyboard_layout: String,
     revision: u64,
 }
 
@@ -214,6 +215,7 @@ impl SessionLockAuthority {
             ui_failed: false,
             fallback_secret: SessionSecret::default(),
             caps_lock: false,
+            keyboard_layout: String::new(),
             revision: 0,
         }
     }
@@ -435,6 +437,13 @@ impl SessionLockAuthority {
         }
     }
 
+    pub(super) fn set_keyboard_layout(&mut self, layout: &str) {
+        if self.keyboard_layout != layout {
+            self.keyboard_layout = layout.to_owned();
+            self.changed();
+        }
+    }
+
     pub(super) fn fallback_secret_chars(&self) -> usize {
         self.fallback_secret.char_count()
     }
@@ -461,6 +470,7 @@ impl SessionLockAuthority {
             "retry_after_ms": u64::try_from(self.retry_after(now).as_millis()).unwrap_or(u64::MAX),
             "last_error": self.last_error.map(LockError::as_str),
             "caps_lock": self.caps_lock,
+            "keyboard_layout": self.keyboard_layout,
             "fallback": self.phase != LockPhase::Unlocked && self.ui_failed,
             "user": {
                 "name": self.user.name,

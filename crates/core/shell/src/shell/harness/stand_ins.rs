@@ -39,7 +39,7 @@ impl ServiceStandIns {
         &self.calls
     }
 
-    /// Every show or hide request applied so far, in order.
+    /// Every show, hide or toggle request applied so far, in order.
     pub fn surface_requests(&self) -> &[RecordedSurfaceRequest] {
         &self.surface_requests
     }

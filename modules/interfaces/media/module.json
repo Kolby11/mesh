@@ -1,13 +1,13 @@
 {
   "name": "@mesh/media-interface",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Standard now-playing media contract (MPRIS-shaped), independent of its providers.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.media",
-      "version": "2.0",
+      "version": "2.1",
       "domain": "media",
       "relationship": "base",
       "contract": {
@@ -25,6 +25,11 @@
             "type": "string",
             "default": "",
             "description": "Identity of the controlled player; empty when none"
+          },
+          "players": {
+            "type": "string[]",
+            "default": [],
+            "description": "Identities of the reachable players, in the provider's order"
           },
           "title": {
             "type": "string",
@@ -68,6 +73,7 @@
           "play_pause": "() -> Result",
           "next": "() -> Result",
           "previous": "() -> Result",
+          "select_player": "(player: string) -> Result",
           "seek": {
             "signature": "(position: float) -> Result",
             "coalesce": { "key": [] }

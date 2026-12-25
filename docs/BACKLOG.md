@@ -321,6 +321,7 @@ evidence and test workloads are in the linked reports.
 
 ### Section 12 — Rendering and paint
 
+- [ ] A negative-scale transform (`scaleY(-1)`) on `<shape type="bars">` paints nothing; `@mesh/atlas-desktop` still mirrors its spectrum that way. `rotate(180deg)` works.
 - [ ] **S12-PERF-002 / S12-DEAD-001:** Measure sparse retained display-list
       invalidation and consolidate proof, profiling, and production frame
       evidence into one bounded metrics model. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/12-rendering-and-paint.md)
@@ -652,7 +653,6 @@ From source review only; nothing here was reproduced.
 - [ ] Run the rewritten `tools/check-performance` against real cargo: one shared build has only been tested with a stand-in, the 6 GB free-disk limit is an estimate, and all shell gates now run with the allocation counter, so baselines may need a second look.
 - [ ] `config/profiles/amber-crt.json` and `prompt.json` select another shell's theme (Liquid Glass, Tapedeck). Owner state; reset them or confirm.
 - [ ] Component tests cannot press keys in a surface whose root is `height: 100%` unless `h.mount` gets `width` and `output`: it measures 1 px tall, so an input clipped by `overflow: hidden` never gets `onkeydown`.
-- [ ] `ui:surface_requests()` does not record `toggle_surface`, so toggles (Sorbet's settings bubble, Draftboard's tools corner) cannot be asserted.
 - [ ] Draftboard `ruler-top`: with service stand-ins mounted, the day scale (`.dt-day`) is not found by queries, while it is found without services. Cause unknown (harness or core).
 - [ ] `@mesh/navigation-bar` needs a `locale.read` grant in `config/module.json` for its translated settings page (owner decision).
 - [ ] **Island gaps left:** live window images in the Workspaces miniatures (needs native window capture), screenshot/OCR flows, a shader reveal, one island per output, and the file shelf, which is blocked: components have no drop target or file source.

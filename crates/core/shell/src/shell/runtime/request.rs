@@ -1741,6 +1741,9 @@ impl Shell {
                 Ok(VecDeque::new())
             }
             CoreRequest::ToggleSurface { surface_id } => {
+                if let Some(stand_ins) = self.service_stand_ins.as_mut() {
+                    stand_ins.record_surface_request("toggle", surface_id.as_ref());
+                }
                 let (targets, mut requests) = self.route_visibility_command(surface_id, "toggle");
                 let visible = !targets.iter().any(|surface_id| {
                     self.core
