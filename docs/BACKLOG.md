@@ -550,8 +550,8 @@ of payoff.
       the theme default and re-check each shell's layout.
 - [ ] A popover declared inside a clipped zero-size box opens, but its controls take neither keyboard focus nor `click()`; check eligibility from the open popup's root (cause read from code, not confirmed).
 - [ ] Kiln and Workbench power cards: choosing an action by keyboard leaves nothing focused until Tab, and their disabled rows do not say the session service is missing.
-- [ ] Frost and Meadow start menus move focus 60 ms after a pane swap, so a faster Tab can be overridden; focus the pane when it mounts.
-- [ ] Slovak text: the shared volume label reads "Hlasitost", Frost and Meadow menus cut off "(aktuálna)", and Folio's date reads "24 december".
+- [ ] The Frost start menu moves focus 60 ms after a pane swap, so a faster Tab can be overridden; focus the pane when it mounts.
+- [ ] Slovak text: the shared volume label reads "Hlasitost", the Frost menu cuts off "(aktuálna)", and Folio's date reads "24 december".
 - [ ] Folio's lead track title cuts a very long word without an ellipsis.
 - [ ] Graphite: the last letter of some handwritten lines is clipped ("for now", "two-point box"), and the margin clock shows no AM/PM with a 12-hour clock.
 - [ ] Cyanotype's drawing polls its size every 5 s because element metrics are not observed; make them, or the surface's logical size, reactive.

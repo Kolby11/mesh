@@ -27,7 +27,7 @@
       }
     },
     "theme": {
-      "active": "@mesh/meadow:meadow"
+      "active": "@mesh/windows-xp:luna"
     }
   }
 }

@@ -38,7 +38,6 @@ local layouts = {
     ["@mesh/liquid-glass-desktop"] = {"Top panel and app shelf", "Horný panel a aplikácie"},
     ["@mesh/macshell"] = {"Menu bar and music dock", "Lišta a hudobný dok"},
     ["@mesh/material-desktop"] = {"Card grid and dock", "Mriežka kariet a dok"},
-    ["@mesh/meadow-desktop"] = {"Start menu and taskbar", "Štart a panel úloh"},
     ["@mesh/meridian-desktop"] = {"Ribbon and side rail", "Pás a bočný panel"},
     ["@mesh/minimal"] = {"Clock and quick controls", "Hodiny a rýchle voľby"},
     ["@mesh/nocturne-desktop"] = {"Moon clock", "Mesačné hodiny"},
