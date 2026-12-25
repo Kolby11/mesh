@@ -1231,3 +1231,41 @@ fn moving_subtrees_matches_a_full_collection() {
         }
     }
 }
+
+/// Content of a promoted popup is hidden on its parent surface. Its changes
+/// add no entries there and must not rebuild the parent's index.
+#[test]
+fn changes_below_a_hidden_node_stay_sparse() {
+    let mut root = display_entry_benchmark_tree(12, 6);
+    root.children[4].attributes.insert(Prop::Hidden, "true".to_string());
+    let (width, height) = (root.layout.width as u32, root.layout.height as u32);
+    let mut list = RetainedDisplayList::default();
+    list.update(&root, width, height, false, true);
+    let before = list.entries.clone();
+
+    let below = std::collections::HashSet::from([root.children[4].children[1].id]);
+    let mut next = std::collections::HashMap::new();
+    assert!(list.batch_index.collect_dirty_entries(&root, &below, &mut next));
+    assert!(next.is_empty());
+
+    root.children[4].children[1].computed_style.transform.translate_x = 5.0;
+    let metrics = list.update_with_dirty_nodes(
+        &root,
+        RenderObjectDirtySummary {
+            transform: 1,
+            ..Default::default()
+        },
+        &below,
+        width,
+        height,
+        false,
+        true,
+    );
+    assert_eq!(metrics.damage_area, 0);
+    assert_eq!(list.entries, before);
+
+    // Shown again without the row itself being reported: recorded and live
+    // visibility disagree, so the caller has to collect the tree.
+    root.children[4].attributes.insert(Prop::Hidden, "false".to_string());
+    assert!(!list.batch_index.collect_dirty_entries(&root, &below, &mut next));
+}

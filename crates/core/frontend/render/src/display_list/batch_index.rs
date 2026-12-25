@@ -138,6 +138,15 @@ struct NodeLocation {
     border_bounds: mesh_core_elements::LayoutRect,
 }
 
+/// A recorded node found again in the live tree.
+struct LiveLocation<'s, 't> {
+    recorded: &'s NodeLocation,
+    node: &'t WidgetNode,
+    parent_space: AffineTransform,
+    /// Whether the node and all its ancestors are visible now.
+    visible: bool,
+}
+
 /// Paint order within a node, matching `for_each_primitive_slot`. `Text` and
 /// `Icon` are mutually exclusive, and `Generic` is emitted only when no other
 /// slot is, so absent slots simply leave identity leaves behind.
@@ -266,7 +275,7 @@ impl BatchIndex {
         ids: &HashSet<NodeId>,
         mut visit: impl FnMut(),
         mut ancestor: impl FnMut(&'t WidgetNode),
-    ) -> Option<Vec<(&'s NodeLocation, &'t WidgetNode, AffineTransform)>> {
+    ) -> Option<Vec<LiveLocation<'s, 't>>> {
         let mut targets = ids
             .iter()
             .map(|id| self.nodes.get(id).map(|location| (location, *id)))
@@ -275,7 +284,11 @@ impl BatchIndex {
         if !targets.is_empty() {
             visit();
         }
-        let mut stack = vec![(root, self.nodes.get(&root.id)?.parent_transform)];
+        let mut stack = vec![(
+            root,
+            self.nodes.get(&root.id)?.parent_transform,
+            !node_is_explicitly_hidden(root),
+        )];
         let mut previous: &[usize] = &[];
         let mut located = Vec::with_capacity(targets.len());
         for (location, id) in targets {
@@ -288,7 +301,7 @@ impl BatchIndex {
             stack.truncate(shared + 1);
             for &index in &path[shared..] {
                 visit();
-                let &(parent, parent_space) = stack.last()?;
+                let &(parent, parent_space, parent_visible) = stack.last()?;
                 let child = parent.children.get(index)?;
                 let scroll = parent.resolved_scroll_metrics();
                 let retained = self.nodes.get(&parent.id)?.retains_content;
@@ -299,16 +312,22 @@ impl BatchIndex {
                     if retained { 0.0 } else { scroll.y },
                 );
                 let (space, ()) = child_paint_space(child, content_transform, (), ());
-                stack.push((child, space));
+                let visible = parent_visible && !node_is_explicitly_hidden(child);
+                stack.push((child, space, visible));
             }
-            for (node, _) in &stack[shared..path.len()] {
+            for (node, _, _) in &stack[shared..path.len()] {
                 ancestor(node);
             }
-            let &(node, parent_space) = stack.last()?;
+            let &(node, parent_space, visible) = stack.last()?;
             if node.id != id {
                 return None;
             }
-            located.push((location, node, parent_space));
+            located.push(LiveLocation {
+                recorded: location,
+                node,
+                parent_space,
+                visible,
+            });
             previous = path;
         }
         Some(located)
@@ -352,15 +371,15 @@ impl BatchIndex {
             && self
                 .live_locations(root, dirty, || {}, |_| {})
                 .is_some_and(|located| {
-                    located.iter().all(|(location, node, parent)| {
-                        (!location.retains_content
-                            || location.border_bounds
+                    located.iter().all(|live| {
+                        (!live.recorded.retains_content
+                            || live.recorded.border_bounds
                                 == mesh_core_elements::paint_node_layout_bounds(
-                                    node,
-                                    paint_node_transform(*parent, node),
+                                    live.node,
+                                    paint_node_transform(live.parent_space, live.node),
                                 ))
-                            && (node.children.is_empty()
-                                || size_independent_transform(node.computed_style.transform))
+                            && (live.node.children.is_empty()
+                                || size_independent_transform(live.node.computed_style.transform))
                     })
                 })
     }
@@ -382,7 +401,7 @@ impl BatchIndex {
         let targets = self
             .live_locations(root, dirty, || {}, |_| {})?
             .into_iter()
-            .map(|(_, node, parent_space)| (node, parent_space))
+            .map(|live| (live.node, live.parent_space))
             .collect::<Vec<_>>();
         let mut moved = HashSet::with_capacity(targets.len());
         // Parents come first, so a target below another one is already moved.
@@ -442,14 +461,19 @@ impl BatchIndex {
         let Some(located) = self.live_locations(root, dirty, || {}, |_| {}) else {
             return false;
         };
-        for (location, node, parent_space) in located {
-            // An ancestor's `hidden` is folded into `visible`, so a node that
-            // is itself visible under a hidden ancestor also takes the
-            // fallback rather than emitting entries nothing paints.
-            if location.visible == node_is_explicitly_hidden(node) {
+        for live in located {
+            let LiveLocation {
+                recorded: location,
+                node,
+                parent_space,
+                visible,
+            } = live;
+            if location.visible != visible {
                 return false;
             }
-            if location.visible {
+            // Nothing below a hidden node has entries. A promoted popup's
+            // content is hidden like this on its parent surface.
+            if visible {
                 collect_node_entries(
                     node,
                     paint_node_transform(parent_space, node),
