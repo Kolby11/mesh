@@ -1,0 +1,132 @@
+<template>
+    <column class="xp-cal" aria-label={title}>
+        <row class="xp-cal-head">
+            <button class="xp-cal-step" onclick={onPrevious} title={t("calendar.previous")} aria-label={t("calendar.previous")}>
+                <shape class="xp-cal-arrow" type="path" d="M75,5 L75,95 L20,50 Z" />
+            </button>
+            <text class="xp-cal-title" aria-live="polite">{title}</text>
+            <button class="xp-cal-step" onclick={onNext} title={t("calendar.next")} aria-label={t("calendar.next")}>
+                <shape class="xp-cal-arrow" type="path" d="M25,5 L80,50 L25,95 Z" />
+            </button>
+        </row>
+        <row class="xp-cal-week xp-cal-names" aria-hidden="true">
+            {#for name in names key={name.id}}
+                <text class="xp-cal-day xp-cal-name">{name.text}</text>
+            {/for}
+        </row>
+        {#for week in weeks key={week.id}}
+            <row class="xp-cal-week">
+                {#for day in week.days key={day.id}}
+                    <text class="xp-cal-day" class:xp-cal-out={not day.inside} class:xp-cal-today={day.today} aria-label={day.label}>{day.text}</text>
+                {/for}
+            </row>
+        {/for}
+        <text class="xp-cal-foot">{today_label}</text>
+    </column>
+</template>
+
+<script lang="luau">
+now = os.time()
+-- Months away from the current one.
+shift = 0
+
+local function noon(year, month, day)
+    return os.time({ year = year, month = month, day = day, hour = 12 })
+end
+
+local first = computed(function()
+    local today = os.date("*t", now)
+    return noon(today.year, today.month + shift, 1)
+end)
+
+title = computed(function()
+    return mesh.locale.format_month(first()) .. " " .. os.date("%Y", first())
+end)
+
+today_label = computed(function()
+    return t("calendar.today", { date = mesh.locale.format_date(now, "long") })
+end)
+
+-- Weeks start on Monday; `os.date` counts Sunday as 1.
+local WEEK_START = 2
+
+names = computed(function()
+    local list = {}
+    -- 7 January 2024 was a Sunday.
+    for index = 0, 6 do
+        local text = mesh.locale.format_weekday(noon(2024, 1, 6 + WEEK_START + index), "short")
+        list[index + 1] = { id = index, text = text }
+    end
+    return list
+end)
+
+weeks = computed(function()
+    local month = os.date("*t", first())
+    local lead = (month.wday - WEEK_START) % 7
+    local today = os.date("*t", now)
+    local list = {}
+    for week = 0, 5 do
+        local days = {}
+        for index = 0, 6 do
+            local instant = noon(month.year, month.month, 1 - lead + week * 7 + index)
+            local day = os.date("*t", instant)
+            days[index + 1] = {
+                id = index,
+                text = tostring(day.day),
+                label = mesh.locale.format_date(instant, "full"),
+                inside = day.month == month.month,
+                today = day.year == today.year and day.yday == today.yday,
+            }
+        end
+        list[week + 1] = { id = week, days = days }
+    end
+    return list
+end)
+
+function onPrevious() shift -= 1 end
+function onNext() shift += 1 end
+</script>
+
+<style>
+    .xp-cal {
+        width: 220px;
+        padding: 0 0 6px 0;
+        gap: 0;
+        border: 1px solid var(--xp-menu-line);
+        background: #ffffff;
+        box-shadow: 2px 2px 4px rgba(0,0,0,0.35);
+        font-family: var(--typography-family);
+    }
+
+    .xp-cal-head {
+        width: 100%;
+        height: 28px;
+        padding: 0 4px;
+        align-items: center;
+        justify-content: space-between;
+        background: var(--color-primary);
+    }
+
+    .xp-cal-title { font-size: 12px; font-weight: 700; color: var(--color-on-primary); }
+
+    .xp-cal-step { width: 20px; height: 18px; padding: 0; align-items: center; justify-content: center; }
+    .xp-cal-arrow { width: 9px; height: 9px; background: #000000; }
+
+    .xp-cal-week { width: 100%; padding: 0 8px; gap: 0; }
+    .xp-cal-names { margin: 4px 0 2px 0; border-bottom: 1px solid var(--color-outline-variant); }
+
+    .xp-cal-day {
+        height: 20px;
+        padding: 2px 0;
+        flex-grow: 1;
+        flex-basis: 0;
+        text-align: center;
+        font-size: 12px;
+        color: #000000;
+    }
+
+    .xp-cal-name { color: var(--color-primary); }
+    .xp-cal-out { color: #8a8a8a; }
+    .xp-cal-today { background: var(--color-primary); color: var(--color-on-primary); font-weight: 700; }
+    .xp-cal-foot { padding: 6px 10px 0 10px; font-size: 12px; font-weight: 700; color: #000000; }
+</style>

@@ -63,6 +63,22 @@ fn contrast(foreground: [u8; 4], background: [f64; 3]) -> f64 {
     (fg.max(bg) + 0.05) / (fg.min(bg) + 0.05)
 }
 
+/// The colors a background paints: itself, or every stop of a linear gradient
+/// of hex colors.
+fn fills(background: &str) -> Vec<String> {
+    let Some(stops) =
+        background.strip_prefix("linear-gradient(").and_then(|rest| rest.strip_suffix(')'))
+    else {
+        return vec![background.to_owned()];
+    };
+    stops
+        .split(',')
+        .map(str::trim)
+        .filter(|stop| stop.starts_with('#'))
+        .map(|stop| stop.split_whitespace().next().unwrap().to_owned())
+        .collect()
+}
+
 #[test]
 fn shipped_controls_are_legible_on_the_theme_surface() {
     let catalog = shipped_catalog();
@@ -93,8 +109,19 @@ fn shipped_controls_are_legible_on_the_theme_surface() {
                 for tag in ["input", "button"] {
                     let defaults = theme.component_defaults(tag).unwrap();
                     let ink = defaults.get("color").unwrap_or(base_ink);
-                    let fill = composite(resolve(defaults.get("background").unwrap()), surface);
-                    let text = contrast(resolve(ink), fill);
+                    let fills = fills(
+                        &theme
+                            .resolve_token_references(defaults.get("background").unwrap())
+                            .unwrap(),
+                    )
+                    .iter()
+                    .map(|stop| composite(resolve(stop), surface))
+                    .collect::<Vec<_>>();
+                    let fill = fills[0];
+                    let text = fills
+                        .iter()
+                        .map(|fill| contrast(resolve(ink), *fill))
+                        .fold(f64::INFINITY, f64::min);
                     if text < 4.5 {
                         failures.push(format!("{id}/{mode} {tag} text: {text:.2}"));
                     }

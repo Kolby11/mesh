@@ -565,6 +565,29 @@ mod tests {
     }
 
     #[test]
+    fn a_theme_part_rule_sets_the_indicator_colour_over_the_inherited_one() {
+        let theme = mesh_core_theme::parse_theme_css(
+            "marks",
+            "Marks",
+            "checkbox::indicator { color: #21a121; }",
+        )
+        .unwrap();
+        let mut root = WidgetNode::new("row");
+        let mut checkbox = WidgetNode::new("checkbox");
+        checkbox.children = control_part_nodes("checkbox").into();
+        root.children = vec![checkbox].into();
+        StyleResolver::new(&theme).restyle_subtree_cached(
+            &mut root,
+            &[rule("row", &[("color", "#102030")])],
+            StyleContext::default(),
+            &mut None,
+        );
+        let indicator = part_or_none(&root, ControlPart::CheckboxIndicator).unwrap();
+        assert_eq!(indicator.computed_style.color, Color::from_hex("#21a121").unwrap());
+        assert_eq!(root.children[0].computed_style.color, Color::from_hex("#102030").unwrap());
+    }
+
+    #[test]
     fn authored_children_before_the_parts_keep_part_styling() {
         let mut node = slider("25");
         let mut children = vec![WidgetNode::new("text")];

@@ -1,0 +1,46 @@
+<props>
+{
+    view = { type = "enum", options = { "taskbar", "desktop", "turnoff" }, default = "taskbar", label = t("var.view", "Surface") },
+    quick_launch = { type = "bool", default = true, label = t("var.quick_launch", "Quick launch") },
+    show_desks = { type = "bool", default = true, label = t("var.show_desks", "Workspace buttons") },
+}
+</props>
+
+<template>
+    {#if props.view == "desktop"}
+        <box class="xp-root-desktop">
+            <Desktop />
+        </box>
+    {:else if props.view == "turnoff"}
+        <box class="xp-root-turnoff">
+            <TurnOff />
+        </box>
+    {:else}
+        <column class="xp-root-taskbar">
+            <Taskbar quick_launch={props.quick_launch} show_desks={props.show_desks} />
+        </column>
+    {/if}
+</template>
+
+<script lang="luau">
+local Taskbar = require("./components/taskbar.mesh")
+local Desktop = require("./components/desktop.mesh")
+local TurnOff = require("./components/turn-off.mesh")
+</script>
+
+<style>
+    .xp-root-taskbar { width: 100%; height: fit; }
+    .xp-root-desktop {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        exclusive-zone: ignore;
+        background: var(--xp-desktop);
+    }
+    .xp-root-turnoff {
+        width: 100%;
+        height: 100%;
+        exclusive-zone: ignore;
+        background: transparent;
+    }
+</style>

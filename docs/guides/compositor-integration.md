@@ -77,6 +77,7 @@ its parts list below; everything else stays yours. Each MESH bind first runs
 | `animations` | off | `mesh_standard`/`mesh_decelerate`/`mesh_accelerate` curves and window, fade, border and workspace animations |
 | `rendering` | off | Window opacity, dimming, and layer rules: no compositor animation on `@mesh/*` surfaces and blur on `:blur` surfaces |
 | `glass` | off (on in `@mesh/glass`) | Loads the hyprglass plugin, defines the `mesh` presets and binds MESH's glass layers to them |
+| `titlebars` | off (on in `@mesh/windows-xp-desktop`) | Loads the mesh-titlebars plugin and hands it the theme's title bar look |
 
 Rules from `rendering` reach Hyprland only through the include, on the next
 start or reload, because Hyprland adds rules rather than replacing them.
@@ -115,6 +116,46 @@ The Glass bar's blur and liquid strength still apply on top, through
 in Hyprland's Lua state and calls the `MESH_GLASS_APPLY()` the include
 defines, so both providers share one preset and layer list. Without the glass
 part those calls do nothing.
+
+### Title bars
+
+The `titlebars` part gives every Hyprland window a title bar with the
+application's icon, the window's name and minimize, maximize and close
+buttons. It needs the `mesh-titlebars` plugin, which is built from this
+repository for the Hyprland you run:
+
+```sh
+./tools/hyprland-titlebars/install
+```
+
+Run it again after a Hyprland update; a plugin built for another version is
+refused. Then turn on **Settings → Appearance → Windows → Title bars** in any
+shell. The Windows XP shell turns it on itself.
+
+| On the bar | Does |
+| ---------- | ---- |
+| Drag | Moves the window as Hyprland's own move bind does; a maximized one stays put |
+| Double click | Maximizes or restores |
+| Click the icon, or right click anywhere | Opens the window menu: restore, minimize, maximize, float, always on top, close |
+| Double click the icon | Closes the window |
+| Arrow keys, Enter, Escape | Work the open menu |
+
+Minimized windows wait on the hidden workspace `special:minimized`. A taskbar
+or the window switcher brings one back through `mesh.wm.focus_window`; without
+either, `hyprctl dispatch 'hl.dsp.workspace.toggle_special("minimized")'` shows them.
+
+The look is the active theme's `--window-titlebar-*` and `--window-frame-width`
+tokens ([04 §2.1](../spec/04-styling.md)): a flat bar in the theme's colors, or
+a skin of images as the `@mesh/windows-xp` themes ship. A skin's frame replaces
+Hyprland's border and corner rounding.
+
+| Setting | Default | Meaning |
+| ------- | ------- | ------- |
+| `window.titlebar_height` | theme | Bar height in pixels, 16–96 |
+| `titlebars_exclude` | `[]` | Window classes that get no bar |
+| `titlebars_plugin` | found | Path to `mesh-titlebars.so`; otherwise `$XDG_DATA_HOME/mesh/hyprland/lib`, the NixOS profiles and `/usr/lib/hyprland/plugins` |
+
+Turning it off removes the bars and unloads the plugin if MESH loaded it.
 
 ### Per-shell and per-theme settings
 

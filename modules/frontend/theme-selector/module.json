@@ -10,6 +10,7 @@
         "mesh.theme": ">=1.0"
       },
       "modules": {
+        "@mesh/theme-catalog": ">=0.1.0",
         "@mesh/bubble-options": ">=0.1.0"
       },
       "resources": {

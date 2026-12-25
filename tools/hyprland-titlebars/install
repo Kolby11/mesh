@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Builds mesh-titlebars against the running Hyprland and installs it where
+# @mesh/hyprland-config looks for it. Run it again after a Hyprland update.
+set -euo pipefail
+
+readonly HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly TARGET="${XDG_DATA_HOME:-$HOME/.local/share}/mesh/hyprland/lib"
+
+running_hyprland() {
+  local pid exe
+  for pid in $(pgrep -u "$(id -u)" -x 'Hyprland|\.Hyprland-wrapp' || true); do
+    exe="$(readlink "/proc/$pid/exe" || true)"
+    [[ -n "$exe" ]] && { echo "$exe"; return; }
+  done
+  readlink -f "$(command -v Hyprland)"
+}
+
+hyprland="$(running_hyprland)" || { echo "install: Hyprland not found" >&2; exit 1; }
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+if [[ "$hyprland" == /nix/store/* ]]; then
+  # Hyprland's own derivation has the compiler and libraries it was built with.
+  package="$(cut -d/ -f1-4 <<<"$hyprland")"
+  drv="$(nix-store --query --deriver "$package")"
+  if [[ ! -e "$drv" ]]; then
+    echo "install: the build recipe of $package is not in the store." >&2
+    echo "install: add tools/hyprland-titlebars/default.nix to your system packages instead." >&2
+    exit 1
+  fi
+  headers="$(nix --extra-experimental-features nix-command build --no-link --print-out-paths "$drv^dev")"
+  nix --extra-experimental-features nix-command develop --ignore-environment --keep HOME "$drv" --command bash -c "
+    set -e
+    export PKG_CONFIG_PATH='$headers/share/pkgconfig':\"\$PKG_CONFIG_PATH\"
+    make -C '$HERE' -j\$(nproc) BUILD='$work'"
+else
+  make -C "$HERE" -j"$(nproc)" BUILD="$work"
+fi
+
+mkdir -p "$TARGET"
+# A rename leaves a library Hyprland still has mapped untouched.
+cp "$work/mesh-titlebars.so" "$TARGET/.mesh-titlebars.so.new"
+mv "$TARGET/.mesh-titlebars.so.new" "$TARGET/mesh-titlebars.so"
+echo "Installed $TARGET/mesh-titlebars.so"
+echo "Turn on Settings > Appearance > Windows > Title bars to use it."

@@ -145,6 +145,10 @@ those overrides. Alias maps are cached per module and rebuilt on font
 registry revisions. Cosmic-text and swash load, shape and rasterize the
 resolved fonts and handle glyph fallback.
 
+**Shipped:** a `font-weight` a static family has no face for takes that
+family's nearest face, in CSS Fonts weight-matching order (600 takes 700 before
+400). A variable family keeps the requested weight.
+
 ## 8. Deferred
 
 Per-script font stacks, role-level fallback chains inside packs, weight/width

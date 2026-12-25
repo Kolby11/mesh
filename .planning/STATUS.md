@@ -1,6 +1,6 @@
 # Status
 
-**Updated:** 2026-12-24
+**Updated:** 2026-12-25
 
 Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurements live in [`log/`](log/README.md).
 
@@ -12,6 +12,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 ## Next
 - Confirm on live Hyprland: a dock moved to another side responds, Island seek slider, window maps and scrollbars.
 - Detect incompatible module updates and prompt for a runtime restart before activation.
+- Try the Windows XP desktop and its title bars on a physical Hyprland session.
 - Try the volume mixer against real PipeWire streams; only fake streams have been used.
 - Live Hyprland verification of landed features: Display arrangement/orientation/profiles (`mesh.display` 1.4), `mesh-shell lock` (multi-output), `@mesh/hyprland-config` & `hyprglass` load/unload, and multi-output Dynamic Island.
 - Layout Animation Stage 4 remainder (parent-relative painted rects + partial damage) after quiet-machine baseline confirmation.

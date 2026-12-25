@@ -1,5 +1,5 @@
 local presets = {}
-local acronyms = { crt = "CRT", ui = "UI", os = "OS", macshell = "MacShell", bnsplit = "BNsplit" }
+local acronyms = { crt = "CRT", ui = "UI", os = "OS", xp = "XP", macshell = "MacShell", bnsplit = "BNsplit" }
 
 function presets.name(id)
     local words = {}
@@ -58,6 +58,7 @@ local layouts = {
     ["@mesh/tapedeck-desktop"] = {"Bottom media deck", "Dolný prehrávač"},
     ["@mesh/vector"] = {"Angled launcher and dock", "Šikmý spúšťač a dok"},
     ["@mesh/wayhorn"] = {"Clock and taskbar", "Hodiny a panel úloh"},
+    ["@mesh/windows-xp-desktop"] = {"Start menu and window buttons", "Štart a tlačidlá okien"},
     ["@mesh/workbench-desktop"] = {"Widget board", "Nástenka miniaplikácií"},
     ["@mesh/zenith-desktop"] = {"Frame and side rail", "Rám a bočný panel"},
 }

@@ -80,6 +80,11 @@ thread_local! {
             NAMED_FONT_AVAILABILITY_CACHE_CAPACITY,
             NAMED_FONT_AVAILABILITY_CACHE_MAX_BYTES,
         ));
+    static STATIC_FACE_WEIGHTS: RefCell<ByteLruCache<NamedFontAvailabilityKey, Vec<u16>>> =
+        RefCell::new(ByteLruCache::new(
+            NAMED_FONT_AVAILABILITY_CACHE_CAPACITY,
+            NAMED_FONT_AVAILABILITY_CACHE_MAX_BYTES,
+        ));
 }
 
 pub struct TextRenderer {
@@ -1540,6 +1545,7 @@ impl TextEngine {
         GLYPH_ATLAS.with(|atlas| atlas.borrow_mut().clear());
         GLYPH_PAGES.with(|pages| pages.borrow_mut().clear());
         NAMED_FONT_AVAILABILITY.with(|cache| cache.borrow_mut().clear());
+        STATIC_FACE_WEIGHTS.with(|cache| cache.borrow_mut().clear());
         self.metrics.layout_invalidations = self.metrics.layout_invalidations.saturating_add(1);
     }
 
@@ -2222,10 +2228,11 @@ fn text_attrs(
     features: &str,
 ) -> AttrsOwned {
     let family = primary_family_owned(font_system, aliases, font_family);
+    let weight = shaping_weight(font_system, family.as_family(), font_weight.max(100));
     let attrs = Attrs::new()
         .family(family.as_family())
         .style(cosmic_font_style(font_style))
-        .weight(Weight(font_weight.max(100)))
+        .weight(Weight(weight))
         .letter_spacing(letter_spacing_em(letter_spacing, font_size))
         .font_features(font_features(features));
     AttrsOwned::new(&attrs)
@@ -2363,9 +2370,86 @@ fn named_family_is_available(font_system: &FontSystem, family: &str) -> bool {
     })
 }
 
+/// cosmic-text only shapes with a family that has a face at exactly the
+/// requested weight and otherwise moves on to another family, so a static
+/// family is asked for the weight it does have. Variable families keep the
+/// requested weight for their axis.
+fn shaping_weight(font_system: &FontSystem, family: Family<'_>, requested: u16) -> u16 {
+    let name = font_system.db().family_name(&family);
+    let key = NamedFontAvailabilityKey {
+        family: name.to_owned(),
+        resource_revision: resource_revision(),
+    };
+    STATIC_FACE_WEIGHTS.with(|cache| {
+        if let Some(weights) = cache.borrow_mut().get(&key) {
+            return nearest_weight(weights, requested);
+        }
+        let weights = static_face_weights(font_system.db(), name);
+        let nearest = nearest_weight(&weights, requested);
+        let bytes = std::mem::size_of::<NamedFontAvailabilityKey>()
+            + std::mem::size_of::<Vec<u16>>()
+            + name.len()
+            + weights.capacity() * std::mem::size_of::<u16>();
+        cache.borrow_mut().insert(key, weights, bytes);
+        nearest
+    })
+}
+
+/// Ascending weights of a family's faces; empty for a missing family or one
+/// with a variable face.
+fn static_face_weights(database: &fontdb::Database, family: &str) -> Vec<u16> {
+    let mut weights = Vec::new();
+    for face in database.faces() {
+        if !face.families.iter().any(|(name, _)| name == family) {
+            continue;
+        }
+        let variable = database
+            .with_face_data(face.id, |data, index| {
+                swash::FontRef::from_index(data, index as usize)
+                    .is_some_and(|font| font.variations().next().is_some())
+            })
+            .unwrap_or(false);
+        if variable {
+            return Vec::new();
+        }
+        weights.push(face.weight.0);
+    }
+    weights.sort_unstable();
+    weights.dedup();
+    weights
+}
+
+/// CSS Fonts 4 §5.2 weight matching over ascending `weights`.
+fn nearest_weight(weights: &[u16], requested: u16) -> u16 {
+    let below = || weights.iter().rev().find(|weight| **weight <= requested);
+    let above = || weights.iter().find(|weight| **weight >= requested);
+    let found = match requested {
+        400..=500 => weights
+            .iter()
+            .find(|weight| (requested..=500).contains(*weight))
+            .or_else(below)
+            .or_else(above),
+        0..400 => below().or_else(above),
+        _ => above().or_else(below),
+    };
+    found.copied().unwrap_or(requested)
+}
+
 #[cfg(test)]
 mod font_family_tests {
-    use super::{Family, FontSystem, primary_family};
+    use super::{Family, FontSystem, nearest_weight, primary_family};
+
+    #[test]
+    fn a_missing_weight_takes_the_nearest_face_in_css_order() {
+        let regular_bold = [400, 700];
+        assert_eq!(nearest_weight(&regular_bold, 600), 700);
+        assert_eq!(nearest_weight(&regular_bold, 800), 700);
+        assert_eq!(nearest_weight(&regular_bold, 500), 400);
+        assert_eq!(nearest_weight(&regular_bold, 300), 400);
+        assert_eq!(nearest_weight(&[300, 500, 700], 400), 500);
+        assert_eq!(nearest_weight(&[300, 700], 400), 300);
+        assert_eq!(nearest_weight(&[], 600), 600);
+    }
 
     #[test]
     fn unavailable_named_family_does_not_remain_the_selected_face() {

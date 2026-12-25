@@ -1,0 +1,12 @@
+The images under titlebar/ are derived from the B00merang Project's
+"Windows XP themes for Linux" (https://github.com/B00merang-Project/Windows-XP),
+as are the colors and gradients in the stylesheets, which were sampled from its
+artwork. That work is licensed under the GNU General Public License, version 3,
+whose text is in LICENSE.b00merang, and so are these derived files.
+
+Changes: the Metacity title bar, frame and button images were cropped, joined
+and renamed for the mesh-titlebars plugin. The progress tiles under controls/
+are new images in the artwork's colors.
+
+Windows and Windows XP are trademarks of Microsoft Corporation. This theme is
+not affiliated with or endorsed by Microsoft and includes no Microsoft logo.

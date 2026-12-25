@@ -1,0 +1,484 @@
+/* Windows XP Luna: colours sampled from the B00merang artwork; see NOTICE. */
+:root {
+  --base16-base00: #ece9d8;
+  --base16-base01: #f5f4ea;
+  --base16-base02: #e3dfc8;
+  --base16-base03: #aca899;
+  --base16-base04: #5b584a;
+  --base16-base05: #000000;
+  --base16-base06: #000000;
+  --base16-base07: #ffffff;
+  --base16-base08: #c42b1c;
+  --base16-base09: #b05a00;
+  --base16-base0A: #8a6100;
+  --base16-base0B: #1f7a24;
+  --base16-base0C: #0f6f7a;
+  --base16-base0D: #1466c9;
+  --base16-base0E: #7a3a9a;
+  --base16-base0F: #7a4a20;
+  --color-background: #ece9d8;
+  --color-border: #aca899;
+  --color-border-muted: #d6d2bd;
+  --color-disabled: #a19d8f;
+  --color-inverse-primary: #c1d2ee;
+  --color-link: #1466c9;
+  --color-on-primary-container: #0b2f66;
+  --color-on-primary-fixed: #0b2f66;
+  --color-on-primary-fixed-variant: #1466c9;
+  --color-on-secondary-container: #0b2f66;
+  --color-on-secondary-fixed: #0b2f66;
+  --color-on-secondary-fixed-variant: #1466c9;
+  --color-on-surface-variant: #5b584a;
+  --color-outline: #7190ad;
+  --color-outline-variant: #aca899;
+  --color-primary: #1466c9;
+  --color-primary-container: #c1d2ee;
+  --color-primary-fixed: #c1d2ee;
+  --color-primary-fixed-dim: #1466c9;
+  --color-secondary: #0046d5;
+  --color-secondary-container: #d3e5fa;
+  --color-secondary-fixed: #d3e5fa;
+  --color-secondary-fixed-dim: #95bdee;
+  --color-selection-background: #1466c9;
+  --color-surface: #ece9d8;
+  --color-surface-container: #ece9d8;
+  --color-surface-container-high: #e3dfc8;
+  --color-surface-container-highest: #d6d2bd;
+  --color-surface-container-low: #f5f4ea;
+  --color-surface-dim: #d6d2bd;
+  --color-surface-tint: #1466c9;
+  --color-surface-variant: #e3dfc8;
+  --effect-backdrop-blur-surface-background: #ece9d8;
+  --effect-backdrop-blur-popup-background: #ece9d8;
+  --scrollbar-track-color: #f5f4ea;
+  --scrollbar-thumb-color: #9fb5d2;
+  --material-rim: #aca899;
+  --material-rim-inset: #aca899;
+  --window-frame-width: 5px;
+  --window-titlebar-height: 29px;
+  --window-titlebar-skin: url("titlebar/luna/title-active.png");
+  --window-titlebar-background: #035dec;
+  --window-titlebar-background-inactive: #7b9ae1;
+  --window-titlebar-text: #ffffff;
+  --window-titlebar-text-inactive: #d8e4f8;
+  --window-titlebar-text-shadow: rgba(10,24,131,0.85);
+  --window-border-active: #1466c9;
+  --window-border-inactive: #aca899;
+  --xp-title: linear-gradient(to bottom, #005ce9 1.7%, #3f97ff 5.2%, #2b90ff 8.6%, #0774fe 12.1%, #0060ee 19%, #0058e6 43.1%, #005af5 60.3%, #036eff 77.6%, #0065fd 91.4%, #0143cf 98.3%);
+  --xp-title-text: #ffffff;
+  --xp-button: linear-gradient(to bottom, #ffffff 2.6%, #f0f0ea 81.6%, #ebebe5 86.8%, #d6d0c5 97.4%);
+  --xp-button-hover: linear-gradient(to bottom, #fff0cf 2.6%, #fdd889 7.9%, #fcfcfc 13.2%, #ebebe5 86.8%, #f8b330 92.1%, #e59700 97.4%);
+  --xp-button-pressed: linear-gradient(to bottom, #d0cbbf 2.6%, #e4e4dd 18.4%, #dfdfd6 81.6%, #f0f0ec 97.4%);
+  --xp-button-line: #003c74;
+  --xp-button-glow: #f8b330;
+  --xp-field-line: #7190ad;
+  --xp-scroll-thumb: linear-gradient(to right, #c5d5fc 4.2%, #c2d5fc 62.5%, #b3cffc 79.2%, #b5c9f3 95.8%);
+  --xp-scroll-thumb-hover: linear-gradient(to right, #acceff 3.8%, #dae9ff 11.5%, #cee2ff 88.5%, #acceff 96.2%);
+  --xp-scroll-line: #9fb5d2;
+  --xp-progress: url("controls/luna/progress.png");
+  --xp-focus: #0054e3;
+  --xp-group: #0046d5;
+  --xp-pane: #d3e5fa;
+  --xp-pane-line: #95bdee;
+  --xp-pane-ink: #0a246a;
+}
+
+@module "@mesh/xp-shell" {
+  :root {
+    --xp-taskbar: linear-gradient(to bottom, #3168d5 1.7%, #3888e9 5%, #4993e6 8.3%, #307be5 11.7%, #245dd7 18.3%, #2359d6 21.7%, #2663e0 85%, #235bd9 91.7%, #1941a5 98.3%);
+    --xp-tray: linear-gradient(to bottom, #095bc9 1.8%, #16adf0 5.4%, #19b9f3 8.9%, #149eed 12.5%, #1290e8 19.6%, #0d8dea 58.9%, #0fa0ef 83.9%, #1394e5 91.1%, #1582da 94.6%, #095bc9 98.2%);
+    --xp-tray-line: #0a2e52;
+    --xp-task: linear-gradient(to bottom, #3172da 2%, #4892f7 6%, #4d8bf1 10%, #3d82f4 18%, #397df3 30%, #3980f4 90%, #316ce4 94%, #2653ba 98%);
+    --xp-task-hover: linear-gradient(to bottom, #2c5fb2 2%, #8bc0ff 6%, #5ba7ff 18%, #59a4ff 86%, #267eff 94%, #1d4196 98%);
+    --xp-task-active: linear-gradient(to bottom, #1e64d3 2%, #123d94 6%, #1951bc 14%, #1f55b8 94%, #0c3cac 98%);
+    --xp-start: linear-gradient(to bottom, #3b7c3b 1.7%, #5a9e5b 5%, #8ebe8e 8.3%, #8abd8a 11.7%, #59a459 21.7%, #429941 35%, #3fb23f 68.3%, #43b243 81.7%, #389738 91.7%, #328632 95%, #2a733b 98.3%);
+    --xp-start-hover: linear-gradient(to bottom, #21892a 1.7%, #87c987 8.3%, #8acd8a 11.7%, #57b858 21.7%, #4ab248 28.3%, #3eb73e 48.3%, #44c744 61.7%, #47cd48 81.7%, #3db13d 91.7%, #2c882d 98.3%);
+    --xp-start-pressed: linear-gradient(to bottom, #093f0a 1.7%, #3d6b3d 8.3%, #2c872c 18.3%, #1e821e 25%, #148e13 58.3%, #159615 78.3%, #259a25 88.3%, #269626 91.7%, #115e11 98.3%);
+    --xp-menu-header: linear-gradient(to bottom, #5590de 1.2%, #0e65cf 3.8%, #4994ee 88.8%, #4994ee 91.2%, #2471d5 93.8%, #f88a24 96.2%, #f88a24 98.8%);
+    --xp-menu-footer: linear-gradient(to bottom, #2773d3 1.5%, #428be3 4.5%, #428ae5 16.7%, #1061cf 98.5%);
+    --xp-bar-ink: #ffffff;
+    --xp-tray-ink: #ffffff;
+    --xp-task-active-ink: #ffffff;
+    --xp-bar-ink-shadow: rgba(0,0,0,0.6);
+    --xp-start-ink: #ffffff;
+    --xp-menu-ink: #ffffff;
+    --xp-menu-line: #003c74;
+    --xp-menu-side: #d3e5fa;
+    --xp-menu-side-line: #95bdee;
+    --xp-menu-side-ink: #0a246a;
+    --xp-menu-side-rule: linear-gradient(to right, #d3e5fa, #95bdee 50%, #d3e5fa);
+    --xp-menu-select: #1466c9;
+    --xp-desktop: #5a7edc;
+    --xp-sky: linear-gradient(to bottom, #3f7fd8 0%, #7fb2ec 38%, #cfe5f8 72%);
+    --xp-cloud: linear-gradient(to bottom, #ffffffd9, #ffffff59);
+    --xp-hill-far: linear-gradient(to bottom, #8fbf4a, #5f9630);
+    --xp-hill: linear-gradient(to bottom, #8ccb3c, #4f9a24 60%, #3b7f1c);
+  }
+}
+
+/* Shared by every scheme; the others extend this one and replace the tokens above. */
+:root {
+  --color-error: #c42b1c;
+  --color-error-container: #f7d5d0;
+  --color-info: var(--color-primary);
+  --color-info-container: #ffffe1;
+  --color-inverse-on-surface: #ffffff;
+  --color-inverse-surface: #2b2b2b;
+  --color-on-background: #000000;
+  --color-on-disabled: #ffffff;
+  --color-on-error: #ffffff;
+  --color-on-error-container: #6a140b;
+  --color-on-info: #ffffff;
+  --color-on-info-container: #000000;
+  --color-on-link: #ffffff;
+  --color-on-primary: #ffffff;
+  --color-on-secondary: #ffffff;
+  --color-on-success-container: #0d3d10;
+  --color-on-surface: #000000;
+  --color-on-tertiary: #ffffff;
+  --color-on-tertiary-container: #0d3d10;
+  --color-on-tertiary-fixed: #0d3d10;
+  --color-on-tertiary-fixed-variant: #1f7a24;
+  --color-on-warning-container: #4a3300;
+  --color-scrim: #000000;
+  --color-selection-foreground: #ffffff;
+  --color-success: #1f7a24;
+  --color-success-container: #cdeccd;
+  --color-surface-bright: #ffffff;
+  --color-surface-container-lowest: #ffffff;
+  --color-tertiary: #1f7a24;
+  --color-tertiary-container: #cdeccd;
+  --color-tertiary-fixed: #cdeccd;
+  --color-tertiary-fixed-dim: #1f7a24;
+  --color-warning: #8a6100;
+  --color-warning-container: #ffe9a8;
+  --effect-backdrop-blur-surface-radius: 0px;
+  --effect-backdrop-blur-popup-radius: 0px;
+  --radius-2xl: 7;
+  --radius-lg: 4;
+  --radius-md: 3;
+  --radius-sm: 2;
+  --radius-xl: 7;
+  --shape-corner-extra-large: 7;
+  --shape-corner-extra-small: 2;
+  --shape-corner-large: 4;
+  --shape-corner-medium: 3;
+  --shape-corner-small: 2;
+  --shadow-colored-primary: 0 0 0 1px var(--color-primary);
+  --shadow-umbra-lg: 3px 3px 6px rgba(0,0,0,0.4);
+  --shadow-umbra-md: 2px 2px 4px rgba(0,0,0,0.35);
+  --shadow-umbra-sm: 1px 1px 2px rgba(0,0,0,0.3);
+  --typography-family: Tahoma, DejaVu Sans Condensed, DejaVu Sans, Noto Sans, sans-serif;
+  --typography-family-brand: Trebuchet MS, Tahoma, DejaVu Sans, Noto Sans, sans-serif;
+  --typography-family-plain: Tahoma, DejaVu Sans Condensed, DejaVu Sans, Noto Sans, sans-serif;
+  --material-shadow-dock: 2px 2px 5px rgba(0,0,0,0.4);
+  --material-shadow-card: 2px 2px 5px rgba(0,0,0,0.4);
+  --material-surface-pill: linear-gradient(var(--color-surface), var(--color-surface));
+  --material-surface-dock: linear-gradient(var(--color-surface), var(--color-surface));
+  --material-surface-panel: linear-gradient(var(--color-surface), var(--color-surface));
+  --material-surface-control: var(--xp-button);
+  --scrollbar-thickness: 16px;
+  --scrollbar-radius: 2px;
+  --window-radius: 0;
+  --window-border-width: 1px;
+  --window-gap-inner: 4px;
+  --window-gap-outer: 8px;
+  --window-shadow: none;
+  --window-blur: 0px;
+  --window-titlebar-font: Trebuchet MS, Tahoma, DejaVu Sans, Noto Sans, sans-serif;
+}
+
+button {
+  border-radius: 3px;
+  background: var(--xp-button);
+}
+
+input {
+  height: 28;
+  padding: 4 6;
+  border-color: var(--xp-field-line);
+  border-radius: 0;
+  background: #ffffff;
+}
+
+tooltip {
+  background: #ffffe1;
+  color: #000000;
+  border: 1px solid #000000;
+  border-radius: 0;
+  box-shadow: 2px 2px 3px rgba(0,0,0,0.35);
+  padding: 2px 5px;
+  font-family: var(--typography-family);
+  font-size: 12px;
+}
+
+/* A sunken groove with the wedge-ended ivory grip. */
+slider {
+  height: 28;
+}
+
+slider::track {
+  height: 5px;
+  margin-left: 5px;
+  margin-right: 5px;
+  border-radius: 2px;
+  border: 1px solid #9d9c99;
+  background-color: #f0efe6;
+  box-shadow: inset 1px 1px 0 rgba(0,0,0,0.12);
+}
+
+slider::fill {
+  border-radius: 2px;
+  background-color: transparent;
+}
+
+slider::thumb {
+  width: 11px;
+  height: 21px;
+  border-radius: 2px;
+  border: 1px solid #778892;
+  background: linear-gradient(to bottom, #2cc52a 0%, #7fe07c 14%, #f7f7f3 15%, #f1f0ea 78%, #c9c8bd 85%, #21a121 86%, #7fe07c 100%);
+  box-shadow: 1px 1px 1px rgba(0,0,0,0.25);
+  transition: none;
+}
+
+slider:hover::thumb,
+slider:active::thumb {
+  background: linear-gradient(to bottom, #e68b2c 0%, #ffc73c 14%, #fbfbf8 15%, #f4f3ee 78%, #d6d5cb 85%, #e68b2c 86%, #ffc73c 100%);
+}
+
+slider:focus-visible { outline: none; }
+slider:focus-visible::thumb { outline: 1px dotted #000000; outline-offset: 2px; }
+slider:disabled::thumb { background: linear-gradient(#f1f0ea, #dedcd2); border-color: #b5b3a6; }
+
+/* Luna fills with separate blocks; the tile holds one block and its gap. */
+progress,
+meter {
+  height: 14px;
+}
+
+progress::track,
+meter::track {
+  height: 14px;
+  padding: 2px;
+  border: 1px solid #686868;
+  border-radius: 3px;
+  background-color: #ffffff;
+  box-shadow: inset 1px 1px 1px #bebebe;
+}
+
+progress::fill,
+meter::fill {
+  border-radius: 0;
+  background-color: transparent;
+  background-image: var(--xp-progress);
+  background-repeat: repeat-x;
+  background-size: 8px 100%;
+}
+
+checkbox::indicator,
+radio::indicator {
+  width: 13px;
+  height: 13px;
+  border-radius: 0;
+  border: 1px solid #1c5180;
+  background: linear-gradient(135deg, #dcdcd7, #ffffff);
+  color: #21a121;
+}
+
+radio::indicator {
+  border-radius: 7px;
+}
+
+checkbox:hover::indicator,
+radio:hover::indicator {
+  box-shadow: inset 0 0 0 2px #fbc761;
+}
+
+checkbox:checked::indicator,
+radio:checked::indicator {
+  border-color: #1c5180;
+  color: #21a121;
+}
+
+checkbox:disabled::indicator,
+radio:disabled::indicator {
+  border-color: #cac8bb;
+  background: #ffffff;
+  color: #cac8bb;
+}
+
+/* XP had no switch: a sunken groove with a button-faced grip, green when on. */
+switch::track {
+  width: 36px;
+  height: 18px;
+  padding: 1px;
+  border: 1px solid var(--xp-field-line);
+  border-radius: 3px;
+  background: linear-gradient(to bottom, #d8d6c9, #ffffff);
+}
+
+switch:checked::track {
+  border-color: #1f7a24;
+  background: linear-gradient(to bottom, #1f9a25, #6fdc74);
+}
+
+switch::thumb {
+  width: 16px;
+  height: 14px;
+  border: 1px solid var(--xp-button-line);
+  border-radius: 2px;
+  background: var(--xp-button);
+  transition: margin var(--animation-duration-fast) var(--animation-curves-bezier-standard);
+}
+
+scroll::track {
+  border-left: 1px solid #eeede5;
+  background: linear-gradient(to right, #f3f1ec, #fefefb);
+}
+
+scroll::thumb {
+  border: 1px solid var(--xp-scroll-line);
+  border-radius: 2px;
+  background: var(--xp-scroll-thumb);
+  box-shadow: inset 0 0 0 1px #ffffff;
+}
+
+@keyframes tooltip-enter {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@module "@mesh/glass-material" {
+  :root {
+    --glass-shadow-group: none;
+    --glass-shadow-artwork: 2px 2px 4px rgba(0,0,0,0.35);
+    --glass-control-shadow: none;
+    --glass-control-rim: var(--xp-button-line);
+    --glass-control-rim-hover: var(--xp-button-line);
+    --glass-control-fill-hover: var(--xp-button-hover);
+    --glass-control-fill-pressed: var(--xp-button-pressed);
+    --glass-control-fill-selected: linear-gradient(var(--color-primary), var(--color-primary));
+    --glass-control-fill-primary: var(--xp-button);
+    --glass-control-text-primary: #000000;
+    --glass-control-text-selected: var(--color-on-primary);
+    --glass-border-width: 1px;
+    --glass-hover: var(--color-primary-container);
+    --glass-rim-control: var(--color-outline-variant);
+    --glass-rim-hover: var(--xp-button-line);
+    --glass-fill-subtle: var(--color-surface-container-low);
+    --glass-fill-artwork: #ffffff;
+    --glass-surface-focused: linear-gradient(var(--color-primary), var(--color-primary));
+    --glass-surface-battery: linear-gradient(#28ce31, #28ce31);
+    --glass-meter-track: #ffffff;
+    --glass-meter-cpu: linear-gradient(to bottom, #a5e8ae, #28ce31 60%, #a5e8ae);
+    --glass-meter-memory: linear-gradient(to bottom, #a9c6f5, #3168d5 60%, #a9c6f5);
+    --glass-meter-disk: linear-gradient(to bottom, #ffe1a0, #f0a020 60%, #ffe1a0);
+    --glass-meter-temperature: linear-gradient(to bottom, #f5b0a5, #d8402a 60%, #f5b0a5);
+    --glass-meter-bar: linear-gradient(to bottom, #a5e8ae, #28ce31 60%, #a5e8ae);
+    --glass-radius-bar: 0;
+    --glass-radius-switch: 3px;
+    --glass-radius-nav-tile: 2px;
+    --glass-radius-row-tile: 2px;
+    --glass-radius-dock: 0;
+    --glass-radius-app-tile: 2px;
+    --glass-radius-control: 3px;
+    --glass-radius-card: 4px;
+    --glass-radius-window: 7px;
+    --glass-text-muted: var(--color-on-surface-variant);
+    --glass-text-caption: var(--color-on-surface-variant);
+    --glass-settings-surface: linear-gradient(var(--color-surface), var(--color-surface));
+    --glass-settings-rim: var(--xp-focus);
+    --glass-settings-toolbar: var(--xp-title);
+    --glass-settings-toolbar-image: var(--xp-title);
+    --glass-settings-toolbar-text: var(--xp-title-text);
+    --glass-settings-toolbar-text-shadow: 1px 1px 1px var(--window-titlebar-text-shadow);
+    --glass-settings-toolbar-height: 32px;
+    --glass-settings-toolbar-control-size: 22px;
+    --glass-settings-sidebar: var(--xp-pane);
+    --glass-settings-divider: var(--color-outline-variant);
+    --glass-settings-selected: linear-gradient(var(--color-primary), var(--color-primary));
+    --glass-settings-navigation-selected: linear-gradient(var(--color-primary), var(--color-primary));
+    --glass-settings-selected-text: var(--color-on-primary);
+    --glass-settings-row-padding: 8px;
+    --glass-settings-heading-size: 20px;
+    --glass-settings-heading-weight: 700;
+    --glass-settings-group-fill: #ffffff;
+    --glass-settings-group-rim: #d0d0bf;
+    --glass-settings-group-radius: 4px;
+    --glass-settings-group-gap: 18px;
+    --glass-settings-group-title-size: 12px;
+    --glass-settings-group-title-weight: 400;
+    --glass-settings-group-title-color: var(--xp-group);
+    --glass-settings-close: linear-gradient(to bottom right, #f0a68e, #e2512b 40%, #b8320f);
+    --glass-settings-close-hover: linear-gradient(to bottom right, #ffc4b0, #f87552 40%, #d44a24);
+    --glass-settings-close-text: #ffffff;
+    --glass-settings-switch-track: #b5b2a2;
+    --glass-settings-switch-thumb: #ffffff;
+    --glass-settings-step-fill: var(--color-surface-container-highest);
+    --glass-settings-hero-tile: var(--color-primary);
+    --glass-settings-hero-tile-text: var(--color-on-primary);
+  }
+}
+
+@module "@mesh/glass-wallpaper" {
+  :root {
+    --wallpaper-base: linear-gradient(to bottom, #2f6fd0, #8fc0f0 58%, #6aa83a 58.5%, #3f7f1e);
+    --wallpaper-glow-primary: none;
+    --wallpaper-glow-secondary: none;
+  }
+}
+
+@module "@mesh/glass-notifications" {
+  :root {
+    --toast-radius: 7px;
+  }
+}
+
+@module "@mesh/keybind-help" {
+  :root {
+    --keybind-radius-panel: 7px;
+    --keybind-radius-search: 0;
+    --keybind-radius-row: 0;
+    --keybind-radius-keycap: 3px;
+    --keybind-radius-round: 3px;
+  }
+}
+
+@module "@mesh/glass-bar" {
+  :root {
+    --date-panel-radius: 4px;
+    --controls-link-radius: 3px;
+  }
+}
+
+/* White menus with a solid highlight; dialogs on the beige face. */
+@module "@mesh/overlay-kit" {
+  :root {
+    --overlay-surface: linear-gradient(#ffffff, #ffffff);
+    --overlay-border: var(--color-outline-variant);
+    --overlay-radius: 0;
+    --overlay-shadow: 3px 3px 4px rgba(0,0,0,0.4);
+    --overlay-menu-padding: 2px;
+    --overlay-item-height: 22px;
+    --overlay-item-radius: 0;
+    --overlay-item-size: 12px;
+    --overlay-item-hover: var(--color-primary-container);
+    --overlay-item-active: var(--color-primary);
+    --overlay-item-active-text: var(--color-on-primary);
+    --overlay-separator: var(--color-outline-variant);
+    --overlay-dialog-padding: 14px;
+    --overlay-title-size: 13px;
+    --overlay-message-size: 12px;
+    --overlay-button-height: 24px;
+    --overlay-button-radius: 3px;
+    --overlay-button-fill: var(--xp-button);
+    --overlay-button-hover: var(--xp-button-hover);
+    --overlay-button-border: var(--xp-button-line);
+    --overlay-button-weight: 400;
+    --overlay-button-primary: var(--color-primary);
+    --overlay-field-fill: #ffffff;
+    --overlay-field-border: var(--xp-field-line);
+    --overlay-field-radius: 0;
+  }
+}

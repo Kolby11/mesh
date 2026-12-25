@@ -465,6 +465,7 @@ impl<'a> StyleResolver<'a> {
                     &mut diagnostics,
                     &mut variables_scope,
                     pass,
+                    &mut explicit_properties,
                 );
                 for &rule_idx in matched.iter() {
                     let rule = &rules[rule_idx];

@@ -225,6 +225,7 @@ local function published_graph()
     return modules
 end
 local theme = optional("mesh.theme")
+local catalog = require("@mesh/theme-catalog/model")
 local glass_backdrops = require("@mesh/glass-material/strength")
 local net = require("@mesh/network/model")
 local nd = optional("mesh.network-details@>=1.0")
@@ -453,9 +454,17 @@ local NEUTRAL_PREVIEW = {
     on_surface = "var(--glass-settings-text-muted)",
 }
 
+-- Bumped when the installed themes arrive from the theme state's details.
+catalog_reads = 0
+
+function onCatalogRead()
+    catalog_reads += 1
+end
+
 local function profile_theme_index()
+    local _ = catalog_reads
     local index = { details = packages and packages.profile_details or {}, themes = {} }
-    for _, candidate in ipairs(theme and theme.themes or {}) do
+    for _, candidate in ipairs(theme and catalog.themes(theme, onCatalogRead) or {}) do
         if type(candidate.id) == "string" then index.themes[candidate.id] = candidate end
     end
     return index
@@ -983,7 +992,9 @@ end
 
 -- Leaving the theme starts from its values, so only the changed one moves.
 local function theme_seeded(own)
-    if next(own) ~= nil then return own end
+    for _, key in ipairs(WINDOW_SHAPE) do
+        if own[key] ~= nil then return own end
+    end
     local theme_look = type(window_look().theme) == "table" and window_look().theme or {}
     for _, key in ipairs(WINDOW_SHAPE) do
         if theme_look[key] ~= nil then own[key] = theme_look[key] end
@@ -1008,6 +1019,10 @@ local function window_stepper(id, key, hi)
         end,
         disabled = function() return compositor == nil or compositor.available ~= true end,
     })
+end
+
+local function titlebars_on()
+    return type(compositor.parts) == "table" and compositor.parts.titlebars == true
 end
 
 local function windows_status()
@@ -1035,6 +1050,21 @@ LISTS.appearance_windows = function()
                 return write_provider_setting(COMPOSITOR_MODULE, "window", value and {} or theme_seeded({}))
             end,
             disabled = absent,
+        }),
+        sw("titlebars", {
+            get = function() return titlebars_on() end,
+            set = function(value) return write_provider_setting(COMPOSITOR_MODULE, "titlebars", value) end,
+            disabled = absent,
+        }),
+        slider("titlebar_height", 1, 16, 64, {
+            fmt = suffix(" px"),
+            get = function() return number(window_look().titlebar_height, 28) end,
+            set = function(value)
+                local own = own_window()
+                own.titlebar_height = value
+                return write_provider_setting(COMPOSITOR_MODULE, "window", own)
+            end,
+            disabled = function() return absent() or not titlebars_on() end,
         }),
         advanced(window_stepper("window_radius", "rounding", 64)),
         advanced(window_stepper("window_border", "border_size", 16)),
@@ -2372,12 +2402,12 @@ end
         flex-shrink: 0;
         border-radius: var(--glass-radius-switch);
         border-width: 0;
-        background-color: var(--glass-settings-switch-track);
+        background: var(--glass-settings-switch-track);
     }
-    .pref-switch-on { background-color: var(--color-primary); }
+    .pref-switch-on { background: var(--color-primary); }
     .pref-switch:disabled { opacity: 0.4; }
-    .pref-switch-thumb { width: 20px; height: 20px; border-radius: var(--glass-radius-switch); background-color: var(--glass-settings-switch-thumb); }
-    .pref-switch-thumb-on { background-color: var(--color-on-primary); margin-left: 18px; }
+    .pref-switch-thumb { width: 20px; height: 20px; border-radius: var(--glass-radius-switch); background: var(--glass-settings-switch-thumb); }
+    .pref-switch-thumb-on { background: var(--color-on-primary); margin-left: 18px; }
 
     .pref-stepper { align-items: center; gap: 4px; flex-shrink: 0; }
     .pref-step {
@@ -2386,13 +2416,13 @@ end
         padding: 0;
         border-radius: var(--glass-radius-control);
         border-width: 0;
-        background-color: var(--glass-settings-step-fill);
+        background: var(--glass-settings-step-fill);
         color: var(--glass-settings-text);
         justify-content: center;
         align-items: center;
         box-shadow: var(--glass-control-shadow);
     }
-    .pref-step:hover { background-color: var(--glass-settings-step-hover); }
+    .pref-step:hover { background: var(--glass-settings-step-hover); }
     .pref-step:disabled { opacity: 0.4; }
     .pref-value { min-width: 76px; text-align: center; color: var(--glass-settings-text); font-size: var(--typography-size-sm); font-weight: 600; }
 

@@ -1,0 +1,172 @@
+{
+  "name": "@mesh/xp-shell",
+  "version": "0.1.0",
+  "description": "An early-2000s desktop: a taskbar with a Start button, quick launch, one button per open window and a notification area, a two-column Start menu, a Turn Off Computer dialog, and a desktop with shortcut icons over a drawn hill. Takes its colours from the Windows XP themes.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "modules": {
+        "@mesh/presets": ">=0.1.0",
+        "@mesh/workspaces": ">=0.1.0",
+        "@mesh/network": ">=0.1.0",
+        "@mesh/power": ">=0.1.0",
+        "@mesh/audio": ">=0.1.0",
+        "@mesh/notifications": ">=0.1.0",
+        "@mesh/overlay-kit": ">=0.1.0"
+      },
+      "optionalInterfaces": {
+        "mesh.apps": ">=1.0",
+        "mesh.wm": ">=1.5",
+        "mesh.audio": ">=1.0",
+        "mesh.power": ">=1.0",
+        "mesh.network": ">=1.0",
+        "mesh.notifications": ">=1.0",
+        "mesh.session": ">=1.0",
+        "mesh.session-lock": ">=1.0"
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.apps.read",
+        "service.apps.launch",
+        "service.wm.read",
+        "service.wm.control",
+        "service.audio.read",
+        "service.audio.control",
+        "service.power.read",
+        "service.network.read",
+        "service.notifications.read",
+        "service.notifications.control",
+        "service.session.read",
+        "service.session.control",
+        "service.session-lock.read",
+        "service.session-lock.control",
+        "service.packages.read",
+        "service.packages.control"
+      ],
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "interfaces": {
+        "mesh.theme": ">=1.0",
+        "mesh.packages": ">=1.0"
+      }
+    },
+    "theme": {
+      "tokens": {
+        "xp.taskbar": "linear-gradient(to bottom, #3168d5 1.7%, #3888e9 5%, #4993e6 8.3%, #307be5 11.7%, #245dd7 18.3%, #2359d6 21.7%, #2663e0 85%, #235bd9 91.7%, #1941a5 98.3%)",
+        "xp.tray": "linear-gradient(to bottom, #095bc9 1.8%, #16adf0 5.4%, #19b9f3 8.9%, #149eed 12.5%, #1290e8 19.6%, #0d8dea 58.9%, #0fa0ef 83.9%, #1394e5 91.1%, #1582da 94.6%, #095bc9 98.2%)",
+        "xp.tray.ink": "#ffffff",
+        "xp.tray.line": "#0a2e52",
+        "xp.task": "linear-gradient(to bottom, #3172da 2%, #4892f7 6%, #4d8bf1 10%, #3d82f4 18%, #397df3 30%, #3980f4 90%, #316ce4 94%, #2653ba 98%)",
+        "xp.task.hover": "linear-gradient(to bottom, #2c5fb2 2%, #8bc0ff 6%, #5ba7ff 18%, #59a4ff 86%, #267eff 94%, #1d4196 98%)",
+        "xp.task.active": "linear-gradient(to bottom, #1e64d3 2%, #123d94 6%, #1951bc 14%, #1f55b8 94%, #0c3cac 98%)",
+        "xp.start": "linear-gradient(to bottom, #3b7c3b 1.7%, #5a9e5b 5%, #8ebe8e 8.3%, #8abd8a 11.7%, #59a459 21.7%, #429941 35%, #3fb23f 68.3%, #43b243 81.7%, #389738 91.7%, #328632 95%, #2a733b 98.3%)",
+        "xp.start.hover": "linear-gradient(to bottom, #21892a 1.7%, #87c987 8.3%, #8acd8a 11.7%, #57b858 21.7%, #4ab248 28.3%, #3eb73e 48.3%, #44c744 61.7%, #47cd48 81.7%, #3db13d 91.7%, #2c882d 98.3%)",
+        "xp.start.pressed": "linear-gradient(to bottom, #093f0a 1.7%, #3d6b3d 8.3%, #2c872c 18.3%, #1e821e 25%, #148e13 58.3%, #159615 78.3%, #259a25 88.3%, #269626 91.7%, #115e11 98.3%)",
+        "xp.menu.header": "linear-gradient(to bottom, #5590de 1.2%, #0e65cf 3.8%, #4994ee 88.8%, #4994ee 91.2%, #2471d5 93.8%, #f88a24 96.2%, #f88a24 98.8%)",
+        "xp.menu.footer": "linear-gradient(to bottom, #2773d3 1.5%, #428be3 4.5%, #428ae5 16.7%, #1061cf 98.5%)",
+        "xp.bar.ink": "#ffffff",
+        "xp.task.active.ink": "#ffffff",
+        "xp.bar.ink.shadow": "rgba(0,0,0,0.6)",
+        "xp.start.ink": "#ffffff",
+        "xp.menu.ink": "#ffffff",
+        "xp.menu.line": "#003c74",
+        "xp.menu.side": "#d3e5fa",
+        "xp.menu.side.line": "#95bdee",
+        "xp.menu.side.ink": "#0a246a",
+        "xp.desktop": "#5a7edc",
+        "xp.emblem.a": "#e2552c",
+        "xp.emblem.b": "#7cb52b",
+        "xp.emblem.c": "#2f8fe0",
+        "xp.emblem.d": "#f5b81c",
+        "xp.sky": "linear-gradient(to bottom, #3f7fd8 0%, #7fb2ec 38%, #cfe5f8 72%)",
+        "xp.cloud": "linear-gradient(to bottom, #ffffffd9, #ffffff59)",
+        "xp.hill.far": "linear-gradient(to bottom, #8fbf4a, #5f9630)",
+        "xp.hill": "linear-gradient(to bottom, #8ccb3c, #4f9a24 60%, #3b7f1c)",
+        "xp.desktop.ink": "#ffffff",
+        "xp.menu.pane": "#ffffff",
+        "xp.menu.pane.ink": "#1f1f1f",
+        "xp.menu.pane.muted": "#5f5f5f",
+        "xp.menu.rule": "linear-gradient(to right, #ffffff, #c9c9bd 50%, #ffffff)",
+        "xp.menu.side.rule": "linear-gradient(to right, #d3e5fa, #95bdee 50%, #d3e5fa)",
+        "xp.menu.select": "#316ac5",
+        "xp.menu.select.ink": "#ffffff",
+        "xp.arrow": "#3a9b3a",
+        "xp.off.scrim": "#00000073",
+        "xp.off.band": "var(--xp-menu-footer)",
+        "xp.off.body": "var(--xp-desktop)",
+        "xp.off.ink": "#ffffff",
+        "xp.off.standby": "linear-gradient(to bottom, #f7d774, #dd9a13)",
+        "xp.off.power": "linear-gradient(to bottom, #f08a6c, #cf3a16)",
+        "xp.off.restart": "linear-gradient(to bottom, #8fd178, #3a9a2c)"
+      }
+    },
+    "surface": {
+      "anchor": "bottom",
+      "layer": "top",
+      "keyboard_mode": "on_demand",
+      "visible_on_start": true
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "XP desktop"
+        }
+      ],
+      "libraries": [
+        {
+          "namespace": "@mesh/xp-shell",
+          "path": "lib"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "toolbar"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ],
+      "keybinds": {
+        "close": {
+          "label": {
+            "t": "keybind.close.label",
+            "fallback": "Close Turn Off Computer"
+          },
+          "description": {
+            "t": "keybind.close.description",
+            "fallback": "Hide the Turn Off Computer dialog"
+          },
+          "category": {
+            "t": "keybind.category",
+            "fallback": "Session"
+          },
+          "trigger": {
+            "kind": "shortcut",
+            "key": "Escape"
+          }
+        }
+      }
+    }
+  }
+}

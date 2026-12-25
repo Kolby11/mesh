@@ -44,18 +44,18 @@ end
         align-items: center;
         border-radius: var(--radius-md);
         border-width: 0;
-        background-color: var(--color-surface-container-highest);
+        background: var(--color-surface-container-highest);
         color: var(--glass-settings-text);
         font-size: var(--typography-size-sm);
     }
 
     .pref-choice:hover {
-        background-color: var(--color-surface-bright);
+        background: var(--color-surface-bright);
     }
 
     .pref-choice-active,
     .pref-choice-active:hover {
-        background-color: var(--color-primary);
+        background: var(--color-primary);
         color: var(--color-on-primary);
         font-weight: 700;
     }

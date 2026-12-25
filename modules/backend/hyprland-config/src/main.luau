@@ -14,6 +14,10 @@
 -- `@mesh/hyprland-wm` can change strength and layer glass through the same
 -- definition. `themes` holds per-theme overrides of any other setting.
 --
+-- The `titlebars` part owns the mesh-titlebars plugin the same way: it loads
+-- the plugin and hands it a style through `MESH_TITLEBARS_APPLY()`, taken from
+-- the theme's `--window-titlebar-*` tokens and skin.
+--
 -- Window decoration follows the theme's `--window-*` tokens (04 §2.1); the
 -- `window` setting holds the user's own values, each of which beats the
 -- theme's.
@@ -32,6 +36,8 @@ state = {
     theme_settings = {},
     glass_plugin = "",
     glass_loaded = false,
+    titlebars_plugin = "",
+    titlebars_loaded = false,
     window = {},
 }
 
@@ -60,6 +66,13 @@ local FIND_PLUGIN = [==[for f in "$HYPRGLASS_PLUGIN" /run/current-system/sw/lib/
 done
 exit 1]==]
 
+-- The same for the mesh-titlebars plugin; `tools/hyprland-titlebars/install`
+-- puts it in the first of these.
+local FIND_TITLEBARS = [==[for f in "${XDG_DATA_HOME:-$HOME/.local/share}/mesh/hyprland/lib/mesh-titlebars.so" /run/current-system/sw/lib/mesh-titlebars.so "/etc/profiles/per-user/$USER/lib/mesh-titlebars.so" "$HOME/.nix-profile/lib/mesh-titlebars.so" /usr/lib/hyprland/plugins/mesh-titlebars.so /usr/local/lib/hyprland/plugins/mesh-titlebars.so; do
+[ -f "$f" ] && { printf '%s' "$f"; exit 0; }
+done
+exit 1]==]
+
 -- Shell actions a compositor bind can reach. `command` is the mesh-shell
 -- argument list; surface names are the aliases modules declare in
 -- `mesh.surface.aliases`, so a bind follows the active profile.
@@ -78,7 +91,7 @@ ACTIONS = {
     { id = "inspector", label = "Toggle inspector", command = "surface toggle inspector", keys = "" },
 }
 
-local PART_DEFAULTS = { keybinds = true, colors = true, decoration = true, animations = false, rendering = false, glass = false }
+local PART_DEFAULTS = { keybinds = true, colors = true, decoration = true, animations = false, rendering = false, glass = false, titlebars = false }
 
 -- Settings a theme override may not change: the master switch stays global.
 local THEME_EXEMPT = { enabled = true, themes = true }
@@ -134,6 +147,22 @@ local GLASS_APPLY = [==[function MESH_GLASS_APPLY()
     end
 end
 MESH_GLASS_APPLY()]==]
+
+-- Runs inside Hyprland. The plugin keeps its style across a config reload that
+-- no longer sets one, so turning title bars off configures them off.
+local TITLEBARS_APPLY = [==[function MESH_TITLEBARS_APPLY()
+    local plugin = hl.plugin and hl.plugin.mesh_titlebars
+    if plugin and type(MESH_TITLEBARS) == "table" then plugin.configure(MESH_TITLEBARS) end
+end
+MESH_TITLEBARS_APPLY()]==]
+
+local TITLEBARS_OFF = "MESH_TITLEBARS = { enabled = false }\nif MESH_TITLEBARS_APPLY then MESH_TITLEBARS_APPLY() end"
+
+-- Window menu labels by language; the provider has no catalog of its own.
+local TITLEBAR_LABELS = {
+    en = { restore = "Restore", minimize = "Minimize", maximize = "Maximize", float = "Float", top = "Always on Top", close = "Close" },
+    sk = { restore = "Obnoviť", minimize = "Minimalizovať", maximize = "Maximalizovať", float = "Plávajúce okno", top = "Vždy navrchu", close = "Zavrieť" },
+}
 
 local GLASS_OFF = "MESH_GLASS = { on = false }\nif MESH_GLASS_APPLY then MESH_GLASS_APPLY() end"
 
@@ -201,6 +230,15 @@ local WINDOW_DEFAULTS = {
     ["window.gap.outer"] = "var(--spacing-sm)",
     ["window.shadow"] = "var(--shadow-umbra-lg)",
     ["window.blur"] = "var(--effect-backdrop-blur-surface-radius)",
+    ["window.frame.width"] = "0px",
+    ["window.titlebar.height"] = "28px",
+    ["window.titlebar.skin"] = "none",
+    ["window.titlebar.background"] = "var(--color-surface-container-high)",
+    ["window.titlebar.background.inactive"] = "var(--color-surface-container)",
+    ["window.titlebar.font"] = "var(--typography-family)",
+    ["window.titlebar.text"] = "var(--color-on-surface)",
+    ["window.titlebar.text.inactive"] = "var(--color-on-surface-variant)",
+    ["window.titlebar.text.shadow"] = "transparent",
 }
 
 -- Theme values arrive raw, so `var(--x)` and `var(--x, fallback)` are
@@ -435,6 +473,7 @@ end
 WINDOW_KEYS = {
     "rounding", "border_size", "gaps_in", "gaps_out", "active_border", "inactive_border",
     "shadow", "shadow_color", "shadow_range", "blur", "blur_size", "blur_passes",
+    "titlebar_height",
 }
 
 --- The active theme's window look from its `--window-*` tokens, in Hyprland
@@ -509,6 +548,59 @@ local function shadow_geometry(shape, range_override)
     end
     return range_override or round(math.max(0, shape.spread) + inset),
         { round(toward_zero(shape.x)), round(toward_zero(shape.y)) }, true
+end
+
+-- A skin token names the skin's `title-active.png`; the plugin finds the other
+-- images beside it. Core has already made the path absolute.
+local function skin_directory(value)
+    if type(value) ~= "string" then return nil end
+    local path = value:match("^%s*url%(%s*[\"']?(.-)[\"']?%s*%)%s*$")
+    local directory = path and path:match("^(/.+)/title%-active%.png$")
+    if not directory or directory:find("[%c\"\\\\]") then return nil end
+    return directory
+end
+
+--- The style mesh-titlebars draws with, from the theme's `--window-titlebar-*`
+--- and `--window-frame-width` tokens. The frame belongs to the skin, so a theme
+--- without one gets a bar inside Hyprland's own border.
+function titlebar_style(config, tokens, locale)
+    local names = css_names(tokens)
+    local function read(name)
+        local value = token(tokens, name)
+        if value == nil then value = WINDOW_DEFAULTS[name] end
+        return resolve(names, value)
+    end
+    local function color(name)
+        return hypr_color(resolve(names, token(tokens, name)))
+    end
+    local own = type(config.window) == "table" and config.window or {}
+    local skin = skin_directory(read("window.titlebar.skin"))
+    local font = read("window.titlebar.font")
+    local exclude = {}
+    for _, name in type(config.titlebars_exclude) == "table" and config.titlebars_exclude or {} do
+        if type(name) == "string" and name ~= "" then exclude[#exclude + 1] = name end
+    end
+    local language = type(locale) == "string" and locale:match("^%a+") or "en"
+    return {
+        enabled = true,
+        height = round(override(own, "titlebar_height", 16, 96) or clamp(number(read("window.titlebar.height")) or 28, 16, 96)),
+        frame = skin and length(read("window.frame.width"), 24) or 0,
+        skin = skin,
+        font = type(font) == "string" and font:gsub("[\"']", "") or nil,
+        background = hypr_color(read("window.titlebar.background")),
+        background_inactive = hypr_color(read("window.titlebar.background.inactive")),
+        text = hypr_color(read("window.titlebar.text")),
+        text_inactive = hypr_color(read("window.titlebar.text.inactive")),
+        text_shadow = hypr_color(read("window.titlebar.text.shadow")),
+        menu_background = color("color.surface-bright"),
+        menu_text = color("color.on-surface"),
+        menu_disabled = color("color.disabled"),
+        menu_border = color("color.outline"),
+        menu_selected = color("color.primary"),
+        menu_selected_text = color("color.on-primary"),
+        labels = TITLEBAR_LABELS[language] or TITLEBAR_LABELS.en,
+        exclude = #exclude > 0 and exclude or nil,
+    }
 end
 
 local function appearance(config, tokens, parts, look)
@@ -648,10 +740,12 @@ local function glass_lines(config, out)
 end
 
 -- Startup only: Hyprland loads the plugin while it reads its config. Live,
--- the provider loads it with `hyprctl plugin load` before applying.
+-- the provider loads it with `hyprctl plugin load` before applying. Every read
+-- has to name the plugin, loaded or not: Hyprland unloads one that a config
+-- reload stops naming, and reloads after each load, so a line skipped once the
+-- plugin is there loads and unloads it until Hyprland crashes.
 local function plugin_load_line(path)
-    return "if hl.plugin and not hl.plugin.hyprglass and hl.plugin.load then pcall(hl.plugin.load, "
-        .. lua_value(path) .. ") end"
+    return "if hl.plugin and hl.plugin.load then pcall(hl.plugin.load, " .. lua_value(path) .. ") end"
 end
 
 --- The settings in effect: `config` with the active theme's entry in
@@ -685,8 +779,9 @@ end
 --- applies (the same minus rules, which Hyprland only appends, and the
 --- startup plugin load); `bound` lists the chords the binds take; `window`
 --- is the window look in effect beside the theme's. With the `glass` part on,
---- `plugin` is the hyprglass library the include loads.
-function generate_config(config, tokens, plugin)
+--- `plugin` is the hyprglass library the include loads, and with `titlebars`
+--- on, `titlebars` is the mesh-titlebars library.
+function generate_config(config, tokens, plugin, titlebars)
     config = effective_settings(config)
     local parts = {}
     for name, default in PART_DEFAULTS do
@@ -704,6 +799,12 @@ function generate_config(config, tokens, plugin)
         keybind_lines(binds, body, bound)
     end
     local look = effective_window(config, tokens)
+    local titlebar = parts.titlebars and titlebar_style(config, tokens, shell.locale) or nil
+    if titlebar and titlebar.frame > 0 then
+        -- The skin's frame replaces the border and carries its own corners.
+        look.border_size = 0
+        look.rounding = 0
+    end
     local values = appearance(config, tokens, parts, look)
     if next(values) ~= nil then
         body[#body + 1] = "hl.config(" .. lua_value(values) .. ")"
@@ -717,6 +818,13 @@ function generate_config(config, tokens, plugin)
             preamble[#preamble + 1] = plugin_load_line(plugin)
         end
         glass_lines(config, body)
+    end
+    if titlebar then
+        if valid_plugin_path(titlebars) then
+            preamble[#preamble + 1] = plugin_load_line(titlebars)
+        end
+        body[#body + 1] = "MESH_TITLEBARS = " .. lua_value(titlebar)
+        body[#body + 1] = TITLEBARS_APPLY
     end
     local rules = {}
     if parts.rendering then
@@ -736,6 +844,7 @@ function generate_config(config, tokens, plugin)
         gaps_out = look.gaps_out,
         shadow = look.shadow,
         blur = look.blur,
+        titlebar_height = titlebar and titlebar.height or nil,
         theme = look.theme,
     }
     return { file = file, live = live, binds = binds, bound = bound, parts = parts, window = window }
@@ -784,20 +893,20 @@ local function publish(config, generated, theme)
     state.binds = binds
 end
 
-local function plugin_path(config)
-    if valid_plugin_path(config.glass_plugin) then return config.glass_plugin end
-    local found = mesh.exec("sh", { "-c", FIND_PLUGIN })
+local function plugin_path(own, search)
+    if valid_plugin_path(own) then return own end
+    local found = mesh.exec("sh", { "-c", search })
     if found.success and valid_plugin_path(found.stdout) then return found.stdout end
     return ""
 end
 
-local function plugin_loaded()
+local function plugin_loaded(name)
     local result = mesh.exec("hyprctl", { "-j", "plugin", "list" })
     if not result.success then return false end
     local ok, plugins = pcall(mesh.json.decode, result.stdout or "")
     if not ok or type(plugins) ~= "table" then return false end
     for _, plugin in plugins do
-        if type(plugin) == "table" and type(plugin.name) == "string" and plugin.name:lower() == "hyprglass" then
+        if type(plugin) == "table" and type(plugin.name) == "string" and plugin.name:lower() == name then
             return true
         end
     end
@@ -806,13 +915,13 @@ end
 
 -- Loads hyprglass when the glass part needs it. Returns an error message.
 local function ensure_plugin(storage)
-    state.glass_loaded = plugin_loaded()
+    state.glass_loaded = plugin_loaded("hyprglass")
     if state.glass_loaded then return nil end
     if state.glass_plugin == "" then
         return "hyprglass was not found; set glass_plugin to its hyprglass.so"
     end
     local result = mesh.exec("hyprctl", { "plugin", "load", state.glass_plugin })
-    state.glass_loaded = result.success == true and plugin_loaded()
+    state.glass_loaded = result.success == true and plugin_loaded("hyprglass")
     if not state.glass_loaded then
         return "could not load hyprglass: " .. ((result.stderr ~= "" and result.stderr) or result.stdout or "unknown error")
     end
@@ -829,7 +938,33 @@ local function release_plugin(storage)
         mesh.exec("hyprctl", { "plugin", "unload", path })
     end
     storage.glass_loaded_path = nil
-    state.glass_loaded = plugin_loaded()
+    state.glass_loaded = plugin_loaded("hyprglass")
+end
+
+-- Loads mesh-titlebars when the part needs it. Returns an error message.
+local function ensure_titlebars(storage)
+    state.titlebars_loaded = plugin_loaded("mesh-titlebars")
+    if state.titlebars_loaded then return nil end
+    if state.titlebars_plugin == "" then
+        return "the title bar plugin is not installed; run tools/hyprland-titlebars/install"
+    end
+    local result = mesh.exec("hyprctl", { "plugin", "load", state.titlebars_plugin })
+    state.titlebars_loaded = result.success == true and plugin_loaded("mesh-titlebars")
+    if not state.titlebars_loaded then
+        return "could not load the title bar plugin: " .. ((result.stderr ~= "" and result.stderr) or result.stdout or "unknown error")
+    end
+    storage.titlebars_loaded_path = state.titlebars_plugin
+    return nil
+end
+
+local function release_titlebars(storage)
+    eval(TITLEBARS_OFF)
+    local path = storage.titlebars_loaded_path
+    if type(path) == "string" and valid_plugin_path(path) then
+        mesh.exec("hyprctl", { "plugin", "unload", path })
+    end
+    storage.titlebars_loaded_path = nil
+    state.titlebars_loaded = plugin_loaded("mesh-titlebars")
 end
 
 local function sync(self, force)
@@ -842,12 +977,14 @@ local function sync(self, force)
         publish(raw, generate_config(raw, shell.theme_tokens), theme)
         return
     end
-    state.glass_plugin = plugin_path(config)
-    local generated = generate_config(raw, shell.theme_tokens, state.glass_plugin)
+    state.glass_plugin = plugin_path(config.glass_plugin, FIND_PLUGIN)
+    state.titlebars_plugin = flag(config, "titlebars", false) and plugin_path(config.titlebars_plugin, FIND_TITLEBARS) or ""
+    local generated = generate_config(raw, shell.theme_tokens, state.glass_plugin, state.titlebars_plugin)
     publish(raw, generated, theme)
     local storage = self.storage
     local previous = type(storage.bound_keys) == "table" and storage.bound_keys or {}
     local glass = state.enabled and generated.parts.glass
+    local titlebars = state.enabled and generated.parts.titlebars
 
     local file, live
     if state.enabled then
@@ -897,6 +1034,19 @@ local function sync(self, force)
             live = "if MESH_GLASS and MESH_GLASS.on and MESH_GLASS_APPLY then\n"
                 .. GLASS_OFF .. "\nend\n" .. live
         end
+        if titlebars then
+            local err = ensure_titlebars(storage)
+            if err then
+                state.error = err
+                log_warn(err)
+            end
+        elseif storage.titlebars_were_on == true then
+            release_titlebars(storage)
+        elseif state.enabled then
+            -- As for glass: another shell's provider may have left them on.
+            live = "if MESH_TITLEBARS and MESH_TITLEBARS.enabled and MESH_TITLEBARS_APPLY then\n"
+                .. TITLEBARS_OFF .. "\nend\n" .. live
+        end
         local ok, err = eval(live)
         if not ok then
             state.error = "hyprctl eval failed: " .. tostring(err)
@@ -907,6 +1057,7 @@ local function sync(self, force)
     storage.bound_keys = state.enabled and generated.bound or {}
     storage.was_enabled = state.enabled
     storage.glass_was_on = glass
+    storage.titlebars_were_on = titlebars
 end
 
 function start(self)
@@ -918,7 +1069,8 @@ function start(self)
     publish(config, generate_config(config, shell.theme_tokens), theme)
     if not state.available then return end
     check_include()
-    state.glass_loaded = plugin_loaded()
+    state.glass_loaded = plugin_loaded("hyprglass")
+    state.titlebars_loaded = plugin_loaded("mesh-titlebars")
     mesh.service.set_poll_interval(APPLY_MS)
 end
 

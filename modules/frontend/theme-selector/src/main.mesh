@@ -36,6 +36,14 @@
 
 <script lang="luau">
 local theme = require("mesh.theme")
+local catalog = require("@mesh/theme-catalog/model")
+
+-- Bumped when the installed themes arrive from the theme state's details.
+catalog_reads = 0
+
+function onCatalogRead()
+    catalog_reads += 1
+end
 local BubbleOptions = require("@mesh/bubble-options")
 
 coverage_label = ""
@@ -203,7 +211,8 @@ end
 -- and any other installed theme gets a generic bubble. Without a catalog the
 -- shipped list stands in.
 local function theme_options()
-    local installed = theme and theme.themes
+    local _ = catalog_reads
+    local installed = theme and catalog.themes(theme, onCatalogRead)
     if type(installed) ~= "table" or #installed == 0 then
         return THEME_OPTIONS
     end
@@ -333,7 +342,7 @@ effect(function(self)
     sync_options(current)
     coverage_label = ""
     current_label = ""
-    for _, option in ipairs(theme.themes or {}) do
+    for _, option in ipairs(catalog.themes(theme, onCatalogRead) or {}) do
         if same_theme(option.id, current) then
             current_label = t('theme.current', { name = tostring(option.label or short_id(option.id)) })
             if type(option.coverage) == "table" then

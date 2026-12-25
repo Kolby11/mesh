@@ -20,6 +20,10 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 ---
 
 - [ ] Detect module updates that require a newer runtime binary and show a restart prompt before activating incompatible code.
+- [ ] Window title bars (`tools/hyprland-titlebars`) and the Windows XP desktop are unverified on a physical Hyprland session: multi-monitor drag, XWayland and fullscreen windows, and coexistence with `hyprglass`. They were checked only in a nested Hyprland 0.57.2.
+- [ ] `@mesh/glass-dock` uses eight literal colours without `mesh-allow-literal`, so `shipped_ui_and_theme_reads_use_the_semantic_contract_or_local_tokens` fails.
+- [ ] A container with only an `aria-label` shows it as a tooltip (hover an empty part of the Windows XP taskbar: "Open windows"); 09 §1 gives tooltips to `title` alone.
+- [ ] Text without an authored `color` is white: the surface root starts from the core default instead of the theme's `node` colour, and inheritance then overrides `node { color }` everywhere (04 §1). Every shipped component sets its own colour.
 - [ ] Settings → Display arrangement: unverified on live Hyprland (harness `ui:drag` tests and `shell.outputs` config/settings plumbing landed 2026-12-20).
 - [ ] Settings → Display orientation needs hardware verification of session restoration and timed reversion on multiple physical displays.
 - [ ] Display profiles (`mesh.display` 1.4) are unverified on live Hyprland (apply in one eval, disabled-output `hl.monitor` rule, passive hotplug auto-apply, restore after a session change). See the 2026-12-18 and 2026-12-20 log entries.

@@ -99,6 +99,7 @@ function onMixer()
 end
 local brightness = require("@mesh/brightness/model")
 local theme      = require("mesh.theme")
+local catalog    = require("@mesh/theme-catalog/model")
 
 local function sync_theme(is_dark)
     theme_is_dark = is_dark
@@ -119,31 +120,6 @@ end
 local details_theme = nil
 local details_modes = nil
 
-local function read_detail_modes(revision)
-    for _ = 1, 3 do
-        local parts, offset = {}, 0
-        while offset ~= nil and offset ~= mesh.json.null do
-            local completion = theme.read_details(revision, offset, 4096):await()
-            local page = completion and completion.result or {}
-            if page.ok ~= true then
-                break
-            end
-            parts[#parts + 1] = page.data
-            offset = page.next_offset
-        end
-        if offset == nil or offset == mesh.json.null then
-            local decoded, full = pcall(mesh.json.decode, table.concat(parts))
-            return decoded and type(full) == "table" and full.modes or nil
-        end
-        local current = theme.details
-        if current == nil or current.revision == revision then
-            return nil
-        end
-        revision = current.revision
-    end
-    return nil
-end
-
 local function theme_modes()
     if theme.modes ~= nil or theme.theme_id == nil then
         return theme.modes
@@ -156,7 +132,8 @@ local function theme_modes()
     details_theme, details_modes = theme_id, nil
     if revision ~= nil then
         task.spawn(function()
-            local modes = read_detail_modes(revision)
+            local full = catalog.read_state(theme, revision)
+            local modes = full and full.modes
             if details_theme ~= theme_id then
                 return
             end

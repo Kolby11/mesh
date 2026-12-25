@@ -57,6 +57,21 @@ eq(dispatches[1], '/dispatch hl.dsp.focus({ window = "address:0xa" })')
 reply_ok, legacy = "Invalid dispatcher", "ok"
 eq(on_command_focus_window(me).ok, true); eq(dispatches[3], "/dispatch focuswindow address:0xa")
 legacy = "No such window found"; local failed = on_command_focus_window(me); eq(failed.ok, false); eq(failed.error, "No such window found")
+-- Minimizing parks a window on a special workspace; focusing brings it back.
+reply_ok, dispatches = "ok", {}
+payload_value = { id = "0xf" }; eq(on_command_minimize_window(me).ok, false); eq(on_command_close_window(me).ok, false); eq(#dispatches, 0)
+payload_value = { id = "0xa" }; eq(state.windows[2].minimized, false); eq(on_command_minimize_window(me).ok, true)
+eq(dispatches[1], '/dispatch hl.dsp.window.move({ workspace = "special:minimized", follow = false, window = "address:0xa" })')
+local before = clients
+clients = { client("0xb", "kitty", "logs", 2, 0), client("0xa", "kitty", "~/src", -97, 1), client("0xd", "mpv", "film", 1, 2) }
+clients[2].workspace.name = "special:minimized"
+events("movewindowv2>>a,-97,special:minimized"); fire(50); eq(state.windows[2].minimized, true); dispatches = {}
+eq(on_command_minimize_window(me).ok, true); eq(#dispatches, 0, "already minimized")
+eq(on_command_focus_window(me).ok, true); eq(#dispatches, 2)
+eq(dispatches[1], '/dispatch hl.dsp.window.move({ workspace = "' .. state.active_workspace .. '", follow = false, window = "address:0xa" })')
+eq(dispatches[2], '/dispatch hl.dsp.focus({ window = "address:0xa" })')
+dispatches = {}; eq(on_command_close_window(me).ok, true); eq(dispatches[1], '/dispatch hl.dsp.window.close({ window = "address:0xa" })')
+clients = before; events("movewindowv2>>a,1,1"); fire(50); eq(state.windows[2].minimized, false)
 -- A failed query keeps the list; no windows is an empty list, not nil.
 local saved = clients; clients = nil; on_poll(me); eq(ids(), "0xb 0xa 0xd")
 clients, active = {}, {}; on_poll(me); eq(#state.windows, 0)

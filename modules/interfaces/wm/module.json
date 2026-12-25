@@ -1,13 +1,13 @@
 {
   "name": "@mesh/wm-interface",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Standard wm service contract, independent of its providers.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.wm",
-      "version": "1.4",
+      "version": "1.5",
       "domain": "wm",
       "relationship": "base",
       "contract": {
@@ -32,7 +32,7 @@
           },
           "windows": {
             "type": "Window[]?",
-            "description": "Open windows, most recently focused first; nil when the provider cannot list them, empty when none are open. A window's x, y, width and height are its rectangle in the compositor's logical layout coordinates, the space output positions use; they and floating are absent when the provider does not know them."
+            "description": "Open windows, most recently focused first; nil when the provider cannot list them, empty when none are open. A window's x, y, width and height are its rectangle in the compositor's logical layout coordinates, the space output positions use; they and floating are absent when the provider does not know them. A minimized window is listed but shown on no workspace; focus_window brings it back to the one in view."
           }
         },
         "methods": {
@@ -47,6 +47,12 @@
             "signature": "(enabled: boolean) -> Result"
           },
           "focus_window": {
+            "signature": "(id: string) -> Result"
+          },
+          "minimize_window": {
+            "signature": "(id: string) -> Result"
+          },
+          "close_window": {
             "signature": "(id: string) -> Result"
           }
         },
@@ -76,7 +82,8 @@
             "y": "int?",
             "width": "int?",
             "height": "int?",
-            "floating": "boolean?"
+            "floating": "boolean?",
+            "minimized": "boolean?"
           }
         },
         "capabilities": {
@@ -87,6 +94,10 @@
           "window-list": {
             "description": "Lists open windows and focuses one by ID",
             "members": ["windows", "focus_window"]
+          },
+          "window-actions": {
+            "description": "Minimizes and closes a listed window by ID",
+            "members": ["minimize_window", "close_window"]
           }
         }
       }

@@ -1,0 +1,557 @@
+<props>
+{
+    quick_launch = { type = "bool", default = true },
+    show_desks = { type = "bool", default = true },
+    bar_height = { type = "size", default = "32px", label = t("var.bar_height", "Taskbar height") },
+    task_width = { type = "size", default = "164px", label = t("var.task_width", "Window button width") },
+}
+</props>
+
+<template>
+    <row class="xp-bar" aria-label={t("bar.label")}>
+        <button class="xp-start" ref="xpStart" aria-haspopup="true" title={t("bar.start_tip")} aria-label={t("bar.start_tip")}>
+            <Emblem size="20px" />
+            <text class="xp-start-text" aria-hidden="true">{t("bar.start")}</text>
+        </button>
+
+        <row class="xp-quick" hidden={not props.quick_launch or (#quick == 0 and not can_minimize)} aria-label={t("bar.quick")}>
+            <button class="xp-quick-item" hidden={not can_minimize} onclick={onShowDesktop} title={t("bar.show_desktop")} aria-label={t("bar.show_desktop")}>
+                <PlaceIcon kind="desktop" size="18px" />
+            </button>
+            {#for app in quick key={app.id}}
+                <button class="xp-quick-item" onclick={onLaunch(app.id)} title={app.name} aria-label={app.label}>
+                    {#if app.has_file}
+                        <image class="xp-quick-art" src={app.icon} alt="" />
+                    {:else}
+                        <icon class="xp-quick-art" name="application-x-executable" size="18" />
+                    {/if}
+                </button>
+            {/for}
+        </row>
+
+        <row class="xp-tasks" aria-label={t("bar.tasks")}>
+            {#for item in items key={item.id}}
+                <button class="xp-task" ref={item.ref} class:xp-task-on={item.focused} class:xp-task-min={item.minimized} onclick={onTask(item.id)} onauxdown={onTaskPress(item.id)} onkeydown={onTaskKey(item.id)} title={item.name} aria-label={item.label} aria-pressed={item.focused}>
+                    {#if item.has_file}
+                        <image class="xp-task-art" src={item.icon} alt="" />
+                    {:else}
+                        <icon class="xp-task-art" name="application-x-executable" size="16" />
+                    {/if}
+                    <text class="xp-task-name">{item.name}</text>
+                </button>
+            {/for}
+        </row>
+
+        <row class="xp-desks" hidden={not props.show_desks or not desks_ready} aria-label={t("bar.desks")}>
+            {#for desk in desks key={desk.id}}
+                <button class="xp-desk" class:xp-desk-on={desk.active} onclick={onDesk(desk.id)} title={desk.label} aria-label={desk.label} aria-pressed={desk.active}>
+                    <text aria-hidden="true" class="xp-desk-text">{desk.glyph}</text>
+                </button>
+            {/for}
+        </row>
+
+        <row class="xp-tray" aria-label={t("bar.tray")}>
+            <button class="xp-tray-item" hidden={notice_count == 0} onclick={onClearNotices} title={notice_label} aria-label={notice_label}>
+                <icon class="xp-tray-glyph" name="notifications" size="16" />
+                <text aria-hidden="true" class="xp-tray-text">{tostring(notice_count)}</text>
+            </button>
+            <box class="xp-tray-item" title={net.label} aria-label={net.label}>
+                <icon class="xp-tray-glyph" name={net.icon} size="16" />
+            </box>
+            <button class="xp-tray-item" ref="xpVolume" onscroll={onVolumeScroll} disabled={not audio_ready} aria-haspopup="true" title={volume.label} aria-label={volume.label}>
+                <icon class="xp-tray-glyph" name={volume.icon} size="16" />
+            </button>
+            <box class="xp-tray-item" hidden={not battery.present} title={battery.label} aria-label={battery.label}>
+                <icon class="xp-tray-glyph" name={battery.icon} size="16" />
+                <text aria-hidden="true" class="xp-tray-text" font-features="tnum">{battery.text}</text>
+            </box>
+            <button class="xp-tray-item xp-clock" ref="xpClock" aria-haspopup="true" title={date_label} aria-label={clock_label}>
+                <text class="xp-tray-text" font-features="tnum">{clock}</text>
+            </button>
+        </row>
+
+        <popover class="xp-pop" open={menu_open} anchor-ref="xpStart" anchor="top-left" gravity="top-right" open-on="click" grab="click" onopenchange={onMenuOpenChange} aria-label={t("menu.label")}>
+            <StartMenu bind:this={start_menu} onchoose={closeMenu} />
+        </popover>
+
+        <popover class="xp-pop" open={volume_open} anchor-ref="xpVolume" anchor="top" gravity="top" offset-y="-4" open-on="click" grab="click" onopenchange={onVolumeOpenChange} aria-label={t("volume.title")}>
+            <column class="xp-volume">
+                <text class="xp-volume-title">{t("volume.title")}</text>
+                <slider class="xp-volume-slider" value="{level}" min="0" max="100" step="1" onchange={onLevel} aria-label={t("volume.title")} aria-valuetext={volume.label} />
+                <row class="xp-volume-row">
+                    <checkbox class="xp-volume-mute" checked={volume.muted} onchange={onMute} aria-label={t("volume.mute")} />
+                    <text class="xp-volume-text" aria-hidden="true">{t("volume.mute")}</text>
+                    <text class="xp-volume-value" font-features="tnum" aria-hidden="true">{volume.text}</text>
+                </row>
+            </column>
+        </popover>
+
+        <popover class="xp-pop" open={calendar_open} anchor-ref="xpClock" anchor="top-right" gravity="top-left" offset-y="-4" open-on="click" grab="click" onopenchange={onCalendarOpenChange} aria-label={t("calendar.title")}>
+            <Calendar now={now} />
+        </popover>
+
+        <ContextMenu bind:this={menu} name="xpTaskMenu" label={menu_label} items={menu_items} onpick={onMenuPick} />
+    </row>
+</template>
+
+<script lang="luau">
+local Emblem = require("./emblem.mesh")
+local PlaceIcon = require("./place-icon.mesh")
+local StartMenu = require("./start-menu.mesh")
+local Calendar = require("./calendar.mesh")
+local ContextMenu = require("@mesh/overlay-kit/menu")
+
+local apps = require("mesh.apps")
+local wm = require("mesh.wm")
+local tasks = require("@mesh/xp-shell/tasks")
+local workspaces = require("@mesh/workspaces/model")
+local audio = require("@mesh/audio/model")
+local power = require("@mesh/power/model")
+local network = require("@mesh/network/model")
+local notifications = require("@mesh/notifications/model")
+
+local QUICK = 6
+local SECONDARY = 0x111
+
+menu_open = false
+volume_open = false
+calendar_open = false
+start_menu = nil
+menu = nil
+-- The task the open window menu belongs to.
+menu_task = nil
+
+local places = {}
+-- Windows Show Desktop hid, first hidden first.
+local hidden = {}
+
+quick = computed(function()
+    local list = {}
+    if not apps.available then return list end
+    for _, app in apps.apps do
+        if app.pinned and #list < QUICK then
+            list[#list + 1] = {
+                id = app.id,
+                name = app.name,
+                icon = app.icon,
+                has_file = string.sub(app.icon or "", 1, 1) == "/",
+                label = t("bar.launch", { name = app.name }),
+            }
+        end
+    end
+    return list
+end)
+
+items = computed(function()
+    local list = tasks.list(wm, apps, places)
+    for index, item in list do
+        item.ref = "xpTask" .. index
+        local key = item.minimized and "bar.restore" or item.focused and "bar.current" or "bar.switch"
+        item.label = t(key, { name = item.name })
+    end
+    return list
+end)
+
+can_minimize = computed(function() return tasks.can_minimize(wm) end)
+
+desks_ready = computed(function() return workspaces.status().available end)
+
+desks = computed(function()
+    local state = workspaces.status()
+    local highest = 4
+    local active = 0
+    if state.available then
+        active = state.active
+        for _, workspace in workspaces.list() do
+            if workspace.id > 0 and workspace.occupied then
+                highest = math.max(highest, math.min(workspace.id, 8))
+            end
+        end
+        highest = math.max(highest, math.min(active, 8))
+    end
+    local list = {}
+    for id = 1, highest do
+        list[#list + 1] = {
+            id = id,
+            glyph = tostring(id),
+            active = id == active,
+            label = t("bar.desk", { id = tostring(id) }),
+        }
+    end
+    return list
+end)
+
+notice_count = computed(function()
+    return notifications.status().count
+end)
+
+notice_label = computed(function()
+    return t("bar.clear_notices", { count = tostring(notice_count) })
+end)
+
+net = computed(function()
+    local link = network.status()
+    if not link.connected then
+        return { icon = link.icon, label = t("bar.offline") }
+    elseif link.kind == "ethernet" then
+        return { icon = link.icon, label = t("bar.wired") }
+    end
+    return {
+        icon = link.icon,
+        label = t("bar.wifi", { name = link.ssid, signal = tostring(link.strength) }),
+    }
+end)
+
+audio_ready = computed(function()
+    return audio.volume().available
+end)
+
+volume = computed(function()
+    local output = audio.volume()
+    if not output.available then
+        return { icon = output.icon, label = t("bar.no_audio"), muted = false, text = "" }
+    end
+    if output.muted or output.percent == 0 then
+        return { icon = output.icon, label = t("bar.muted"), muted = output.muted, text = output.text }
+    end
+    return { icon = output.icon, label = t("bar.volume", { value = tostring(output.percent) }), muted = false, text = output.text }
+end)
+
+battery = computed(function()
+    local cell = power.battery()
+    if not cell.present then
+        return { present = false, icon = "battery-good", text = "", label = "" }
+    end
+    return {
+        present = true,
+        icon = cell.icon,
+        text = tostring(cell.percent) .. "%",
+        label = t(cell.charging and "bar.charging" or "bar.battery", { value = tostring(cell.percent) }),
+    }
+end)
+
+level = computed(function() return audio.volume().percent end)
+
+now = os.time()
+task.every(60000, function() now = os.time() end, { align = "minute" })
+
+clock = computed(function() return mesh.locale.format_time(now) end)
+date_label = computed(function() return mesh.locale.format_date(now, "full") end)
+clock_label = computed(function() return clock .. ", " .. date_label end)
+
+local function task_by_id(id)
+    for _, item in items do
+        if item.id == id then return item end
+    end
+    return nil
+end
+
+menu_label = computed(function()
+    local item = menu_task and task_by_id(menu_task)
+    return t("window.menu", { name = item and item.name or "" })
+end)
+
+menu_items = computed(function()
+    local item = menu_task and task_by_id(menu_task)
+    if not item then return {} end
+    return {
+        { id = "restore", label = t(item.minimized and "window.restore" or "window.switch"), disabled = item.focused },
+        { id = "minimize", label = t("window.minimize"), disabled = item.minimized or not can_minimize },
+        { separator = true },
+        { id = "close", label = t("window.close"), disabled = not can_minimize },
+    }
+end)
+
+function closeMenu()
+    menu_open = false
+end
+
+function onMenuOpenChange(event)
+    menu_open = event ~= nil and event.open == true
+    if not menu_open and start_menu then start_menu.reset() end
+end
+
+function onVolumeOpenChange(event)
+    volume_open = event ~= nil and event.open == true
+end
+
+function onCalendarOpenChange(event)
+    calendar_open = event ~= nil and event.open == true
+end
+
+function onLaunch(id)
+    apps.activate(id)
+end
+
+local function show(item)
+    if item.is_window then wm.focus_window(item.id) else apps.activate(item.id) end
+end
+
+-- A press on the current window's button puts the window away.
+function onTask(id)
+    local item = task_by_id(id)
+    if not item then return end
+    if item.focused and item.is_window and can_minimize then
+        wm.minimize_window(id)
+    else
+        show(item)
+    end
+end
+
+local function open_task_menu(id, x, y)
+    local item = task_by_id(id)
+    if not item or not item.is_window or not menu then return end
+    menu_task = id
+    menu.show(item.ref, x, y)
+end
+
+function onTaskPress(id, event)
+    if event.pointer.button ~= SECONDARY then return end
+    open_task_menu(id)
+end
+
+function onTaskKey(id, event)
+    if event.key == "ContextMenu" or (event.key == "F10" and event.modifiers.shift) then
+        open_task_menu(id)
+    end
+end
+
+function onMenuPick(action)
+    local item = menu_task and task_by_id(menu_task)
+    if not item then return end
+    if action == "restore" then
+        show(item)
+    elseif action == "minimize" then
+        wm.minimize_window(item.id)
+    elseif action == "close" then
+        wm.close_window(item.id)
+    end
+end
+
+-- Puts every window away, or brings back the ones it put away while none has
+-- been opened or restored since.
+function onShowDesktop()
+    local open = {}
+    for _, item in items do
+        if item.is_window and not item.minimized then open[#open + 1] = item.id end
+    end
+    if #open > 0 then
+        hidden = open
+        for _, id in open do wm.minimize_window(id) end
+        return
+    end
+    for _, id in hidden do
+        if task_by_id(id) then wm.focus_window(id) end
+    end
+    hidden = {}
+end
+
+function onDesk(id)
+    workspaces.focus(id)
+end
+
+function onLevel(event)
+    audio.set(tonumber(type(event) == "table" and event.value or event) or level)
+end
+
+function onMute()
+    audio.toggle_mute()
+end
+
+function onVolumeScroll(event)
+    local dy = event and event.delta and event.delta.y or 0
+    if dy > 0 then audio.raise() elseif dy < 0 then audio.lower() end
+end
+
+function onClearNotices()
+    notifications.clear()
+end
+</script>
+
+<style>
+    .xp-bar {
+        width: 100%;
+        height: prop(bar_height);
+        gap: 0;
+        align-items: stretch;
+        background: var(--xp-taskbar);
+        font-family: var(--typography-family);
+        color: var(--xp-bar-ink);
+    }
+
+    .xp-start {
+        height: 100%;
+        padding: 0 22px 2px 9px;
+        gap: 6px;
+        flex-shrink: 0;
+        align-items: center;
+        border-width: 0;
+        border-radius: 0 9px 9px 0;
+        background: var(--xp-start);
+        box-shadow: 2px 0 4px rgba(0,0,0,0.35);
+        transition: none;
+    }
+
+    .xp-start:hover,
+    .xp-start:focus-visible { background: var(--xp-start-hover); }
+    .xp-start:active,
+    .xp-start:expanded { background: var(--xp-start-pressed); }
+
+    .xp-start-text {
+        font-family: var(--typography-family-brand);
+        font-size: 19px;
+        font-weight: 700;
+        font-style: italic;
+        color: var(--xp-start-ink);
+        text-shadow: 1px 1px 2px rgba(0,0,0,0.6);
+    }
+
+    .xp-quick {
+        height: 100%;
+        padding: 0 6px 0 10px;
+        gap: 2px;
+        flex-shrink: 0;
+        align-items: center;
+        border-right: 1px solid var(--xp-tray-line);
+    }
+
+    .xp-quick-item {
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-width: 0;
+        border-radius: 3px;
+        background: transparent;
+        color: var(--xp-bar-ink);
+        transition: none;
+    }
+
+    .xp-quick-item:hover,
+    .xp-quick-item:focus-visible { background: rgba(255,255,255,0.25); }
+    .xp-quick-art { width: 18px; height: 18px; color: var(--xp-bar-ink); }
+
+    .xp-tasks {
+        height: 100%;
+        padding: 0 6px;
+        gap: 3px;
+        flex-grow: 1;
+        flex-shrink: 1;
+        flex-basis: 0;
+        min-width: 0;
+        align-items: center;
+        overflow: hidden;
+    }
+
+    .xp-task {
+        width: prop(task_width);
+        min-width: 30px;
+        height: 80%;
+        padding: 0 8px;
+        gap: 5px;
+        flex-shrink: 1;
+        align-items: center;
+        justify-content: flex-start;
+        overflow: hidden;
+        border-width: 0;
+        border-radius: 3px;
+        background: var(--xp-task);
+        color: var(--xp-bar-ink);
+        transition: none;
+    }
+
+    .xp-task:hover,
+    .xp-task:focus-visible { background: var(--xp-task-hover); }
+    .xp-task-on,
+    .xp-task-on:hover { background: var(--xp-task-active); color: var(--xp-task-active-ink); }
+    .xp-task-on .xp-task-name { font-weight: 700; }
+    .xp-task-min .xp-task-name,
+    .xp-task-min .xp-task-art { opacity: 0.75; }
+    .xp-task-art { width: 16px; height: 16px; flex-shrink: 0; }
+
+    .xp-task-name {
+        flex-grow: 1;
+        flex-shrink: 1;
+        flex-basis: 0;
+        min-width: 0;
+        font-size: 12px;
+        text-overflow: ellipsis;
+        color: inherit;
+        text-shadow: 1px 1px 1px var(--xp-bar-ink-shadow);
+    }
+
+    .xp-desks { height: 100%; padding: 0 8px; gap: 2px; flex-shrink: 0; align-items: center; }
+
+    .xp-desk {
+        width: 20px;
+        height: 20px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-width: 0;
+        border-radius: 3px;
+        background: transparent;
+        color: var(--xp-bar-ink);
+        transition: none;
+    }
+
+    .xp-desk:hover,
+    .xp-desk:focus-visible { background: rgba(255,255,255,0.25); }
+    .xp-desk-on,
+    .xp-desk-on:hover { background: var(--xp-task-active); color: var(--xp-task-active-ink); }
+    .xp-desk-text { font-size: 11px; color: inherit; }
+
+    .xp-tray {
+        height: 100%;
+        padding: 0 8px;
+        gap: 2px;
+        flex-shrink: 0;
+        align-items: center;
+        border-left: 1px solid var(--xp-tray-line);
+        background: var(--xp-tray);
+        box-shadow: inset 1px 0 0 rgba(255,255,255,0.35);
+    }
+
+    .xp-tray-item {
+        height: 24px;
+        min-width: 22px;
+        padding: 0 3px;
+        gap: 3px;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        border-width: 0;
+        border-radius: 3px;
+        background: transparent;
+        color: var(--xp-bar-ink);
+        transition: none;
+    }
+
+    button.xp-tray-item:hover,
+    button.xp-tray-item:focus-visible { background: rgba(255,255,255,0.25); }
+    .xp-tray-item:disabled { opacity: 0.6; background: transparent; }
+    .xp-tray-glyph { width: 16px; height: 16px; color: var(--xp-tray-ink); }
+    .xp-tray-text { font-size: 12px; color: var(--xp-tray-ink); }
+    .xp-clock { padding: 0 6px; }
+
+    .xp-pop { padding: 0; background: transparent; }
+
+    .xp-volume {
+        width: 190px;
+        padding: 10px 12px;
+        gap: 10px;
+        border: 1px solid var(--xp-menu-line);
+        background: var(--color-surface);
+        box-shadow: 2px 2px 4px rgba(0,0,0,0.35);
+        color: var(--color-on-surface);
+        font-family: var(--typography-family);
+    }
+
+    .xp-volume-title { font-size: 12px; font-weight: 700; color: var(--color-on-surface); }
+    .xp-volume-slider { width: 100%; }
+    .xp-volume-row { width: 100%; gap: 6px; align-items: center; }
+    .xp-volume-text,
+    .xp-volume-value { font-size: 12px; color: var(--color-on-surface); }
+    .xp-volume-text { flex-grow: 1; }
+</style>

@@ -1,0 +1,138 @@
+<template>
+    <box class="xp-desktop" aria-label={t("desktop.label")}>
+        {#if has_wallpaper}
+            <box class="xp-wallpaper" aria-hidden="true" />
+        {:else}
+            <shape class="xp-scene xp-cloud-a" type="path" d="M8,24 C10,18 16,18 18,21 C20,14 29,14 31,20 C36,17 41,20 41,25 C36,28 14,29 8,24 Z" aria-hidden="true" />
+            <shape class="xp-scene xp-cloud-b" type="path" d="M60,14 C62,10 67,10 69,13 C72,8 79,9 80,13 C85,11 90,14 89,17 C84,20 64,20 60,14 Z" aria-hidden="true" />
+            <shape class="xp-scene xp-hill-far" type="path" d="M0,72 C20,60 38,62 56,68 C72,73 88,66 100,60 L100,100 L0,100 Z" aria-hidden="true" />
+            <shape class="xp-scene xp-hill" type="path" d="M0,84 C26,66 52,62 74,70 C86,74 94,78 100,82 L100,100 L0,100 Z" aria-hidden="true" />
+        {/if}
+        <column class="xp-icons">
+            {#if files}
+                <button class="xp-shortcut" onclick={onLaunch(files.id)} aria-label={t("place.computer")}>
+                    <PlaceIcon kind="computer" size="40px" />
+                    <text class="xp-shortcut-name">{t("place.computer")}</text>
+                </button>
+            {/if}
+            <button class="xp-shortcut" onclick={onSettings} aria-label={t("place.control")}>
+                <PlaceIcon kind="control" size="40px" />
+                <text class="xp-shortcut-name">{t("place.control")}</text>
+            </button>
+            {#for app in shortcuts key={app.id}}
+                <button class="xp-shortcut" onclick={onLaunch(app.id)} aria-label={app.label}>
+                    {#if app.has_file}
+                        <image class="xp-shortcut-art" src={app.icon} alt="" />
+                    {:else}
+                        <icon class="xp-shortcut-art" name="application-x-executable" size="40" />
+                    {/if}
+                    <text class="xp-shortcut-name">{app.name}</text>
+                </button>
+            {/for}
+        </column>
+    </box>
+</template>
+
+<script lang="luau">
+local PlaceIcon = require("./place-icon.mesh")
+local theme = require("mesh.theme")
+local apps = require("mesh.apps")
+local places = require("@mesh/xp-shell/places")
+
+local MAX_SHORTCUTS = 6
+
+has_wallpaper = computed(function()
+    local path = theme.backdrop_image
+    return type(path) == "string" and path ~= ""
+end)
+
+files = computed(function()
+    return places.find(apps, places.FILES)
+end)
+
+shortcuts = computed(function()
+    local list = {}
+    if not apps.available then return list end
+    for _, app in apps.apps do
+        if app.pinned and #list < MAX_SHORTCUTS and not (files and files.id == app.id) then
+            list[#list + 1] = {
+                id = app.id,
+                name = app.name,
+                icon = app.icon,
+                has_file = string.sub(app.icon or "", 1, 1) == "/",
+                label = t("desktop.open", { name = app.name }),
+            }
+        end
+    end
+    return list
+end)
+
+function onLaunch(id)
+    apps.activate(id)
+end
+
+function onSettings()
+    pcall(mesh.shell.toggle_surface, "@mesh/settings")
+end
+</script>
+
+<style>
+    .xp-desktop {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--xp-sky);
+        font-family: var(--typography-family);
+    }
+
+    .xp-scene,
+    .xp-wallpaper { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+    .xp-wallpaper { backdrop-filter: refract(0px 0px); }
+    .xp-cloud-a,
+    .xp-cloud-b { background: var(--xp-cloud); filter: blur(14px); }
+    .xp-cloud-b { opacity: 0.7; }
+    .xp-hill-far { background: var(--xp-hill-far); }
+    .xp-hill { background: var(--xp-hill); }
+
+    .xp-icons {
+        position: absolute;
+        left: 12px;
+        top: 14px;
+        gap: 12px;
+        align-items: center;
+    }
+
+    .xp-shortcut {
+        width: 92px;
+        padding: 2px;
+        gap: 5px;
+        flex-direction: column;
+        align-items: center;
+        border-width: 0;
+        border-radius: 0;
+        background: transparent;
+        transition: none;
+    }
+
+    .xp-shortcut-art { width: 40px; height: 40px; color: var(--xp-desktop-ink); }
+
+    .xp-shortcut-name {
+        max-width: 100%;
+        padding: 0 3px 1px 3px;
+        text-align: center;
+        line-clamp: 2;
+        font-size: 12px;
+        color: var(--xp-desktop-ink);
+        text-shadow: 1px 1px 2px rgba(0,0,0,0.85);
+    }
+
+    .xp-shortcut:hover .xp-shortcut-name,
+    .xp-shortcut:focus-visible .xp-shortcut-name {
+        background: var(--color-primary);
+        color: var(--color-on-primary);
+        text-shadow: none;
+    }
+
+    .xp-shortcut:active .xp-shortcut-art { opacity: 0.6; }
+</style>

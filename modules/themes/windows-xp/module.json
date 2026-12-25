@@ -1,0 +1,235 @@
+{
+  "name": "@mesh/windows-xp",
+  "version": "0.1.0",
+  "description": "Windows XP in its seven B00merang colour schemes (Luna, Homestead, Metallic, Royale, Royale Noir, Zune and Embedded): beige dialogs, glossy buttons with an orange hover glow, green block progress bars, and title bar skins for the mesh-titlebars Hyprland plugin.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "theme",
+    "uses": {
+      "modules": {
+        "@mesh/material": ">=0.1.0"
+      }
+    },
+    "contributes": {
+      "themes": [
+        {
+          "id": "luna",
+          "label": "Windows XP Luna",
+          "modes": {
+            "light": "luna.css"
+          },
+          "default_mode": "light",
+          "mode_metadata": {
+            "light": {
+              "color_scheme": "light",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.4",
+          "extends": "@mesh/material:material",
+          "recommends": {
+            "composition": "@mesh/windows-xp-desktop",
+            "fonts": [
+              "Tahoma",
+              "DejaVu Sans Condensed",
+              "DejaVu Sans",
+              "Noto Sans"
+            ],
+            "icons": [
+              "OneUI-light",
+              "Papirus-Light",
+              "breeze"
+            ],
+            "compositor_glass": false
+          }
+        },
+        {
+          "id": "homestead",
+          "label": "Windows XP Homestead",
+          "modes": {
+            "light": "homestead.css"
+          },
+          "default_mode": "light",
+          "mode_metadata": {
+            "light": {
+              "color_scheme": "light",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.4",
+          "extends": "@mesh/windows-xp:luna",
+          "recommends": {
+            "composition": "@mesh/windows-xp-desktop",
+            "fonts": [
+              "Tahoma",
+              "DejaVu Sans Condensed",
+              "DejaVu Sans",
+              "Noto Sans"
+            ],
+            "icons": [
+              "OneUI-light",
+              "Papirus-Light",
+              "breeze"
+            ],
+            "compositor_glass": false
+          }
+        },
+        {
+          "id": "metallic",
+          "label": "Windows XP Metallic",
+          "modes": {
+            "light": "metallic.css"
+          },
+          "default_mode": "light",
+          "mode_metadata": {
+            "light": {
+              "color_scheme": "light",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.4",
+          "extends": "@mesh/windows-xp:luna",
+          "recommends": {
+            "composition": "@mesh/windows-xp-desktop",
+            "fonts": [
+              "Tahoma",
+              "DejaVu Sans Condensed",
+              "DejaVu Sans",
+              "Noto Sans"
+            ],
+            "icons": [
+              "OneUI-light",
+              "Papirus-Light",
+              "breeze"
+            ],
+            "compositor_glass": false
+          }
+        },
+        {
+          "id": "royale",
+          "label": "Windows XP Royale",
+          "modes": {
+            "light": "royale.css"
+          },
+          "default_mode": "light",
+          "mode_metadata": {
+            "light": {
+              "color_scheme": "light",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.4",
+          "extends": "@mesh/windows-xp:luna",
+          "recommends": {
+            "composition": "@mesh/windows-xp-desktop",
+            "fonts": [
+              "Tahoma",
+              "DejaVu Sans Condensed",
+              "DejaVu Sans",
+              "Noto Sans"
+            ],
+            "icons": [
+              "OneUI-light",
+              "Papirus-Light",
+              "breeze"
+            ],
+            "compositor_glass": false
+          }
+        },
+        {
+          "id": "royale-noir",
+          "label": "Windows XP Royale Noir",
+          "modes": {
+            "light": "royale-noir.css"
+          },
+          "default_mode": "light",
+          "mode_metadata": {
+            "light": {
+              "color_scheme": "light",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.4",
+          "extends": "@mesh/windows-xp:luna",
+          "recommends": {
+            "composition": "@mesh/windows-xp-desktop",
+            "fonts": [
+              "Tahoma",
+              "DejaVu Sans Condensed",
+              "DejaVu Sans",
+              "Noto Sans"
+            ],
+            "icons": [
+              "OneUI-light",
+              "Papirus-Light",
+              "breeze"
+            ],
+            "compositor_glass": false
+          }
+        },
+        {
+          "id": "zune",
+          "label": "Windows XP Zune",
+          "modes": {
+            "light": "zune.css"
+          },
+          "default_mode": "light",
+          "mode_metadata": {
+            "light": {
+              "color_scheme": "light",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.4",
+          "extends": "@mesh/windows-xp:luna",
+          "recommends": {
+            "composition": "@mesh/windows-xp-desktop",
+            "fonts": [
+              "Tahoma",
+              "DejaVu Sans Condensed",
+              "DejaVu Sans",
+              "Noto Sans"
+            ],
+            "icons": [
+              "OneUI-light",
+              "Papirus-Light",
+              "breeze"
+            ],
+            "compositor_glass": false
+          }
+        },
+        {
+          "id": "embedded",
+          "label": "Windows XP Embedded",
+          "modes": {
+            "light": "embedded.css"
+          },
+          "default_mode": "light",
+          "mode_metadata": {
+            "light": {
+              "color_scheme": "light",
+              "contrast": "normal"
+            }
+          },
+          "tokenContract": "1.4",
+          "extends": "@mesh/windows-xp:luna",
+          "recommends": {
+            "composition": "@mesh/windows-xp-desktop",
+            "fonts": [
+              "Tahoma",
+              "DejaVu Sans Condensed",
+              "DejaVu Sans",
+              "Noto Sans"
+            ],
+            "icons": [
+              "OneUI-light",
+              "Papirus-Light",
+              "breeze"
+            ],
+            "compositor_glass": false
+          }
+        }
+      ]
+    }
+  }
+}
