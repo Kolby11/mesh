@@ -295,7 +295,9 @@ exclusive-zone layer surfaces on that output as
 output extent as `surface.work_area` (`{ width, height }`, absent until an
 output is resolved): a read-only global the host republishes when placement,
 output geometry, or exclusive zones on that output change (`surface.output` is
-absent until one is resolved). Effects run again when it is republished. Each entry in `mesh.settings` `outputs.connected`
+absent until one is resolved). Effects run again when it is republished to a
+component that has read the global; one that never has is not rendered for it.
+Each entry in `mesh.settings` `outputs.connected`
 carries the same per-output `safe_area` and `work_area`; during a profile
 switch it keeps the previous insets until the outgoing surfaces have retired. `@mesh/monitor-identify`
 is the shipped example: Settings › Display › Identify shows it for three seconds

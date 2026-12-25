@@ -473,8 +473,9 @@ of restarting. The previous profile's surfaces stay mapped until every visible
 new surface has painted (at most 800 ms), then hide through the
 `.mesh-profile-exiting` class (opacity 0 in the platform stylesheet; themes
 such as `liquid-glass` add a 240 ms fade) and retire, so the desktop never
-shows a gap between the two shells. Until they retire they paint with the
-theme and icon registry they were mounted with; an icon lookup they queue
+shows a gap between the two shells. Until they retire they receive no
+settings, service or placement updates, so they do not rebuild ahead of the new
+surfaces, and they paint with the theme and icon registry they were mounted with; an icon lookup they queue
 binds that registry when queued, so a worker that runs it after they retire
 does not resolve against the new profile's. Durable service-owned data remains shared while
 configuration is profile-scoped.
