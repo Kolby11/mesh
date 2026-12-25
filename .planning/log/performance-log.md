@@ -1,5 +1,27 @@
 # MESH Performance Log
 
+## 2026-12-25 — Default applications are read once, not once per type
+
+`perf-core` · area: `@mesh/xdg-default-apps`, startup
+
+The provider ran `xdg-mime query default` for each of eight types. Each run is a
+shell script that starts dozens of processes; they held a quarter of all CPU
+samples taken while the `desk` profile started. One script now reads the same
+association files in the same order. `xdg-mime` still answers a type whose entry
+is not directly in an applications directory, or when the script fails.
+
+The eight queries alone: 990 ms wall and 1460 ms CPU → 10 ms wall. Startup,
+release build of `5ee385e5e`, headless sway 1920x1080 scale 1, `desk`, provider
+versions in turn three times, CPU at 84–95 °C with renders running: CPU of
+finished child processes 2270–3380 → 1200–1870 ms. The shell's own CPU
+(3200–4540 → 3620–4490 ms) and the time until hidden surfaces are prewarmed
+(2045–2232 → 2152–2570 ms) did not improve.
+
+Compared with the real `xdg-mime` over six desktop and menu-prefix combinations
+of a constructed XDG tree (missing entries, uninstalled commands, vendor
+directories, per-desktop lists, caches): the same answer or a hand-over to
+`xdg-mime` in every case.
+
 ## 2026-12-25 — Theme details no longer rebuild the theme payload per page
 
 `perf-core` · area: `mesh.theme` details, startup
