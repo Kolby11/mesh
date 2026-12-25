@@ -418,20 +418,8 @@ pub(super) fn scan_sources(dir: &Path, extension: &str) -> ScannedSources {
     if root_metadata.file_type().is_symlink() || !root_metadata.is_dir() {
         return results;
     }
-    let Ok(root) = std::fs::canonicalize(dir) else {
-        return results;
-    };
-    let mut visited = std::collections::HashSet::new();
     let mut budget = ScanBudget::default();
-    scan_files_recursive_into(
-        dir,
-        0,
-        &root,
-        extension,
-        &mut visited,
-        &mut budget,
-        &mut results,
-    );
+    scan_files_recursive_into(dir, 0, extension, &mut budget, &mut results);
     if budget.entries_exhausted {
         budget.reject(
             &mut results,
@@ -453,21 +441,15 @@ pub(super) fn scan_sources(dir: &Path, extension: &str) -> ScannedSources {
     results
 }
 
+/// Links are skipped, so the walk stays under its root and meets each
+/// directory once.
 fn scan_files_recursive_into(
     dir: &Path,
     depth: usize,
-    root: &Path,
     extension: &str,
-    visited: &mut std::collections::HashSet<PathBuf>,
     budget: &mut ScanBudget,
     results: &mut ScannedSources,
 ) {
-    let Ok(canonical) = std::fs::canonicalize(dir) else {
-        return;
-    };
-    if !canonical.starts_with(root) || !visited.insert(canonical) {
-        return;
-    }
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -495,7 +477,7 @@ fn scan_files_recursive_into(
                 );
                 continue;
             }
-            scan_files_recursive_into(&path, depth + 1, root, extension, visited, budget, results);
+            scan_files_recursive_into(&path, depth + 1, extension, budget, results);
         } else if metadata.is_file() && path.extension().and_then(|e| e.to_str()) == Some(extension)
         {
             if budget.files >= MAX_MODULE_SOURCE_FILES {

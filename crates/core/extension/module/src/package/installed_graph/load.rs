@@ -597,28 +597,15 @@ pub(in crate::package) fn discover_module_dirs_reporting(
         ));
         return discovered;
     }
-    let root = match std::fs::canonicalize(modules_dir) {
-        Ok(root) => root,
-        Err(error) => {
-            discovered
-                .skipped
-                .push((modules_dir.to_path_buf(), error.to_string()));
-            return discovered;
-        }
-    };
-    let mut visited = std::collections::HashSet::new();
-    discover_module_dirs_into(modules_dir, &root, &mut visited, &mut discovered);
+    discover_module_dirs_into(modules_dir, &mut discovered);
     discovered.dirs.sort();
     discovered.skipped.sort();
     discovered
 }
 
-fn discover_module_dirs_into(
-    dir: &Path,
-    root: &Path,
-    visited: &mut std::collections::HashSet<PathBuf>,
-    discovered: &mut DiscoveredModuleDirs,
-) {
+/// Links are refused before anything descends through them, so the walk stays
+/// under `modulesDir` and meets each directory once.
+fn discover_module_dirs_into(dir: &Path, discovered: &mut DiscoveredModuleDirs) {
     let mut skip = |reason: String| discovered.skipped.push((dir.to_path_buf(), reason));
     let metadata = match std::fs::symlink_metadata(dir) {
         Ok(metadata) => metadata,
@@ -628,13 +615,6 @@ fn discover_module_dirs_into(
         return skip("symlinks under modulesDir are not followed".into());
     }
     if !metadata.is_dir() {
-        return;
-    }
-    let canonical = match std::fs::canonicalize(dir) {
-        Ok(canonical) => canonical,
-        Err(error) => return skip(error.to_string()),
-    };
-    if !canonical.starts_with(root) || !visited.insert(canonical) {
         return;
     }
     let module_json = dir.join("module.json");
@@ -669,7 +649,7 @@ fn discover_module_dirs_into(
         let path = entry.path();
         match entry.file_type() {
             Ok(file_type) if file_type.is_dir() || file_type.is_symlink() => {
-                discover_module_dirs_into(&path, root, visited, discovered);
+                discover_module_dirs_into(&path, discovered);
             }
             Ok(_) => {}
             Err(error) => discovered.skipped.push((path, error.to_string())),

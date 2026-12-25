@@ -625,18 +625,32 @@ const DIGEST_MEMO_SETTLE: std::time::Duration = std::time::Duration::from_secs(2
 /// digests, so a bound below that count evicts each entry before its reuse.
 const DIGEST_MEMO_ENTRIES: usize = 16 * 1024;
 
+/// Device and inode of a module root: one module reached through different
+/// spellings of its path shares an entry. A reused inode is caught by the
+/// stamps.
+type RootId = (u64, u64);
+
 struct DigestMemoEntry {
     stamps: Vec<FileStamp>,
     digest: String,
 }
 
 static DIGEST_MEMO: std::sync::Mutex<
-    Option<std::collections::HashMap<(PathBuf, Option<String>), DigestMemoEntry>>,
+    Option<std::collections::HashMap<(RootId, Option<String>), DigestMemoEntry>>,
 > = std::sync::Mutex::new(None);
 
 #[cfg(test)]
 thread_local! {
     static DIGEST_FULL_COMPUTATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn root_id(root: &Path) -> Result<RootId, ModuleManifestError> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = fs::metadata(root).map_err(|source| ModuleManifestError::Io {
+        path: root.to_path_buf(),
+        source,
+    })?;
+    Ok((metadata.dev(), metadata.ino()))
 }
 
 fn mtime_nanos(metadata: &fs::Metadata) -> i128 {
@@ -724,12 +738,7 @@ fn module_tree_digest_excluding(
             is_executable(&metadata),
         ));
     }
-    // One module reached through different spellings of its path (`..`
-    // segments, symlinks) shares one entry.
-    let key = (
-        root.canonicalize().unwrap_or_else(|_| root.to_path_buf()),
-        excluded.map(str::to_owned),
-    );
+    let key = (root_id(root)?, excluded.map(str::to_owned));
     if let Ok(memo) = DIGEST_MEMO.lock()
         && let Some(entry) = memo.as_ref().and_then(|memo| memo.get(&key))
         && entry.stamps == stamps
