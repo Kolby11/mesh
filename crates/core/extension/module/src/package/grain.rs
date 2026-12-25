@@ -1,6 +1,6 @@
 //! Module grain report: how the installed modules are cut and shared.
 //!
-//! It measures the symptoms the grain rule names (spec 02 §5.1): modules
+//! It measures the symptoms the grain rule names (spec 02 §5.4): modules
 //! only one other module consumes, UI modules rooted by a single composition,
 //! wide capability requests, and domain interfaces read without a shared
 //! model. It is advisory; nothing here changes loading.

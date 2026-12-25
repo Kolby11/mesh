@@ -11,6 +11,7 @@ mesh = {
     log = { warn = function(m) logs[#logs+1] = m end, info = noop, debug = noop, error = noop },
     json = { decode = function(v) return v end, encode = function(v) return v end },
     config = function() return config_value end,
+    diagnostics = { healthy = noop, degraded = noop, unavailable = noop },
     service = { set_poll_interval = function(ms) interval = ms end, payload = function() return payload_value end,
         has_consumers = function() return consumers end, can_exec = function() return true end, has_capability = function() return false end },
 }

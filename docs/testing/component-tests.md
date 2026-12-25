@@ -74,6 +74,7 @@ A test file may `require` only `"mesh.test"` and the libraries its module provid
 | `h.service(interface, state)` | Merges `state` into the stand-in's state and publishes it. A completed call to a method whose contract declares a `stateBinding` also updates the bound field (from the argument, or toggled), as the shell's optimistic path does for a real provider. Fields you never set read their contract defaults; `available` is `true` once the stand-in has published. To remove a field, set it to `h.none` (a Luau table cannot hold `nil`). |
 | `h.emit(interface, event, payload)` | Delivers an interface event. |
 | `h.reply(interface, method, result)` | Answers later calls of that method with `result` instead of `{ ok = true }`. |
+| `h.health(module_id, report)` | Sets what an installed module reports about its own health, as its provider would through `mesh.diagnostics`: `{ state = "healthy" \| "degraded" \| "unavailable", reason?, fix_suggestion?, degraded_features?, recoverable? }`. The real `mesh.diagnostics` then lists it under `modules`. |
 | `h.advance(ms)` | Moves held time forward, rendering each 16 ms frame. |
 | `h.expect(value)` | Starts an expectation (below). |
 

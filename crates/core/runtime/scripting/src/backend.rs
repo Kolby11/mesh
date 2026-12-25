@@ -33,7 +33,7 @@ pub use exec_stream::{
 pub use host_sources::{
     SOCKET_CAPABILITY, WATCH_CAPABILITY, WATCH_MODIFIED_LINE, socket_stream_program, watch_program,
 };
-pub use runtime::{BackendScriptContext, BackendScriptEvent, BackendTaskRun};
+pub use runtime::{BackendScriptContext, BackendScriptEvent, BackendTaskRun, HEALTH_REPORT_EVENT};
 pub use state::BackendState;
 
 #[cfg(test)]

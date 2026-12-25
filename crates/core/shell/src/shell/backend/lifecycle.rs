@@ -289,6 +289,7 @@ impl Shell {
         shell_owned: bool,
     ) {
         self.invalidate_debug_snapshot_cache();
+        self.module_health.mark_dirty();
         let is_failure = matches!(
             status,
             BackendRuntimeStatus::InvalidManifest
@@ -669,41 +670,15 @@ impl Shell {
             }
         }
 
-        let health_event = ServiceEvent::InterfaceEvent {
-            service: interface.to_string(),
-            source_module: provider_id.to_string(),
-            name: "health".to_string(),
-            payload: serde_json::json!({
-                "interface": interface,
-                "provider_id": provider_id,
-                "state": health_state,
-                "reason": message,
-                "recoverable": recoverable,
-            }),
-        };
-        let health_transition_changed =
-            self.latest_service_health
-                .get(interface)
-                .is_none_or(|previous| {
-                    self.latest_service_health_identities
-                        .get(interface)
-                        .is_none_or(|previous_identity| *previous_identity != identity)
-                        || backend_health_transition_changed(previous, &health_event)
-                });
-        self.latest_service_health
-            .insert(interface.to_string(), health_event.clone());
-        self.latest_service_health_identities
-            .insert(interface.to_string(), identity);
-        if deliver && health_transition_changed {
-            match self.deliver_service_event(&health_event) {
-                Ok(requests) => self.enqueue_effects(requests),
-                Err(error) => tracing::warn!(
-                    interface,
-                    provider_id,
-                    "failed to deliver backend health transition: {error}"
-                ),
-            }
-        }
+        self.publish_interface_health(
+            interface,
+            provider_id,
+            identity,
+            health_state,
+            recoverable,
+            message,
+            deliver,
+        );
     }
 
     pub(in crate::shell) fn stop_backend_runtime(&mut self, interface: &str) {
@@ -1485,32 +1460,6 @@ impl Shell {
             }
         }
     }
-}
-
-fn backend_health_transition_changed(previous: &ServiceEvent, next: &ServiceEvent) -> bool {
-    let (
-        ServiceEvent::InterfaceEvent {
-            service: previous_service,
-            source_module: previous_source,
-            name: previous_name,
-            payload: previous_payload,
-        },
-        ServiceEvent::InterfaceEvent {
-            service: next_service,
-            source_module: next_source,
-            name: next_name,
-            payload: next_payload,
-        },
-    ) = (previous, next)
-    else {
-        return true;
-    };
-
-    previous_service != next_service
-        || previous_source != next_source
-        || previous_name != next_name
-        || previous_payload.get("state") != next_payload.get("state")
-        || previous_payload.get("recoverable") != next_payload.get("recoverable")
 }
 
 async fn await_backend_task(task: JoinHandle<()>, role: &str) {

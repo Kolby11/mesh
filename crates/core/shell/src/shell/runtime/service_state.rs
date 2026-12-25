@@ -1074,6 +1074,10 @@ impl Shell {
         payload: serde_json::Value,
         generation: u64,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        if name == mesh_core_scripting::HEALTH_REPORT_EVENT {
+            self.record_provider_health_report(&interface, identity, &payload);
+            return Ok(VecDeque::new());
+        }
         if generation != 0
             && !self
                 .backend_runtimes

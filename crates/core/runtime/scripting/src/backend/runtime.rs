@@ -65,6 +65,8 @@ const STORAGE_RETRY_INTERVAL: std::time::Duration = std::time::Duration::from_se
 /// - `mesh.service.has_capability(name)` — check whether the module was granted a capability
 /// - `mesh.service.can_exec(program, args)` — check the canonical executable policy
 /// - `mesh.service.has_consumers()` — whether anything consumes the interface now
+/// - `mesh.diagnostics.healthy()` / `degraded(reason, details?)` / `unavailable(reason, details?)`
+///   — report the provider's own health (spec 02 §5)
 /// - `mesh.log(level, msg)` / `mesh.log.debug(msg)` / `mesh.log.info(msg)` / `mesh.log.warn(msg)` / `mesh.log.error(msg)`
 pub struct BackendScriptContext {
     module_id: String,
@@ -149,6 +151,16 @@ pub struct BackendScriptEvent {
     pub identity: mesh_core_runtime::BackendIdentity,
 }
 
+/// Name under which a provider's own health report travels the interface
+/// event queue, so it keeps its place between state publications and carries
+/// the runtime's identity. The colon keeps it out of the contract event
+/// namespace; the shell consumes it and never delivers it to components.
+pub const HEALTH_REPORT_EVENT: &str = "mesh:health";
+
+const MAX_HEALTH_TEXT_BYTES: usize = 512;
+const MAX_HEALTH_FEATURES: usize = 16;
+const MAX_HEALTH_FEATURE_BYTES: usize = 64;
+
 /// Registry slot for the compiled `on_stream_line` batch adapter.
 const STREAM_LINE_ADAPTER: &str = "mesh.backend.stream_line_adapter";
 
@@ -167,6 +179,9 @@ struct BackendRuntime {
     poll_interval_ms: u64,
     pending_emit: Option<BackendState>,
     pending_events: Vec<BackendScriptEvent>,
+    /// The last health report handed to the bridge. A provider that repeats
+    /// its report on every poll must not wake the shell each time.
+    last_health_report: Option<JsonValue>,
     current_payload: JsonValue,
     storage_diagnostics: Vec<String>,
 }
@@ -342,6 +357,7 @@ impl BackendScriptContext {
             poll_interval_ms: 1000,
             pending_emit: None,
             pending_events: Vec::new(),
+            last_health_report: None,
             current_payload: JsonValue::Null,
             storage_diagnostics,
         }));
@@ -1479,13 +1495,26 @@ impl BackendScriptContext {
     }
 
     pub fn drain_events(&self) -> Vec<BackendScriptEvent> {
-        let events = std::mem::take(&mut self.runtime.lock().unwrap().pending_events);
+        let mut runtime = self.runtime.lock().unwrap();
+        let mut events = std::mem::take(&mut runtime.pending_events);
         let bytes = events
             .iter()
             .map(BackendScriptEvent::queued_output_bytes)
             .sum();
         self.policy.budget().release_event(events.len());
         release_side_effect(&self.policy.budget(), events.len(), bytes);
+        if events.iter().any(|event| event.name == HEALTH_REPORT_EVENT) {
+            events.retain(|event| {
+                if event.name != HEALTH_REPORT_EVENT {
+                    return true;
+                }
+                let changed = runtime.last_health_report.as_ref() != Some(&event.payload);
+                if changed {
+                    runtime.last_health_report = Some(event.payload.clone());
+                }
+                changed
+            });
+        }
         events
     }
 
@@ -1562,6 +1591,16 @@ impl BackendScriptContext {
         self.install_http_api(&mesh)?;
         self.install_config_api(&mesh)?;
         self.install_log_api(&mesh)?;
+        install_health_report_api(
+            self.lua_ref()?,
+            &mesh,
+            self.module_id.clone(),
+            Arc::clone(&self.runtime),
+            self.policy.budget(),
+            self.generation,
+            Arc::clone(&self.backend_identity),
+            Arc::clone(&self.host_side_effects_enabled),
+        )?;
         self.install_blob_api(&mesh)?;
         self.install_frame_api(&mesh)?;
         let task = crate::context::tasks::create_task_library(self.lua_ref()?, &self.tasks)?;
@@ -2924,4 +2963,155 @@ fn dispatch_backend_event_subscribers(subscribers: &Table, payload: LuaValue, ev
             );
         }
     }
+}
+
+fn bounded_health_text(text: &str, limit: usize) -> String {
+    if text.len() <= limit {
+        return text.to_string();
+    }
+    let mut end = limit;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].to_string()
+}
+
+fn health_report_payload(
+    module_id: &str,
+    state: &str,
+    reason: Option<String>,
+    details: Option<Table>,
+) -> mlua::Result<JsonValue> {
+    let mut fix_suggestion = None;
+    let mut features = Vec::new();
+    let mut recoverable = true;
+    if let Some(details) = details {
+        for pair in details.pairs::<String, LuaValue>() {
+            let (key, value) = pair?;
+            match (key.as_str(), value) {
+                ("fix_suggestion", LuaValue::String(text)) => {
+                    fix_suggestion =
+                        Some(bounded_health_text(&text.to_str()?, MAX_HEALTH_TEXT_BYTES));
+                }
+                ("features", LuaValue::Table(list)) => {
+                    for feature in list.sequence_values::<String>() {
+                        if features.len() == MAX_HEALTH_FEATURES {
+                            break;
+                        }
+                        features.push(bounded_health_text(&feature?, MAX_HEALTH_FEATURE_BYTES));
+                    }
+                }
+                ("recoverable", LuaValue::Boolean(value)) => recoverable = value,
+                ("fix_suggestion" | "features" | "recoverable", _) => {
+                    return Err(mlua::Error::runtime(format!(
+                        "mesh.diagnostics.{state}: detail '{key}' has the wrong type"
+                    )));
+                }
+                _ => {
+                    return Err(mlua::Error::runtime(format!(
+                        "mesh.diagnostics.{state}: unknown detail '{key}'; expected fix_suggestion, features or recoverable"
+                    )));
+                }
+            }
+        }
+    }
+    Ok(serde_json::json!({
+        "module_id": module_id,
+        "state": state,
+        "reason": reason.map(|reason| bounded_health_text(&reason, MAX_HEALTH_TEXT_BYTES)),
+        "fix_suggestion": fix_suggestion,
+        "degraded_features": features,
+        "recoverable": recoverable,
+    }))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn install_health_report_api(
+    lua: &Lua,
+    mesh: &Table,
+    module_id: String,
+    runtime: Arc<Mutex<BackendRuntime>>,
+    resources: crate::policy::ResourceBudget,
+    generation: u64,
+    backend_identity: Arc<RwLock<mesh_core_runtime::BackendIdentity>>,
+    host_side_effects_enabled: Arc<AtomicBool>,
+) -> mlua::Result<()> {
+    let diagnostics = lua.create_table()?;
+    for state in ["healthy", "degraded", "unavailable"] {
+        let module_id = module_id.clone();
+        let runtime = Arc::clone(&runtime);
+        let resources = resources.clone();
+        let backend_identity = Arc::clone(&backend_identity);
+        let host_side_effects_enabled = Arc::clone(&host_side_effects_enabled);
+        diagnostics.set(
+            state,
+            lua.create_function(
+                move |_lua, (reason, details): (Option<String>, Option<Table>)| {
+                    require_started(&host_side_effects_enabled)?;
+                    let reason = reason.filter(|reason| !reason.trim().is_empty());
+                    if state == "healthy" {
+                        if reason.is_some() || details.is_some() {
+                            return Err(mlua::Error::runtime(
+                                "mesh.diagnostics.healthy takes no arguments",
+                            ));
+                        }
+                    } else if reason.is_none() {
+                        return Err(mlua::Error::runtime(format!(
+                            "mesh.diagnostics.{state} expects a reason"
+                        )));
+                    }
+                    let payload = health_report_payload(&module_id, state, reason, details)?;
+                    let mut runtime = runtime.lock().unwrap();
+                    // Only the newest queued report matters, and replacing it
+                    // keeps a provider that reports in a loop inside its
+                    // event budget.
+                    if let Some(queued) = runtime
+                        .pending_events
+                        .iter_mut()
+                        .rev()
+                        .find(|event| event.name == HEALTH_REPORT_EVENT)
+                    {
+                        let replacement = BackendScriptEvent {
+                            payload,
+                            ..queued.clone()
+                        };
+                        resources.release_queued_output(queued.queued_output_bytes());
+                        if let Err(error) =
+                            resources.reserve_queued_output(replacement.queued_output_bytes())
+                        {
+                            // The queued report keeps its place and its charge.
+                            let _ = resources.reserve_queued_output(queued.queued_output_bytes());
+                            return Err(mlua::Error::external(error.to_string()));
+                        }
+                        *queued = replacement;
+                        return Ok(());
+                    }
+                    resources
+                        .reserve_event()
+                        .map_err(|error| mlua::Error::external(error.to_string()))?;
+                    let output_bytes = BackendScriptEvent {
+                        name: HEALTH_REPORT_EVENT.to_string(),
+                        payload: payload.clone(),
+                        generation,
+                        identity: mesh_core_runtime::BackendIdentity::default(),
+                    }
+                    .queued_output_bytes();
+                    if let Err(error) = reserve_side_effect(&resources, output_bytes) {
+                        resources.release_event(1);
+                        return Err(mlua::Error::external(error));
+                    }
+                    runtime.pending_events.push(BackendScriptEvent {
+                        name: HEALTH_REPORT_EVENT.to_string(),
+                        payload,
+                        generation,
+                        identity: *backend_identity
+                            .read()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+                    });
+                    Ok(())
+                },
+            )?,
+        )?;
+    }
+    mesh.set("diagnostics", diagnostics)
 }

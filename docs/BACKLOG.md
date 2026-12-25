@@ -143,7 +143,9 @@ October log.
       `headless-shell click-text` needs a raw `tree.find` ([11 §3.1](spec/11-automation-ipc.md))
       returning output-space geometry; the shell knows surface-local bounds but not where the
       compositor placed layer surfaces (anchors, margins, exclusive zones) or popups.
-- [ ] **Module health record:** implement the three-state health record, `module.health` events and the `mesh.diagnostics.healthy()/degraded()` runtime reports of [02 §5](spec/02-installation.md#5-health); `mesh.diagnostics` publishes only issue records so far.
+- [ ] **Module health, the rest of [02 §5](spec/02-installation.md#5-health):** the install-time probe, a `mesh-shell doctor` report over the health records, probes of native libraries, fonts and binary versions, and `unsupported_operation` reporting `degraded`. The runtime record, reports and re-checks are shipped.
+- [ ] **Health reports from frontend components:** `mesh.diagnostics.healthy()/degraded()/unavailable()` exists for backend providers only; a component's health comes from supervision. Needs a typed frontend effect through the ABI and a report that ends with the instance.
+- [ ] **Refresh graph findings after a dependency returns:** the committed graph keeps its build-time `missing_required_binary` diagnostics, so the debug inspector's graph view and `unmet_backend_requirement` statuses stay stale until the next graph commit; module health itself follows the probe.
 - [ ] **Hot reload after a manifest gains an interface:** merging the widget board (new
       `mesh.system` read and capability) into a running shell raised a "frontend runtime
       @mesh/glass-widgets#default" diagnostic on the live desktop; a fresh start loads it cleanly.

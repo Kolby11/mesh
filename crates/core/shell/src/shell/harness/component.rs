@@ -873,6 +873,21 @@ impl ComponentHarness {
         self.settle()
     }
 
+    /// Set what `module_id` reports about its own health, as its provider
+    /// would through `mesh.diagnostics.degraded()` and its siblings.
+    pub fn set_module_health(
+        &mut self,
+        module_id: &str,
+        report: serde_json::Value,
+    ) -> Result<(), HarnessError> {
+        if !self.shell.set_stand_in_health_report(module_id, report) {
+            return Err(HarnessError::Setup(format!(
+                "health report for {module_id} needs an installed module and a state of healthy, degraded or unavailable"
+            )));
+        }
+        self.settle()
+    }
+
     /// Diagnostics the module under test raised, active ones only.
     pub fn diagnostics(&self) -> Vec<mesh_core_diagnostics::DiagnosticIssue> {
         self.shell

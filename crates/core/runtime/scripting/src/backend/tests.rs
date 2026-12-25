@@ -8035,3 +8035,119 @@ fn bundled_providers_pass_their_mocked_host_checks() {
             .unwrap_or_else(|error| panic!("{provider} {check}: {error}"));
     }
 }
+
+#[test]
+fn health_reports_queue_only_changes_and_keep_the_newest() {
+    let mut ctx = BackendScriptContext::new("@test/backend");
+    ctx.load_script(
+        r#"
+polls = 0
+function start(self)
+end
+
+function on_poll(self)
+    polls += 1
+    if polls < 3 then
+        mesh.diagnostics.unavailable("superseded before it is drained")
+        mesh.diagnostics.degraded("playerctl is not installed", {
+            fix_suggestion = "Install playerctl",
+            features = { "seek" },
+        })
+    else
+        mesh.diagnostics.healthy()
+    end
+end
+"#,
+    )
+    .unwrap();
+
+    ctx.run_poll().unwrap();
+    let events = ctx.drain_events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].name, crate::HEALTH_REPORT_EVENT);
+    assert_eq!(
+        events[0].payload,
+        serde_json::json!({
+            "module_id": "@test/backend",
+            "state": "degraded",
+            "reason": "playerctl is not installed",
+            "fix_suggestion": "Install playerctl",
+            "degraded_features": ["seek"],
+            "recoverable": true,
+        })
+    );
+
+    ctx.run_poll().unwrap();
+    assert!(ctx.drain_events().is_empty(), "an unchanged report is not sent again");
+
+    ctx.run_poll().unwrap();
+    let events = ctx.drain_events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].payload["state"], "healthy");
+    assert_eq!(events[0].payload["reason"], serde_json::Value::Null);
+}
+
+#[test]
+fn health_reports_reject_malformed_calls() {
+    for call in [
+        "mesh.diagnostics.degraded()",
+        "mesh.diagnostics.unavailable('  ')",
+        "mesh.diagnostics.healthy('fine')",
+        "mesh.diagnostics.degraded('x', { fix = 'y' })",
+        "mesh.diagnostics.degraded('x', { features = 'seek' })",
+    ] {
+        let mut ctx = BackendScriptContext::new("@test/backend");
+        ctx.load_script(&format!(
+            "function start(self)\nend\nfunction on_poll(self)\n{call}\nend"
+        ))
+        .unwrap();
+        assert!(ctx.run_poll().is_err(), "{call} must be rejected");
+        assert!(ctx.drain_events().is_empty());
+    }
+}
+
+#[test]
+fn bundled_pipewire_backend_reports_a_silent_daemon_and_a_missing_monitor() {
+    let script = bundled_backend_script("../../../../modules/backend/pipewire-audio/src/main.luau");
+    let mut ctx = BackendScriptContext::new("@mesh/pipewire-audio");
+    ctx.load_script(&script).unwrap();
+    ctx.ensure_lua()
+        .unwrap()
+        .load(
+            r#"
+daemon_up = false
+mesh.exec_stream = function() return false end
+mesh.exec = function(_program, _args)
+    if daemon_up then
+        return { success = true, stdout = "Volume: 0.50", stderr = "", code = 0 }
+    end
+    return { success = false, stdout = "", stderr = "Could not connect to PipeWire", code = 1 }
+end
+"#,
+        )
+        .exec()
+        .unwrap();
+    let report = |ctx: &mut BackendScriptContext| {
+        ctx.drain_events()
+            .into_iter()
+            .rev()
+            .find(|event| event.name == crate::HEALTH_REPORT_EVENT)
+            .map(|event| event.payload)
+    };
+
+    ctx.call_init().unwrap();
+    ctx.run_poll().unwrap();
+    let payload = report(&mut ctx).expect("a silent daemon is reported");
+    assert_eq!(payload["state"], "unavailable");
+    assert_eq!(payload["reason"], "PipeWire did not answer wpctl");
+    assert!(payload["fix_suggestion"].as_str().unwrap().contains("systemctl --user start"));
+
+    ctx.run_poll().unwrap();
+    assert!(report(&mut ctx).is_none(), "the same state is not reported twice");
+
+    ctx.ensure_lua().unwrap().load("daemon_up = true").exec().unwrap();
+    ctx.run_poll().unwrap();
+    let payload = report(&mut ctx).expect("the daemon's return is reported");
+    assert_eq!(payload["state"], "degraded");
+    assert_eq!(payload["degraded_features"], serde_json::json!(["live-updates"]));
+}

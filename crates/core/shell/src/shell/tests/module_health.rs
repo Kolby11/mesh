@@ -1,0 +1,385 @@
+use super::backend_lifecycle::{AUDIO_INTERFACE, AUDIO_PRIMARY, supervised_audio_shell};
+use super::common::*;
+use super::*;
+use crate::shell::module_health::{DEGRADED_RECHECK, UNAVAILABLE_RECHECK};
+use mesh_core_diagnostics::DIAGNOSTICS_INTERFACE;
+use mesh_core_module::manifest::BinaryDependency;
+use mesh_core_module::{ModuleHealthRecord, ModuleHealthState, module_health_revision};
+use mesh_core_scripting::HEALTH_REPORT_EVENT;
+
+fn published(shell: &mut Shell) -> serde_json::Value {
+    let requests = shell.sync_diagnostics_service_state().unwrap();
+    shell.enqueue_effects(requests);
+    shell
+        .latest_service_state
+        .get(DIAGNOSTICS_INTERFACE)
+        .map(|latest| (*latest.state).clone())
+        .expect("mesh.diagnostics state was published")
+}
+
+/// The audio provider's record and the audio interface's, when listed. The
+/// test graph's other modules may be unhealthy on the machine running it.
+fn audio_health(state: &serde_json::Value) -> (Option<serde_json::Value>, Option<serde_json::Value>) {
+    let find = |list: &str, key: &str, value: &str| {
+        state[list]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|record| record[key] == value)
+            .cloned()
+    };
+    (
+        find("modules", "module_id", AUDIO_PRIMARY),
+        find("interfaces", "interface", AUDIO_INTERFACE),
+    )
+}
+
+fn report(shell: &mut Shell, identity: mesh_core_backend::BackendIdentity, body: serde_json::Value) {
+    let mut payload = serde_json::json!({
+        "module_id": AUDIO_PRIMARY,
+        "reason": null,
+        "fix_suggestion": null,
+        "degraded_features": [],
+        "recoverable": true,
+    });
+    payload
+        .as_object_mut()
+        .unwrap()
+        .extend(body.as_object().unwrap().clone());
+    shell
+        .broadcast_backend_interface_event_at_identity(
+            AUDIO_INTERFACE.into(),
+            AUDIO_PRIMARY.into(),
+            identity,
+            HEALTH_REPORT_EVENT.into(),
+            payload,
+            0,
+        )
+        .unwrap();
+}
+
+fn mark_running(shell: &mut Shell) {
+    shell.record_backend_runtime_status(
+        AUDIO_INTERFACE.into(),
+        AUDIO_PRIMARY.into(),
+        BackendRuntimeStatus::Running,
+        "backend runtime ready".into(),
+    );
+}
+
+fn events_named(events: &Arc<Mutex<Vec<ServiceEvent>>>, wanted: &str) -> Vec<serde_json::Value> {
+    events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|event| match event {
+            ServiceEvent::InterfaceEvent { name, payload, .. } if name == wanted => {
+                Some(payload.clone())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_worst_layer_wins_and_dependencies_break_ties() {
+    let (_dir, mut module) = module_instance("@test/provider", None);
+    module.set_reported_health(Some(ModuleHealthRecord::degraded("no seek")));
+    assert_eq!(module.health().reason.as_deref(), Some("no seek"));
+
+    module.mark_degraded("a callback failed");
+    assert_eq!(module.health().reason.as_deref(), Some("a callback failed"));
+
+    module.set_static_health(ModuleHealthRecord::degraded("optional tool missing"));
+    assert_eq!(module.health().reason.as_deref(), Some("optional tool missing"));
+
+    module.set_reported_health(Some(ModuleHealthRecord::unavailable("daemon down", true)));
+    assert_eq!(module.health().state, ModuleHealthState::Unavailable);
+    assert_eq!(module.health().reason.as_deref(), Some("daemon down"));
+
+    module.mark_failed("crashed").unwrap();
+    assert_eq!(module.health().reason.as_deref(), Some("crashed"));
+
+    module.set_reported_health(None);
+    module.set_static_health(ModuleHealthRecord::healthy());
+    module.mark_running().unwrap();
+    assert_eq!(module.health().state, ModuleHealthState::Healthy);
+}
+
+#[test]
+fn a_layer_keeps_since_and_the_revision_until_it_changes() {
+    let (_dir, mut module) = module_instance("@test/provider", None);
+    module.set_reported_health(Some(ModuleHealthRecord::degraded("first")));
+    let since = module.reported_health.as_ref().unwrap().since;
+
+    std::thread::sleep(Duration::from_millis(5));
+    module.set_reported_health(Some(ModuleHealthRecord::degraded("first")));
+    assert_eq!(module.reported_health.as_ref().unwrap().since, since);
+
+    let revision = module_health_revision();
+    module.set_reported_health(Some(ModuleHealthRecord::degraded("second")));
+    assert_eq!(module.reported_health.as_ref().unwrap().since, since);
+    assert!(module_health_revision() > revision);
+
+    module.set_reported_health(Some(ModuleHealthRecord::unavailable("down", true)));
+    assert!(module.reported_health.as_ref().unwrap().since > since);
+}
+
+#[test]
+fn a_provider_report_is_published_once_and_ends_with_its_runtime() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let (mut shell, _rx, _primary_dir, _fallback_dir) = supervised_audio_shell(&runtime);
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    shell.register_component(Box::new(RecordingComponent::new(Arc::clone(&seen))));
+    mark_running(&mut shell);
+    let first_identity = shell.backend_identity_for_interface(AUDIO_INTERFACE);
+
+    let state = published(&mut shell);
+    assert_eq!(state["modules"], serde_json::json!([]));
+    assert_eq!(state["interfaces"], serde_json::json!([]));
+    assert!(
+        shell.module_health_probe_deadline().is_none(),
+        "a healthy shell sets no health timer"
+    );
+
+    let degraded = serde_json::json!({
+        "state": "degraded",
+        "reason": "playerctl is not installed",
+        "fix_suggestion": "Install playerctl",
+        "degraded_features": ["seek"],
+    });
+    report(&mut shell, first_identity, degraded.clone());
+    let state = published(&mut shell);
+    let record = &state["modules"][0];
+    assert_eq!(record["module_id"], AUDIO_PRIMARY);
+    assert_eq!(record["state"], "degraded");
+    assert_eq!(record["reason"], "playerctl is not installed");
+    assert_eq!(record["fix_suggestion"], "Install playerctl");
+    assert_eq!(record["degraded_features"], serde_json::json!(["seek"]));
+    assert_eq!(record["recoverable"], true);
+    assert_eq!(state["unhealthy_count"], 1);
+    assert_eq!(state["interfaces"][0]["interface"], AUDIO_INTERFACE);
+    assert_eq!(state["interfaces"][0]["provider_id"], AUDIO_PRIMARY);
+    assert_eq!(state["interfaces"][0]["state"], "degraded");
+    let module_events = events_named(&seen, "ModuleHealth");
+    assert_eq!(module_events.len(), 1);
+    assert_eq!(module_events[0], *record);
+    let interface_events = events_named(&seen, "health");
+    assert_eq!(interface_events.last().unwrap()["state"], "degraded");
+    assert_eq!(
+        interface_events.last().unwrap()["reason"],
+        "playerctl is not installed"
+    );
+    assert_eq!(
+        events_named(&seen, "InterfaceHealth").last().unwrap()["state"],
+        "degraded"
+    );
+
+    // The same report again publishes nothing.
+    let revision = state["revision"].clone();
+    let health_events = interface_events.len();
+    report(&mut shell, first_identity, degraded);
+    let state = published(&mut shell);
+    assert_eq!(state["revision"], revision);
+    assert_eq!(events_named(&seen, "ModuleHealth").len(), 1);
+    assert_eq!(events_named(&seen, "health").len(), health_events);
+
+    // A new reason in the same state is a change that keeps `since`.
+    let since = state["modules"][0]["since"].clone();
+    report(
+        &mut shell,
+        first_identity,
+        serde_json::json!({ "state": "degraded", "reason": "playerctl stopped answering" }),
+    );
+    let state = published(&mut shell);
+    assert_eq!(state["modules"][0]["reason"], "playerctl stopped answering");
+    assert_eq!(state["modules"][0]["since"], since);
+    assert_eq!(events_named(&seen, "ModuleHealth").len(), 2);
+
+    // The provider restarts: its previous run's report no longer applies.
+    let (slot, _commands) = backend_runtime_slot(&runtime, AUDIO_INTERFACE, AUDIO_PRIMARY);
+    let second_identity = shell.next_backend_identity(AUDIO_INTERFACE, shell.activation_generation);
+    *slot.identity.write().unwrap() = second_identity;
+    shell.replace_backend_runtime(AUDIO_INTERFACE.into(), slot);
+    mark_running(&mut shell);
+    let state = published(&mut shell);
+    assert_eq!(state["modules"], serde_json::json!([]));
+    assert_eq!(state["interfaces"], serde_json::json!([]));
+    let module_events = events_named(&seen, "ModuleHealth");
+    assert_eq!(module_events.last().unwrap()["state"], "healthy");
+    assert_eq!(events_named(&seen, "health").last().unwrap()["state"], "healthy");
+
+    // A report still queued by the previous run is not adopted either.
+    report(
+        &mut shell,
+        first_identity,
+        serde_json::json!({ "state": "unavailable", "reason": "late" }),
+    );
+    assert_eq!(published(&mut shell)["modules"], serde_json::json!([]));
+
+    report(
+        &mut shell,
+        second_identity,
+        serde_json::json!({ "state": "unavailable", "reason": "daemon is not running" }),
+    );
+    let state = published(&mut shell);
+    assert_eq!(state["modules"][0]["state"], "unavailable");
+    assert_eq!(state["interfaces"][0]["state"], "unavailable");
+    report(&mut shell, second_identity, serde_json::json!({ "state": "healthy" }));
+    assert_eq!(published(&mut shell)["modules"], serde_json::json!([]));
+}
+
+/// The audio shell with its provider not running because `tool` is missing.
+fn blocked_audio_shell(
+    runtime: &Runtime,
+    tool: &Path,
+    optional: bool,
+) -> (
+    Shell,
+    mpsc::UnboundedReceiver<types::ShellMessage>,
+    tempfile::TempDir,
+    tempfile::TempDir,
+) {
+    let (mut shell, rx, primary_dir, fallback_dir) = supervised_audio_shell(runtime);
+    let module = shell.modules.get_mut(AUDIO_PRIMARY).unwrap();
+    Arc::make_mut(&mut module.manifest).dependencies.binaries = vec![BinaryDependency {
+        name: tool.display().to_string(),
+        version: None,
+        reason: Some("Talk to the test daemon.".into()),
+        optional,
+        packages: HashMap::from([("arch".to_string(), "test-tool".to_string())]),
+    }];
+    if !optional {
+        shell.backend_runtimes.remove(AUDIO_INTERFACE);
+        shell.record_backend_runtime_status(
+            AUDIO_INTERFACE.into(),
+            AUDIO_PRIMARY.into(),
+            BackendRuntimeStatus::MissingBinary,
+            "backend provider requires an unavailable binary".into(),
+        );
+    } else {
+        mark_running(&mut shell);
+    }
+    shell.module_health.request_load_probe();
+    (shell, rx, primary_dir, fallback_dir)
+}
+
+fn install_tool(tool: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::write(tool, "#!/bin/sh\n").unwrap();
+    fs::set_permissions(tool, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn a_returned_binary_starts_the_blocked_provider_under_supervision() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let tool = tools.path().join("test-tool");
+    let (mut shell, mut rx, _primary_dir, _fallback_dir) =
+        blocked_audio_shell(&runtime, &tool, false);
+
+    let state = published(&mut shell);
+    let (record, interface) = audio_health(&state);
+    let (record, interface) = (record.unwrap(), interface.unwrap());
+    assert_eq!(record["state"], "unavailable");
+    assert_eq!(record["recoverable"], true);
+    assert_eq!(record["missing"][0]["kind"], "binary");
+    assert_eq!(record["missing"][0]["name"], tool.display().to_string());
+    assert_eq!(record["missing"][0]["packages"]["arch"], "test-tool");
+    assert!(record["reason"].as_str().unwrap().contains("Talk to the test daemon."));
+    assert!(record["fix_suggestion"].as_str().unwrap().contains("arch: test-tool"));
+    assert_eq!(interface["state"], "unavailable");
+    assert_eq!(interface["missing"], record["missing"]);
+    let deadline = shell.module_health_probe_deadline().expect("a re-check is scheduled");
+    assert!(deadline <= Instant::now() + UNAVAILABLE_RECHECK);
+
+    // Still missing at the re-check: nothing starts and nothing is republished.
+    shell.module_health.make_rechecks_due();
+    assert_eq!(published(&mut shell)["revision"], state["revision"]);
+    assert!(!shell.pending_backend_runtimes.contains_key(AUDIO_INTERFACE));
+    assert!(shell.module_health_probe_deadline().is_some());
+
+    install_tool(&tool);
+    shell.module_health.make_rechecks_due();
+    published(&mut shell);
+    assert_eq!(
+        shell.pending_backend_runtimes[AUDIO_INTERFACE].slot.provider_id,
+        AUDIO_PRIMARY
+    );
+    let mut effects = VecDeque::new();
+    runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while shell.pending_backend_runtimes.contains_key(AUDIO_INTERFACE) {
+                let message = rx.recv().await.expect("backend lifecycle message");
+                shell.handle_shell_message(&mut effects, message).unwrap();
+            }
+        })
+        .await
+        .expect("the revived provider did not finish starting");
+    });
+    assert_eq!(
+        shell.backend_runtimes[AUDIO_INTERFACE].provider_id,
+        AUDIO_PRIMARY
+    );
+    assert_eq!(audio_health(&published(&mut shell)), (None, None));
+    assert!(
+        shell.module_health_probe_deadline().is_none(),
+        "the timer ends once nothing is missing"
+    );
+}
+
+#[test]
+fn a_returned_binary_does_not_lift_quarantine() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let tool = tools.path().join("test-tool");
+    let (mut shell, _rx, _primary_dir, _fallback_dir) = blocked_audio_shell(&runtime, &tool, false);
+    published(&mut shell);
+    shell
+        .backend_supervision
+        .entry(AUDIO_INTERFACE.into())
+        .or_default()
+        .quarantined_providers
+        .insert(AUDIO_PRIMARY.into());
+
+    install_tool(&tool);
+    shell.module_health.make_rechecks_due();
+    published(&mut shell);
+    assert!(!shell.pending_backend_runtimes.contains_key(AUDIO_INTERFACE));
+    assert!(!shell.backend_runtimes.contains_key(AUDIO_INTERFACE));
+}
+
+#[test]
+fn a_missing_optional_binary_degrades_and_is_rechecked_slowly() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let tool = tools.path().join("test-tool");
+    let (mut shell, _rx, _primary_dir, _fallback_dir) = blocked_audio_shell(&runtime, &tool, true);
+
+    let (record, interface) = audio_health(&published(&mut shell));
+    let (record, interface) = (record.unwrap(), interface.unwrap());
+    assert_eq!(record["state"], "degraded");
+    assert_eq!(record["missing"][0]["optional"], true);
+    assert_eq!(interface["state"], "degraded");
+    assert!(shell.backend_runtimes.contains_key(AUDIO_INTERFACE));
+    let deadline = shell.module_health_probe_deadline().unwrap();
+    assert!(deadline > Instant::now() + UNAVAILABLE_RECHECK);
+    assert!(deadline <= Instant::now() + DEGRADED_RECHECK);
+
+    install_tool(&tool);
+    shell.module_health.make_rechecks_due();
+    assert_eq!(audio_health(&published(&mut shell)), (None, None));
+    assert!(shell.module_health_probe_deadline().is_none());
+}

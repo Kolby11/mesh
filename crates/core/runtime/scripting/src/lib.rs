@@ -29,7 +29,8 @@ mod util;
 pub use backend::{
     BackendCommandArgument, BackendCommandRegistry, BackendCommandRun, BackendCommandSpec,
     BackendEventRegistry, BackendEventSpec, BackendScriptContext, BackendScriptError,
-    BackendScriptEvent, BackendState, BackendTaskRun, StreamEvent, StreamEventKind,
+    BackendScriptEvent, BackendState, BackendTaskRun, HEALTH_REPORT_EVENT, StreamEvent,
+    StreamEventKind,
     StreamExitStatus, StreamHandle, StreamId, StreamLine, StreamState, StreamStatus,
 };
 pub use context::{

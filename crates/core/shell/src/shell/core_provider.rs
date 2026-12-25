@@ -123,7 +123,7 @@ impl CoreServiceRegistry {
                 },
                 CoreServiceProvider {
                     interface: mesh_core_diagnostics::DIAGNOSTICS_INTERFACE,
-                    version: "1.0",
+                    version: "1.1",
                     base_module: "@mesh/diagnostics-interface",
                     provider_module: "@mesh/shell",
                     backend_name: "Shell Diagnostics",
