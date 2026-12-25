@@ -365,8 +365,8 @@ at the top of this file; prefer it over further single-pass scoping.
 - [ ] A window resize still costs ~17 ms of shell-thread time per frame on Settings (`live_scroll_resize_load`): after the relayout every pass walks the whole tree (frame snapshot capture, retained fingerprints, display-list rebuild, annotation). Scope them to the layout's changed set.
 - [ ] Settings scroll frames cost ~2 ms on the shell thread but present at most every vblank only while the GPU keeps up; display latency is 11–14 ms on the glass Settings surface. Measure GPU raster time per scene and what the glass backdrop costs while content scrolls.
 - [ ] The parallax wallpaper picker misses a 120 Hz vblank on about a quarter of its scroll frames (`live_parallax_scroll_load`) while the shell thread needs 3.6–3.9 ms; measure GPU raster of the skewed panoramas.
-- [ ] Starting helpers costs about 210 ms of kernel CPU at `desk` startup: the parent-death hook rules out `posix_spawn`, so each start forks the whole
-      shell. Needs a spawn path that shares memory until exec, or a small launcher process (2026-12-25 performance log).
+- [ ] A switch still commits in 66–126 ms: `sync_packages_service_state` checks about 1,000 paths on the shell thread (~18 ms), and the
+      active-profile pointer waits ~10 ms for `fsync` (2026-12-25 performance log).
 - [ ] The build that merged the December 22 sweep keeps about 14 MB more RssAnon after six profile switches than the one before it, and returns
       about 40 MB of freed heap later. Find both causes (2026-12-25 performance log).
 - [ ] Profile round trips keep about 65 MB RssAnon after the first Glass visit (Desk 98 → 163 MiB, 2026-12-14 performance log). Live heap grows only ~21 MB once and does not leak per trip; the rest is glibc retention from Glass allocations interleaved with long-lived ones. Try building the replacement profile's components after the old ones are dropped, or a separate allocator region for the shared Luau realm.

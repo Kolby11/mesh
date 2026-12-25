@@ -14384,3 +14384,54 @@ recorded:
 
 About 14 MB stays; the rest is freed heap that the merged build returns to the
 OS later than the one before it.
+
+## 2026-12-25 — Helpers start without copying the shell
+
+**Problem.** A switch to Glass spent 140–180 ms in its commit while the shell
+thread used about 35 ms of CPU. `strace` showed it queueing on malloc's lock, and
+a profile of all threads showed twelve `mesh-helper-spawn` threads forking.
+glibc holds every malloc arena while `fork` copies the page tables, so each
+`mesh.exec` stopped every thread that allocates. The fork was there because the
+parent-death signal is armed in the child, which rules out `posix_spawn`.
+
+**Change.** The child is cloned with `CLONE_VM | CLONE_VFORK` and shares the
+shell's memory until it executes. It still arms the signal
+(`backend/child_spawn.rs`).
+
+`helper_start_stall_profile` (ignored; release, 200 MB heap, 100 starts of
+`true` beside one allocating thread, 3 runs each; `MESH_PROFILE_FORK=1` forks):
+
+| | fork | shared memory |
+| --- | --- | --- |
+| start, p50 | 7.6–7.9 ms | 0.36–0.39 ms |
+| start, max | 9.6–10.2 ms | 1.0–1.3 ms |
+| 100 worst stalls of the allocating thread, total | 339–345 ms | 1.2–1.3 ms |
+| worst stall | 4.4–5.0 ms | 17–34 µs |
+
+Whole shell, release, headless 1920×1080, alternating sessions, load average
+1–3. Wall time from the request, 2 sessions of 5 switches, first of each session
+left out:
+
+| | before | after |
+| --- | --- | --- |
+| commit stage, to Glass | 149–166 ms | 80–93 ms |
+| commit stage, to Desk | 156–180 ms | 66–126 ms |
+| Glass painted | 742–811 ms | 689–714 ms |
+| Desk painted | 606–680 ms | 467–598 ms |
+
+CPU time, 2 sessions of 6 switches:
+
+| whole process | before | after |
+| --- | --- | --- |
+| startup | 2580–2640 ms | 2040–2160 ms |
+| to Glass | 2360–3070 ms | 1990–2690 ms |
+| to Island | 1640–1830 ms | 1120–1500 ms |
+| to Desk | 1210–1290 ms | 1070–1120 ms |
+
+Tried first and dropped:
+
+- Reading every theme's coverage on a worker while the switch prepares: Glass
+  committed at 519–580 ms before and 512–578 ms after.
+- Lifting the two-arena cap to 8 or 32 (through an `LD_PRELOAD` shim): the step
+  that told components about the theme fell from 27–62 to 15–36 ms, but
+  publishing the theme rose and the commit did not get shorter.
