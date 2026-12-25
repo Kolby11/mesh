@@ -195,6 +195,10 @@ pub enum PopoverOpenOn {
     Hover,
     /// A press on the trigger toggles; an outside press closes.
     Click,
+    /// The trigger is a text field with `listbox`: typing and the arrow keys
+    /// open, Escape, a commit, an outside press and focus leaving close, and
+    /// focus stays in the field ([10 §1.1](../../../../docs/spec/10-keyboard.md)).
+    Combobox,
 }
 
 impl PopoverOpenOn {
@@ -361,6 +365,7 @@ fn parse_open_on(value: &str) -> Result<PopoverOpenOn, PopoverPlacementDiagnosti
         "manual" | "none" => PopoverOpenOn::Manual,
         "hover" => PopoverOpenOn::Hover,
         "click" => PopoverOpenOn::Click,
+        "combobox" => PopoverOpenOn::Combobox,
         _ => return Err(invalid_token(PopoverPlacementField::OpenOn, value)),
     })
 }

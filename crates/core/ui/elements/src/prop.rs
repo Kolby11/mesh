@@ -123,6 +123,7 @@ props! {
     AriaValuemin = "aria-valuemin": Number, A11Y;
     AriaValuenow = "aria-valuenow": Number, STYLE | A11Y;
     Autofocus = "autofocus": Bool, HIT;
+    Autoselect = "autoselect": Bool, HIT;
     Busy = "busy": Bool, STYLE | A11Y;
     Checked = "checked": Bool, STYLE | PAINT | A11Y;
     Class = "class": Text, STYLE;
@@ -167,6 +168,7 @@ props! {
     Label = "label": Text, LAYOUT | PAINT | A11Y;
     Lang = "lang": Text, LAYOUT | PAINT | A11Y;
     Layer = "layer": Number, PAINT;
+    Listbox = "listbox": Text, A11Y | HIT | STRUCTURE;
     Masked = "masked": Bool, PAINT;
     Material = "material": Text, PAINT;
     MaterialSource = "material-source": Text, PAINT;
@@ -180,6 +182,7 @@ props! {
     MinWidth = "min-width": Text, LAYOUT;
     Modal = "modal": Bool, A11Y | HIT;
     Multiline = "multiline": Bool, LAYOUT | PAINT;
+    MustMatch = "must-match": Bool, HIT;
     Name = "name": Text, LAYOUT | PAINT | A11Y;
     OffsetX = "offset-x": Number, STRUCTURE;
     OffsetY = "offset-y": Number, STRUCTURE;

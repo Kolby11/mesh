@@ -308,6 +308,7 @@ static ACTION_EVENTS: &[ElementEventDef] = &[
 static INPUT_EVENTS: &[ElementEventDef] = &[
     event("input", "value", "Immediate value input"),
     event("change", "value", "Committed value change"),
+    event("select", "selection", "Combobox option or text commit"),
 ];
 static CHOICE_EVENTS: &[ElementEventDef] = &[
     event("change", "value", "Committed value change"),
@@ -466,7 +467,10 @@ macro_rules! schema_attributes {
             attr("placeholder", ElementAttributeType::String, "Input placeholder text"),
             attr("multiline", ElementAttributeType::Boolean, "Input accepts multiple lines"),
             attr("masked", ElementAttributeType::Boolean, "Input masks displayed text"),
-            attr("step", ElementAttributeType::Number, "Numeric step size")
+            attr("step", ElementAttributeType::Number, "Numeric step size"),
+            attr("listbox", ElementAttributeType::String, "Reference to the list box this field drives as a combobox"),
+            attr("must-match", ElementAttributeType::Boolean, "Combobox accepts only one of its options"),
+            attr("autoselect", ElementAttributeType::Boolean, "Combobox makes the first enabled option active")
         )
     };
     (ChoiceMenu) => {

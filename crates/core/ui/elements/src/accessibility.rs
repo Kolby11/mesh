@@ -33,6 +33,11 @@ pub enum AccessibilityRole {
     Separator,
     TabList,
     Heading,
+    /// A text field that drives a list of options (`listbox="ref"`).
+    Combobox,
+    ListBox,
+    /// One choice in a [`AccessibilityRole::ListBox`].
+    Option,
     #[serde(untagged)]
     Custom(String),
 }
@@ -72,6 +77,9 @@ impl AccessibilityRole {
             Self::Separator => "separator",
             Self::TabList => "tab-list",
             Self::Heading => "heading",
+            Self::Combobox => "combobox",
+            Self::ListBox => "listbox",
+            Self::Option => "option",
             Self::Custom(custom) => custom.as_str(),
         }
     }
@@ -102,6 +110,9 @@ impl AccessibilityRole {
             "tab-panel" | "tabpanel" | "tab_panel" => Self::TabPanel,
             "separator" => Self::Separator,
             "heading" => Self::Heading,
+            "combobox" | "combo-box" => Self::Combobox,
+            "listbox" | "list-box" => Self::ListBox,
+            "option" => Self::Option,
             custom => Self::Custom(custom.to_string()),
         }
     }
@@ -222,6 +233,11 @@ pub struct AccessibilityRelationships {
     pub error_message: Vec<NodeId>,
     pub tooltip_for: Option<NodeId>,
     pub popover_trigger: Option<NodeId>,
+    /// The option a focused combobox, or the list box it drives, presents as
+    /// current while keyboard focus stays in the text field (the
+    /// `aria-activedescendant` relation). The option may sit in a promoted
+    /// popup, outside this tree's nodes.
+    pub active_descendant: Option<NodeId>,
 }
 
 /// Flat accessibility tree extracted from a widget tree.
@@ -256,18 +272,32 @@ impl AccessibilityTree {
     /// Project a validated tree and return the resolved (popover, trigger)
     /// dependencies, including popovers omitted from the semantic tree.
     pub(crate) fn from_validated_widget_tree(root: &WidgetNode) -> (Self, Vec<(NodeId, NodeId)>) {
-        let mut popovers = Vec::new();
-        let Some(mut root) = build_snapshot_node(root, NodeEligibility::ROOT, &mut popovers) else {
+        let mut scan = ProjectionScan::default();
+        let Some(mut root) = build_snapshot_node(root, NodeEligibility::ROOT, &mut scan) else {
             return (Self { nodes: Vec::new() }, Vec::new());
         };
+        let ProjectionScan {
+            popovers,
+            hidden_list_boxes,
+            active_descendant,
+        } = scan;
         let mut index = std::collections::HashMap::new();
         collect_reference_index(&root, &mut index);
         let mut reference_text = std::collections::HashMap::new();
         collect_reference_text(&root, &mut reference_text);
         apply_reference_text(&mut root, &index, &reference_text);
         number_tab_sets(&mut root);
+        number_option_sets(&mut root);
         let mut nodes = Vec::new();
-        flatten_snapshot_node(&root, None, &index, &mut nodes);
+        let mut comboboxes = Vec::new();
+        flatten_snapshot_node(&root, None, &index, &mut nodes, &mut comboboxes);
+        relate_comboboxes(
+            &mut nodes,
+            &comboboxes,
+            &index,
+            &hidden_list_boxes,
+            active_descendant,
+        );
         let mut expanded = HashMap::<NodeId, bool>::new();
         let mut anchors = Vec::new();
         for (popover, reference, open) in popovers {
@@ -350,6 +380,8 @@ struct RawRelationships {
     error_message: Vec<String>,
     tooltip_for: Option<String>,
     popover_trigger: Option<String>,
+    /// The `listbox` reference of a combobox text field.
+    list_box: Option<String>,
 }
 
 impl Default for RawRelationships {
@@ -363,6 +395,7 @@ impl Default for RawRelationships {
             error_message: Vec::new(),
             tooltip_for: None,
             popover_trigger: None,
+            list_box: None,
         }
     }
 }
@@ -496,25 +529,51 @@ fn normalize_node(
     name_text
 }
 
+/// What one projection learns about nodes it relates across the tree,
+/// including subtrees it leaves out, such as a promoted popup.
+#[derive(Default)]
+struct ProjectionScan<'a> {
+    /// (popover, authored trigger reference, open).
+    popovers: Vec<(NodeId, &'a str, bool)>,
+    /// Reference names of list boxes outside the semantic tree.
+    hidden_list_boxes: HashMap<&'a str, NodeId>,
+    active_descendant: Option<NodeId>,
+}
+
+impl<'a> ProjectionScan<'a> {
+    fn observe(&mut self, node: &'a WidgetNode) {
+        if is_active_descendant(node) {
+            self.active_descendant = Some(node.id);
+        }
+    }
+}
+
+/// The runtime shows focus on a combobox's active option without moving
+/// focus to it, so a node that shows focus it does not hold is that option.
+fn is_active_descendant(node: &WidgetNode) -> bool {
+    node.state.contains(NodeState::FOCUS_VISIBLE) && !node.state.contains(NodeState::FOCUSED)
+}
+
 fn build_snapshot_node<'a>(
     node: &'a WidgetNode,
     parent_policy: NodeEligibility,
-    popovers: &mut Vec<(NodeId, &'a str, bool)>,
+    scan: &mut ProjectionScan<'a>,
 ) -> Option<SnapshotNode> {
     crate::frame_work::visit(crate::frame_work::Pass::AccessibilityProject);
     let policy = parent_policy.child(node);
     if !policy.allows(InteractionTarget::Semantics) {
-        collect_hidden_popovers(node, popovers);
+        collect_hidden_relations(node, scan);
         return None;
     }
+    scan.observe(node);
     let anchor = node.popover_anchor_reference();
     if let Some(anchor) = anchor {
-        popovers.push((node.id, anchor, node.is_popover_open()));
+        scan.popovers.push((node.id, anchor, node.is_popover_open()));
     }
     let children: Vec<_> = node
         .children
         .iter()
-        .filter_map(|child| build_snapshot_node(child, policy, popovers))
+        .filter_map(|child| build_snapshot_node(child, policy, scan))
         .collect();
     let child_text = children
         .iter()
@@ -540,15 +599,32 @@ fn build_snapshot_node<'a>(
     })
 }
 
-fn collect_hidden_popovers<'a>(node: &'a WidgetNode, popovers: &mut Vec<(NodeId, &'a str, bool)>) {
+fn collect_hidden_relations<'a>(node: &'a WidgetNode, scan: &mut ProjectionScan<'a>) {
     if node.is_render_target() {
         return;
     }
+    scan.observe(node);
     if let Some(anchor) = node.popover_anchor_reference() {
-        popovers.push((node.id, anchor, node.is_popover_open()));
+        scan.popovers.push((node.id, anchor, node.is_popover_open()));
+    }
+    if [Prop::Role, Prop::AriaRole].into_iter().any(|name| {
+        node.attributes
+            .get(name)
+            .is_some_and(|role| AccessibilityRole::from_name(role) == AccessibilityRole::ListBox)
+    }) {
+        for name in [
+            node.attributes.get(Prop::Id).map(String::as_str),
+            node.attributes.get(Prop::Ref).map(String::as_str),
+            node.bind_this(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            scan.hidden_list_boxes.insert(name, node.id);
+        }
     }
     for child in &node.children {
-        collect_hidden_popovers(child, popovers);
+        collect_hidden_relations(child, scan);
     }
 }
 
@@ -589,6 +665,7 @@ struct NormalizationAttributes<'a> {
     key: Option<&'a String>,
     keybind: Option<&'a String>,
     label: Option<&'a String>,
+    listbox: Option<&'a String>,
     max: Option<&'a String>,
     min: Option<&'a String>,
     role: Option<&'a String>,
@@ -636,6 +713,7 @@ impl<'a> NormalizationAttributes<'a> {
                 "key" => slots.key = Some(text),
                 "keybind" => slots.keybind = Some(text),
                 "label" => slots.label = Some(text),
+                "listbox" => slots.listbox = Some(text),
                 "max" => slots.max = Some(text),
                 "min" => slots.min = Some(text),
                 "role" => slots.role = Some(text),
@@ -700,6 +778,12 @@ fn normalized_info(
     {
         info.role = contract.accessibility.role.clone();
         info.focusable = contract.accessibility.focusable;
+    }
+    if attributes
+        .listbox
+        .is_some_and(|value| !value.trim().is_empty())
+    {
+        info.role = AccessibilityRole::Combobox;
     }
 
     if let Some(role) = attributes
@@ -902,7 +986,16 @@ fn raw_relationships(node: &WidgetNode, popover_anchor: Option<&str>) -> RawRela
         error_message: list(Prop::AriaErrormessage),
         tooltip_for: node.attributes.get(Prop::TooltipFor).cloned(),
         popover_trigger: popover_anchor.map(str::to_owned),
+        list_box: combobox_list_box(node).map(str::to_owned),
     }
+}
+
+/// The list box reference that makes a text field a combobox.
+fn combobox_list_box(node: &WidgetNode) -> Option<&str> {
+    node.attributes
+        .get(Prop::Listbox)
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
 }
 
 fn authored_reference_names(node: &WidgetNode) -> Vec<String> {
@@ -1030,12 +1123,93 @@ fn collect_set_tabs<'a>(node: &'a mut SnapshotNode, out: &mut Vec<&'a mut Snapsh
     }
 }
 
-fn flatten_snapshot_node(
-    node: &SnapshotNode,
+/// Turns the items of each list box into options and numbers the ones that
+/// did not author `aria-posinset`/`aria-setsize`. Items may sit in wrapper
+/// boxes; a nested list or list box owns its own items. A windowed list
+/// authors both values on every built item, so unbuilt options still count.
+fn number_option_sets(node: &mut SnapshotNode) {
+    if node.info.role == AccessibilityRole::ListBox {
+        let mut options = Vec::new();
+        collect_set_options(node, &mut options);
+        let size = options.len() as u32;
+        let mut position = 0;
+        for option in options {
+            position += 1;
+            option.info.role = AccessibilityRole::Option;
+            option.info.set_size.get_or_insert(size);
+            option.info.position_in_set.get_or_insert(position);
+        }
+    }
+    for child in &mut node.children {
+        number_option_sets(child);
+    }
+}
+
+fn collect_set_options<'a>(node: &'a mut SnapshotNode, out: &mut Vec<&'a mut SnapshotNode>) {
+    for child in &mut node.children {
+        match child.info.role {
+            AccessibilityRole::ListBox | AccessibilityRole::List => {}
+            AccessibilityRole::Option | AccessibilityRole::ListItem => out.push(child),
+            _ => collect_set_options(child, out),
+        }
+    }
+}
+
+/// Completes each combobox: it controls its list box wherever that is
+/// presented, is expanded while the list box is shown, and, while focused,
+/// names the active option. The list box holding that option names it too.
+fn relate_comboboxes(
+    nodes: &mut [AccessibilityTreeNode],
+    comboboxes: &[(usize, &str)],
+    index: &HashMap<String, NodeId>,
+    hidden_list_boxes: &HashMap<&str, NodeId>,
+    active_descendant: Option<NodeId>,
+) {
+    for &(position, reference) in comboboxes {
+        let node = &mut nodes[position];
+        let shown = index.get(reference).copied();
+        let target = shown.or_else(|| hidden_list_boxes.get(reference).copied());
+        if let Some(target) = target
+            && !node.relationships.controls.contains(&target)
+        {
+            node.relationships.controls.push(target);
+        }
+        node.info.state.expanded.get_or_insert(shown.is_some());
+        if node.info.focused {
+            node.relationships.active_descendant = active_descendant;
+        }
+    }
+    let Some(active) = active_descendant else {
+        return;
+    };
+    let parents: HashMap<NodeId, Option<NodeId>> =
+        nodes.iter().map(|node| (node.id, node.parent)).collect();
+    let roles: HashMap<NodeId, bool> = nodes
+        .iter()
+        .map(|node| (node.id, node.info.role == AccessibilityRole::ListBox))
+        .collect();
+    let mut current = parents.get(&active).copied().flatten();
+    while let Some(id) = current {
+        if roles.get(&id).copied().unwrap_or(false) {
+            if let Some(list_box) = nodes.iter_mut().find(|node| node.id == id) {
+                list_box.relationships.active_descendant = Some(active);
+            }
+            return;
+        }
+        current = parents.get(&id).copied().flatten();
+    }
+}
+
+fn flatten_snapshot_node<'a>(
+    node: &'a SnapshotNode,
     parent: Option<NodeId>,
     index: &std::collections::HashMap<String, NodeId>,
     out: &mut Vec<AccessibilityTreeNode>,
+    comboboxes: &mut Vec<(usize, &'a str)>,
 ) {
+    if let Some(reference) = &node.relations.list_box {
+        comboboxes.push((out.len(), reference));
+    }
     let child_ids = node.children.iter().map(|child| child.id).collect();
     out.push(AccessibilityTreeNode {
         id: node.id,
@@ -1046,7 +1220,7 @@ fn flatten_snapshot_node(
         relationships: resolve_relationships(&node.relations, index),
     });
     for child in &node.children {
-        flatten_snapshot_node(child, Some(node.id), index, out);
+        flatten_snapshot_node(child, Some(node.id), index, out, comboboxes);
     }
 }
 
@@ -1075,6 +1249,7 @@ fn resolve_relationships(
             .popover_trigger
             .as_ref()
             .and_then(|value| index.get(value).copied()),
+        active_descendant: None,
     }
 }
 
@@ -1532,6 +1707,139 @@ mod tests {
             .find(|node| node.id == trigger_id)
             .expect("trigger in snapshot");
         assert_eq!(trigger.info.state.expanded, Some(true));
+    }
+
+    /// A focused text field with `listbox="results"`, then `list_box` with
+    /// three items: the second disabled, the third showing focus.
+    fn combobox_fixture(list_box_hidden: bool) -> (WidgetNode, NodeId, NodeId, Vec<NodeId>) {
+        let mut root = WidgetNode::new("box");
+        let mut field = WidgetNode::new("input");
+        attr(&mut field, "listbox", "results");
+        attr(&mut field, "aria-label", "City");
+        field.state.set(NodeState::FOCUSED | NodeState::FOCUS_VISIBLE, true);
+        let field_id = field.id;
+        let mut list = WidgetNode::new("list");
+        attr(&mut list, "ref", "results");
+        attr(&mut list, "role", "listbox");
+        let list_id = list.id;
+        let mut wrapper = WidgetNode::new("column");
+        let mut items = Vec::new();
+        for index in 0..3 {
+            let mut item = WidgetNode::new("list-item");
+            attr(&mut item, "content", &format!("City {index}"));
+            if index == 1 {
+                attr(&mut item, "disabled", "true");
+            }
+            if index == 2 {
+                attr(&mut item, "selected", "true");
+                item.state.set(NodeState::FOCUS_VISIBLE, true);
+            }
+            items.push(item.id);
+            wrapper.children.push(item);
+        }
+        list.children.push(wrapper);
+        root.children.push(field);
+        if list_box_hidden {
+            let mut popup = WidgetNode::new("box");
+            attr(&mut popup, "hidden", "true");
+            popup.children.push(list);
+            root.children.push(popup);
+        } else {
+            root.children.push(list);
+        }
+        (root, field_id, list_id, items)
+    }
+
+    #[test]
+    fn combobox_controls_its_list_box_and_names_the_active_option() {
+        let (root, field_id, list_id, items) = combobox_fixture(false);
+        let tree = AccessibilityTree::publish(&root);
+        let node = |id: NodeId| tree.nodes.iter().find(|node| node.id == id).expect("node");
+
+        let field = node(field_id);
+        assert_eq!(field.info.role, AccessibilityRole::Combobox);
+        assert_eq!(field.info.state.expanded, Some(true));
+        assert_eq!(field.relationships.controls, vec![list_id]);
+        assert_eq!(field.relationships.active_descendant, Some(items[2]));
+        assert!(field.info.focused);
+
+        let list = node(list_id);
+        assert_eq!(list.info.role, AccessibilityRole::ListBox);
+        assert_eq!(list.relationships.active_descendant, Some(items[2]));
+
+        let options: Vec<_> = items
+            .iter()
+            .map(|id| {
+                let option = node(*id);
+                (
+                    option.info.role.clone(),
+                    option.info.position_in_set,
+                    option.info.set_size,
+                    option.info.state.disabled,
+                    option.info.state.selected,
+                    option.info.focused,
+                )
+            })
+            .collect();
+        let option = AccessibilityRole::Option;
+        assert_eq!(
+            options,
+            vec![
+                (option.clone(), Some(1), Some(3), false, false, false),
+                (option.clone(), Some(2), Some(3), true, false, false),
+                (option, Some(3), Some(3), false, true, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn combobox_relates_to_a_list_box_presented_outside_its_tree() {
+        let (root, field_id, list_id, items) = combobox_fixture(true);
+        let tree = AccessibilityTree::publish(&root);
+        assert!(tree.nodes.iter().all(|node| node.id != list_id));
+        let field = tree
+            .nodes
+            .iter()
+            .find(|node| node.id == field_id)
+            .expect("field");
+        assert_eq!(field.info.state.expanded, Some(false));
+        assert_eq!(field.relationships.controls, vec![list_id]);
+        assert_eq!(field.relationships.active_descendant, Some(items[2]));
+    }
+
+    #[test]
+    fn an_unfocused_combobox_names_no_active_option() {
+        let (mut root, field_id, _, _) = combobox_fixture(false);
+        root.children[0].state = NodeState::empty();
+        let tree = AccessibilityTree::publish(&root);
+        let field = tree
+            .nodes
+            .iter()
+            .find(|node| node.id == field_id)
+            .expect("field");
+        assert_eq!(field.relationships.active_descendant, None);
+    }
+
+    #[test]
+    fn list_box_options_keep_authored_set_positions() {
+        let mut list = WidgetNode::new("list");
+        attr(&mut list, "role", "listbox");
+        for index in 0..2 {
+            let mut item = WidgetNode::new("list-item");
+            attr(&mut item, "aria-setsize", "40");
+            attr(&mut item, "aria-posinset", &(index + 11).to_string());
+            list.children.push(item);
+        }
+        let mut root = WidgetNode::new("box");
+        root.children.push(list);
+        let tree = AccessibilityTree::publish(&root);
+        let options: Vec<_> = tree
+            .nodes
+            .iter()
+            .filter(|node| node.info.role == AccessibilityRole::Option)
+            .map(|node| (node.info.position_in_set, node.info.set_size))
+            .collect();
+        assert_eq!(options, vec![(Some(11), Some(40)), (Some(12), Some(40))]);
     }
 
     #[test]

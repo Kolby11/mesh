@@ -426,6 +426,9 @@ pub(super) fn hash_accessibility_role(role: &AccessibilityRole, hasher: &mut imp
         AccessibilityRole::Separator => 19_u8.hash(hasher),
         AccessibilityRole::TabList => 21_u8.hash(hasher),
         AccessibilityRole::Heading => 22_u8.hash(hasher),
+        AccessibilityRole::Combobox => 23_u8.hash(hasher),
+        AccessibilityRole::ListBox => 24_u8.hash(hasher),
+        AccessibilityRole::Option => 25_u8.hash(hasher),
         AccessibilityRole::Custom(value) => {
             20_u8.hash(hasher);
             value.hash(hasher);
