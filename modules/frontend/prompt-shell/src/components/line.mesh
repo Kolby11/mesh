@@ -138,6 +138,10 @@ local function push(text, kind)
     while #scrollback > MAX_SCROLL do table.remove(scrollback, 1) end
 end
 
+local function grows_up()
+    return listing and listing_head == ""
+end
+
 local function refresh()
     local rows = {}
     for _, entry in scrollback do rows[#rows + 1] = entry end
@@ -147,7 +151,16 @@ local function refresh()
         end
         local first = math.clamp(selected - MAX_ROWS // 2, 1, math.max(1, #matches - MAX_ROWS + 1))
         local last = math.min(#matches, first + MAX_ROWS - 1)
-        for index = first, last do
+        local more = #matches > last - first + 1
+            and { id = "listing-more", text = t("out.more", { count = tostring(#matches - (last - first + 1)) }), kind = "dim" }
+        -- Matches for what is being typed grow up from the prompt, best one
+        -- next to it; DIR prints from the top like any other output.
+        local from, to, step = first, last, 1
+        if grows_up() then
+            from, to, step = last, first, -1
+            if more then rows[#rows + 1] = more end
+        end
+        for index = from, to, step do
             local app = matches[index]
             rows[#rows + 1] = {
                 -- An app row keeps its key while the selection moves, so the
@@ -161,8 +174,8 @@ local function refresh()
         end
         if #matches == 0 then
             rows[#rows + 1] = { id = "listing-none", text = t("out.file_not_found"), kind = "out" }
-        elseif #matches > last - first + 1 then
-            rows[#rows + 1] = { id = "listing-more", text = t("out.more", { count = tostring(#matches - (last - first + 1)) }), kind = "dim" }
+        elseif more and not grows_up() then
+            rows[#rows + 1] = more
         end
         if listing_head ~= "" then
             rows[#rows + 1] = { id = "listing-foot", text = pad("", 8) .. t("out.dir_foot", { count = tostring(#matches) }), kind = "out" }
@@ -366,11 +379,9 @@ function onKey(event)
         if switcher then switcher.close() end
         if power_menu then power_menu.close() end
         focus_command()
-    elseif key == "ArrowDown" and listing and #matches > 0 then
-        selected = math.min(selected + 1, #matches)
-        refresh()
-    elseif key == "ArrowUp" and listing and #matches > 0 then
-        selected = math.max(selected - 1, 1)
+    elseif (key == "ArrowDown" or key == "ArrowUp") and listing and #matches > 0 then
+        local step = (key == "ArrowUp") == grows_up() and 1 or -1
+        selected = math.clamp(selected + step, 1, #matches)
         refresh()
     end
 end
@@ -540,6 +551,11 @@ end
         font-size: 18px;
         background: var(--dos-select);
     }
+
+    /* A resize animates from the top edge, which would push the window over
+    the prompt it stands on. */
+    .dos-pop-shell,
+    .dos-pop { transition: none; }
 
     .dos-pop-shell {
         padding: 5px 15px 15px 5px;
