@@ -1,5 +1,38 @@
 # MESH Performance Log
 
+## 2026-12-25 — Host icon directories are listed once
+
+`perf-core` · area: `mesh-core-icon` host themes, startup
+
+A host icon lookup asked each of about 700 theme directories for three file
+names. Starting `desk` made 310,000 such calls, 91% of all its `statx`, nearly
+all in empty `hicolor` directories. The 2026-12-18 entry left listings untried
+because they go stale. A listing now holds while its directory's modification
+time does: it is compared again after 250 ms, a directory changed in the last
+second is read again, a hit is confirmed on disk, and a directory with more than
+512 entries is still asked per file.
+
+Release build, headless sway 1920x1080 scale 1, `desk`, CPU quota off, binaries
+started in turn four times, CPU at 65–70 °C, one core busy with a compile:
+
+| | before | after |
+| --- | --- | --- |
+| `statx` calls (one run each, strace) | 339,507 | 39,400 |
+| process CPU at first idle | 3040–3210 ms | 2010–2290 ms |
+| of which kernel | 1780–1860 ms | 1050–1270 ms |
+| visible surfaces painted | 949–1002 ms | 874–938 ms |
+| hidden surfaces prewarmed | 2020–2061 ms | 1833–1866 ms |
+| RssAnon | 129–133 MB | 125–141 MB |
+
+"Before" is `5ee385e5e`; "after" (`399d859e5`) also has the module-target memo
+and the display-list changes of the same day. Shell-thread CPU did not change
+(500–560 → 510–610 ms), nor did a Settings page change (112–117 → 115–118 ms of
+shell-thread CPU, 14 pages, three runs in turn).
+
+What is left at startup: `mesh-helper-spawn` spends 210 ms of kernel time
+forking helpers, because `PR_SET_PDEATHSIG` needs a hook that rules out
+`posix_spawn`.
+
 ## 2026-12-25 — Rejected: larger malloc thread caches
 
 `perf-core` · area: allocation, startup
