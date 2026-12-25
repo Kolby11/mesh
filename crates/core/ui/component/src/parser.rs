@@ -1288,7 +1288,7 @@ mod tests {
         let parsed = parse_component_memoized(&memo, &sources[70]).unwrap();
         parse_component_memoized(&memo, &sources[0]).unwrap();
         assert!(
-            Arc::ptr_eq(
+            std::sync::Arc::ptr_eq(
                 &parsed,
                 &parse_component_memoized(&memo, &sources[70]).unwrap()
             ),
