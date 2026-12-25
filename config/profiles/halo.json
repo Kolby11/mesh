@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "revision": 1,
+  "revision": 2,
   "from": {
     "module": "@mesh/halo"
   },
@@ -9,5 +9,15 @@
   "providers": {},
   "resources": {},
   "nodeSlots": {},
-  "settings": {}
+  "settings": {
+    "shell": {
+      "keyboard": {
+        "assigned": {
+          "@mesh/halo-orb#default": {
+            "launcher": "a"
+          }
+        }
+      }
+    }
+  }
 }

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "revision": 1,
+  "revision": 2,
   "from": {
     "module": "@mesh/liquid-glass-desktop"
   },
@@ -11,6 +11,13 @@
   "nodeSlots": {},
   "settings": {
     "shell": {
+      "keyboard": {
+        "assigned": {
+          "@mesh/glass-dock#default": {
+            "grid": "a"
+          }
+        }
+      },
       "theme": {
         "active": "@mesh/liquid-glass:liquid-glass"
       }

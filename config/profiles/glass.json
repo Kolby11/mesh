@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "revision": 494,
+  "revision": 497,
   "from": {
     "module": "@mesh/glass"
   },
@@ -30,7 +30,7 @@
     "shell": {
       "fonts": {
         "base_size": 16,
-        "shell_scale": 75,
+        "shell_scale": 104,
         "ui_family": "Noto Sans"
       },
       "i18n": {

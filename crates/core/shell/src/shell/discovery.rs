@@ -1818,10 +1818,14 @@ impl Shell {
 
         let now = std::time::Instant::now();
         timeline.mark("built-in contracts registered");
+        #[cfg(test)]
+        let presentation_engine = if std::env::var_os("MESH_BACKEND").is_some() {
+            PresentationEngine::select()
+        } else {
+            PresentationEngine::testing_with_popup_support(true)
+        };
         #[cfg(not(test))]
         let presentation_engine = PresentationEngine::select();
-        #[cfg(test)]
-        let presentation_engine = PresentationEngine::testing_with_popup_support(true);
         timeline.mark("presentation connected");
 
         let mut diagnostics = DiagnosticsCollector::new();
