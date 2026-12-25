@@ -91,7 +91,7 @@ fn held_module_version(
 ) -> Option<LoadedModuleManifest> {
     let node = previous?.module(module_id)?;
     Some(LoadedModuleManifest {
-        manifest: (*node.manifest).clone(),
+        manifest: node.manifest.clone(),
         path: node.manifest_path.clone(),
         source: node.manifest_source,
         diagnostics: Vec::new(),
