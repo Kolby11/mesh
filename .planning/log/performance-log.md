@@ -1,5 +1,28 @@
 # MESH Performance Log
 
+## 2026-12-25 — Cheaper continuous transforms: hidden changes and moves past scroll containers
+
+**Problem.** The open theme picker animates its choices, and each frame
+rebuilt the surface's whole batch index. Two causes: changed nodes hidden on
+the parent surface fell back to a rebuild, and any clipped text or scroll
+container on the surface disabled the subtree-move patch.
+
+**Change.** `6d0606e0a` skips changed nodes below a hidden node. `2a2cfd7aa`
+follows a moved subtree unless it lies in, or carries, a container that
+retains its content.
+
+**Workload.** Release builds, headless sway 1920x1080 at scale 1, `desk`
+profile, picker open, 10 s of CPU time per sample, three interleaved rounds
+at 63-71 °C. Other sessions kept the load average near 3.5.
+
+| Build | Main thread, % of a core | All threads |
+| --- | --- | --- |
+| before both | 15.5-17.6 | 20.5-22.2 |
+| hidden nodes only | 13.7-15.0 | 18.6-19.6 |
+| both | 10.1-11.3 | 14.7-16.4 |
+
+The painted picker looks the same. No gate covers this workload.
+
 ## 2026-12-25 — Host icon directories are listed once
 
 `perf-core` · area: `mesh-core-icon` host themes, startup
