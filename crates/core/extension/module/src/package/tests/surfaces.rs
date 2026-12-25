@@ -11,7 +11,7 @@ fn graph_diagnostics_report_surface_accessibility_gaps() {
         vec![],
         MeshContributes::default(),
     );
-    frontend.manifest.mesh.entrypoints.main = Some("src/main.mesh".into());
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.entrypoints.main = Some("src/main.mesh".into());
 
     let graph = InstalledModuleGraph::from_parts(root, vec![frontend]).unwrap();
 
@@ -34,9 +34,9 @@ fn graph_diagnostics_reject_layer_placement_on_a_window_surface() {
         vec![],
         MeshContributes::default(),
     );
-    frontend.manifest.mesh.entrypoints.main = Some("src/main.mesh".into());
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.entrypoints.main = Some("src/main.mesh".into());
     declare_frontend_surface_contract(&mut frontend);
-    frontend.manifest.mesh.surface_layout = Some(crate::manifest::SurfaceLayoutSection {
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.surface_layout = Some(crate::manifest::SurfaceLayoutSection {
         role: Some("window".into()),
         anchor: Some("right".into()),
         layer: Some("overlay".into()),
@@ -67,9 +67,9 @@ fn graph_diagnostics_reject_window_fields_on_a_layer_surface() {
         vec![],
         MeshContributes::default(),
     );
-    frontend.manifest.mesh.entrypoints.main = Some("src/main.mesh".into());
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.entrypoints.main = Some("src/main.mesh".into());
     declare_frontend_surface_contract(&mut frontend);
-    frontend.manifest.mesh.surface_layout = Some(crate::manifest::SurfaceLayoutSection {
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.surface_layout = Some(crate::manifest::SurfaceLayoutSection {
         anchor: Some("top".into()),
         title: Some(crate::manifest::LocalizedText::Literal("Panel".into())),
         app_id: Some("mesh.panel".into()),
@@ -100,9 +100,9 @@ fn graph_diagnostics_accept_a_well_formed_window_surface() {
         vec![],
         MeshContributes::default(),
     );
-    frontend.manifest.mesh.entrypoints.main = Some("src/main.mesh".into());
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.entrypoints.main = Some("src/main.mesh".into());
     declare_frontend_surface_contract(&mut frontend);
-    frontend.manifest.mesh.surface_layout = Some(crate::manifest::SurfaceLayoutSection {
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.surface_layout = Some(crate::manifest::SurfaceLayoutSection {
         role: Some("window".into()),
         title: Some(crate::manifest::LocalizedText::Literal("Settings".into())),
         resizable: Some(false),
@@ -131,9 +131,9 @@ fn center_on_window_is_a_layer_field_unless_promotable() {
             vec![],
             MeshContributes::default(),
         );
-        frontend.manifest.mesh.entrypoints.main = Some("src/main.mesh".into());
+        std::sync::Arc::make_mut(&mut frontend.manifest).mesh.entrypoints.main = Some("src/main.mesh".into());
         declare_frontend_surface_contract(&mut frontend);
-        frontend.manifest.mesh.surface_layout = Some(crate::manifest::SurfaceLayoutSection {
+        std::sync::Arc::make_mut(&mut frontend.manifest).mesh.surface_layout = Some(crate::manifest::SurfaceLayoutSection {
             role: Some("window".into()),
             center: Some(false),
             promotable: Some(promotable),
@@ -164,7 +164,7 @@ fn graph_diagnostics_accept_both_roles_fields_on_a_promotable_surface() {
         vec![],
         MeshContributes::default(),
     );
-    frontend.manifest.mesh.entrypoints.main = Some("src/main.mesh".into());
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.entrypoints.main = Some("src/main.mesh".into());
     declare_frontend_surface_contract(&mut frontend);
     let both_roles = crate::manifest::SurfaceLayoutSection {
         role: Some("layer".into()),
@@ -176,7 +176,7 @@ fn graph_diagnostics_accept_both_roles_fields_on_a_promotable_surface() {
         app_id: Some("mesh.settings".into()),
         ..Default::default()
     };
-    frontend.manifest.mesh.surface_layout = Some(both_roles.clone());
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.surface_layout = Some(both_roles.clone());
 
     let graph = InstalledModuleGraph::from_parts(root, vec![frontend.clone()]).unwrap();
 
@@ -190,7 +190,7 @@ fn graph_diagnostics_accept_both_roles_fields_on_a_promotable_surface() {
 
     // The exemption is the flag, not the field combination.
     let root = root_with_modules(&[("@mesh/settings", ModuleKind::Ui)], &[], None);
-    frontend.manifest.mesh.surface_layout = Some(crate::manifest::SurfaceLayoutSection {
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.surface_layout = Some(crate::manifest::SurfaceLayoutSection {
         promotable: None,
         ..both_roles
     });
@@ -254,9 +254,9 @@ fn graph_diagnostics_validate_each_surface_enum_with_canonical_values() {
             vec![],
             MeshContributes::default(),
         );
-        frontend.manifest.mesh.entrypoints.main = Some("src/main.mesh".into());
+        std::sync::Arc::make_mut(&mut frontend.manifest).mesh.entrypoints.main = Some("src/main.mesh".into());
         declare_frontend_surface_contract(&mut frontend);
-        frontend.manifest.mesh.surface_layout = Some(layout);
+        std::sync::Arc::make_mut(&mut frontend.manifest).mesh.surface_layout = Some(layout);
 
         let graph = InstalledModuleGraph::from_parts(root, vec![frontend]).unwrap();
         let diagnostic = graph
@@ -283,9 +283,9 @@ fn graph_diagnostics_use_the_canonical_role_parser_for_aliases() {
         vec![],
         MeshContributes::default(),
     );
-    frontend.manifest.mesh.entrypoints.main = Some("src/main.mesh".into());
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.entrypoints.main = Some("src/main.mesh".into());
     declare_frontend_surface_contract(&mut frontend);
-    frontend.manifest.mesh.surface_layout = Some(crate::manifest::SurfaceLayoutSection {
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.surface_layout = Some(crate::manifest::SurfaceLayoutSection {
         role: Some(" TOPLEVEL ".into()),
         anchor: Some("right".into()),
         ..Default::default()

@@ -1,5 +1,4 @@
 use super::ModuleManifestError;
-use std::collections::HashSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -446,27 +445,15 @@ pub(super) fn visit_module_files(
             root.display()
         )));
     }
-    let canonical_root = fs::canonicalize(root).map_err(|source| ModuleManifestError::Io {
-        path: root.to_path_buf(),
-        source,
-    })?;
-    let mut visited = HashSet::new();
-    validate_module_tree_at(root, &canonical_root, &mut visited, &mut visit)
+    validate_module_tree_at(root, &mut visit)
 }
 
+// Links are rejected before anything descends through them, so the walk can
+// neither leave the root nor meet a directory twice.
 fn validate_module_tree_at(
     directory: &Path,
-    canonical_root: &Path,
-    visited: &mut HashSet<PathBuf>,
     visit: &mut impl FnMut(&Path) -> Result<(), ModuleManifestError>,
 ) -> Result<(), ModuleManifestError> {
-    let canonical = fs::canonicalize(directory).map_err(|source| ModuleManifestError::Io {
-        path: directory.to_path_buf(),
-        source,
-    })?;
-    if !canonical.starts_with(canonical_root) || !visited.insert(canonical) {
-        return Ok(());
-    }
     for entry in fs::read_dir(directory).map_err(|source| ModuleManifestError::Io {
         path: directory.to_path_buf(),
         source,
@@ -476,19 +463,19 @@ fn validate_module_tree_at(
             source,
         })?;
         let path = entry.path();
-        let metadata = fs::symlink_metadata(&path).map_err(|source| ModuleManifestError::Io {
+        let kind = entry.file_type().map_err(|source| ModuleManifestError::Io {
             path: path.clone(),
             source,
         })?;
-        if metadata.file_type().is_symlink() {
+        if kind.is_symlink() {
             return Err(ModuleManifestError::Validation(format!(
                 "module tree contains unsupported symlink {}",
                 path.display()
             )));
         }
-        if metadata.is_dir() {
-            validate_module_tree_at(&path, canonical_root, visited, visit)?;
-        } else if metadata.is_file() {
+        if kind.is_dir() {
+            validate_module_tree_at(&path, visit)?;
+        } else if kind.is_file() {
             visit(&path)?;
         } else {
             return Err(ModuleManifestError::Validation(format!(

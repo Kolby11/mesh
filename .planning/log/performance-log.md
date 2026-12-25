@@ -1,5 +1,48 @@
 # MESH Performance Log
 
+## 2026-12-25 — Graph loads share unchanged manifests
+
+`perf-core` · area: `mesh-core-module` graph loading, profile switches
+
+**Problem.** Every graph load deep-copied each of about 300 parsed manifests
+three times, serialized all of them on the shell thread for `graph_revision`,
+rebuilt every runtime manifest, and resolved each module directory's canonical
+path. Rayon workers doing this fought over malloc's two arenas.
+
+**Change.** `LoadedModuleManifest` holds the memoized `Arc<ModuleManifest>`; its
+identity digest and runtime manifest are kept with that parse. The tree check
+uses `readdir` file types, and theme coverage lists the modules' declared
+tokens once instead of per theme.
+
+**Workload.** Release builds, headless sway 1920x1080 scale 1, cycling
+`anserin`, `material`, `desk`, `halo`. Four interleaved rounds, each averaging
+eight switches after one warm-up cycle, 65-75 °C, load average near 3:
+
+| Per switch | before (`ca2a76a26`) | after |
+| --- | --- | --- |
+| process CPU | 1420-1570 ms | 1138-1248 ms |
+| of which kernel | 607-683 ms | 461-511 ms |
+| shell thread CPU | 558-625 ms | 512-570 ms |
+| minor faults | 100,200-101,900 | 83,400-90,300 |
+| RssAnon after 12 switches | 206-208 MB | 186-195 MB |
+| candidate graph loaded, median | 93 ms | 62 ms |
+| incoming surfaces painted, median | 477 ms | 442 ms |
+
+**Ruled out on the way.** Forking helper processes was suspected for the page
+faults; it accounts for 73 of 1,269 kernel samples.
+
+## 2026-12-25 — Rejected: reading shared theme stylesheets once for coverage
+
+`perf-core` · area: `mesh.theme` payload
+
+`strace -f` showed the shell thread waiting 18-49 ms for the theme coverage
+workers during a switch's commit, and themes re-read the files of the bases they
+extend. Reading each file once (prototyped, reverted) changed nothing: same
+workload as above, four rounds in turn, process CPU per switch 1125-1296 ms before
+and 1135-1296 ms after, commit at a median of 306 and 312 ms. The waits came from
+tracing the workers: with only the shell thread traced, the commit's single wait
+over 1 ms is the 10 ms `fsync` of the active-profile pointer.
+
 ## 2026-12-25 — Cheaper continuous transforms: hidden changes and moves past scroll containers
 
 **Problem.** The open theme picker animates its choices, and each frame

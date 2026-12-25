@@ -24,7 +24,7 @@ pub enum ManifestError {
 pub fn load_canonical_manifest(module_dir: &Path) -> Result<LoadedManifest, ManifestError> {
     let loaded = crate::package::load_module_manifest(module_dir)?;
     Ok(LoadedManifest {
-        manifest: loaded.manifest.into_runtime_manifest(),
+        manifest: std::sync::Arc::unwrap_or_clone(loaded.manifest).into_runtime_manifest(),
         path: loaded.path,
         source: ManifestSource::CanonicalModuleJson,
     })

@@ -122,13 +122,13 @@ pub struct ModuleInstance {
 
 impl ModuleInstance {
     pub fn new(
-        manifest: Manifest,
+        manifest: impl Into<std::sync::Arc<Manifest>>,
         path: PathBuf,
         manifest_path: PathBuf,
         manifest_source: ManifestSource,
     ) -> Self {
         Self {
-            manifest: std::sync::Arc::new(manifest),
+            manifest: manifest.into(),
             path,
             manifest_path,
             manifest_source,

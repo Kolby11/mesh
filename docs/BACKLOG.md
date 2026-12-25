@@ -523,9 +523,6 @@ of payoff.
 - [ ] A profile switch loads the candidate graph on the shell thread
       (70–150 ms) and its commit still takes 170–210 ms, mostly the theme
       publish and service seeding; neither runs on a worker yet.
-- [ ] A graph reload with nothing changed still takes about 70 ms for 301 modules (`shipped_graph_reload_profile`):
-      it copies every parsed manifest twice and serializes all of them for `graph_revision` and `diff`. Hold the memoized
-      `Arc<ModuleManifest>` in `LoadedModuleManifest` and keep each manifest's serialized identity with it.
 - [ ] Narrow frontend catalog index rebuilds to graph deltas. Compiled sources
       now survive live graph changes by manifest/source fingerprint, but slot
       and validation indexes still rebuild across the catalog.

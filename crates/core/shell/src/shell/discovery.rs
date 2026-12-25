@@ -2950,11 +2950,14 @@ pub(in crate::shell) fn graph_module_instances(
             tracing::error!(module_id = %node.id, "graph module manifest has no parent directory");
             continue;
         };
-        let manifest = (*node.manifest).clone().into_runtime_manifest();
+        let manifest = mesh_core_module::package::ModuleManifest::shared_runtime_manifest(
+            &node.manifest_path,
+            &node.manifest,
+        );
         let instance = match current.get(&node.id) {
             Some(existing) if existing.path == module_dir => {
                 let mut instance = existing.clone();
-                instance.manifest = Arc::new(manifest);
+                instance.manifest = manifest;
                 instance.manifest_path = node.manifest_path.clone();
                 instance
             }

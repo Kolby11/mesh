@@ -117,7 +117,7 @@ pub(super) fn loaded_module(
     contributes: MeshContributes,
 ) -> LoadedModuleManifest {
     LoadedModuleManifest {
-        manifest: ModuleManifest {
+        manifest: std::sync::Arc::new(ModuleManifest {
             name: name.into(),
             version: "0.1.0".into(),
             description: None,
@@ -154,7 +154,7 @@ pub(super) fn loaded_module(
                 theme: None,
                 experimental: serde_json::Value::Null,
             },
-        },
+        }),
         path: PathBuf::from(format!("{name}/module.json")),
         source: ModuleManifestSource::CanonicalModuleJson,
         diagnostics: Vec::new(),
@@ -162,12 +162,12 @@ pub(super) fn loaded_module(
 }
 
 pub(super) fn declare_frontend_surface_contract(module: &mut LoadedModuleManifest) {
-    module.manifest.mesh.accessibility = Some(crate::manifest::AccessibilitySection {
+    std::sync::Arc::make_mut(&mut module.manifest).mesh.accessibility = Some(crate::manifest::AccessibilitySection {
         role: Some("application".into()),
         label: None,
         description: None,
     });
-    module.manifest.mesh.surface_layout = Some(crate::manifest::SurfaceLayoutSection {
+    std::sync::Arc::make_mut(&mut module.manifest).mesh.surface_layout = Some(crate::manifest::SurfaceLayoutSection {
         keyboard_mode: Some("on_demand".into()),
         ..Default::default()
     });
@@ -223,7 +223,7 @@ pub(super) fn with_inline_contracts(mut module: LoadedModuleManifest) -> LoadedM
             ..Default::default()
         })
         .collect::<Vec<_>>();
-    module.manifest.mesh.interfaces.extend(declarations);
+    std::sync::Arc::make_mut(&mut module.manifest).mesh.interfaces.extend(declarations);
     module
 }
 
@@ -287,8 +287,8 @@ pub(super) fn interface_module(
         Vec::new(),
         MeshContributes::default(),
     );
-    module.manifest.version = "1.0.0".into();
-    module.manifest.mesh.interface = Some(MeshInterfaceDeclaration {
+    std::sync::Arc::make_mut(&mut module.manifest).version = "1.0.0".into();
+    std::sync::Arc::make_mut(&mut module.manifest).mesh.interface = Some(MeshInterfaceDeclaration {
         name: name.into(),
         version: Some("1.0".into()),
         contract: Some(serde_json::json!({})),

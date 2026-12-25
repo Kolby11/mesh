@@ -14,7 +14,7 @@ fn declaring_interface(multiple: bool) -> LoadedModuleManifest {
         vec![],
         MeshContributes::default(),
     );
-    module.manifest.mesh.extension_points = HashMap::from([(
+    std::sync::Arc::make_mut(&mut module.manifest).mesh.extension_points = HashMap::from([(
         POINT.to_string(),
         MeshExtensionPointDeclaration {
             version: "1.0".into(),
@@ -41,7 +41,7 @@ fn declaring_interface(multiple: bool) -> LoadedModuleManifest {
 fn duplicate_extension_point_declarations_are_rejected_deterministically() {
     let first = declaring_interface(true);
     let mut second = declaring_interface(true);
-    second.manifest.name = "@mesh/other-shell-ui-interface".into();
+    std::sync::Arc::make_mut(&mut second.manifest).name = "@mesh/other-shell-ui-interface".into();
     let root = root_with_modules(
         &[
             ("@mesh/shell-ui-interface", ModuleKind::Interface),
@@ -67,7 +67,7 @@ fn host(module_id: &str, version_req: Option<&str>) -> LoadedModuleManifest {
         vec![],
         MeshContributes::default(),
     );
-    module.manifest.mesh.hosts = HashMap::from([(
+    std::sync::Arc::make_mut(&mut module.manifest).mesh.hosts = HashMap::from([(
         POINT.to_string(),
         HostedExtensionPoint {
             version: version_req.map(str::to_string),

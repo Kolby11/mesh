@@ -13,7 +13,7 @@ fn graph_diagnostics_report_required_icon_without_enabled_icon_pack() {
         vec![],
         MeshContributes::default(),
     );
-    frontend.manifest.mesh.icon_requirements.required = vec!["audio-volume-high".into()];
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.icon_requirements.required = vec!["audio-volume-high".into()];
 
     let graph = InstalledModuleGraph::from_parts(root, vec![frontend]).unwrap();
 
@@ -44,7 +44,7 @@ fn graph_diagnostics_report_optional_icon_missing_mapping() {
         vec![],
         MeshContributes::default(),
     );
-    frontend.manifest.mesh.icon_requirements.optional = vec!["weather-clear".into()];
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.icon_requirements.optional = vec!["weather-clear".into()];
     let mut icon_pack = loaded_module(
         "@mesh/icons-material",
         ModuleKind::IconPack,
@@ -52,8 +52,7 @@ fn graph_diagnostics_report_optional_icon_missing_mapping() {
         vec![],
         MeshContributes::default(),
     );
-    icon_pack
-        .manifest
+    std::sync::Arc::make_mut(&mut icon_pack.manifest)
         .mesh
         .contributes
         .icons
@@ -168,7 +167,7 @@ fn graph_diagnostics_report_duplicate_keybind_trigger() {
         vec![],
         MeshContributes::default(),
     );
-    mod_a.manifest.mesh.contributes.keybinds.actions.insert(
+    std::sync::Arc::make_mut(&mut mod_a.manifest).mesh.contributes.keybinds.actions.insert(
         "toggle".into(),
         crate::manifest::KeybindAction {
             scope: crate::manifest::KeybindScope::Surface,
@@ -187,7 +186,7 @@ fn graph_diagnostics_report_duplicate_keybind_trigger() {
         vec![],
         MeshContributes::default(),
     );
-    mod_b.manifest.mesh.contributes.keybinds.actions.insert(
+    std::sync::Arc::make_mut(&mut mod_b.manifest).mesh.contributes.keybinds.actions.insert(
         "open".into(),
         crate::manifest::KeybindAction {
             scope: crate::manifest::KeybindScope::Surface,
@@ -245,7 +244,7 @@ fn graph_diagnostics_report_undeclared_i18n_key() {
             ..MeshContributes::default()
         },
     );
-    module.manifest.mesh.i18n.default_locale = Some("en".into());
+    std::sync::Arc::make_mut(&mut module.manifest).mesh.i18n.default_locale = Some("en".into());
     module.path = dir.join("module.json");
 
     let graph = InstalledModuleGraph::from_parts(root, vec![module]).unwrap();
@@ -351,7 +350,7 @@ fn graph_diagnostics_report_keybind_subscription_contract_gaps() {
         MeshContributes::default(),
     );
     module.path = dir.join("module.json");
-    module.manifest.mesh.contributes.keybinds.actions.insert(
+    std::sync::Arc::make_mut(&mut module.manifest).mesh.contributes.keybinds.actions.insert(
         "mute".into(),
         crate::manifest::KeybindAction {
             trigger: crate::manifest::KeybindTrigger {
@@ -413,7 +412,7 @@ fn graph_diagnostics_no_undeclared_i18n_key_when_all_present() {
             ..MeshContributes::default()
         },
     );
-    module.manifest.mesh.i18n.default_locale = Some("en".into());
+    std::sync::Arc::make_mut(&mut module.manifest).mesh.i18n.default_locale = Some("en".into());
     module.path = dir.join("module.json");
 
     let graph = InstalledModuleGraph::from_parts(root, vec![module]).unwrap();
@@ -443,7 +442,7 @@ fn graph_diagnostics_no_duplicate_keybind_for_unique_triggers() {
         vec![],
         MeshContributes::default(),
     );
-    mod_a.manifest.mesh.contributes.keybinds.actions.insert(
+    std::sync::Arc::make_mut(&mut mod_a.manifest).mesh.contributes.keybinds.actions.insert(
         "toggle".into(),
         crate::manifest::KeybindAction {
             scope: crate::manifest::KeybindScope::Surface,
@@ -462,7 +461,7 @@ fn graph_diagnostics_no_duplicate_keybind_for_unique_triggers() {
         vec![],
         MeshContributes::default(),
     );
-    mod_b.manifest.mesh.contributes.keybinds.actions.insert(
+    std::sync::Arc::make_mut(&mut mod_b.manifest).mesh.contributes.keybinds.actions.insert(
         "open".into(),
         crate::manifest::KeybindAction {
             scope: crate::manifest::KeybindScope::Surface,

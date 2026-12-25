@@ -105,7 +105,7 @@ fn validate_unique_graph_identities(
 
 #[derive(Debug, Clone)]
 pub struct LoadedModuleManifest {
-    pub manifest: ModuleManifest,
+    pub manifest: Arc<ModuleManifest>,
     pub path: PathBuf,
     pub source: ModuleManifestSource,
     pub diagnostics: Vec<ModuleManifestDiagnostic>,
@@ -614,7 +614,7 @@ impl InstalledModuleGraph {
                 trust: assessment.tier,
                 manifest_path: loaded.path.clone(),
                 manifest_source: loaded.source,
-                manifest: Arc::new(loaded.manifest.clone()),
+                manifest: Arc::clone(&loaded.manifest),
                 source_digest: source_digests.remove(module_id).flatten(),
             };
 
@@ -1408,13 +1408,28 @@ impl InstalledModuleGraph {
     /// How completely the catalogued theme `theme_id` tunes the enabled
     /// modules' styling hooks, or `None` when the catalog has no such theme.
     pub fn theme_coverage(&self, theme_id: &str) -> Option<super::ThemeCoverage> {
+        self.theme_coverages(&[theme_id]).remove(theme_id)
+    }
+
+    /// [`theme_coverage`](Self::theme_coverage) of each of `theme_ids` the
+    /// catalog has. Each parses its stylesheets, so they run side by side.
+    pub fn theme_coverages(&self, theme_ids: &[&str]) -> HashMap<String, super::ThemeCoverage> {
+        use rayon::prelude::*;
         let catalog = &self.inventory.theme_catalog;
-        let descriptor = catalog.get(theme_id)?;
-        Some(super::token_diagnostics::theme_coverage(
-            &self.inventory.modules,
-            descriptor,
-            &catalog.lineage(&descriptor.id),
-        ))
+        let hooks = super::token_diagnostics::StylingHooks::of(&self.inventory.modules);
+        theme_ids
+            .par_iter()
+            .filter_map(|theme_id| {
+                let descriptor = catalog.get(theme_id)?;
+                let coverage = super::token_diagnostics::theme_coverage(
+                    &self.inventory.modules,
+                    &hooks,
+                    descriptor,
+                    &catalog.lineage(&descriptor.id),
+                );
+                Some(((*theme_id).to_string(), coverage))
+            })
+            .collect()
     }
 
     /// Stable content identity for this normalized graph snapshot.
@@ -1495,7 +1510,8 @@ impl InstalledModuleGraph {
                 || before.path != after.path
                 || before.manifest.version != after.manifest.version
                 || before.trust != after.trust
-                || manifest_identity(&before.manifest) != manifest_identity(&after.manifest)
+                || ModuleManifest::identity(&before.manifest_path, &before.manifest)
+                    != ModuleManifest::identity(&after.manifest_path, &after.manifest)
             {
                 diff.updated_modules.push(module_id.clone());
             }
@@ -2159,10 +2175,6 @@ impl InstalledModuleGraph {
     }
 }
 
-fn manifest_identity(manifest: &ModuleManifest) -> serde_json::Value {
-    serde_json::to_value(manifest).expect("module manifests serialize to JSON")
-}
-
 fn graph_revision(
     modules: &HashMap<String, InstalledModuleNode>,
     diagnostics: &[ModuleGraphDiagnostic],
@@ -2182,10 +2194,10 @@ fn graph_revision(
         hasher.update([module.enabled as u8]);
         hasher.update(format!("{:?}", module.trust).as_bytes());
         hasher.update(module.manifest_path.to_string_lossy().as_bytes());
-        hasher.update(
-            serde_json::to_vec(&manifest_identity(&module.manifest))
-                .expect("module manifest identities serialize to JSON"),
-        );
+        hasher.update(ModuleManifest::identity(
+            &module.manifest_path,
+            &module.manifest,
+        ));
     }
     for diagnostic in diagnostics {
         hasher.update(diagnostic.module_id.as_bytes());

@@ -632,8 +632,8 @@ pub(super) struct PackageRuntimeRollback {
     active_profile_id: Option<String>,
     frontend_catalog: FrontendCatalogState,
     module_dirs: Vec<PathBuf>,
-    last_published_theme_snapshot: Option<mesh_core_theme::ThemeSnapshot>,
-    last_theme_change_details: Option<mesh_core_theme::transport::PreparedDetails>,
+    last_published_theme_snapshot: Option<Arc<mesh_core_theme::ThemeSnapshot>>,
+    last_theme_change_details: Option<super::runtime::theme::ThemeChangeDetails>,
     theme_watch: ThemeWatchState,
 }
 

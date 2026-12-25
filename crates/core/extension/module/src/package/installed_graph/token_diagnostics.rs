@@ -337,8 +337,37 @@ pub struct ThemeCoverageSelector {
     pub selector: String,
 }
 
+/// The enabled modules that say how they follow a theme, sorted by id, with
+/// their declared token names. The same for every theme of one graph.
+pub(super) struct StylingHooks<'a> {
+    modules: Vec<(&'a str, Option<BTreeSet<String>>)>,
+}
+
+impl<'a> StylingHooks<'a> {
+    pub(super) fn of(modules: &'a HashMap<String, InstalledModuleNode>) -> Self {
+        let mut modules = modules
+            .values()
+            .filter(|module| module.enabled)
+            .filter_map(|module| {
+                let theme = module.manifest.mesh.theme.as_ref()?;
+                let declared = (!theme.independent).then(|| {
+                    theme
+                        .tokens
+                        .keys()
+                        .map(|name| module_token_name(name))
+                        .collect()
+                });
+                Some((module.id.as_str(), declared))
+            })
+            .collect::<Vec<_>>();
+        modules.sort_by_key(|(id, _)| *id);
+        Self { modules }
+    }
+}
+
 pub(super) fn theme_coverage(
     modules: &HashMap<String, InstalledModuleNode>,
+    hooks: &StylingHooks,
     descriptor: &mesh_core_theme::ThemePackDescriptor,
     lineage: &[&mesh_core_theme::ThemePackDescriptor],
 ) -> ThemeCoverage {
@@ -386,32 +415,21 @@ pub(super) fn theme_coverage(
         token_contract,
         ..ThemeCoverage::default()
     };
-    let mut enabled = modules
-        .values()
-        .filter(|module| module.enabled)
-        .collect::<Vec<_>>();
-    enabled.sort_by(|left, right| left.id.cmp(&right.id));
-    for module in enabled {
-        let Some(theme) = &module.manifest.mesh.theme else {
+    for (module_id, declared) in &hooks.modules {
+        let Some(declared) = declared else {
+            coverage.independent.push((*module_id).to_string());
             continue;
         };
-        if theme.independent {
-            coverage.independent.push(module.id.clone());
-            continue;
-        }
-        let declared = theme
-            .tokens
-            .keys()
-            .map(|name| module_token_name(name))
-            .collect::<BTreeSet<_>>();
-        match targeted.get(&module.id) {
+        match targeted.get(*module_id) {
             Some((tokens, elements)) => coverage.tuned.push(ThemeCoverageEntry {
-                module: module.id.clone(),
-                tokens_set: tokens.intersection(&declared).count(),
+                module: (*module_id).to_string(),
+                tokens_set: tokens.intersection(declared).count(),
                 tokens_declared: declared.len(),
                 elements: elements.iter().cloned().collect(),
             }),
-            None if !declared.is_empty() => coverage.defaults.push(module.id.clone()),
+            None if !declared.is_empty() => {
+                coverage.defaults.push((*module_id).to_string());
+            }
             None => {}
         }
     }

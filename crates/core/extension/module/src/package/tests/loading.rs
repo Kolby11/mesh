@@ -535,3 +535,44 @@ fn discovery_skips_hidden_directories() {
 
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn unchanged_manifests_are_shared_between_loads_and_edits_are_not() {
+    use std::sync::Arc;
+    let root = temp_dir("shared-manifest-test");
+    let path = root.join("module.json");
+    let write = |description: &str| {
+        fs::write(
+            &path,
+            format!(
+                r#"{{ "name": "@me/contract", "version": "1.0.0", "description": "{description}", "mesh": {{ "apiVersion": "0.1", "kind": "library" }} }}"#
+            ),
+        )
+        .unwrap();
+    };
+    let load = || load_module_manifest(&root).unwrap().manifest;
+
+    write("first");
+    let first = load();
+    let again = load();
+    assert!(Arc::ptr_eq(&first, &again));
+    let identity = ModuleManifest::identity(&path, &first);
+    assert_eq!(ModuleManifest::identity(&path, &again), identity);
+    assert!(Arc::ptr_eq(
+        &ModuleManifest::shared_runtime_manifest(&path, &first),
+        &ModuleManifest::shared_runtime_manifest(&path, &again),
+    ));
+
+    // A holder that changes its manifest changes only its own copy.
+    let mut own = Arc::clone(&first);
+    Arc::make_mut(&mut own).version = "2.0.0".into();
+    assert_ne!(ModuleManifest::identity(&path, &own), identity);
+    let runtime = ModuleManifest::shared_runtime_manifest(&path, &own);
+    assert_eq!(runtime.package.version, "2.0.0");
+    assert_eq!(load().version, "1.0.0");
+
+    write("second");
+    let edited = load();
+    assert_eq!(edited.description.as_deref(), Some("second"));
+    assert_ne!(ModuleManifest::identity(&path, &edited), identity);
+}

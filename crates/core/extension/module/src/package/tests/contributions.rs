@@ -19,8 +19,7 @@ fn contribution_index_records_source_metadata_and_scoped_ids() {
                 ..MeshContributes::default()
             },
         );
-        module
-            .manifest
+        std::sync::Arc::make_mut(&mut module.manifest)
             .mesh
             .contributes
             .icons
@@ -109,8 +108,8 @@ fn contribution_index_exposes_frontend_keybind_resource_interface_and_provider_r
         vec![],
         frontend_contributes,
     );
-    frontend.manifest.mesh.entrypoints.main = Some("src/main.mesh".into());
-    frontend.manifest.mesh.contributes.extension_points.insert(
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.entrypoints.main = Some("src/main.mesh".into());
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.contributes.extension_points.insert(
         "mesh.settings.page".into(),
         vec![crate::manifest::ExtensionPointContribution {
             id: "example-widget".into(),
@@ -120,7 +119,7 @@ fn contribution_index_exposes_frontend_keybind_resource_interface_and_provider_r
         }],
     );
     declare_frontend_surface_contract(&mut frontend);
-    frontend.manifest.mesh.contributes.keybinds.actions.insert(
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.contributes.keybinds.actions.insert(
         "mute".into(),
         crate::manifest::KeybindAction {
             label: Some(crate::manifest::LocalizedText::Literal("Mute".to_string())),
@@ -141,7 +140,7 @@ fn contribution_index_exposes_frontend_keybind_resource_interface_and_provider_r
             ..crate::manifest::KeybindAction::default()
         },
     );
-    frontend.manifest.mesh.icon_requirements.required = vec!["audio-volume-high".into()];
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.icon_requirements.required = vec!["audio-volume-high".into()];
 
     let mut icon_pack = loaded_module(
         "@mesh/icons-material",
@@ -150,8 +149,7 @@ fn contribution_index_exposes_frontend_keybind_resource_interface_and_provider_r
         vec![],
         MeshContributes::default(),
     );
-    icon_pack
-        .manifest
+    std::sync::Arc::make_mut(&mut icon_pack.manifest)
         .mesh
         .contributes
         .icons
@@ -266,7 +264,7 @@ fn contribution_index_preserves_keybind_localized_text() {
         vec![],
         MeshContributes::default(),
     );
-    frontend.manifest.mesh.contributes.keybinds.actions.insert(
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.contributes.keybinds.actions.insert(
         "mute".into(),
         crate::manifest::KeybindAction {
             label: Some(crate::manifest::LocalizedText::Translation {
@@ -453,7 +451,7 @@ fn contribution_index_reports_resource_and_settings_compatibility_diagnostics() 
             ..MeshContributes::default()
         },
     );
-    frontend.manifest.mesh.icon_requirements.required = vec!["missing-semantic-icon".into()];
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.icon_requirements.required = vec!["missing-semantic-icon".into()];
     let other_settings = loaded_module(
         "@mesh/other-widget",
         ModuleKind::Ui,
@@ -471,8 +469,7 @@ fn contribution_index_reports_resource_and_settings_compatibility_diagnostics() 
         vec![],
         MeshContributes::default(),
     );
-    icon_pack
-        .manifest
+    std::sync::Arc::make_mut(&mut icon_pack.manifest)
         .mesh
         .contributes
         .icons
@@ -637,9 +634,9 @@ fn manifest_driven_extension_graph_indexes_provider_library_resource_and_fronten
         vec![],
         MeshContributes::default(),
     );
-    frontend.manifest.mesh.entrypoints.main = Some("src/main.mesh".into());
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.entrypoints.main = Some("src/main.mesh".into());
     declare_frontend_surface_contract(&mut frontend);
-    frontend.manifest.mesh.icon_requirements.required = vec!["example-action".into()];
+    std::sync::Arc::make_mut(&mut frontend.manifest).mesh.icon_requirements.required = vec!["example-action".into()];
 
     let interface = interface_module(
         "@mesh/example-interface",
@@ -692,8 +689,7 @@ fn manifest_driven_extension_graph_indexes_provider_library_resource_and_fronten
         vec![],
         MeshContributes::default(),
     );
-    icon_pack
-        .manifest
+    std::sync::Arc::make_mut(&mut icon_pack.manifest)
         .mesh
         .contributes
         .icons

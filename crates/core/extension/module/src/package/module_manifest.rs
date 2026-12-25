@@ -3,15 +3,30 @@ use crate::manifest::{self, CapabilitiesSection, DependencySpec, Manifest, Modul
 use mesh_core_locale::normalize_locale_tag;
 use mesh_core_service::{canonical_interface_name, parse_contract_version, parse_version_req};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, RwLock};
+use std::sync::{Arc, LazyLock, OnceLock, RwLock};
 
 /// Far above any installed library, so a full pass never evicts itself.
 const MANIFEST_MEMO_ENTRIES: usize = 4096;
 
-/// Parsed manifests by path, with the text each was parsed from.
-type ManifestMemo = HashMap<PathBuf, (Arc<str>, Arc<ModuleManifest>)>;
+/// A parsed manifest with the text it was parsed from.
+#[derive(Clone)]
+struct ParsedManifest {
+    text: Arc<str>,
+    manifest: Arc<ModuleManifest>,
+    derived: Arc<DerivedManifest>,
+}
+
+/// What every graph load works out again from an unchanged manifest.
+#[derive(Default)]
+struct DerivedManifest {
+    identity: OnceLock<[u8; 32]>,
+    runtime: OnceLock<Arc<Manifest>>,
+}
+
+type ManifestMemo = HashMap<PathBuf, ParsedManifest>;
 static MANIFEST_MEMO: LazyLock<RwLock<ManifestMemo>> = LazyLock::new(Default::default);
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -41,22 +56,30 @@ impl ModuleManifest {
             path: path.to_path_buf(),
             source,
         })?;
-        Self::from_source(path, &content)
+        Self::from_source(path, &content).map(Arc::unwrap_or_clone)
     }
 
-    /// [`from_path`](Self::from_path) for text the caller already read.
-    pub(crate) fn from_source(path: &Path, content: &str) -> Result<Self, ModuleManifestError> {
+    /// [`from_path`](Self::from_path) for text the caller already read. The
+    /// result is shared with every other load of the same text.
+    pub(crate) fn from_source(
+        path: &Path,
+        content: &str,
+    ) -> Result<Arc<Self>, ModuleManifestError> {
         if let Some(manifest) = Self::parsed_from(path, content) {
-            return Ok((*manifest).clone());
+            return Ok(manifest);
         }
-        let manifest = Self::parse(content, path)?;
+        let manifest = Arc::new(Self::parse(content, path)?);
         if let Ok(mut memo) = MANIFEST_MEMO.write() {
             if memo.len() >= MANIFEST_MEMO_ENTRIES {
                 memo.clear();
             }
             memo.insert(
                 path.to_path_buf(),
-                (content.into(), Arc::new(manifest.clone())),
+                ParsedManifest {
+                    text: content.into(),
+                    manifest: Arc::clone(&manifest),
+                    derived: Arc::default(),
+                },
             );
         }
         Ok(manifest)
@@ -66,8 +89,41 @@ impl ModuleManifest {
     pub(crate) fn parsed_from(path: &Path, content: &str) -> Option<Arc<Self>> {
         // Compared after the lock is released: a graph load asks from every
         // worker at once.
-        let (text, manifest) = MANIFEST_MEMO.read().ok()?.get(path)?.clone();
-        (*text == *content).then_some(manifest)
+        let parsed = MANIFEST_MEMO.read().ok()?.get(path)?.clone();
+        (*parsed.text == *content).then_some(parsed.manifest)
+    }
+
+    /// SHA-256 of the canonical JSON of `manifest`, loaded from `path`. Kept
+    /// for as long as the shared parse is.
+    pub(crate) fn identity(path: &Path, manifest: &Arc<Self>) -> [u8; 32] {
+        let digest = || -> [u8; 32] {
+            // Through a value, whose objects serialize in key order.
+            let document =
+                serde_json::to_value(&**manifest).expect("module manifests serialize to JSON");
+            let bytes = serde_json::to_vec(&document).expect("JSON values serialize");
+            Sha256::digest(&bytes).into()
+        };
+        match Self::derived(path, manifest) {
+            Some(derived) => *derived.identity.get_or_init(digest),
+            None => digest(),
+        }
+    }
+
+    /// [`into_runtime_manifest`](Self::into_runtime_manifest) of `manifest`,
+    /// loaded from `path`, shared for as long as the parse is.
+    pub fn shared_runtime_manifest(path: &Path, manifest: &Arc<Self>) -> Arc<Manifest> {
+        let runtime = || Arc::new((**manifest).clone().into_runtime_manifest());
+        match Self::derived(path, manifest) {
+            Some(derived) => Arc::clone(derived.runtime.get_or_init(runtime)),
+            None => runtime(),
+        }
+    }
+
+    /// The results kept for `manifest`, unless it is not the shared parse of
+    /// `path`: an inlined external contract or a test's edit makes its own copy.
+    fn derived(path: &Path, manifest: &Arc<Self>) -> Option<Arc<DerivedManifest>> {
+        let parsed = MANIFEST_MEMO.read().ok()?.get(path)?.clone();
+        Arc::ptr_eq(&parsed.manifest, manifest).then_some(parsed.derived)
     }
 
     fn parse(input: &str, path: &Path) -> Result<Self, ModuleManifestError> {

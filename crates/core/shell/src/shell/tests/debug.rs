@@ -670,7 +670,8 @@ fn shell_registers_interface_contracts_and_providers_from_installed_graph() {
                 }
             }"#,
         )
-        .unwrap(),
+        .unwrap()
+        .into(),
         path: interface_dir.path().join("module.json"),
         source: ModuleManifestSource::CanonicalModuleJson,
         diagnostics: Vec::new(),
@@ -696,7 +697,8 @@ fn shell_registers_interface_contracts_and_providers_from_installed_graph() {
                   }
                 }"#,
         )
-        .unwrap(),
+        .unwrap()
+        .into(),
         path: PathBuf::from("<test>/backend/module.json"),
         source: ModuleManifestSource::CanonicalModuleJson,
         diagnostics: Vec::new(),
@@ -989,7 +991,8 @@ fn malformed_graph_interface_contract_is_diagnosed_not_silently_dropped() {
                 }
             }"#,
         )
-        .unwrap(),
+        .unwrap()
+        .into(),
         path: interface_dir.path().join("module.json"),
         source: ModuleManifestSource::CanonicalModuleJson,
         diagnostics: Vec::new(),

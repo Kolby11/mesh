@@ -9,6 +9,7 @@ use super::graph::CompositionContext;
 use super::*;
 use rayon::prelude::*;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 pub fn load_installed_module_graph(
     root_module_graph_path: &Path,
@@ -75,7 +76,7 @@ fn retained_manifest(
         return None;
     }
     Some(LoadedModuleManifest {
-        manifest: (*node.manifest).clone(),
+        manifest: node.manifest.clone(),
         path: node.manifest_path.clone(),
         source: node.manifest_source,
         diagnostics: Vec::new(),
@@ -289,9 +290,9 @@ fn load_installed_module_graph_with(
     if let Some(profile) = profile {
         let manifests = modules
             .iter()
-            .map(|loaded| loaded.manifest.clone())
+            .map(|loaded| &*loaded.manifest)
             .collect::<Vec<_>>();
-        let resolved = resolve_composition(profile, manifests.iter())?;
+        let resolved = resolve_composition(profile, manifests.iter().copied())?;
         let mut effective_profile = resolved.to_profile();
         effective_profile.dependency_forks = profile.dependency_forks.clone();
         for (upstream, fork) in &profile.dependency_forks {
@@ -758,9 +759,17 @@ pub fn load_module_manifest(
 /// before graph construction. Keeping the loaded manifest canonical means the
 /// graph, runtime, and tooling share the existing contract path.
 fn resolve_external_interface_contracts(
-    manifest: &mut ModuleManifest,
+    manifest: &mut Arc<ModuleManifest>,
     module_dir: &Path,
 ) -> Result<(), ModuleManifestError> {
+    let external = |declaration: &super::super::MeshInterfaceDeclaration| {
+        matches!(declaration.contract, Some(serde_json::Value::String(_)))
+    };
+    let mesh = &manifest.mesh;
+    if !mesh.interface.iter().chain(&mesh.interfaces).any(external) {
+        return Ok(());
+    }
+    let manifest = Arc::make_mut(manifest);
     let module_id = manifest.name.clone();
     let mut declarations = manifest
         .mesh

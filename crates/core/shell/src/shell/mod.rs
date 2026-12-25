@@ -757,8 +757,8 @@ pub struct Shell {
     core: ShellCoreState,
     /// Last rendered snapshot sent through the authoritative theme interface.
     /// It is the baseline for deterministic revisioned token events.
-    last_published_theme_snapshot: Option<mesh_core_theme::ThemeSnapshot>,
-    last_theme_change_details: Option<mesh_core_theme::transport::PreparedDetails>,
+    last_published_theme_snapshot: Option<Arc<mesh_core_theme::ThemeSnapshot>>,
+    last_theme_change_details: Option<runtime::theme::ThemeChangeDetails>,
     theme_detail_documents: std::cell::RefCell<ThemeDetailDocuments>,
     components: Vec<ComponentRuntime>,
     /// The last render pass rendered a ready component but presented nothing.

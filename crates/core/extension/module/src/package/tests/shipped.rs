@@ -291,10 +291,9 @@ fn shipped_module_diagnostics_report_missing_navigation_icon() {
         load_module_manifest(&workspace_root.join("modules/frontend/navigation-bar")).unwrap();
     // This test isolates icon diagnostics from the graph's required-module
     // activation gate.
-    navigation.manifest.mesh.uses.modules.clear();
-    navigation.manifest.mesh.dependencies.modules.clear();
-    navigation
-        .manifest
+    std::sync::Arc::make_mut(&mut navigation.manifest).mesh.uses.modules.clear();
+    std::sync::Arc::make_mut(&mut navigation.manifest).mesh.dependencies.modules.clear();
+    std::sync::Arc::make_mut(&mut navigation.manifest)
         .mesh
         .icon_requirements
         .required
@@ -695,7 +694,7 @@ fn shipped_side_docks_follow_the_dock_side_preference() {
             r#"{{"schemaVersion":3,"from":{{"module":"{composition}"}}}}"#
         ))
         .unwrap();
-        let resolved = resolve_composition(&profile, manifests.iter())
+        let resolved = resolve_composition(&profile, manifests.iter().map(|manifest| &**manifest))
             .unwrap()
             .to_profile();
         let store = effective_profile_settings(

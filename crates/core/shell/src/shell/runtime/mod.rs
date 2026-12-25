@@ -12,7 +12,7 @@ mod reload;
 mod render;
 mod request;
 mod service_state;
-mod theme;
+pub(in crate::shell) mod theme;
 mod wayland;
 
 pub(in crate::shell) use debug::DebugSnapshotCache;

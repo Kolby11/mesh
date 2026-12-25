@@ -711,7 +711,7 @@ fn locale_graph_fixture(root: &std::path::Path) -> InstalledModuleGraph {
     )
     .unwrap();
     let loaded = LoadedModuleManifest {
-        manifest,
+        manifest: manifest.into(),
         path: module_root.join("module.json"),
         source: ModuleManifestSource::CanonicalModuleJson,
         diagnostics: Vec::new(),

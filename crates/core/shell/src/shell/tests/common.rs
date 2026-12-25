@@ -183,7 +183,7 @@ pub(super) fn test_settings() -> mesh_core_config::SettingsStore {
 
 pub(super) fn loaded_module(json: &str) -> LoadedModuleManifest {
     LoadedModuleManifest {
-        manifest: ModuleManifest::from_json_str(json).unwrap(),
+        manifest: ModuleManifest::from_json_str(json).unwrap().into(),
         path: PathBuf::from("<test>/module.json"),
         source: ModuleManifestSource::CanonicalModuleJson,
         diagnostics: Vec::new(),
@@ -269,7 +269,7 @@ pub(super) fn graph_with_theme_recommending(
     );
     let manifest_path = module_root.join("module.json");
     let loaded = LoadedModuleManifest {
-        manifest: ModuleManifest::from_json_str(&module).unwrap(),
+        manifest: ModuleManifest::from_json_str(&module).unwrap().into(),
         path: manifest_path,
         source: ModuleManifestSource::CanonicalModuleJson,
         diagnostics: Vec::new(),
@@ -449,7 +449,7 @@ pub(super) fn graph_with_theme_modes(
     })
     .to_string();
     let loaded = LoadedModuleManifest {
-        manifest: ModuleManifest::from_json_str(&module).unwrap(),
+        manifest: ModuleManifest::from_json_str(&module).unwrap().into(),
         path: module_root.join("module.json"),
         source: ModuleManifestSource::CanonicalModuleJson,
         diagnostics: Vec::new(),

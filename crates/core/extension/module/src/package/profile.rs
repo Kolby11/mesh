@@ -1005,10 +1005,10 @@ impl ShellProfile {
     pub fn apply_to_root(
         &self,
         root: &mut RootModuleGraphManifest,
-        manifests: &[ModuleManifest],
+        manifests: &[&ModuleManifest],
     ) -> Result<(), ModuleManifestError> {
         self.validate()?;
-        let active = self.active_module_ids(manifests)?;
+        let active = self.active_module_ids(manifests.iter().copied())?;
         for (module_id, entry) in &mut root.modules {
             entry.enabled = active.contains(module_id);
         }
@@ -1617,7 +1617,7 @@ mod tests {
             layout: None,
             theme: None,
         };
-        profile.apply_to_root(&mut root, &[component]).unwrap();
+        profile.apply_to_root(&mut root, &[&component]).unwrap();
         assert!(root.modules["@me/widget"].enabled);
         assert!(root.layout.is_none());
     }
@@ -1679,7 +1679,7 @@ mod tests {
             r#"{"name":"@me/unrelated","version":"1","mesh":{"apiVersion":"0.1","kind":"library"}}"#,
         );
         profile
-            .apply_to_root(&mut root, &[frontend, component, backend, unrelated])
+            .apply_to_root(&mut root, &[&frontend, &component, &backend, &unrelated])
             .unwrap();
         assert!(root.modules["@me/panel"].enabled);
         assert!(root.modules["@me/component"].enabled);

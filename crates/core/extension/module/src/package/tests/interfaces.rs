@@ -70,7 +70,7 @@ fn inline_backend_interface_declaration_registers_contract() {
         }],
         MeshContributes::default(),
     );
-    backend.manifest.mesh.interfaces =
+    std::sync::Arc::make_mut(&mut backend.manifest).mesh.interfaces =
         vec![crate::package::module_manifest::MeshInterfaceDeclaration {
             name: "mesh.wm".into(),
             version: Some("1.0".into()),
@@ -119,7 +119,7 @@ fn duplicate_interface_declaration_rejects_inline_copy() {
         vec![],
         MeshContributes::default(),
     );
-    interface.manifest.mesh.interface =
+    std::sync::Arc::make_mut(&mut interface.manifest).mesh.interface =
         Some(crate::package::module_manifest::MeshInterfaceDeclaration {
             name: "mesh.example".into(),
             version: Some("1.0".into()),
@@ -145,7 +145,7 @@ fn duplicate_interface_declaration_rejects_inline_copy() {
         }],
         MeshContributes::default(),
     );
-    backend.manifest.mesh.interfaces =
+    std::sync::Arc::make_mut(&mut backend.manifest).mesh.interfaces =
         vec![crate::package::module_manifest::MeshInterfaceDeclaration {
             name: "mesh.example".into(),
             version: Some("1.0".into()),
@@ -181,7 +181,7 @@ fn inline_example_backend(module_id: &str, priority: u32, method: &str) -> Loade
         }],
         MeshContributes::default(),
     );
-    backend.manifest.mesh.interfaces =
+    std::sync::Arc::make_mut(&mut backend.manifest).mesh.interfaces =
         vec![crate::package::module_manifest::MeshInterfaceDeclaration {
             name: "mesh.example".into(),
             version: Some("1.0".into()),
@@ -270,7 +270,7 @@ fn invalid_interface_contract_becomes_graph_diagnostic() {
         vec![],
         MeshContributes::default(),
     );
-    iface.manifest.mesh.interface =
+    std::sync::Arc::make_mut(&mut iface.manifest).mesh.interface =
         Some(crate::package::module_manifest::MeshInterfaceDeclaration {
             name: "mesh.test".into(),
             version: Some("1.0".into()),
@@ -309,7 +309,7 @@ fn graph_diagnostics_report_missing_interface_contract() {
         vec![],
         MeshContributes::default(),
     );
-    iface.manifest.mesh.interface =
+    std::sync::Arc::make_mut(&mut iface.manifest).mesh.interface =
         Some(crate::package::module_manifest::MeshInterfaceDeclaration {
             name: "mesh.test".into(),
             version: Some("1.0".into()),
@@ -405,8 +405,8 @@ end
         MeshContributes::default(),
     );
     interface.path = interface_dir.join("module.json");
-    interface.manifest.version = "1.0.0".into();
-    interface.manifest.mesh.interface = Some(MeshInterfaceDeclaration {
+    std::sync::Arc::make_mut(&mut interface.manifest).version = "1.0.0".into();
+    std::sync::Arc::make_mut(&mut interface.manifest).mesh.interface = Some(MeshInterfaceDeclaration {
         name: "mesh.example".into(),
         version: Some("1.0".into()),
         contract: Some(serde_json::json!({ "events": { "DeclaredChanged": {} } })),
@@ -482,7 +482,7 @@ example.MissingChanged:on(function(_event) end)
         MeshContributes::default(),
     );
     interface.path = interface_dir.join("module.json");
-    interface.manifest.mesh.interface = Some(MeshInterfaceDeclaration {
+    std::sync::Arc::make_mut(&mut interface.manifest).mesh.interface = Some(MeshInterfaceDeclaration {
         name: "mesh.example".into(),
         version: Some("1.0".into()),
         contract: Some(serde_json::json!({ "events": { "DeclaredChanged": {} } })),
@@ -545,7 +545,7 @@ fn graph_health_marks_active_provider_unavailable_when_required_binary_is_missin
         }],
         MeshContributes::default(),
     );
-    backend.manifest.mesh.capabilities.required = vec!["exec.argv:test:*".into()];
+    std::sync::Arc::make_mut(&mut backend.manifest).mesh.capabilities.required = vec!["exec.argv:test:*".into()];
 
     let graph = InstalledModuleGraph::from_parts(root, typed(vec![backend])).unwrap();
 
@@ -639,7 +639,7 @@ fn graph_diagnostics_flag_backend_provider_restating_consumer_capability() {
         MeshContributes::default(),
     );
     interface.path = dir.join("module.json");
-    interface.manifest.mesh.interface = Some(MeshInterfaceDeclaration {
+    std::sync::Arc::make_mut(&mut interface.manifest).mesh.interface = Some(MeshInterfaceDeclaration {
         name: "mesh.example".into(),
         version: Some("1.0".into()),
         contract: Some(serde_json::json!({
@@ -671,9 +671,9 @@ fn graph_diagnostics_flag_backend_provider_restating_consumer_capability() {
     );
     // The provider restates the interface's consumer capabilities (read +
     // control) on top of its legitimate host power (an executable argv rule).
-    backend.manifest.mesh.capabilities.required =
+    std::sync::Arc::make_mut(&mut backend.manifest).mesh.capabilities.required =
         vec!["exec.argv:example:*".into(), "service.example.read".into()];
-    backend.manifest.mesh.capabilities.optional = vec!["service.example.control".into()];
+    std::sync::Arc::make_mut(&mut backend.manifest).mesh.capabilities.optional = vec!["service.example.control".into()];
 
     let graph = InstalledModuleGraph::from_parts(root, vec![interface, backend]).unwrap();
 
@@ -726,7 +726,7 @@ fn graph_diagnostics_report_frontend_missing_interface_required_capability() {
         MeshContributes::default(),
     );
     interface.path = dir.join("module.json");
-    interface.manifest.mesh.interface = Some(MeshInterfaceDeclaration {
+    std::sync::Arc::make_mut(&mut interface.manifest).mesh.interface = Some(MeshInterfaceDeclaration {
         name: "mesh.example".into(),
         version: Some("1.0".into()),
         contract: Some(serde_json::json!({
@@ -753,7 +753,7 @@ fn graph_diagnostics_report_frontend_missing_interface_required_capability() {
         }],
         MeshContributes::default(),
     );
-    backend.manifest.mesh.capabilities.required = vec!["service.example.read".into()];
+    std::sync::Arc::make_mut(&mut backend.manifest).mesh.capabilities.required = vec!["service.example.read".into()];
     let frontend = loaded_module(
         "@mesh/example-frontend",
         ModuleKind::Ui,
@@ -869,8 +869,8 @@ fn interface_contracts_declare_owned_service_permissions() {
         }],
         MeshContributes::default(),
     ));
-    backend.manifest.mesh.interfaces[0].domain = Some("weather".into());
-    backend.manifest.mesh.interfaces[0].contract = Some(serde_json::json!({
+    std::sync::Arc::make_mut(&mut backend.manifest).mesh.interfaces[0].domain = Some("weather".into());
+    std::sync::Arc::make_mut(&mut backend.manifest).mesh.interfaces[0].contract = Some(serde_json::json!({
         "state": { "temperature": "float" },
         "capabilities": {
             "read": ["service.acme.weather.read"],
@@ -962,8 +962,7 @@ fn a_missing_required_provider_degrades_while_an_unusable_one_blocks() {
         InterfaceRelationship::Base,
         None,
     );
-    declared_only
-        .manifest
+    std::sync::Arc::make_mut(&mut declared_only.manifest)
         .mesh
         .interface
         .as_mut()
@@ -1048,7 +1047,7 @@ fn community_interfaces_use_their_publishers_namespace() {
     let graph = InstalledModuleGraph::from_parts(root.clone(), vec![module.clone()]).unwrap();
     assert!(graph.interface_contract("alice.weather").is_some());
     let mut invalid = module;
-    invalid.manifest.mesh.interface.as_mut().unwrap().name = "bob.weather".into();
+    std::sync::Arc::make_mut(&mut invalid.manifest).mesh.interface.as_mut().unwrap().name = "bob.weather".into();
     assert!(
         InstalledModuleGraph::from_parts(root, vec![invalid])
             .unwrap_err()
@@ -1066,7 +1065,7 @@ fn standard_extension_point_names_also_require_core_provenance() {
         InterfaceRelationship::Base,
         None,
     );
-    module.manifest.mesh.extension_points.insert(
+    std::sync::Arc::make_mut(&mut module.manifest).mesh.extension_points.insert(
         "mesh.weather.item".into(),
         serde_json::from_value(serde_json::json!({"version":"1.0"})).unwrap(),
     );
@@ -1186,7 +1185,7 @@ fn providers_advertising_undeclared_features_get_a_diagnostic() {
         }],
         MeshContributes::default(),
     );
-    backend.manifest.mesh.interfaces =
+    std::sync::Arc::make_mut(&mut backend.manifest).mesh.interfaces =
         vec![crate::package::module_manifest::MeshInterfaceDeclaration {
             name: "alice.thermal".into(),
             version: Some("1.0".into()),

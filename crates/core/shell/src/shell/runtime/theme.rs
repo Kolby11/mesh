@@ -341,6 +341,60 @@ fn system_resources_json(
     })
 }
 
+/// The complete document of the last published theme change, written out when
+/// an event or a reader first needs it: it lists every token, and most changes
+/// have neither.
+pub(in crate::shell) type ThemeChangeDetails = Arc<
+    std::sync::LazyLock<
+        mesh_core_theme::transport::PreparedDetails,
+        Box<dyn FnOnce() -> mesh_core_theme::transport::PreparedDetails + Send>,
+    >,
+>;
+
+#[derive(Clone)]
+struct ThemeChange {
+    snapshot: Arc<mesh_core_theme::ThemeSnapshot>,
+    previous: Arc<mesh_core_theme::ThemeSnapshot>,
+    mode_policy: serde_json::Value,
+    modes: serde_json::Value,
+    durable_revision: String,
+}
+
+impl ThemeChange {
+    fn revision(&self) -> String {
+        format!("{:016x}", self.snapshot.revision)
+    }
+
+    fn document(&self) -> serde_json::Value {
+        let snapshot = &self.snapshot;
+        let changed_tokens = snapshot
+            .changed_token_names(&self.previous)
+            .iter()
+            .map(|name| {
+                serde_json::json!({
+                    "name": name,
+                    "value": snapshot.tokens.get(name),
+                    "provenance": snapshot.provenance.get(name),
+                })
+            })
+            .collect::<Vec<_>>();
+        serde_json::json!({
+            "theme_id": snapshot.id,
+            "mode": snapshot.mode,
+            "mode_policy": self.mode_policy,
+            "modes": self.modes,
+            "color_scheme": snapshot.color_scheme,
+            "contrast": snapshot.contrast,
+            "revision": self.revision(),
+            "durable_revision": self.durable_revision,
+            "tokens": snapshot.tokens,
+            "provenance": snapshot.provenance,
+            "changed_token_count": changed_tokens.len(),
+            "changed_tokens": changed_tokens,
+        })
+    }
+}
+
 impl Shell {
     pub(in crate::shell) fn read_theme_details(
         &self,
@@ -1481,19 +1535,19 @@ impl Shell {
                     })]
                 })
         };
-        // Each theme's coverage parses its stylesheets; do them side by side.
-        let coverages = {
-            use rayon::prelude::*;
-            let graph = self.installed_module_graph.as_ref();
-            self.theme
-                .available_themes()
-                .par_iter()
-                .filter_map(|theme| {
-                    let coverage = graph?.theme_coverage(&theme.id)?;
-                    Some((theme.id.clone(), coverage))
-                })
-                .collect::<std::collections::HashMap<_, _>>()
-        };
+        let coverages = self
+            .installed_module_graph
+            .as_ref()
+            .map(|graph| {
+                let ids = self
+                    .theme
+                    .available_themes()
+                    .iter()
+                    .map(|theme| theme.id.as_str())
+                    .collect::<Vec<_>>();
+                graph.theme_coverages(&ids)
+            })
+            .unwrap_or_default();
         let theme_entry = |theme: &mesh_core_theme::Theme| {
             let coverage = coverages.get(&theme.id).map(|coverage| {
                 serde_json::json!({
@@ -1591,7 +1645,7 @@ impl Shell {
                 profile_started = std::time::Instant::now();
             };
         }
-        let snapshot = self.theme.active_snapshot().clone();
+        let snapshot = Arc::new(self.theme.active_snapshot().clone());
         let previous_snapshot = self.last_published_theme_snapshot.clone();
         let full_payload = self.full_theme_service_payload();
         #[cfg(test)]
@@ -1638,42 +1692,26 @@ impl Shell {
         if let Some(previous_snapshot) = previous_snapshot.as_ref()
             && previous_snapshot != &snapshot
         {
-            let changed_token_names = snapshot.changed_token_names(previous_snapshot);
-            let changed_tokens = changed_token_names
-                .iter()
-                .map(|name| {
-                    serde_json::json!({
-                        "name": name,
-                        "value": snapshot.tokens.get(name),
-                        "provenance": snapshot.provenance.get(name),
-                    })
-                })
-                .collect::<Vec<_>>();
-            let changed_token_count = changed_token_names.len();
-            let revision = format!("{:016x}", snapshot.revision);
-            let change = serde_json::json!({
-                "theme_id": snapshot.id.clone(),
-                "mode": snapshot.mode.clone(),
-                "mode_policy": self.settings.theme.mode_policy.clone(),
-                "modes": modes,
-                "color_scheme": snapshot.color_scheme.clone(),
-                "contrast": snapshot.contrast.clone(),
-                "revision": revision.clone(),
-                "durable_revision": durable_revision.clone(),
-                "tokens": snapshot.tokens.clone(),
-                "provenance": snapshot.provenance.clone(),
-                "changed_tokens": changed_tokens,
-                "changed_token_count": changed_token_count,
-            });
+            let change = ThemeChange {
+                snapshot: Arc::clone(&snapshot),
+                previous: Arc::clone(previous_snapshot),
+                mode_policy: serde_json::json!(self.settings.theme.mode_policy),
+                modes,
+                durable_revision: durable_revision.clone(),
+            };
             let theme_observed = self.has_interface_event_observers("mesh.theme", "ThemeChanged");
             #[cfg(test)]
             let theme_observed = theme_observed
                 || std::env::var_os("MESH_PROFILE_FORCE_THEME_EVENT").is_some();
             let token_observed = self.has_interface_event_observers("mesh.theme", "TokenChanged");
-            let prepared = mesh_core_theme::transport::PreparedDetails::new(&change);
-            let details = prepared.descriptor();
-            let event = theme_observed.then(|| mesh_core_theme::transport::bounded_event(change, &details));
-            self.last_theme_change_details = Some(prepared);
+            let details: ThemeChangeDetails = Arc::new(std::sync::LazyLock::new(Box::new({
+                let change = change.clone();
+                move || mesh_core_theme::transport::PreparedDetails::new(&change.document())
+            })));
+            self.last_theme_change_details = Some(Arc::clone(&details));
+            let event = theme_observed.then(|| {
+                mesh_core_theme::transport::bounded_event(change.document(), &details.descriptor())
+            });
             if let Some(event) = event {
                 requests.extend(self.broadcast_shell_interface_event(
                     "mesh.theme",
@@ -1682,8 +1720,9 @@ impl Shell {
                 )?);
             }
             if token_observed {
-                let details = &details;
-                for name in changed_token_names {
+                let details = &details.descriptor();
+                let revision = change.revision();
+                for name in snapshot.changed_token_names(&change.previous) {
                     requests.extend(self.broadcast_shell_interface_event(
                         "mesh.theme",
                         "TokenChanged",

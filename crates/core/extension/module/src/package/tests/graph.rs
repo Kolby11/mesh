@@ -66,7 +66,7 @@ fn graph_diff_detects_same_version_manifest_edits() {
     ];
     for (name, edit) in edits {
         let mut changed = module.clone();
-        edit(&mut changed.manifest);
+        edit(std::sync::Arc::make_mut(&mut changed.manifest));
         let after = InstalledModuleGraph::from_parts(root.clone(), vec![changed]).unwrap();
         assert_eq!(
             before.diff(&after).updated_modules,
@@ -91,7 +91,7 @@ fn graph_revision_ignores_manifest_map_iteration_order() {
         MeshContributes::default(),
     );
     for index in 0..16 {
-        module.manifest.mesh.uses.modules.insert(
+        std::sync::Arc::make_mut(&mut module.manifest).mesh.uses.modules.insert(
             format!("@me/library-{index}"),
             serde_json::from_value(serde_json::json!(">=1.0.0")).unwrap(),
         );
@@ -155,7 +155,7 @@ fn dependency_closure_does_not_reactivate_a_trust_rejected_module() {
         vec![],
         MeshContributes::default(),
     );
-    front.manifest.mesh.dependencies.modules.insert(
+    std::sync::Arc::make_mut(&mut front.manifest).mesh.dependencies.modules.insert(
         "@me/local".into(),
         serde_json::from_value(serde_json::json!(">=0.1.0")).unwrap(),
     );
@@ -194,8 +194,8 @@ fn dependency_closure_does_not_reactivate_a_trust_rejected_module() {
     }));
 
     // A trusted dependency that is disabled as a root is still inferred.
-    front.manifest.mesh.dependencies.modules.clear();
-    front.manifest.mesh.dependencies.modules.insert(
+    std::sync::Arc::make_mut(&mut front.manifest).mesh.dependencies.modules.clear();
+    std::sync::Arc::make_mut(&mut front.manifest).mesh.dependencies.modules.insert(
         "@mesh/disabled".into(),
         serde_json::from_value(serde_json::json!(">=0.1.0")).unwrap(),
     );
@@ -562,7 +562,7 @@ fn installed_module_graph_blocks_required_consumers_from_incompatible_provider_v
 #[test]
 fn interface_blocking_propagates_through_the_module_dependency_closure() {
     let requires = |module: &mut LoadedModuleManifest, dependency: &str| {
-        module.manifest.mesh.dependencies.modules.insert(
+        std::sync::Arc::make_mut(&mut module.manifest).mesh.dependencies.modules.insert(
             dependency.into(),
             serde_json::from_value(serde_json::json!(">=0.1.0")).unwrap(),
         );
@@ -774,8 +774,7 @@ fn installed_module_graph_keeps_provider_interface_and_frontend_requirements_sep
         InterfaceRelationship::Base,
         None,
     );
-    interface
-        .manifest
+    std::sync::Arc::make_mut(&mut interface.manifest)
         .mesh
         .implements
         .push(MeshProvidesDeclaration {
@@ -879,8 +878,8 @@ fn provider_capability_metadata_comes_only_from_backend_manifest() {
         }],
         MeshContributes::default(),
     );
-    backend.manifest.mesh.capabilities.required = vec!["service.example.read".into()];
-    backend.manifest.mesh.capabilities.optional = vec!["service.example.control".into()];
+    std::sync::Arc::make_mut(&mut backend.manifest).mesh.capabilities.required = vec!["service.example.read".into()];
+    std::sync::Arc::make_mut(&mut backend.manifest).mesh.capabilities.optional = vec!["service.example.control".into()];
 
     let root = root_with_modules(
         &[
@@ -1412,7 +1411,7 @@ fn a_composition_without_a_profile_switcher_is_diagnosed() {
             vec![],
             MeshContributes::default(),
         );
-        bar.manifest.mesh.capabilities.required =
+        std::sync::Arc::make_mut(&mut bar.manifest).mesh.capabilities.required =
             capabilities.iter().map(|capability| capability.to_string()).collect();
         bar
     };
@@ -1478,14 +1477,14 @@ fn inactive_module_changes_do_not_affect_the_active_composition() {
     assert!(!before.affects_active_composition(&added));
 
     let mut edited_idle = idle.clone();
-    edited_idle.manifest.mesh.entry = Some("src/changed.mesh".into());
+    std::sync::Arc::make_mut(&mut edited_idle.manifest).mesh.entry = Some("src/changed.mesh".into());
     let edited = InstalledModuleGraph::from_parts(inactive_root, vec![front.clone(), edited_idle])
         .unwrap();
     assert_eq!(added.diff(&edited).updated_modules, vec!["@me/idle"]);
     assert!(!added.affects_active_composition(&edited));
 
     let mut edited_front = front.clone();
-    edited_front.manifest.mesh.entry = Some("src/changed.mesh".into());
+    std::sync::Arc::make_mut(&mut edited_front.manifest).mesh.entry = Some("src/changed.mesh".into());
     let active_edit = InstalledModuleGraph::from_parts(root.clone(), vec![edited_front]).unwrap();
     assert!(before.affects_active_composition(&active_edit));
 
