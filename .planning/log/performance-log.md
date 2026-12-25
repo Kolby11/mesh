@@ -14370,3 +14370,17 @@ each, starting at Desk and switching Glass, Island, Desk twice. CPU time from
 | to Desk | 970–1070 ms | 530–570 ms | 2120–2270 ms | 1280–1310 ms |
 
 `RssAnon` at the end rose from 178 MB to 214–234 MB; the cause is unknown.
+
+## 2026-12-25 — Most of the merged build's memory growth is returned later
+
+Corrects the `RssAnon` line of the entry above, which was read as soon as the
+shell went idle. Same binaries and switches, two sessions each, load not
+recorded:
+
+| `RssAnon` | before | after |
+| --- | --- | --- |
+| idle after the sixth switch | 169–171 MB | 221–224 MB |
+| 25 s later | 168–171 MB | 182–185 MB |
+
+About 14 MB stays; the rest is freed heap that the merged build returns to the
+OS later than the one before it.

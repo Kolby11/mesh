@@ -367,8 +367,8 @@ at the top of this file; prefer it over further single-pass scoping.
 - [ ] The parallax wallpaper picker misses a 120 Hz vblank on about a quarter of its scroll frames (`live_parallax_scroll_load`) while the shell thread needs 3.6–3.9 ms; measure GPU raster of the skewed panoramas.
 - [ ] Starting helpers costs about 210 ms of kernel CPU at `desk` startup: the parent-death hook rules out `posix_spawn`, so each start forks the whole
       shell. Needs a spawn path that shares memory until exec, or a small launcher process (2026-12-25 performance log).
-- [ ] The build that merged the December 22 sweep ends the same six profile switches with 36–56 MB more RssAnon than the one before it. Find which
-      change keeps it (2026-12-25 performance log).
+- [ ] The build that merged the December 22 sweep keeps about 14 MB more RssAnon after six profile switches than the one before it, and returns
+      about 40 MB of freed heap later. Find both causes (2026-12-25 performance log).
 - [ ] Profile round trips keep about 65 MB RssAnon after the first Glass visit (Desk 98 → 163 MiB, 2026-12-14 performance log). Live heap grows only ~21 MB once and does not leak per trip; the rest is glibc retention from Glass allocations interleaved with long-lived ones. Try building the replacement profile's components after the old ones are dropped, or a separate allocator region for the shared Luau realm.
 - [ ] Diagnose intermittent missing Appearance navigation in Settings on battery during the GPU replay. The translated tab was present with zero layout bounds after presentation.
 - [ ] The backdrop keeps one output-sized prepared wallpaper copy per small blur radius on the CPU (20.7 MiB each at 2880×1800; radii below 4 px round to half pixels). Derive blurred copies at reduced size and keep GPU-uploaded copies GPU-only.
