@@ -608,6 +608,7 @@ pub(super) struct IndexedRecordingState {
     pub(super) observed: usize,
     pub(super) handled: Vec<ServiceEvent>,
     pub(super) cached: Vec<ServiceEvent>,
+    pub(super) settled_offscreen: usize,
     /// When true, `handle_service_event`/`handle_service_event_with_generation`
     /// return `ComponentError::Failed` instead of recording the event, so a
     /// test can simulate one broken component's service-event handler
@@ -675,6 +676,13 @@ impl super::types::ShellComponent for IndexedRecordingComponent {
 
     fn cache_service_payload(&mut self, event: &ServiceEvent) {
         self.state.lock().unwrap().cached.push(event.clone());
+    }
+
+    fn settle_effects_offscreen(
+        &mut self,
+    ) -> Result<Vec<super::types::CoreRequest>, super::types::ComponentError> {
+        self.state.lock().unwrap().settled_offscreen += 1;
+        Ok(Vec::new())
     }
 
     fn observes_service_event(&self, _event: &ServiceEvent) -> bool {

@@ -1545,6 +1545,13 @@ fn large_theme_snapshot_details_are_authorized_revisioned_and_lossless() {
     let full = read_theme_details(&mut shell, &state, &read);
     assert_eq!(full["tokens"]["test.large"], large);
     assert_eq!(full["provenance"]["test.large"], "UserOverride");
+    let change = shell
+        .last_theme_change_details
+        .replace(Arc::new(std::sync::LazyLock::new(Box::new(|| {
+            panic!("reading the current snapshot built the change document")
+        }))));
+    assert!(shell.read_theme_details(&request).get("error").is_none());
+    shell.last_theme_change_details = change;
     shell.theme.update_active(|theme| {
         theme.set_token(
             "test.large",

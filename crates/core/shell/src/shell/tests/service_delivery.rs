@@ -768,6 +768,44 @@ fn glass_service_delivery_profile() {
 }
 
 #[test]
+fn hidden_surfaces_run_their_effects_once_for_the_updates_of_a_turn() {
+    let summary = Arc::new(Mutex::new(Some(ServiceObservationSummary {
+        update_services: vec!["audio".to_string()],
+        ..Default::default()
+    })));
+    let state = Arc::new(Mutex::new(IndexedRecordingState::default()));
+    let mut shell = Shell::new();
+    shell.register_component(Box::new(IndexedRecordingComponent::new(
+        "@test/hidden-observer",
+        summary,
+        Arc::clone(&state),
+    )));
+    shell
+        .core
+        .surfaces
+        .get_mut("@test/hidden-observer")
+        .unwrap()
+        .visible = false;
+    for percent in [10.0, 11.0, 12.0] {
+        shell
+            .broadcast_service_event(service_update(
+                "mesh.audio",
+                "@mesh/pipewire-audio",
+                serde_json::json!({ "available": true, "percent": percent }),
+            ))
+            .unwrap();
+    }
+    assert_eq!(state.lock().unwrap().handled.len(), 3);
+    assert_eq!(state.lock().unwrap().settled_offscreen, 0);
+    assert!(shell.next_runtime_sleep(false).is_zero());
+
+    shell.process_effects();
+    assert_eq!(state.lock().unwrap().settled_offscreen, 1);
+    shell.process_effects();
+    assert_eq!(state.lock().unwrap().settled_offscreen, 1);
+}
+
+#[test]
 fn one_component_service_handler_failure_does_not_stop_delivery_to_others() {
     let audio_summary = Arc::new(Mutex::new(Some(ServiceObservationSummary {
         update_services: vec!["audio".to_string()],
