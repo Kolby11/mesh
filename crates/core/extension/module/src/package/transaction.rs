@@ -321,7 +321,9 @@ impl PackageTransaction {
             .iter()
             .map(|step| {
                 let ModuleSource::Registry {
-                    repository, path, ..
+                    registry,
+                    repository,
+                    path,
                 } = &step.source
                 else {
                     return Err(ModuleManifestError::Validation(format!(
@@ -336,7 +338,7 @@ impl PackageTransaction {
                         let checkout = self
                             .staging_dir()
                             .join(format!("repository-{}", monotonic_nonce()));
-                        super::validate_repository_url(repository)?;
+                        super::registry::validate_listed_repository(registry, repository)?;
                         checkout_repository(repository, Some(&step.revision), &checkout)?;
                         checkouts.insert(key, checkout.clone());
                         checkout
@@ -383,7 +385,9 @@ impl PackageTransaction {
         destination: &Path,
     ) -> Result<PathBuf, ModuleManifestError> {
         if let ModuleSource::Registry {
-            repository, path, ..
+            registry,
+            repository,
+            path,
         } = &entry.source
         {
             let revision = entry.revision.as_deref().ok_or_else(|| {
@@ -396,7 +400,7 @@ impl PackageTransaction {
             if installed_at.exists() && verify_locked_digest(entry, installed_at).is_ok() {
                 return self.copy_to_staging(installed_at, destination);
             }
-            super::validate_repository_url(repository)?;
+            super::registry::validate_listed_repository(registry, repository)?;
             let checkout = self
                 .staging_dir()
                 .join(format!("repository-{}", monotonic_nonce()));

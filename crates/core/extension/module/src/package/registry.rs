@@ -492,7 +492,7 @@ impl RegistryIndex {
         };
         let package = self.packages.get(module_id).ok_or_else(missing)?;
         let entry = package.versions.get(version).ok_or_else(missing)?;
-        validate_repository_url(&package.repository)?;
+        validate_listed_repository(location, &package.repository)?;
         Ok(RegistryStep {
             module_id: module_id.into(),
             version: version.into(),
@@ -524,7 +524,7 @@ fn is_core_interface(interface: &str) -> bool {
 }
 
 /// Index data chooses the URLs Git connects to, so only `https://` ones are
-/// accepted; test builds also take a local directory.
+/// accepted.
 pub fn validate_repository_url(url: &str) -> Result<(), ModuleManifestError> {
     let public = url.strip_prefix("https://").is_some_and(|rest| {
         !rest.is_empty()
@@ -532,14 +532,26 @@ pub fn validate_repository_url(url: &str) -> Result<(), ModuleManifestError> {
             && !rest.contains('@')
             && !rest.chars().any(|c| c.is_whitespace() || c.is_control())
     });
-    let fixture = cfg!(any(test, debug_assertions)) && Path::new(url).is_absolute();
-    if public || fixture {
+    if public {
         Ok(())
     } else {
         Err(ModuleManifestError::Validation(format!(
             "repository '{url}' must be a public https:// URL"
         )))
     }
+}
+
+/// [`validate_repository_url`], except that an index which is itself a local
+/// file may also name local repositories, for trying modules before they are
+/// published.
+pub(super) fn validate_listed_repository(
+    registry: &str,
+    repository: &str,
+) -> Result<(), ModuleManifestError> {
+    if !registry.contains("://") && Path::new(repository).is_absolute() {
+        return Ok(());
+    }
+    validate_repository_url(repository)
 }
 
 impl Registry {
@@ -788,6 +800,8 @@ mod tests {
     #[test]
     fn repositories_are_public_https_urls() {
         validate_repository_url("https://github.com/alice/shell").unwrap();
+        validate_listed_repository("/tmp/index.json", "/tmp/modules").unwrap();
+        assert!(validate_listed_repository("https://example.org/i", "/tmp/modules").is_err());
         for bad in [
             "http://example.org/r",
             "ssh://git@example.org/r",
