@@ -610,6 +610,18 @@ pub(super) fn dirty_summary_allows_command_patch(dirty: RenderObjectDirtySummary
         && dirty.primitive == 0
 }
 
+/// Transforms changed, and nothing else that moves, adds or regroups entries.
+pub(super) fn dirty_summary_moves_subtrees_only(dirty: RenderObjectDirtySummary) -> bool {
+    dirty.transform > 0
+        && dirty.inserted == 0
+        && dirty.removed == 0
+        && dirty.reordered == 0
+        && dirty.clip == 0
+        && dirty.opacity == 0
+        && dirty.geometry == 0
+        && dirty.scroll == 0
+}
+
 pub(super) fn changed_paint_count(dirty_summary: RenderObjectDirtySummary) -> u64 {
     [
         dirty_summary.opacity,

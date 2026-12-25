@@ -400,7 +400,26 @@ impl RetainedDisplayList {
                 surface.width,
                 surface.height,
             );
-        let patch_sparse_entries = sparse_inputs_valid && (!cfg!(debug_assertions) || cfg!(test));
+        // Every entry below a changed transform moves with it, so those nodes
+        // join the ones whose entries are collected again.
+        let moved_node_ids = (!sparse_inputs_valid
+            && !resource_revision_changed
+            && !caller_lineage_changed
+            && !generations_skipped
+            && !policy_changed
+            && self.paint_origin == paint_origin
+            && self.root_id == Some(root.id)
+            && self.surface_size == Some((surface.width, surface.height))
+            && !self.entries.is_empty()
+            && dirty_summary_moves_subtrees_only(dirty_summary))
+        .then(|| {
+            let limit = (self.subtrees.len() / 4).max(8);
+            self.batch_index.move_subtrees(root, dirty_node_ids, limit)
+        })
+        .flatten();
+        let patch_sparse_entries = (sparse_inputs_valid || moved_node_ids.is_some())
+            && (!cfg!(debug_assertions) || cfg!(test));
+        let entry_node_ids = moved_node_ids.as_ref().unwrap_or(dirty_node_ids);
 
         let mut next = std::mem::take(&mut self.next_entries_scratch);
         next.clear();
@@ -414,7 +433,7 @@ impl RetainedDisplayList {
             && self.batch_index.matches_root(root)
             && self.batch_index.collect_dirty_entries_with_fingerprints(
                 root,
-                dirty_node_ids,
+                entry_node_ids,
                 &mut next,
                 fingerprints,
             );
@@ -425,7 +444,7 @@ impl RetainedDisplayList {
                 offset_x,
                 offset_y,
                 None,
-                patch_sparse_entries.then_some(dirty_node_ids),
+                patch_sparse_entries.then_some(entry_node_ids),
                 &mut next,
                 fingerprints,
             );
@@ -608,7 +627,7 @@ impl RetainedDisplayList {
         let (mut damage, mut damage_rects, reused, rebuilt, removed) = if scroll_only {
             (None, Vec::new(), self.entries.len() as u64, 0, 0)
         } else {
-            self.reconcile_entries(&mut next, patch_sparse_entries, dirty_node_ids, surface)
+            self.reconcile_entries(&mut next, patch_sparse_entries, entry_node_ids, surface)
         };
         for rect in patch_damage {
             damage = union_damage(damage, rect);
@@ -751,7 +770,7 @@ impl RetainedDisplayList {
         if scroll_only {
             // Offsets cannot change the ordered material stream.
         } else if patch_sparse_entries {
-            if !(patch_batch_index && batch_index.patch(dirty_node_ids, &self.entries)) {
+            if !(patch_batch_index && batch_index.patch(entry_node_ids, &self.entries)) {
                 batch_index.rebuild(root, offset_x, offset_y, &self.entries);
             }
         } else {

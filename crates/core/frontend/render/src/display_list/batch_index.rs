@@ -16,7 +16,9 @@
 //! The index is only valid while node identity, order, transforms and geometry
 //! are unchanged — exactly the conditions
 //! [`can_patch_sparse_entries`](super::RetainedDisplayList::can_patch_sparse_entries)
-//! already requires for sparse entry patching. Anything broader rebuilds it.
+//! already requires for sparse entry patching. Transform changes alone re-record
+//! the moved subtrees through [`BatchIndex::move_subtrees`]. Anything broader
+//! rebuilds it.
 
 use std::collections::{HashMap, HashSet};
 
@@ -155,6 +157,9 @@ pub(super) struct BatchIndex {
     summaries: Vec<Summary>,
     base: usize,
     root_id: Option<NodeId>,
+    /// Some clipping node overflows. Whether it retains its content depends on
+    /// the transforms around it.
+    has_overflow: bool,
 }
 
 impl BatchIndex {
@@ -178,6 +183,7 @@ impl BatchIndex {
         entries: &HashMap<DisplayListKey, DisplayListEntry>,
     ) {
         self.nodes.clear();
+        self.has_overflow = false;
         let mut path = Vec::new();
         self.record(
             root,
@@ -227,6 +233,8 @@ impl BatchIndex {
             },
         );
         let scroll = node.resolved_scroll_metrics();
+        self.has_overflow |= (scroll.max_x > f32::EPSILON || scroll.max_y > f32::EPSILON)
+            && node_clips_contents(node);
         let child_transform = paint_child_transform(
             world,
             node,
@@ -355,6 +363,59 @@ impl BatchIndex {
                                 || size_independent_transform(node.computed_style.transform))
                     })
                 })
+    }
+
+    /// Re-record the coordinate spaces below every node of `dirty` after a
+    /// change to nothing but transforms and paint. Returns the nodes whose
+    /// entries can differ: `dirty` and all its descendants. `None` when more
+    /// than `limit` nodes moved, a path no longer matches, or a transform can
+    /// change what a scroll container retains; the index then needs a rebuild.
+    pub(super) fn move_subtrees(
+        &mut self,
+        root: &WidgetNode,
+        dirty: &HashSet<NodeId>,
+        limit: usize,
+    ) -> Option<HashSet<NodeId>> {
+        if self.has_overflow || !self.matches_root(root) {
+            return None;
+        }
+        let targets = self
+            .live_locations(root, dirty, || {}, |_| {})?
+            .into_iter()
+            .map(|(_, node, parent_space)| (node, parent_space))
+            .collect::<Vec<_>>();
+        let mut moved = HashSet::with_capacity(targets.len());
+        // Parents come first, so a target below another one is already moved.
+        for (node, parent_space) in targets {
+            if !moved.contains(&node.id) {
+                self.move_subtree(node, parent_space, limit, &mut moved)?;
+            }
+        }
+        Some(moved)
+    }
+
+    fn move_subtree(
+        &mut self,
+        node: &WidgetNode,
+        parent_transform: AffineTransform,
+        limit: usize,
+        moved: &mut HashSet<NodeId>,
+    ) -> Option<()> {
+        moved.insert(node.id);
+        if moved.len() > limit {
+            return None;
+        }
+        let world = paint_node_transform(parent_transform, node);
+        let location = self.nodes.get_mut(&node.id)?;
+        location.parent_transform = parent_transform;
+        location.border_bounds = mesh_core_elements::paint_node_layout_bounds(node, world);
+        let scroll = node.resolved_scroll_metrics();
+        let child_transform = paint_child_transform(world, node, scroll.x, scroll.y);
+        for child in &node.children {
+            let (space, ()) = child_paint_space(child, child_transform, (), ());
+            self.move_subtree(child, space, limit, moved)?;
+        }
+        Some(())
     }
 
     /// Re-collect display entries for `dirty` alone, descending to each node by

@@ -521,29 +521,34 @@ pub fn node_can_receive_target(
     target: crate::tree::NodeId,
     interaction: InteractionTarget,
 ) -> bool {
-    fn visit(
-        node: &WidgetNode,
+    // Resolving a policy reads attributes and style, so only the target's own
+    // ancestors get one; the search compares IDs.
+    fn find<'t>(
+        node: &'t WidgetNode,
         target: crate::tree::NodeId,
-        interaction: InteractionTarget,
-        parent: NodeEligibility,
+        path: &mut Vec<&'t WidgetNode>,
     ) -> bool {
-        let policy = if node.is_promoted_popover() || node.is_promoted_window() {
-            NodeEligibility::promoted_surface_root(node, parent)
-        } else {
-            parent.child(node)
-        };
-        if node.id == target {
-            return policy.allows(interaction);
+        path.push(node);
+        if node.id == target || node.children.iter().any(|child| find(child, target, path)) {
+            return true;
         }
-        if !policy.allows(interaction) {
-            return false;
-        }
-        node.children
-            .iter()
-            .any(|child| visit(child, target, interaction, policy))
+        path.pop();
+        false
     }
 
-    visit(root, target, interaction, NodeEligibility::ROOT)
+    let mut path = Vec::new();
+    if !find(root, target, &mut path) {
+        return false;
+    }
+    let mut policy = NodeEligibility::ROOT;
+    path.into_iter().all(|node| {
+        policy = if node.is_promoted_popover() || node.is_promoted_window() {
+            NodeEligibility::promoted_surface_root(node, policy)
+        } else {
+            policy.child(node)
+        };
+        policy.allows(interaction)
+    })
 }
 
 /// Apply the transform used by the retained painter to an incoming screen
@@ -1070,6 +1075,12 @@ mod tests {
         assert!(!node_can_receive_target(
             &root,
             child_id,
+            InteractionTarget::Pointer
+        ));
+
+        assert!(!node_can_receive_target(
+            &root,
+            crate::tree::NodeId::MAX,
             InteractionTarget::Pointer
         ));
 

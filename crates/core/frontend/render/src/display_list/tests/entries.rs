@@ -1155,3 +1155,79 @@ fn skipped_retained_generations_do_not_trust_the_latest_dirty_set() {
         list.damage_rects()
     );
 }
+
+/// A transform change re-collects only the subtrees it moves, and must leave
+/// the same entries, batches and damage as collecting the whole tree.
+#[test]
+fn moving_subtrees_matches_a_full_collection() {
+    fn at(root: &mut WidgetNode, row: usize, cell: Option<usize>) -> &mut WidgetNode {
+        let row = &mut root.children[row];
+        match cell {
+            Some(cell) => &mut row.children[cell],
+            None => row,
+        }
+    }
+    let mut root = display_entry_benchmark_tree(12, 6);
+    root.children[3].children[1].computed_style.position =
+        mesh_core_elements::style::Position::Fixed;
+    let (width, height) = (root.layout.width as u32, root.layout.height as u32);
+    let mut list = RetainedDisplayList::default();
+    list.update(&root, width, height, false, true);
+
+    // (row, cell, translate, scale, rotation); two targets in one frame share a
+    // parent chain in the fourth step.
+    let steps: &[&[(usize, Option<usize>, f32, f32, f32)]] = &[
+        &[(2, Some(1), 6.0, 1.0, 0.0)],
+        &[(2, Some(1), 6.0, 0.9, 0.2)],
+        &[(3, None, -4.0, 1.1, 0.0)],
+        &[(3, None, 2.0, 1.0, 0.0), (3, Some(2), 3.0, 0.8, 0.0)],
+        &[(2, Some(1), 0.0, 1.0, 0.0), (5, Some(0), 9.0, 1.0, 0.1)],
+    ];
+    for (step, targets) in steps.iter().enumerate() {
+        let previous = root.clone();
+        let mut dirty = std::collections::HashSet::new();
+        for &(row, cell, translate, scale, rotation) in *targets {
+            let node = at(&mut root, row, cell);
+            let transform = &mut node.computed_style.transform;
+            transform.translate_x = translate;
+            transform.scale_x = scale;
+            transform.rotation = rotation;
+            dirty.insert(node.id);
+        }
+        let metrics = list.update_with_dirty_nodes(
+            &root,
+            RenderObjectDirtySummary {
+                transform: dirty.len(),
+                ..Default::default()
+            },
+            &dirty,
+            width,
+            height,
+            false,
+            true,
+        );
+        assert!(
+            metrics.entries_rebuilt < 40,
+            "step {step}: only moved subtrees change entries"
+        );
+
+        let mut full = RetainedDisplayList::default();
+        full.update(&previous, width, height, false, true);
+        let expected = full.update(&root, width, height, false, true);
+        assert_eq!(list.entries, full.entries, "step {step}");
+        assert_eq!(metrics.damage_area, expected.damage_area, "step {step}");
+        assert_eq!(metrics.batch_count, expected.batch_count, "step {step}");
+        assert_eq!(
+            metrics.batched_primitives, expected.batched_primitives,
+            "step {step}"
+        );
+        // A paint-only frame afterwards reads the recorded spaces.
+        let mut next = std::collections::HashMap::new();
+        let below = std::collections::HashSet::from([root.children[3].children[2].id]);
+        assert!(list.batch_index.collect_dirty_entries(&root, &below, &mut next));
+        assert!(!next.is_empty());
+        for (key, entry) in next {
+            assert_eq!(full.entries.get(&key), Some(&entry), "step {step}");
+        }
+    }
+}
