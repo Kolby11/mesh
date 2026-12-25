@@ -856,7 +856,7 @@ fn profile_filter_matches_names_and_ids_and_bounds_the_list() {
         "mesh.packages",
         serde_json::json!({
             "active_profile":"paper",
-            "profiles":["paper","pocket","ledger","workbench","liquid-glass","phosphor"],
+            "profiles":["paper","pocket","halo","island","ledger","workbench","liquid-glass","phosphor"],
             "profile_details": {
                 "liquid-glass": {"composition":"@mesh/liquid-glass-desktop","theme_label":"Nord"}
             }

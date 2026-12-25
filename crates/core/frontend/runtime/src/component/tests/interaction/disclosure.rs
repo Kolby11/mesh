@@ -675,7 +675,7 @@ fn a_waiting_script_timer_does_not_delay_the_tooltip() {
     <row class="bar"><button class="tipped" title="Tip" aria-label="Tipped" /></row>
 </template>
 <script lang="luau">
-task.delay(60, function() end)
+task.delay(60000, function() end)
 </script>
 <style>
 .bar { width: 200px; height: 30px; }
