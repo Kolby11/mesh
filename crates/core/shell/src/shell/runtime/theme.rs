@@ -1980,7 +1980,12 @@ impl Shell {
         let locale = self.locale.clone();
         let selection = locale.selection().clone();
         for component_index in 0..self.components.len() {
-            if self.component_is_quarantined(component_index) {
+            // A retiring surface leaves in the language it was mounted with:
+            // the new catalog may lack its module's strings, and a rebuild
+            // would be thrown away with it.
+            if self.component_is_quarantined(component_index)
+                || self.components[component_index].pinned_theme.is_some()
+            {
                 continue;
             }
             match self.components[component_index]

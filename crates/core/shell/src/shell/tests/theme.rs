@@ -2084,6 +2084,30 @@ fn authoritative_theme_publication_preserves_pending_bound_fields() {
 }
 
 #[test]
+fn appearance_and_locale_changes_leave_retiring_surfaces_alone() {
+    let mut shell = Shell::new();
+    for _ in 0..2 {
+        shell
+            .components
+            .push(super::types::ComponentRuntime::new(Box::new(
+                RecordingComponent::new(Arc::default()),
+            )));
+    }
+    shell.components[0].pinned_theme = Some(Arc::new(shell.theme.active().clone()));
+    for mark in [
+        Shell::mark_components_theme_changed,
+        Shell::mark_components_locale_changed,
+    ] {
+        for runtime in &mut shell.components {
+            runtime.parent.force_full_present = false;
+        }
+        mark(&mut shell).unwrap();
+        assert!(!shell.components[0].parent.force_full_present);
+        assert!(shell.components[1].parent.force_full_present);
+    }
+}
+
+#[test]
 fn paging_through_published_theme_details_builds_no_payload() {
     let mut shell = Shell::new();
     shell.sync_theme_service_state().unwrap();
