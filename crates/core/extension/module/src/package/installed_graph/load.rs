@@ -671,13 +671,15 @@ pub fn load_module_manifest(
                 path: module_json.clone(),
                 source,
             })?;
-        if crate::manifest::is_canonical_module_json(&content).map_err(|source| {
-            ModuleManifestError::Json {
-                path: module_json.clone(),
-                source,
-            }
-        })? {
-            let mut manifest = ModuleManifest::from_path(&module_json)?;
+        let canonical = ModuleManifest::parsed_from(&module_json, &content).is_some()
+            || crate::manifest::is_canonical_module_json(&content).map_err(|source| {
+                ModuleManifestError::Json {
+                    path: module_json.clone(),
+                    source,
+                }
+            })?;
+        if canonical {
+            let mut manifest = ModuleManifest::from_source(&module_json, &content)?;
             resolve_external_interface_contracts(&mut manifest, module_dir)?;
             let diagnostics = manifest.localized_text_diagnostics(&module_json);
             return Ok(LoadedModuleManifest {

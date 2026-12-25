@@ -5,6 +5,14 @@ use mesh_core_service::{canonical_interface_name, parse_contract_version, parse_
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, RwLock};
+
+/// Far above any installed library, so a full pass never evicts itself.
+const MANIFEST_MEMO_ENTRIES: usize = 4096;
+
+/// Parsed manifests by path, with the text each was parsed from.
+type ManifestMemo = HashMap<PathBuf, (Box<str>, Arc<ModuleManifest>)>;
+static MANIFEST_MEMO: LazyLock<RwLock<ManifestMemo>> = LazyLock::new(Default::default);
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ModuleManifest {
@@ -21,33 +29,58 @@ pub struct ModuleManifest {
 
 impl ModuleManifest {
     pub fn from_json_str(input: &str) -> Result<Self, ModuleManifestError> {
-        let path = PathBuf::from("<inline>");
-        reject_legacy_top_level_fields(input, &path)?;
-        reject_legacy_surface_layout(input, &path)?;
-        reject_legacy_surface_geometry(input, &path)?;
-        reject_legacy_module_kind(input, &path)?;
-        let mut parsed: Self = serde_json::from_str(input)
-            .map_err(|source| ModuleManifestError::Json { path, source })?;
-        parsed.normalize();
-        parsed.validate()?;
-        Ok(parsed)
+        Self::parse(input, Path::new("<inline>"))
     }
 
+    /// Reads and validates the manifest at `path`. Parses are shared by
+    /// content: a graph load asks for every installed manifest, and few change
+    /// between two loads.
     pub fn from_path(path: &Path) -> Result<Self, ModuleManifestError> {
         super::validate_regular_file(path, "module manifest")?;
         let content = std::fs::read_to_string(path).map_err(|source| ModuleManifestError::Io {
             path: path.to_path_buf(),
             source,
         })?;
-        reject_legacy_top_level_fields(&content, path)?;
-        reject_legacy_surface_layout(&content, path)?;
-        reject_legacy_surface_geometry(&content, path)?;
-        reject_legacy_module_kind(&content, path)?;
-        let mut parsed: Self =
-            serde_json::from_str(&content).map_err(|source| ModuleManifestError::Json {
-                path: path.to_path_buf(),
-                source,
-            })?;
+        Self::from_source(path, &content)
+    }
+
+    /// [`from_path`](Self::from_path) for text the caller already read.
+    pub(crate) fn from_source(path: &Path, content: &str) -> Result<Self, ModuleManifestError> {
+        if let Some(manifest) = Self::parsed_from(path, content) {
+            return Ok((*manifest).clone());
+        }
+        let manifest = Self::parse(content, path)?;
+        if let Ok(mut memo) = MANIFEST_MEMO.write() {
+            if memo.len() >= MANIFEST_MEMO_ENTRIES {
+                memo.clear();
+            }
+            memo.insert(
+                path.to_path_buf(),
+                (content.into(), Arc::new(manifest.clone())),
+            );
+        }
+        Ok(manifest)
+    }
+
+    /// The manifest already parsed from exactly `content` at `path`.
+    pub(crate) fn parsed_from(path: &Path, content: &str) -> Option<Arc<Self>> {
+        let memo = MANIFEST_MEMO.read().ok()?;
+        let (text, manifest) = memo.get(path)?;
+        (&**text == content).then(|| Arc::clone(manifest))
+    }
+
+    fn parse(input: &str, path: &Path) -> Result<Self, ModuleManifestError> {
+        let json_error = |source| ModuleManifestError::Json {
+            path: path.to_path_buf(),
+            source,
+        };
+        let document: serde_json::Value = serde_json::from_str(input).map_err(json_error)?;
+        reject_legacy_top_level_fields(&document, path)?;
+        reject_legacy_surface_layout(&document, path)?;
+        reject_legacy_surface_geometry(&document, path)?;
+        reject_legacy_module_kind(&document, path)?;
+        // From the text rather than the document, so errors name a line.
+        let mut parsed: Self = serde_json::from_str(input).map_err(json_error)?;
         parsed.normalize();
         parsed.validate()?;
         Ok(parsed)
@@ -290,12 +323,10 @@ pub struct MeshModuleSection {
     pub experimental: serde_json::Value,
 }
 
-fn reject_legacy_top_level_fields(input: &str, path: &Path) -> Result<(), ModuleManifestError> {
-    let document: serde_json::Value =
-        serde_json::from_str(input).map_err(|source| ModuleManifestError::Json {
-            path: path.to_path_buf(),
-            source,
-        })?;
+fn reject_legacy_top_level_fields(
+    document: &serde_json::Value,
+    path: &Path,
+) -> Result<(), ModuleManifestError> {
     let Some(object) = document.as_object() else {
         return Ok(());
     };
@@ -320,12 +351,10 @@ fn reject_legacy_top_level_fields(input: &str, path: &Path) -> Result<(), Module
     })
 }
 
-fn reject_legacy_surface_layout(input: &str, path: &Path) -> Result<(), ModuleManifestError> {
-    let document: serde_json::Value =
-        serde_json::from_str(input).map_err(|source| ModuleManifestError::Json {
-            path: path.to_path_buf(),
-            source,
-        })?;
+fn reject_legacy_surface_layout(
+    document: &serde_json::Value,
+    path: &Path,
+) -> Result<(), ModuleManifestError> {
     let Some(mesh) = document.get("mesh").and_then(serde_json::Value::as_object) else {
         return Ok(());
     };
@@ -350,12 +379,10 @@ fn reject_legacy_surface_layout(input: &str, path: &Path) -> Result<(), ModuleMa
     })
 }
 
-fn reject_legacy_module_kind(input: &str, path: &Path) -> Result<(), ModuleManifestError> {
-    let document: serde_json::Value =
-        serde_json::from_str(input).map_err(|source| ModuleManifestError::Json {
-            path: path.to_path_buf(),
-            source,
-        })?;
+fn reject_legacy_module_kind(
+    document: &serde_json::Value,
+    path: &Path,
+) -> Result<(), ModuleManifestError> {
     let Some(kind @ ("frontend" | "component")) = document
         .get("mesh")
         .and_then(|mesh| mesh.get("kind"))
@@ -378,12 +405,10 @@ fn reject_legacy_module_kind(input: &str, path: &Path) -> Result<(), ModuleManif
     })
 }
 
-fn reject_legacy_surface_geometry(input: &str, path: &Path) -> Result<(), ModuleManifestError> {
-    let document: serde_json::Value =
-        serde_json::from_str(input).map_err(|source| ModuleManifestError::Json {
-            path: path.to_path_buf(),
-            source,
-        })?;
+fn reject_legacy_surface_geometry(
+    document: &serde_json::Value,
+    path: &Path,
+) -> Result<(), ModuleManifestError> {
     let Some(surface) = document
         .get("mesh")
         .and_then(serde_json::Value::as_object)
@@ -2117,5 +2142,42 @@ fn merge_unique(target: &mut Vec<String>, additions: &[String]) {
         if !target.iter().any(|existing| existing == item) {
             target.push(item.clone());
         }
+    }
+}
+
+#[cfg(test)]
+mod memo_tests {
+    use super::*;
+
+    fn source(version: &str) -> String {
+        format!(
+            r#"{{"name":"@t/memo","version":"{version}","mesh":{{"apiVersion":"0.1","kind":"theme"}}}}"#
+        )
+    }
+
+    #[test]
+    fn a_manifest_is_parsed_again_only_when_its_text_changes() {
+        let dir = std::env::temp_dir().join(format!("mesh-manifest-memo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("module.json");
+        let first = source("1.0.0");
+        std::fs::write(&path, &first).unwrap();
+        assert!(ModuleManifest::parsed_from(&path, &first).is_none());
+        ModuleManifest::from_path(&path).unwrap();
+        let parsed = ModuleManifest::parsed_from(&path, &first).unwrap();
+        ModuleManifest::from_path(&path).unwrap();
+        assert!(Arc::ptr_eq(
+            &parsed,
+            &ModuleManifest::parsed_from(&path, &first).unwrap()
+        ));
+
+        std::fs::write(&path, source("1.0.1")).unwrap();
+        assert_eq!(ModuleManifest::from_path(&path).unwrap().version, "1.0.1");
+
+        let broken = source("not a version");
+        std::fs::write(&path, &broken).unwrap();
+        assert!(ModuleManifest::from_path(&path).is_err());
+        assert!(ModuleManifest::parsed_from(&path, &broken).is_none());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

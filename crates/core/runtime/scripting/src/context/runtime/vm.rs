@@ -4,9 +4,8 @@ use crate::pool;
 use mesh_core_service::InterfaceResolution;
 use mlua::{Function, Lua, Table};
 use serde_json::Value;
-use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
-use std::hash::{Hash, Hasher};
+use std::hash::{BuildHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Default)]
@@ -279,12 +278,14 @@ impl Default for SurfaceVm {
 }
 
 pub(super) fn json_value_fingerprint(value: &Value) -> u64 {
-    let mut hasher = DefaultHasher::new();
+    // Fixed seeds: equal payloads must hash alike on every thread.
+    let mut hasher =
+        ahash::RandomState::with_seeds(0x6d65_7368, 0x7061_796c, 0x6f61_64, 0x65).build_hasher();
     hash_json_value(value, &mut hasher);
     hasher.finish()
 }
 
-fn hash_json_value(value: &Value, hasher: &mut DefaultHasher) {
+fn hash_json_value(value: &Value, hasher: &mut impl Hasher) {
     match value {
         Value::Null => 0u8.hash(hasher),
         Value::Bool(value) => {
