@@ -816,6 +816,13 @@ further request; Hyprland reports no event for a window that is only moved or
 resized, so such a rectangle is current as of the last window, focus,
 fullscreen or floating event, or the 30 s safety poll.
 
+`mesh.wm` 1.5 adds the optional feature `window-actions`: `minimize_window(id)`
+and `close_window(id)`, which like `focus_window` accept only a listed ID, and
+`minimized` on a listed window. A minimized window stays in `windows`, is shown
+on no workspace, and returns to the workspace in view when `focus_window` is
+called with its ID. Hyprland has no minimized state, so its provider parks such
+a window on the special workspace `minimized`.
+
 The optional `mesh.surface-geometry` 1.1 service reports layer rectangles in
 output-local logical pixels, with an output connector, layer namespace and
 client PID. Each rectangle may carry its layer-shell level (`background`,

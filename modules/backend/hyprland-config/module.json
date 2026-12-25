@@ -1,7 +1,7 @@
 {
   "name": "@mesh/hyprland-config",
   "version": "0.1.0",
-  "description": "Opt-in Hyprland integration: binds keys to MESH actions, takes window decoration from the active theme's window look (--window-* tokens) and animations from its motion tokens, and drives the hyprglass plugin for MESH's glass layers, written to a MESH-owned Lua include. Per-theme overrides live in `themes`.",
+  "description": "Opt-in Hyprland integration: binds keys to MESH actions, takes window decoration from the active theme's window look (--window-* tokens) and animations from its motion tokens, drives the hyprglass plugin for MESH's glass layers and the mesh-titlebars plugin for window title bars, written to a MESH-owned Lua include. Per-theme overrides live in `themes`.",
   "private": true,
   "mesh": {
     "apiVersion": "0.1",
@@ -15,6 +15,7 @@
         "exec.argv:sh:[\"-c\",\"f=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.lua\\\"\\n[ -f \\\"$f\\\" ] || exit 3\\ngrep -qsF 'hypr/mesh/generated.lua' \\\"$f\\\" && exit 0\\ncat >> \\\"$f\\\" <<'EOF'\\n\\n-- Added by MESH: load the compositor settings MESH generates. Delete these lines to opt out.\\ndo local path = (os.getenv(\\\"XDG_CONFIG_HOME\\\") or (os.getenv(\\\"HOME\\\") .. \\\"/.config\\\")) .. \\\"/hypr/mesh/generated.lua\\\"; local file = io.open(path, \\\"r\\\"); if file then file:close(); dofile(path) end end\\nEOF\"]",
         "exec.argv:hyprctl:[\"eval\",\"*\"]",
         "exec.argv:sh:[\"-c\",\"for f in \\\"$HYPRGLASS_PLUGIN\\\" /run/current-system/sw/lib/hyprglass.so \\\"/etc/profiles/per-user/$USER/lib/hyprglass.so\\\" \\\"$HOME/.nix-profile/lib/hyprglass.so\\\" /usr/lib/hyprland/plugins/hyprglass.so /usr/local/lib/hyprland/plugins/hyprglass.so; do\\n[ -n \\\"$f\\\" ] && [ -f \\\"$f\\\" ] && { printf '%s' \\\"$f\\\"; exit 0; }\\ndone\\nexit 1\"]",
+        "exec.argv:sh:[\"-c\",\"for f in \\\"${XDG_DATA_HOME:-$HOME/.local/share}/mesh/hyprland/lib/mesh-titlebars.so\\\" /run/current-system/sw/lib/mesh-titlebars.so \\\"/etc/profiles/per-user/$USER/lib/mesh-titlebars.so\\\" \\\"$HOME/.nix-profile/lib/mesh-titlebars.so\\\" /usr/lib/hyprland/plugins/mesh-titlebars.so /usr/local/lib/hyprland/plugins/mesh-titlebars.so; do\\n[ -f \\\"$f\\\" ] && { printf '%s' \\\"$f\\\"; exit 0; }\\ndone\\nexit 1\"]",
         "exec.argv:hyprctl:[\"-j\",\"plugin\",\"list\"]",
         "exec.argv:hyprctl:[\"plugin\",\"load\",\"*\"]",
         "exec.argv:hyprctl:[\"plugin\",\"unload\",\"*\"]"
@@ -30,14 +31,14 @@
         }
       ],
       "modules": {
-        "@mesh/compositor-interface": "^1.2.0"
+        "@mesh/compositor-interface": "^1.3.0"
       }
     },
     "entry": "src/main.luau",
     "implements": [
       {
         "interface": "mesh.compositor",
-        "version": "1.2",
+        "version": "1.3",
         "provider": "hyprland-config",
         "label": "Hyprland configuration",
         "priority": 100
@@ -81,6 +82,11 @@
             "type": "boolean",
             "default": false,
             "description": "Liquid glass behind MESH's glass surfaces through the hyprglass plugin: MESH loads the plugin, defines the mesh presets and binds its layers. Off: MESH unloads the plugin if it loaded it."
+          },
+          "titlebars": {
+            "type": "boolean",
+            "default": false,
+            "description": "A title bar on every window with its icon, name, minimize, maximize and close buttons and a window menu, drawn by the mesh-titlebars plugin in the theme's skin (--window-titlebar-* tokens). MESH loads the plugin, and unloads it again if it loaded it."
           },
           "live_apply": {
             "type": "boolean",
@@ -188,6 +194,12 @@
                 "maximum": 128,
                 "description": "Gap to the screen edge in pixels (--window-gap-outer)."
               },
+              "titlebar_height": {
+                "type": "number",
+                "minimum": 16,
+                "maximum": 96,
+                "description": "Title bar height in pixels (--window-titlebar-height); buttons, icon and text scale with it."
+              },
               "active_border": {
                 "type": "string",
                 "description": "Focused window border color, CSS (--window-border-active)."
@@ -251,6 +263,17 @@
           "glass_plugin": {
             "type": "string",
             "description": "Path to hyprglass.so; unset searches $HYPRGLASS_PLUGIN, the NixOS system and user profiles and /usr/lib/hyprland/plugins."
+          },
+          "titlebars_plugin": {
+            "type": "string",
+            "description": "Path to mesh-titlebars.so; unset searches ~/.local/share/mesh/hyprland/lib, the NixOS system and user profiles and /usr/lib/hyprland/plugins."
+          },
+          "titlebars_exclude": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Window classes that get no title bar, for applications that draw their own (titlebars)."
           },
           "glass_blur": {
             "type": "number",

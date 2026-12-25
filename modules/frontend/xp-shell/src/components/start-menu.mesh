@@ -1,0 +1,560 @@
+<props>
+{
+    width = { type = "size", default = "400px", label = t("var.menu_width", "Start menu width") },
+}
+</props>
+
+<template>
+    <column class="xp-menu">
+        <row class="xp-menu-head">
+            <box class="xp-avatar" aria-hidden="true">
+                {#if user_avatar ~= ""}
+                    <image class="xp-avatar-image" src={user_avatar} alt="" />
+                {:else}
+                    <text class="xp-avatar-initial">{user_initial}</text>
+                {/if}
+            </box>
+            <text class="xp-user">{user_name}</text>
+        </row>
+
+        <row class="xp-menu-body">
+            <column class="xp-pane">
+                {#if searching}
+                    <column class="xp-list" role="menu" aria-label={t("menu.results")}>
+                        {#for app in results key={app.id}}
+                            <button class="xp-row" role="menuitem" onclick={onLaunch(app.id)} aria-label={app.launch_label}>
+                                {#if app.has_file}
+                                    <image class="xp-row-art" src={app.icon} alt="" />
+                                {:else}
+                                    <icon class="xp-row-art" name="application-x-executable" size="28" />
+                                {/if}
+                                <text class="xp-row-name">{app.name}</text>
+                            </button>
+                        {/for}
+                        <text class="xp-empty" hidden={#results > 0} role="status">{t("menu.none")}</text>
+                    </column>
+                    <box class="xp-spring" />
+                {:else if all_open}
+                    <scroll-area class="xp-scroll">
+                        <column class="xp-list" role="menu" aria-label={t("menu.all_list")}>
+                            {#for app in all_apps key={app.id} window=30}
+                                <button class="xp-row xp-row-short" role="menuitem" onclick={onLaunch(app.id)} aria-label={app.launch_label}>
+                                    {#if app.has_file}
+                                        <image class="xp-row-art-small" src={app.icon} alt="" />
+                                    {:else}
+                                        <icon class="xp-row-art-small" name="application-x-executable" size="18" />
+                                    {/if}
+                                    <text class="xp-row-name">{app.name}</text>
+                                </button>
+                            {/for}
+                        </column>
+                    </scroll-area>
+                    <box class="xp-rule" aria-hidden="true" />
+                    <button class="xp-row xp-row-short" ref="menuBack" onclick={onBack} aria-label={t("menu.back")}>
+                        <shape class="xp-arrow" type="path" d="M80,5 L80,95 L15,50 Z" />
+                        <text class="xp-row-name xp-strong">{t("menu.back")}</text>
+                    </button>
+                {:else}
+                    <column class="xp-list" role="menu" aria-label={t("menu.pinned")}>
+                        {#for app in pinned key={app.id}}
+                            <button class="xp-row" role="menuitem" onclick={onLaunch(app.id)} aria-label={app.launch_label}>
+                                {#if app.has_file}
+                                    <image class="xp-row-art" src={app.icon} alt="" />
+                                {:else}
+                                    <icon class="xp-row-art" name="application-x-executable" size="28" />
+                                {/if}
+                                <text class="xp-row-name xp-strong">{app.name}</text>
+                            </button>
+                        {/for}
+                    </column>
+                    <box class="xp-rule" hidden={#pinned == 0 or #recent == 0} aria-hidden="true" />
+                    <column class="xp-list" role="menu" aria-label={t("menu.recent")}>
+                        {#for app in recent key={app.id}}
+                            <button class="xp-row" role="menuitem" onclick={onLaunch(app.id)} aria-label={app.launch_label}>
+                                {#if app.has_file}
+                                    <image class="xp-row-art" src={app.icon} alt="" />
+                                {:else}
+                                    <icon class="xp-row-art" name="application-x-executable" size="28" />
+                                {/if}
+                                <text class="xp-row-name">{app.name}</text>
+                            </button>
+                        {/for}
+                    </column>
+                    <text class="xp-empty" hidden={#pinned + #recent > 0}>{t("menu.empty")}</text>
+                    <box class="xp-spring" />
+                    <box class="xp-rule" aria-hidden="true" />
+                    <button class="xp-row xp-row-short xp-row-all" ref="menuAll" onclick={onAll} aria-label={t("menu.all")}>
+                        <text class="xp-all-name">{t("menu.all")}</text>
+                        <shape class="xp-arrow" type="path" d="M20,5 L85,50 L20,95 Z" />
+                    </button>
+                {/if}
+                <input class="xp-search" ref="menuSearch" value={query} oninput={onSearch} onkeydown={onSearchKey} aria-label={t("menu.search")} placeholder={t("menu.search")} />
+            </column>
+
+            <column class="xp-side">
+                {#if shells_open}
+                    <button class="xp-link" ref="shellsBack" onclick={onShellsBack} aria-label={t("menu.back")}>
+                        <shape class="xp-arrow" type="path" d="M80,5 L80,95 L15,50 Z" />
+                        <text class="xp-link-name">{t("menu.back")}</text>
+                    </button>
+                    <scroll-area class="xp-scroll">
+                        <column class="xp-list" role="menu" aria-label={t("menu.shells")}>
+                            {#for shell in shells key={shell.id}}
+                                <button class="xp-link" role="menuitemradio" aria-checked={shell.active} onclick={onPickShell(shell.id)} aria-label={shell.label} title={shell.summary}>
+                                    <text class="xp-link-name" class:xp-strong={shell.active}>{shell.name}</text>
+                                    <icon class="xp-link-check" name="object-select" size="14" hidden={not shell.active} />
+                                </button>
+                            {/for}
+                        </column>
+                    </scroll-area>
+                {:else}
+                    <column class="xp-list" role="menu" aria-label={t("menu.places")}>
+                        {#if files}
+                            <button class="xp-link" role="menuitem" onclick={onLaunch(files.id)} aria-label={t("place.computer")}>
+                                <PlaceIcon kind="computer" size="22px" />
+                                <text class="xp-link-name xp-strong">{t("place.computer")}</text>
+                            </button>
+                        {/if}
+                        {#if terminal}
+                            <button class="xp-link" role="menuitem" onclick={onLaunch(terminal.id)} aria-label={t("place.terminal")}>
+                                <PlaceIcon kind="terminal" size="22px" />
+                                <text class="xp-link-name xp-strong">{t("place.terminal")}</text>
+                            </button>
+                        {/if}
+                        <box class="xp-side-rule" hidden={not files and not terminal} aria-hidden="true" />
+                        <button class="xp-link" role="menuitem" onclick={onSettings} title={t("menu.settings_hint")} aria-label={t("place.control")}>
+                            <PlaceIcon kind="control" size="22px" />
+                            <text class="xp-link-name">{t("place.control")}</text>
+                        </button>
+                        <button class="xp-link" role="menuitem" ref="menuShells" onclick={onShells} aria-label={t("menu.shells")}>
+                            <PlaceIcon kind="presets" size="22px" />
+                            <text class="xp-link-name">{t("menu.shells")}</text>
+                        </button>
+                        <box class="xp-side-rule" aria-hidden="true" />
+                        <button class="xp-link" role="menuitem" onclick={onHelp} aria-label={t("place.help")}>
+                            <PlaceIcon kind="help" size="22px" />
+                            <text class="xp-link-name">{t("place.help")}</text>
+                        </button>
+                        <button class="xp-link" role="menuitem" onclick={onFind} aria-label={t("place.search")}>
+                            <PlaceIcon kind="search" size="22px" />
+                            <text class="xp-link-name">{t("place.search")}</text>
+                        </button>
+                    </column>
+                    <box class="xp-spring" />
+                {/if}
+            </column>
+        </row>
+
+        <row class="xp-menu-foot">
+            <button class="xp-leave" onclick={onLock} aria-label={t("menu.lock")}>
+                <box class="xp-leave-key xp-leave-lock"><icon class="xp-leave-glyph" name="lock" size="15" /></box>
+                <text class="xp-leave-name">{t("menu.lock")}</text>
+            </button>
+            <button class="xp-leave" onclick={onTurnOff} aria-label={t("menu.off")}>
+                <box class="xp-leave-key xp-leave-off"><icon class="xp-leave-glyph" name="system-shutdown" size="15" /></box>
+                <text class="xp-leave-name">{t("menu.off")}</text>
+            </button>
+        </row>
+    </column>
+</template>
+
+<script lang="luau">
+local PlaceIcon = require("./place-icon.mesh")
+local apps = require("mesh.apps")
+local places = require("@mesh/xp-shell/places")
+local session_lock = require("mesh.session-lock")
+local packages = require("mesh.packages")
+
+local MENU_PINNED = 4
+local RESULTS = 9
+-- Rows the left column holds above All Programs.
+local MENU_ROWS = 8
+
+-- Called before an entry acts, so the owner can close its popover.
+onchoose = nil
+
+all_open = false
+shells_open = false
+query = ""
+
+local function entry(app)
+    local name = app.name or app.id or ""
+    return {
+        id = app.id,
+        name = name,
+        icon = app.icon,
+        has_file = string.sub(app.icon or "", 1, 1) == "/",
+        launch_label = t("bar.launch", { name = name }),
+    }
+end
+
+local listed = computed(function()
+    return apps.available and apps.apps or {}
+end)
+
+pinned = computed(function()
+    local list = {}
+    for _, app in listed() do
+        if app.pinned and #list < MENU_PINNED then list[#list + 1] = entry(app) end
+    end
+    return list
+end)
+
+all_apps = computed(function()
+    local source = #apps.installed > 0 and apps.installed or apps.apps
+    local list = {}
+    for _, app in source do list[#list + 1] = entry(app) end
+    return list
+end)
+
+searching = computed(function()
+    return string.find(query, "%S") ~= nil
+end)
+
+results = computed(function()
+    local list = {}
+    local words = {}
+    for word in string.gmatch(mesh.locale.lower(query), "%S+") do words[#words + 1] = word end
+    if #words == 0 then return list end
+    for _, app in all_apps do
+        local name = mesh.locale.lower(app.name)
+        local hit = true
+        for _, word in words do
+            if not string.find(name, word, 1, true) then hit = false break end
+        end
+        if hit then
+            list[#list + 1] = app
+            if #list >= RESULTS then break end
+        end
+    end
+    return list
+end)
+
+-- Running applications that are not pinned come first, then installed ones,
+-- so the lower half of the left column is never empty.
+recent = computed(function()
+    local list = {}
+    local seen = {}
+    local room = MENU_ROWS - #pinned
+    for _, app in listed() do
+        if app.pinned then
+            seen[app.id] = true
+        elseif app.running and #list < room then
+            seen[app.id] = true
+            list[#list + 1] = entry(app)
+        end
+    end
+    for _, app in apps.installed do
+        if #list >= room then break end
+        if not seen[app.id] then list[#list + 1] = entry(app) end
+    end
+    return list
+end)
+
+files = computed(function() return places.find(apps, places.FILES) end)
+terminal = computed(function() return places.find(apps, places.TERMINAL) end)
+
+local presets = require("@mesh/presets/model")
+
+shells = computed(function()
+    local list = {}
+    local active = packages.active_profile or ""
+    local details = packages.profile_details or {}
+    for _, id in packages.profiles or {} do
+        local name = presets.name(id)
+        list[#list + 1] = {
+            id = id,
+            name = name,
+            summary = presets.summary(details[id]),
+            active = id == active,
+            label = id == active and t("menu.shell_current", { name = name }) or name,
+        }
+    end
+    return list
+end)
+
+local function user()
+    local record = session_lock.user
+    return type(record) == "table" and record or {}
+end
+
+user_name = computed(function()
+    local record = user()
+    if type(record.real_name) == "string" and record.real_name ~= "" then return record.real_name end
+    if type(record.name) == "string" and record.name ~= "" then return record.name end
+    return t("menu.user")
+end)
+
+user_avatar = computed(function()
+    local avatar = user().avatar
+    return type(avatar) == "string" and avatar or ""
+end)
+
+user_initial = computed(function()
+    local first = utf8.offset(user_name, 2)
+    return mesh.locale.upper(string.sub(user_name, 1, (first or 2) - 1))
+end)
+
+-- Back to the first page, for the next time the menu opens.
+function reset()
+    all_open = false
+    shells_open = false
+    query = ""
+end
+
+local function leave()
+    reset()
+    if onchoose then onchoose() end
+end
+
+function onLaunch(id)
+    leave()
+    apps.activate(id)
+end
+
+function onSearch(value)
+    query = tostring(type(value) == "table" and value.value or value or "")
+end
+
+function onSearchKey(event)
+    if event and event.key == "Enter" and #results > 0 then onLaunch(results[1].id) end
+end
+
+-- The pane swap removes the button that held focus, which would otherwise leave
+-- the menu; the replacement exists once the swap has rendered.
+local function focus_after_swap(name)
+    task.spawn(function()
+        task.sleep(60)
+        local target = refs[name]
+        if target then target:focus() end
+    end)
+end
+
+function onAll()
+    all_open = true
+    focus_after_swap("menuBack")
+end
+
+function onBack()
+    all_open = false
+    focus_after_swap("menuAll")
+end
+
+function onFind()
+    if refs.menuSearch then refs.menuSearch:focus() end
+end
+
+function onSettings()
+    leave()
+    pcall(mesh.shell.toggle_surface, "@mesh/settings")
+end
+
+function onHelp()
+    leave()
+    pcall(mesh.shell.toggle_surface, "@mesh/keybind-help")
+end
+
+function onShells()
+    shells_open = true
+    focus_after_swap("shellsBack")
+end
+
+function onShellsBack()
+    shells_open = false
+    focus_after_swap("menuShells")
+end
+
+function onPickShell(id)
+    leave()
+    if id ~= packages.active_profile then packages.switch_profile(id) end
+end
+
+function onLock()
+    leave()
+    session_lock.lock()
+end
+
+function onTurnOff()
+    leave()
+    pcall(mesh.shell.show_surface, "@mesh/xp-shell#turnoff")
+end
+</script>
+
+<style>
+    .xp-menu {
+        width: prop(width);
+        gap: 0;
+        overflow: hidden;
+        border: 1px solid var(--xp-menu-line);
+        border-radius: 7px 7px 0 0;
+        background: var(--xp-menu-footer);
+        font-family: var(--typography-family);
+    }
+
+    .xp-menu-head {
+        width: 100%;
+        height: 64px;
+        padding: 0 8px;
+        gap: 10px;
+        flex-shrink: 0;
+        align-items: center;
+        background: var(--xp-menu-header);
+    }
+
+    .xp-avatar {
+        width: 48px;
+        height: 48px;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        border: 2px solid #ffffff;
+        border-radius: 4px;
+        background: var(--xp-menu-side);
+        box-shadow: 1px 1px 3px rgba(0,0,0,0.45);
+    }
+
+    .xp-avatar-image { width: 100%; height: 100%; }
+    .xp-avatar-initial { font-size: 24px; font-weight: 700; color: var(--xp-menu-side-ink); }
+
+    .xp-user {
+        flex-grow: 1;
+        flex-shrink: 1;
+        min-width: 0;
+        font-family: var(--typography-family-brand);
+        font-size: 18px;
+        font-weight: 700;
+        text-overflow: ellipsis;
+        color: var(--xp-menu-ink);
+        text-shadow: 1px 1px 2px var(--xp-bar-ink-shadow);
+    }
+
+    .xp-menu-body {
+        width: 100%;
+        height: 424px;
+        padding: 0 1px;
+        gap: 0;
+        align-items: stretch;
+    }
+
+    .xp-pane {
+        width: 52%;
+        height: 100%;
+        padding: 6px;
+        gap: 0;
+        flex-shrink: 0;
+        overflow: hidden;
+        background: var(--xp-menu-pane);
+        color: var(--xp-menu-pane-ink);
+    }
+
+    .xp-side {
+        height: 100%;
+        padding: 6px;
+        gap: 0;
+        flex-grow: 1;
+        flex-basis: 0;
+        min-width: 0;
+        border-left: 1px solid var(--xp-menu-side-line);
+        background: var(--xp-menu-side);
+        color: var(--xp-menu-side-ink);
+    }
+
+    .xp-list { width: 100%; gap: 0; }
+    .xp-scroll { width: 100%; flex-grow: 1; flex-basis: 0; min-height: 0; }
+    .xp-spring { flex-grow: 1; }
+
+    .xp-row,
+    .xp-link {
+        width: 100%;
+        padding: 0 5px;
+        gap: 7px;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: flex-start;
+        border-width: 0;
+        border-radius: 0;
+        background: transparent;
+        transition: none;
+    }
+
+    .xp-row { height: 37px; color: var(--xp-menu-pane-ink); }
+    .xp-row-short { height: 27px; }
+    .xp-row-all { justify-content: center; }
+    .xp-link { height: 33px; color: var(--xp-menu-side-ink); }
+
+    .xp-row:hover,
+    .xp-row:focus-visible,
+    .xp-link:hover,
+    .xp-link:focus-visible {
+        background: var(--xp-menu-select);
+        color: var(--xp-menu-select-ink);
+    }
+
+    .xp-row-art { width: 28px; height: 28px; flex-shrink: 0; }
+    .xp-row-art-small { width: 18px; height: 18px; flex-shrink: 0; }
+    .xp-link-check { width: 14px; height: 14px; flex-shrink: 0; color: inherit; }
+    .xp-arrow { width: 13px; height: 13px; flex-shrink: 0; background: var(--xp-arrow); }
+
+    .xp-row-name,
+    .xp-link-name {
+        flex-grow: 1;
+        flex-shrink: 1;
+        min-width: 0;
+        font-size: 12px;
+        text-overflow: ellipsis;
+        color: inherit;
+    }
+
+    .xp-all-name { font-size: 12px; font-weight: 700; color: inherit; }
+    .xp-strong { font-weight: 700; }
+
+    .xp-rule,
+    .xp-side-rule { width: 100%; height: 1px; margin: 5px 0; flex-shrink: 0; }
+    .xp-rule { background: var(--xp-menu-rule); }
+    .xp-side-rule { background: var(--xp-menu-side-rule); }
+    .xp-empty { padding: 8px 6px; font-size: 12px; color: var(--xp-menu-pane-muted); }
+
+    .xp-search { width: 100%; height: 24px; margin-top: 6px; padding: 0 6px; flex-shrink: 0; font-size: 12px; }
+    .xp-search:focus-visible { outline-width: 1px; }
+
+    .xp-menu-foot {
+        width: 100%;
+        height: 42px;
+        padding: 0 8px;
+        gap: 6px;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: flex-end;
+        background: var(--xp-menu-footer);
+    }
+
+    .xp-leave {
+        height: 30px;
+        padding: 0 6px;
+        gap: 6px;
+        align-items: center;
+        border-width: 0;
+        border-radius: 2px;
+        background: transparent;
+        color: var(--xp-menu-ink);
+        transition: none;
+    }
+
+    .xp-leave:hover,
+    .xp-leave:focus-visible { background: rgba(0,0,0,0.2); }
+
+    .xp-leave-key {
+        width: 23px;
+        height: 23px;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid #ffffff;
+        border-radius: 3px;
+    }
+
+    .xp-leave-lock { background: var(--xp-off-standby); }
+    .xp-leave-off { background: var(--xp-off-power); }
+    .xp-leave-glyph { width: 15px; height: 15px; color: #ffffff; }
+    .xp-leave-name { font-size: 12px; color: inherit; }
+</style>

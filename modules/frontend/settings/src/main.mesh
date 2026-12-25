@@ -31,7 +31,7 @@
                         <icon class="header-glyph" name="window-restore" size="16" />
                     </button>
                     <button class="header-button close-button" keybind="close" onkeybind={onClose} onclick={onClose} aria-label={t('settings.close')}>
-                        <icon class="header-glyph" name="window-close" size="16" />
+                        <icon class="header-glyph close-glyph" name="window-close" size="16" />
                     </button>
                 </row>
             {/if}
@@ -557,6 +557,7 @@ end
         flex-shrink: 0;
         margin-right: 8px;
         color: var(--glass-settings-toolbar-text);
+        text-shadow: var(--glass-settings-toolbar-text-shadow);
         font-size: 16px;
         font-weight: 700;
         font-family: var(--typography-family-brand);
@@ -745,6 +746,10 @@ end
     .header-glyph {
         color: var(--glass-settings-text);
     }
+
+    .close-button { background: var(--glass-settings-close); }
+    .close-button:hover { background: var(--glass-settings-close-hover); }
+    .close-glyph { color: var(--glass-settings-close-text); }
 
     .settings-toolbar-spacer {
         flex-grow: 1;

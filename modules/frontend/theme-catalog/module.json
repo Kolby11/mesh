@@ -1,0 +1,22 @@
+{
+  "name": "@mesh/theme-catalog",
+  "version": "0.1.0",
+  "description": "Reads the installed themes and other large fields of the mesh.theme state, fetching them from its details when the inline snapshot leaves them out.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "library",
+    "uses": {
+      "interfaces": {
+        "mesh.theme": ">=1.0"
+      }
+    },
+    "provides": {
+      "libraries": [
+        {
+          "namespace": "@mesh/theme-catalog",
+          "path": "lib"
+        }
+      ]
+    }
+  }
+}

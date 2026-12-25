@@ -122,7 +122,7 @@ contract.
 
 ### 2.1 Semantic token contract
 
-**Status: shipped, version 1.3.** The authoritative machine-readable vocabulary
+**Status: shipped, version 1.4.** The authoritative machine-readable vocabulary
 is [semantic-tokens-v1.json](../../crates/core/foundation/theme/src/semantic-tokens-v1.json),
 owned by the platform and independent of any theme stylesheet. It lists CSS
 names, intended value kinds and whether the theme or resource composition
@@ -145,7 +145,7 @@ added after 1.0 carries a platform `default` written in older roles (1.1 adds
 `--color-focus-ring` = `var(--color-primary)`, `--animation-lift-hover` and
 `--animation-lift-press` = `0px`; 1.2 adds the material and window groups
 below; 1.3 adds the rhythm, target and label roles and the context vocabulary
-below). A theme declaring any minor version of the
+below; 1.4 adds the window title bar roles below). A theme declaring any minor version of the
 current major is therefore complete: roles it omits take their defaults,
 resolved against that theme's own values, with `ContractDefault` provenance.
 Only roles without a default are required of the declared version.
@@ -195,6 +195,23 @@ provider resolves references against the active theme. The values a user sets
 in Settings → Appearance → Windows are the provider's `window` setting and
 beat these tokens one by one; a user token override of a `--window-*` role
 works like any other token override.
+
+**Window title bars (1.4).** Hyprland draws no title bars; the
+[mesh-titlebars plugin](../guides/compositor-integration.md#title-bars) draws
+them in the look these roles state. A theme that sets none gets a flat bar in
+its own surface colors.
+
+| Token | Kind | Default | Meaning |
+| ----- | ---- | ------- | ------- |
+| `--window-titlebar-height` | length | `28px` | Bar height |
+| `--window-titlebar-background` | color | `var(--color-surface-container-high)` | Focused window's bar |
+| `--window-titlebar-background-inactive` | color | `var(--color-surface-container)` | Other windows' bars |
+| `--window-titlebar-text` | color | `var(--color-on-surface)` | Title and drawn buttons, focused window |
+| `--window-titlebar-text-inactive` | color | `var(--color-on-surface-variant)` | The same, other windows |
+| `--window-titlebar-text-shadow` | color | `transparent` | One-pixel shadow under the title |
+| `--window-titlebar-font` | font family | `var(--typography-family)` | Title font |
+| `--window-titlebar-skin` | fill | `none` | `url()` of `title-active.png` in a directory of bar, frame and button images, relative to the stylesheet; replaces the drawn bar |
+| `--window-frame-width` | length | `0px` | Frame the bar draws around the window's other sides; above zero it replaces the border, and the window's corners are square |
 
 **Rhythm, target and label roles (1.3).** Six scalar roles a design language
 sets once and every component reads. `rhythm` and `control` are reserved token
@@ -954,7 +971,8 @@ slider:active::thumb { width: 52px; height: 32px; background-color: #ffffff1a;
 - Part rules apply in the same cascade as every other rule: theme pack rules,
   then component rules in source order. Ordinary rules never match parts, and
   a host tag's theme defaults (`slider { … }`) size the host, not its parts.
-  Parts inherit text values and custom properties from their host.
+  Parts inherit text values and custom properties from their host unless a
+  theme or component part rule sets them.
 - Parts are real nodes with layout, so their sizes and margins lay out with
   flexbox. Core owns only the geometry that follows from behaviour: the fill
   ends at the value and the thumb stays centred on it at any size, including

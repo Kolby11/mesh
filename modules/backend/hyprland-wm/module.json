@@ -56,7 +56,7 @@
         }
       ],
       "modules": {
-        "@mesh/wm-interface": "^1.4.0"
+        "@mesh/wm-interface": "^1.5.0"
       }
     },
     "i18n": {
@@ -69,11 +69,11 @@
     "implements": [
       {
         "interface": "mesh.wm",
-        "version": "1.4",
+        "version": "1.5",
         "provider": "hyprland",
         "label": "Hyprland",
         "priority": 100,
-        "features": ["window-list"]
+        "features": ["window-list", "window-actions"]
       }
     ]
   }

@@ -64,10 +64,10 @@
                         </box>
                         <column class="theme-option-copy">
                             <row class="theme-title-row">
-                                <text class="theme-title">{row.label}</text>
+                                <text class="theme-title" class:on-selected={row.active}>{row.label}</text>
                                 <icon class="theme-check" name="object-select" size="16" hidden={not row.active} aria-hidden="true" />
                             </row>
-                            <text class="theme-variant" hidden={row.variant == ""}>{row.active and (row.variant .. " · " .. t('common.selected')) or row.variant}</text>
+                            <text class="theme-variant" class:on-selected={row.active} hidden={row.variant == ""}>{row.active and (row.variant .. " · " .. t('common.selected')) or row.variant}</text>
                         </column>
                     </button>
                 {/for}
@@ -214,6 +214,7 @@ local outcome = require("@mesh/settings/outcome")
 hidden = false
 
 local theme = require("mesh.theme")
+local catalog = require("@mesh/theme-catalog/model")
 local settings_ok, settings_service = pcall(require, "mesh.settings")
 if not settings_ok then settings_service = nil end
 local packages_ok, packages = pcall(require, "mesh.packages")
@@ -425,6 +426,13 @@ local function preview_palette(option)
     }
 end
 
+-- Bumped when the installed themes arrive from the theme state's details.
+catalog_reads = 0
+
+function onCatalogRead()
+    catalog_reads += 1
+end
+
 local function installed_themes()
     local rows = {}
     local seen = {}
@@ -472,7 +480,7 @@ local function installed_themes()
         seen[id] = true
     end
 
-    local service_themes = theme and theme.themes or {}
+    local service_themes = theme and catalog.themes(theme, onCatalogRead) or {}
 
     if type(service_themes) == "table" then
         for _, candidate in ipairs(service_themes) do
@@ -820,7 +828,7 @@ effect(function()
         end
     end
     -- A refused write runs this again to undo what it had shown.
-    local _ = refused_writes
+    local _ = refused_writes + catalog_reads
     sync_system_resources()
     local namespaces = settings_service and settings_service.namespaces or {}
     local shell = namespaces.shell or {}
@@ -1064,7 +1072,11 @@ end
     }
 
     .theme-title {
+        min-width: 0;
         height: auto;
+        flex-shrink: 1;
+        text-overflow: ellipsis;
+        white-space: nowrap;
         color: var(--glass-settings-text);
         font-size: 13px;
         font-weight: 750;

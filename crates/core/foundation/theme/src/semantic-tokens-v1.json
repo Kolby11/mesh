@@ -1,5 +1,5 @@
 {
-  "version": "1.3",
+  "version": "1.4",
   "context": {
     "orientation": {
       "since": "1.3",
@@ -1411,6 +1411,13 @@
       "default": "var(--border-width-thin)"
     },
     {
+      "css": "--window-frame-width",
+      "kind": "length",
+      "source": "theme",
+      "since": "1.4",
+      "default": "0px"
+    },
+    {
       "css": "--window-gap-inner",
       "kind": "length",
       "source": "theme",
@@ -1437,6 +1444,62 @@
       "source": "theme",
       "since": "1.2",
       "default": "var(--shadow-umbra-lg)"
+    },
+    {
+      "css": "--window-titlebar-background",
+      "kind": "color",
+      "source": "theme",
+      "since": "1.4",
+      "default": "var(--color-surface-container-high)"
+    },
+    {
+      "css": "--window-titlebar-background-inactive",
+      "kind": "color",
+      "source": "theme",
+      "since": "1.4",
+      "default": "var(--color-surface-container)"
+    },
+    {
+      "css": "--window-titlebar-font",
+      "kind": "font-family",
+      "source": "theme",
+      "since": "1.4",
+      "default": "var(--typography-family)"
+    },
+    {
+      "css": "--window-titlebar-height",
+      "kind": "length",
+      "source": "theme",
+      "since": "1.4",
+      "default": "28px"
+    },
+    {
+      "css": "--window-titlebar-skin",
+      "kind": "fill",
+      "source": "theme",
+      "since": "1.4",
+      "default": "none"
+    },
+    {
+      "css": "--window-titlebar-text",
+      "kind": "color",
+      "source": "theme",
+      "since": "1.4",
+      "default": "var(--color-on-surface)"
+    },
+    {
+      "css": "--window-titlebar-text-inactive",
+      "kind": "color",
+      "source": "theme",
+      "since": "1.4",
+      "default": "var(--color-on-surface-variant)"
+    },
+    {
+      "css": "--window-titlebar-text-shadow",
+      "kind": "color",
+      "source": "theme",
+      "since": "1.4",
+      "default": "transparent"
     }
   ]
 }

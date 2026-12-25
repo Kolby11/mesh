@@ -567,10 +567,10 @@ end
         justify-content: center;
         border-radius: var(--glass-radius-control);
         border-width: 0;
-        background-color: var(--glass-settings-step-fill);
+        background: var(--glass-settings-step-fill);
         color: var(--glass-settings-text);
     }
-    .monitor-move:hover { background-color: var(--glass-settings-step-hover); }
+    .monitor-move:hover { background: var(--glass-settings-step-hover); }
     .monitor-move:disabled { opacity: 0.35; }
     .monitor-orientation { width: 100%; height: auto; gap: 8px; }
     .monitor-confirm { width: 100%; height: auto; gap: 8px; align-items: center; }

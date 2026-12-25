@@ -151,6 +151,7 @@ local COMPOSITOR_PARTS = {
     { id = "animations", label = "compositor.part.animations", detail = "compositor.part.animations.detail" },
     { id = "rendering", label = "compositor.part.rendering", detail = "compositor.part.rendering.detail" },
     { id = "glass", label = "compositor.part.glass", detail = "compositor.part.glass.detail" },
+    { id = "titlebars", label = "compositor.part.titlebars", detail = "compositor.part.titlebars.detail" },
 }
 compositor_available = false
 compositor_enabled = false

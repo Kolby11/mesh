@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 3,
+  "from": {
+    "module": "@mesh/windows-xp-desktop"
+  },
+  "settings": {
+    "shell": {
+      "theme": {
+        "active": "@mesh/windows-xp:luna"
+      }
+    }
+  }
+}

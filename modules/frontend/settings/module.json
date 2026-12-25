@@ -104,6 +104,7 @@
         "service.diagnostics.control"
       ],
       "modules": {
+        "@mesh/theme-catalog": ">=0.1.0",
         "@mesh/presets": ">=0.1.0",
         "@mesh/sounds-interface": "^1.0.0",
         "@mesh/notifications-interface": ">=1.0.0",

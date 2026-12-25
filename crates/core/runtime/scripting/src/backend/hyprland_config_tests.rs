@@ -226,21 +226,31 @@ assert(launcher.keys == "", "an unsafe chord is dropped, not quoted into the fil
 
 const EXEC_MOCK: &str = r#"
 writes, evals, installs, plugin_calls, glass_loaded = {}, {}, 0, {}, false
+titlebars_loaded, titlebars_path = false, ""
 mesh.exec = function(program, args)
     if program == "hyprctl" then
         if args[1] == "eval" then
             table.insert(evals, args[2])
             return { success = true, stdout = "ok", stderr = "" }
         elseif args[1] == "-j" then
-            return { success = true, stdout = glass_loaded and '[{"name":"hyprglass"}]' or "[]", stderr = "" }
+            local names = {}
+            if glass_loaded then names[#names + 1] = '{"name":"hyprglass"}' end
+            if titlebars_loaded then names[#names + 1] = '{"name":"mesh-titlebars"}' end
+            return { success = true, stdout = "[" .. table.concat(names, ",") .. "]", stderr = "" }
         end
         table.insert(plugin_calls, args[2] .. " " .. args[3])
-        glass_loaded = args[2] == "load"
+        if args[3]:find("titlebars", 1, true) then
+            titlebars_loaded = args[2] == "load"
+        else
+            glass_loaded = args[2] == "load"
+        end
         return { success = true, stdout = "ok", stderr = "" }
     end
     local script = args[2]
     if script:find("HYPRGLASS_PLUGIN", 1, true) then
         return { success = true, stdout = "/run/current-system/sw/lib/hyprglass.so", stderr = "" }
+    elseif script:find("mesh-titlebars.so", 1, true) then
+        return { success = titlebars_path ~= "", stdout = titlebars_path, stderr = "" }
     elseif script:find("HYPRLAND_INSTANCE_SIGNATURE", 1, true) then
         return { success = true, stdout = "test-signature", stderr = "" }
     elseif script:find("cat >>", 1, true) then
@@ -547,6 +557,155 @@ assert(turned_off, "layer glass is switched off before the unload")
         .unwrap();
 }
 
+/// A loaded mesh-titlebars plugin that records the styles it is given, and the
+/// plugin paths the include asks Hyprland to keep.
+const TITLEBARS_STUB: &str = r#"
+stub.hl.plugin = {
+    load = function(path) table.insert(calls, { kind = "load", args = { path } }) end,
+    mesh_titlebars = {
+        configure = function(style) table.insert(calls, { kind = "titlebars", args = { style } }) end,
+    },
+    hyprglass = {
+        preset = function() end,
+        config = function() end,
+        layer = function() end,
+    },
+}
+"#;
+
+#[test]
+fn titlebars_part_hands_the_theme_skin_to_the_plugin() {
+    let ctx_settings = tokio::sync::watch::channel(serde_json::json!({})).1;
+    let mut ctx = loaded("@test/hyprland-config-titlebars", ctx_settings);
+    let lua = ctx.ensure_lua().unwrap().clone();
+    lua.load(
+        r##"
+tokens = {
+    ["color.primary"] = "#1466c9",
+    ["color.on-primary"] = "#ffffff",
+    ["color.outline"] = "#7f9db9",
+    ["color.surface-container"] = "#ece9d8",
+    ["color.surface-container-high"] = "#e3dfc8",
+    ["color.on-surface"] = "#000000",
+    ["typography.family"] = "Tahoma, sans-serif",
+    ["window.border.width"] = "2px",
+    ["window.radius"] = "7px",
+    ["window.frame.width"] = "5px",
+    ["window.titlebar.height"] = "29px",
+    ["window.titlebar.skin"] = 'url("/themes/xp/titlebar/luna/title-active.png")',
+    ["window.titlebar.font"] = '"Trebuchet MS", Tahoma',
+    ["window.titlebar.text"] = "#ffffff",
+    ["window.titlebar.text.shadow"] = "rgba(10,24,131,0.85)",
+}
+local on = { enabled = true, keybinds = false, titlebars = true, titlebars_exclude = { "firefox", 3, "" }, __shell = { locale = "sk-SK" } }
+skinned = generate_config(on, tokens, nil, "/x/mesh-titlebars.so")
+on.glass = true
+both = generate_config(on, tokens, "/x/hyprglass.so", "/x/mesh-titlebars.so")
+on.window = { titlebar_height = 44 }
+tokens["window.titlebar.skin"] = "none"
+flat = generate_config(on, tokens, nil, "/x/mesh-titlebars.so")
+off = generate_config({ enabled = true, keybinds = false }, tokens, nil, "/x/mesh-titlebars.so")
+for _, value in { 'url("titlebar/title-active.png")', 'url("/a/close.png")', "/a/title-active.png" } do
+    tokens["window.titlebar.skin"] = value
+    assert(titlebar_style(on, tokens).skin == nil, "not a skin: " .. value)
+end
+"##,
+    )
+    .exec()
+    .unwrap();
+    let file = |name: &str| -> String { lua.globals().get::<Table>(name).unwrap().get("file").unwrap() };
+    for (name, check) in [
+        (
+            "skinned",
+            r#"
+assert(style.enabled == true and style.height == 29 and style.frame == 5)
+assert(style.skin == "/themes/xp/titlebar/luna", style.skin)
+assert(style.font == "Trebuchet MS, Tahoma", style.font)
+assert(style.text == "rgba(ffffffff)" and style.text_shadow:match("^rgba%(0a1883"))
+assert(style.background == "rgba(e3dfc8ff)", "the contract default where the theme is silent")
+assert(style.menu_selected == "rgba(1466c9ff)" and style.labels.close == "Zavrieť")
+assert(#style.exclude == 1 and style.exclude[1] == "firefox")
+assert(general.border_size == 0 and decoration.rounding == 0, "the skin's frame replaces the border")
+assert(#loads == 1 and loads[1] == "/x/mesh-titlebars.so", "named while loaded, or a reload unloads it")
+"#,
+        ),
+        (
+            "both",
+            r#"
+table.sort(loads)
+assert(#loads == 2 and loads[1] == "/x/hyprglass.so", "hyprglass stays named while loaded")
+"#,
+        ),
+        (
+            "flat",
+            r#"
+assert(style.skin == nil and style.frame == 0 and style.height == 44)
+assert(general.border_size == 2 and decoration.rounding == 7, "a flat bar sits inside the border")
+"#,
+        ),
+        ("off", "assert(style == nil and #loads == 0)"),
+    ] {
+        let calls = run_generated_with(&lua, &file(name), TITLEBARS_STUB);
+        lua.globals().set("observed", calls).unwrap();
+        lua.load(format!(
+            r#"
+local style, loads, general, decoration = nil, {{}}, {{}}, {{}}
+for _, call in observed do
+    if call.kind == "titlebars" then style = call.args[1]
+    elseif call.kind == "load" then loads[#loads + 1] = call.args[1]
+    elseif call.kind == "config" then
+        for key, value in call.args[1].general or {{}} do general[key] = value end
+        for key, value in call.args[1].decoration or {{}} do decoration[key] = value end
+    end
+end
+{check}"#
+        ))
+        .exec()
+        .unwrap_or_else(|error| panic!("{name}: {error}"));
+    }
+}
+
+#[test]
+fn titlebars_toggle_loads_the_plugin_and_reports_a_missing_one() {
+    let on = serde_json::json!({ "enabled": true, "keybinds": false, "titlebars": true });
+    let off = serde_json::json!({ "enabled": true, "keybinds": false });
+    let (settings, updates) = tokio::sync::watch::channel(off.clone());
+    let mut ctx = loaded("@test/hyprland-config-titlebars-toggle", updates);
+    let lua = ctx.ensure_lua().unwrap().clone();
+    lua.load(EXEC_MOCK).exec().unwrap();
+    lua.load("titlebars_path = ''").exec().unwrap();
+    ctx.call_init().unwrap();
+    ctx.run_poll().unwrap();
+    settings.send_replace(on.clone());
+    let missing = ctx.run_poll().unwrap().unwrap();
+    let error = missing["error"].as_str().unwrap_or_default().to_string();
+    assert!(error.contains("tools/hyprland-titlebars/install"), "{missing:?}");
+
+    lua.load("titlebars_path = '/home/me/.local/share/mesh/hyprland/lib/mesh-titlebars.so'").exec().unwrap();
+    settings.send_replace(off.clone());
+    ctx.run_poll().unwrap();
+    settings.send_replace(on);
+    let loaded_state = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(loaded_state["titlebars_loaded"], true, "{loaded_state:?}");
+    assert_eq!(loaded_state["parts"]["titlebars"], true);
+
+    settings.send_replace(off);
+    let released = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(released["titlebars_loaded"], false);
+    lua.load(
+        r#"
+assert(plugin_calls[#plugin_calls] == "unload /home/me/.local/share/mesh/hyprland/lib/mesh-titlebars.so", plugin_calls[#plugin_calls])
+local turned_off = false
+for _, code in evals do
+    if code:find("MESH_TITLEBARS = { enabled = false }", 1, true) then turned_off = true end
+end
+assert(turned_off, "the bars go before the plugin does")
+"#,
+    )
+    .exec()
+    .unwrap();
+}
+
 /// A square, solid window look as an art-directed theme writes it; the
 /// remaining tokens are the rounded defaults it replaces.
 const SQUARE_TOKENS: &str = r##"{
@@ -826,6 +985,7 @@ fn shipped_themes_resolve_their_window_look() {
     let mut ctx = loaded("@test/hyprland-config-shipped", ctx_settings);
     let lua = ctx.ensure_lua().unwrap().clone();
     let theme_window: mlua::Function = lua.globals().get("theme_window").unwrap();
+    let titlebar_style: mlua::Function = lua.globals().get("titlebar_style").unwrap();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../modules/themes");
     let mut dirs = std::fs::read_dir(&root)
         .unwrap()
@@ -854,6 +1014,21 @@ fn shipped_themes_resolve_their_window_look() {
                 let tokens = serde_json::to_value(composed.snapshot().tokens).unwrap();
                 let look: Table = theme_window.call(lua.to_value(&tokens).unwrap()).unwrap();
                 let label = format!("{id}/{mode}");
+                if module == "@mesh/windows-xp" {
+                    let config = lua.create_table().unwrap();
+                    let bar: Table = titlebar_style
+                        .call((config, lua.to_value(&tokens).unwrap()))
+                        .unwrap();
+                    let skin = std::path::PathBuf::from(bar.get::<String>("skin").unwrap());
+                    for image in ["title-active", "title-inactive", "close"] {
+                        assert!(skin.join(image).with_extension("png").is_file(), "{label}: {image}");
+                    }
+                    assert_ne!(
+                        bar.get::<String>("text_shadow").unwrap(),
+                        "rgba(00000000)",
+                        "{label}: the pack's own shadow is read"
+                    );
+                }
                 for key in ["rounding", "border_size", "gaps_in", "gaps_out"] {
                     assert!(look.get::<Option<i64>>(key).unwrap().is_some(), "{label}: {key}");
                 }

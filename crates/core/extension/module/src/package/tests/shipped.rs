@@ -510,26 +510,26 @@ fn shipped_themes_are_discoverable_modules_that_contribute_theme_packs() {
         );
 
         let contributions = &loaded.manifest.mesh.contributes.themes;
-        assert_eq!(
-            contributions.len(),
-            1,
-            "{} must contribute exactly one theme pack",
+        assert!(
+            !contributions.is_empty(),
+            "{} must contribute a theme pack",
             dir.display()
         );
-        let theme = &contributions[0];
-        assert!(
-            !theme.modes.is_empty(),
-            "theme {} must declare at least one mode",
-            theme.id
-        );
-        for path in theme.modes.values() {
+        for theme in contributions {
             assert!(
-                dir.join(path).exists(),
-                "theme {} names a missing stylesheet {path}",
+                !theme.modes.is_empty(),
+                "theme {} must declare at least one mode",
                 theme.id
             );
+            for path in theme.modes.values() {
+                assert!(
+                    dir.join(path).exists(),
+                    "theme {} names a missing stylesheet {path}",
+                    theme.id
+                );
+            }
+            ids.push(theme.id.clone());
         }
-        ids.push(theme.id.clone());
     }
 
     ids.sort();

@@ -1,0 +1,65 @@
+<props>
+{
+    kind = { type = "enum", options = { "computer", "terminal", "control", "presets", "help", "search", "desktop" }, default = "computer" },
+    size = { type = "size", default = "22px", label = t("var.icon_size", "Icon size") },
+}
+</props>
+
+<template>
+    <box class="pi" aria-hidden="true">
+        {#if props.kind == "computer"}
+            <shape class="pi-part pi-case" type="path" d="M12,8 L88,8 Q94,8 94,14 L94,66 Q94,72 88,72 L12,72 Q6,72 6,66 L6,14 Q6,8 12,8 Z" />
+            <shape class="pi-part pi-screen" type="path" d="M15,17 L85,17 L85,62 L15,62 Z" />
+            <shape class="pi-part pi-case-dark" type="path" d="M36,72 L64,72 L68,82 L32,82 Z" />
+            <shape class="pi-part pi-case" type="path" d="M14,82 L86,82 L92,94 L8,94 Z" />
+        {:else if props.kind == "terminal"}
+            <shape class="pi-part pi-case" type="path" d="M8,12 L92,12 Q96,12 96,16 L96,84 Q96,88 92,88 L8,88 Q4,88 4,84 L4,16 Q4,12 8,12 Z" />
+            <shape class="pi-part pi-blue" type="path" d="M8,16 L92,16 L92,28 L8,28 Z" />
+            <shape class="pi-part pi-black" type="path" d="M8,28 L92,28 L92,84 L8,84 Z" />
+            <shape class="pi-part pi-white" type="path" d="M16,38 L23,34 L42,51 L23,68 L16,64 L31,51 Z" />
+            <shape class="pi-part pi-white" type="path" d="M46,66 L72,66 L72,73 L46,73 Z" />
+        {:else if props.kind == "control"}
+            <shape class="pi-part pi-folder" type="path" d="M6,14 L94,14 L94,88 L6,88 Z" />
+            <shape class="pi-part pi-white" type="path" d="M13,21 L87,21 L87,81 L13,81 Z" />
+            <shape class="pi-part pi-groove" type="path" d="M27,28 L31,28 L31,74 L27,74 Z M48,28 L52,28 L52,74 L48,74 Z M69,28 L73,28 L73,74 L69,74 Z" />
+            <shape class="pi-part pi-blue" type="path" d="M20,34 L38,34 L38,44 L20,44 Z" />
+            <shape class="pi-part pi-green" type="path" d="M41,56 L59,56 L59,66 L41,66 Z" />
+            <shape class="pi-part pi-orange" type="path" d="M62,42 L80,42 L80,52 L62,52 Z" />
+        {:else if props.kind == "presets"}
+            <shape class="pi-part pi-case" type="path" d="M8,10 L92,10 Q96,10 96,14 L96,86 Q96,90 92,90 L8,90 Q4,90 4,86 L4,14 Q4,10 8,10 Z" />
+            <shape class="pi-part pi-blue" type="path" d="M12,18 L48,18 L48,48 L12,48 Z" />
+            <shape class="pi-part pi-green" type="path" d="M52,18 L88,18 L88,48 L52,48 Z" />
+            <shape class="pi-part pi-orange" type="path" d="M12,52 L48,52 L48,82 L12,82 Z" />
+            <shape class="pi-part pi-red" type="path" d="M52,52 L88,52 L88,82 L52,82 Z" />
+        {:else if props.kind == "help"}
+            <shape class="pi-part pi-blue" type="path" d="M50,4 C76,4 96,24 96,50 C96,76 76,96 50,96 C24,96 4,76 4,50 C4,24 24,4 50,4 Z" />
+            <shape class="pi-part pi-white" type="path" d="M31,38 C31,26 39,19 51,19 C63,19 71,27 71,37 C71,46 65,50 60,54 C57,56 57,59 57,63 L44,63 C44,55 46,51 51,47 C55,44 58,42 58,38 C58,33 55,31 51,31 C46,31 44,34 44,39 Z M43,69 L58,69 L58,82 L43,82 Z" />
+        {:else if props.kind == "search"}
+            <shape class="pi-part pi-orange" type="path" d="M60,68 L69,59 L95,85 Q96,92 87,95 Z" />
+            <shape class="pi-part pi-case-dark" type="path" d="M40,6 C60,6 75,21 75,41 C75,61 60,76 40,76 C20,76 5,61 5,41 C5,21 20,6 40,6 Z" />
+            <shape class="pi-part pi-glass" type="path" d="M40,16 C54,16 65,27 65,41 C65,55 54,66 40,66 C26,66 15,55 15,41 C15,27 26,16 40,16 Z" />
+        {:else}
+            <shape class="pi-part pi-blue" type="path" d="M10,8 L90,8 L90,84 L10,84 Z" />
+            <shape class="pi-part pi-white" type="path" d="M18,22 L82,22 L82,76 L18,76 Z" />
+            <shape class="pi-part pi-groove" type="path" d="M26,34 L62,34 L62,39 L26,39 Z M26,47 L54,47 L54,52 L26,52 Z M26,60 L46,60 L46,65 L26,65 Z" />
+            <shape class="pi-part pi-orange" type="path" d="M84,34 L96,46 L62,82 L48,88 L52,72 Z" />
+        {/if}
+    </box>
+</template>
+
+<style>
+    .pi { position: relative; width: prop(size); height: prop(size); flex-shrink: 0; }
+    .pi-part { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+    .pi-case { background: linear-gradient(to bottom right, #f7f5ea, #b9b5a0); }
+    .pi-case-dark { background: linear-gradient(to bottom, #a8a591, #7d7a69); }
+    .pi-screen { background: linear-gradient(to bottom right, #9cc8fb, #1f5fd0); }
+    .pi-glass { background: linear-gradient(to bottom right, #f2faff, #9ecbf5); }
+    .pi-folder { background: linear-gradient(to bottom right, #7fb0ee, #2b62b8); }
+    .pi-blue { background: linear-gradient(to bottom right, #6fa8f5, #1d55c4); }
+    .pi-green { background: linear-gradient(to bottom right, #8fd55e, #3b8f1f); }
+    .pi-orange { background: linear-gradient(to bottom right, #ffcf5c, #e28a12); }
+    .pi-red { background: linear-gradient(to bottom right, #f58a68, #c9371a); }
+    .pi-black { background: linear-gradient(to bottom, #000000, #1a1a1a); }
+    .pi-white { background: #ffffff; }
+    .pi-groove { background: #8c98a8; }
+</style>

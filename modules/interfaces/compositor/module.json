@@ -1,13 +1,13 @@
 {
   "name": "@mesh/compositor-interface",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Compositor configuration contract: whether MESH manages a part of the compositor's configuration (shell keybinds, theme-derived appearance, window rendering, compositor glass) and the state of that managed configuration.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.compositor",
-      "version": "1.2",
+      "version": "1.3",
       "domain": "compositor",
       "relationship": "base",
       "contract": {
@@ -37,7 +37,7 @@
           "parts": {
             "type": "object",
             "default": {},
-            "description": "Which managed parts are on: keybinds, colors, decoration, animations, rendering, glass"
+            "description": "Which managed parts are on: keybinds, colors, decoration, animations, rendering, glass, titlebars"
           },
           "binds": {
             "type": "CompositorBind[]",
@@ -84,10 +84,20 @@
             "default": false,
             "description": "Whether the compositor glass plugin is loaded"
           },
+          "titlebars_plugin": {
+            "type": "string",
+            "default": "",
+            "description": "Title bar plugin library the provider loads, empty when title bars are off or none was found"
+          },
+          "titlebars_loaded": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the title bar plugin is loaded"
+          },
           "window": {
             "type": "object",
             "default": {},
-            "description": "Window look in effect: follows_theme, rounding, border_size, gaps_in, gaps_out (pixels), shadow and blur (booleans), and theme, the same values as the active theme sets them"
+            "description": "Window look in effect: follows_theme, rounding, border_size, gaps_in, gaps_out (pixels), shadow and blur (booleans), titlebar_height while title bars are on, and theme, the same values as the active theme sets them"
           }
         },
         "methods": {

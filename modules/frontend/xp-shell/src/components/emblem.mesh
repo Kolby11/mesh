@@ -1,0 +1,29 @@
+<props>
+{
+    size = { type = "size", default = "20px", label = t("var.emblem_size", "Emblem size") },
+}
+</props>
+
+<template>
+    <box class="xp-emblem" aria-hidden="true">
+        <shape class="xp-emblem-pane xp-emblem-a" type="path" d="M10,16 Q28,4 47,14 L43,46 Q25,37 6,48 Z" />
+        <shape class="xp-emblem-pane xp-emblem-b" type="path" d="M53,17 Q72,27 93,14 L89,46 Q69,58 49,49 Z" />
+        <shape class="xp-emblem-pane xp-emblem-c" type="path" d="M5,54 Q24,43 42,52 L38,84 Q20,75 1,86 Z" />
+        <shape class="xp-emblem-pane xp-emblem-d" type="path" d="M48,55 Q68,64 88,52 L84,84 Q64,96 44,87 Z" />
+    </box>
+</template>
+
+<style>
+    .xp-emblem {
+        position: relative;
+        width: prop(size);
+        height: prop(size);
+        flex-shrink: 0;
+    }
+
+    .xp-emblem-pane { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+    .xp-emblem-a { background: var(--xp-emblem-a); }
+    .xp-emblem-b { background: var(--xp-emblem-b); }
+    .xp-emblem-c { background: var(--xp-emblem-c); }
+    .xp-emblem-d { background: var(--xp-emblem-d); }
+</style>

@@ -36,6 +36,10 @@ local ext_handles = {}
 -- Per Hyprland workspace id: window count and monitor from the request socket.
 local details = {}
 
+-- Hyprland has no minimized state: a minimized window waits on this special
+-- workspace, where the mesh-titlebars plugin's button puts it too.
+local MINIMIZED = "special:minimized"
+
 local EXT_ACTIVE = 1
 local EXT_URGENT = 2
 local EXT_HIDDEN = 4
@@ -234,6 +238,7 @@ local function parse_windows(stdout)
                     focused = id == focused_window,
                     x = x, y = y, width = width, height = height,
                     floating = if type(client.floating) == "boolean" then client.floating else nil,
+                    minimized = type(client.workspace) == "table" and client.workspace.name == MINIMIZED,
                 }
             end
         end
@@ -259,7 +264,8 @@ local function window_lists_equal(a, b)
         if left.id ~= right.id or left.title ~= right.title or left.app ~= right.app
             or left.workspace ~= right.workspace or left.focused ~= right.focused
             or left.x ~= right.x or left.y ~= right.y or left.width ~= right.width
-            or left.height ~= right.height or left.floating ~= right.floating then
+            or left.height ~= right.height or left.floating ~= right.floating
+            or left.minimized ~= right.minimized then
             return false
         end
     end
@@ -947,6 +953,19 @@ function on_stream_line(self, program, line)
     commit_state(self, next_state)
 end
 
+-- Named workspaces have non-positive IDs, which selectors do not accept.
+local function workspace_selector(id)
+    if id > 0 then
+        return tostring(id)
+    end
+    for _, entry in state.workspaces do
+        if entry.id == id then
+            return "name:" .. entry.name
+        end
+    end
+    return nil
+end
+
 function on_command_focus_workspace(self)
     local payload = mesh.service.payload()
     local id = tonumber(payload.id)
@@ -954,18 +973,9 @@ function on_command_focus_workspace(self)
         return { ok = false, error = "missing workspace id" }
     end
     log_info("focus_workspace(" .. tostring(id) .. ")")
-    local workspace = tostring(id)
-    if id <= 0 then
-        workspace = nil
-        for _, entry in state.workspaces do
-            if entry.id == id then
-                workspace = "name:" .. entry.name
-                break
-            end
-        end
-        if workspace == nil then
-            return { ok = false, error = "unknown named workspace id" }
-        end
+    local workspace = workspace_selector(id)
+    if workspace == nil then
+        return { ok = false, error = "unknown named workspace id" }
     end
     local dispatcher = 'hl.dsp.focus({ workspace = ' .. string.format("%q", workspace) .. ' })'
     local result = mesh.exec("hyprctl", { "dispatch", dispatcher })
@@ -991,22 +1001,21 @@ end
 -- Only an ID from the published list reaches the dispatcher. That list needs
 -- the request socket, so the dispatch goes there too and needs no hyprctl
 -- grant.
-function on_command_focus_window(self)
+local function listed_window()
     local id = window_id(mesh.service.payload().id)
-    local known = false
     for _, window in window_list or {} do
-        known = known or window.id == id
+        if window.id == id and socket_dir then
+            return window
+        end
     end
-    if not id or not known or not socket_dir then
-        return { ok = false, error = "unknown window id" }
-    end
-    -- Hyprland 0.55 replaced the legacy dispatcher arguments with Lua
-    -- expressions; older versions reject the first form.
+    return nil
+end
+
+-- Hyprland 0.55 replaced the legacy dispatcher arguments with Lua expressions;
+-- older versions reject the first form.
+local function dispatch_window(expression, legacy)
     local reply = nil
-    for _, request in {
-        'hl.dsp.focus({ window = "address:' .. id .. '" })',
-        "focuswindow address:" .. id,
-    } do
+    for _, request in { expression, legacy } do
         reply = mesh.socket_request(socket_dir .. "/.socket.sock", "/dispatch " .. request)
         if reply.success and trim(reply.response) == "ok" then
             return { ok = true }
@@ -1018,6 +1027,48 @@ function on_command_focus_window(self)
     local message = reply.success and trim(reply.response) or trim(reply.error)
     log_warn("window dispatch failed: " .. message)
     return { ok = false, error = message }
+end
+
+-- `workspace` is a Hyprland workspace selector.
+local function move_window(id, workspace)
+    return dispatch_window(
+        'hl.dsp.window.move({ workspace = ' .. string.format("%q", workspace) .. ', follow = false, window = "address:' .. id .. '" })',
+        "movetoworkspacesilent " .. workspace .. ",address:" .. id
+    )
+end
+
+function on_command_focus_window(self)
+    local window = listed_window()
+    if not window then
+        return { ok = false, error = "unknown window id" }
+    end
+    if window.minimized then
+        local workspace = workspace_selector(state.active_workspace)
+        if not workspace then
+            return { ok = false, error = "unknown named workspace id" }
+        end
+        local restored = move_window(window.id, workspace)
+        if not restored.ok or not socket_dir then
+            return restored
+        end
+    end
+    return dispatch_window('hl.dsp.focus({ window = "address:' .. window.id .. '" })', "focuswindow address:" .. window.id)
+end
+
+function on_command_minimize_window(self)
+    local window = listed_window()
+    if not window then
+        return { ok = false, error = "unknown window id" }
+    end
+    return if window.minimized then { ok = true } else move_window(window.id, MINIMIZED)
+end
+
+function on_command_close_window(self)
+    local window = listed_window()
+    if not window then
+        return { ok = false, error = "unknown window id" }
+    end
+    return dispatch_window('hl.dsp.window.close({ window = "address:' .. window.id .. '" })', "closewindow address:" .. window.id)
 end
 
 -- A negative value restores the presets in the Hyprland config.

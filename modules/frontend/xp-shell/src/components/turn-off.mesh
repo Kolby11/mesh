@@ -1,0 +1,154 @@
+<template>
+    <box class="xp-off-scrim" onclick={onClose}>
+        <column class="xp-off" role="dialog" aria-modal="true" aria-label={t("off.title")} onclick={onInside}>
+            <row class="xp-off-band">
+                <text class="xp-off-title">{t("off.title")}</text>
+                <Emblem size="28px" />
+            </row>
+            <row class="xp-off-body">
+                <column class="xp-off-choice">
+                    <button class="xp-off-key xp-off-standby" ref="offStandby" onclick={onStandby} disabled={not ready} aria-label={t("off.standby")}>
+                        <icon class="xp-off-glyph" name="system-suspend" size="26" />
+                    </button>
+                    <text class="xp-off-name" aria-hidden="true">{t("off.standby")}</text>
+                </column>
+                <column class="xp-off-choice">
+                    <button class="xp-off-key xp-off-power" onclick={onPoweroff} disabled={not ready} aria-label={t("off.poweroff")}>
+                        <icon class="xp-off-glyph" name="system-shutdown" size="26" />
+                    </button>
+                    <text class="xp-off-name" aria-hidden="true">{t("off.poweroff")}</text>
+                </column>
+                <column class="xp-off-choice">
+                    <button class="xp-off-key xp-off-restart" onclick={onRestart} disabled={not ready} aria-label={t("off.restart")}>
+                        <icon class="xp-off-glyph" name="system-reboot" size="26" />
+                    </button>
+                    <text class="xp-off-name" aria-hidden="true">{t("off.restart")}</text>
+                </column>
+            </row>
+            <row class="xp-off-band xp-off-foot">
+                <text class="xp-off-note" role="status">{ready and "" or t("off.unavailable")}</text>
+                <button class="xp-off-cancel" ref="offCancel" onclick={onClose} keybind="close" onkeybind={onClose} aria-label={t("off.cancel")}>
+                    <text class="xp-off-cancel-text">{t("off.cancel")}</text>
+                </button>
+            </row>
+        </column>
+    </box>
+</template>
+
+<script lang="luau">
+local Emblem = require("./emblem.mesh")
+local session = require("mesh.session")
+
+local SURFACE = "@mesh/xp-shell#turnoff"
+
+ready = computed(function() return session.available end)
+
+function onClose()
+    mesh.shell.hide_surface(SURFACE)
+end
+
+-- Presses on the dialog would otherwise reach the scrim and close it.
+function onInside() end
+
+local function leave(action)
+    if not ready then return end
+    onClose()
+    action()
+end
+
+function onStandby() leave(session.suspend) end
+function onPoweroff() leave(session.poweroff) end
+function onRestart() leave(session.reboot) end
+</script>
+
+<style>
+    .xp-off-scrim {
+        width: 100%;
+        height: 100%;
+        align-items: center;
+        justify-content: center;
+        background: var(--xp-off-scrim);
+        opacity: 1;
+        transition: opacity var(--animation-duration-medium) var(--animation-curves-bezier-standard);
+    }
+
+    .xp-off-scrim.mesh-surface-entering,
+    .xp-off-scrim.mesh-surface-exiting { opacity: 0; }
+
+    .xp-off {
+        width: 380px;
+        gap: 0;
+        border: 1px solid var(--xp-menu-line);
+        background: var(--xp-off-body);
+        box-shadow: 3px 3px 8px rgba(0,0,0,0.5);
+        font-family: var(--typography-family);
+    }
+
+    .xp-off-band {
+        width: 100%;
+        min-height: 46px;
+        padding: 0 14px;
+        align-items: center;
+        justify-content: space-between;
+        background: var(--xp-off-band);
+    }
+
+    .xp-off-foot { gap: 12px; }
+
+    .xp-off-title {
+        font-family: var(--typography-family-brand);
+        font-size: 19px;
+        font-weight: 500;
+        color: var(--xp-off-ink);
+    }
+
+    .xp-off-body {
+        width: 100%;
+        padding: 38px 18px 32px 18px;
+        justify-content: space-between;
+        align-items: flex-start;
+    }
+
+    .xp-off-choice { width: 104px; gap: 8px; align-items: center; }
+
+    .xp-off-key {
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid #ffffff;
+        border-radius: 6px;
+        color: #ffffff;
+        transition: none;
+    }
+
+    .xp-off-standby { background: var(--xp-off-standby); }
+    .xp-off-power { background: var(--xp-off-power); }
+    .xp-off-restart { background: var(--xp-off-restart); }
+    .xp-off-key:hover,
+    .xp-off-key:focus-visible { box-shadow: 0 0 8px 1px #ffffff; }
+    .xp-off-key:active { opacity: 0.8; }
+    .xp-off-key:disabled { opacity: 0.45; box-shadow: none; }
+    .xp-off-glyph { width: 26px; height: 26px; color: #ffffff; }
+    .xp-off-name { width: 100%; text-align: center; font-size: 13px; font-weight: 700; color: var(--xp-off-ink); }
+
+    .xp-off-note { flex-grow: 1; flex-basis: 0; min-width: 0; font-size: 12px; color: var(--xp-off-ink); }
+
+    .xp-off-cancel {
+        min-width: 76px;
+        height: 24px;
+        padding: 0 12px;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid var(--color-outline);
+        border-radius: 3px;
+        background: var(--color-surface-container-low);
+        transition: none;
+    }
+
+    .xp-off-cancel:hover,
+    .xp-off-cancel:focus-visible { background: var(--color-primary-container); }
+    .xp-off-cancel-text { font-size: 12px; color: var(--color-on-surface); }
+</style>
