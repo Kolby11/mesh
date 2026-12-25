@@ -7,7 +7,41 @@
 <template>
     <column class="settings-page kit-page" hidden={hidden}>
         <SettingsPageHead title={t('page.diagnostics.title')} subtitle={t('page.diagnostics.subtitle')} />
-        <column class="kit-group kit-group-first" role="group" aria-label={t('diagnostics.active')}>
+        {#if #health_rows > 0}
+        <column class="kit-group kit-group-first" role="group" aria-label={t('diagnostics.health')}>
+            <row class="kit-group-head">
+                <column class="kit-group-copy">
+                    <text class="kit-group-title" role="heading" aria-level="2">{t('diagnostics.health')}</text>
+                    <text class="kit-group-description">{health_counts}</text>
+                </column>
+            </row>
+            <list class="kit-group-list" label={t('diagnostics.health')}>
+                {#for row in health_rows key={row.id}}
+                    <list-item class="kit-row-frame">
+                        <box class="kit-row-rule" hidden={row.first} aria-hidden="true" />
+                        <row class="kit-row diagnostics-row">
+                            <box class="kit-row-icon" aria-hidden="true">
+                                <icon class="diagnostics-icon" class:diagnostics-icon-error={row.unavailable} name={row.icon} size="20" />
+                            </box>
+                            <column class="kit-row-copy">
+                                <row class="diagnostics-title-row">
+                                    <text class="kit-row-title diagnostics-title">{row.name}</text>
+                                    <text class="diagnostics-pill" class:diagnostics-pill-error={row.unavailable}>{row.state}</text>
+                                </row>
+                                <text class="diagnostics-summary">{row.reason}</text>
+                                <text class="kit-row-description" hidden={row.extra == ""}>{row.extra}</text>
+                                <text class="diagnostics-detail-label" hidden={row.fix == ""}>{t('diagnostics.health.fix')}</text>
+                                <text class="diagnostics-detail" hidden={row.fix == ""}>{row.fix}</text>
+                                <text class="kit-row-description">{row.meta}</text>
+                            </column>
+                        </row>
+                    </list-item>
+                {/for}
+            </list>
+            <text class="kit-group-description diagnostics-more" hidden={health_more == ""}>{health_more}</text>
+        </column>
+        {/if}
+        <column class="kit-group" class:kit-group-first={#health_rows == 0} role="group" aria-label={t('diagnostics.active')}>
             <row class="kit-group-head">
                 <column class="kit-group-copy">
                     <text class="kit-group-title" role="heading" aria-level="2">{t('diagnostics.active')}</text>
@@ -80,6 +114,9 @@ local CATEGORIES = {
 }
 
 rows = {}
+health_rows = {}
+health_counts = ""
+health_more = ""
 counts = ""
 more = ""
 empty_title = ""
@@ -105,8 +142,52 @@ local function category(name)
     return tostring(name or "")
 end
 
+local function names(list, field)
+    local out = {}
+    for _, item in list or {} do
+        out[#out + 1] = field and item[field] or item
+    end
+    return table.concat(out, ", ")
+end
+
+-- Health records of the modules that are not healthy, as core publishes
+-- them: the reason and fix text come from the module or its manifest.
+local function rebuild_health(available)
+    local list = {}
+    local unavailable = 0
+    local records = available and diagnostics.modules or {}
+    for _, record in records do
+        local down = record.state == "unavailable"
+        if down then unavailable += 1 end
+        local extra = {}
+        if #(record.missing or {}) > 0 then
+            extra[#extra + 1] = t("diagnostics.health.missing", { names = names(record.missing, "name") })
+        end
+        if #(record.degraded_features or {}) > 0 then
+            extra[#extra + 1] = t("diagnostics.health.features", { names = names(record.degraded_features) })
+        end
+        list[#list + 1] = {
+            id = record.module_id,
+            first = #list == 0,
+            unavailable = down,
+            icon = down and "dialog-error" or "dialog-warning",
+            state = t(down and "diagnostics.health.state.unavailable" or "diagnostics.health.state.degraded"),
+            name = record.module_name or record.module_id,
+            reason = (record.reason or "") ~= "" and record.reason or t("diagnostics.health.no_reason"),
+            extra = table.concat(extra, " · "),
+            fix = record.fix_suggestion or "",
+            meta = record.module_id .. " · " .. age(record.since),
+        }
+    end
+    health_rows = list
+    health_counts = t("diagnostics.health.counts", { unavailable = unavailable, degraded = #list - unavailable })
+    local hidden_count = (available and diagnostics.unhealthy_count or #list) - #list
+    health_more = hidden_count > 0 and t("diagnostics.health.more", { count = hidden_count }) or ""
+end
+
 local function rebuild()
     local available = diagnostics ~= nil and diagnostics.available ~= false
+    rebuild_health(available)
     local issues = available and diagnostics.issues or {}
     local reveal = props.reveal or ""
     if reveal ~= "" and reveal ~= revealed then
