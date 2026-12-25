@@ -14353,3 +14353,20 @@ Gates: `filtered_launcher_reuses_the_rows_that_stay` and
 
 Comparing the container's size made every row miss in a list that grows with its
 rows; it is compared only when a rule has a container query.
+
+## 2026-12-25 — The merged main against the build before it
+
+Release binaries, headless 1920×1080 at scale 1, same modules (merged `main`),
+load average 1–2.5. Before: `mesh-shell-r8`, the last build before the backlog
+sweep was merged; it runs modules newer than itself. Two alternating sessions
+each, starting at Desk and switching Glass, Island, Desk twice. CPU time from
+`/proc`, 10 ms resolution, up to the shell going idle:
+
+| | main thread before | after | whole process before | after |
+| --- | --- | --- | --- | --- |
+| startup | 960–1020 ms | 680–710 ms | 3230–3340 ms | 2670–2790 ms |
+| to Glass | 1460–1540 ms | 890–960 ms | 3700–4070 ms | 2420–2880 ms |
+| to Island | 620–740 ms | 690–740 ms | 1760–2120 ms | 1700–1950 ms |
+| to Desk | 970–1070 ms | 530–570 ms | 2120–2270 ms | 1280–1310 ms |
+
+`RssAnon` at the end rose from 178 MB to 214–234 MB; the cause is unknown.
