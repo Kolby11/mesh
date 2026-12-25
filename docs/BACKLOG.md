@@ -29,7 +29,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Display profiles (`mesh.display` 1.4) are unverified on live Hyprland (apply in one eval, disabled-output `hl.monitor` rule, passive hotplug auto-apply, restore after a session change). See the 2026-12-18 and 2026-12-20 log entries.
 - [ ] Decide whether `mesh-shell start` should set `AMD_DEBUG=useaco` on radeonsi (before threads, beside the EGL vendor choice): it saved about 31–40 MB RSS in headless Glass by keeping LLVM's shader compiler out of the process (2026-12-14 performance log), but it is a Mesa debug flag and needs live checks on the owner's GPU.
 - [ ] `shell.fonts.ui_family` replaces every typography token, so a theme cannot keep a separate display face; decide whether the user's family should apply to body text only.
-- [ ] Re-check after the 2026-12-16 overflow-copy placement fix (copies were drawn one box size up-left of their node); if these are gone, delete this item. Content-changing children of absolutely positioned boxes leave stale copies on screen (kiln shelf plank painted twice, switchyard station row, a sorbet bubble that grew past its box), sometimes outside the surface's own area; the damage apparently misses their old bounds. Not reproduced on 2026-12-14 (see that day's log): CPU parity tests and headless sway sessions (GPU, scale 1 and 1.5) show no stale pixels; reproduce on Hyprland before changing damage.
+- [ ] Re-check after the 2026-12-16 overflow-copy placement fix (copies were drawn one box size up-left of their node); if these are gone, delete this item. Content-changing children of absolutely positioned boxes leave stale copies on screen (kiln shelf plank painted twice, a sorbet bubble that grew past its box), sometimes outside the surface's own area; the damage apparently misses their old bounds. Not reproduced on 2026-12-14 (see that day's log): CPU parity tests and headless sway sessions (GPU, scale 1 and 1.5) show no stale pixels; reproduce on Hyprland before changing damage.
 - [ ] Full-screen background/bottom-layer surfaces sometimes take over 7 s to appear after a profile switch; the 1px-strip variant was fixed on 2026-12-15 (configure answered within the first frame), but the slow variant was not reproduced. Check on live Hyprland.
 - [ ] Material layers above 4 MP (`MAX_LAYER_PIXELS`) silently drop the effect at 2880×1800.
 - [ ] On-demand layer surfaces get keyboard focus only from a click: at Desk start no MESH surface holds focus, so Tab and keybinds do nothing until the bar is clicked (sway and Hyprland both give layer focus on pointer press). Document a compositor bind to `mesh surface focus`, or decide whether a root may ask for focus once at start.
@@ -541,10 +541,15 @@ of payoff.
 
 ## First-wave follow-ups (2026-12-24)
 
-- [ ] Add component tests for the modules that still have none, by priority: `language-widget`/`language-popover`, `app-launcher` (needs a host to mount in), `debug-inspector`, `folio-footnotes`, `spool-workspace`, `observatory-instruments`, `navigation-bar`, `halo-orb`. The last two rounds found 22 user-visible bugs in 25 modules.
+- [ ] Add component tests for the modules that still have none, by priority: `language-widget`/`language-popover`, `app-launcher` (needs a host to mount in), `debug-inspector`, `folio-footnotes`, `observatory-instruments`, `navigation-bar`, `halo-orb`. The last two rounds found 22 user-visible bugs in 25 modules.
 - [ ] A service first read inside a handler reads as unavailable until its next publication; `prompt-shell` and `amber-console` read at setup to avoid it. The core cause is not confirmed.
+- [ ] A popover that opens upwards animates a height change from its top edge, so a shrinking one briefly covers its trigger (Prompt opts out with `transition: none`).
+      Anchor the layout animation to the popup's gravity edge.
+- [ ] Windows XP's clock calendar was reported not to open on live Hyprland; it opens in headless sway, also after profile switches. Reproduce on Hyprland.
+- [ ] The Material theme gives every `text` a fixed 22 px height and most themes extend it, so wrapping text is cut off unless its module sets `height: auto`. Change
+      the theme default and re-check each shell's layout.
 - [ ] A popover declared inside a clipped zero-size box opens, but its controls take neither keyboard focus nor `click()`; check eligibility from the open popup's root (cause read from code, not confirmed).
-- [ ] Kiln, Spool, Switchyard and Workbench power cards: choosing an action by keyboard leaves nothing focused until Tab, and their disabled rows do not say the session service is missing.
+- [ ] Kiln and Workbench power cards: choosing an action by keyboard leaves nothing focused until Tab, and their disabled rows do not say the session service is missing.
 - [ ] Frost and Meadow start menus move focus 60 ms after a pane swap, so a faster Tab can be overridden; focus the pane when it mounts.
 - [ ] Slovak text: the shared volume label reads "Hlasitost", Frost and Meadow menus cut off "(aktuálna)", and Folio's date reads "24 december".
 - [ ] Folio's lead track title cuts a very long word without an ellipsis.
