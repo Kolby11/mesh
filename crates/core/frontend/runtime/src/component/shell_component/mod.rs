@@ -2390,6 +2390,27 @@ impl ShellComponent for FrontendSurfaceComponent {
             .unwrap_or(0)
     }
 
+    fn closing_child_animating(&self, node_key: &str) -> bool {
+        fn transitioning(node: &WidgetNode, transitions: &TransitionAnimator) -> bool {
+            transitions.contains_key(node.id)
+                || node
+                    .children
+                    .iter()
+                    .any(|child| transitioning(child, transitions))
+        }
+        // Keyframe and layout animations are not tracked per subtree, so any
+        // running one keeps the popover mapped.
+        if self.has_active_keyframe_animation || self.layout_animator.is_animating() {
+            return true;
+        }
+        !self.transitions.is_empty()
+            && self
+                .last_tree
+                .as_ref()
+                .and_then(|tree| find_node_by_key(tree, node_key))
+                .is_some_and(|node| transitioning(node, &self.transitions))
+    }
+
     fn fills_output(&self) -> bool {
         self.surface_fills_output
     }

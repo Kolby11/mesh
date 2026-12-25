@@ -407,6 +407,23 @@ marker), so they can be told apart from a running desktop shell's surfaces; the
 replay also uses its own IPC socket and state. The shell then shuts down and its
 private files are removed.
 
+## Render sweep
+
+```bash
+nix develop -c cargo test -p mesh-core-shell --lib render_sweep -- --ignored --nocapture
+```
+
+An offline audit for surfaces that render more often than their changes need.
+The ignored `render_sweep` mounts the real glass bar, dock, dashboard and
+wallpaper picker in one `Shell` on the testing backend (configured sizes
+reported, each surface answered with a fixed size) and steps the run
+loop at 60 Hz through boot, idle, changed and repeated service updates, dock
+hover, each bar popover opened and closed, and dashboard hide/show. Per
+scenario and surface it prints renders, paints, frames that painted more than
+once, presents, empty-damage presents, and tree-build/layout/paint triggers.
+A render that does not present painted no changed pixels. Visit counts and
+render counts do not depend on the build profile; wall times do.
+
 ## Repeatable captures
 
 Profile one workload at a time: idle, pointer movement, scrolling, text update,
