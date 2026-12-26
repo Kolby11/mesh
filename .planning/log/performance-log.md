@@ -1,5 +1,40 @@
 # MESH Performance Log
 
+## 2026-12-26 — A profile switch no longer rebuilds surfaces for a placement change
+
+`module-library` · area: output placement, script globals, service and settings delivery
+
+**Problem.** Each safe-area change replaced the `surface` global in every
+mounted script, reran all effects and rebuilt every tree, though few scripts
+read it. A switch changes the safe area at the commit and again after the new
+bar paints. So the outgoing surfaces rebuilt before the new ones painted
+(four of them, about 85 ms, on the way to Desk; the bar, about 43 ms, on the
+way to Glass), and the new ones rebuilt right after painting. Settings and
+service updates rebuilt outgoing surfaces too.
+
+**Change.** The `surface` global stays outside the script's environment until
+something first reads it. Replacing it renders only components that have read
+it. Surfaces waiting to retire receive no settings, service or placement
+updates.
+
+**Workload.** Release builds, headless sway 1920x1080 scale 1, `glass` and
+`desk` in turn, 6 switches each per build in 2 interleaved runs.
+
+| | before | after |
+| --- | --- | --- |
+| Commit to painted, Desk | 216–266 ms, median 254 | 100–160 ms, median 134 |
+| Commit to painted, Glass | 154–258 ms, median 226 | 157–206 ms, median 192 |
+| Request to painted, Desk | 407–474 ms, median 446 | 214–339 ms, median 296 |
+| Request to painted, Glass | 326–503 ms, median 453 | 341–495 ms, median 402 |
+
+Desk commits also came earlier in this run (median 185 to 159 ms); nothing here
+targets that, so part of the Desk request-to-painted gain is noise. Settled
+screenshots of both profiles are byte-identical between the builds.
+
+**Not pursued.** New spanning bars paint twice, first without a configured
+size. Predicting that size would save only the second pass, which reuses the
+tree and takes 6–9 ms for the bars and less for the other surfaces.
+
 ## 2026-12-26 — Graph loads and commits of a profile switch repeat less
 
 `module-library` · area: `mesh-core-module` graph loading, theme state, provider launch
