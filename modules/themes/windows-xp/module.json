@@ -47,6 +47,7 @@
           "tokenContract": "1.5",
           "extends": "@mesh/material:material",
           "recommends": {
+            "sounds": ["@mesh/sounds-millennium"],
             "composition": "@mesh/windows-xp-desktop",
             "fonts": [
               "Tahoma",
@@ -78,6 +79,7 @@
           "tokenContract": "1.5",
           "extends": "@mesh/windows-xp:luna",
           "recommends": {
+            "sounds": ["@mesh/sounds-millennium"],
             "composition": "@mesh/windows-xp-desktop",
             "fonts": [
               "Tahoma",
@@ -109,6 +111,7 @@
           "tokenContract": "1.5",
           "extends": "@mesh/windows-xp:luna",
           "recommends": {
+            "sounds": ["@mesh/sounds-millennium"],
             "composition": "@mesh/windows-xp-desktop",
             "fonts": [
               "Tahoma",
@@ -140,6 +143,7 @@
           "tokenContract": "1.5",
           "extends": "@mesh/windows-xp:luna",
           "recommends": {
+            "sounds": ["@mesh/sounds-millennium"],
             "composition": "@mesh/windows-xp-desktop",
             "fonts": [
               "Tahoma",
@@ -171,6 +175,7 @@
           "tokenContract": "1.5",
           "extends": "@mesh/windows-xp:luna",
           "recommends": {
+            "sounds": ["@mesh/sounds-millennium"],
             "composition": "@mesh/windows-xp-desktop",
             "fonts": [
               "Tahoma",
@@ -202,6 +207,7 @@
           "tokenContract": "1.5",
           "extends": "@mesh/windows-xp:luna",
           "recommends": {
+            "sounds": ["@mesh/sounds-millennium"],
             "composition": "@mesh/windows-xp-desktop",
             "fonts": [
               "Tahoma",
@@ -233,6 +239,7 @@
           "tokenContract": "1.5",
           "extends": "@mesh/windows-xp:luna",
           "recommends": {
+            "sounds": ["@mesh/sounds-millennium"],
             "composition": "@mesh/windows-xp-desktop",
             "fonts": [
               "Tahoma",

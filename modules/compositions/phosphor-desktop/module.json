@@ -6,8 +6,10 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
+    "minRuntime": 2,
     "uses": {
       "modules": {
+        "@mesh/sounds-terminal": ">=0.1.0",
         "@mesh/phosphor": ">=0.1.0",
         "@mesh/phosphor-rail": ">=0.1.0",
         "@mesh/phosphor-scope": ">=0.1.0",
@@ -87,6 +89,7 @@
         "mesh.visualizer": "@mesh/cava-visualizer"
       },
       "resources": {
+        "sounds": ["@mesh/sounds-terminal"],
         "theme": "@mesh/phosphor",
         "icons": [
           "@mesh/icons-material-symbols"

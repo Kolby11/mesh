@@ -6,8 +6,10 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
+    "minRuntime": 2,
     "uses": {
       "modules": {
+        "@mesh/sounds-timber": ">=0.1.0",
         "@mesh/prose": ">=0.1.0",
         "@mesh/prose-page": ">=0.1.0",
         "@mesh/prose-shell": ">=0.1.0",
@@ -72,6 +74,7 @@
         }
       },
       "providers": {
+        "mesh.sounds": "@mesh/pipewire-sounds",
         "mesh.device": "@mesh/device-info",
         "mesh.audio": "@mesh/pipewire-audio",
         "mesh.media": "@mesh/mpris-media",
@@ -89,6 +92,7 @@
         "mesh.wm-keybinds": "@mesh/hyprland-keybinds"
       },
       "resources": {
+        "sounds": ["@mesh/sounds-timber"],
         "theme": "@mesh/prose",
         "icons": [
           "@mesh/icons-material-symbols"

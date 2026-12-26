@@ -6,8 +6,10 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
+    "minRuntime": 2,
     "uses": {
       "modules": {
+        "@mesh/sounds-timber": ">=0.1.0",
         "@mesh/tapedeck": ">=0.1.0",
         "@mesh/tapedeck-deck": ">=0.1.0",
         "@mesh/tapedeck-room": ">=0.1.0",
@@ -121,6 +123,7 @@
         "mesh.places": "@mesh/xdg-places"
       },
       "resources": {
+        "sounds": ["@mesh/sounds-timber"],
         "theme": "@mesh/tapedeck",
         "themeBinding": "paired",
         "icons": [

@@ -6,8 +6,10 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
+    "minRuntime": 2,
     "uses": {
       "modules": {
+        "@mesh/sounds-glass": ">=0.1.0",
         "@mesh/prism-shelf": ">=0.1.0",
         "@mesh/glass-wallpaper": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
@@ -77,6 +79,7 @@
         "mesh.session": "@mesh/systemd-session"
       },
       "resources": {
+        "sounds": ["@mesh/sounds-glass"],
         "icons": [
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"

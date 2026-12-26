@@ -193,7 +193,7 @@ clears pending display state, and failures show a localized notice.
 
 | Module | Kind | Entrypoint | Interface/integration |
 | --- | --- | --- | --- |
-| `@mesh/pipewire-sounds` | backend | `src/main.luau` | Opt-in named freedesktop event cues through PipeWire. The provider checks the user data directory before system directories for freedesktop stereo cues. Within each directory it honors a `.disabled` file first, then tries `.oga`, `.ogg` and `.wav`. Audio Settings controls enablement and volume, with individual previews for installed confirmation, volume and notification sounds. Notification sounds can be muted independently while confirmations and volume changes remain audible. Rapid volume adjustments share a cue, and a distinct event can sound while it plays. |
+| `@mesh/pipewire-sounds` | backend | `src/main.luau` | Decides when desktop events make a sound and plays the sound theme's cues through PipeWire. It observes notifications, power, devices, recordings, the lock screen, volume, brightness and windows, so no surface plays event sounds itself. Notifications, alerts and devices are on by default; session, volume and window sounds are off. See [13 — Sounds](../spec/13-sounds.md). |
 | `@mesh/pipewire-audio` | backend | `src/main.luau` | `mesh.audio` through native PipeWire events and control tools. Reports `unavailable` through `mesh.diagnostics` when PipeWire does not answer and `degraded` without a live monitor. |
 | `@mesh/pulseaudio-audio` | backend | `src/main.luau` | `mesh.audio` through PulseAudio tools |
 | `@mesh/modern-insights` | backend | `src/main.luau` | `mesh.insights` from a local Python sampler: app durations, 49 days of daily screen time and workspace commits, response counts and timed lyrics. Off until its `enabled` setting is set; `spotify_lyrics` is a separate opt-in |
@@ -595,7 +595,7 @@ declares `mesh.surface`.
 | [`@mesh/nmcli-network-details`](../../modules/backend/nmcli-network-details) | Wi-Fi details, saved networks, VPN and hotspot through NetworkManager nmcli. |
 | [`@mesh/open-meteo-weather`](../../modules/backend/open-meteo-weather) | Weather provider backed by the keyless Open-Meteo forecast API, located by settings or by IP. |
 | [`@mesh/pipewire-audio`](../../modules/backend/pipewire-audio) | Audio backend using PipeWire |
-| [`@mesh/pipewire-sounds`](../../modules/backend/pipewire-sounds) | Plays desktop event cues through PipeWire using the freedesktop sound theme. |
+| [`@mesh/pipewire-sounds`](../../modules/backend/pipewire-sounds) | Decides when desktop events make a sound and plays the sound theme's cues through PipeWire. |
 | [`@mesh/power-profiles-daemon`](../../modules/backend/power-profiles-daemon) | Power profiles through power-profiles-daemon. |
 | [`@mesh/proc-system`](../../modules/backend/proc-system) | Live system load from /proc and /sys: processor, graphics adapter, memory, root disk, temperatures and network throughput. |
 | [`@mesh/pulseaudio-audio`](../../modules/backend/pulseaudio-audio) | Audio backend using PulseAudio |
@@ -643,7 +643,7 @@ declares `mesh.surface`.
 | [`@mesh/recorder-interface`](../../modules/interfaces/recorder) | Standard screen-recording status and control contract. |
 | [`@mesh/session-interface`](../../modules/interfaces/session) | Standard contract for ending or pausing the machine session: suspend, log out, power off and reboot. |
 | [`@mesh/shell-ui-interface`](../../modules/interfaces/shell-ui) | UI extension point contracts: the named regions a host surface renders foreign module UI into. |
-| [`@mesh/sounds-interface`](../../modules/interfaces/sounds) | Semantic desktop interaction sounds. |
+| [`@mesh/sounds-interface`](../../modules/interfaces/sounds) | Desktop sound cues, named as in the freedesktop sound naming specification. |
 | [`@mesh/surface-geometry-interface`](../../modules/interfaces/surface-geometry) | Output-local placement of compositor layer surfaces. |
 | [`@mesh/system-interface`](../../modules/interfaces/system) | Live system load contract: processor, graphics, memory, disk, temperature and network throughput. |
 | [`@mesh/tasks-interface`](../../modules/interfaces/tasks) | Task list contract: titled tasks that are open or done, with an optional due date. |
@@ -727,6 +727,17 @@ declares `mesh.surface`.
 | --- | --- |
 | [`@mesh/icons-default`](../../modules/icon-packs/default) | Default MESH icon binding. Maps shell logical names to freedesktop hicolor icon names. Acts as a sane baseline that works on any Linux system with a hicolor-compatible icon theme installed. |
 | [`@mesh/icons-material-symbols`](../../modules/icon-packs/material-symbols) | Bundled Google Material Symbols Rounded variable icon pack with CSS fill, weight, grade, and optical-size axes. |
+
+### Sound packs (6)
+
+| Module | Description |
+| --- | --- |
+| [`@mesh/sounds-calm`](../../modules/sound-packs/calm) | Soft felt mallets in a small warm room. The default MESH sound theme. |
+| [`@mesh/sounds-glass`](../../modules/sound-packs/glass) | Rung crystal and water drops with long, bright air. |
+| [`@mesh/sounds-millennium`](../../modules/sound-packs/millennium) | Electric piano, glockenspiel and airy strings in the spirit of early-2000s desktops. |
+| [`@mesh/sounds-pocket`](../../modules/sound-packs/pocket) | Pulse waves and tiny arpeggios from a handheld console. |
+| [`@mesh/sounds-terminal`](../../modules/sound-packs/terminal) | Speaker beeps, relay clicks and line-printer chatter from a CRT terminal. |
+| [`@mesh/sounds-timber`](../../modules/sound-packs/timber) | Marimba, kalimba and knuckles on a wooden board. |
 
 <!-- module-index:end -->
 

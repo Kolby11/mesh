@@ -6,8 +6,10 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
+    "minRuntime": 2,
     "uses": {
       "modules": {
+        "@mesh/sounds-terminal": ">=0.1.0",
         "@mesh/amber-crt": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
@@ -84,6 +86,7 @@
         "mesh.session": "@mesh/systemd-session"
       },
       "resources": {
+        "sounds": ["@mesh/sounds-terminal"],
         "theme": "@mesh/amber-crt",
         "icons": [
           "@mesh/icons-material-symbols"

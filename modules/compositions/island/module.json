@@ -6,8 +6,10 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
+    "minRuntime": 2,
     "uses": {
       "modules": {
+        "@mesh/sounds-calm": ">=0.1.0",
         "@mesh/onyx": ">=0.1.0",
         "@mesh/dynamic-island": ">=0.1.0",
         "@mesh/glass-wallpaper": ">=0.1.0",
@@ -73,6 +75,7 @@
         }
       },
       "providers": {
+        "mesh.sounds": "@mesh/pipewire-sounds",
         "mesh.device": "@mesh/device-info",
         "mesh.media": "@mesh/mpris-media",
         "mesh.wm": "@mesh/hyprland-wm",
@@ -95,6 +98,7 @@
         "mesh.wm-keybinds": "@mesh/hyprland-keybinds"
       },
       "resources": {
+        "sounds": ["@mesh/sounds-calm"],
         "theme": "@mesh/onyx",
         "icons": [
           "@mesh/icons-material-symbols",

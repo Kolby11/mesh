@@ -33,6 +33,7 @@
           "tokenContract": "1.5",
           "extends": "@mesh/material:material",
           "recommends": {
+            "sounds": ["@mesh/sounds-glass"],
             "composition": "@mesh/desk",
             "fonts": [
               "Frutiger",

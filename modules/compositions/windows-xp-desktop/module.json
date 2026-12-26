@@ -6,6 +6,7 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
+    "minRuntime": 2,
     "compositors": {
       "hyprland": {
         "support": "full",
@@ -27,6 +28,7 @@
     },
     "uses": {
       "modules": {
+        "@mesh/sounds-millennium": ">=0.1.0",
         "@mesh/xp-shell": ">=0.1.0",
         "@mesh/windows-xp": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
@@ -125,6 +127,7 @@
         "mesh.session": "@mesh/systemd-session"
       },
       "resources": {
+        "sounds": ["@mesh/sounds-millennium"],
         "theme": "@mesh/windows-xp",
         "themeBinding": "paired",
         "icons": [

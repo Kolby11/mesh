@@ -28,6 +28,7 @@
           "tokenContract": "1.5",
           "extends": "@mesh/material:material",
           "recommends": {
+            "sounds": ["@mesh/sounds-calm"],
             "composition": "@mesh/meridian-desktop",
             "fonts": [
               "TeX Gyre Heros Cn",

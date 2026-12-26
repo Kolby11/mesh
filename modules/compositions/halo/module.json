@@ -6,8 +6,10 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
+    "minRuntime": 2,
     "uses": {
       "modules": {
+        "@mesh/sounds-calm": ">=0.1.0",
         "@mesh/halo-orb": ">=0.1.0",
         "@mesh/launchpad": ">=0.1.0",
         "@mesh/radial-launcher": ">=0.1.0",
@@ -84,12 +86,14 @@
         }
       },
       "providers": {
+        "mesh.sounds": "@mesh/pipewire-sounds",
         "mesh.device": "@mesh/device-info",
         "mesh.media": "@mesh/mpris-media",
         "mesh.wm": "@mesh/hyprland-wm",
         "mesh.audio": "@mesh/pipewire-audio"
       },
       "resources": {
+        "sounds": ["@mesh/sounds-calm"],
         "icons": [
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"

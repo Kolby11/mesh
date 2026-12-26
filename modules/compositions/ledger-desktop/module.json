@@ -6,8 +6,10 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
+    "minRuntime": 2,
     "uses": {
       "modules": {
+        "@mesh/sounds-timber": ">=0.1.0",
         "@mesh/ledger": ">=0.1.0",
         "@mesh/ledger-desk": ">=0.1.0",
         "@mesh/ledger-workspace": ">=0.2.0",
@@ -77,6 +79,7 @@
         }
       },
       "providers": {
+        "mesh.sounds": "@mesh/pipewire-sounds",
         "mesh.audio": "@mesh/pipewire-audio",
         "mesh.media": "@mesh/mpris-media",
         "mesh.network": "@mesh/networkmanager-network",
@@ -90,6 +93,7 @@
         "mesh.wm-keybinds": "@mesh/hyprland-keybinds"
       },
       "resources": {
+        "sounds": ["@mesh/sounds-timber"],
         "theme": "@mesh/ledger",
         "themeBinding": "paired",
         "icons": [

@@ -6,8 +6,10 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
+    "minRuntime": 2,
     "uses": {
       "modules": {
+        "@mesh/sounds-timber": ">=0.1.0",
         "@mesh/kiln-workspace": ">=0.2.0",
         "@mesh/kiln": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
@@ -103,6 +105,7 @@
         "mesh.weather": "@mesh/open-meteo-weather"
       },
       "resources": {
+        "sounds": ["@mesh/sounds-timber"],
         "icons": [
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"

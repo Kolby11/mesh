@@ -6,8 +6,10 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
+    "minRuntime": 2,
     "uses": {
       "modules": {
+        "@mesh/sounds-calm": ">=0.1.0",
         "@mesh/prism-shelf": ">=0.1.0",
         "@mesh/glass-wallpaper": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
@@ -89,6 +91,7 @@
         "mesh.weather": "@mesh/open-meteo-weather"
       },
       "resources": {
+        "sounds": ["@mesh/sounds-calm"],
         "icons": [
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"

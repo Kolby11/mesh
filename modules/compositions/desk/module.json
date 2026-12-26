@@ -6,8 +6,10 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
+    "minRuntime": 2,
     "uses": {
       "modules": {
+        "@mesh/sounds-calm": ">=0.1.0",
         "@mesh/composition-editor": ">=0.1.0",
         "@mesh/debug-inspector": {
           "version": ">=0.1.0",
@@ -91,11 +93,13 @@
         }
       },
       "providers": {
+        "mesh.sounds": "@mesh/pipewire-sounds",
         "mesh.device": "@mesh/device-info",
         "mesh.audio": "@mesh/pipewire-audio",
         "mesh.brightness": "@mesh/backlight-brightness"
       },
       "resources": {
+        "sounds": ["@mesh/sounds-calm"],
         "theme": "@mesh/material",
         "icons": [
           "@mesh/icons-material-symbols",

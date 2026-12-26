@@ -6,9 +6,11 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
+    "minRuntime": 2,
     "extends": "@mesh/glass",
     "uses": {
       "modules": {
+        "@mesh/sounds-glass": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/liquid-glass": ">=0.1.0",
         "@mesh/level-osd": ">=0.1.0"
@@ -16,6 +18,7 @@
     },
     "compose": {
       "resources": {
+        "sounds": ["@mesh/sounds-glass"],
         "theme": "@mesh/liquid-glass"
       },
       "settings": {

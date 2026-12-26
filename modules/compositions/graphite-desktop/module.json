@@ -6,8 +6,10 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
+    "minRuntime": 2,
     "uses": {
       "modules": {
+        "@mesh/sounds-terminal": ">=0.1.0",
         "@mesh/graphite-sketchbook": ">=0.1.0",
         "@mesh/graphite": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
@@ -72,12 +74,14 @@
         }
       },
       "providers": {
+        "mesh.sounds": "@mesh/pipewire-sounds",
         "mesh.device": "@mesh/device-info",
         "mesh.audio": "@mesh/pipewire-audio",
         "mesh.wallpapers": "@mesh/wallpaper-directory",
         "mesh.session": "@mesh/systemd-session"
       },
       "resources": {
+        "sounds": ["@mesh/sounds-terminal"],
         "theme": "@mesh/graphite",
         "themeBinding": "paired",
         "icons": [

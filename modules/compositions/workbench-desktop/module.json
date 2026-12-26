@@ -6,8 +6,10 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
+    "minRuntime": 2,
     "uses": {
       "modules": {
+        "@mesh/sounds-terminal": ">=0.1.0",
         "@mesh/workbench": ">=0.1.0",
         "@mesh/workbench-workspace": ">=0.1.0",
         "@mesh/workbench-shelf": ">=0.1.0",
@@ -120,6 +122,7 @@
         "mesh.wallpapers": "@mesh/wallpaper-directory"
       },
       "resources": {
+        "sounds": ["@mesh/sounds-terminal"],
         "theme": "@mesh/workbench",
         "themeBinding": "paired",
         "icons": [

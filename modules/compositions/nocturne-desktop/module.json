@@ -6,8 +6,10 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
+    "minRuntime": 2,
     "uses": {
       "modules": {
+        "@mesh/sounds-calm": ">=0.1.0",
         "@mesh/nocturne": ">=0.1.0",
         "@mesh/nocturne-sky": ">=0.1.0",
         "@mesh/nocturne-moon": ">=0.1.0",
@@ -104,6 +106,7 @@
         "mesh.wallpapers": "@mesh/wallpaper-directory"
       },
       "resources": {
+        "sounds": ["@mesh/sounds-calm"],
         "theme": "@mesh/nocturne",
         "themeBinding": "paired",
         "icons": [

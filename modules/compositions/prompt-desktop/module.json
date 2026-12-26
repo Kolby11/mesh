@@ -6,8 +6,10 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
+    "minRuntime": 2,
     "uses": {
       "modules": {
+        "@mesh/sounds-terminal": ">=0.1.0",
         "@mesh/prompt": ">=0.1.0",
         "@mesh/prompt-shell": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
@@ -106,6 +108,7 @@
         "mesh.session": "@mesh/systemd-session"
       },
       "resources": {
+        "sounds": ["@mesh/sounds-terminal"],
         "theme": "@mesh/prompt",
         "themeBinding": "paired",
         "icons": [

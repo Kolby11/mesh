@@ -6,8 +6,10 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
+    "minRuntime": 2,
     "uses": {
       "modules": {
+        "@mesh/sounds-glass": ">=0.1.0",
         "@mesh/frost": ">=0.1.0",
         "@mesh/frost-shell": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
@@ -96,6 +98,7 @@
         "mesh.session": "@mesh/systemd-session"
       },
       "resources": {
+        "sounds": ["@mesh/sounds-glass"],
         "theme": "@mesh/frutiger-aero",
         "themeBinding": "paired",
         "icons": [

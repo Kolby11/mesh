@@ -33,6 +33,7 @@
           "tokenContract": "1.5",
           "extends": "@mesh/material:material",
           "recommends": {
+            "sounds": ["@mesh/sounds-terminal"],
             "composition": "@mesh/prompt-desktop",
             "fonts": [
               "UbuntuMono Nerd Font Mono",

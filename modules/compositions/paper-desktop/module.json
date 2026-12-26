@@ -6,8 +6,10 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
+    "minRuntime": 2,
     "uses": {
       "modules": {
+        "@mesh/sounds-timber": ">=0.1.0",
         "@mesh/paper": ">=0.1.0",
         "@mesh/paper-page": ">=0.1.0",
         "@mesh/paper-margin": ">=0.1.0",
@@ -77,6 +79,7 @@
         }
       },
       "providers": {
+        "mesh.sounds": "@mesh/pipewire-sounds",
         "mesh.audio": "@mesh/pipewire-audio",
         "mesh.media": "@mesh/mpris-media",
         "mesh.network": "@mesh/networkmanager-network",
@@ -92,6 +95,7 @@
         "mesh.calendar": "@mesh/ics-calendar"
       },
       "resources": {
+        "sounds": ["@mesh/sounds-timber"],
         "theme": "@mesh/paper",
         "themeBinding": "paired",
         "icons": [
