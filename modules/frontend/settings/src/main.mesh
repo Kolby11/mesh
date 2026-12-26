@@ -6,7 +6,6 @@
     first_day = { type = "enum", options = { "monday", "sunday", "saturday" }, default = "monday" },
     show_battery_percent = { type = "bool", default = true },
     low_battery_percent = { type = "int", default = 15, min = 5, max = 50 },
-    reduce_motion = { type = "bool", default = false },
     high_contrast = { type = "bool", default = false },
     -- Legacy flag for profiles saved before the transparency mask had its own layer.
     reduce_transparency = { type = "bool", default = false },
@@ -17,7 +16,7 @@
     <dialog modal={not props.embedded} class="settings-shell" class:embedded={props.embedded} class:modern={props.modern} class:plain={props.start_on_appearance} aria-label={t('settings.title')}
         style:--settings-output-width={layer_width} style:--settings-output-height={layer_height}>
         <row class="settings-toolbar">
-            {#if not props.embedded}<text class="sidebar-title">{t('settings.title')}</text>{/if}
+            {#if not props.embedded}<text class="sidebar-title" role="heading" aria-level="2">{t('settings.title')}</text>{/if}
             {#if not props.modern and not props.start_on_appearance}
                 <input class="sidebar-search" value={search_query} oninput={onSearch} placeholder={t('settings.search')} aria-label={t('settings.search')} />
             {/if}
@@ -52,7 +51,7 @@
                     <tabs class="sidebar-groups" aria-label={t('settings.categories')} aria-orientation="vertical">
                         {#for group in NAV_GROUPS key={group.id}}
                             <column class="settings-navigation" hidden={not group_visible(group)}>
-                                <text class="nav-group-heading">{t(group.label)}</text>
+                                <text class="nav-group-heading" role="heading" aria-level="3">{t(group.label)}</text>
                                 {#for item in group.items key={item.page}}
                                     <tab class="settings-nav-item" selected={active_page == item.page} hidden={not nav_visible(item.page)} onactivate={showPage(item.page)}>
                                         <box class="nav-indicator" class:nav-indicator-on={active_page == item.page} aria-hidden="true" />
@@ -928,7 +927,7 @@ end
     .finder { width: 100%; height: 42px; flex-shrink: 0; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--glass-settings-rim); border-radius: 12px; background: var(--glass-settings-inset); }
     .finder-glyph { color: var(--color-primary); }
     .plain .sidebar-search { width: auto; max-width: 100%; min-width: 0; flex-grow: 1; height: 30px; padding: 0; border-width: 0; background: transparent; box-shadow: none; outline: none; font-size: 15px; }
-    .plain .nav-group-heading { color: var(--color-primary); font-size: 15px; font-weight: 400; text-transform: lowercase; padding: 8px 6px 4px; }
+    .plain .nav-group-heading { color: var(--color-link); font-size: 15px; font-weight: 400; text-transform: lowercase; padding: 8px 6px 4px; }
     .plain .settings-nav-item { min-height: 36px; border-color: transparent; gap: 10px; padding-inline: 10px; }
     .plain .nav-title { font-size: 16px; font-weight: 400; color: inherit; }
     .plain .nav-icon { --icon-fill: 1; }

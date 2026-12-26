@@ -116,8 +116,13 @@ end
         background: var(--glass-control-fill-pressed);
     }
 
-    .kit-row-nav:disabled,
-    .kit-row-disabled {
+    .kit-row-nav:disabled {
+        opacity: 0.5;
+    }
+
+    /* The control dims itself; the copy often says why it cannot be used, so
+    it stays readable. */
+    .kit-row-disabled .kit-row-icon {
         opacity: 0.5;
     }
 
@@ -149,7 +154,7 @@ end
     }
 
     .kit-row-title-command {
-        color: var(--color-primary);
+        color: var(--color-link);
     }
 
     .kit-row-title-danger {

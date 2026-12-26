@@ -4,7 +4,7 @@
 <template>
     <column class="settings-page kit-page" hidden={hidden}>
         {#if props.compact}
-            <text class="compact-heading">{t("page.appearance.title")}</text>
+            <text class="compact-heading" role="heading" aria-level="2">{t("page.appearance.title")}</text>
             <row class="appearance-tabs">
                 {#for tab in styleTabs key={tab.id}}
                     <button class="appearance-tab" class:appearance-tab-selected={section == tab.id} aria-pressed={section == tab.id} onclick={selectSection(tab.id)}>
@@ -1214,11 +1214,11 @@ end
     .compact-heading { height: 36px; line-height: 1.25; color: var(--color-on-surface); font-size: 24px; font-weight: 400; }
     .appearance-tabs { width: 100%; gap: 6px; }
     .appearance-tab { flex-grow: 1; flex-basis: 0; height: 45px; background: transparent; border-radius: 0; align-items: center; justify-content: center; }
-    .appearance-tab-selected { color: var(--color-primary); border-bottom: 2px solid var(--color-primary); }
+    .appearance-tab-selected { color: var(--color-link); border-bottom: 2px solid var(--color-primary); }
     .appearance-tabs, .style-controls { font-size: 16px; }
     .style-controls { width: 100%; gap: 6px; }
     .category, .style-row { width: 100%; gap: 14px; align-items: center; height: 35px; }
-    .category { color: var(--color-primary); margin-top: 15px; }
+    .category { color: var(--color-link); margin-top: 15px; }
     .rule { height: 1px; flex-grow: 1; background: var(--color-outline-variant); }
     .style-key { width: 198px; }
     .style-value { width: 84px; text-align: right; }
@@ -1227,6 +1227,6 @@ end
     .tune::fill { height: 6px; background: var(--color-primary); }
     .tune::thumb { width: 13px; height: 13px; border-radius: 7px; background: var(--color-primary); }
     .font-link { flex-grow: 1; background: transparent; border-bottom: 1px solid var(--color-outline-variant); }
-    .restore { margin-top: 16px; padding-inline: 0; color: var(--color-primary); background: transparent; }
+    .restore { margin-top: 16px; padding-inline: 0; color: var(--color-link); background: transparent; }
     .restore:hover, .font-link:hover, .appearance-tab:hover { background: var(--color-surface-container-high); }
 </style>

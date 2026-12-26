@@ -239,6 +239,7 @@ local device = optional("mesh.device@>=1.0")
 local audio_devices = optional("mesh.audio-devices@>=1.0")
 local automation = optional("mesh.automation")
 local compositor = optional("mesh.compositor@>=1.4")
+local keybinds = optional("mesh.keybinds")
 
 local SETTINGS_MODULE = "@mesh/settings"
 local NOTIFICATIONS_MODULE = "@mesh/freedesktop-notifications"
@@ -250,7 +251,6 @@ local DEFAULTS = {
     first_day = "monday",
     show_battery_percent = true,
     low_battery_percent = 15,
-    reduce_motion = false,
     high_contrast = false,
     reduce_transparency = false,
 }
@@ -359,6 +359,7 @@ local HAS_COPY = {
     ["history_days"] = true,
     ["hotspot_password"] = true,
     ["idle_managed"] = true,
+    ["key_hints"] = true,
     ["large_cursor"] = true,
     ["left_handed"] = true,
     ["locale"] = true,
@@ -651,6 +652,14 @@ local function output_rows()
     return rows
 end
 
+local shell_scale_row = slider("shell_scale", 5, 70, 200, {
+    icon = "view-grid",
+    fmt = suffix("%"),
+    get = function() return number(theme_shell().shell_scale, 100) end,
+    set = function(value) if theme then return theme.set_shell_scale(value) end end,
+    disabled = function() return theme == nil end,
+})
+
 PAGES.display = {
     { id = "screen", title = "pref.section.screen", copy = "", rows = {
         slider("brightness", 10, 5, 100, {
@@ -671,13 +680,7 @@ PAGES.display = {
             end,
             disabled = function() return not brightness.level().available end,
         }),
-        slider("shell_scale", 5, 70, 200, {
-            icon = "view-grid",
-            fmt = suffix("%"),
-            get = function() return number(theme_shell().shell_scale, 100) end,
-            set = function(value) if theme then return theme.set_shell_scale(value) end end,
-            disabled = function() return theme == nil end,
-        }),
+        shell_scale_row,
     } },
     { id = "comfort", title = "pref.section.comfort", copy = "pref.section.comfort.copy", rows = {
         sw("night_light", {
@@ -771,16 +774,6 @@ PAGES.language = {
 }
 
 local TOKENS = {}
-TOKENS.reduce_motion = {
-    on = {
-        ["animation-duration-fast"] = 0, ["animation-duration-short"] = 0, ["animation-duration-medium"] = 0,
-        ["animation-duration-long"] = 0, ["animation-duration-extra-long"] = 0,
-    },
-    off = {
-        ["animation-duration-fast"] = "null", ["animation-duration-short"] = "null", ["animation-duration-medium"] = "null",
-        ["animation-duration-long"] = "null", ["animation-duration-extra-long"] = "null",
-    },
-}
 TOKENS.high_contrast = {
     on = {
         ["color-outline"] = "var(--color-on-surface)", ["color-outline-variant"] = "var(--color-on-surface)",
@@ -865,11 +858,38 @@ local function token_switch(id)
     })
 end
 
-local reduce_motion_row = token_switch("reduce_motion")
+local reduce_motion_row = sw("reduce_motion", {
+    get = function()
+        local shell = settings and settings.namespaces and settings.namespaces.shell or {}
+        return (shell.motion or {}).reduced == true
+    end,
+    set = function(value) if settings then return settings.set_reduced_motion(value) end end,
+    disabled = function() return settings == nil end,
+})
 local reduce_transparency_row = sw("reduce_transparency", {
     get = transparency_reduced,
     set = set_reduced_transparency,
     disabled = function() return theme == nil end,
+})
+
+local THICK_FOCUS_RING = "4px"
+local thick_focus_ring_row = sw("thick_focus_ring", {
+    get = function()
+        return (transparency_layer().accessibility_tokens or {})["focus-ring-width"] == THICK_FOCUS_RING
+    end,
+    set = function(value)
+        return theme.set_tokens({ ["focus-ring-width"] = value and THICK_FOCUS_RING or mesh.json.null }, "accessibility")
+    end,
+    disabled = function() return theme == nil end,
+})
+
+local key_hints_row = choice("key_hints", { "both", "hold", "toggle" }, {
+    get = function()
+        local shell = settings and settings.namespaces and settings.namespaces.shell or {}
+        return (shell.keyboard or {}).hint_mode or "both"
+    end,
+    set = function(value) if keybinds then return keybinds.set_option("hint_mode", value) end end,
+    disabled = function() return keybinds == nil end,
 })
 
 PAGES.accessibility = {
@@ -880,6 +900,7 @@ PAGES.accessibility = {
             set = function(value) if theme then return theme.set_font_size(value) end end,
             disabled = function() return theme == nil end,
         }),
+        shell_scale_row,
         sw("large_cursor", {
             get = function() return usable(input) and input.cursor_size >= 40 end,
             set = function(value) if usable(input) then return input.set_cursor_size(value and 48 or 24) end end,
@@ -890,6 +911,10 @@ PAGES.accessibility = {
         token_switch("high_contrast"),
         reduce_motion_row,
         reduce_transparency_row,
+    } },
+    { id = "keyboard_access", title = "pref.section.keyboard_access", copy = "pref.section.keyboard_access.copy", rows = {
+        thick_focus_ring_row,
+        key_hints_row,
     } },
 }
 
@@ -2055,7 +2080,7 @@ local ROW_ICONS = {
     natural_scroll = "go-down", tap_to_click = "object-select", disable_while_typing = "input-keyboard",
     locale = "language", auto_time = "clock", timezone = "preferences-desktop-locale", clock_24h = "clock", first_day = "x-office-calendar",
     units = "weather-clear", zone_search = "system-search", apps_search = "system-search",
-    base_size = "document-edit", large_cursor = "object-select", high_contrast = "preferences-desktop-accessibility",
+    base_size = "document-edit", large_cursor = "object-select", high_contrast = "preferences-desktop-accessibility", thick_focus_ring = "object-select", key_hints = "input-keyboard",
     reduce_motion = "preferences-desktop-accessibility", reduce_transparency = "blur",
     lock_on_suspend = "lock", lock_timeout_min = "lock", auth_agent = "lock",
     session_service = "system-users",
@@ -2428,7 +2453,7 @@ end
         padding: 2px 10px;
         border-color: transparent;
         background: transparent;
-        color: var(--color-primary);
+        color: var(--color-link);
     }
 
     .kit-button-quiet:hover { background: var(--glass-control-fill-hover); }

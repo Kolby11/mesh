@@ -552,10 +552,10 @@ end
     .monitor-output-active { border-color: var(--color-primary); background-image: var(--glass-settings-selected); }
     .monitor-output-dragging { opacity: 0.85; cursor: grabbing; }
     .monitor-number.on-selected, .monitor-name.on-selected, .monitor-resolution.on-selected, .monitor-primary.on-selected { color: var(--glass-settings-selected-text); }
-    .monitor-number { position: absolute; left: 8px; top: 2px; font-size: var(--typography-size-xl); font-weight: 800; color: var(--color-primary); }
+    .monitor-number { position: absolute; left: 8px; top: 2px; font-size: var(--typography-size-xl); font-weight: 800; color: var(--color-link); }
     .monitor-name { font-weight: 700; }
     .monitor-resolution { font-size: var(--typography-size-xs); color: var(--glass-settings-text-muted); }
-    .monitor-primary { font-size: var(--typography-size-xs); font-weight: 700; color: var(--color-primary); }
+    .monitor-primary { font-size: var(--typography-size-xs); font-weight: 700; color: var(--color-link); }
     .display-stage-foot { width: 100%; height: auto; align-items: center; gap: 12px; }
     .monitor-status { flex-grow: 1; min-width: 0; height: auto; color: var(--glass-settings-text-muted); font-size: var(--typography-size-xs); }
     .monitor-moves { flex-shrink: 0; height: auto; gap: 4px; }
