@@ -22,11 +22,13 @@
         "exec.argv:hyprctl:[\"eval\",\"*\"]",
         "exec.argv:sh:[\"-c\",\"for f in \\\"$HYPRGLASS_PLUGIN\\\" /run/current-system/sw/lib/hyprglass.so \\\"/etc/profiles/per-user/$USER/lib/hyprglass.so\\\" \\\"$HOME/.nix-profile/lib/hyprglass.so\\\" /usr/lib/hyprland/plugins/hyprglass.so /usr/local/lib/hyprland/plugins/hyprglass.so; do\\n[ -n \\\"$f\\\" ] && [ -f \\\"$f\\\" ] && { printf '%s' \\\"$f\\\"; exit 0; }\\ndone\\nexit 1\"]",
         "exec.argv:sh:[\"-c\",\"for f in \\\"${XDG_DATA_HOME:-$HOME/.local/share}/mesh/hyprland/lib/mesh-titlebars.so\\\" /run/current-system/sw/lib/mesh-titlebars.so \\\"/etc/profiles/per-user/$USER/lib/mesh-titlebars.so\\\" \\\"$HOME/.nix-profile/lib/mesh-titlebars.so\\\" /usr/lib/hyprland/plugins/mesh-titlebars.so /usr/local/lib/hyprland/plugins/mesh-titlebars.so; do\\n[ -f \\\"$f\\\" ] && { printf '%s' \\\"$f\\\"; exit 0; }\\ndone\\nexit 1\"]",
-        "exec.argv:hyprctl:[\"-j\",\"animations\"]",
         "exec.argv:hyprctl:[\"-j\",\"plugin\",\"list\"]",
         "exec.argv:hyprctl:[\"plugin\",\"load\",\"*\"]",
         "exec.argv:hyprctl:[\"plugin\",\"unload\",\"*\"]",
         "dbus.call:session:org.freedesktop.Notifications:org.freedesktop.Notifications"
+      ],
+      "optionalCapabilities": [
+        "exec.argv:hyprctl:[\"-j\",\"animations\"]"
       ],
       "binaries": [
         {

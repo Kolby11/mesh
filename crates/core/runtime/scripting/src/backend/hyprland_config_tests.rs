@@ -251,6 +251,7 @@ const EXEC_MOCK: &str = r#"
 writes, evals, installs, plugin_calls, glass_loaded = {}, {}, 0, {}, false
 titlebars_loaded, titlebars_path = false, ""
 notices, notify_answers = {}, true
+mesh.service.has_capability = function(id) return id == 'exec.argv:hyprctl:["-j","animations"]' end
 mesh.dbus_call = function(bus, call)
     assert(bus == "session" and call.interface == "org.freedesktop.Notifications" and call.member == "Notify")
     assert(call.signature == "susssasa{sv}i" and #call.args == 8)

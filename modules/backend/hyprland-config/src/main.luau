@@ -1445,8 +1445,12 @@ local function release_titlebars(storage)
 end
 
 -- The animations Hyprland had before MESH replaced them, as `hl.animation`
--- tables, for the first look that sets any. Nothing when they cannot be read.
+-- tables, for the first look that sets any. Nothing when they cannot be read:
+-- then they return only when Hyprland reloads its configuration.
+local ANIMATIONS_GRANT = 'exec.argv:hyprctl:["-j","animations"]'
+
 local function animation_base()
+    if not mesh.service.has_capability(ANIMATIONS_GRANT) then return "" end
     local result = mesh.exec("hyprctl", { "-j", "animations" })
     if not result.success then return "" end
     local ok, decoded = pcall(mesh.json.decode, result.stdout or "")

@@ -34,7 +34,14 @@ The agent's first tool call opens a prompt on the desktop. Choose whether it may
 read, or read and control. The call waits 20 seconds; after that the agent is
 told to call again once you have answered.
 
-In a shell without the prompt, or to allow it beforehand, use a terminal:
+The prompt needs a `high` capability, which you approve once in
+`config/module.json` under `mesh.capabilityApprovals`:
+
+```json
+"@mesh/automation-consent": ["shell.surface", "theme.read", "locale.read", "service.automation.read", "service.automation.consent"]
+```
+
+Without that approval, or to allow an agent beforehand, use a terminal:
 
 ```bash
 mesh-shell automation grant claude-code          # read only
