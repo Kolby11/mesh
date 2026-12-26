@@ -103,6 +103,16 @@ fn media_wedges_hit_only_their_painted_sector() {
     let (width, height) = (900, 700);
     let theme = default_theme();
     let mut component = mount_launcher();
+    // Without a player the wedges are disabled and take no pointer.
+    component
+        .handle_service_event(&ServiceEvent::Updated {
+            service: "mesh.media".into(),
+            source_module: "@test/launcher-services".into(),
+            payload: serde_json::json!({
+                "available": true, "state": "paused", "title": "Track"
+            }),
+        })
+        .unwrap();
     let mut pixels = PixelBuffer::new(width, height);
     component
         .paint_raster(&theme, SurfaceExtent::unpadded(width, height), &mut pixels, 1.0)

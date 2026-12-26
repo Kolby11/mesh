@@ -351,15 +351,15 @@ end
     rather than overridden glass tokens: the launcher and profile menu are
     children of the dock and must keep the user's theme. */
     .midnight-dock {
-        border-color: #263449;
-        background-color: #101923;
+        border-color: #263449; /* mesh-allow-literal */
+        background-color: #101923; /* mesh-allow-literal */
         background-image: none;
         box-shadow: none;
         backdrop-filter: none;
     }
-    .midnight-dock:hover { border-color: #597bad; }
-    .midnight-tile { border-color: #334154; background-color: #1c2a38; background-image: none; }
-    .midnight-glyph { color: #b7c8e3; }
-    .midnight-divider { background: #334154; }
-    .midnight-dot { background: #98afd0; }
+    .midnight-dock:hover { border-color: #597bad; /* mesh-allow-literal */ }
+    .midnight-tile { border-color: #334154; /* mesh-allow-literal */ background-color: #1c2a38; /* mesh-allow-literal */ background-image: none; }
+    .midnight-glyph { color: #b7c8e3; /* mesh-allow-literal */ }
+    .midnight-divider { background: #334154; /* mesh-allow-literal */ }
+    .midnight-dot { background: #98afd0; /* mesh-allow-literal */ }
 </style>

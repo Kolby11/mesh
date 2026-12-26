@@ -1531,7 +1531,6 @@ fn large_theme_snapshot_details_are_authorized_revisioned_and_lossless() {
     let state = shell.authoritative_theme_service_payload();
     assert!(serde_json::to_vec(&state).unwrap().len() < 32 * 1024);
     assert!(state.get("tokens").is_none());
-    assert!(state["themes"].is_array());
     let request = serde_json::json!({"revision":state["details"]["revision"]});
     let denied = shell.dispatch_service_command(
         "mesh.theme",
@@ -1544,6 +1543,10 @@ fn large_theme_snapshot_details_are_authorized_revisioned_and_lossless() {
     let read = mesh_core_capability::CapabilitySet::from_ids(["theme.read"]);
     let full = read_theme_details(&mut shell, &state, &read);
     assert_eq!(full["tokens"]["test.large"], large);
+    assert!(
+        full["themes"].as_array().is_some_and(|themes| !themes.is_empty()),
+        "a theme list too large to inline is still in the details"
+    );
     assert_eq!(full["provenance"]["test.large"], "UserOverride");
     shell.theme.update_active(|theme| {
         theme.set_token(
