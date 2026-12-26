@@ -100,7 +100,8 @@ client of an answer or a revocation.
 A hello that asks for more than is granted queues one request per client name,
 at most four, for five minutes. The core owns the queue; what the user sees is a
 module. `mesh.automation` ([01 §5.4](01-module-system.md#54-core-provided-interfaces))
-publishes `clients` and `requests`. `approve(id, scope)` takes `"read"` or
+publishes `clients`, `requests` and `prompt`, whether a mounted module may
+answer them. `approve(id, scope)` takes `"read"` or
 `"all"` and never exceeds the request. It and `deny(id)` need the `high`
 capability `service.automation.consent`. The core also refuses an approval
 

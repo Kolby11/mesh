@@ -457,6 +457,7 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
             ("available", "boolean"),
             ("clients", "object[]"),
             ("requests", "object[]"),
+            ("prompt", "boolean"),
             ("revision", "string"),
         ],
         &[

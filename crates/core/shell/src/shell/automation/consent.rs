@@ -670,6 +670,7 @@ impl Shell {
             "available": self.automation.socket_active,
             "clients": clients,
             "requests": requests,
+            "prompt": self.has_consent_prompt(),
         });
         if self.automation.published.as_ref() == Some(&state) {
             return VecDeque::new();

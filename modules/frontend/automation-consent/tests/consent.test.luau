@@ -6,7 +6,7 @@ local function asked(fields)
         process = "/usr/bin/mesh-mcp", name_taken = false, widens = false,
     }
     for key, value in pairs(fields or {}) do request[key] = value end
-    return { available = true, clients = {}, requests = { request } }
+    return { available = true, clients = {}, requests = { request }, prompt = true }
 end
 
 local function mount(h, state, options)
@@ -23,6 +23,13 @@ test("a request opens the prompt and names who asks for what", function(h)
     h.expect(ui:text()).contains("Allow “claude-code” to use the shell?")
     h.expect(ui:find({ role = "button", name = "Don't allow" }).focused).equals(true)
     h.expect(ui:diagnostics()).count(0)
+end)
+
+test("without its capability the prompt never opens", function(h)
+    local state = asked()
+    state.prompt = false
+    local ui = mount(h, state)
+    h.expect(ui:surface_requests("show")).count(0)
 end)
 
 test("allowing waits until the prompt could be read", function(h)

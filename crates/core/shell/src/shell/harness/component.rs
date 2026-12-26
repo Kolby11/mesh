@@ -1176,6 +1176,7 @@ fn write_private_config(
         .ok()
         .and_then(|source| serde_json::from_str(&source).ok())
         .unwrap_or_default();
+    approve_declared_capabilities(&mut graph, module_id, &manifest);
     let icons = options.icons.clone().unwrap_or_else(|| {
         manifest["mesh"]["uses"]["resources"]["icons"]
             .as_array()
@@ -1223,6 +1224,34 @@ fn is_embedded_contribution(module_dir: &Path) -> bool {
             let mesh = &manifest["mesh"];
             mesh["surface"].is_null() && mesh["provides"]["extensionPoints"].is_object()
         })
+}
+
+/// Approve everything the module under test declares: its services are
+/// stand-ins, and a test must not depend on what the installation's owner
+/// approved.
+fn approve_declared_capabilities(
+    graph: &mut serde_json::Value,
+    module_id: &str,
+    manifest: &serde_json::Value,
+) {
+    let Some(approvals) = graph["mesh"]["capabilityApprovals"].as_object_mut() else {
+        return;
+    };
+    let uses = &manifest["mesh"]["uses"];
+    let declared = ["capabilities", "optionalCapabilities"]
+        .iter()
+        .filter_map(|key| uses[*key].as_array())
+        .flatten();
+    let approved = approvals
+        .entry(module_id)
+        .or_insert_with(|| serde_json::json!([]));
+    if let Some(approved) = approved.as_array_mut() {
+        for capability in declared {
+            if !approved.contains(capability) {
+                approved.push(capability.clone());
+            }
+        }
+    }
 }
 
 /// The installed modules that declare an interface `manifest` uses, required

@@ -62,7 +62,9 @@ warning = computed(function()
 end)
 
 effect(function()
-    local requests = type(automation.requests) == "table" and automation.requests or {}
+    -- Without its capability this prompt could not answer, so it stays hidden.
+    local can_answer = automation.prompt ~= false
+    local requests = can_answer and type(automation.requests) == "table" and automation.requests or {}
     local first = requests[1]
     waiting = math.max(#requests - 1, 0)
     local id = first and first.id or ""

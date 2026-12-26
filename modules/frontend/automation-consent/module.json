@@ -15,9 +15,9 @@
         "shell.surface",
         "theme.read",
         "locale.read",
-        "service.automation.read",
-        "service.automation.consent"
+        "service.automation.read"
       ],
+      "optionalCapabilities": ["service.automation.consent"],
       "resources": {
         "icons": ["@mesh/icons-material-symbols"]
       },
