@@ -662,3 +662,52 @@ fn collect_button_keys(node: &mesh_core_elements::WidgetNode, keys: &mut Vec<Str
         collect_button_keys(child, keys);
     }
 }
+
+const SCROLLER: &str = r#"
+<button ref="outside">Outside</button>
+<scroll class="scroller" ref="scroller">
+  <column class="tall">
+    <button ref="one">One</button>
+    <button ref="two">Two</button>
+    <button ref="own" onkeydown={pressed}>Own</button>
+  </column>
+</scroll>
+"#;
+
+fn scroll_target(component: &FrontendSurfaceComponent) -> f32 {
+    let id = first_node_with_ref(component.last_tree.as_ref().unwrap(), "scroller")
+        .unwrap()
+        .id;
+    component
+        .scroll_animations
+        .get(&id)
+        .map(|animation| animation.target.y)
+        .or_else(|| component.scroll_offsets.get(&id).map(|offset| offset.y))
+        .unwrap_or_default()
+}
+
+#[test]
+fn arrows_walk_the_controls_of_a_scroll_container_then_leave_a_key_handler_alone() {
+    let mut component = host(SCROLLER, "keys = 0 function pressed() keys += 1 end");
+    focus(&mut component, "one");
+    key(&mut component, "ArrowDown", false);
+    assert_focus(&component, "two");
+    key(&mut component, "ArrowUp", false);
+    assert_focus(&component, "one");
+    focus(&mut component, "own");
+    key(&mut component, "ArrowUp", false);
+    assert_focus(&component, "own");
+    assert_eq!(scroll_target(&component), 0.0);
+}
+
+#[test]
+fn arrows_scroll_the_container_under_the_pointer_when_focus_is_outside() {
+    let mut component = host(SCROLLER, "function pressed() end");
+    focus(&mut component, "outside");
+    key(&mut component, "ArrowDown", false);
+    assert_eq!(scroll_target(&component), 0.0, "the pointer is elsewhere");
+    input(&mut component, ComponentInput::PointerMove { x: 150.0, y: 90.0 });
+    key(&mut component, "ArrowDown", false);
+    assert!(scroll_target(&component) > 0.0);
+    assert_focus(&component, "outside");
+}

@@ -591,7 +591,7 @@ fn node_is_landmark_region(node: &WidgetNode) -> bool {
     )
 }
 
-fn node_scrolls_contents(node: &WidgetNode) -> bool {
+pub(crate) fn node_scrolls_contents(node: &WidgetNode) -> bool {
     node.computed_style.overflow_x.is_scrollable() || node.computed_style.overflow_y.is_scrollable()
 }
 

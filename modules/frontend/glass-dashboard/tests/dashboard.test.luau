@@ -60,3 +60,34 @@ test("every meter label fits its tile and keeps its full accessible name", funct
     end
     h.expect(tiles[4].attrs["aria-label"]).contains("Temperature")
 end)
+
+local function crowded(h)
+    local notes = {}
+    for id = 12, 1, -1 do
+        notes[#notes + 1] = { id = id, app_name = "Mail", app_icon = "", image = "", summary = "Message " .. id,
+            body = "Body", urgency = 1, actions = {}, time = os.time(), popup = false }
+    end
+    return mount(h, { ["mesh.notifications"] = { notifications = notes } })
+end
+
+test("the notification list fills its card and leaves room for the scrollbar", function(h)
+    local ui = crowded(h)
+    local card, list = ui:find({ class = "notifications" }).rect, ui:find({ class = "list" }).rect
+    local item = ui:all({ class = "item" })[1].rect
+    h.expect((card.y + card.height) - (list.y + list.height)).below(16)
+    -- The bar is 6px wide, 4px in from the list's edge.
+    h.expect((list.x + list.width) - (item.x + item.width)).above(10)
+end)
+
+test("arrow keys walk the notification list and scroll it", function(h)
+    local ui = crowded(h)
+    local before = ui:all({ class = "item" })[1].rect.y
+    ui:all({ class = "item-dismiss" })[1]:press("ArrowDown")
+    h.advance(200)
+    for _ = 1, 7 do
+        ui:press("ArrowDown")
+        h.advance(200)
+    end
+    h.expect(ui:all({ class = "item-dismiss" })[9].focused).equals(true)
+    h.expect(ui:all({ class = "item" })[1].rect.y).below(before)
+end)

@@ -4,6 +4,7 @@ use mesh_core_elements::{
     root_transform,
 };
 
+mod arrow;
 mod behavior;
 mod focus;
 mod frame;
@@ -12,6 +13,7 @@ mod scope;
 mod scroll;
 mod transaction;
 
+pub use arrow::{ArrowDirection, arrow_focus_target, scroll_containers_around};
 pub use behavior::{
     ELEMENT_BEHAVIOR_TABLE, ElementBehaviorAction, ElementBehaviorEntry, ElementBehaviorState,
     ElementKeyBehavior, InputEdit, InputState, KeyInput, SliderState, apply_text_insert,

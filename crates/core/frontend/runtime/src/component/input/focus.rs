@@ -114,7 +114,7 @@ impl FrontendSurfaceComponent {
         self.focus_tab_stop(tree, next_key)
     }
 
-    fn focus_tab_stop(
+    pub(super) fn focus_tab_stop(
         &mut self,
         tree: &WidgetNode,
         next_key: Option<String>,

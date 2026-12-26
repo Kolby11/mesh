@@ -138,7 +138,7 @@ end
     .notifications {
         width: 100%;
         flex-grow: 1;
-        padding: 14px;
+        padding: 14px 0 14px 14px;
         gap: 10px;
         border-radius: var(--dashboard-radius-card);
         border: 1px solid var(--glass-rim-inset);
@@ -147,6 +147,7 @@ end
 
     .inbox-head {
         width: 100%;
+        padding-right: 14px;
         align-items: center;
         gap: 8px;
     }
@@ -208,14 +209,23 @@ end
         color: var(--glass-text-on-accent);
     }
 
+    /* Fills the card, which the dashboard stretches to its tallest column. */
     .list {
         width: 100%;
-        height: 212px;
+        flex-grow: 1;
+        flex-basis: 212px;
+        min-height: 0;
         overflow-y: auto;
+    }
+
+    /* The scrollbar runs in the card's right padding, clear of the items. */
+    .list::track {
+        width: 6px;
     }
 
     .items {
         width: 100%;
+        padding-right: 14px;
         gap: 8px;
     }
 

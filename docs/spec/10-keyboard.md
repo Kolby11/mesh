@@ -37,6 +37,13 @@ surface** (`keyboard_mode` + runtime focus transfers, shell-owned).
   first/last, and the tab that receives focus is activated, so its panel
   follows the keyboard. Tab then moves on into the shown content; Shift+Tab
   returns to the selected tab.
+- Inside a scroll container, an arrow key that the focused control does not use
+  moves focus to the nearest control in that direction and scrolls it into
+  view: up and down prefer the same column, left and right stay in the row.
+  With no control within one viewport it scrolls the container instead, then
+  tries the enclosing one. With the focus in no scroll container, arrows scroll
+  the one under the pointer. Text fields, sliders, tabs, menus and elements
+  with their own `onkeydown` keep their arrow keys.
 - Menus and menu items support roving `ArrowUp`/`ArrowDown` between
   siblings, Tab transfer, `Escape`, and return focus to the trigger — the
   same traversal works across promoted popover surfaces

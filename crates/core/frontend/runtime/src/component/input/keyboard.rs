@@ -229,9 +229,97 @@ impl FrontendSurfaceComponent {
             if !requests.is_empty() {
                 return Ok(requests);
             }
+            if is_input_key(tree, &focused_key)
+                || is_slider_key(tree, &focused_key)
+                || find_node_by_key(tree, &focused_key).is_some_and(|node| {
+                    node.event_handlers.contains_key("keydown")
+                        || node.event_handler_calls.contains_key("keydown")
+                })
+            {
+                return Ok(Vec::new());
+            }
         }
 
+        if !modifiers.ctrl && !modifiers.alt && !modifiers.shift {
+            return self.navigate_scroll_container(tree, &key);
+        }
         Ok(Vec::new())
+    }
+
+    /// An arrow key no element took: move focus to the next control of the
+    /// scroll container that holds the focus, or scroll it when there is none
+    /// near. With the focus elsewhere, scroll the container under the pointer.
+    fn navigate_scroll_container(
+        &mut self,
+        tree: &WidgetNode,
+        key: &str,
+    ) -> Result<Vec<CoreRequest>, ComponentError> {
+        let Some(direction) = mesh_core_interaction::ArrowDirection::from_key(key) else {
+            return Ok(Vec::new());
+        };
+        if let Some(focused_key) = self.focused_key.clone() {
+            // The page behind a popup does not scroll from inside it.
+            let root = self
+                .disclosures
+                .open_popup_for(tree, &focused_key)
+                .unwrap_or(tree);
+            let containers = mesh_core_interaction::scroll_containers_around(root, &focused_key);
+            for container in &containers {
+                if let Some(next) =
+                    mesh_core_interaction::arrow_focus_target(container, &focused_key, direction)
+                {
+                    self.clear_selection();
+                    self.invalidate_interaction_restyle();
+                    return self.focus_tab_stop(tree, Some(next));
+                }
+                if self.scroll_container_by_arrow(container, direction) {
+                    return Ok(Vec::new());
+                }
+            }
+            if !containers.is_empty() {
+                return Ok(Vec::new());
+            }
+        }
+        for id in self.hovered_path.clone().into_iter().rev() {
+            if let Some(container) = find_node_by_id(tree, id)
+                && self.scroll_container_by_arrow(container, direction)
+            {
+                break;
+            }
+        }
+        Ok(Vec::new())
+    }
+
+    /// Returns whether the container had room to move that way.
+    fn scroll_container_by_arrow(
+        &mut self,
+        container: &WidgetNode,
+        direction: mesh_core_interaction::ArrowDirection,
+    ) -> bool {
+        const ARROW_SCROLL_STEP: f32 = 56.0;
+        let (max_x, max_y) = scroll_limits(container);
+        let current = self
+            .scroll_offsets
+            .get(&container.id)
+            .copied()
+            .unwrap_or_default();
+        let base = self
+            .scroll_animations
+            .get(&container.id)
+            .map_or(current, |animation| animation.target);
+        let (dx, dy) = direction.unit();
+        let target = ScrollOffsetState {
+            x: (base.x + dx * ARROW_SCROLL_STEP).clamp(0.0, max_x),
+            y: (base.y + dy * ARROW_SCROLL_STEP).clamp(0.0, max_y),
+        };
+        if (target.x - base.x).abs() <= f32::EPSILON && (target.y - base.y).abs() <= f32::EPSILON {
+            return false;
+        }
+        let options = serde_json::json!({ "smooth": true, "duration": 140 });
+        if self.apply_scroll_target(container.id, current, target, &options) {
+            self.invalidate(ComponentDirtyFlags::PAINT | ComponentDirtyFlags::METRICS);
+        }
+        true
     }
 
     pub(super) fn handle_key_released(
