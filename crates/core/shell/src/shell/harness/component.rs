@@ -534,16 +534,20 @@ impl ComponentHarness {
             reached = end;
             self.frame()?;
         }
-        self.settle_durable_writes()
+        self.settle_real_time_work()
     }
 
-    /// Wait for settings writes in flight. A worker makes them in real time,
-    /// which the test clock does not pass, so results would otherwise depend
-    /// on the disk's speed.
-    fn settle_durable_writes(&mut self) -> Result<(), HarnessError> {
+    /// Wait for what the shell does in real time, which the test clock does
+    /// not pass: settings writes on a worker and the rate-limited refresh of
+    /// `mesh.keybinds`. Results would otherwise depend on the machine's speed.
+    fn settle_real_time_work(&mut self) -> Result<(), HarnessError> {
         let deadline = Instant::now() + DURABLE_WRITE_TIMEOUT;
         while self.shell.durable_write_pending() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(1));
+            self.frame()?;
+        }
+        if let Some(refresh) = self.shell.keybind_refresh_deadline() {
+            std::thread::sleep(refresh.saturating_duration_since(Instant::now()));
             self.frame()?;
         }
         Ok(())
