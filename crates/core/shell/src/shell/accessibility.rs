@@ -254,10 +254,11 @@ impl Shell {
                 continue;
             }
             // Any session process may drive the accessibility bus, so it can
-            // move focus in the authentication dialog but never press its
-            // buttons. Assistive technology users answer with the keyboard.
-            if self.components[index].component.is_auth_prompt() && name != "focus" {
-                tracing::info!(action = name, "refused an accessibility action on the authentication dialog");
+            // move focus in the authentication and automation consent dialogs
+            // but never press their buttons. Assistive technology users answer
+            // with the keyboard.
+            if self.answers_only_to_input(index) && name != "focus" {
+                tracing::info!(action = name, "refused an accessibility action on a protected dialog");
                 continue;
             }
             let runtime = &mut self.components[index];
@@ -283,7 +284,7 @@ impl Shell {
     /// Whether the component's surface is one assistive technology may read
     /// and act on now: mounted, shown and, while the session is locked, part
     /// of the lock screen.
-    fn accessibility_publishes(&self, index: usize) -> bool {
+    pub(in crate::shell) fn accessibility_publishes(&self, index: usize) -> bool {
         let runtime = &self.components[index];
         runtime.mounted
             && !runtime.quarantined

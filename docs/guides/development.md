@@ -22,6 +22,7 @@ subscription tests, and Linux profiling tools.
 | `cargo run --release -p mesh-tools-cli --bin mesh-shell -- start` | Run the optimized development shell |
 | `cargo run -p mesh-tools-cli --bin mesh-shell -- start` | Run the debug shell for debugging |
 | `cargo run -p mesh-tools-cli --bin mesh-shell -- help` | Show current CLI commands |
+| `cargo run -p mesh-tools-mcp --bin mesh-mcp -- --help` | Run the [MCP server](mcp.md) over stdio |
 | `cargo run -p mesh-tools-lsp --bin mesh-tools-lsp` | Run the language server over stdio |
 | `cargo fmt --all --check` | Check Rust formatting |
 | `cargo clippy --workspace --all-targets` | Run Clippy across workspace targets |

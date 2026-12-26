@@ -36,6 +36,7 @@ are thin pointers to it so every coding tool reads one set of instructions.
 - [Getting started](guides/getting-started.md)
 - [Development](guides/development.md)
 - [Compositor integration (Hyprland)](guides/compositor-integration.md)
+- [Connecting an AI agent (MCP)](guides/mcp.md)
 - [MESH as the authentication agent (polkit)](guides/authentication-agent.md)
 - [Testing](testing/overview.md)
 - [Component tests](testing/component-tests.md)

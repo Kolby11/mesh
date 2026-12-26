@@ -1,0 +1,21 @@
+[package]
+name = "mesh-tools-mcp"
+description = "Model Context Protocol server over the MESH automation IPC"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "mesh_mcp"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mesh-mcp"
+path = "src/main.rs"
+
+# Kept to serde_json: every MCP host starts this binary once per session.
+[dependencies]
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

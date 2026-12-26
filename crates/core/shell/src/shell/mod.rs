@@ -86,6 +86,7 @@ pub(super) use mesh_core_frontend_runtime::locale::{
 
 mod accessibility;
 mod auth_agent;
+mod automation;
 mod backend;
 use mesh_core_frontend_runtime::component;
 #[cfg(test)]
@@ -160,7 +161,14 @@ impl WakeHandle {
     pub(in crate::shell) fn wake(&self) {
         let _ = rustix::io::write(self.fd.as_fd(), &1u64.to_ne_bytes());
     }
+
+    #[cfg(test)]
+    pub(in crate::shell) fn testing() -> Self {
+        let fd = rustix::event::eventfd(0, rustix::event::EventfdFlags::NONBLOCK).unwrap();
+        Self { fd: Arc::new(fd) }
+    }
 }
+pub use automation::default_automation_socket_path;
 pub use profile::{ActiveSnapshot, CandidatePreview, CandidatePreviewSurface};
 pub use surface_layout::compose_theme_for_inspection;
 pub use types::{
@@ -778,6 +786,8 @@ pub struct Shell {
     clipboard: Box<dyn ClipboardWriter>,
     presentation_engine: PresentationEngine,
     ipc_server: Option<ipc::IpcServerHandle>,
+    automation_server: Option<ipc::IpcServerHandle>,
+    automation: automation::AutomationAuthority,
     file_watcher: Option<file_watch::FileWatcherHandle>,
     file_watcher_tx: Option<mpsc::UnboundedSender<ShellMessage>>,
     file_watch_set: file_watch::WatchSet,

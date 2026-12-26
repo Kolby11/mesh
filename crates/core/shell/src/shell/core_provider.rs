@@ -140,6 +140,15 @@ impl CoreServiceRegistry {
                     commands: &[],
                 },
                 CoreServiceProvider {
+                    interface: mesh_core_frontend_shell_adapter::AUTOMATION_INTERFACE,
+                    version: "1.0",
+                    base_module: "@mesh/automation-interface",
+                    provider_module: "@mesh/shell",
+                    backend_name: "Shell Automation",
+                    priority: 200,
+                    commands: &[],
+                },
+                CoreServiceProvider {
                     interface: "mesh.composition",
                     version: "1.0",
                     base_module: "@mesh/composition-interface",
@@ -402,7 +411,7 @@ mod tests {
         assert_eq!(registry.provider_id("mesh.locale"), Some("@mesh/shell"));
         assert!(registry.is_provider("mesh.settings", "@mesh/shell"));
         assert!(registry.is_provider("mesh.diagnostics", "@mesh/shell"));
-        assert_eq!(registry.providers().count(), 10);
+        assert_eq!(registry.providers().count(), 11);
     }
 
     #[test]

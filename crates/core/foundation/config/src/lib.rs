@@ -166,6 +166,11 @@ pub const SHELL_SETTINGS_FIELDS: &[FieldSpec] = &[
         "motion",
         FieldKind::Section(&[FieldSpec::new("reduced", FieldKind::Bool)]),
     ),
+    // Read by the shell's automation authority, from the shared document only.
+    FieldSpec::new(
+        "automation",
+        FieldKind::Section(&[FieldSpec::new("clients", FieldKind::Opaque)]),
+    ),
     FieldSpec::new(
         "auth_agent",
         FieldKind::Section(&[FieldSpec::new("enabled", FieldKind::Bool)]),

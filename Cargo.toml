@@ -33,6 +33,7 @@ members = [
     "crates/core/foundation/debug",
     "crates/core/foundation/resources",
     "crates/tools/lsp",
+    "crates/tools/mcp",
 ]
 
 # The shell is CPU-bound in paint/layout/style hot loops; cross-crate inlining
@@ -118,6 +119,7 @@ mesh-core-presentation = { path = "crates/core/presentation" }
 mesh-core-backend = { path = "crates/core/runtime/backend" }
 mesh-core-debug = { path = "crates/core/foundation/debug" }
 mesh-core-resources = { path = "crates/core/foundation/resources" }
+mesh-tools-mcp = { path = "crates/tools/mcp" }
 
 sha2 = "0.10"
 ring = { version = "0.17", default-features = false }

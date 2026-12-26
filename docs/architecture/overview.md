@@ -368,6 +368,15 @@ A starting shell replaces a stale socket but waits two seconds for a live one
 and then exits, so a second shell cannot take over the first one's socket. A
 shell removes only the socket it bound.
 
+External programs automate the shell through a second socket,
+`mesh/automation.sock`, that speaks JSON-RPC. Its connection tasks only frame
+messages; the shell thread runs queued requests once per turn, after the session
+lock is synchronised, and authorizes each when it runs. Grants live in the
+shared settings document and name a client and the digest of its token. Trees
+are built on request from the retained tree's semantic projection, so an unused
+socket costs nothing per frame. `mesh-mcp` is a separate client process that
+offers it to AI agents. See [11](../spec/11-automation-ipc.md).
+
 During the profile migration, absence of `config/active-profile` preserves the
 legacy root-graph decisions. When it exists, `config/profiles/<id>.json` owns
 the desired composition: explicit roots/background services/providers/resources
@@ -539,7 +548,7 @@ crates/
     runtime/        sandboxed Luau and backend execution
     platform/       Wayland integration
     shell/          running-shell composition
-  tools/            CLI, LSP and the module library builder
+  tools/            CLI, LSP, MCP server and the module library builder
 modules/             shipped editable module sources
 config/              current development graph and settings
 docs/spec/           public shipped/target contract

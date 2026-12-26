@@ -553,6 +553,7 @@ impl Shell {
                 _ => false,
             };
             if is_user_gesture {
+                self.note_user_gesture();
                 self.user_activation = Some(crate::shell::runtime::UserActivation {
                     source: crate::shell::runtime::UserActivationSource::Surface(
                         self.components[index].surface_id.clone(),

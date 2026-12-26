@@ -17,7 +17,7 @@ mod service_state;
 pub(in crate::shell) mod theme;
 mod wayland;
 
-pub(in crate::shell) use debug::DebugSnapshotCache;
+pub(in crate::shell) use debug::{DebugSnapshotCache, module_graph_entry_json};
 pub(in crate::shell) use service_state::SeededServiceState;
 pub(in crate::shell) use render::{AppearanceFade, BackdropScans};
 pub(in crate::shell) use request::{
@@ -422,6 +422,9 @@ impl Shell {
         if let Some(deadline) = self.profile_candidate_deadline() {
             next_deadline = next_deadline.min(deadline);
         }
+        if let Some(deadline) = self.automation_deadline() {
+            next_deadline = next_deadline.min(deadline);
+        }
         if let Some(deadline) = self.keybind_refresh_deadline() {
             next_deadline = next_deadline.min(deadline);
         }
@@ -720,13 +723,36 @@ impl Shell {
         let ipc_socket_path = default_ipc_socket_path();
         let run_result = (|| -> Result<(), ShellRunError> {
             self.ipc_server = Some(
-                spawn_ipc_server(&runtime, ipc_socket_path.clone(), tx, wake.clone()).map_err(
-                    |source| ShellRunError::IpcInit {
+                spawn_ipc_server(&runtime, ipc_socket_path.clone(), tx.clone(), wake.clone())
+                    .map_err(|source| ShellRunError::IpcInit {
                         path: ipc_socket_path.clone(),
                         source,
                     },
                 )?,
             );
+            // Automation is optional, so a shell without it still runs.
+            let automation_path = super::automation::default_automation_socket_path();
+            match super::automation::spawn_automation_server(
+                &runtime,
+                automation_path.clone(),
+                tx,
+                wake.clone(),
+            ) {
+                Ok(server) => {
+                    self.automation_server = Some(server);
+                    self.automation.socket_active = true;
+                }
+                Err(error) => {
+                    let message =
+                        format!("no automation at {}: {error}", automation_path.display());
+                    tracing::warn!("{message}");
+                    self.diagnostics.record_lifecycle_error(
+                        "@mesh/shell",
+                        "automation_unavailable",
+                        message,
+                    );
+                }
+            }
 
             let mut pending = VecDeque::new();
             pending.extend(self.mount_components()?);
@@ -793,6 +819,7 @@ impl Shell {
 
                 pending.extend(self.dispatch_accessibility_events());
                 pending.extend(self.sync_session_lock()?);
+                pending.extend(self.process_automation());
                 pending.extend(self.sync_auth_agent()?);
                 self.show_secret_lengths();
                 pending.extend(self.tick_components()?);
@@ -822,6 +849,7 @@ impl Shell {
                 self.flush_throttled_commands();
                 self.render_components_inner()?;
                 self.publish_accessibility();
+                self.finish_automation_turn();
                 self.yield_overflow_copies();
                 self.sync_outside_dismissal_surfaces();
                 self.presentation_engine
@@ -986,8 +1014,12 @@ impl Shell {
                 });
             }
         }
-        if let Some(ipc_server) = self.ipc_server.take() {
-            runtime.block_on(ipc_server.shutdown());
+        self.automation = Default::default();
+        for server in [self.ipc_server.take(), self.automation_server.take()]
+            .into_iter()
+            .flatten()
+        {
+            runtime.block_on(server.shutdown());
         }
         if let Some(file_watcher) = self.file_watcher.take() {
             file_watcher.stop_and_join();
@@ -1069,6 +1101,12 @@ impl Shell {
                 let _ = response.send(IpcLockResponse::Refused {
                     reason: format!("shell is shutting down ({:?})", self.shutdown_phase),
                 });
+            } else if let ShellMessage::IpcAutomationGrant { response, .. }
+            | ShellMessage::IpcAutomationRevoke { response, .. } = message
+            {
+                let _ = response.send(super::automation::GrantOutcome::Refused {
+                    reason: "the shell is shutting down".into(),
+                });
             } else if let ShellMessage::IpcAction { response, .. } = message {
                 let _ = response.send(super::types::IpcActionResponse::Refused {
                     reason: format!("shell is shutting down ({:?})", self.shutdown_phase),
@@ -1095,6 +1133,10 @@ impl Shell {
             ShellMessage::IpcProfileSwitch { .. } => "ipc_profile_switch",
             ShellMessage::IpcLock { .. } => "ipc_lock",
             ShellMessage::IpcAction { .. } => "ipc_action",
+            ShellMessage::Automation(_) => "automation",
+            ShellMessage::IpcAutomationList { .. }
+            | ShellMessage::IpcAutomationGrant { .. }
+            | ShellMessage::IpcAutomationRevoke { .. } => "ipc_automation",
             ShellMessage::IpcRenderPath { .. } => "ipc_render_path",
             ShellMessage::ThemePreparationFinished { .. } => "theme_preparation_finished",
             ShellMessage::ControlPlaneSettingsCommitFinished { .. } => {
@@ -1414,6 +1456,24 @@ impl Shell {
                 let (outcome, requests) = self.apply_ipc_action(&surface, &action)?;
                 pending.extend(requests);
                 let _ = response.send(outcome);
+            }
+            ShellMessage::Automation(inbound) => self.receive_automation(inbound),
+            ShellMessage::IpcAutomationList { response } => {
+                let (clients, requests) = self.automation_clients();
+                let _ = response.send(serde_json::json!({
+                    "ok": true,
+                    "available": self.automation.socket_active,
+                    "clients": clients,
+                    "requests": requests,
+                }));
+            }
+            ShellMessage::IpcAutomationGrant {
+                client,
+                scopes,
+                response,
+            } => self.grant_automation_client(&client, scopes, response),
+            ShellMessage::IpcAutomationRevoke { client, response } => {
+                let _ = self.revoke_automation_client(&client, Some(response));
             }
             ShellMessage::IpcRenderPath { response } => {
                 let _ = response.send(self.presentation_engine.render_path_report());

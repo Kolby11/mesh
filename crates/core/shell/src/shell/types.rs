@@ -847,6 +847,21 @@ pub(super) enum ShellMessage {
         action: String,
         response: oneshot::Sender<IpcActionResponse>,
     },
+    Automation(super::automation::Inbound),
+    /// Answered with the automation clients and waiting requests.
+    IpcAutomationList {
+        response: oneshot::Sender<serde_json::Value>,
+    },
+    /// Answered once the grant is stored.
+    IpcAutomationGrant {
+        client: String,
+        scopes: super::automation::Scopes,
+        response: oneshot::Sender<super::automation::GrantOutcome>,
+    },
+    IpcAutomationRevoke {
+        client: String,
+        response: oneshot::Sender<super::automation::GrantOutcome>,
+    },
     /// Answered with the render path as of this shell turn.
     IpcRenderPath {
         response: oneshot::Sender<mesh_core_presentation::RenderPathReport>,

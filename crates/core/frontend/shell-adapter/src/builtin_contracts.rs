@@ -450,6 +450,30 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
         vec![SESSION_LOCK_AUTHENTICATE_CAPABILITY.into()],
     );
     register_builtin_contract(&mut builtin_interface_catalog, session_lock_contract);
+
+    let mut automation_contract = builtin_contract(
+        AUTOMATION_INTERFACE,
+        &[
+            ("available", "boolean"),
+            ("clients", "object[]"),
+            ("requests", "object[]"),
+            ("revision", "string"),
+        ],
+        &[
+            ("approve", &[("id", "string"), ("scope", "string")]),
+            ("deny", &[("id", "string")]),
+            ("revoke", &[("client", "string")]),
+            ("make_read_only", &[("client", "string")]),
+        ],
+    );
+    for method in ["approve", "deny"] {
+        automation_contract
+            .capabilities
+            .methods
+            .insert(method.into(), vec![AUTOMATION_CONSENT_CAPABILITY.into()]);
+    }
+    register_builtin_contract(&mut builtin_interface_catalog, automation_contract);
+
     let mut auth_agent_contract = builtin_contract(
         AUTH_AGENT_INTERFACE,
         &[
@@ -496,6 +520,13 @@ pub const PACKAGES_INTERFACE: &str = "mesh.packages";
 /// diagnostics and health to `modules`. 1.3 added `runtime` and
 /// `restart_shell`.
 pub const PACKAGES_INTERFACE_VERSION: &str = "1.3";
+
+/// Who may use the automation socket, and who is asking. See
+/// `docs/spec/11-automation-ipc.md` §2.
+pub const AUTOMATION_INTERFACE: &str = "mesh.automation";
+/// Required to decide an automation request. Every surface of a module that
+/// holds it is out of automation's reach.
+pub const AUTOMATION_CONSENT_CAPABILITY: &str = "service.automation.consent";
 
 /// The core session-lock service: lock state, authentication and backoff.
 /// See `docs/spec/01-module-system.md` §5.4.

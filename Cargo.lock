@@ -2817,6 +2817,7 @@ dependencies = [
  "rustix 0.38.44",
  "serde",
  "serde_json",
+ "sha2",
  "slotmap",
  "smallvec",
  "tempfile",
@@ -2884,6 +2885,7 @@ dependencies = [
  "mesh-core-shell",
  "mesh-core-surface-config",
  "mesh-core-theme",
+ "mesh-tools-mcp",
  "serde",
  "serde_json",
  "tokio",
@@ -2917,6 +2919,14 @@ dependencies = [
  "tower-lsp",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "mesh-tools-mcp"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

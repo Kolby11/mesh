@@ -32,9 +32,9 @@ test as the only root. Nothing touches the running desktop or your settings:
   does not provide itself is served by a stand-in whose state you set with
   `h.service` and whose calls you read with `ui:calls`. Interfaces the shell
   provides (`mesh.settings`, `mesh.theme`, `mesh.packages`, …) are the real
-  ones over a private settings file. `mesh.auth-agent` is a stand-in all the
-  same, so a test can give the authentication dialog a request; typing a
-  password shows nothing there, because no real request holds it.
+  ones over a private settings file. `mesh.auth-agent` and `mesh.automation`
+  are stand-ins all the same, so a test can give their dialogs a request; typing
+  a password shows nothing there, because no real request holds it.
   `service:supports(feature)` answers for the provider the graph selects; an
   interface the module uses optionally has one only when the root graph's
   `mesh.providers` names it.

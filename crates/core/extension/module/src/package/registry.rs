@@ -513,6 +513,7 @@ fn is_core_interface(interface: &str) -> bool {
     matches!(
         interface,
         "mesh.auth-agent"
+            | "mesh.automation"
             | "mesh.composition"
             | "mesh.debug"
             | "mesh.diagnostics"

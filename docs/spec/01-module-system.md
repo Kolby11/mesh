@@ -1522,6 +1522,7 @@ the authoritative settings engine or transaction machinery. See
 | `mesh.settings` | `set_prop`, `unset_prop`, `set_provider_setting`, `set_layout_preference`, `set_output_preference`, `set_auth_agent_enabled` | `service.settings.control` |
 | `mesh.theme` | `set_theme`, `set_icon_theme`, `set_sound_theme`, `set_font_family`, `set_font_size`, `set_shell_scale`, `set_backdrop_image` | `service.theme.control` |
 | `mesh.locale` | — (state projection; host read/write APIs) | `locale.read` / `locale.write` |
+| `mesh.automation` | `approve(id, scope)`, `deny(id)`, `revoke(client)`, `make_read_only(client)` | `service.automation.consent` / `service.automation.control` ([11 §2.2](11-automation-ipc.md#22-consent)) |
 | `mesh.session-lock` | `lock`, `authenticate` | `service.session-lock.control` / `service.session-lock.authenticate` |
 | `mesh.auth-agent` | `submit`, `respond(text)`, `choose_identity(uid)`, `cancel` | `service.auth-agent.respond` |
 | `mesh.diagnostics` | `dismiss`, `reveal` | `service.diagnostics.read` / `service.diagnostics.control` |
@@ -2017,7 +2018,7 @@ Privilege levels (fixed set, part of install UX):
 | ----- | ------- | -------- |
 | `standard` | Safe read access | `theme.read`, `service.audio.read`, `locale.read` |
 | `elevated` | Meaningful system interaction or private data; confirm at install | `service.network.control`, `exec.launch-app`, `net.http`, `service.debug.read`, `service.notifications.read`, `service.calendar.read` |
-| `high` | Powerful/sensitive; explicit opt-in with warning | `exec.command`, `exec.argv:…`, `exec.stdin:…`, `shell.screenshot`, `dbus.call:system:…`, `automation.act` |
+| `high` | Powerful/sensitive; explicit opt-in with warning | `exec.command`, `exec.argv:…`, `exec.stdin:…`, `shell.screenshot`, `dbus.call:system:…`, `service.automation.consent` |
 
 Trust tiers: `core` (shipped, reviewed), `verified` (reviewed + signed),
 `community` (unreviewed, user accepts risk), `local` (developer path, no

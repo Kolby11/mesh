@@ -54,6 +54,8 @@ rayon = { workspace = true }
 zbus = { version = "~5.12.0", default-features = false, features = ["tokio"] }
 # PAM is loaded with dlopen and the session user read with getpwuid.
 libc = { workspace = true }
+# Automation grants store only a token's digest.
+sha2 = { workspace = true }
 mlua = { version = "0.11", features = ["luau", "serialize", "send"], optional = true }
 tempfile = { version = "3", optional = true }
 png = { version = "0.17", optional = true }

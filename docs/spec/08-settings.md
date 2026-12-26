@@ -316,6 +316,14 @@ like layout preferences (`source` is `default`, `global` or `profile`, and
 outputs in compositor order as `{ name, x, y, width, height, primary }` in
 logical pixels, republished when outputs change.
 
+### 1.4 Automation clients
+
+`shell.automation.clients` holds the programs that may use the automation
+socket ([11 §2.1](11-automation-ipc.md#21-grants-and-tokens)). Only the shared
+document counts, so a profile or composition cannot grant access. The
+`mesh.settings` state leaves the section out, and only the automation authority
+writes it.
+
 ## 2. Where defaults come from
 
 | Value | Default source | User override location |

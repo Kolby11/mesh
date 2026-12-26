@@ -179,6 +179,22 @@ impl EffectScheduler {
         }
     }
 
+    fn enqueue_tracked(&mut self, request: CoreRequest, source: EffectSource, call_id: u64) {
+        let transaction_id = self.next_transaction_id();
+        let (fingerprint, weight) = effect_identity(&request);
+        self.enqueue_with_context(ScheduledEffect {
+            fingerprint,
+            weight,
+            request,
+            context: EffectContext {
+                source,
+                transaction_id,
+                depth: 0,
+            },
+            call_id: Some(call_id),
+        });
+    }
+
     /// Queue requests caused by the active effect in its transaction. A
     /// request with its own source, such as one a component callback returned
     /// while the effect ran, is charged to that source instead.
@@ -670,6 +686,18 @@ impl Shell {
         self.effect_scheduler.enqueue_batch(sourced);
     }
 
+    /// Queue one effect of `origin` whose settlement answers `call_id`.
+    pub(in crate::shell) fn enqueue_tracked_effect(
+        &mut self,
+        request: CoreRequest,
+        origin: EffectOrigin,
+        call_id: u64,
+    ) {
+        let source = self.effect_source_for_origin(origin);
+        self.effect_scheduler
+            .enqueue_tracked(request, source, call_id);
+    }
+
     /// Run this frame's effects. A failing effect is reported to its source
     /// and to the service call that queued it; it never stops the shell.
     pub(in crate::shell) fn process_effects(&mut self) -> EffectSchedulerReport {
@@ -775,7 +803,7 @@ impl Shell {
         }
     }
 
-    fn await_durable_write(&mut self, call_id: u64) {
+    pub(in crate::shell) fn await_durable_write(&mut self, call_id: u64) {
         if let Some(pending) = self.pending_control_plane_commit.as_mut() {
             pending.call_ids.push(call_id);
         } else if let Some(pending) = self.pending_profile_write.as_mut() {
@@ -827,6 +855,9 @@ impl Shell {
         call_id: u64,
         outcome: Result<(), String>,
     ) {
+        if self.settle_automation_call(call_id, outcome.clone()) {
+            return;
+        }
         let (status, result) = match outcome {
             Ok(()) => (
                 "applied",
@@ -2472,12 +2503,20 @@ impl Shell {
             .core_service_providers
             .request(interface, command, payload)
             .or_else(|| core_service_request(interface, command, payload));
-        let mut dispatch_result = if interface == "mesh.theme" && command == "list_font_families" {
+        let mut dispatch_result = if self.automation_drives(interface, command) {
+            serde_json::json!({
+                "ok": false,
+                "error": "only the user may change this",
+                "status": "refused",
+            })
+        } else if interface == "mesh.theme" && command == "list_font_families" {
             self.list_theme_font_families(payload)
         } else if interface == "mesh.theme" && command == "read_details" {
             self.read_theme_details(payload)
         } else if interface == mesh_core_diagnostics::DIAGNOSTICS_INTERFACE {
             self.apply_diagnostics_command(command, payload)
+        } else if interface == mesh_core_frontend_shell_adapter::AUTOMATION_INTERFACE {
+            self.apply_automation_command(command, payload, source_module_id)
         } else if interface == mesh_core_frontend_shell_adapter::AUTH_AGENT_INTERFACE {
             self.apply_auth_agent_command(command, payload, source_module_id)
         } else if let Some(request) = core_request {

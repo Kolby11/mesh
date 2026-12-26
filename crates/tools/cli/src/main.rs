@@ -49,6 +49,7 @@ fn main() {
         Some("focus") => cmd_focus(&args[2..]),
         Some("surface") => cmd_surface(&args[2..]),
         Some("action") => cmd_action(&args[2..]),
+        Some("automation") => cmd_automation(&args[2..]),
         Some("keys") => cmd_keys(&args[2..]),
         Some("ipc-socket-path") => cmd_ipc_socket_path(),
         Some("config") => cmd_config(&args[2..]),
@@ -815,6 +816,127 @@ fn parse_action_ack(response: &str) -> Result<(), String> {
         .as_str()
         .unwrap_or("the shell refused the action")
         .to_string())
+}
+
+const AUTOMATION_USAGE: &str = "usage: mesh-shell automation list [--json] | grant <client> [--read-only|--act] | revoke <client>";
+
+/// The control-socket command for `mesh-shell automation` and the client it
+/// names. Granting is read-only unless `--act` asks for more.
+fn automation_ipc_command(args: &[String]) -> Result<(String, Option<&str>), &'static str> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (command, client) = match args[..] {
+        ["list"] | ["list", "--json"] => return Ok(("shell:automation:list".into(), None)),
+        ["grant", client] | ["grant", client, "--read-only"] => {
+            (format!("shell:automation:grant:{client}:read"), client)
+        }
+        ["grant", client, "--act"] => (format!("shell:automation:grant:{client}:all"), client),
+        ["revoke", client] => (format!("shell:automation:revoke:{client}"), client),
+        _ => return Err(AUTOMATION_USAGE),
+    };
+    if !mesh_mcp::token::valid_client_name(client) {
+        return Err(
+            "a client name is 1 to 64 letters, digits, '.', '_' or '-', starting with a letter or digit",
+        );
+    }
+    Ok((command, Some(client)))
+}
+
+/// Reviews, grants and revokes access to the automation socket
+/// (docs/spec/11-automation-ipc.md §2).
+fn cmd_automation(args: &[String]) {
+    let (command, client) = automation_ipc_command(args).unwrap_or_else(|usage| exit_error(usage));
+    let response = match try_send_ipc_command(&command) {
+        Ok(response) => response,
+        Err(IpcCommandError::Rejected(response)) if response.contains("unknown-command") => {
+            exit_error("the running shell predates automation; restart it with this build")
+        }
+        Err(error) => exit_error(error.to_string()),
+    };
+    let answer: serde_json::Value = serde_json::from_str(response.trim())
+        .unwrap_or_else(|error| exit_error(format!("invalid automation response: {error}")));
+    if answer["ok"] != true {
+        exit_error(answer["reason"].as_str().unwrap_or("the shell refused"));
+    }
+    let Some(client) = client else {
+        if args.len() == 2 {
+            println!("{}", response.trim());
+        } else {
+            print!("{}", automation_listing(&answer));
+        }
+        return;
+    };
+    match answer["status"].as_str() {
+        Some("created") => {
+            let token = answer["token"].as_str().unwrap_or_default();
+            match mesh_mcp::token::save(client, token) {
+                Ok(path) => println!(
+                    "granted {} to {client}; its token is in {}",
+                    scope_names(&answer["scopes"]),
+                    path.display()
+                ),
+                Err(error) => {
+                    let _ = try_send_ipc_command(&format!("shell:automation:revoke:{client}"));
+                    exit_error(format!(
+                        "cannot store the token, so nothing was granted: {error}"
+                    ))
+                }
+            }
+        }
+        Some("approved") => println!(
+            "granted {} to {client}, which was waiting for it",
+            scope_names(&answer["scopes"])
+        ),
+        _ => {
+            if let Err(error) = mesh_mcp::token::remove(client) {
+                eprintln!("revoked, but its useless token file remains: {error}");
+            }
+            println!("revoked {client}");
+        }
+    }
+}
+
+fn scope_names(scopes: &serde_json::Value) -> String {
+    scopes
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn automation_listing(answer: &serde_json::Value) -> String {
+    use std::fmt::Write;
+    let mut text = String::new();
+    let entries = |field: &str| answer[field].as_array().cloned().unwrap_or_default();
+    for client in entries("clients") {
+        let connected = if client["connected"] == true {
+            "  (connected)"
+        } else {
+            ""
+        };
+        let _ = writeln!(
+            text,
+            "{}  {}{connected}",
+            client["name"].as_str().unwrap_or_default(),
+            scope_names(&client["scopes"]),
+        );
+    }
+    for request in entries("requests") {
+        let _ = writeln!(
+            text,
+            "{}  waiting for {}",
+            request["client"].as_str().unwrap_or_default(),
+            scope_names(&request["scopes"]),
+        );
+    }
+    if text.is_empty() {
+        text.push_str("no program has access\n");
+    }
+    if answer["available"] != true {
+        text.push_str("the automation socket is not running; see `mesh-shell status`\n");
+    }
+    text
 }
 
 fn cmd_keys(args: &[String]) {
@@ -3211,6 +3333,12 @@ fn cmd_help() {
     println!("            (launcher, control-center, settings, ...; for compositor keybinds)");
     println!("  action <surface> <action>");
     println!("            Run an action a module declares, e.g. @mesh/dynamic-island launcher");
+    println!(
+        "  automation list     Programs that may use the automation socket, and who is asking"
+    );
+    println!("            grant <client> [--read-only|--act]   let a program read (default) or");
+    println!("                                 also operate the shell");
+    println!("            revoke <client>      take its access away");
     println!("  keys help           Toggle the keybind help window");
     println!("  ipc       Send an IPC command to the running shell (shell:restart restarts");
     println!("            it into the binary on disk)");
@@ -3728,6 +3856,28 @@ mod tests {
         assert_eq!(locked(), "1.1.0");
 
         crate::update::tests::remove_test_workspace(&directory);
+    }
+
+    #[test]
+    fn an_automation_grant_only_reads_unless_asked_to_act() {
+        let command = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+            automation_ipc_command(&args).map(|(command, _)| command)
+        };
+        assert_eq!(
+            command(&["grant", "a"]).unwrap(),
+            "shell:automation:grant:a:read"
+        );
+        assert_eq!(
+            command(&["grant", "a", "--act"]).unwrap(),
+            "shell:automation:grant:a:all"
+        );
+        assert_eq!(
+            command(&["revoke", "a"]).unwrap(),
+            "shell:automation:revoke:a"
+        );
+        assert!(command(&["grant", "a:all"]).is_err());
+        assert!(command(&["grant"]).is_err());
     }
 
     #[test]

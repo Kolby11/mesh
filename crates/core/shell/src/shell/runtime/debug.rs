@@ -1876,7 +1876,9 @@ fn profiling_backend_stage_metric(
     )
 }
 
-fn module_graph_entry_json(entry: &mesh_core_debug::ModuleGraphEntry) -> serde_json::Value {
+pub(in crate::shell) fn module_graph_entry_json(
+    entry: &mesh_core_debug::ModuleGraphEntry,
+) -> serde_json::Value {
     serde_json::json!({
         "module_id": entry.module_id,
         "kind": entry.kind,

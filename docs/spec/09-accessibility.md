@@ -196,7 +196,7 @@ tree's identity invariants before publishing semantics.
 
 ## 7. One tree, machine consumers
 
-**Status: target**, with the IPC and MCP server it describes.
+**Status: shipped.**
 
 The same semantic tree — not a parallel structure — is what the automation
 IPC snapshots and the MCP server exposes to LLMs

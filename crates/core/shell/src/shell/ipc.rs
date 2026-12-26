@@ -1,4 +1,5 @@
 use super::WakeHandle;
+use super::automation::{GrantOutcome, Scopes, valid_client_name};
 use super::types::{CoreRequest, IpcActionResponse, IpcLockResponse, IpcProfileSwitchResponse, ShellMessage};
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::PathBuf;
@@ -25,7 +26,7 @@ pub(super) struct IpcServerHandle {
 /// The socket file this server created, identified by inode so that another
 /// process's file at the same path is never mistaken for it.
 #[derive(Debug)]
-struct BoundSocket {
+pub(super) struct BoundSocket {
     path: PathBuf,
     device: u64,
     inode: u64,
@@ -51,6 +52,23 @@ impl BoundSocket {
 }
 
 impl IpcServerHandle {
+    /// Run a socket server as a task that ends when its receiver resolves.
+    pub(super) fn spawn<F>(
+        runtime: &Runtime,
+        socket: BoundSocket,
+        serve: impl FnOnce(oneshot::Receiver<()>) -> F,
+    ) -> Self
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        let (shutdown_tx, shutdown_rx) = oneshot::channel();
+        Self {
+            shutdown: Some(shutdown_tx),
+            join: Some(runtime.spawn(serve(shutdown_rx))),
+            socket,
+        }
+    }
+
     /// Stop serving and remove the socket this server bound.
     pub(super) async fn shutdown(mut self) {
         self.socket.remove();
@@ -96,38 +114,39 @@ pub(super) fn spawn_ipc_server(
         prepare_ipc_parent(parent)?;
     }
 
-    if socket_path.exists() {
-        let metadata = std::fs::symlink_metadata(&socket_path)?;
+    let (listener, socket) = bind_private_socket(runtime, &socket_path)?;
+    tracing::info!("listening for ipc commands on {}", socket_path.display());
+    Ok(IpcServerHandle::spawn(runtime, socket, |shutdown| {
+        serve_ipc(listener, tx, wake, shutdown, MAX_IPC_CLIENTS)
+    }))
+}
+
+/// Bind `path` with mode 0600, replacing a socket nothing listens on. Fails
+/// when a running shell still serves it or when the path is not a socket.
+pub(super) fn bind_private_socket(
+    runtime: &Runtime,
+    path: &std::path::Path,
+) -> Result<(UnixListener, BoundSocket), std::io::Error> {
+    if path.exists() {
+        let metadata = std::fs::symlink_metadata(path)?;
         if !metadata.file_type().is_socket() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::AlreadyExists,
-                format!(
-                    "refusing to replace non-socket ipc path {}",
-                    socket_path.display()
-                ),
+                format!("refusing to replace non-socket ipc path {}", path.display()),
             ));
         }
-        wait_for_socket_owner_to_exit(runtime, &socket_path)?;
-        match std::fs::remove_file(&socket_path) {
+        wait_for_socket_owner_to_exit(runtime, path)?;
+        match std::fs::remove_file(path) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
             _ => {}
         }
     }
 
     let _guard = runtime.enter();
-    let listener = UnixListener::bind(&socket_path)?;
-    let socket = BoundSocket::at(socket_path.clone())?;
-    std::fs::set_permissions(&socket_path, std::fs::Permissions::from_mode(0o600))?;
-    tracing::info!("listening for ipc commands on {}", socket_path.display());
-
-    let (shutdown_tx, shutdown_rx) = oneshot::channel();
-    let join = runtime.spawn(serve_ipc(listener, tx, wake, shutdown_rx, MAX_IPC_CLIENTS));
-
-    Ok(IpcServerHandle {
-        shutdown: Some(shutdown_tx),
-        join: Some(join),
-        socket,
-    })
+    let listener = UnixListener::bind(path)?;
+    let socket = BoundSocket::at(path.to_path_buf())?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    Ok((listener, socket))
 }
 
 /// Return once nothing listens on `path`, or fail when a running shell still
@@ -323,6 +342,11 @@ async fn handle_ipc_client(
                 .await?;
             continue;
         }
+        if let Some(automation) = command.strip_prefix("shell:automation:") {
+            let answer = run_automation_command(automation, &tx, &wake).await?;
+            writer.write_all(format!("{answer}\n").as_bytes()).await?;
+            continue;
+        }
         if command == "shell:render_path" {
             let (response, answered) = oneshot::channel();
             tx.send(ShellMessage::IpcRenderPath { response }).map_err(|_| {
@@ -354,6 +378,63 @@ async fn handle_ipc_client(
     }
 
     Ok(())
+}
+
+/// `list`, `grant:<client>:<read|all>` or `revoke:<client>`; see
+/// docs/spec/11-automation-ipc.md §2.
+async fn run_automation_command(
+    command: &str,
+    tx: &mpsc::UnboundedSender<ShellMessage>,
+    wake: &WakeHandle,
+) -> Result<serde_json::Value, std::io::Error> {
+    let gone = || std::io::Error::new(std::io::ErrorKind::BrokenPipe, "shell closed");
+    let refused =
+        |reason: &str| serde_json::json!({ "ok": false, "status": "refused", "reason": reason });
+    if command == "list" {
+        let (response, answered) = oneshot::channel();
+        tx.send(ShellMessage::IpcAutomationList { response })
+            .map_err(|_| gone())?;
+        wake.wake();
+        return answered.await.map_err(|_| gone());
+    }
+    let (response, answered) = oneshot::channel();
+    let message = if let Some(client) = command.strip_prefix("revoke:") {
+        ShellMessage::IpcAutomationRevoke {
+            client: client.to_string(),
+            response,
+        }
+    } else if let Some((client, scope)) = command
+        .strip_prefix("grant:")
+        .and_then(|grant| grant.rsplit_once(':'))
+    {
+        let scopes = match scope {
+            "read" => Scopes::READ,
+            "all" => Scopes::ALL,
+            _ => return Ok(refused("the scope must be read or all")),
+        };
+        if !valid_client_name(client) {
+            return Ok(refused("not a valid client name"));
+        }
+        ShellMessage::IpcAutomationGrant {
+            client: client.to_string(),
+            scopes,
+            response,
+        }
+    } else {
+        return Ok(refused("unknown automation command"));
+    };
+    tx.send(message).map_err(|_| gone())?;
+    wake.wake();
+    Ok(match answered.await.map_err(|_| gone())? {
+        GrantOutcome::Approved { scopes } => {
+            serde_json::json!({ "ok": true, "status": "approved", "scopes": scopes })
+        }
+        GrantOutcome::Created { scopes, token } => {
+            serde_json::json!({ "ok": true, "status": "created", "scopes": scopes, "token": token })
+        }
+        GrantOutcome::Revoked => serde_json::json!({ "ok": true, "status": "revoked" }),
+        GrantOutcome::Refused { reason } => refused(&reason),
+    })
 }
 
 fn profile_switch_response_line(response: &IpcProfileSwitchResponse) -> String {

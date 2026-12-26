@@ -1967,6 +1967,8 @@ impl Shell {
             pending_lock_acks: Vec::new(),
             eventfd_fd: None,
             ipc_server: None,
+            automation_server: None,
+            automation: Default::default(),
             file_watcher: None,
             file_watcher_tx: None,
             file_watch_set: file_watch::WatchSet::new(0, Vec::new()),
