@@ -106,8 +106,8 @@
                 </button>
             </row>
         </column>
-        <ContextMenu bind:this={task_menu} name="taskMenu" label={menu_label} items={menu_items} onpick={onTaskPick} />
-        <OverlayDialog bind:this={clear_dialog} name="clearTasks" side="left" tone="danger" title={clear_title}
+        <ContextMenu bind:this={task_menu} onrefocus={onRefocus} name="taskMenu" label={menu_label} items={menu_items} onpick={onTaskPick} />
+        <OverlayDialog bind:this={clear_dialog} onrefocus={onRefocus} name="clearTasks" side="left" tone="danger" title={clear_title}
             message={t("tasks.clear_note")} confirm_label={t("tasks.clear_confirm")} onconfirm={onClearConfirmed} />
     </column>
 </template>
@@ -400,6 +400,12 @@ function onRenameKey(id, event)
     elseif event.key == "Escape" then
         editing_id = ""
     end
+end
+
+-- The shared menu and dialog hand focus back through their host.
+function onRefocus(name)
+    local element = refs[name]
+    if element and element.present then element:focus() end
 end
 </script>
 

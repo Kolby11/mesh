@@ -55,12 +55,15 @@
 -- opened another overlay or moved focus itself.
 -- Ref names resolve across the whole surface, so a second menu on one
 -- surface needs its own `name`.
+-- `ref` belongs to the host, and a component imported from another module
+-- cannot focus it: `onrefocus(ref)` asks the host to.
 
 name = "okMenu"
 label = ""
 items = {}
 onpick = nil
 onclose = nil
+onrefocus = nil
 
 open = false
 anchor = ""
@@ -121,11 +124,8 @@ end
 -- Focus goes back a frame later, after the press or key that chose a row has
 -- finished moving focus itself.
 local function refocus(trigger)
-    if trigger == "" then return end
-    task.delay(FRAME_MS, function()
-        local element = refs[trigger]
-        if element and element.present then element:focus() end
-    end)
+    if trigger == "" or not onrefocus then return end
+    task.delay(FRAME_MS, function() onrefocus(trigger) end)
 end
 
 -- Opens beside the element named by `ref`. With `x` and `y` (offsets from the

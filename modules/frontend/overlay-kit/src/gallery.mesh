@@ -5,9 +5,10 @@
             <text class="ok-gallery-sample-text">{t("gallery.sample")}</text>
         </button>
         <text class="ok-gallery-result" role="status">{result}</text>
-        <ContextMenu bind:this={menu} label={t("gallery.menu")} items={menu_items} onpick={onPick} />
+        <ContextMenu bind:this={menu} onrefocus={onRefocus} label={t("gallery.menu")} items={menu_items} onpick={onPick} />
         <OverlayDialog
             bind:this={rename_dialog}
+            onrefocus={onRefocus}
             name="okGalleryRename"
             side="right"
             title={t("gallery.rename_title")}
@@ -20,6 +21,7 @@
         </OverlayDialog>
         <OverlayDialog
             bind:this={remove_dialog}
+            onrefocus={onRefocus}
             name="okGalleryRemove"
             side="right"
             tone="danger"
@@ -99,6 +101,12 @@ end
 function onRemove()
     result = t("gallery.removed")
     remove_dialog.close()
+end
+
+-- The shared menu and dialog hand focus back through their host.
+function onRefocus(name)
+    local element = refs[name]
+    if element and element.present then element:focus() end
 end
 </script>
 

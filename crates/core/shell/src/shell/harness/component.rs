@@ -8,13 +8,14 @@ use mesh_core_wayland::{Edge, SurfaceRole};
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// A frame of held time, so transitions and keyframes are sampled the way a
 /// 60 Hz output samples them.
 pub(super) const FRAME: Duration = Duration::from_millis(16);
 /// More frames than this in one `advance` are spread evenly instead.
 const MAX_FRAMES_PER_ADVANCE: u32 = 240;
+const DURABLE_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Renders a settle may take before giving up on a component that keeps
 /// asking for another frame (an endless animation).
 pub(super) const MAX_SETTLE_RENDERS: usize = 8;
@@ -531,6 +532,18 @@ impl ComponentHarness {
             self.clock
                 .advance(Duration::from_nanos((end - reached) as u64));
             reached = end;
+            self.frame()?;
+        }
+        self.settle_durable_writes()
+    }
+
+    /// Wait for settings writes in flight. A worker makes them in real time,
+    /// which the test clock does not pass, so results would otherwise depend
+    /// on the disk's speed.
+    fn settle_durable_writes(&mut self) -> Result<(), HarnessError> {
+        let deadline = Instant::now() + DURABLE_WRITE_TIMEOUT;
+        while self.shell.durable_write_pending() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
             self.frame()?;
         }
         Ok(())

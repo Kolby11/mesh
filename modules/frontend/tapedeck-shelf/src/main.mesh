@@ -56,9 +56,10 @@
         <row class="shelf-lcd" hidden={status == ""}>
             <text class="shelf-lcd-text" role="status">{status}</text>
         </row>
-        <ContextMenu bind:this={menu} name="shelfMenu" label={menu_label} items={menu_items} onpick={onMenuPick} />
+        <ContextMenu bind:this={menu} onrefocus={onRefocus} name="shelfMenu" label={menu_label} items={menu_items} onpick={onMenuPick} />
         <OverlayDialog
             bind:this={add_dialog}
+            onrefocus={onRefocus}
             name="shelfAddDialog"
             side="right"
             title={t("add.title")}
@@ -73,6 +74,7 @@
         />
         <OverlayDialog
             bind:this={rename_dialog}
+            onrefocus={onRefocus}
             name="shelfRenameDialog"
             side="right"
             title={t("rename.title")}
@@ -85,6 +87,7 @@
         />
         <OverlayDialog
             bind:this={remove_dialog}
+            onrefocus={onRefocus}
             name="shelfRemoveDialog"
             side="right"
             tone="danger"
@@ -384,6 +387,12 @@ effect(function()
         places.refresh()
     end
 end)
+
+-- The shared menu and dialog hand focus back through their host.
+function onRefocus(name)
+    local element = refs[name]
+    if element and element.present then element:focus() end
+end
 </script>
 
 <style>

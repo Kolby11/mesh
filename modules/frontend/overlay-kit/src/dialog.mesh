@@ -70,6 +70,8 @@
 -- action is destructive.
 -- Ref names resolve across the whole surface, so each dialog on one surface
 -- needs its own `name`.
+-- `ref` belongs to the host, and a component imported from another module
+-- cannot focus it: `onrefocus(ref)` asks the host to.
 
 name = "okDialog"
 title = ""
@@ -83,6 +85,7 @@ error = ""
 busy = false
 onconfirm = nil
 oncancel = nil
+onrefocus = nil
 
 open = false
 anchor = ""
@@ -124,11 +127,8 @@ function close(keep_focus)
     open = false
     local trigger = anchor
     anchor = ""
-    if keep_focus == true or trigger == "" then return end
-    task.delay(FRAME_MS, function()
-        local element = refs[trigger]
-        if element and element.present then element:focus() end
-    end)
+    if keep_focus == true or trigger == "" or not onrefocus then return end
+    task.delay(FRAME_MS, function() onrefocus(trigger) end)
 end
 
 -- A closed dialog stays mapped while it animates out, so a second press can

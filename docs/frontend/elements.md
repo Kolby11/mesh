@@ -403,10 +403,10 @@ kit in `uses.modules`, import the two components and keep each instance with
 
 ```xml
 <button ref="mixes" onclick={openIt} onauxdown={onPress} onkeydown={onKey} aria-haspopup="true">Mixes</button>
-<ContextMenu bind:this={menu} label={t("actions")} items={items} onpick={onPick} />
+<ContextMenu bind:this={menu} label={t("actions")} items={items} onpick={onPick} onrefocus={onRefocus} />
 <OverlayDialog bind:this={confirm_remove} name="removeDialog" tone="danger"
     title={t("remove.title")} message={t("remove.message")} confirm_label={t("remove.confirm")}
-    onconfirm={onRemove} />
+    onconfirm={onRemove} onrefocus={onRefocus} />
 ```
 
 ```luau
@@ -422,15 +422,20 @@ end
 function onKey(event)
     if event.key == "ContextMenu" or (event.key == "F10" and event.modifiers.shift) then menu.show("mixes") end
 end
+
+function onRefocus(name) refs[name]:focus() end
 ```
+
+The kit cannot focus an element of its host, so `onrefocus(ref)` asks the host to
+take focus back once an overlay closes.
 
 Bind the dialog under a name other than `Dialog`: tag names are matched without
 case, and `dialog` is the built-in element.
 
 | Component | Inputs | Calls |
 | --- | --- | --- |
-| `menu` | `label` (accessible name), `items`, `onpick(id)`, `onclose(reason)`, `name`; prop `width` | `show(ref, x?, y?)` opens at the element named `ref`: at offset `x`, `y` from its top-left corner, or below it when they are omitted. `close()` |
-| `dialog` | `title`, `message`, `confirm_label`, `cancel_label`, `tone` (`"danger"` for a destructive action), `field_label` and `field_placeholder` for one text field, `error`, `busy`, `onconfirm(value)`, `oncancel(reason)`, `name`; props `width`, `side`; markup between the tags lands above the buttons | `show(ref, value?)` opens beside the element named `ref` with the field holding `value`. `close(keep_focus?)` |
+| `menu` | `label` (accessible name), `items`, `onpick(id)`, `onclose(reason)`, `onrefocus(ref)`, `name`; prop `width` | `show(ref, x?, y?)` opens at the element named `ref`: at offset `x`, `y` from its top-left corner, or below it when they are omitted. `close()` |
+| `dialog` | `title`, `message`, `confirm_label`, `cancel_label`, `tone` (`"danger"` for a destructive action), `field_label` and `field_placeholder` for one text field, `error`, `busy`, `onconfirm(value)`, `oncancel(reason)`, `onrefocus(ref)`, `name`; props `width`, `side`; markup between the tags lands above the buttons | `show(ref, value?)` opens beside the element named `ref` with the field holding `value`. `close(keep_focus?)` |
 
 A menu item is `{ id, label, hint?, icon?, danger?, disabled? }` or
 `{ separator = true }`; `hint` is the shortcut text shown at the row's end.

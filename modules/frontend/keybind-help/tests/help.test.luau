@@ -22,11 +22,7 @@ test("the next key pressed on a capturing row becomes its binding", function(h)
     ui:find({ class = "row" }):click()
     h.expect(ui:text()).contains("Press a key…")
     ui:find({ class = "row" }):press("q")
-    -- The binding returns through the settings store, which writes on a worker.
-    for _ = 1, 100 do
-        if ui:find({ class = "keycap" }).text == "Q" then break end
-        h.advance(50)
-    end
+    h.advance(50)
     h.expect(ui:text()).lacks("Press a key…")
     h.expect(ui:find({ class = "keycap" }).text).equals("Q")
 end)

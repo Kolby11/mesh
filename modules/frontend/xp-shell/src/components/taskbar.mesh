@@ -90,7 +90,7 @@
             <Calendar now={now} />
         </popover>
 
-        <ContextMenu bind:this={menu} name="xpTaskMenu" label={menu_label} items={menu_items} onpick={onMenuPick} />
+        <ContextMenu bind:this={menu} onrefocus={onRefocus} name="xpTaskMenu" label={menu_label} items={menu_items} onpick={onMenuPick} />
     </row>
 </template>
 
@@ -365,6 +365,12 @@ end
 
 function onClearNotices()
     notifications.clear()
+end
+
+-- The shared menu and dialog hand focus back through their host.
+function onRefocus(name)
+    local element = refs[name]
+    if element and element.present then element:focus() end
 end
 </script>
 

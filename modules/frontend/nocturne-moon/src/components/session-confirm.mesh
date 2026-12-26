@@ -2,6 +2,7 @@
     <box>
         <OverlayDialog
             bind:this={dialog}
+            onrefocus={onRefocus}
             name="moonSession"
             side="left"
             tone="danger"
@@ -72,5 +73,11 @@ function onConfirm()
             error = t("session.failed")
         end
     end)
+end
+
+-- The shared menu and dialog hand focus back through their host.
+function onRefocus(name)
+    local element = refs[name]
+    if element and element.present then element:focus() end
 end
 </script>
