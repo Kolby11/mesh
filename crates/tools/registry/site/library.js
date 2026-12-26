@@ -10,6 +10,7 @@
     { id: "backend", tab: "Services", one: "Service", about: "Connections to audio, network, power and other parts of your system." },
     { id: "icon-pack", tab: "Icons", one: "Icon pack", about: "Icon sets for every component." },
     { id: "font-pack", tab: "Fonts", one: "Font pack", about: "Typefaces for every component." },
+    { id: "sound-pack", tab: "Sounds", one: "Sound pack", about: "Sounds for notifications, alerts and the desktop." },
     { id: "language-pack", tab: "Languages", one: "Language pack", about: "Translations." },
     { id: "library", tab: "Libraries", one: "Library", about: "Shared parts that other modules build on." },
     { id: "interface", tab: "Interfaces", one: "Interface", about: "Contracts between components and services." },

@@ -225,6 +225,7 @@ pub enum ModuleType {
     LanguagePack,
     IconPack,
     FontPack,
+    SoundPack,
     Interface,
     Library,
     Component,
@@ -241,6 +242,7 @@ impl std::fmt::Display for ModuleType {
             Self::LanguagePack => write!(f, "language-pack"),
             Self::IconPack => write!(f, "icon-pack"),
             Self::FontPack => write!(f, "font-pack"),
+            Self::SoundPack => write!(f, "sound-pack"),
             Self::Interface => write!(f, "interface"),
             Self::Library => write!(f, "library"),
             Self::Component => write!(f, "component"),
@@ -1307,6 +1309,126 @@ pub struct FontPackFontRequirement {
     pub version: Option<String>,
 }
 
+/// Sound-pack module section: semantic cue names to the module's audio
+/// files, other cues, or sounds of an installed XDG sound theme
+/// (`docs/spec/13-sounds.md`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SoundPackSection {
+    pub id: String,
+    /// Name shown in the sound theme picker; the id when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// XDG sound theme asked for cues this pack has no sound for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inherits: Option<String>,
+    #[serde(default)]
+    pub cues: BTreeMap<String, SoundCue>,
+}
+
+/// One cue: a module-relative audio file, or an object with exactly one of
+/// `file`, `cue`, `host` and `silent`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum SoundCue {
+    File(String),
+    Detailed(SoundCueDetail),
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SoundCueDetail {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// Another cue of the same pack.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cue: Option<String>,
+    /// `<theme>/<name>` in an installed XDG sound theme.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub silent: bool,
+    /// Linear gain from 0 to 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gain: Option<f32>,
+}
+
+impl SoundPackSection {
+    /// Check everything that needs no file access. Whether the audio files
+    /// exist and are sounds is checked when the pack is prepared.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.id.trim().is_empty() || self.id.contains('/') {
+            return Err("mesh.sound_pack.id must be a non-empty name without '/'".into());
+        }
+        if self.cues.is_empty() {
+            return Err("mesh.sound_pack.cues must map at least one cue".into());
+        }
+        for text in [&self.label, &self.inherits].into_iter().flatten() {
+            if text.trim().is_empty() {
+                return Err("mesh.sound_pack label and inherits must not be empty".into());
+            }
+        }
+        for (name, cue) in &self.cues {
+            let refuse = |reason: &str| Err(format!("mesh.sound_pack.cues '{name}' {reason}"));
+            if !mesh_core_resources::valid_sound_cue(name) {
+                return refuse("must be lowercase words joined by hyphens");
+            }
+            let detail = match cue {
+                SoundCue::File(file) => &SoundCueDetail {
+                    file: Some(file.clone()),
+                    ..Default::default()
+                },
+                SoundCue::Detailed(detail) => detail,
+            };
+            let targets = [
+                detail.file.is_some(),
+                detail.cue.is_some(),
+                detail.host.is_some(),
+                detail.silent,
+            ];
+            if targets.into_iter().filter(|set| *set).count() != 1 {
+                return refuse("needs exactly one of file, cue, host and silent");
+            }
+            if let Some(file) = &detail.file {
+                let path = std::path::Path::new(file);
+                let contained = !file.is_empty()
+                    && path
+                        .components()
+                        .all(|part| matches!(part, std::path::Component::Normal(_)));
+                if !contained {
+                    return refuse("must name a file inside the module");
+                }
+                let known = path
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(|extension| matches!(extension, "oga" | "ogg" | "flac" | "wav"));
+                if !known {
+                    return refuse("must name an .oga, .ogg, .flac or .wav file");
+                }
+            }
+            if let Some(alias) = &detail.cue
+                && (alias == name || !self.cues.contains_key(alias))
+            {
+                return refuse("aliases a cue this pack does not map");
+            }
+            if let Some(host) = &detail.host
+                && !host.split_once('/').is_some_and(|(theme, sound)| {
+                    !theme.is_empty() && mesh_core_resources::valid_sound_cue(sound)
+                })
+            {
+                return refuse("host must be '<theme>/<sound>'");
+            }
+            if detail
+                .gain
+                .is_some_and(|gain| !gain.is_finite() || !(0.0..=1.0).contains(&gain))
+            {
+                return refuse("gain must be between 0 and 1");
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum IconPackSourceKind {
@@ -1462,5 +1584,52 @@ mod token_validation_tests {
             }
             eprintln!("defaults {}", start.elapsed().as_nanos());
         }
+    }
+}
+
+#[cfg(test)]
+mod sound_pack_tests {
+    use super::SoundPackSection;
+    use serde_json::json;
+
+    fn problem(cues: serde_json::Value) -> Option<String> {
+        serde_json::from_value::<SoundPackSection>(json!({ "id": "test", "cues": cues }))
+            .map_err(|error| error.to_string())
+            .and_then(|section| section.validate())
+            .err()
+    }
+
+    #[test]
+    fn every_kind_of_cue_target_is_accepted() {
+        let cues = json!({
+            "notification": "sounds/a.oga",
+            "notification-low": { "cue": "notification", "gain": 0.5 },
+            "device-added": { "host": "freedesktop/device-added" },
+            "complete": { "file": "b.wav", "gain": 1 },
+            "window-new": { "silent": true },
+        });
+        assert_eq!(problem(cues), None);
+    }
+
+    #[test]
+    fn unusable_cues_are_refused() {
+        for (cue, reason) in [
+            (json!("../a.oga"), "inside the module"),
+            (json!("/usr/share/a.oga"), "inside the module"),
+            (json!("a.mp3"), ".oga"),
+            (json!({}), "exactly one"),
+            (json!({ "file": "a.oga", "silent": true }), "exactly one"),
+            (json!({ "cue": "bell" }), "aliases"),
+            (json!({ "cue": "missing" }), "aliases"),
+            (json!({ "host": "freedesktop" }), "<theme>/<sound>"),
+            (json!({ "host": "freedesktop/../bell" }), "<theme>/<sound>"),
+            (json!({ "file": "a.oga", "gain": 1.5 }), "gain"),
+        ] {
+            let found = problem(json!({ "bell": cue })).unwrap_or_default();
+            assert!(found.contains(reason), "{cue}: {found:?}");
+        }
+        assert!(problem(json!({ "Bell": "a.oga" })).is_some());
+        assert!(problem(json!({})).is_some());
+        assert!(problem(json!({ "bell": { "file": "a.oga", "loop": true } })).is_some());
     }
 }

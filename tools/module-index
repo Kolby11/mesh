@@ -26,6 +26,7 @@ KINDS = [
     ("theme", "Themes"),
     ("icon-pack", "Icon packs"),
     ("font-pack", "Font packs"),
+    ("sound-pack", "Sound packs"),
     ("language-pack", "Language packs"),
 ]
 

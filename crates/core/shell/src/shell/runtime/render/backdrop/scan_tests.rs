@@ -229,6 +229,7 @@ impl GlassDesk {
                 settings_tx: tokio::sync::watch::channel(serde_json::json!({})).0,
                 task: task.abort_handle(),
                 tasks: None,
+                observer: None,
             },
         );
         let anchored = |edge, layer, size: (u32, u32), zone, margins: (i32, i32)| StubSurface {

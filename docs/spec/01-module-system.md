@@ -21,7 +21,7 @@ replacement debt, never public synonyms.
 | Term | Definition |
 | ---- | ---------- |
 | module | Installable, configurable MESH unit (`module.json` at its root). |
-| module kind | The module's primary role: `ui`, `backend`, `interface`, `composition`, `library`, `theme`, `icon-pack`, `font-pack`, `language-pack`. |
+| module kind | The module's primary role: `ui`, `backend`, `interface`, `composition`, `library`, `theme`, `icon-pack`, `font-pack`, `sound-pack`, `language-pack`. |
 | element | Base UI primitive exposed by MESH core (`box`, `button`, `icon`, …). |
 | component | User-authored reusable `.mesh` unit composed from elements/components. |
 | interface | Named, versioned contract: state fields, methods, events, types, consumer capabilities. Data, not code. |
@@ -99,7 +99,7 @@ Rules:
   default `main` layout contribution when `mesh.provides.layout` is absent.
 - `mesh.uses` holds everything the module *needs*: module deps, interface
   deps (`interfaces` / `optionalInterfaces`), resource-pack deps
-  (`resources.icons/fonts/themes/i18n`), host capabilities, runtime binaries,
+  (`resources.icons/fonts/sounds/themes/i18n`), host capabilities, runtime binaries,
   icon requirements.
 - `mesh.provides` holds general graph contributions such as layout entries,
   extension points, libraries, and fonts. The shared typed envelope
@@ -154,6 +154,7 @@ generations in `model.rs`) are deleted outright.
 | `theme` | Theme tokens + component defaults (CSS) | `mesh.contributes.themes` — see [04](04-styling.md) |
 | `icon-pack` | Semantic icon name → asset mappings | `mesh.contributes.icons` — see [05](05-icons.md) |
 | `font-pack` | Font role → installed family mappings | `mesh.font_pack` — see [06](06-fonts.md) |
+| `sound-pack` | Sound cue → audio file mappings | `mesh.sound_pack` — see [13](13-sounds.md) |
 | `language-pack` | Translation catalogs for other modules | `mesh.contributes.i18n` — see [07](07-i18n.md) |
 
 **Shipped:** a `ui` module has one primary public component; extra public
@@ -171,7 +172,7 @@ The former `frontend` and `component` kinds are rejected with a migration
 diagnostic: replace either with `"kind": "ui"`. A frontend's `mesh.surface`
 stays as its default placement.
 
-Theme, icon-pack, font-pack and language-pack remain separate kinds. A mixed
+Theme, icon-pack, font-pack, sound-pack and language-pack remain separate kinds. A mixed
 resource-pack kind was evaluated and not adopted: each resource has its own
 selection rule (one theme, ordered icon and font pack chains, language packs
 scoped to a target module), so a mixed pack would still need per-resource
@@ -1172,8 +1173,7 @@ and kind); the root file holds only what is genuinely the user's choice:
   template reads it, any non-quarantined component that reads it outside
   template evaluation (effects, tasks, handlers, top-level script) or
   subscribes to one of its events, a component without an observation
-  summary, or a shell subsystem that uses it from Rust (layer geometry,
-  `mesh.audio` for shell sounds). Rising demand is delivered at once and
+  summary, or a shell subsystem that uses it from Rust (layer geometry). Rising demand is delivered at once and
   requests an immediate `on_poll`; falling demand waits a 10-second grace
   period. Each change calls the optional `on_demand(self, active)` and is
   readable as `mesh.service.has_consumers()`, which is the starting value
@@ -1520,7 +1520,7 @@ the authoritative settings engine or transaction machinery. See
 | mesh.composition | apply_node_slot, apply_node_slots, reset_node_slot | service.composition.control |
 | `mesh.packages` | `install`, `uninstall`, `set_module_enabled`, `set_provider`, `switch_profile`, `restart_shell` | `service.packages.control` |
 | `mesh.settings` | `set_prop`, `unset_prop`, `set_provider_setting`, `set_layout_preference`, `set_output_preference`, `set_auth_agent_enabled` | `service.settings.control` |
-| `mesh.theme` | `set_theme`, `set_icon_theme`, `set_font_family`, `set_font_size`, `set_shell_scale`, `set_backdrop_image` | `service.theme.control` |
+| `mesh.theme` | `set_theme`, `set_icon_theme`, `set_sound_theme`, `set_font_family`, `set_font_size`, `set_shell_scale`, `set_backdrop_image` | `service.theme.control` |
 | `mesh.locale` | — (state projection; host read/write APIs) | `locale.read` / `locale.write` |
 | `mesh.session-lock` | `lock`, `authenticate` | `service.session-lock.control` / `service.session-lock.authenticate` |
 | `mesh.auth-agent` | `submit`, `respond(text)`, `choose_identity(uid)`, `cancel` | `service.auth-agent.respond` |
@@ -1857,10 +1857,15 @@ The shipped dialog is `@mesh/auth-prompt`, part of every shipped composition.
   API filters, record formats, limits and fallback behavior are in
   [Backend host events](../modules/backend-events.md).
 - Core-triggered service actions use that same declared method and generic
-  dispatcher. For example, startup playback calls `mesh.audio.play_sound`
-  rather than sending directly to a known backend handler. It does so once,
-  when the audio provider first becomes ready, and not at all if that takes
-  more than 60 seconds.
+  dispatcher. For example, the shell asks for the login cue with
+  `mesh.sounds.play` rather than sending directly to a known backend handler.
+  It does so once, when the sounds provider first becomes ready, and not at all
+  if that takes more than 60 seconds.
+- **Shipped — service observation.** A backend that lists an interface under
+  `mesh.uses` and holds its read capability receives that service's states and
+  events through `on_service_event(self, event)`. Observing creates no demand
+  and grants no control. See
+  [Backend host events](../modules/backend-events.md#observing-other-services).
 - Libraries wrap host APIs; host APIs stay generic. Good:
   `@mesh/backend-kit/process` wraps `mesh.exec`. Bad: Rust core adds
   `mesh.audio.get_volume()`.

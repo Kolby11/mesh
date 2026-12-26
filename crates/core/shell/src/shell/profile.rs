@@ -1628,13 +1628,13 @@ impl Shell {
             })
             .cloned()
             .collect::<Vec<_>>();
-        // The ambient context lacks the font registry tokens until commit
-        // hands every runtime the committed one.
+        // The ambient context lacks the font registry tokens and the profile's
+        // sound theme until commit hands every runtime the committed one.
         let locale = mesh_core_config::resolve_shell_locale_settings(settings.shell())
             .i18n
             .locale;
         for candidate in &mut changed {
-            Self::apply_ambient_settings(candidate, &prepared_theme.engine, &locale);
+            self.apply_ambient_settings(candidate, &prepared_theme.engine, &locale);
             self.hold_backend_source(graph, candidate)
                 .map_err(|status| status.message)?;
         }

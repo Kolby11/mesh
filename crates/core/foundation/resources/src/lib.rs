@@ -10,10 +10,16 @@ mod font;
 mod frozen_font;
 mod icon_fallback;
 mod shared_bytes;
+mod sound;
 
 pub use frozen_font::{FrozenFontDatabase, FrozenFontError};
 pub use icon_fallback::{fallback_stage, semantic_fallback_names};
 pub use shared_bytes::SharedBytes;
+pub use sound::{
+    FALLBACK_HOST_THEME, HostSoundTheme, MAX_SOUND_BYTES, ResolvedSound, SoundBinding,
+    SoundFileError, SoundPackBindings, SoundRegistry, SoundTarget, SoundThemeSummary,
+    check_pack_sound, check_sound_file, discover_sound_themes, sound_cue_names, valid_sound_cue,
+};
 
 pub use coverage::{
     ResourceChainSuggestion, ResourceCoverageAdvice, ResourceCoverageAdvisor, ResourceCoverageKind,

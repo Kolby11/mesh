@@ -237,6 +237,7 @@ pub(in crate::shell) fn launch_candidate_for_provider_with_capabilities<
         });
     };
     let capabilities = effective.into_capability_set();
+    let observes = observed_interfaces(graph, &provider.module_id, interfaces, &capabilities);
     let settings = settings.namespace(&provider.module_id);
     let command_registry = interfaces
         .resolve(&interface, None)
@@ -265,7 +266,33 @@ pub(in crate::shell) fn launch_candidate_for_provider_with_capabilities<
         command_registry,
         event_registry,
         demand: provider.demand,
+        observes,
     })
+}
+
+/// The interfaces `module_id` declares under `mesh.uses` and may read. A
+/// missing optional one is simply not observed.
+fn observed_interfaces<T: ServiceCatalogView + ?Sized>(
+    graph: &InstalledModuleGraph,
+    module_id: &str,
+    interfaces: &T,
+    capabilities: &mesh_core_capability::CapabilitySet,
+) -> Vec<crate::shell::observation::ObservedInterface> {
+    let Some(module) = graph.module(module_id) else {
+        return Vec::new();
+    };
+    let uses = &module.manifest.mesh.uses;
+    let mut observed = uses
+        .interfaces
+        .iter()
+        .chain(&uses.optional_interfaces)
+        .filter_map(|(interface, version)| {
+            let contract = interfaces.resolve(interface, Some(version)).contract?;
+            crate::shell::observation::ObservedInterface::for_contract(&contract, capabilities)
+        })
+        .collect::<Vec<_>>();
+    observed.sort_by(|left, right| left.interface.cmp(&right.interface));
+    observed
 }
 
 #[cfg(test)]

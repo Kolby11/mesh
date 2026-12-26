@@ -7428,64 +7428,6 @@ async fn hyprland_surface_geometry_reads_live_layers_through_the_host() {
 }
 
 #[test]
-fn volume_cues_coalesce_without_masking_other_events_or_latching_failures() {
-    let lua = mlua::Lua::new();
-    lua.load(
-        r#"
-        now = 0
-        os = { clock = function() return now end }
-        mesh = {
-            config = function() return { enabled = true, volume = 50 } end,
-            service = { payload = function() return { cue = cue } end },
-            exec = function(program, args)
-                if program == "sh" then return { success = true, stdout = args[4] } end
-                return { success = coroutine.yield() }
-            end,
-        }
-        function play(name)
-            cue = name
-            local player = coroutine.create(on_command_play)
-            local ok, response = coroutine.resume(player)
-            assert(ok, response)
-            if coroutine.status(player) == "dead" then return response.ok end
-            return player
-        end
-        function finish(player, success)
-            local ok, response = coroutine.resume(player, success)
-            assert(ok and response.ok == success)
-        end
-    "#,
-    )
-    .exec()
-    .unwrap();
-    lua.load(bundled_backend_script(
-        "../../../../modules/backend/pipewire-sounds/src/main.luau",
-    ))
-    .exec()
-    .unwrap();
-    lua.load(
-        r#"
-        start()
-        local first = play("volume")
-        for i = 1, 100 do
-            now = i / 1000
-            assert(play("volume") == true)
-        end
-        finish(play("confirm"), true)
-        finish(play("notification"), true)
-        now = 0.12
-        local second = play("volume")
-        finish(first, false)
-        assert(play("volume") == true)
-        finish(second, false)
-        finish(play("volume"), true)
-    "#,
-    )
-    .exec()
-    .unwrap();
-}
-
-#[test]
 fn desktop_notifications_emit_fresh_popup_events_with_sender_and_profile_silence() {
     use serde_json::json;
     let manifest: serde_json::Value = serde_json::from_str(&bundled_backend_script(
@@ -7532,6 +7474,12 @@ end"#,
         .exec()
         .unwrap();
     ctx.call_init().unwrap();
+    let shown = |id: u32, changes: serde_json::Value| {
+        let mut popup = json!({"id":id,"silent":false,"dnd":false,"urgency":1,
+            "category":"","sound_name":"","sound_file":""});
+        mesh_core_config::merge_json(&mut popup, &changes);
+        popup
+    };
     let deliver = |ctx: &mut BackendScriptContext, app, replaces, hints| {
         let call = json!({"type":"call","id":9,"member":"Notify",
             "body":[app,replaces,"","Summary","Body",[],hints,0]});
@@ -7547,7 +7495,7 @@ end"#,
     };
     assert_eq!(
         deliver(&mut ctx, "Chat", 0, json!({})),
-        [json!({"id":1,"silent":false})]
+        [shown(1, json!({}))]
     );
     assert!(deliver(&mut ctx, "Chat", 1, json!({})).is_empty());
     let flood = json!({"type":"call","id":9,"member":"Notify",
@@ -7568,19 +7516,19 @@ end"#,
             0,
             json!({"suppress-sound":{"signature":"b","value":true}})
         ),
-        [json!({"id":2,"silent":true})]
+        [shown(2, json!({"silent":true}))]
     );
     assert!(deliver(&mut ctx, "Quiet app", 0, json!({})).is_empty());
     assert_eq!(
         deliver(&mut ctx, "Quiet app", 0, json!({"urgency":2})),
-        [json!({"id":4,"silent":true})]
+        [shown(4, json!({"silent":true,"urgency":2}))]
     );
     ctx.run_command_finished("set_dnd", &json!({"enabled":true}))
         .unwrap();
     assert!(deliver(&mut ctx, "Chat", 0, json!({})).is_empty());
     assert_eq!(
         deliver(&mut ctx, "Chat", 0, json!({"urgency":2})),
-        [json!({"id":6,"silent":true})]
+        [shown(6, json!({"dnd":true,"urgency":2}))]
     );
     let advance = |ctx: &mut BackendScriptContext, now| {
         ctx.ensure_lua()
@@ -7597,7 +7545,18 @@ end"#,
     advance(&mut ctx, 1900);
     assert_eq!(
         deliver(&mut ctx, "Chat", 0, json!({})),
-        [json!({"id":8,"silent":false})]
+        [shown(8, json!({}))]
+    );
+    let hint = |value: serde_json::Value| json!({"signature":"s","value":value});
+    assert_eq!(
+        deliver(
+            &mut ctx,
+            "Chat",
+            0,
+            json!({"category":hint(json!("im.received")),"sound-name":hint(json!("message")),
+                "sound-file":hint(json!("x".repeat(5000)))})
+        ),
+        [shown(9, json!({"category":"im.received","sound_name":"message"}))]
     );
     ctx.run_command_finished("snooze", &json!({"minutes":60}))
         .unwrap();
@@ -7613,140 +7572,6 @@ end"#,
     let indefinite = ctx.run_poll().unwrap().unwrap();
     assert_eq!(indefinite["dnd"], true);
     assert_eq!(indefinite["dnd_until"], 0);
-}
-
-#[test]
-fn sound_discovery_respects_xdg_roots_extensions_and_disabled_markers() {
-    use std::{fs, os::unix::fs::PermissionsExt, process::Command};
-
-    let mut ctx = BackendScriptContext::new("@mesh/pipewire-sounds");
-    ctx.load_script(&bundled_backend_script(
-        "../../../../modules/backend/pipewire-sounds/src/main.luau",
-    ))
-    .unwrap();
-    let lua = ctx.ensure_lua().unwrap();
-    lua.load(
-        r#"
-        mesh.exec = function(_, args)
-            if args[4] == "complete" then lookup_args = args end
-            return {success = false}
-        end
-    "#,
-    )
-    .exec()
-    .unwrap();
-    ctx.call_init().unwrap();
-    let args: Vec<String> = ctx
-        .ensure_lua()
-        .unwrap()
-        .globals()
-        .get("lookup_args")
-        .unwrap();
-    let root = temp_storage_root("sound-lookup");
-    let user = root.join("user [sounds]");
-    let first = root.join("system one");
-    let second = root.join("system two");
-    let stereo = std::path::Path::new("sounds/freedesktop/stereo");
-    for dir in [&user, &first, &second] {
-        fs::create_dir_all(dir.join(stereo)).unwrap();
-    }
-    let player = root.join("pw-play");
-    fs::write(&player, "").unwrap();
-    fs::set_permissions(&player, fs::Permissions::from_mode(0o755)).unwrap();
-    let lookup = || {
-        let out = Command::new("/bin/sh")
-            .args(&args)
-            .env("XDG_DATA_HOME", &user)
-            .env(
-                "XDG_DATA_DIRS",
-                std::env::join_paths([&first, &second]).unwrap(),
-            )
-            .env("PATH", &root)
-            .output()
-            .unwrap();
-        out.status
-            .success()
-            .then(|| std::path::PathBuf::from(String::from_utf8(out.stdout).unwrap()))
-    };
-    for (dir, ext) in [
-        (&second, "oga"),
-        (&first, "ogg"),
-        (&user, "wav"),
-        (&user, "ogg"),
-        (&user, "oga"),
-    ] {
-        let file = dir.join(stereo).join(format!("complete.{ext}"));
-        fs::write(&file, "").unwrap();
-        assert_eq!(lookup(), Some(file));
-    }
-    fs::write(user.join(stereo).join("complete.disabled"), "").unwrap();
-    assert_eq!(lookup(), None);
-    fs::remove_dir_all(&root).unwrap();
-}
-
-#[test]
-fn sound_discovery_reports_only_installed_cues() {
-    let source = bundled_backend_script("../../../../modules/backend/pipewire-sounds/src/main.luau");
-    let samples = [("complete", "confirm"), ("audio-volume-change", "volume"), ("message", "notification")];
-    for mask in 0..8 {
-        let mut ctx = BackendScriptContext::new("@mesh/pipewire-sounds");
-        ctx.load_script(&source).unwrap();
-        let lua = ctx.ensure_lua().unwrap();
-        let installed = lua.create_table().unwrap();
-        let mut expected = Vec::new();
-        for (index, (file, cue)) in samples.iter().enumerate() {
-            if mask & (1 << index) != 0 {
-                installed.set(*file, true).unwrap();
-                expected.push(*cue);
-            }
-        }
-        lua.globals().set("installed", installed).unwrap();
-        lua.load(r#"
-            mesh.exec = function(_, args)
-                local name = args[4]
-                return {success = installed[name] == true, stdout = "/sounds/" .. name}
-            end
-        "#).exec().unwrap();
-        let state = ctx.call_init().unwrap().unwrap();
-        assert_eq!(state["available"], mask != 0);
-        assert_eq!(state["cues"], serde_json::json!(expected));
-    }
-}
-
-#[test]
-fn desktop_sounds_apply_live_mute_gain_and_named_cues() {
-    let (settings, updates) = tokio::sync::watch::channel(serde_json::json!({"enabled":false}));
-    let mut ctx = BackendScriptContext::new_with_live_settings_and_capabilities(
-        "@mesh/pipewire-sounds", updates, mesh_core_capability::CapabilitySet::default(),
-    );
-    ctx.load_script(&bundled_backend_script("../../../../modules/backend/pipewire-sounds/src/main.luau")).unwrap();
-    ctx.ensure_lua().unwrap().load(r#"
-        starts = 0
-        mesh.exec = function(program, args)
-            if program == "sh" then return {success = true, stdout = "/sounds/" .. args[4] .. ".oga"} end
-            assert(program == "pw-play" and args[4] == "0.25")
-            assert(args[6] == "/sounds/complete.oga" or args[6] == "/sounds/audio-volume-change.oga" or args[6] == "/sounds/message.oga")
-            starts += 1
-            return {success = true}
-        end
-    "#).exec().unwrap();
-    assert_eq!(ctx.call_init().unwrap().unwrap()["available"], true);
-    let play = |ctx: &mut BackendScriptContext, cue: &str| {
-        let BackendCommandRun::Finished(reply) = ctx.run_command_with_result("play", &serde_json::json!({"cue":cue})).unwrap() else { panic!("unexpected suspension") };
-        reply.result["ok"].as_bool().unwrap()
-    };
-    assert!(play(&mut ctx, "confirm"));
-    settings.send_replace(serde_json::json!({"enabled":true, "volume":0}));
-    assert!(play(&mut ctx, "confirm"));
-    settings.send_replace(serde_json::json!({"enabled":true, "volume":25}));
-    assert!(play(&mut ctx, "confirm"));
-    assert!(play(&mut ctx, "notification"));
-    settings.send_replace(serde_json::json!({"enabled":true, "volume":25, "notification_enabled":false}));
-    assert!(play(&mut ctx, "notification"));
-    assert!(play(&mut ctx, "confirm"));
-    assert!(play(&mut ctx, "volume"));
-    assert!(!play(&mut ctx, "../missing"));
-    assert_eq!(ctx.ensure_lua().unwrap().globals().get::<u32>("starts").unwrap(), 4);
 }
 
 // cargo test -p mesh-core-scripting --release --lib -- task_exec_latency_profile --ignored --nocapture
@@ -8135,6 +7960,7 @@ fn bundled_providers_pass_their_mocked_host_checks() {
         ("proc-system", "system-first-sample"),
         ("coinbase-quotes", "quotes-states"),
         ("modern-insights", "insights-lines"),
+        ("pipewire-sounds", "sound-cues"),
     ] {
         // One chunk: Luau may cache `mesh` and `os` lookups across chunks, which
         // would hide functions a check replaces.
@@ -8369,6 +8195,85 @@ fn quotes_provider_snapshots_satisfy_the_quotes_contract() {
     assert_eq!(off["status"], "off");
     assert!(no_quotes(&off));
     valid(&off);
+}
+
+#[test]
+fn service_observations_reach_the_script_and_publish_its_state() {
+    use std::sync::Arc;
+    let mut ctx = BackendScriptContext::new("@test/observer");
+    ctx.load_script(
+        r#"
+state = { seen = {} }
+function start(self) end
+function on_service_event(self, event)
+    local seen = table.clone(state.seen)
+    seen[#seen + 1] = if event.type == "state"
+        then `{event.interface} {event.state.level} {event.baseline}`
+        else `{event.interface} {event.name} {event.payload.id}`
+    state = { seen = seen }
+end
+"#,
+    )
+    .unwrap();
+    ctx.call_init().unwrap();
+    ctx.run_service_observation(ServiceObservation::State {
+        interface: "mesh.power".into(),
+        state: Arc::new(serde_json::json!({ "level": 5 })),
+        baseline: true,
+    })
+    .unwrap();
+    let state = ctx
+        .run_service_observation(ServiceObservation::Event {
+            interface: "mesh.notifications".into(),
+            name: "PopupShown".into(),
+            payload: serde_json::json!({ "id": 7 }),
+        })
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        state["seen"],
+        serde_json::json!(["mesh.power 5 true", "mesh.notifications PopupShown 7"])
+    );
+}
+
+#[test]
+fn sound_files_are_checked_only_for_sound_theme_readers() {
+    let root = temp_storage_root("sound-check");
+    std::fs::create_dir_all(&root).unwrap();
+    let (sound, text) = (root.join("ping.oga"), root.join("notes.oga"));
+    std::fs::write(&sound, b"OggS rest").unwrap();
+    std::fs::write(&text, b"not a sound").unwrap();
+    let script = r#"
+state = {}
+function start(self)
+    local granted, check = pcall(function() return mesh.check_sound_file end)
+    state = { granted = granted }
+    if granted then
+        state.sound = check(mesh.config().sound) ~= nil
+        state.text = check(mesh.config().text) ~= nil
+        state.relative = check("ping.oga") ~= nil
+    end
+end
+"#;
+    let run = |ids: &[&str]| {
+        let (_settings, updates) = tokio::sync::watch::channel(
+            serde_json::json!({ "sound": sound, "text": text }),
+        );
+        let mut ctx = BackendScriptContext::new_with_live_settings_and_capabilities(
+            "@test/sounds",
+            updates,
+            mesh_core_capability::CapabilitySet::from_ids(ids.iter().map(|id| id.to_string())),
+        );
+        ctx.load_script(script).unwrap();
+        ctx.call_init().unwrap().unwrap()
+    };
+    assert_eq!(run(&[])["granted"], false);
+    let state = run(&["sound-theme.read"]);
+    assert_eq!(
+        (&state["sound"], &state["text"], &state["relative"]),
+        (&true.into(), &false.into(), &false.into())
+    );
+    std::fs::remove_dir_all(&root).unwrap();
 }
 
 /// Grants of a shipped manifest, with `program` replaced by a stand-in.

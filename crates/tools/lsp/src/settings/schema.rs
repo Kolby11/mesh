@@ -252,13 +252,10 @@ fn doc_for(path: &str) -> &'static str {
         }
 
         // shell.sounds
-        "shell.sounds" => "Paths to sound files played on shell events.",
-        "shell.sounds.startup" => "Played when the shell starts.",
-        "shell.sounds.shutdown" => "Played when the shell exits.",
-        "shell.sounds.device_connected" => "Played when a device is connected.",
-        "shell.sounds.device_disconnected" => "Played when a device is disconnected.",
-        "shell.sounds.error" => "Played on an error notification.",
-        "shell.sounds.notification" => "Played on a notification.",
+        "shell.sounds" => "Sound theme selection (spec 13).",
+        "shell.sounds.theme" => {
+            "Sound theme: a sound-pack module id or an XDG sound-theme id. Absent follows the active theme and the profile."
+        }
 
         // shell.keyboard
         "shell.keyboard" => "Keyboard activation keys and per-surface shortcuts (spec 10).",

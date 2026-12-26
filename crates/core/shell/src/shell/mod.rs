@@ -98,6 +98,7 @@ pub mod harness;
 mod ipc;
 mod module_config;
 mod module_health;
+mod observation;
 mod output_placement;
 mod package;
 mod profile;
@@ -1092,6 +1093,7 @@ struct BackendRuntimeSlot {
     settings_tx: tokio::sync::watch::Sender<serde_json::Value>,
     task: AbortHandle,
     tasks: Option<BackendRuntimeTasks>,
+    observer: Option<observation::ServiceObserver>,
 }
 
 /// Retained handles for the service and event bridge tasks belonging to one

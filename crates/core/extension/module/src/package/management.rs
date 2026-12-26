@@ -342,6 +342,7 @@ impl UninstallPlan {
                     &mut resources.icons,
                     &mut resources.fonts,
                     &mut resources.languages,
+                    &mut resources.sounds,
                 ]
                 .into_iter()
                 .flatten()

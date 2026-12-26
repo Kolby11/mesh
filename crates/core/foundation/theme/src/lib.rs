@@ -656,7 +656,8 @@ pub struct ThemeModeDescriptor {
 
 /// Resources a theme pack is designed around, in preference order. Each list
 /// names exact host resources (fontconfig families, XDG icon-theme ids or icon
-/// pack ids); selecting the theme adopts the first one installed. Packs that
+/// pack ids, sound-pack module ids or XDG sound-theme ids); selecting the theme
+/// adopts the first one installed. Packs that
 /// recommend nothing leave the user's font and icon choices untouched.
 ///
 /// `composition` names the composition module the theme is designed for. It is
@@ -668,6 +669,10 @@ pub struct ThemeRecommendations {
     pub fonts: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub icons: Vec<String>,
+    /// Followed while the theme is active and the user picked no sound theme;
+    /// unlike fonts and icons, selecting the theme writes no setting.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sounds: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub composition: Option<String>,
     /// Whether the compositor's glass plugin should draw behind MESH layer
@@ -680,6 +685,7 @@ impl ThemeRecommendations {
     pub fn is_empty(&self) -> bool {
         self.fonts.is_empty()
             && self.icons.is_empty()
+            && self.sounds.is_empty()
             && self.composition.is_none()
             && self.compositor_glass.is_none()
     }
@@ -803,7 +809,11 @@ impl ThemePackDescriptor {
         mut self,
         recommends: ThemeRecommendations,
     ) -> Result<Self, String> {
-        for (kind, entries) in [("font", &recommends.fonts), ("icon", &recommends.icons)] {
+        for (kind, entries) in [
+            ("font", &recommends.fonts),
+            ("icon", &recommends.icons),
+            ("sound", &recommends.sounds),
+        ] {
             if entries.iter().any(|entry| entry.trim().is_empty()) {
                 return Err(format!(
                     "theme {} recommends an empty {kind} resource",

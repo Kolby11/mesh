@@ -118,6 +118,8 @@ pub(in crate::shell) struct BackendLaunchCandidate {
     pub(in crate::shell) command_registry: Option<mesh_core_scripting::BackendCommandRegistry>,
     pub(in crate::shell) event_registry: Option<mesh_core_scripting::BackendEventRegistry>,
     pub(in crate::shell) demand: mesh_core_module::manifest::ProviderDemand,
+    /// Interfaces whose state and events reach `on_service_event`.
+    pub(in crate::shell) observes: Vec<super::observation::ObservedInterface>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

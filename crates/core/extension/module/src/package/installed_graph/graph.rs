@@ -379,6 +379,7 @@ struct InstalledInventory {
     layout_entrypoint: Option<ResolvedLayoutEntrypoint>,
     icon_pack_chain: Vec<String>,
     font_pack_chain: Vec<String>,
+    sound_pack_chain: Vec<String>,
     language_pack_chain: Vec<String>,
     /// The closed host catalog plus the service permissions valid interface
     /// contracts declare. Activation resolves grants against this.
@@ -435,6 +436,7 @@ pub struct CompositionContext {
     /// selects no packs.
     pub icon_pack_chain: Option<Vec<String>>,
     pub font_pack_chain: Option<Vec<String>>,
+    pub sound_pack_chain: Option<Vec<String>>,
     pub language_pack_chain: Option<Vec<String>>,
     /// The composition module the active profile instantiates. Its closure
     /// must contain a module able to switch profiles.
@@ -1033,6 +1035,12 @@ impl InstalledModuleGraph {
             ModuleKind::FontPack,
             "font-pack",
         )?;
+        let sound_pack_chain = select_resource_chain(
+            composition.sound_pack_chain,
+            &graph_modules,
+            ModuleKind::SoundPack,
+            "sound-pack",
+        )?;
         let language_pack_chain = select_resource_chain(
             composition.language_pack_chain,
             &graph_modules,
@@ -1324,6 +1332,7 @@ impl InstalledModuleGraph {
                 layout_entrypoint,
                 icon_pack_chain,
                 font_pack_chain,
+                sound_pack_chain,
                 language_pack_chain,
                 capability_catalog,
             }),
@@ -1618,6 +1627,13 @@ impl InstalledModuleGraph {
                 "fonts: {} -> {}",
                 self.inventory.font_pack_chain.join(","),
                 next.inventory.font_pack_chain.join(",")
+            ));
+        }
+        if self.inventory.sound_pack_chain != next.inventory.sound_pack_chain {
+            diff.profile_effects.push(format!(
+                "sounds: {} -> {}",
+                self.inventory.sound_pack_chain.join(","),
+                next.inventory.sound_pack_chain.join(",")
             ));
         }
         if self.inventory.language_pack_chain != next.inventory.language_pack_chain {
@@ -2076,6 +2092,10 @@ impl InstalledModuleGraph {
 
     pub fn font_pack_chain(&self) -> &[String] {
         &self.inventory.font_pack_chain
+    }
+
+    pub fn sound_pack_chain(&self) -> &[String] {
+        &self.inventory.sound_pack_chain
     }
 
     pub fn contributed_libraries(&self) -> &[ContributedLibrary] {

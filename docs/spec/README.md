@@ -49,6 +49,7 @@ replaceable UI from core-owned settings/storage and management mechanisms.
 | [10 — Keyboard](10-keyboard.md) | Focus traversal, activation keys, keybind contributions, `keyboard_mode` |
 | [11 — Automation IPC](11-automation-ipc.md) | Capability-gated IPC: semantic tree, element actions, surfaces, settings |
 | [12 — MCP for LLMs](12-mcp.md) | The thin `mesh-mcp` binary over the automation IPC |
+| [13 — Sounds](13-sounds.md) | Sound cues, sound-pack modules, resolution chain, the `mesh.sounds` provider and when it plays |
 
 ## How the parts compose
 
@@ -63,7 +64,7 @@ replaceable UI from core-owned settings/storage and management mechanisms.
         ▼          ▼          ▼           ▼             ▼
    interfaces   resource    .mesh      keybinds     capabilities
    + providers   packs    components     (10)          (01)
-      (01)     (05,06,07)  + props (03)
+      (01)   (05,06,07,13)  + props (03)
         │          │          │
         │          │          ▼
         │          │     <props> ──► prop() CSS · props.* Lua · settings rows (08)

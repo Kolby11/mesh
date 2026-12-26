@@ -113,7 +113,7 @@ overrides. Dependency installs never create roots.
 | `frontend` | Add/re-enable one active `#default` root instance. |
 | `backend` | Select only when it is the sole provider required by the profile; a second provider stays available and inactive. |
 | `component`, `interface`, `library` | Make available to dependency resolution; no independent enabled state. |
-| `theme`, `icon-pack`, `font-pack`, `language-pack` | Make available; applying/reordering a resource is a separate explicit action. |
+| `theme`, `icon-pack`, `font-pack`, `sound-pack`, `language-pack` | Make available; applying/reordering a resource is a separate explicit action. |
 
 Modules requiring unapproved elevated/high capabilities are never activated.
 The package service stages source, validates the candidate graph and capability

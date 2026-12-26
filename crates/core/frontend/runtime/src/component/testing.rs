@@ -297,6 +297,16 @@ pub fn audio_network_catalog() -> InterfaceCatalog {
                 state_binding: None,
             },
             InterfaceMethod {
+                name: "set_sound_theme".into(),
+                args: vec![InterfaceArgument {
+                    name: "theme_id".into(),
+                    arg_type: "string".into(),
+                }],
+                returns: Some("Result".into()),
+                coalesce: false.into(),
+                state_binding: None,
+            },
+            InterfaceMethod {
                 name: "set_font_family".into(),
                 args: vec![InterfaceArgument {
                     name: "family".into(),

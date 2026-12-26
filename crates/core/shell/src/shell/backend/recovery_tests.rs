@@ -69,6 +69,7 @@ fn audio_slot(
             settings_tx: tokio::sync::watch::channel(serde_json::json!({})).0,
             task: task.abort_handle(),
             tasks: None,
+            observer: None,
         },
         command_rx,
     )
@@ -264,44 +265,73 @@ fn a_ready_provider_waits_for_an_unrelated_durable_write() {
     assert_eq!(saved_provider(&graph_path), PROVIDER);
 }
 
-#[test]
-fn the_startup_sound_plays_once_when_audio_becomes_ready() {
-    let runtime = Runtime::new().unwrap();
-    let mut shell = audio_shell();
-    shell.settings.sounds.startup = Some("/usr/share/mesh/sounds/startup.wav".into());
-    shell.core.startup_sound_until = Some(Instant::now() + STARTUP_SOUND_WINDOW);
+const SOUNDS: &str = "mesh.sounds";
 
-    for expected in [1, 0] {
-        let (slot, mut commands) = audio_slot(&runtime, PROVIDER);
-        shell.stage_backend_runtime_activation(AUDIO.into(), slot);
-        report(&mut shell, PROVIDER, "running");
-        assert!(commands.try_recv().is_err(), "audio is not ready yet");
-        publish_percent(&mut shell, 40.0);
-        let mut played = 0;
-        while let Ok(command) = commands.try_recv() {
-            assert_eq!(command.command, "play_sound");
-            assert_eq!(
-                command.payload["path"],
-                "/usr/share/mesh/sounds/startup.wav"
-            );
-            played += 1;
-        }
-        assert_eq!(played, expected);
-        shell.stop_backend_runtime(AUDIO);
+/// Start a sounds provider and return the cues the shell asked it to play once
+/// it published its first state.
+fn cues_after_sounds_start(shell: &mut Shell, runtime: &Runtime) -> Vec<serde_json::Value> {
+    let contract = serde_json::json!({
+        "state": { "available": "boolean" },
+        "methods": { "play": "(cue: string) -> Result" },
+        "capabilities": { "methods": { "play": ["service.sounds.play"] } }
+    });
+    let mut catalog = shell.interfaces.resolved_catalog().to_builder();
+    catalog.register_contract(
+        mesh_core_service::parse_compiled_contract(SOUNDS, "2.0", &contract)
+            .unwrap()
+            .to_interface_contract(),
+    );
+    shell.interfaces.publish(catalog);
+    let (mut slot, mut commands) = audio_slot(runtime, PROVIDER);
+    slot.interface = SOUNDS.into();
+    shell.stage_backend_runtime_activation(SOUNDS.into(), slot);
+    shell.handle_backend_lifecycle(
+        SOUNDS.into(),
+        PROVIDER.into(),
+        "runtime".into(),
+        "running".into(),
+        "test reported running".into(),
+    );
+    assert!(commands.try_recv().is_err(), "sounds are not ready yet");
+    shell
+        .handle_shell_message(
+            &mut VecDeque::new(),
+            ShellMessage::BackendServiceUpdate {
+                interface: SOUNDS.into(),
+                provider_id: PROVIDER.into(),
+                identity: BackendIdentity::default(),
+                event: ServiceEvent::Updated {
+                    service: SOUNDS.into(),
+                    source_module: PROVIDER.into(),
+                    payload: serde_json::json!({ "available": true }),
+                },
+            },
+        )
+        .unwrap();
+    let mut cues = Vec::new();
+    while let Ok(command) = commands.try_recv() {
+        assert_eq!(command.command, "play");
+        cues.push(command.payload["cue"].clone());
     }
+    cues
 }
 
 #[test]
-fn the_startup_sound_is_skipped_when_audio_is_late() {
+fn the_login_cue_plays_once_when_sounds_become_ready() {
     let runtime = Runtime::new().unwrap();
     let mut shell = audio_shell();
-    shell.settings.sounds.startup = Some("/usr/share/mesh/sounds/startup.wav".into());
+    shell.core.startup_sound_until = Some(Instant::now() + STARTUP_SOUND_WINDOW);
+    assert_eq!(cues_after_sounds_start(&mut shell, &runtime), ["desktop-login"]);
+    shell.stop_backend_runtime(SOUNDS);
+    assert!(cues_after_sounds_start(&mut shell, &runtime).is_empty());
+}
+
+#[test]
+fn the_login_cue_is_skipped_when_sounds_are_late() {
+    let runtime = Runtime::new().unwrap();
+    let mut shell = audio_shell();
     shell.core.startup_sound_until = Some(Instant::now());
-    let (slot, mut commands) = audio_slot(&runtime, PROVIDER);
-    shell.stage_backend_runtime_activation(AUDIO.into(), slot);
-    report(&mut shell, PROVIDER, "running");
-    publish_percent(&mut shell, 40.0);
-    assert!(commands.try_recv().is_err());
+    assert!(cues_after_sounds_start(&mut shell, &runtime).is_empty());
 }
 
 #[test]

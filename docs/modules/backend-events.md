@@ -416,3 +416,25 @@ locally so providers can select compositor-specific socket or polling fallbacks.
 `state` (bitfield: 1 active, 2 urgent, 4 hidden), `removed`, and a
 manager-wide `done` that delimits each batch. At most 1,024 handles are
 tracked per connection.
+
+## Observing other services
+
+A provider can react to another service without polling it. List the interface
+in `mesh.uses.interfaces` or `optionalInterfaces`, take its
+`service.<name>.read` capability, and define `on_service_event(self, event)`:
+
+| `event.type` | Fields |
+| --- | --- |
+| `"state"` | `interface`, `state` (the whole state), `baseline` |
+| `"event"` | `interface`, `name`, `payload` |
+
+`baseline` is true for a state that says where things stand rather than what
+just happened: the first one, the first after the service's provider changed,
+and the first after its polling resumed. Compare other states with the previous
+one to find the change.
+
+Observing creates no demand, so a `"consumers"` provider that nothing shows
+stays paused. States that arrive faster than the hook runs are replaced by the
+newest; events keep their order, and past 64 waiting entries the oldest go. The hook runs one observation at a time, so
+start slow work with `task.spawn`. An interface without the read capability is
+not delivered.

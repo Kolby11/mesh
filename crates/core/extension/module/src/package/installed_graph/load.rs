@@ -386,6 +386,7 @@ fn load_installed_module_graph_with(
         composition.icon_pack_chain = Some(resolved.spec.resources.icons().to_vec());
         composition.font_pack_chain = Some(resolved.spec.resources.fonts().to_vec());
         composition.language_pack_chain = Some(resolved.spec.resources.languages().to_vec());
+        composition.sound_pack_chain = Some(resolved.spec.resources.sounds().to_vec());
         // A node-slot placement is meaningful only while its host root is
         // active. Orphaned overrides remain in the profile for diagnostics,
         // but must not pull their contributed modules into the activation

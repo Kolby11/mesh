@@ -2630,6 +2630,7 @@ dependencies = [
  "mesh-core-files",
  "mesh-core-icon",
  "mesh-core-locale",
+ "mesh-core-resources",
  "mesh-core-service",
  "mesh-core-surface-policy",
  "mesh-core-theme",

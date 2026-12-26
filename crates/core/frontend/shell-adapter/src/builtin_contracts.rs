@@ -113,6 +113,7 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
             ("set_theme", &[("theme_id", "string"), ("scope", "string?")]),
             ("set_mode", &[("mode", "string")]),
             ("set_icon_theme", &[("theme_id", "string")]),
+            ("set_sound_theme", &[("theme_id", "string")]),
             ("set_font_family", &[("family", "string")]),
             ("set_font_size", &[("size", "int")]),
             ("set_shell_scale", &[("scale", "int")]),

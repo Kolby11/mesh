@@ -99,6 +99,7 @@ pub fn manifest_field_names(root_graph: bool, path: &[&str]) -> Option<Vec<&'sta
             ["mesh", "implements", "*"] => names::<MeshProvidesDeclaration>(),
             ["mesh", "fonts"] => names::<crate::manifest::FontsSection>(),
             ["mesh", "font_pack"] => names::<crate::manifest::FontPackSection>(),
+            ["mesh", "sound_pack"] => names::<crate::manifest::SoundPackSection>(),
             ["mesh", "icons"] => names::<crate::manifest::IconsSection>(),
             ["mesh", "surface"] => names::<crate::manifest::SurfaceLayoutSection>(),
             _ => return None,

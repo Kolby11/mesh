@@ -55,7 +55,7 @@ frontend-shell-adapter -> frontend-abi + capability + config + debug + diagnosti
 animation -> elements
 interaction -> elements + module
 surface-config -> component + module + wayland + config + surface-policy
-module -> surface-policy + icon
+module -> surface-policy + icon + resources
 icon -> resources
 theme + locale + resources -> files
 presentation -> render + surface-policy

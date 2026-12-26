@@ -411,6 +411,8 @@ pub struct MeshModuleSection {
     pub icon_pack: Option<manifest::IconPackSection>,
     #[serde(default)]
     pub font_pack: Option<manifest::FontPackSection>,
+    #[serde(default)]
+    pub sound_pack: Option<manifest::SoundPackSection>,
     #[serde(default, rename = "iconRequirements")]
     pub icon_requirements: manifest::IconRequirementsSection,
     #[serde(default)]
@@ -896,6 +898,22 @@ impl MeshModuleSection {
                 }
             }
         }
+        match (&self.sound_pack, self.kind) {
+            (Some(sound_pack), ModuleKind::SoundPack) => sound_pack
+                .validate()
+                .map_err(ModuleManifestError::Validation)?,
+            (Some(_), _) => {
+                return Err(ModuleManifestError::Validation(
+                    "mesh.sound_pack is only supported for sound-pack modules".into(),
+                ));
+            }
+            (None, ModuleKind::SoundPack) => {
+                return Err(ModuleManifestError::Validation(
+                    "sound-pack modules must declare mesh.sound_pack".into(),
+                ));
+            }
+            (None, _) => {}
+        }
         if !self.contributes.icons.is_empty() && self.kind != ModuleKind::IconPack {
             return Err(ModuleManifestError::Validation(
                 "mesh.contributes.icons is only supported for icon-pack modules".into(),
@@ -1161,6 +1179,7 @@ pub enum ModuleKind {
     Theme,
     IconPack,
     FontPack,
+    SoundPack,
     LanguagePack,
     Interface,
     Library,
@@ -1185,6 +1204,7 @@ impl From<ModuleType> for ModuleKind {
             ModuleType::Theme => Self::Theme,
             ModuleType::IconPack => Self::IconPack,
             ModuleType::FontPack => Self::FontPack,
+            ModuleType::SoundPack => Self::SoundPack,
             ModuleType::LanguagePack => Self::LanguagePack,
             ModuleType::Interface => Self::Interface,
             ModuleType::Library => Self::Library,
@@ -1210,6 +1230,7 @@ impl MeshModuleSection {
             ModuleKind::Theme => ModuleType::Theme,
             ModuleKind::IconPack => ModuleType::IconPack,
             ModuleKind::FontPack => ModuleType::FontPack,
+            ModuleKind::SoundPack => ModuleType::SoundPack,
             ModuleKind::LanguagePack => ModuleType::LanguagePack,
             ModuleKind::Interface => ModuleType::Interface,
             ModuleKind::Library => ModuleType::Library,

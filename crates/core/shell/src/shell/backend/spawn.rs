@@ -5,29 +5,40 @@ use super::{BackendLaunchCandidate, BackendLifecycleStatusRecord, BackendRuntime
 /// `__shell` key holding the resolved theme tokens for `theme.read` providers.
 const AMBIENT_THEME_TOKENS: &str = "theme_tokens";
 
-/// The theme and locale every backend sees as `__shell`, with the token map
-/// only for `theme.read` providers.
-fn ambient_shell_context(
-    theme: &mesh_core_theme::ThemeEngine,
-    locale: &str,
-    reads_theme: bool,
-) -> serde_json::Value {
+/// `__shell` key holding the resolved cue table for `sound-theme.read`
+/// providers.
+const AMBIENT_SOUND_THEME: &str = "sound_theme";
+
+/// The theme and locale every backend sees as `__shell`. What needs a
+/// capability is added by [`grant_ambient`].
+fn ambient_shell_context(theme: &mesh_core_theme::ThemeEngine, locale: &str) -> serde_json::Value {
     let snapshot = theme.active_snapshot();
     // Keep the ambient context generic and scalar. Providers receive the same
     // explicit render metadata as the renderer, without being allowed to
     // author the committed theme snapshot.
-    let mut ambient = serde_json::json!({
+    serde_json::json!({
         "theme": theme.active().id,
         "locale": locale,
         "theme_mode": snapshot.mode,
         "theme_color_scheme": snapshot.color_scheme,
         "theme_contrast": snapshot.contrast,
         "theme_is_dark": snapshot.color_scheme.eq_ignore_ascii_case("dark"),
-    });
-    if reads_theme && let Some(fields) = ambient.as_object_mut() {
-        fields.insert(AMBIENT_THEME_TOKENS.into(), serde_json::json!(snapshot.tokens));
+    })
+}
+
+fn grant_ambient(
+    ambient: &mut serde_json::Value,
+    tokens: Option<serde_json::Value>,
+    sound_theme: Option<serde_json::Value>,
+) {
+    for (key, value) in [
+        (AMBIENT_THEME_TOKENS, tokens),
+        (AMBIENT_SOUND_THEME, sound_theme),
+    ] {
+        if let Some(value) = value {
+            ambient[key] = value;
+        }
     }
-    ambient
 }
 
 impl Shell {
@@ -123,25 +134,36 @@ impl Shell {
     /// via `mesh.config().__shell`. This is deliberately service-agnostic —
     /// core never injects per-interface values. A provider granted
     /// `theme.read` also receives the resolved theme tokens as
-    /// `__shell.theme_tokens`.
+    /// `__shell.theme_tokens`, and one granted `sound-theme.read` the resolved
+    /// cues as `__shell.sound_theme`.
     pub(in crate::shell) fn apply_shell_runtime_settings(
         &self,
         candidate: &mut BackendLaunchCandidate,
     ) {
-        Self::apply_ambient_settings(candidate, &self.theme, self.locale.current());
+        self.apply_ambient_settings(candidate, &self.theme, self.locale.current());
     }
 
     /// [`Self::apply_shell_runtime_settings`] for a candidate activation,
-    /// whose theme and locale are not committed yet.
+    /// whose theme and locale are not committed yet. The sound theme is the
+    /// committed one; [`Self::refresh_backend_ambient_context`] replaces it
+    /// once the candidate commits.
     pub(in crate::shell) fn apply_ambient_settings(
+        &self,
         candidate: &mut BackendLaunchCandidate,
         theme: &mesh_core_theme::ThemeEngine,
         locale: &str,
     ) {
-        let reads_theme = candidate
-            .capabilities
-            .is_granted(&mesh_core_capability::Capability::new("theme.read"));
-        let ambient = ambient_shell_context(theme, locale, reads_theme);
+        let granted = |id: &str| {
+            candidate
+                .capabilities
+                .is_granted(&mesh_core_capability::Capability::new(id))
+        };
+        let mut ambient = ambient_shell_context(theme, locale);
+        grant_ambient(
+            &mut ambient,
+            granted("theme.read").then(|| serde_json::json!(theme.active_snapshot().tokens)),
+            granted("sound-theme.read").then(|| self.ambient_sound_theme()),
+        );
         if let Some(settings) = candidate.settings.as_object_mut() {
             settings.insert("__shell".to_string(), ambient);
         } else {
@@ -149,28 +171,67 @@ impl Shell {
         }
     }
 
+    /// The sound theme in effect and the file and gain of every cue it
+    /// resolves.
+    fn ambient_sound_theme(&self) -> serde_json::Value {
+        let sounds = &self.resource_snapshot.sounds;
+        let preferred = self.preferred_sound_themes();
+        let active = sounds.effective_chain(&preferred).into_iter().next();
+        let label = active.as_ref().and_then(|id| {
+            sounds.themes().into_iter().find(|theme| &theme.id == id).map(|theme| theme.name)
+        });
+        let cues = sounds
+            .table(&preferred)
+            .into_iter()
+            .map(|(name, sound)| (name, serde_json::json!({ "path": sound.path, "gain": sound.gain })))
+            .collect::<serde_json::Map<_, _>>();
+        serde_json::json!({ "id": active, "label": label, "cues": cues })
+    }
+
+    /// Sound themes asked before the profile's chain: the user's pick, then
+    /// what the active theme recommends.
+    pub(in crate::shell) fn preferred_sound_themes(&self) -> Vec<&str> {
+        let recommended = self
+            .installed_module_graph
+            .as_ref()
+            .and_then(|graph| graph.theme_catalog().get(&self.theme.active().id))
+            .into_iter()
+            .flat_map(|descriptor| &descriptor.recommends.sounds);
+        self.settings.sounds.theme.iter().chain(recommended).map(String::as_str).collect()
+    }
+
     /// Hands running backends the committed ambient context after a profile
-    /// switch kept them or the theme changed. A generation keeps the token
-    /// projection it was granted at launch.
+    /// switch kept them or the theme or sound theme changed. A generation
+    /// keeps the projections it was granted at launch.
     pub(in crate::shell) fn refresh_backend_ambient_context(&self) {
-        let locale = self.locale.current();
-        let base = ambient_shell_context(&self.theme, locale, false);
-        let with_tokens =
-            std::cell::LazyCell::new(|| ambient_shell_context(&self.theme, locale, true));
-        for slot in self.backend_runtimes.values() {
+        let base = ambient_shell_context(&self.theme, self.locale.current());
+        let tokens = std::cell::LazyCell::new(|| {
+            serde_json::json!(self.theme.active_snapshot().tokens)
+        });
+        let sound_theme = std::cell::LazyCell::new(|| self.ambient_sound_theme());
+        for slot in self
+            .backend_runtimes
+            .values()
+            .chain(self.pending_backend_runtimes.values().map(|pending| &pending.slot))
+        {
             slot.settings_tx.send_if_modified(|current| {
-                let reads_theme = current
-                    .get("__shell")
-                    .is_some_and(|shell| shell.get(AMBIENT_THEME_TOKENS).is_some());
-                let ambient = if reads_theme { &*with_tokens } else { &base };
-                if current.get("__shell") == Some(ambient) {
+                let granted = |key: &str| {
+                    current.get("__shell").is_some_and(|shell| shell.get(key).is_some())
+                };
+                let mut ambient = base.clone();
+                grant_ambient(
+                    &mut ambient,
+                    granted(AMBIENT_THEME_TOKENS).then(|| tokens.clone()),
+                    granted(AMBIENT_SOUND_THEME).then(|| sound_theme.clone()),
+                );
+                if current.get("__shell") == Some(&ambient) {
                     return false;
                 }
                 match current.as_object_mut() {
                     Some(fields) => {
-                        fields.insert("__shell".into(), ambient.clone());
+                        fields.insert("__shell".into(), ambient);
                     }
-                    None => *current = serde_json::json!({ "__shell": ambient.clone() }),
+                    None => *current = serde_json::json!({ "__shell": ambient }),
                 }
                 true
             });
@@ -451,6 +512,11 @@ impl Shell {
         let (settings_tx, settings_rx) = tokio::sync::watch::channel(candidate.settings);
         let demand = (candidate.demand == mesh_core_module::manifest::ProviderDemand::Consumers)
             .then(|| self.service_demand_receiver(&interface));
+        let observer = (!candidate.observes.is_empty())
+            .then(|| crate::shell::observation::ServiceObserver::new(candidate.observes));
+        if let Some(observer) = &observer {
+            self.seed_service_observer(observer);
+        }
         let task = runtime.spawn(
             mesh_core_backend::spawn_backend_service_with_demand(
                 candidate.module_id,
@@ -467,6 +533,7 @@ impl Shell {
                 identity,
                 identity_handle,
                 demand,
+                observer.as_ref().map(|observer| observer.inbox()),
             ),
         );
         BackendRuntimeSlot {
@@ -479,6 +546,7 @@ impl Shell {
             settings_tx,
             task: task.abort_handle(),
             tasks: Some(BackendRuntimeTasks::new(task, bridge_task)),
+            observer,
         }
     }
 }

@@ -115,14 +115,7 @@ pub const SHELL_SETTINGS_FIELDS: &[FieldSpec] = &[
     ),
     FieldSpec::new(
         "sounds",
-        FieldKind::Section(&[
-            FieldSpec::new("startup", FieldKind::Str),
-            FieldSpec::new("shutdown", FieldKind::Str),
-            FieldSpec::new("device_connected", FieldKind::Str),
-            FieldSpec::new("device_disconnected", FieldKind::Str),
-            FieldSpec::new("error", FieldKind::Str),
-            FieldSpec::new("notification", FieldKind::Str),
-        ]),
+        FieldKind::Section(&[FieldSpec::new("theme", FieldKind::Str)]),
     ),
     FieldSpec::new(
         "keyboard",
@@ -352,22 +345,14 @@ pub struct SurfaceShortcutOverride {
     pub key: Option<String>,
 }
 
-/// Sound files for shell events, absolute or relative to the data directory,
-/// played through `mesh.audio.play_sound`. `None` silences the event.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+/// `shell.sounds` (docs/spec/13-sounds.md). Whether and how loudly cues play
+/// belongs to the provider of `mesh.sounds`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct ShellSounds {
-    #[serde(default)]
-    pub startup: Option<String>,
-    #[serde(default)]
-    pub shutdown: Option<String>,
-    #[serde(default)]
-    pub device_connected: Option<String>,
-    #[serde(default)]
-    pub device_disconnected: Option<String>,
-    #[serde(default)]
-    pub error: Option<String>,
-    #[serde(default)]
-    pub notification: Option<String>,
+    /// The user's sound theme: a sound-pack module id or an XDG sound-theme
+    /// id. `None` follows the active theme and the profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

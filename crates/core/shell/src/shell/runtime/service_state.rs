@@ -647,6 +647,7 @@ impl Shell {
         stored: Option<std::sync::Arc<serde_json::Value>>,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         self.rebuild_service_delivery_index_if_needed();
+        self.forward_to_service_observers(event, stored.as_ref());
         let mut requests = VecDeque::new();
         let mut component_failures = Vec::new();
         match event {

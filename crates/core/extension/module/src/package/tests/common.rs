@@ -153,6 +153,7 @@ pub(super) fn loaded_module(
                 fonts: None,
                 icon_pack: None,
                 font_pack: None,
+                sound_pack: None,
                 icon_requirements: crate::manifest::IconRequirementsSection::default(),
                 accessibility: None,
                 surface: None,

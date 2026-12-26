@@ -425,6 +425,7 @@ fn merge_spec(base: &mut CompositionSpec, overlay: &CompositionSpec) {
         (&mut base.resources.icons, &overlay.resources.icons),
         (&mut base.resources.fonts, &overlay.resources.fonts),
         (&mut base.resources.languages, &overlay.resources.languages),
+        (&mut base.resources.sounds, &overlay.resources.sounds),
     ] {
         if chain.is_some() {
             target.clone_from(chain);

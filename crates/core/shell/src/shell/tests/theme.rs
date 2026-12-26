@@ -569,6 +569,7 @@ fn shell_theme_backend_candidate_receives_resolved_active_theme_setting() {
         command_registry: None,
         event_registry: None,
         demand: Default::default(),
+        observes: Vec::new(),
     };
 
     shell.apply_shell_runtime_settings(&mut candidate);
@@ -602,6 +603,7 @@ fn shell_theme_fallback_backend_restart_keeps_latest_state_on_resolved_theme() {
         command_registry: None,
         event_registry: None,
         demand: Default::default(),
+        observes: Vec::new(),
     };
     shell.apply_shell_runtime_settings(&mut candidate);
     let current_theme = candidate
@@ -2331,4 +2333,60 @@ mounted_token = "initial-mount"
         shell.render_components().unwrap();
     }
     assert_eq!(card_width(&shell), 64.0);
+}
+
+#[test]
+fn sounds_follow_the_theme_until_the_user_chooses_a_sound_theme() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    fs::write(dir.path().join("theme.css"), ":root { }").unwrap();
+    let mut shell = Shell::new();
+    shell.installed_module_graph = Some(graph_with_theme_recommending(
+        dir.path(),
+        "glassy",
+        "theme.css",
+        r#"{"sounds":["@test/missing","@test/glass"]}"#,
+    ));
+    let pack = |id: &str| mesh_core_resources::SoundPackBindings {
+        module_id: format!("@test/{id}"),
+        pack_id: id.into(),
+        label: id.into(),
+        inherits: None,
+        cues: [(
+            "notification".to_owned(),
+            mesh_core_resources::SoundBinding {
+                target: mesh_core_resources::SoundTarget::File(format!("/{id}/ping.oga").into()),
+                gain: 1.0,
+            },
+        )]
+        .into(),
+    };
+    Arc::make_mut(&mut shell.resource_snapshot).sounds = mesh_core_resources::SoundRegistry::new(
+        vec![pack("calm"), pack("glass"), pack("wood")],
+        vec!["@test/calm".into()],
+        Vec::new(),
+    );
+    let state = |shell: &Shell| {
+        let resources =
+            &shell.latest_service_state["mesh.theme"].state["system_resources"];
+        (
+            resources["sound_theme"].clone(),
+            resources["active_sound_theme"].clone(),
+        )
+    };
+
+    shell
+        .apply_set_theme("@mesh/test-theme:glassy", None)
+        .unwrap();
+    assert_eq!(shell.settings.sounds.theme, None, "following writes nothing");
+    assert_eq!(state(&shell), (serde_json::Value::Null, "@test/glass".into()));
+
+    shell.apply_set_sound_theme("@test/wood").unwrap();
+    assert_eq!(state(&shell), ("@test/wood".into(), "@test/wood".into()));
+
+    shell.apply_set_sound_theme("@test/unknown").unwrap();
+    assert_eq!(shell.settings.sounds.theme.as_deref(), Some("@test/wood"));
+
+    shell.apply_set_sound_theme("").unwrap();
+    assert_eq!(state(&shell), (serde_json::Value::Null, "@test/glass".into()));
 }

@@ -314,6 +314,11 @@ incarnation before they reach the shell. A shared bound applies to backend
 messages through the final inbox. Ordered results and events apply backpressure
 and keep their position between state publications. Frontend delivery shares
 the admitted payload and its fingerprint across surfaces and Luau runtimes.
+A backend that observes other interfaces receives their states and events
+through a bounded queue of its own: the newest state per interface, and events
+in order. Observing adds no demand. `mesh.sounds` uses it to turn events into
+sounds in one place, whichever surfaces are shown; the shell resolves the sound
+theme and passes the provider each cue's file. See [13](../spec/13-sounds.md).
 Hidden surfaces, which do not paint, run the effects of a turn's updates once
 before that turn's requests; updates published by a request settle at once, so
 their reactions stay in its causal chain.

@@ -410,6 +410,7 @@ pub(super) fn backend_runtime_slot(
             settings_tx: tokio::sync::watch::channel(serde_json::json!({})).0,
             task: task.abort_handle(),
             tasks: None,
+            observer: None,
         },
         command_rx,
     )

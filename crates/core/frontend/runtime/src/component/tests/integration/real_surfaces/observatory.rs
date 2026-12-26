@@ -2,43 +2,34 @@ use super::*;
 use crate::component::testing::glass::{GlassCatalog, root, update};
 
 #[test]
-fn glass_notification_cue_respects_silent_events_and_installed_sounds() {
+fn a_notification_surface_leaves_the_sound_to_the_sounds_provider() {
     let catalog = GlassCatalog::with_extra_modules(&["glass-notifications"]);
     let mut surface = catalog.mount("glass-notifications");
-    let theme = default_theme();
     surface
         .paint_raster(
-            &theme,
+            &default_theme(),
             SurfaceExtent::unpadded(390, 720),
             &mut PixelBuffer::new(390, 720),
             1.0,
         )
         .unwrap();
-    for (cue, silent, expected) in [
-        ("notification", false, 1),
-        ("notification", true, 0),
-        ("confirm", false, 0),
-    ] {
-        update(
-            &mut surface,
-            "mesh.sounds",
-            serde_json::json!({"available":true, "cues":[cue]}),
-        );
-        let mut requests = surface
-            .handle_service_event(&ServiceEvent::InterfaceEvent {
-                service: "mesh.notifications".into(),
-                source_module: "@test/glass-services".into(),
-                name: "PopupShown".into(),
-                payload: serde_json::json!({"id":1, "silent":silent}),
-            })
-            .unwrap();
-        requests.extend(surface.settle_effects_offscreen().unwrap());
-        let plays = requests.iter().filter(|request| matches!(request,
-            CoreRequest::ServiceCall { interface, command, payload, .. }
-            if interface == "mesh.sounds" && command == "play" && payload["cue"] == "notification"
-        )).count();
-        assert_eq!(plays, expected, "{requests:?}");
-    }
+    let mut requests = surface
+        .handle_service_event(&ServiceEvent::InterfaceEvent {
+            service: "mesh.notifications".into(),
+            source_module: "@test/glass-services".into(),
+            name: "PopupShown".into(),
+            payload: serde_json::json!({
+                "id": 1, "silent": false, "dnd": false, "urgency": 1,
+                "category": "", "sound_name": "", "sound_file": "",
+            }),
+        })
+        .unwrap();
+    requests.extend(surface.settle_effects_offscreen().unwrap());
+    assert!(
+        !requests.iter().any(|request| matches!(request,
+            CoreRequest::ServiceCall { interface, .. } if interface == "mesh.sounds")),
+        "{requests:?}"
+    );
 }
 
 #[test]

@@ -347,6 +347,8 @@ pub(super) struct ServiceDemand {
     unsummarized: Vec<String>,
     /// When a service that lost its holders is told so.
     falling: HashMap<String, std::time::Instant>,
+    /// How often each service's demand returned after a pause.
+    resumed: HashMap<String, u64>,
     /// Fingerprint of the inputs the holders were computed from; `None`
     /// before the first computation.
     inputs: Option<u64>,
@@ -394,6 +396,12 @@ impl ServiceDemand {
         self.channels.get(service).map(|channel| *channel.borrow())
     }
 
+    /// Counts the pauses `service`'s provider came back from. What it
+    /// publishes next is a fresh reading, not a change.
+    pub(super) fn resumptions(&self, service: &str) -> u64 {
+        self.resumed.get(service).copied().unwrap_or(0)
+    }
+
     pub(super) fn holders(&self, service: &str) -> Vec<ServiceDemandHolder> {
         let mut holders = self.holders.get(service).cloned().unwrap_or_default();
         holders.extend(self.unsummarized.iter().map(|holder| ServiceDemandHolder {
@@ -418,6 +426,7 @@ impl ServiceDemand {
                 self.falling.remove(service);
                 if wanted && !delivered {
                     channel.send_replace(true);
+                    *self.resumed.entry(service.clone()).or_default() += 1;
                     changes.push((service.clone(), true));
                 }
                 continue;

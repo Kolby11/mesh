@@ -129,6 +129,9 @@ pub struct ProfileResources {
     pub fonts: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub languages: Option<Vec<String>>,
+    /// Sound-pack modules, most preferred first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sounds: Option<Vec<String>>,
     /// How the shell relates to `theme`; `None` means `recommended`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme_binding: Option<ThemeBinding>,
@@ -177,8 +180,17 @@ impl ProfileResources {
         self.languages.as_deref().unwrap_or_default()
     }
 
-    fn chains_mut(&mut self) -> [&mut Option<Vec<String>>; 3] {
-        [&mut self.icons, &mut self.fonts, &mut self.languages]
+    pub fn sounds(&self) -> &[String] {
+        self.sounds.as_deref().unwrap_or_default()
+    }
+
+    fn chains_mut(&mut self) -> [&mut Option<Vec<String>>; 4] {
+        [
+            &mut self.icons,
+            &mut self.fonts,
+            &mut self.languages,
+            &mut self.sounds,
+        ]
     }
 }
 
@@ -362,10 +374,12 @@ impl ShellProfile {
                 .iter()
                 .chain(self.resources.icons())
                 .chain(self.resources.fonts())
-                .chain(self.resources.languages()),
+                .chain(self.resources.languages())
+                .chain(self.resources.sounds()),
             "resources",
         )?;
         validate_unique_ordered_ids("resources.languages", self.resources.languages())?;
+        validate_unique_ordered_ids("resources.sounds", self.resources.sounds())?;
         for (instance_id, slots) in &self.node_slots {
             if instance_id.trim().is_empty() {
                 return Err(ModuleManifestError::Validation(
@@ -530,6 +544,7 @@ impl ShellProfile {
             || self.resources.icons().iter().any(|id| id == module_id)
             || self.resources.fonts().iter().any(|id| id == module_id)
             || self.resources.languages().iter().any(|id| id == module_id)
+            || self.resources.sounds().iter().any(|id| id == module_id)
             || self
                 .node_slots
                 .values()
@@ -763,18 +778,24 @@ impl ShellProfile {
         if let Some(theme) = &activation_spec.resources.theme {
             queue.push_back(theme.clone());
         }
-        // The selected theme is the user's shared choice and follows them
-        // across shells (spec 08 §1.1), so every installed theme stays
+        // The selected theme and sound theme are the user's shared choices and
+        // follow them across shells (spec 08 §1.1), so every installed one stays
         // selectable regardless of what this composition recommends.
         queue.extend(
             manifest_list
                 .iter()
-                .filter(|manifest| manifest.mesh.kind == ModuleKind::Theme)
+                .filter(|manifest| {
+                    matches!(
+                        manifest.mesh.kind,
+                        ModuleKind::Theme | ModuleKind::SoundPack
+                    )
+                })
                 .map(|manifest| manifest.name.clone()),
         );
         queue.extend(activation_spec.resources.icons().iter().cloned());
         queue.extend(activation_spec.resources.fonts().iter().cloned());
         queue.extend(activation_spec.resources.languages().iter().cloned());
+        queue.extend(activation_spec.resources.sounds().iter().cloned());
         for (instance_id, slots) in &activation_spec.node_slots {
             if !is_active_host(instance_id) {
                 continue;

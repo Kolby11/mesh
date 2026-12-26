@@ -96,6 +96,9 @@ pub(in crate::shell) struct ResourceSnapshot {
     pub icon_registry: mesh_core_icon::IconRegistryHandle,
     pub icon_assets: Vec<ResourceAsset>,
     pub font_assets: Vec<ResourceAsset>,
+    pub sounds: mesh_core_resources::SoundRegistry,
+    /// Sounds that sound packs declare and cannot play: module id and reason.
+    pub sound_problems: Vec<(String, String)>,
 }
 
 impl Default for ResourceSnapshot {
@@ -112,6 +115,8 @@ impl Default for ResourceSnapshot {
 
             icon_assets: Vec::new(),
             font_assets: Vec::new(),
+            sounds: Default::default(),
+            sound_problems: Vec::new(),
         }
     }
 }
@@ -122,6 +127,67 @@ pub(in crate::shell) struct PreparedResourceSnapshot {
     pub snapshot: ResourceSnapshot,
     pub explanation: super::resource_explanation::ResourceExplanation,
     pub font_registry: mesh_core_resources::FontRegistry,
+}
+
+/// Bind the cues of one sound pack to files that exist and are sounds. A cue
+/// that does not hold up is reported and left out, so the lookup continues
+/// with the next stand-in or theme.
+fn prepare_sound_pack(
+    module_id: String,
+    root: &std::path::Path,
+    section: mesh_core_module::manifest::SoundPackSection,
+    problems: &mut Vec<(String, String)>,
+) -> mesh_core_resources::SoundPackBindings {
+    use mesh_core_module::manifest::{SoundCue, SoundCueDetail};
+    use mesh_core_resources::{ResourceAssetHandle, SoundBinding, SoundFileError, SoundTarget};
+
+    let mut cues = std::collections::BTreeMap::new();
+    for (name, cue) in section.cues {
+        let detail = match cue {
+            SoundCue::File(file) => SoundCueDetail {
+                file: Some(file),
+                ..Default::default()
+            },
+            SoundCue::Detailed(detail) => detail,
+        };
+        let target = if let Some(file) = &detail.file {
+            let checked = ResourceAssetHandle::new(root, file)
+                .map_err(SoundFileError::from)
+                .and_then(|handle| mesh_core_resources::check_pack_sound(&handle));
+            match checked {
+                Ok(path) => SoundTarget::File(path),
+                Err(error) => {
+                    problems.push((module_id.clone(), format!("cue '{name}': {error}")));
+                    continue;
+                }
+            }
+        } else if let Some(cue) = detail.cue {
+            SoundTarget::Cue(cue)
+        } else if let Some((theme, name)) =
+            detail.host.as_deref().and_then(|host| host.split_once('/'))
+        {
+            SoundTarget::Host {
+                theme: theme.to_owned(),
+                name: name.to_owned(),
+            }
+        } else {
+            SoundTarget::Silent
+        };
+        cues.insert(
+            name,
+            SoundBinding {
+                target,
+                gain: detail.gain.unwrap_or(1.0),
+            },
+        );
+    }
+    mesh_core_resources::SoundPackBindings {
+        module_id,
+        label: section.label.unwrap_or_else(|| section.id.clone()),
+        pack_id: section.id,
+        inherits: section.inherits,
+        cues,
+    }
 }
 
 fn resource_asset_explanation(
@@ -721,6 +787,19 @@ impl Shell {
             font_pack_inputs.push((module_id.clone(), root.to_path_buf(), section));
         }
 
+        let sound_chain = graph.sound_pack_chain().to_vec();
+        let sound_pack_inputs = graph
+            .enabled_modules()
+            .into_iter()
+            .filter_map(|module| {
+                Some((
+                    module.id.clone(),
+                    module.manifest_path.parent()?.to_path_buf(),
+                    module.manifest.mesh.sound_pack.clone()?,
+                ))
+            })
+            .collect::<Vec<_>>();
+
         let mut frontends = Vec::new();
         let mut font_frontends = Vec::new();
         for module in graph.enabled_modules() {
@@ -981,6 +1060,19 @@ impl Shell {
                     });
                 }
 
+                let mut sound_problems = Vec::new();
+                let sound_packs = sound_pack_inputs
+                    .into_iter()
+                    .map(|(module_id, root, section)| {
+                        prepare_sound_pack(module_id, &root, section, &mut sound_problems)
+                    })
+                    .collect();
+                let sounds = mesh_core_resources::SoundRegistry::new(
+                    sound_packs,
+                    sound_chain,
+                    mesh_core_resources::discover_sound_themes(&host_catalog.data_dirs),
+                );
+
                 let explanation = resource_explanation_snapshot(
                     revision,
                     &host_catalog,
@@ -1006,6 +1098,8 @@ impl Shell {
 
                         icon_assets,
                         font_assets,
+                        sounds,
+                        sound_problems,
                     },
                     explanation,
 
@@ -1074,7 +1168,26 @@ impl Shell {
         }
         mesh_core_icon::replace_default_registry(icon_registry);
         self.font_registry = prepared.font_registry.clone();
+        for (module_id, problem) in &prepared.snapshot.sound_problems {
+            if !self
+                .resource_snapshot
+                .sound_problems
+                .iter()
+                .any(|(known, message)| known == module_id && message == problem)
+            {
+                tracing::warn!(%module_id, "sound pack: {problem}");
+                self.diagnostics.record_lifecycle_error(
+                    module_id.clone(),
+                    "sound_pack_invalid",
+                    problem.clone(),
+                );
+            }
+        }
+        let sounds_changed = self.resource_snapshot.sounds != prepared.snapshot.sounds;
         self.resource_snapshot = Arc::new(prepared.snapshot.clone());
+        if sounds_changed {
+            self.refresh_backend_ambient_context();
+        }
         self.resource_explanation = prepared.explanation.clone();
         if self.debug.enabled {
             self.resource_explanation.resolve_in_background();

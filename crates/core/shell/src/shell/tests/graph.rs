@@ -1184,6 +1184,7 @@ fn a_held_backend_restarts_from_the_script_it_last_started_with() {
         command_registry: None,
         event_registry: None,
         demand: Default::default(),
+        observes: Vec::new(),
     };
 
     let loaded = shell.installed_module_graph.clone().unwrap();

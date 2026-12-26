@@ -265,7 +265,7 @@ const KEYBIND_COMMANDS: [CoreServiceCommand; 3] = [
     },
 ];
 
-const THEME_COMMANDS: [CoreServiceCommand; 8] = [
+const THEME_COMMANDS: [CoreServiceCommand; 9] = [
     CoreServiceCommand {
         name: "set_theme",
         translate: |payload| {
@@ -286,6 +286,14 @@ const THEME_COMMANDS: [CoreServiceCommand; 8] = [
         translate: |payload| {
             Some(CoreRequest::SetIconTheme {
                 theme_id: required_text(payload, "theme_id")?,
+            })
+        },
+    },
+    CoreServiceCommand {
+        name: "set_sound_theme",
+        translate: |payload| {
+            Some(CoreRequest::SetSoundTheme {
+                theme_id: payload.get("theme_id")?.as_str()?.to_owned(),
             })
         },
     },

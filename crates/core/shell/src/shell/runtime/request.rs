@@ -2107,6 +2107,7 @@ impl Shell {
                 self.apply_set_hour_cycle(hour_cycle.as_deref())
             }
             CoreRequest::SetIconTheme { theme_id } => self.apply_set_icon_theme(&theme_id),
+            CoreRequest::SetSoundTheme { theme_id } => self.apply_set_sound_theme(&theme_id),
             CoreRequest::SetFontSize { size } => self.apply_set_font_size(size),
             CoreRequest::SetShellScale { scale } => self.apply_set_shell_scale(scale),
             CoreRequest::SetFontFamily { family } => self.apply_set_font_family(&family),
@@ -4173,6 +4174,7 @@ fn profiling_trigger_for_request(request: &CoreRequest) -> &'static str {
         CoreRequest::SetTheme { .. } => "set_theme",
         CoreRequest::SetThemeMode { .. } => "set_mode",
         CoreRequest::SetIconTheme { .. } => "set_icon_theme",
+        CoreRequest::SetSoundTheme { .. } => "set_sound_theme",
         CoreRequest::SetFontSize { .. } => "set_font_size",
         CoreRequest::SetShellScale { .. } => "set_shell_scale",
         CoreRequest::SetFontFamily { .. } => "set_font_family",
@@ -4271,6 +4273,7 @@ fn durable_write_key(request: &CoreRequest) -> Option<String> {
         CoreRequest::SetThemeMode { .. } => "theme_mode".into(),
         CoreRequest::SetLocale { .. } | CoreRequest::SetHourCycle { .. } => "locale".into(),
         CoreRequest::SetIconTheme { .. } => "icon_theme".into(),
+        CoreRequest::SetSoundTheme { .. } => "sound_theme".into(),
         CoreRequest::SetFontSize { .. } => "font_size".into(),
         CoreRequest::SetShellScale { .. } => "shell_scale".into(),
         CoreRequest::SetFontFamily { .. } => "font_family".into(),

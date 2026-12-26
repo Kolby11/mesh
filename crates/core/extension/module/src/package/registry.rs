@@ -228,6 +228,7 @@ pub fn required_modules(manifest: &ModuleManifest) -> BTreeMap<String, String> {
             .chain(compose.resources.icons.iter().flatten())
             .chain(compose.resources.fonts.iter().flatten())
             .chain(compose.resources.languages.iter().flatten())
+            .chain(compose.resources.sounds.iter().flatten())
         {
             also(id);
         }

@@ -56,6 +56,7 @@ fn theme_tokens_reach_only_backends_granted_theme_read() {
         command_registry: None,
         event_registry: None,
         demand: Default::default(),
+        observes: Vec::new(),
     };
 
     let mut reader = candidate(&["theme.read"]);
@@ -72,6 +73,7 @@ fn theme_tokens_reach_only_backends_granted_theme_read() {
 
 #[test]
 fn activation_candidates_receive_the_candidate_theme_tokens() {
+    let shell = Shell::new();
     let candidate = |capabilities: &[&str]| BackendLaunchCandidate {
         module_id: "@test/compositor".to_string(),
         interface: "mesh.compositor".to_string(),
@@ -86,6 +88,7 @@ fn activation_candidates_receive_the_candidate_theme_tokens() {
         command_registry: None,
         event_registry: None,
         demand: Default::default(),
+        observes: Vec::new(),
     };
     let mut engine = mesh_core_theme::ThemeEngine::new(mesh_core_theme::default_theme());
     engine.update_active(|active| {
@@ -97,14 +100,14 @@ fn activation_candidates_receive_the_candidate_theme_tokens() {
     });
 
     let mut reader = candidate(&["theme.read"]);
-    Shell::apply_ambient_settings(&mut reader, &engine, "sk");
+    shell.apply_ambient_settings(&mut reader, &engine, "sk");
     let ambient = &reader.settings["__shell"];
     assert_eq!(ambient["theme"], "@test/square:square");
     assert_eq!(ambient["locale"], "sk");
     assert_eq!(ambient["theme_tokens"]["window.radius"], "0px");
 
     let mut other = candidate(&[]);
-    Shell::apply_ambient_settings(&mut other, &engine, "sk");
+    shell.apply_ambient_settings(&mut other, &engine, "sk");
     assert!(other.settings["__shell"].get("theme_tokens").is_none());
 }
 

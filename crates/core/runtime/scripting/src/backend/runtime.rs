@@ -114,6 +114,7 @@ enum SuspendedCallback {
     Stream,
     Stop,
     Demand,
+    Observation,
     Command { command: String, payload: JsonValue },
 }
 
@@ -132,10 +133,32 @@ pub struct BackendTaskRun {
     pub streams: Vec<Result<(), BackendScriptError>>,
     /// Suspended `on_demand` calls that finished.
     pub demand: Vec<Result<(), BackendScriptError>>,
+    /// Suspended `on_service_event` calls that finished.
+    pub observations: Vec<Result<(), BackendScriptError>>,
     pub stop: Option<Result<(), BackendScriptError>>,
     /// Suspended commands that finished, by the task id
     /// [`BackendCommandRun::Suspended`] returned.
     pub commands: Vec<(u64, Result<BackendCommandOutcome, BackendScriptError>)>,
+}
+
+/// What happened on an interface a provider observes.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ServiceObservation {
+    /// The interface's published state changed.
+    State {
+        interface: Arc<str>,
+        state: Arc<JsonValue>,
+        /// This state is a starting point, not a change: it is the first the
+        /// observer gets from this provider, or it follows a pause in which
+        /// the provider was not watching its source.
+        baseline: bool,
+    },
+    /// The interface fired a declared event.
+    Event {
+        interface: Arc<str>,
+        name: String,
+        payload: JsonValue,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1019,6 +1042,9 @@ impl BackendScriptContext {
                 Some(SuspendedCallback::Stream) => run.streams.push(settled.map(|_| ())),
                 Some(SuspendedCallback::Poll) => run.polls.push(settled.map(|_| ())),
                 Some(SuspendedCallback::Demand) => run.demand.push(settled.map(|_| ())),
+                Some(SuspendedCallback::Observation) => {
+                    run.observations.push(settled.map(|_| ()));
+                }
                 Some(SuspendedCallback::Command { .. }) => {
                     let outcome = match script_error {
                         Some(message) => Ok(BackendCommandOutcome {
@@ -1332,6 +1358,79 @@ impl BackendScriptContext {
                     module_id: self.module_id.clone(),
                     message: error.to_string(),
                 })
+            }
+        }
+    }
+
+    /// Whether an `on_service_event` call is suspended on a host operation.
+    pub fn observation_in_flight(&self) -> bool {
+        self.suspended
+            .values()
+            .any(|callback| matches!(callback, SuspendedCallback::Observation))
+    }
+
+    /// Call `on_service_event(self, event)` if it exists. `event` is
+    /// `{ type = "state", interface, state, baseline }` or
+    /// `{ type = "event", interface, name, payload }`. Returns any exported
+    /// service state; a suspended call settles from [`Self::run_due_tasks`]
+    /// in [`BackendTaskRun::observations`].
+    pub fn run_service_observation(
+        &mut self,
+        observation: ServiceObservation,
+    ) -> Result<Option<BackendState>, BackendScriptError> {
+        let _budget = self.policy.begin_callback();
+        self.host_side_effects_enabled
+            .store(true, Ordering::Release);
+        self.reset_for_call(JsonValue::Null);
+        let handler = match self
+            .script_environment()?
+            .get::<Function>("on_service_event")
+        {
+            Ok(handler) => handler,
+            Err(_) => return Ok(None),
+        };
+        let module_id = self.module_id.clone();
+        let runtime_error = |error: mlua::Error| BackendScriptError::Runtime {
+            module_id: module_id.clone(),
+            message: error.to_string(),
+        };
+        let lua = self.backend_lua()?;
+        let event = lua.create_table().map_err(&runtime_error)?;
+        let fill = || -> mlua::Result<()> {
+            match &observation {
+                ServiceObservation::State {
+                    interface,
+                    state,
+                    baseline,
+                } => {
+                    event.set("type", "state")?;
+                    event.set("interface", &**interface)?;
+                    event.set("state", lua.to_value(&**state)?)?;
+                    event.set("baseline", *baseline)
+                }
+                ServiceObservation::Event {
+                    interface,
+                    name,
+                    payload,
+                } => {
+                    event.set("type", "event")?;
+                    event.set("interface", &**interface)?;
+                    event.set("name", name.as_str())?;
+                    event.set("payload", lua.to_value(payload)?)
+                }
+            }
+        };
+        fill().map_err(&runtime_error)?;
+        let current_self = self.current_self_table().map_err(&runtime_error)?;
+        match self.invoke_callback(handler, (current_self, event)) {
+            Ok(Driven::Finished(_)) => self.take_service_state_snapshot(),
+            Ok(Driven::Suspended(task)) => {
+                self.suspended.insert(task, SuspendedCallback::Observation);
+                Ok(None)
+            }
+            Err(error) => {
+                self.reset_for_call(JsonValue::Null);
+                Err(runtime_error(error))
             }
         }
     }
@@ -1830,6 +1929,24 @@ impl BackendScriptContext {
                 },
             )?,
         )?;
+
+        if self.capabilities.contains("sound-theme.read") {
+            let module_id = self.module_id.clone();
+            let started = Arc::clone(&self.host_side_effects_enabled);
+            mesh.set(
+                "check_sound_file",
+                self.lua_ref()?.create_function(move |_, path: String| {
+                    require_started(&started)?;
+                    match mesh_core_resources::check_sound_file(std::path::Path::new(&path)) {
+                        Ok(path) => Ok(path.to_str().map(str::to_owned)),
+                        Err(error) => {
+                            tracing::debug!(module_id = %module_id, "sound file refused: {error}");
+                            Ok(None)
+                        }
+                    }
+                })?,
+            )?;
+        }
 
         if self.capabilities.contains("exec.launch-app") {
             let module_id = self.module_id.clone();

@@ -779,3 +779,59 @@ fn shipped_side_docks_follow_the_dock_side_preference() {
         [None, some("right")]
     );
 }
+
+#[test]
+fn shipped_sound_themes_are_complete_and_every_composition_can_play_them() {
+    let modules = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../modules");
+    let manifests = |group: &str| {
+        fs::read_dir(modules.join(group))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.join("module.json").is_file())
+            .map(|path| {
+                let text = fs::read_to_string(path.join("module.json")).unwrap();
+                (path, serde_json::from_str::<serde_json::Value>(&text).unwrap())
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut packs = Vec::new();
+    let mut total = 0;
+    for (root, manifest) in manifests("sound-packs") {
+        let section: crate::manifest::SoundPackSection =
+            serde_json::from_value(manifest["mesh"]["sound_pack"].clone()).unwrap();
+        section.validate().unwrap();
+        for cue in ["notification", "notification-critical", "dialog-error", "desktop-login"] {
+            assert!(section.cues.contains_key(cue), "{} lacks {cue}", section.id);
+        }
+        for cue in section.cues.values() {
+            if let crate::manifest::SoundCue::File(file) = cue {
+                total += fs::metadata(root.join(file)).unwrap().len();
+            }
+        }
+        packs.push(manifest["name"].clone());
+    }
+    // A read capability exists only while its interface module is active, and
+    // an unknown one keeps the whole provider from starting.
+    let provider = fs::read_to_string(modules.join("backend/pipewire-sounds/module.json")).unwrap();
+    let uses = serde_json::from_str::<serde_json::Value>(&provider).unwrap()["mesh"]["uses"].take();
+    for interface in uses["optionalInterfaces"].as_object().unwrap().keys() {
+        let name = interface.trim_start_matches("mesh.");
+        assert!(
+            interface == "mesh.session-lock"
+                || uses["modules"].get(format!("@mesh/{name}-interface")).is_some(),
+            "{interface}"
+        );
+    }
+    assert!(packs.len() >= 6 && total < 3 * 1024 * 1024, "{total} bytes");
+
+    for (root, manifest) in manifests("compositions") {
+        let mesh = &manifest["mesh"];
+        let sounds = mesh["compose"]["resources"]["sounds"].as_array().unwrap();
+        assert!(sounds.iter().all(|pack| packs.contains(pack)), "{root:?}");
+        assert!(
+            mesh["extends"].is_string()
+                || mesh["compose"]["providers"]["mesh.sounds"] == "@mesh/pipewire-sounds",
+            "{root:?}"
+        );
+    }
+}

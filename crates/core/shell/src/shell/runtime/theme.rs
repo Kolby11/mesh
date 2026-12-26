@@ -26,6 +26,7 @@ pub(in crate::shell) struct ThemePayloadInputs {
     icon_pack: Option<String>,
     font_family: Option<String>,
     backdrop: Option<String>,
+    sound_theme: Option<String>,
 }
 
 type CachedThemeDetails<K> = Option<(K, mesh_core_theme::transport::PreparedDetails)>;
@@ -321,8 +322,13 @@ fn theme_preview_palette(theme: &mesh_core_theme::Theme) -> serde_json::Value {
 fn system_resources_json(
     settings: &ShellSettings,
     resources: &mesh_core_resources::SystemResourceCatalog,
+    sounds: &mesh_core_resources::SoundRegistry,
+    preferred_sounds: &[&str],
 ) -> serde_json::Value {
     serde_json::json!({
+        "sound_theme": settings.sounds.theme,
+        "active_sound_theme": sounds.effective_chain(preferred_sounds).first(),
+        "sound_themes": sounds.themes(),
         "active_icon_theme": settings.icons.default_pack,
         "active_font_family": settings.fonts.ui_family,
         "icon_themes": resources.icon_themes.iter().filter(|theme| !theme.hidden).map(|theme| serde_json::json!({
@@ -773,6 +779,7 @@ impl Shell {
         let wallpaper_changed =
             self.settings.render.backdrop.image != commit.store.shell().render.backdrop.image;
         let layout_changed = self.settings.layout != commit.store.shell().layout;
+        let sounds_changed = self.settings.sounds != commit.store.shell().sounds;
         self.settings_store = Arc::new(commit.store);
         self.settings =
             mesh_core_config::resolve_shell_locale_settings(self.settings_store.shell());
@@ -825,6 +832,10 @@ impl Shell {
                     profile_started.elapsed().as_secs_f64() * 1000.0
                 );
             }
+        }
+        if sounds_changed && !theme_effect {
+            self.refresh_backend_ambient_context();
+            requests.extend(self.sync_theme_service_state()?);
         }
         if locale_effect {
             requests.extend(self.mark_components_locale_changed()?);
@@ -1282,6 +1293,53 @@ impl Shell {
         self.commit_control_plane_settings(candidate, None, None, true, false)
     }
 
+    /// Select the user's sound theme. An empty id returns to the theme's and
+    /// profile's choice.
+    pub(in crate::shell) fn apply_set_sound_theme(
+        &mut self,
+        theme_id: &str,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let theme_id = theme_id.trim();
+        if !theme_id.is_empty() && !self.resource_snapshot.sounds.contains(theme_id) {
+            tracing::warn!("cannot select unavailable sound theme '{theme_id}'");
+            return Ok(VecDeque::new());
+        }
+        // Sparse settings: following the desktop is the absent key.
+        let write = |shell: &mut serde_json::Value| {
+            if theme_id.is_empty() {
+                if let Some(sounds) =
+                    shell.get_mut("sounds").and_then(serde_json::Value::as_object_mut)
+                {
+                    sounds.remove("theme");
+                }
+            } else {
+                mesh_core_config::merge_json(
+                    shell,
+                    &serde_json::json!({ "sounds": { "theme": theme_id } }),
+                );
+            }
+        };
+        let candidate = self.prepare_control_plane_settings(|shared, profile| {
+            let has_profile = profile.is_some();
+            if let Some(profile) = profile {
+                write(
+                    profile
+                        .settings
+                        .entry(mesh_core_config::SHELL_NAMESPACE.to_string())
+                        .or_insert_with(|| serde_json::json!({})),
+                );
+            }
+            // A shared pick would shadow the desktop's choice again.
+            if !has_profile || theme_id.is_empty() {
+                let mut shell = shared.namespace(mesh_core_config::SHELL_NAMESPACE);
+                write(&mut shell);
+                shared.set_namespace(mesh_core_config::SHELL_NAMESPACE, shell);
+            }
+            Ok(())
+        })?;
+        self.commit_control_plane_settings(candidate, None, None, false, false)
+    }
+
     pub(in crate::shell) fn apply_set_font_size(
         &mut self,
         size: u32,
@@ -1508,6 +1566,7 @@ impl Shell {
             icon_pack: self.settings.icons.default_pack.clone(),
             font_family: self.settings.fonts.ui_family.clone(),
             backdrop: self.settings.render.backdrop.image.clone(),
+            sound_theme: self.settings.sounds.theme.clone(),
         }
     }
 
@@ -1576,6 +1635,7 @@ impl Shell {
                     .map(|descriptor| serde_json::json!({
                         "fonts": descriptor.recommends.fonts,
                         "icons": descriptor.recommends.icons,
+                        "sounds": descriptor.recommends.sounds,
                         "composition": descriptor.recommends.composition,
                         "compositor_glass": descriptor.recommends.compositor_glass,
                     })),
@@ -1623,6 +1683,8 @@ impl Shell {
             "system_resources": system_resources_json(
                 &self.settings,
                 &self.resource_snapshot.host_catalog,
+                &self.resource_snapshot.sounds,
+                &self.preferred_sound_themes(),
             ),
             "backdrop_image": self.settings.render.backdrop.image,
             "compositor_glass": self

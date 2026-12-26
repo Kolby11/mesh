@@ -1,9 +1,13 @@
+mod observe;
+
 use mesh_core_capability::CapabilitySet;
 pub use mesh_core_runtime::BackendIdentity;
 use mesh_core_scripting::{
     BackendCommandRun, BackendScriptContext, BackendScriptError, BackendState, StreamEvent,
     StreamEventKind, StreamHandle,
 };
+pub use mesh_core_scripting::ServiceObservation;
+pub use observe::ServiceInbox;
 use serde_json::Value as JsonValue;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -418,6 +422,7 @@ pub async fn spawn_backend_service(
             mesh_core_runtime::BackendIdentity::default(),
         )),
         None,
+        None,
     )
     .await;
 }
@@ -481,6 +486,7 @@ pub async fn spawn_backend_service_bounded_with_events(
         std::sync::Arc::new(std::sync::RwLock::new(
             mesh_core_runtime::BackendIdentity::default(),
         )),
+        None,
         None,
     )
     .await;
@@ -565,6 +571,7 @@ pub async fn spawn_backend_service_bounded_with_events_and_queue_with_identity(
         identity,
         identity_handle,
         None,
+        None,
     )
     .await;
 }
@@ -573,7 +580,8 @@ pub async fn spawn_backend_service_bounded_with_events_and_queue_with_identity(
 /// provider that declared `demand: "consumers"`. `demand` carries whether the
 /// interface has consumers: while it is `false` the poll tick is suspended,
 /// and each change calls `on_demand(self, active)`; a rise also refreshes at
-/// once. `None` keeps the provider polling unconditionally.
+/// once. `None` keeps the provider polling unconditionally. `observed` queues
+/// the other interfaces the provider observes for `on_service_event`.
 pub async fn spawn_backend_service_with_demand(
     module_id: String,
     service_name: String,
@@ -589,6 +597,7 @@ pub async fn spawn_backend_service_with_demand(
     identity: mesh_core_runtime::BackendIdentity,
     identity_handle: std::sync::Arc<std::sync::RwLock<mesh_core_runtime::BackendIdentity>>,
     demand: Option<tokio::sync::watch::Receiver<bool>>,
+    observed: Option<ServiceInbox>,
 ) {
     spawn_backend_service_inner(
         module_id,
@@ -605,6 +614,7 @@ pub async fn spawn_backend_service_with_demand(
         identity,
         identity_handle,
         demand,
+        observed,
     )
     .await;
 }
@@ -645,6 +655,7 @@ async fn spawn_backend_service_inner(
     identity: mesh_core_runtime::BackendIdentity,
     identity_handle: std::sync::Arc<std::sync::RwLock<mesh_core_runtime::BackendIdentity>>,
     demand: Option<tokio::sync::watch::Receiver<bool>>,
+    observed: Option<ServiceInbox>,
 ) {
     let module_id: Arc<str> = Arc::from(module_id);
     let service_name: Arc<str> = Arc::from(service_name);
@@ -691,6 +702,7 @@ async fn spawn_backend_service_inner(
         generation,
         identity_handle,
         demand,
+        observed,
     )
     .await;
     lifecycle.finish(&mut ctx).await;
@@ -780,6 +792,7 @@ async fn run_backend_service(
     generation: u64,
     identity_handle: std::sync::Arc<std::sync::RwLock<mesh_core_runtime::BackendIdentity>>,
     mut demand: Option<tokio::sync::watch::Receiver<bool>>,
+    observed: Option<ServiceInbox>,
 ) {
     // `start(self)` already reads the demand the provider starts under.
     let mut has_consumers = demand
@@ -953,7 +966,10 @@ async fn run_backend_service(
                     ).await { stop = true; }
                 }
                 for error in run.demand.into_iter().filter_map(Result::err) {
-                    if !send_demand_hook_failure(&tx, &service_name, &module_id, error, &identity_handle).await { return; }
+                    if !send_hook_failure(&tx, &service_name, &module_id, "demand", error, &identity_handle).await { return; }
+                }
+                for error in run.observations.into_iter().filter_map(Result::err) {
+                    if !send_hook_failure(&tx, &service_name, &module_id, "observe", error, &identity_handle).await { return; }
                 }
                 for (task, outcome) in run.commands {
                     let Some(pending) = suspended_commands.remove(&task) else { continue };
@@ -999,7 +1015,22 @@ async fn run_backend_service(
                         if !publish_script_events(&tx, &service_name, &module_id, ctx.drain_events(), &identity_handle).await { break; }
                     }
                     Err(error) => {
-                        if !send_demand_hook_failure(&tx, &service_name, &module_id, error, &identity_handle).await { break; }
+                        if !send_hook_failure(&tx, &service_name, &module_id, "demand", error, &identity_handle).await { break; }
+                    }
+                }
+                refresh_interval(&ctx, &mut interval_ms, &mut tick);
+            }
+            observation = next_observation(&observed),
+                if observed.is_some() && !ctx.observation_in_flight() => {
+                match ctx.run_service_observation(observation) {
+                    Ok(state) => {
+                        if let Some(payload) = state {
+                            if !publish_changed_update(&tx, &service_name, &module_id, &mut last_state_fingerprint, payload, &identity_handle).await { break; }
+                        }
+                        if !publish_script_events(&tx, &service_name, &module_id, ctx.drain_events(), &identity_handle).await { break; }
+                    }
+                    Err(error) => {
+                        if !send_hook_failure(&tx, &service_name, &module_id, "observe", error, &identity_handle).await { break; }
                     }
                 }
                 refresh_interval(&ctx, &mut interval_ms, &mut tick);
@@ -1444,19 +1475,28 @@ async fn demand_changed(
     }
 }
 
-/// Report a failed `on_demand` hook. It counts toward no failure streak, so
-/// a provider that cannot adjust its sources keeps serving commands.
-async fn send_demand_hook_failure(
+async fn next_observation(observed: &Option<ServiceInbox>) -> ServiceObservation {
+    match observed {
+        Some(inbox) => inbox.next().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Report a failed `on_demand` or `on_service_event` hook. It counts toward
+/// no failure streak, so a provider that cannot adjust its sources or react to
+/// another service keeps serving commands.
+async fn send_hook_failure(
     tx: &BackendEventSender,
     service_name: &Arc<str>,
     module_id: &Arc<str>,
+    stage: &str,
     error: BackendScriptError,
     identity_handle: &std::sync::Arc<std::sync::RwLock<mesh_core_runtime::BackendIdentity>>,
 ) -> bool {
     tx.send(BackendServiceEvent::CallbackFailed {
         service: Arc::clone(service_name),
         source_module: Arc::clone(module_id),
-        stage: "demand".into(),
+        stage: stage.into(),
         count: 1,
         message: error.to_string(),
         identity: backend_identity(identity_handle),
@@ -2288,6 +2328,7 @@ mod tests {
             0,
             identity,
             Arc::new(std::sync::RwLock::new(identity)),
+            None,
             None,
         ));
         next_update(&mut rx, "initial state").await;
@@ -4113,6 +4154,7 @@ mod demand_tests {
             identity,
             Arc::new(std::sync::RwLock::new(identity)),
             demand,
+            None,
         ));
         Provider {
             events,
@@ -4145,6 +4187,7 @@ mod demand_tests {
                 settings,
                 0,
                 Arc::new(std::sync::RwLock::new(BackendIdentity::default())),
+                None,
                 None,
             )
             .await;

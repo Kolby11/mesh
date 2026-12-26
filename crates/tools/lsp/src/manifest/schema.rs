@@ -564,6 +564,7 @@ fn mesh_section() -> Node {
             ),
             field("icons", false, scalar("Icon set contents.", "object")),
             field("icon_pack", false, scalar("Icon pack metadata.", "object")),
+            field("sound_pack", false, sound_pack_node()),
             field("surface", false, surface_layout_node()),
             field(
                 "accessibility",
@@ -588,6 +589,37 @@ fn mesh_section() -> Node {
                     "Unvalidated experimental fields. Anything here is passed through untouched.",
                     "any",
                     Kind::Scalar,
+                ),
+            ),
+        ],
+    )
+}
+
+fn sound_pack_node() -> Node {
+    obj(
+        "A sound theme: audio files for semantic cue names (spec 13).",
+        vec![
+            field("id", true, scalar("Sound pack id.", "string")),
+            field("label", false, scalar("Name in the sound theme picker.", "string")),
+            field(
+                "inherits",
+                false,
+                scalar(
+                    "XDG sound theme asked for cues this pack has no sound for.",
+                    "string",
+                ),
+            ),
+            field(
+                "cues",
+                true,
+                node(
+                    "Cue name → audio file inside the module, or an object with one of `file`, \
+                     `cue`, `host` and `silent`, and an optional `gain`.",
+                    "object",
+                    Kind::Map(Box::new(scalar(
+                        "An .oga, .ogg, .flac or .wav path, or a cue object.",
+                        "path or object",
+                    ))),
                 ),
             ),
         ],
@@ -862,6 +894,15 @@ fn compose_node() -> Node {
                             false,
                             node(
                                 "Ordered font pack chain.",
+                                "array",
+                                Kind::Array(Box::new(scalar("Module id.", "string"))),
+                            ),
+                        ),
+                        field(
+                            "sounds",
+                            false,
+                            node(
+                                "Ordered sound pack chain.",
                                 "array",
                                 Kind::Array(Box::new(scalar("Module id.", "string"))),
                             ),
@@ -1174,6 +1215,14 @@ fn mesh_contributes(doc: &'static str) -> Node {
                                             string_array(
                                                 "Preferred icon themes, most preferred first.",
                                                 "XDG icon-theme id or icon-pack id.",
+                                            ),
+                                        ),
+                                        field(
+                                            "sounds",
+                                            false,
+                                            string_array(
+                                                "Sound themes played with this theme, most preferred first.",
+                                                "Sound-pack module id or XDG sound-theme id.",
                                             ),
                                         ),
                                         field(
@@ -2110,6 +2159,7 @@ mod core_schema_tests {
         expected.sort_unstable();
         assert_eq!(actual, expected);
         assert!(actual.contains(&"fonts") && actual.contains(&"font_pack"));
+        assert!(actual.contains(&"sound_pack"));
         assert!(!actual.contains(&"surfaceLayout") && !actual.contains(&"compatibility"));
         let Kind::Array(capability) = capabilities_array("Capabilities").kind else {
             panic!("array");

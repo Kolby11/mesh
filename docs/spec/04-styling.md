@@ -308,9 +308,14 @@ around, most preferred first:
 "recommends": {
   "fonts": ["SF Pro Display", "Inter", "Google Sans Flex", "Noto Sans"],
   "icons": ["WhiteSur-dark", "Papirus-Dark"],
+  "sounds": ["@mesh/sounds-glass"],
   "composition": "@mesh/glass"
 }
 ```
+
+`sounds` lists sound themes in order. The first installed one supplies the
+sounds while this theme is active and the user has not chosen one; selecting
+the theme writes nothing for it ([13 §3](13-sounds.md#3-resolution)).
 
 `composition` names the composition module the theme is designed for. It is
 advisory: selecting a theme never switches profile. `mesh.theme.themes[]
