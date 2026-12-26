@@ -641,7 +641,11 @@ From source review only; nothing here was reproduced.
 - [ ] Publish the caret, the selection and edits of text inputs to AT-SPI; a text run carries the content only (09 §3).
 - [ ] `accesskit_unix` is held at 0.22 (AccessKit 0.24): 0.24 needs zbus 5.19, which `mesh-core-scripting` pins at `~5.12.0`, and Rust 1.87. Raise them together. The release binary's size with the adapter is unmeasured.
 - [ ] Accessibility bounds inside a promoted popup sit at the trigger's anchor rectangle; carry the position `xdg_popup.configure` reports to the publisher.
-- [ ] Owner decision: the semantic tree still holds a masked input's value (harness queries read it, and the automation IPC would); AT-SPI publication drops it at conversion. Decide whether to withhold it at the source.
+- [ ] Automation IPC: surface and widget promote/demote, `shell.publish` and a `mesh tree` command are still target ([11](spec/11-automation-ipc.md)).
+- [ ] Give the consent and authentication prompts a presentation other surfaces cannot imitate.
+- [ ] Check that automation can click native switches and popover triggers now that the accessibility work is merged.
+- [ ] The Settings privacy page can exceed the script time budget on first open in a loaded debug build; measure it in release.
+- [ ] Owner decision: the semantic tree still holds a masked input's value (harness queries read it, the automation IPC withholds it itself); AT-SPI publication drops it at conversion. Decide whether to withhold it at the source.
 - [ ] The Reduce motion switch in `@mesh/settings` zeroes duration tokens and never sets `shell.motion.reduced`, so keyframes, `@context (motion: reduced)` and layout motion ignore it. Core reads the setting; the page does not write it.
 - [ ] The LSP parses any JSON file it does not recognise as a `.mesh` component and reports errors; ignore such files.
 - [ ] Run the rewritten `tools/check-performance` against real cargo: one shared build has only been tested with a stand-in, the 6 GB free-disk limit is an estimate, and all shell gates now run with the allocation counter, so baselines may need a second look.

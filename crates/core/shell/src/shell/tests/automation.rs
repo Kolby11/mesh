@@ -635,6 +635,8 @@ fn an_act_cannot_reach_grants_or_the_password_agent_through_a_module() {
         (AUTOMATION_INTERFACE, "make_read_only"),
         (AUTOMATION_INTERFACE, "approve"),
         ("mesh.settings", "set_auth_agent_enabled"),
+        ("mesh.packages", "install"),
+        ("mesh.packages", "restart_shell"),
     ];
     shell.note_user_gesture();
     assert!(

@@ -143,7 +143,8 @@ before it reaches the disk.
 - **Grants and secrets.** `shell.automation` is not readable or writable,
   `shell.auth_agent` is not writable, and secret settings are withheld (§3.2).
 - **Security controls in other surfaces.** After a client acts, every module
-  call to `mesh.automation` and `mesh.settings.set_auth_agent_enabled` is refused
+  call to `mesh.automation`, `mesh.settings.set_auth_agent_enabled`,
+  `mesh.packages.install` and `mesh.packages.restart_shell` is refused
   until the user presses a key, a button or the touch screen. A client can open
   the Settings page that manages grants but cannot operate it.
 - **The consent dialog over AT-SPI.** An accessibility action may move focus in it

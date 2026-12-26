@@ -356,14 +356,19 @@ impl Shell {
         self.automation.client_drives = false;
     }
 
-    /// Whether a module's call that changes who may use the shell must be
-    /// refused because it follows from a client's act rather than from the
-    /// user. A handler may run the call later than the act that caused it, so
-    /// this holds until the next user input.
+    /// Whether a module's call that changes who may use the shell, or that is
+    /// reserved for the user, must be refused because it follows from a client's
+    /// act rather than from the user. A handler may run the call later than the
+    /// act that caused it, so this holds until the next user input.
     pub(in crate::shell) fn automation_drives(&self, interface: &str, command: &str) -> bool {
         self.automation.client_drives
             && (interface == AUTOMATION_INTERFACE
-                || (interface == "mesh.settings" && command == "set_auth_agent_enabled"))
+                || matches!(
+                    (interface, command),
+                    ("mesh.settings", "set_auth_agent_enabled")
+                        // Installing can approve the module's capabilities.
+                        | ("mesh.packages", "install" | "restart_shell")
+                ))
     }
 
     fn module_holds_capability(&self, module_id: &str, capability: &str) -> bool {
