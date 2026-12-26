@@ -9,8 +9,8 @@ use mlua::{Compiler, Lua, VmState};
 use std::cell::{Cell, RefCell};
 use std::marker::PhantomData;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 /// Soft per-context heap ceiling as a fraction of the shared realm's VM-wide
@@ -117,11 +117,44 @@ impl Default for ResourceCounters {
     }
 }
 
+/// The heap that the contexts of one realm share.
+#[derive(Debug, Default)]
+struct RealmHeap {
+    /// Bytes in use before any context ran.
+    baseline: AtomicU64,
+    contexts: Mutex<Vec<Weak<ResourceCounters>>>,
+}
+
+impl RealmHeap {
+    /// Collection credits the bytes it frees to the context running at that
+    /// moment, so the attributed totals drift above what is in use. Shrink
+    /// them in proportion until they add up to `live` bytes.
+    fn reconcile(&self, live: u64) {
+        let mut contexts = self.contexts.lock().unwrap();
+        contexts.retain(|context| context.strong_count() > 0);
+        let contexts: Vec<_> = contexts.iter().filter_map(Weak::upgrade).collect();
+        let attributed =
+            |context: &Arc<ResourceCounters>| context.attributed_heap_bytes.load(Ordering::Acquire);
+        let total: u64 = contexts.iter().map(attributed).sum();
+        if total <= live {
+            return;
+        }
+        for context in &contexts {
+            let share = u128::from(attributed(context)) * u128::from(live) / u128::from(total);
+            context
+                .attributed_heap_bytes
+                .store(share as u64, Ordering::Release);
+        }
+    }
+}
+
 /// A cloneable broker for resources owned by one Luau realm.
 #[derive(Debug, Clone)]
 pub(crate) struct ResourceBudget {
     config: SandboxConfig,
     counters: Arc<ResourceCounters>,
+    /// Set for a context that shares its realm with others.
+    realm_heap: Option<Arc<RealmHeap>>,
 }
 
 impl ResourceBudget {
@@ -129,6 +162,7 @@ impl ResourceBudget {
         Self {
             config,
             counters: Arc::new(ResourceCounters::default()),
+            realm_heap: None,
         }
     }
 
@@ -228,6 +262,34 @@ impl ResourceBudget {
         } else {
             Ok(())
         }
+    }
+
+    /// Check the heap ceiling, collecting garbage before reporting it as
+    /// exceeded: only memory a context still holds counts against it.
+    fn check_live_heap_limit(&self, lua: &Lua) -> Result<(), ResourceLimit> {
+        if self.check_heap_limit().is_ok() {
+            return Ok(());
+        }
+        let before = lua.used_memory();
+        crate::pool::collect_realm(lua);
+        let live = lua.used_memory();
+        self.apply_heap_delta(live as i64 - before as i64);
+        if let Some(realm) = &self.realm_heap {
+            ACTIVE_BUDGET_STACK.with(|stack| {
+                for frame in stack.borrow_mut().iter_mut() {
+                    let shares_realm = frame
+                        .budget
+                        .realm_heap
+                        .as_ref()
+                        .is_some_and(|other| Arc::ptr_eq(other, realm));
+                    if shares_realm && frame.heap_cursor.is_some() {
+                        frame.heap_cursor = Some(live);
+                    }
+                }
+            });
+            realm.reconcile((live as u64).saturating_sub(realm.baseline.load(Ordering::Acquire)));
+        }
+        self.check_heap_limit()
     }
 
     fn enter_callback_window(&self) -> u32 {
@@ -690,14 +752,14 @@ fn pop_active_frame(id: u64, realm_id: usize, now_mem: Option<usize>) {
 
 fn checkpoint_realm(realm_budget: &ResourceBudget, lua: &Lua) -> Result<(), ResourceLimit> {
     let realm_id = realm_budget.identity();
-    let active_checked_realm = ACTIVE_BUDGET_STACK.with(|stack| -> Result<bool, ResourceLimit> {
+    let active = ACTIVE_BUDGET_STACK.with(|stack| -> Result<_, ResourceLimit> {
         let mut stack = stack.borrow_mut();
         let Some(top) = stack
             .iter_mut()
             .rev()
             .find(|frame| frame.realm_id == realm_id)
         else {
-            return Ok(false);
+            return Ok(None);
         };
         top.budget.checkpoint()?;
         if let Some(prev_mem) = top.heap_cursor {
@@ -707,11 +769,20 @@ fn checkpoint_realm(realm_budget: &ResourceBudget, lua: &Lua) -> Result<(), Reso
                 top.budget
                     .apply_heap_delta(now_mem as i64 - prev_mem as i64);
             }
-            top.budget.check_heap_limit()?;
+            if top.budget.check_heap_limit().is_err() {
+                return Ok(Some((
+                    top.budget.same_counters(realm_budget),
+                    Some(top.budget.clone()),
+                )));
+            }
         }
-        Ok(top.budget.same_counters(realm_budget))
+        Ok(Some((top.budget.same_counters(realm_budget), None)))
     })?;
-    if !active_checked_realm {
+    // Collecting can run host destructors, so the stack must not be borrowed.
+    if let Some((_, Some(budget))) = &active {
+        budget.check_live_heap_limit(lua)?;
+    }
+    if !active.is_some_and(|(is_realm, _)| is_realm) {
         realm_budget.checkpoint()?;
     }
     Ok(())
@@ -734,8 +805,12 @@ impl ExecutionGuard {
     /// Settle the callback's final heap delta and verify its soft heap ceiling.
     pub(crate) fn finish(self) -> Result<(), ResourceLimit> {
         let budget = self.budget.clone();
+        let lua = self.lua.clone();
         drop(self);
-        budget.check_heap_limit()
+        match &lua {
+            Some(lua) => budget.check_live_heap_limit(lua),
+            None => budget.check_heap_limit(),
+        }
     }
 }
 
@@ -754,12 +829,14 @@ impl Drop for ExecutionGuard {
 #[derive(Debug, Clone)]
 pub(crate) struct RuntimePolicy {
     budget: ResourceBudget,
+    heap: Arc<RealmHeap>,
 }
 
 impl RuntimePolicy {
     pub(crate) fn new(config: SandboxConfig) -> Self {
         Self {
             budget: ResourceBudget::new(config),
+            heap: Arc::default(),
         }
     }
 
@@ -772,7 +849,14 @@ impl RuntimePolicy {
     pub(crate) fn new_context_budget(&self) -> ResourceBudget {
         let mut config = self.budget.config().clone();
         config.memory_limit = (config.memory_limit / CONTEXT_HEAP_LIMIT_DIVISOR).max(1);
-        ResourceBudget::new(config)
+        let mut budget = ResourceBudget::new(config);
+        budget.realm_heap = Some(self.heap.clone());
+        self.heap
+            .contexts
+            .lock()
+            .unwrap()
+            .push(Arc::downgrade(&budget.counters));
+        budget
     }
 
     /// Apply every interpreter-side part of the policy exactly once when a
@@ -798,6 +882,9 @@ impl RuntimePolicy {
         install_os_time(lua)?;
         lua.sandbox(true)?;
         lua.set_memory_limit(self.budget.config().memory_limit as usize)?;
+        self.heap
+            .baseline
+            .store(lua.used_memory() as u64, Ordering::Release);
         let budget = self.budget.clone();
         lua.set_interrupt(move |lua| {
             checkpoint_realm(&budget, lua)
@@ -1294,7 +1381,7 @@ mod tests {
             lua.load(
                 "local t = {}
                  for i = 1, 2000 do
-                     t[i] = string.rep('x', 1024)
+                     t[i] = string.rep('x' .. i, 1024)
                  end",
             )
             .exec()

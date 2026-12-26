@@ -315,3 +315,13 @@ test("closing without switching forgets the moved selection", function(h)
     h.advance(400)
     h.expect(selected(ui)).contains("logs")
 end)
+
+test("a minimized window says so and can be switched to", function(h)
+    local hidden = window("0xb", "kitty", "logs", nil, 1)
+    hidden.minimized = true
+    local ui = windowed(h, { window("0xa", "kitty", "~/src", 1, 0), hidden, window("0xc", "firefox", "MESH", 1, 2) })
+    h.expect(selected(ui)).contains("logs")
+    h.expect(ui:text()).contains("Minimized")
+    ui:press("Enter")
+    expect_switched(h, ui, "0xb", "kitty")
+end)

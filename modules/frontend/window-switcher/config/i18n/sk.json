@@ -4,6 +4,7 @@
   "switcher.empty": "Žiadne otvorené okná",
   "switcher.current": "Aktuálne",
   "switcher.workspace": "Plocha {name}",
+  "switcher.minimized": "Minimalizované",
   "switcher.windows": {
     "_plural": true,
     "one": "{count} okno",

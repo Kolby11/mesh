@@ -117,7 +117,8 @@ local function window_rows()
             detail = window.title ~= "" and app_name or "",
             icon = app and app.icon,
             current = index == 1 and (window.focused or window.workspace == wm.active_workspace),
-            badge = workspace ~= "" and t("switcher.workspace", { name = workspace }) or "",
+            badge = window.minimized and t("switcher.minimized")
+                or workspace ~= "" and t("switcher.workspace", { name = workspace }) or "",
         })
     end
     return list

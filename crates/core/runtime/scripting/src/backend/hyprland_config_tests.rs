@@ -458,10 +458,20 @@ plain = generate_config({{ enabled = true, keybinds = false, colors = false, dec
         !live.contains("hl.plugin.load"),
         "live, the provider loads it through hyprctl"
     );
-    assert!(
-        !plain_file.contains("MESH_GLASS"),
-        "glass is off by default"
-    );
+    let calls = run_generated_with(&lua, &plain_file, HYPRGLASS_STUB);
+    lua.globals().set("observed", calls).unwrap();
+    lua.load(
+        r#"
+local switched_off = false
+for _, call in observed do
+    assert(call.kind ~= "layer" and call.kind ~= "preset", "glass is off by default")
+    if call.kind == "glass_config" then switched_off = call.args[1].layers.enabled == false end
+end
+assert(switched_off, "layer glass the user's config turned on is switched off")
+"#,
+    )
+    .exec()
+    .unwrap();
 
     let calls = run_generated_with(&lua, &file, HYPRGLASS_STUB);
     lua.globals().set("observed", calls).unwrap();
@@ -545,10 +555,10 @@ assert(glass_id == "@mesh/liquid-glass:liquid-glass")
 assert(glass_theme.window.rounding == 24 and glass_theme.glass == true)
 assert(glass_theme.window.gaps_in == 3, "a theme's window values lie over the profile's one by one")
 assert(glass_theme.enabled == true, "a theme cannot switch the integration off")
-assert(glass_generated.parts.glass == true and glass_generated.file:find("MESH_GLASS", 1, true))
+assert(glass_generated.parts.glass == true and glass_generated.file:find("MESH_GLASS_APPLY", 1, true))
 assert(glass_generated.file:find('hl.bind("SUPER + Space"', 1, true))
 assert(other_settings.window.rounding == 6 and other_settings.glass == nil)
-assert(other_generated.parts.glass == false and not other_generated.file:find("MESH_GLASS", 1, true))
+assert(other_generated.parts.glass == false and not other_generated.file:find("MESH_GLASS_APPLY", 1, true))
 assert(other_generated.file:find('hl.bind("SUPER + D"', 1, true))
 "#,
     )
@@ -1635,4 +1645,54 @@ assert(notices[1].body:find("spustite", 1, true), "in the shell's language")
     lua.load("assert(#notices == 2, 'another desktop says so once')")
         .exec()
         .unwrap();
+}
+
+#[test]
+fn restore_bind_returns_the_most_recently_minimized_window() {
+    let ctx_settings = tokio::sync::watch::channel(serde_json::json!({})).1;
+    let mut ctx = loaded("@test/hyprland-config-restore", ctx_settings);
+    let lua = ctx.ensure_lua().unwrap().clone();
+    let file: String = lua
+        .load(format!("return generate_config({{}}, {TOKENS}).file"))
+        .eval()
+        .unwrap();
+    let calls = run_generated_with(
+        &lua,
+        &file,
+        r#"
+stub.tostring = tostring
+stub.hl.dispatch = function(action) table.insert(calls, { kind = "dispatch", args = { action } }) end
+stub.hl.dsp.window = { move = function(args) return args end }
+stub.hl.dsp.focus = function(args) return args end
+stub.hl.get_active_workspace = function() return { id = 3, name = "3" } end
+stub.windows = {
+    { address = "0xa", focus_history_id = 0, workspace = { name = "3" } },
+    { address = "0xb", focus_history_id = 5, workspace = { name = "special:minimized" } },
+    { address = "0xc", focus_history_id = 2, workspace = { name = "special:minimized" } },
+    { address = "0xd", focus_history_id = 1, workspace = { name = "special:music" } },
+}
+stub.hl.get_windows = function() return stub.windows end
+"#,
+    );
+    lua.globals().set("observed", calls).unwrap();
+    lua.load(
+        r#"
+local restore
+for _, call in observed do
+    if call.kind == "bind" and call.args[1] == "CTRL + SUPER + M" then restore = call.args[2] end
+end
+table.clear(calls)
+restore()
+assert(#calls == 2)
+local move, focus = calls[1].args[1], calls[2].args[1]
+assert(move.window == "address:0xc" and move.workspace == "3" and move.follow == false)
+assert(focus.window == "address:0xc")
+table.clear(calls)
+stub.windows = {}
+restore()
+assert(#calls == 0, "nothing minimized, nothing moves")
+"#,
+    )
+    .exec()
+    .unwrap();
 }

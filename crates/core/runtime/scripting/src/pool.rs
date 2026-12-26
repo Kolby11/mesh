@@ -34,15 +34,19 @@ pub fn thread_vm() -> Lua {
 pub fn release_unreferenced_realm_memory() -> usize {
     let lua = thread_vm();
     let before = lua.used_memory();
+    collect_realm(&lua);
+    before.saturating_sub(lua.used_memory())
+}
+
+pub(crate) fn collect_realm(lua: &Lua) {
     // Collecting a host object can drop registry keys it owned.
     for _ in 0..2 {
         lua.expire_registry_values();
         if let Err(error) = lua.gc_collect() {
-            tracing::debug!("could not collect the shared Luau realm: {error}");
+            tracing::debug!("could not collect a Luau realm: {error}");
             break;
         }
     }
-    before.saturating_sub(lua.used_memory())
 }
 
 /// Return the global backstop policy for this thread's shared realm.

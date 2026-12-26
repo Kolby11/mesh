@@ -552,6 +552,7 @@ of payoff.
 - [ ] Expose a surface's visibility to scripts so tickers can stop while hidden (`zenith-dashboard`'s media page).
 - [ ] Observatory's lunar almanac keeps the date it was mounted with after midnight.
 - [ ] Owner approval: `service.wm.control` for `@mesh/window-switcher` in `config/module.json`; without it Enter activates the window's application instead of the exact window.
+- [ ] Caffeine fails silently once hypridle 0.1.7 has miscounted its inhibitors (log of 2026-12-26). Hold a Wayland idle inhibitor on a mapped surface instead, which does not go through that counter.
 - [ ] Check `@mesh/window-switcher` on live Hyprland: `focus_window` over the request socket, and order and selection while the overlay holds keyboard focus. Only mocked so far.
 - [ ] Type `mesh.insights` `usage` and `lyrics`; they are still JSON strings that `modern-bar`, Orbit's activity card and the lock screen decode themselves.
 - [ ] Owner decision: `@mesh/coinbase-quotes` is off by default, as quotes were under `modern-insights`, so Orbit's market card says quotes are off until `enabled` is set; Dark Modern enables it. Decide whether Orbit should too.

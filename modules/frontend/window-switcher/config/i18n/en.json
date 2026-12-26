@@ -4,6 +4,7 @@
   "switcher.empty": "No open windows",
   "switcher.current": "Current",
   "switcher.workspace": "Workspace {name}",
+  "switcher.minimized": "Minimized",
   "switcher.windows": {
     "_plural": true,
     "one": "{count} window",

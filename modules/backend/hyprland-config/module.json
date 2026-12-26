@@ -163,6 +163,11 @@
             "default": "CTRL + SUPER + P",
             "description": "Switch to the next profile: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs `mesh-shell profile next`."
           },
+          "bind_restore_window": {
+            "type": "string",
+            "default": "CTRL + SUPER + M",
+            "description": "Bring back the last minimized window: key chord in Hyprland notation (\"SUPER + D\"); empty leaves it unbound. Runs inside Hyprland and works on every desktop."
+          },
           "bind_window_switcher": {
             "type": "string",
             "default": "",

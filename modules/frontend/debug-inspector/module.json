@@ -17,6 +17,14 @@
       ],
       "modules": {
         "@mesh/glass-material": ">=0.1.0"
+      },
+      "resources": {
+        "icons": ["@mesh/icons-material-symbols"]
+      }
+    },
+    "icons": {
+      "overrides": {
+        "window-close": "material-rounded/window-close"
       }
     },
     "entry": "src/main.mesh",

@@ -103,7 +103,9 @@ While `glass` is on, the provider:
 
 Turning `glass` off, or the whole integration, switches the layer glass off
 and unloads the plugin if MESH loaded it. A plugin your own config loaded stays
-loaded with MESH's layers dark.
+loaded with MESH's layers dark. While the integration is on without `glass`,
+the include keeps hyprglass's layer glass off for every layer, also after a
+Hyprland reload, because other themes' shadows would refract as glass.
 
 | Setting | Default | Meaning |
 | ------- | ------- | ------- |
@@ -321,6 +323,7 @@ turning one off stores `"enabled": false` in your `window_rules`.
 | `bind_wallpapers` | `CTRL + SUPER + T` | `surface toggle wallpapers` |
 | `bind_bar` | `SUPER + J` | `surface toggle bar` |
 | `bind_profile_next` | `CTRL + SUPER + P` | `profile next` |
+| `bind_restore_window` | `CTRL + SUPER + M` | brings the last minimized window to the workspace in view, inside Hyprland; press again for the one before |
 | `bind_window_switcher` | empty | `surface toggle switcher` |
 | `bind_inspector` | empty | `surface toggle inspector` |
 

@@ -85,7 +85,8 @@ exit 1]==]
 
 -- Shell actions a compositor bind can reach. `command` is the mesh-shell
 -- argument list; surface names are the aliases modules declare in
--- `mesh.surface.aliases`, so a bind follows the active profile.
+-- `mesh.surface.aliases`, so a bind follows the active profile. `call` names a
+-- Lua function of the generated config instead, which works on any desktop.
 ACTIONS = {
     { id = "launcher", label = "Toggle launcher", command = "surface toggle launcher", keys = "SUPER + D" },
     { id = "control_center", label = "Toggle control center", command = "surface toggle control-center", keys = "SUPER + A" },
@@ -97,9 +98,28 @@ ACTIONS = {
     { id = "wallpapers", label = "Toggle wallpaper picker", command = "surface toggle wallpapers", keys = "CTRL + SUPER + T" },
     { id = "bar", label = "Toggle bar", command = "surface toggle bar", keys = "SUPER + J" },
     { id = "profile_next", label = "Switch to the next profile", command = "profile next", keys = "CTRL + SUPER + P" },
+    { id = "restore_window", label = "Bring back the last minimized window", call = "MESH_RESTORE_WINDOW", keys = "CTRL + SUPER + M" },
     { id = "window_switcher", label = "Toggle window switcher", command = "surface toggle switcher", keys = "" },
     { id = "inspector", label = "Toggle inspector", command = "surface toggle inspector", keys = "" },
 }
+
+-- Runs inside Hyprland. Not every desktop shows minimized windows, so this one
+-- needs no surface: each call returns the most recently used window from the
+-- special workspace that `@mesh/hyprland-wm` and the title bars minimize to.
+local RESTORE_WINDOW = [==[function MESH_RESTORE_WINDOW()
+    local newest
+    for _, window in ipairs(hl.get_windows()) do
+        if window.workspace and window.workspace.name == "special:minimized"
+            and (not newest or window.focus_history_id < newest.focus_history_id) then
+            newest = window
+        end
+    end
+    local workspace = hl.get_active_workspace()
+    if not newest or not workspace then return end
+    local target = "address:" .. newest.address
+    hl.dispatch(hl.dsp.window.move({ workspace = workspace.id > 0 and tostring(workspace.id) or "name:" .. workspace.name, follow = false, window = target }))
+    hl.dispatch(hl.dsp.focus({ window = target }))
+end]==]
 
 local PART_DEFAULTS = { keybinds = true, colors = true, decoration = true, animations = true, rules = true, glass = false }
 
@@ -241,6 +261,15 @@ local NOTICE_RETRY_MS = 5000
 local NOTICE_ATTEMPTS = 6
 
 local GLASS_OFF = "MESH_GLASS = { on = false }\nif MESH_GLASS_APPLY then MESH_GLASS_APPLY() end"
+
+-- Runs inside Hyprland after the user's own config, which may bind hyprglass to
+-- MESH's layers. Its mask is tuned for the glass theme's faint shadows: under
+-- any other theme the shadow around a card would refract too. The plugin ignores
+-- a second `hg.layer` for a namespace, so only the layer switch can undo that.
+local GLASS_UNUSED = [==[MESH_GLASS = { on = false }
+if hl.plugin and hl.plugin.hyprglass then
+    hl.plugin.hyprglass.config({ layers = { enabled = false } })
+end]==]
 
 local function log_warn(message)
     mesh.log.warn("[hyprland-config] " .. message)
@@ -521,7 +550,8 @@ local function effective_binds(config)
             action = action.id,
             label = action.label,
             keys = valid_keys(keys) and keys or "",
-            command = action.command,
+            command = action.command or "",
+            call = action.call,
             program = program,
         }
     end
@@ -541,13 +571,14 @@ local function effective_binds(config)
 end
 
 local function keybind_lines(binds, out, bound)
+    out[#out + 1] = RESTORE_WINDOW
     out[#out + 1] = "--##! MESH"
     for _, bind in binds do
         if bind.keys ~= "" then
-            local command = bind.program .. " " .. bind.command
+            local run = bind.call or "hl.dsp.exec_cmd(" .. lua_value(bind.program .. " " .. bind.command) .. ")"
             out[#out + 1] = "hl.unbind(" .. lua_value(bind.keys) .. ")"
-            out[#out + 1] = "hl.bind(" .. lua_value(bind.keys) .. ", hl.dsp.exec_cmd(" .. lua_value(command)
-                .. "), { description = " .. lua_value(bind.label) .. " })"
+            out[#out + 1] = "hl.bind(" .. lua_value(bind.keys) .. ", " .. run
+                .. ", { description = " .. lua_value(bind.label) .. " })"
             bound[#bound + 1] = bind.keys
         end
     end
@@ -1273,6 +1304,8 @@ function generate_config(config, tokens, plugin, titlebars)
             preamble[#preamble + 1] = plugin_load_line(plugin)
         end
         glass_lines(config, body)
+    else
+        body[#body + 1] = GLASS_UNUSED
     end
     if titlebar then
         if bars then

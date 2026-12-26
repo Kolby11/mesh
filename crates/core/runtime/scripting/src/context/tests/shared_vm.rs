@@ -795,3 +795,40 @@ end
     .join()
     .unwrap();
 }
+
+/// Garbage of one component is often collected while another one runs, which
+/// then gets the credit. The first must not run into its ceiling for it.
+#[test]
+fn garbage_collected_during_another_context_does_not_exhaust_the_heap_ceiling() {
+    std::thread::spawn(|| {
+        let vm = SurfaceVm::new();
+        let mut busy = ScriptContext::new("@mesh/busy", CapabilitySet::default()).unwrap();
+        busy.attach_shared_vm(&vm);
+        busy.load_script(
+            r#"
+count = 0
+function churn()
+    local rows = {}
+    for i = 1, 400 do rows[i] = string.rep("x" .. tostring(i), 1024) end
+    count = count + #rows
+end
+"#,
+        )
+        .unwrap();
+        let mut charged = 0;
+        for round in 1..=40 {
+            let before = busy.attributed_heap_bytes();
+            busy.call_handler("churn", &[])
+                .unwrap_or_else(|error| panic!("round {round}: {error:?}"));
+            charged += busy.attributed_heap_bytes().saturating_sub(before);
+            // Stands in for a collection that runs during another component.
+            vm.handle().gc_collect().unwrap();
+        }
+        let ceiling = 16 * 1024 * 1024;
+        assert!(charged > ceiling, "the workload must charge past the ceiling: {charged}");
+        assert!(busy.attributed_heap_bytes() <= ceiling);
+        assert_eq!(busy.state.get("count"), Some(serde_json::json!(16_000)));
+    })
+    .join()
+    .unwrap();
+}
