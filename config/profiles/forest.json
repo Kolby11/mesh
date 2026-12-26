@@ -1,25 +1,35 @@
 {
   "schemaVersion": 3,
+  "revision": 5,
   "from": {
     "module": "@mesh/forest"
   },
+  "roots": {},
+  "backgroundServices": [],
+  "providers": {},
+  "resources": {},
+  "nodeSlots": {},
   "settings": {
     "shell": {
-      "render": {
-        "backdrop": {
-          "image": "/home/kolby/Pictures/Wallpapers/forest.jpg"
-        }
-      },
       "fonts": {
         "base_size": 16,
         "shell_scale": 100,
         "ui_family": "JetBrainsMono Nerd Font"
       },
-      "theme": {
-        "active": "@mesh/forest-night:forest-night"
-      },
       "i18n": {
         "hour_cycle": "h23"
+      },
+      "keyboard": {
+        "hint_corner": "top-right",
+        "hint_mode": "toggle"
+      },
+      "render": {
+        "backdrop": {
+          "image": "/home/kolby/Pictures/Wallpapers/forest.jpg"
+        }
+      },
+      "theme": {
+        "active": "@mesh/forest-night:forest-night"
       }
     }
   }
