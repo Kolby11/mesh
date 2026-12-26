@@ -1806,6 +1806,9 @@ impl Shell {
             }
             match present_result {
                 Ok(PresentStatus::Presented | PresentStatus::Submitted) => {
+                    if is_parent && visible && self.profile_handoff.is_some() {
+                        self.note_profile_frame(index);
+                    }
                     self.components[index].target_mut(target).painted_origins = Default::default();
                     presented = true;
                 }

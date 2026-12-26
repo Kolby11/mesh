@@ -14651,3 +14651,32 @@ before/after performance claim.
 Seven isolated repeats of the shared defaults case returned 1.588–1.927×.
 Nine isolated repeats of the ICU case returned 4.830–5.632×. The isolated
 passes do not establish reliable full-suite results on a quiet machine.
+
+## 2026-12-26 — Profile handoff waits for a submitted frame
+
+The timer for a missing incoming frame now starts at the end of the synchronous
+commit. The previous desktop waits for visible parent submissions, including
+output copies. A CPU paint alone could be a prewarm or a buffer awaiting its
+first configure. The switch timeline now separates resource adoption, backdrop,
+settings, providers and the first visible submission of each new surface.
+
+Release, private headless Sway on the AMD 7840HS, 1920 × 1080 at scale 1.
+Both executables ran from tmpfs. From fresh XP, three successive rounds of
+Forest → Windows XP → Desk → Liquid Glass, waiting for idle between switches.
+Milliseconds to the incoming-surfaces marker, measured from each request.
+No gate. The marker now requires a successful submission.
+
+| Target | 105d23786 | Revision 5 worktree |
+| --- | ---: | ---: |
+| Forest | 332–385 | 290–446 |
+| Windows XP | 236–280 | 224–295 |
+| Desk | 270–387 | 315–414 |
+| Liquid Glass | 414–649 | 401–506 |
+
+Other builds were running and the worktree includes provider and module changes.
+The ranges overlap. An earlier run of the baseline from the project directory
+during heavy build and disk activity took 516–2975 ms across the same three
+rounds. It is not a comparable baseline. An unoptimized diagnostic build hit
+the fallback before submitting Forest with the original timeout origin.
+Neither release run reproduced a seven-second wait. Physical multi-output
+timing still needs checking.

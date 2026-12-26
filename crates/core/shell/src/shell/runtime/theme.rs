@@ -808,6 +808,7 @@ impl Shell {
         self.reconcile_icon_shell_default();
         self.finish_backdrop_load();
         self.apply_backdrop();
+        self.mark_switch("backdrop ready");
         if wallpaper_changed {
             self.schedule_heap_reclaim();
         }
@@ -819,9 +820,11 @@ impl Shell {
         // component state is ready before the appearance and locale signals.
         self.apply_committed_backend_settings();
         self.apply_settings_to_components()?;
+        self.mark_switch("component settings applied");
         #[cfg(test)]
         profile_commit_phase!("component_settings");
         requests.extend(self.sync_settings_service_state()?);
+        self.mark_switch("settings service published");
         if layout_changed {
             // Placed anchors appear in both the active composition and preset previews.
             self.packages_state_inputs = None;
@@ -832,6 +835,7 @@ impl Shell {
         if theme_effect {
             self.packages_state_inputs = None;
             requests.extend(self.mark_components_theme_changed()?);
+            self.mark_switch("theme invalidated");
             #[cfg(test)]
             profile_commit_phase!("component_theme");
             requests.extend(self.sync_theme_service_state()?);

@@ -1490,6 +1490,12 @@ the authored graph or active profile observed during preparation are reconciled
 after the candidate commits or aborts. Cooperating profile pointer writers use
 a control-plane lock to reject a pointer changed during preparation.
 
+The previous desktop stays mapped until each visible incoming surface
+and its output copies have submitted a frame. A hidden prewarm or a buffer
+waiting for a Wayland configure cannot trigger retirement. The 800 ms
+fallback starts when synchronous activation work has finished. Reduced
+motion retires the outgoing surfaces at that boundary without an exit fade.
+
 Switch requests coalesce, latest first. A request that arrives while resources
 are still being prepared for an earlier one cancels that preparation. One that
 arrives while a candidate's services are starting, a provider switch (including

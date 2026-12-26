@@ -470,13 +470,16 @@ impl ActiveSnapshot {
 }
 
 /// The previous profile's surfaces after a switch commits. They stay on screen
-/// until the new profile's visible surfaces have painted, then hide through
+/// until the new profile's visible surfaces have submitted a frame, then hide through
 /// their exit styles and retire, so the desktop never shows a gap between the
 /// two shells.
 pub(super) struct ProfileHandoff {
     retiring: Vec<String>,
-    incoming: Vec<String>,
-    /// Hide the old surfaces now even if a new one has not painted.
+    incoming: HashSet<String>,
+    /// A prewarmed or unconfigured surface may have painted without sending
+    /// any pixels to the compositor. Count only real, visible submissions.
+    submitted: HashSet<String>,
+    /// Hide the old surfaces now even if a new one has not submitted.
     hide_by: std::time::Instant,
     /// Set once hidden: retire whatever is still closing by then.
     retire_by: Option<std::time::Instant>,
@@ -488,7 +491,8 @@ impl ProfileHandoff {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         Self {
             retiring: vec![surface_id.into()],
-            incoming: Vec::new(),
+            incoming: HashSet::new(),
+            submitted: HashSet::new(),
             hide_by: deadline,
             retire_by: Some(deadline),
         }
@@ -2969,6 +2973,7 @@ impl Shell {
                 }
             }
         }
+        self.mark_switch("profile pointer saved");
         let outgoing_theme = Arc::new(self.theme.active().clone());
         let outgoing_icons = self.resource_snapshot.icon_registry.clone();
         if let Err(error) = self.commit_resource_snapshot_for_settings(
@@ -3019,6 +3024,7 @@ impl Shell {
             }
         }
 
+        self.mark_switch("resource snapshot adopted");
         self.modules = super::discovery::graph_module_instances(&plan.graph, &self.modules);
         self.frontend_catalog
             .replace_with_graph(plan.catalog.clone(), None, &plan.graph);
@@ -3080,7 +3086,8 @@ impl Shell {
             pin_outgoing_icon_modules(&outgoing_icons, &plan.resources.snapshot.icon_registry);
             self.profile_handoff = Some(ProfileHandoff {
                 retiring: handed_off,
-                incoming: prepared_surfaces.iter().cloned().collect(),
+                incoming: prepared_surfaces,
+                submitted: HashSet::new(),
                 hide_by: std::time::Instant::now() + HANDOFF_PAINT_WAIT,
                 retire_by: None,
             });
@@ -3103,6 +3110,7 @@ impl Shell {
             }
             self.register_mounted_component(Box::new(prepared.component));
         }
+        self.mark_switch("frontend instances adopted");
         let mut prepared_states = Vec::new();
 
         let obsolete = self
@@ -3157,6 +3165,7 @@ impl Shell {
                 prepared_states.push((interface, provider_id, payload));
             }
         }
+        self.mark_switch("providers adopted");
         self.retag_backend_runtimes_for_activation(plan.generation);
 
         let old_locale = self.settings.i18n.clone();
@@ -3226,7 +3235,9 @@ impl Shell {
         // Reconcile the active watch inputs after the graph and mounted
         // surfaces have been swapped. The resulting generation is part of the
         // same immutable snapshot exposed to observers.
+        self.mark_switch("settings and theme published");
         self.reconcile_file_watcher();
+        self.mark_switch("watch inputs reconciled");
         let providers = self
             .backend_runtimes
             .iter()
@@ -3286,6 +3297,7 @@ impl Shell {
                 }
             }
         }
+        self.mark_switch("provider snapshots delivered");
         if let Ok(next) = self.sync_composition_service_state() {
             requests.extend(next);
         }
@@ -3293,11 +3305,29 @@ impl Shell {
             Ok(next) => requests.extend(next),
             Err(error) => tracing::warn!("failed to publish package state: {error}"),
         }
+        self.mark_switch("profile details published");
         self.sync_frontend_catalog_components();
         self.refresh_backend_ambient_context();
         tracing::info!(profile_id = plan.profile_id, "switched shell profile live");
+        // The compositor cannot receive a frame until this synchronous
+        // commit returns. Decoding the backdrop must not spend its timeout.
+        if let Some(handoff) = self.profile_handoff.as_mut() {
+            handoff.hide_by = std::time::Instant::now() + HANDOFF_PAINT_WAIT;
+        }
         self.mark_switch("committed");
         requests
+    }
+
+    pub(in crate::shell) fn note_profile_frame(&mut self, index: usize) {
+        let Some(handoff) = self.profile_handoff.as_mut() else { return };
+        let runtime = &self.components[index];
+        let root = runtime.output_root.as_ref().unwrap_or(&runtime.surface_id);
+        if handoff.awaiting_incoming_paint()
+            && handoff.incoming.contains(root)
+            && handoff.submitted.insert(runtime.surface_id.clone())
+        {
+            self.mark_switch(&format!("submitted {}", runtime.surface_id));
+        }
     }
 
     /// Advances the hand-off from the previous profile's surfaces; see
@@ -3310,12 +3340,11 @@ impl Shell {
         let mut requests = VecDeque::new();
         match handoff.retire_by {
             None => {
-                let incoming_painted = handoff.incoming.iter().all(|surface_id| {
-                    !self.surface_is_effectively_visible(surface_id)
-                        || self
-                            .components
-                            .iter()
-                            .any(|runtime| &runtime.surface_id == surface_id && runtime.painted)
+                let incoming_painted = self.components.iter().all(|runtime| {
+                    let root = runtime.output_root.as_ref().unwrap_or(&runtime.surface_id);
+                    !handoff.incoming.contains(root)
+                        || !self.surface_is_effectively_visible(&runtime.surface_id)
+                        || handoff.submitted.contains(&runtime.surface_id)
                 });
                 if !incoming_painted && now < handoff.hide_by {
                     return requests;
@@ -3326,6 +3355,13 @@ impl Shell {
                 } else {
                     "incoming paint deadline reached"
                 });
+                if self.settings.motion.reduced {
+                    requests.extend(self.finish_profile_handoff());
+                    if let Some(mut timeline) = self.switch_timeline.take() {
+                        timeline.mark("previous profile retired");
+                    }
+                    return requests;
+                }
                 for surface_id in retiring {
                     if !self.surface_is_effectively_visible(&surface_id) {
                         continue;

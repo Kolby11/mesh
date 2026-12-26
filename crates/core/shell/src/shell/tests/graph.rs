@@ -2111,7 +2111,16 @@ fn deferred_profile_changes_survive_candidate_commit_and_abort() {
 }
 
 #[test]
-fn the_previous_profile_stays_on_screen_until_the_new_one_paints() {
+fn the_previous_profile_stays_on_screen_until_the_new_one_submits() {
+    check_profile_handoff(false);
+}
+
+#[test]
+fn reduced_motion_retires_the_previous_profile_at_the_first_submission() {
+    check_profile_handoff(true);
+}
+
+fn check_profile_handoff(reduced: bool) {
     let dir = tempfile::tempdir().unwrap();
     let _settings = isolated_settings_file(dir.path());
     composition_switch_fixture(dir.path());
@@ -2142,6 +2151,7 @@ fn the_previous_profile_stays_on_screen_until_the_new_one_paints() {
         shell.components.iter().any(|r| r.surface_id == id && r.mounted)
     };
     assert!(mounted(&shell, old) && mounted(&shell, new));
+    shell.settings.motion.reduced = reduced;
     let mut shown = shell
         .set_surface_visibility_now(new.to_string(), true)
         .unwrap();
@@ -2157,14 +2167,23 @@ fn the_previous_profile_stays_on_screen_until_the_new_one_paints() {
             .is_some_and(|state| state.visible),
         "the old shell waits for the new one's first frame"
     );
-    shell
-        .components
-        .iter_mut()
-        .find(|runtime| runtime.surface_id == new)
-        .unwrap()
-        .painted = true;
+    let index = shell.components.iter().position(|runtime| runtime.surface_id == new).unwrap();
+    shell.components[index].painted = true;
     let mut requests = shell.advance_profile_handoff();
     shell.drain_requests(&mut requests).unwrap();
+    assert!(
+        shell.core.surfaces[old].closing_until.is_none(),
+        "a prewarmed frame waiting on its configure must not expose a blank desktop"
+    );
+    shell.note_profile_frame(index);
+    let mut requests = shell.advance_profile_handoff();
+    shell.drain_requests(&mut requests).unwrap();
+    if reduced {
+        assert!(!mounted(&shell, old));
+        assert!(mounted(&shell, new));
+        assert!(shell.profile_handoff_deadline().is_none());
+        return;
+    }
     assert!(
         shell
             .core
