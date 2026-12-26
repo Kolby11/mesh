@@ -149,7 +149,7 @@ local COMPOSITOR_PARTS = {
     { id = "colors", label = "compositor.part.colors", detail = "compositor.part.colors.detail" },
     { id = "decoration", label = "compositor.part.decoration", detail = "compositor.part.decoration.detail" },
     { id = "animations", label = "compositor.part.animations", detail = "compositor.part.animations.detail" },
-    { id = "rendering", label = "compositor.part.rendering", detail = "compositor.part.rendering.detail" },
+    { id = "rules", label = "compositor.part.rules", detail = "compositor.part.rules.detail" },
     { id = "glass", label = "compositor.part.glass", detail = "compositor.part.glass.detail" },
     { id = "titlebars", label = "compositor.part.titlebars", detail = "compositor.part.titlebars.detail" },
 }
@@ -237,7 +237,11 @@ end
 function onCompositorEnabled() write_compositor("enabled", not compositor_enabled) end
 function onCompositorPart(id)
     for _, part in compositor_parts do
-        if part.id == id then write_compositor(id, not part.on) end
+        if part.id == id then
+            local value = not part.on
+            if id == "titlebars" then value = value and "on" or "off" end
+            write_compositor(id, value)
+        end
     end
 end
 function onBindInput(action, value) bind_drafts[action] = tostring(value or "") end

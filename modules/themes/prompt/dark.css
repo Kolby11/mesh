@@ -231,6 +231,27 @@ tooltip {
   --window-border-inactive: #555555;
   --window-shadow: none;
   --window-blur: 0px;
+  --window-opacity-active: 1;
+  --window-opacity-inactive: 1;
+  --window-dim-inactive: 0;
+  --window-animation-open: none;
+  --window-animation-close: none;
+  --window-animation-workspace: none;
+  --window-animation-duration: 100ms;
+  --window-animation-curve: linear;
+  --window-rules: picture-in-picture titlebar(off), auth-prompt dim-around(on) center(on);
+  --window-titlebar-display: bar;
+  --window-titlebar-height: 26px;
+  --window-titlebar-align: center;
+  --window-titlebar-icon: none;
+  --window-titlebar-buttons: left;
+  --window-titlebar-button-shape: text;
+  --window-titlebar-background: #aaaaaa;
+  --window-titlebar-background-inactive: #333333;
+  --window-titlebar-text: #000000;
+  --window-titlebar-text-inactive: #aaaaaa;
+  --window-titlebar-text-shadow: transparent;
+  --window-titlebar-line: transparent;
 }
 
 scroll::track {

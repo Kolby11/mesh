@@ -175,6 +175,35 @@ test("less-used rows fold behind a More options row", function(h)
     h.expect(ui:text()).contains("Corner radius")
 end)
 
+test("the window rules of a theme show as switches that write the user's own", function(h)
+    local ui = mount(h, { ["mesh.compositor"] = {
+        available = true, enabled = true, parts = { rules = true, titlebars = true }, titlebars_choice = "theme",
+        window = { titlebar_height = 28, titlebar_buttons = "right" },
+        rules = {
+            { selector = "terminal", source = "theme", enabled = true, properties = { opacity = 0.9, blur = true }, unsupported = {} },
+            { selector = "class:org.gnome.Clocks", source = "user", enabled = false, properties = { float = true }, unsupported = {} },
+        },
+    } }, "Appearance")
+    local terminals = ui:find({ role = "switch", name = "Terminals" })
+    h.expect(terminals.checked).equals(true)
+    h.expect(ui:text()).contains("90% opaque · Blur behind")
+    h.expect(ui:find({ role = "switch", name = "org.gnome.Clocks" }).checked).equals(false)
+    terminals:click()
+    h.advance(100)
+    ui:find({ role = "radio", name = "Never" }):click()
+    h.advance(100)
+    local rules, bars = nil, nil
+    for _, call in ui:calls("mesh.settings") do
+        if call.method == "set_provider_setting" then
+            if call.args.field == "window_rules" then rules = call.args.value end
+            if call.args.field == "titlebars" then bars = call.args.value end
+        end
+    end
+    h.expect(rules).exists()
+    h.expect(rules.terminal.enabled).equals(false)
+    h.expect(bars).equals("off")
+end)
+
 for _, theme in { "@mesh/tapedeck", "@mesh/material", "@mesh/paper" } do
     test("the " .. theme .. " theme restyles the groups without new diagnostics", function(h)
         local ui = mount(h, BLUETOOTH, "Bluetooth", { theme = theme })

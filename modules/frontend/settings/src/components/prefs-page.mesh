@@ -237,7 +237,7 @@ local bt_service = optional("mesh.bluetooth")
 local hw = optional("mesh.hardware@>=1.0")
 local device = optional("mesh.device@>=1.0")
 local audio_devices = optional("mesh.audio-devices@>=1.0")
-local compositor = optional("mesh.compositor@>=1.2")
+local compositor = optional("mesh.compositor@>=1.4")
 
 local SETTINGS_MODULE = "@mesh/settings"
 local NOTIFICATIONS_MODULE = "@mesh/freedesktop-notifications"
@@ -396,6 +396,7 @@ local HAS_COPY = {
     ["suspend_after_min"] = true,
     ["tap_to_click"] = true,
     ["thick_focus_ring"] = true,
+    ["titlebars"] = true,
     ["units"] = true,
     ["wifi_enabled"] = true,
     ["wifi_password"] = true,
@@ -1025,6 +1026,69 @@ local function titlebars_on()
     return type(compositor.parts) == "table" and compositor.parts.titlebars == true
 end
 
+-- The kinds of windows a rule can name; `class:` and `surface:` rules show the
+-- application or module they are about.
+local RULE_KINDS = {
+    window = true, floating = true, dialog = true, terminal = true, ["picture-in-picture"] = true,
+    ["file-picker"] = true, ["auth-prompt"] = true, surfaces = true,
+}
+local RULE_PROPERTIES = {
+    "opacity", "opacity_inactive", "blur", "radius", "border", "shadow", "dim", "dim_around", "titlebar", "float", "center", "animation",
+}
+
+local function rule_effects(rule)
+    local parts = {}
+    local properties = type(rule.properties) == "table" and rule.properties or {}
+    for _, name in ipairs(RULE_PROPERTIES) do
+        local value = properties[name]
+        local key = "pref.window_rule." .. name
+        if type(value) == "boolean" then
+            parts[#parts + 1] = t(key .. (value and ".on" or ".off"))
+        elseif name == "opacity" or name == "opacity_inactive" then
+            if type(value) == "number" then parts[#parts + 1] = t(key, { value = math.floor(value * 100 + 0.5) }) end
+        elseif name == "animation" then
+            if type(value) == "string" then parts[#parts + 1] = t(key, { value = t("pref.window_animation." .. value) }) end
+        elseif type(value) == "number" then
+            parts[#parts + 1] = t(key, { value = value })
+        end
+    end
+    return table.concat(parts, " · ")
+end
+
+local function rule_name(selector)
+    if RULE_KINDS[selector] then return t("pref.window_rule.kind." .. selector) end
+    return (selector:gsub("^%a+:", ""))
+end
+
+-- One switch for every rule the theme, the shell or the user has.
+local function rule_rows(absent)
+    local rows = {}
+    for _, rule in ipairs(type(compositor.rules) == "table" and compositor.rules or {}) do
+        local selector = tostring(rule.selector or "")
+        rows[#rows + 1] = sw("window_rule:" .. selector, {
+            label = "pref.raw", label_text = rule_name(selector), copy = "", description = rule_effects(rule),
+            get = function()
+                for _, current in ipairs(compositor.rules or {}) do
+                    if current.selector == selector then return current.enabled ~= false end
+                end
+                return false
+            end,
+            set = function(value)
+                local own = {}
+                local stored = provider_setting(COMPOSITOR_MODULE, "window_rules", nil)
+                for key, entry in pairs(type(stored) == "table" and stored or {}) do own[key] = entry end
+                local mine = {}
+                for key, entry in pairs(type(own[selector]) == "table" and own[selector] or {}) do mine[key] = entry end
+                mine.enabled = value
+                own[selector] = mine
+                return write_provider_setting(COMPOSITOR_MODULE, "window_rules", own)
+            end,
+            disabled = absent,
+        })
+    end
+    return rows
+end
+
 local function windows_status()
     if compositor.available ~= true then return t("pref.windows_status.no_hyprland") end
     if compositor.enabled ~= true then return t("pref.windows_status.off") end
@@ -1037,7 +1101,8 @@ LISTS.appearance_windows = function()
     if compositor == nil then return {} end
     -- The status leads: without Hyprland the values below are read-only.
     local absent = function() return compositor.available ~= true end
-    return { { id = "windows", title = "pref.section.windows", copy = "pref.section.windows.copy", rows = {
+    local rules = rule_rows(function() return absent() or type(compositor.parts) ~= "table" or compositor.parts.rules == false end)
+    local sections = { { id = "windows", title = "pref.section.windows", copy = "pref.section.windows.copy", rows = {
         info("windows_status", windows_status),
         sw("windows_managed", {
             get = function() return compositor.enabled end,
@@ -1051,10 +1116,19 @@ LISTS.appearance_windows = function()
             end,
             disabled = absent,
         }),
-        sw("titlebars", {
-            get = function() return titlebars_on() end,
+        choice("titlebars", { "theme", "on", "off" }, {
+            get = function() return compositor.titlebars_choice or "theme" end,
             set = function(value) return write_provider_setting(COMPOSITOR_MODULE, "titlebars", value) end,
             disabled = absent,
+        }),
+        choice("titlebar_buttons", { "left", "right" }, {
+            get = function() return window_look().titlebar_buttons or "right" end,
+            set = function(value)
+                local own = own_window()
+                own.titlebar_buttons = value
+                return write_provider_setting(COMPOSITOR_MODULE, "window", own)
+            end,
+            disabled = function() return absent() or not titlebars_on() end,
         }),
         slider("titlebar_height", 1, 16, 64, {
             fmt = suffix(" px"),
@@ -1071,6 +1145,10 @@ LISTS.appearance_windows = function()
         advanced(window_stepper("window_gap_inner", "gaps_in", 64)),
         advanced(window_stepper("window_gap_outer", "gaps_out", 128)),
     } } }
+    if #rules > 0 then
+        sections[2] = { id = "window_rules", title = "pref.section.window_rules", copy = "pref.section.window_rules.copy", rows = rules }
+    end
+    return sections
 end
 
 local function nav(id, label_text, value)

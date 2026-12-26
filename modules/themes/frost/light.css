@@ -175,6 +175,29 @@ meter::fill { background-color: #2c9a8a; }
   --window-border-inactive: #9fb4c880;
   --window-shadow: 3px 5px 12px #0c223859;
   --window-blur: 8px;
+  --window-opacity-active: 1;
+  --window-opacity-inactive: 1;
+  --window-dim-inactive: 0;
+  --window-animation-open: pop;
+  --window-animation-close: fade;
+  --window-animation-workspace: slide-fade;
+  --window-animation-duration: 240ms;
+  --window-animation-curve: cubic-bezier(0.22, 1, 0.36, 1);
+  --window-rules: terminal opacity(0.96 0.92) blur(on), picture-in-picture titlebar(off), auth-prompt dim-around(on);
+  --window-titlebar-display: bar;
+  --window-titlebar-height: 30px;
+  --window-titlebar-align: left;
+  --window-titlebar-icon: show;
+  --window-titlebar-buttons: right;
+  --window-titlebar-button-shape: glyph;
+  --window-titlebar-background: #e9f3fcee;
+  --window-titlebar-background-end: #b9d4ecdd;
+  --window-titlebar-background-inactive: #eef3f8cc;
+  --window-titlebar-background-inactive-end: #d9e3edbb;
+  --window-titlebar-text: #12304a;
+  --window-titlebar-text-inactive: #6a8197;
+  --window-titlebar-text-shadow: rgba(255, 255, 255, 0.8);
+  --window-titlebar-line: #8fb4d466;
 }
 
 scroll::track {

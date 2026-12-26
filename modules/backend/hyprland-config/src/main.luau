@@ -18,9 +18,15 @@
 -- the plugin and hands it a style through `MESH_TITLEBARS_APPLY()`, taken from
 -- the theme's `--window-titlebar-*` tokens and skin.
 --
--- Window decoration follows the theme's `--window-*` tokens (04 §2.1); the
--- `window` setting holds the user's own values, each of which beats the
--- theme's.
+-- The window look and the window rules come from three layers: the theme's
+-- `--window-*` tokens (04 §2.1), then what the shell's composition seeds in
+-- `shell_window` and `shell_rules`, then the user's `window` and
+-- `window_rules`. A later layer replaces single values of an earlier one.
+--
+-- What MESH sets it can take back: the definitions below keep the value each
+-- option had before MESH set it, the handles of the rules MESH added and the
+-- animations it replaced, in Hyprland's Lua state. A value a new look no longer
+-- sets, and all of them when the integration goes off, return to those.
 
 state = {
     available = false,
@@ -38,7 +44,11 @@ state = {
     glass_loaded = false,
     titlebars_plugin = "",
     titlebars_loaded = false,
+    titlebars_choice = "theme",
+    missing_plugins = {},
     window = {},
+    rules = {},
+    rule_errors = {},
 }
 
 local APPLY_MS = 50
@@ -91,7 +101,7 @@ ACTIONS = {
     { id = "inspector", label = "Toggle inspector", command = "surface toggle inspector", keys = "" },
 }
 
-local PART_DEFAULTS = { keybinds = true, colors = true, decoration = true, animations = false, rendering = false, glass = false, titlebars = false }
+local PART_DEFAULTS = { keybinds = true, colors = true, decoration = true, animations = true, rules = true, glass = false }
 
 -- Settings a theme override may not change: the master switch stays global.
 local THEME_EXEMPT = { enabled = true, themes = true }
@@ -164,6 +174,72 @@ local TITLEBAR_LABELS = {
     sk = { restore = "Obnoviť", minimize = "Minimalizovať", maximize = "Maximalizovať", float = "Plávajúce okno", top = "Vždy navrchu", close = "Zavrieť" },
 }
 
+-- Runs inside Hyprland. `MESH_LOOK` maps option paths to values. An option's
+-- value from before MESH first set it waits in `MESH_LOOK_BASE` and returns
+-- once `MESH_LOOK` no longer names it. A config reload clears both.
+local LOOK_APPLY = [==[function MESH_LOOK_APPLY()
+    MESH_LOOK_BASE = MESH_LOOK_BASE or {}
+    local values, changed = {}, false
+    for path, saved in pairs(MESH_LOOK_BASE) do
+        if MESH_LOOK[path] == nil then
+            if saved.value ~= nil then values[path] = saved.value changed = true end
+            MESH_LOOK_BASE[path] = nil
+        end
+    end
+    for path, value in pairs(MESH_LOOK) do
+        if MESH_LOOK_BASE[path] == nil then
+            MESH_LOOK_BASE[path] = { value = hl.get_config and hl.get_config(path) }
+        end
+        values[path] = value
+        changed = true
+    end
+    if changed then hl.config(values) end
+end
+MESH_LOOK_APPLY()]==]
+
+-- Runs inside Hyprland, which adds rules and never replaces them: the previous
+-- set is disabled by its handles before the new one is added.
+local RULES_APPLY = [==[function MESH_RULES_APPLY()
+    if MESH_RULES_ACTIVE == MESH_RULES.id then return end
+    for _, rule in ipairs(MESH_RULE_HANDLES or {}) do
+        if rule then rule:set_enabled(false) end
+    end
+    MESH_RULE_HANDLES = {}
+    for _, rule in ipairs(MESH_RULES.windows) do
+        MESH_RULE_HANDLES[#MESH_RULE_HANDLES + 1] = hl.window_rule(rule) or false
+    end
+    for _, rule in ipairs(MESH_RULES.layers) do
+        MESH_RULE_HANDLES[#MESH_RULE_HANDLES + 1] = hl.layer_rule(rule) or false
+    end
+    MESH_RULES_ACTIVE = MESH_RULES.id
+end
+MESH_RULES_APPLY()]==]
+
+-- Hyprland's Lua cannot read an animation, so the provider hands over what
+-- `hyprctl animations` reported. `false` marks a session whose include
+-- replaced them before anyone could read them; those return on a reload.
+local ANIMATIONS_RESTORE = [==[if MESH_ANIMATION_BASE then
+    for _, leaf in ipairs(MESH_ANIMATION_BASE) do pcall(hl.animation, leaf) end
+end
+MESH_ANIMATION_BASE = nil]==]
+
+local ANIMATION_LEAVES = { "windowsIn", "windowsOut", "windowsMove", "fade", "fadeIn", "fadeOut", "border", "workspaces" }
+
+-- One-time notice for a desktop whose compositor plugin is missing. The
+-- provider has no catalog of its own.
+local MISSING_PLUGIN = {
+    ["mesh-titlebars"] = {
+        en = { "Window title bars need a plugin", "This desktop draws title bars with the mesh-titlebars plugin for Hyprland, which is missing or was built for another version. In the MESH source folder run ./tools/hyprland-titlebars/install, or turn title bars off in Settings → Appearance → Windows." },
+        sk = { "Titulkové pruhy okien potrebujú plugin", "Táto plocha kreslí titulkové pruhy pluginom mesh-titlebars pre Hyprland, ktorý chýba alebo bol zostavený pre inú verziu. V priečinku so zdrojovým kódom MESH spustite ./tools/hyprland-titlebars/install, alebo titulkové pruhy vypnite v časti Nastavenia → Vzhľad → Okná." },
+    },
+    hyprglass = {
+        en = { "Liquid glass needs a plugin", "This desktop refracts what lies behind its panels with the hyprglass plugin for Hyprland, which is missing or could not be loaded. Install it from https://github.com/hyprnux/hyprglass for your Hyprland version, or turn Liquid glass off in Settings → Keyboard → Compositor." },
+        sk = { "Tekuté sklo potrebuje plugin", "Táto plocha láme svetlo za panelmi pluginom hyprglass pre Hyprland, ktorý chýba alebo sa nedal načítať. Nainštalujte ho z https://github.com/hyprnux/hyprglass pre svoju verziu Hyprlandu, alebo tekuté sklo vypnite v časti Nastavenia → Klávesnica → Kompozitor." },
+    },
+}
+local NOTICE_RETRY_MS = 5000
+local NOTICE_ATTEMPTS = 6
+
 local GLASS_OFF = "MESH_GLASS = { on = false }\nif MESH_GLASS_APPLY then MESH_GLASS_APPLY() end"
 
 local function log_warn(message)
@@ -230,11 +306,31 @@ local WINDOW_DEFAULTS = {
     ["window.gap.outer"] = "var(--spacing-sm)",
     ["window.shadow"] = "var(--shadow-umbra-lg)",
     ["window.blur"] = "var(--effect-backdrop-blur-surface-radius)",
+    ["window.opacity.active"] = "1",
+    ["window.opacity.inactive"] = "1",
+    ["window.dim.inactive"] = "0",
+    ["window.animation.open"] = "auto",
+    ["window.animation.close"] = "auto",
+    ["window.animation.workspace"] = "auto",
+    ["window.animation.duration"] = "var(--animation-duration-medium)",
+    ["window.animation.curve"] = "var(--animation-curves-bezier-standard)",
+    ["window.rules"] = "none",
     ["window.frame.width"] = "0px",
+    ["window.titlebar.display"] = "none",
     ["window.titlebar.height"] = "28px",
     ["window.titlebar.skin"] = "none",
     ["window.titlebar.background"] = "var(--color-surface-container-high)",
+    ["window.titlebar.background.end"] = "var(--window-titlebar-background)",
     ["window.titlebar.background.inactive"] = "var(--color-surface-container)",
+    ["window.titlebar.background.inactive.end"] = "var(--window-titlebar-background-inactive)",
+    ["window.titlebar.line"] = "transparent",
+    ["window.titlebar.align"] = "left",
+    ["window.titlebar.icon"] = "show",
+    ["window.titlebar.buttons"] = "right",
+    ["window.titlebar.button.shape"] = "glyph",
+    ["window.titlebar.button.close"] = "var(--color-error)",
+    ["window.titlebar.button.minimize"] = "var(--color-secondary)",
+    ["window.titlebar.button.maximize"] = "var(--color-primary)",
     ["window.titlebar.font"] = "var(--typography-family)",
     ["window.titlebar.text"] = "var(--color-on-surface)",
     ["window.titlebar.text.inactive"] = "var(--color-on-surface-variant)",
@@ -256,13 +352,17 @@ local function css_names(tokens)
 end
 
 local function resolve(names, value)
+    local function lookup(name)
+        if names[name] ~= nil then return names[name] end
+        return WINDOW_DEFAULTS[(name:sub(3):gsub("-", "."))]
+    end
     if type(value) == "number" then return tostring(value) end
     if type(value) ~= "string" then return nil end
     for _ = 1, 8 do
         if not value:find("var(", 1, true) then return value end
         local missing = false
         value = value:gsub("var%(%s*(%-%-[%w%-]+)%s*,?%s*([^()]-)%)", function(name, fallback)
-            local found = names[name]
+            local found = lookup(name)
             if found ~= nil then return tostring(found) end
             if fallback ~= "" then return fallback end
             missing = true
@@ -354,6 +454,7 @@ end
 
 -- `cubic-bezier(a, b, c, d)` -> { {a, b}, {c, d} }.
 local function parse_bezier(value)
+    if value == "linear" then return { { 0, 0 }, { 1, 1 } } end
     if type(value) ~= "string" then return nil end
     local body = value:match("cubic%-bezier%((.-)%)")
     if not body then return nil end
@@ -362,7 +463,8 @@ local function parse_bezier(value)
         n[#n + 1] = tonumber(part)
     end
     if #n ~= 4 then return nil end
-    return { { n[1], n[2] }, { n[3], n[4] } }
+    if n[1] < 0 or n[1] > 1 or n[3] < 0 or n[3] > 1 then return nil end
+    return { { n[1], clamp(n[2], -2, 3) }, { n[3], clamp(n[4], -2, 3) } }
 end
 
 local function lua_value(value, indent)
@@ -375,6 +477,7 @@ local function lua_value(value, indent)
     end
     indent = indent or ""
     local inner = indent .. "    "
+    if next(value) == nil then return "{}" end
     if #value > 0 then
         local items = {}
         for _, item in value do
@@ -393,16 +496,6 @@ local function lua_value(value, indent)
         lines[#lines + 1] = inner .. name .. " = " .. lua_value(value[key], inner) .. ","
     end
     return "{\n" .. table.concat(lines, "\n") .. "\n" .. indent .. "}"
-end
-
-local function set_path(root, path, value)
-    if value == nil then return end
-    local node = root
-    for i = 1, #path - 1 do
-        node[path[i]] = node[path[i]] or {}
-        node = node[path[i]]
-    end
-    node[path[#path]] = value
 end
 
 local function override(config, name, lo, hi)
@@ -469,11 +562,84 @@ local function length(value, hi)
     return parsed and round(clamp(parsed, 0, hi)) or nil
 end
 
--- Overrides in the `window` setting: each one replaces the theme's value.
-WINDOW_KEYS = {
-    "rounding", "border_size", "gaps_in", "gaps_out", "active_border", "inactive_border",
-    "shadow", "shadow_color", "shadow_range", "blur", "blur_size", "blur_passes",
-    "titlebar_height",
+local OPEN_STYLES = { none = true, fade = true, pop = true, slide = true, genie = true }
+local WORKSPACE_STYLES = { none = true, fade = true, slide = true, ["slide-vertical"] = true, ["slide-fade"] = true }
+
+local function choice(values)
+    return function(value) return type(value) == "string" and values[value] and value or nil end
+end
+
+local function pixels(lo, hi)
+    return function(value)
+        local parsed = number(value)
+        return parsed and round(clamp(parsed, lo, hi)) or nil
+    end
+end
+
+local function ratio(lo, hi)
+    return function(value)
+        local parsed = number(value)
+        return parsed and clamp(parsed, lo, hi) or nil
+    end
+end
+
+local function milliseconds(value)
+    local amount, unit = tostring(value):match("^%s*([%d%.]+)%s*(%a*)%s*$")
+    amount = tonumber(amount)
+    if not amount or (unit ~= "" and unit ~= "ms" and unit ~= "s") then return nil end
+    return clamp(unit == "s" and amount * 1000 or amount, 0, 3000)
+end
+
+-- A switch is `true`/`false` in settings and one of two keywords in CSS.
+local function switch(on, off)
+    return function(value)
+        if value == true or value == on then return true end
+        if value == false or value == off then return false end
+        return nil
+    end
+end
+
+-- Every value of the look that is one token and one key of `shell_window` and
+-- `window`: the key, the token and the parser that rejects anything else.
+-- Windows below 40 % opacity would be easy to lose, so nothing can ask for less.
+local LOOK = {
+    { "rounding", "window.radius", pixels(0, 64) },
+    { "border_size", "window.border.width", pixels(0, 16) },
+    { "gaps_in", "window.gap.inner", pixels(0, 64) },
+    { "gaps_out", "window.gap.outer", pixels(0, 128) },
+    { "active_border", "window.border.active", hypr_color },
+    { "inactive_border", "window.border.inactive", hypr_color },
+    { "opacity", "window.opacity.active", ratio(0.4, 1) },
+    { "opacity_inactive", "window.opacity.inactive", ratio(0.4, 1) },
+    { "dim", "window.dim.inactive", ratio(0, 0.8) },
+    { "animation_open", "window.animation.open", choice(OPEN_STYLES) },
+    { "animation_close", "window.animation.close", choice(OPEN_STYLES) },
+    { "animation_workspace", "window.animation.workspace", choice(WORKSPACE_STYLES) },
+    { "animation_duration", "window.animation.duration", milliseconds },
+    { "animation_curve", "window.animation.curve", parse_bezier },
+    { "titlebar", "window.titlebar.display", switch("bar", "none") },
+    { "titlebar_height", "window.titlebar.height", pixels(16, 96) },
+    { "titlebar_background", "window.titlebar.background", hypr_color },
+    { "titlebar_background_end", "window.titlebar.background.end", hypr_color },
+    { "titlebar_background_inactive", "window.titlebar.background.inactive", hypr_color },
+    { "titlebar_background_inactive_end", "window.titlebar.background.inactive.end", hypr_color },
+    { "titlebar_line", "window.titlebar.line", hypr_color },
+    { "titlebar_text", "window.titlebar.text", hypr_color },
+    { "titlebar_text_inactive", "window.titlebar.text.inactive", hypr_color },
+    { "titlebar_align", "window.titlebar.align", choice({ left = true, center = true }) },
+    { "titlebar_icon", "window.titlebar.icon", switch("show", "none") },
+    { "titlebar_buttons", "window.titlebar.buttons", choice({ left = true, right = true }) },
+    { "titlebar_button_shape", "window.titlebar.button.shape", choice({ glyph = true, box = true, dot = true, text = true }) },
+    { "titlebar_button_close", "window.titlebar.button.close", hypr_color },
+    { "titlebar_button_minimize", "window.titlebar.button.minimize", hypr_color },
+    { "titlebar_button_maximize", "window.titlebar.button.maximize", hypr_color },
+}
+
+-- What Settings shows, and the difference `follows_theme` reports.
+local PUBLISHED = {
+    "rounding", "border_size", "gaps_in", "gaps_out", "shadow", "blur", "opacity", "opacity_inactive", "dim",
+    "animation_open", "animation_close", "animation_workspace", "titlebar", "titlebar_height",
+    "titlebar_buttons", "titlebar_button_shape", "titlebar_align", "titlebar_icon",
 }
 
 --- The active theme's window look from its `--window-*` tokens, in Hyprland
@@ -485,50 +651,63 @@ function theme_window(tokens)
         if value == nil then value = WINDOW_DEFAULTS[name] end
         return resolve(names, value)
     end
+    local look = {}
+    for _, entry in LOOK do
+        look[entry[1]] = entry[3](read(entry[2]))
+    end
+    -- At their neutral values the compositor keeps what the user configured.
+    if look.opacity == 1 then look.opacity = nil end
+    if look.opacity_inactive == 1 then look.opacity_inactive = nil end
+    if look.dim == 0 then look.dim = nil end
     local shadow = parse_shadow(read("window.shadow"))
     local blur = number(read("window.blur"))
-    return {
-        rounding = length(read("window.radius"), 64),
-        border_size = length(read("window.border.width"), 16),
-        gaps_in = length(read("window.gap.inner"), 64),
-        gaps_out = length(read("window.gap.outer"), 128),
-        active_border = hypr_color(read("window.border.active")),
-        inactive_border = hypr_color(read("window.border.inactive")),
-        shadow = shadow ~= nil,
-        shadow_shape = shadow,
-        shadow_color = (shadow and hypr_color(shadow.color)) or hypr_color(resolve(names, token(tokens, "color.shadow")), 0.35),
-        blur = blur ~= nil and blur > 0,
-        blur_radius = blur,
-    }
+    look.shadow = shadow ~= nil
+    look.shadow_shape = shadow
+    look.shadow_color = (shadow and hypr_color(shadow.color)) or hypr_color(resolve(names, token(tokens, "color.shadow")), 0.35)
+    look.blur = blur ~= nil and blur > 0
+    look.blur_radius = blur or 0
+    return look
 end
 
---- The window look in effect: the theme's, with each value the `window`
---- setting holds laid over it. `follows_theme` is true when it holds none.
-function effective_window(config, tokens)
-    local look = theme_window(tokens)
-    local own = type(config.window) == "table" and config.window or {}
-    local follows = true
-    for _, key in WINDOW_KEYS do
-        if own[key] ~= nil then follows = false end
+-- Lays the values of one settings object over `look`; returns whether it held
+-- any. A string may refer to theme roles with var(). Values that do not parse
+-- are ignored.
+local function lay_over(look, own, names)
+    if type(own) ~= "table" then return false end
+    local any = false
+    local function put(key, value)
+        if value == nil then return end
+        look[key] = value
+        any = true
     end
-    look.theme = {
-        rounding = look.rounding, border_size = look.border_size, gaps_in = look.gaps_in,
-        gaps_out = look.gaps_out, shadow = look.shadow, blur = look.blur,
-    }
-    look.follows_theme = follows
-    look.rounding = override(own, "rounding", 0, 64) and round(override(own, "rounding", 0, 64)) or look.rounding
-    look.border_size = override(own, "border_size", 0, 16) and round(override(own, "border_size", 0, 16)) or look.border_size
-    look.gaps_in = override(own, "gaps_in", 0, 64) and round(override(own, "gaps_in", 0, 64)) or look.gaps_in
-    look.gaps_out = override(own, "gaps_out", 0, 128) and round(override(own, "gaps_out", 0, 128)) or look.gaps_out
-    look.active_border = color_override(own, "active_border") or look.active_border
-    look.inactive_border = color_override(own, "inactive_border") or look.inactive_border
-    look.shadow_color = color_override(own, "shadow_color") or look.shadow_color
-    if type(own.shadow) == "boolean" then look.shadow = own.shadow end
-    look.shadow_range = override(own, "shadow_range", 0, 200)
-    if type(own.blur) == "boolean" then look.blur = own.blur end
-    local radius = look.blur_radius or 0
-    look.blur_size = override(own, "blur_size", 1, 40) or clamp(math.floor(radius / 3 + 0.5), 1, 40)
-    look.blur_passes = override(own, "blur_passes", 1, 6) or (radius > 16 and 3 or 2)
+    for _, entry in LOOK do
+        local value = own[entry[1]]
+        if value ~= nil then put(entry[1], entry[3](type(value) == "string" and resolve(names, value) or value)) end
+    end
+    -- A skin's images carry their own colors and buttons.
+    if own.titlebar_background ~= nil or own.titlebar_button_shape ~= nil then look.skinless = true end
+    if type(own.shadow) == "boolean" then put("shadow", own.shadow) end
+    put("shadow_color", color_override(own, "shadow_color"))
+    put("shadow_range", override(own, "shadow_range", 0, 200))
+    if type(own.blur) == "boolean" then put("blur", own.blur) end
+    put("blur_size", override(own, "blur_size", 1, 40))
+    put("blur_passes", override(own, "blur_passes", 1, 6))
+    return any
+end
+
+--- The window look in effect: the theme's, under the shell's `shell_window`,
+--- under the user's `window`. `follows_theme` is true when the user set none,
+--- and `theme` holds the published values without the user's.
+function effective_window(config, tokens)
+    local names = css_names(tokens)
+    local look = theme_window(tokens)
+    lay_over(look, config.shell_window, names)
+    local design = {}
+    for _, key in PUBLISHED do design[key] = look[key] end
+    look.theme = design
+    look.follows_theme = not lay_over(look, config.window, names)
+    look.blur_size = look.blur_size or clamp(math.floor(look.blur_radius / 3 + 0.5), 1, 40)
+    look.blur_passes = look.blur_passes or (look.blur_radius > 16 and 3 or 2)
     return look
 end
 
@@ -560,10 +739,12 @@ local function skin_directory(value)
     return directory
 end
 
---- The style mesh-titlebars draws with, from the theme's `--window-titlebar-*`
---- and `--window-frame-width` tokens. The frame belongs to the skin, so a theme
---- without one gets a bar inside Hyprland's own border.
-function titlebar_style(config, tokens, locale)
+--- The style mesh-titlebars draws with: the look's title bar values, the
+--- theme's skin and font, and menu colors from its semantic roles. The frame
+--- belongs to the skin, so a theme without one gets a bar inside Hyprland's own
+--- border.
+function titlebar_style(config, tokens, locale, look)
+    look = look or effective_window(config, tokens)
     local names = css_names(tokens)
     local function read(name)
         local value = token(tokens, name)
@@ -573,25 +754,34 @@ function titlebar_style(config, tokens, locale)
     local function color(name)
         return hypr_color(resolve(names, token(tokens, name)))
     end
-    local own = type(config.window) == "table" and config.window or {}
-    local skin = skin_directory(read("window.titlebar.skin"))
+    local skin = not look.skinless and skin_directory(read("window.titlebar.skin")) or nil
     local font = read("window.titlebar.font")
     local exclude = {}
     for _, name in type(config.titlebars_exclude) == "table" and config.titlebars_exclude or {} do
-        if type(name) == "string" and name ~= "" then exclude[#exclude + 1] = name end
+        if type(name) == "string" and name ~= "" and #name <= 128 then exclude[#exclude + 1] = name end
     end
     local language = type(locale) == "string" and locale:match("^%a+") or "en"
     return {
         enabled = true,
-        height = round(override(own, "titlebar_height", 16, 96) or clamp(number(read("window.titlebar.height")) or 28, 16, 96)),
+        height = look.titlebar_height or 28,
         frame = skin and length(read("window.frame.width"), 24) or 0,
         skin = skin,
         font = type(font) == "string" and font:gsub("[\"']", "") or nil,
-        background = hypr_color(read("window.titlebar.background")),
-        background_inactive = hypr_color(read("window.titlebar.background.inactive")),
-        text = hypr_color(read("window.titlebar.text")),
-        text_inactive = hypr_color(read("window.titlebar.text.inactive")),
+        background = look.titlebar_background,
+        background_end = look.titlebar_background_end,
+        background_inactive = look.titlebar_background_inactive,
+        background_inactive_end = look.titlebar_background_inactive_end,
+        line = look.titlebar_line,
+        text = look.titlebar_text,
+        text_inactive = look.titlebar_text_inactive,
         text_shadow = hypr_color(read("window.titlebar.text.shadow")),
+        align = look.titlebar_align,
+        icon = look.titlebar_icon ~= false,
+        buttons = look.titlebar_buttons,
+        button_shape = look.titlebar_button_shape,
+        button_close = look.titlebar_button_close,
+        button_minimize = look.titlebar_button_minimize,
+        button_maximize = look.titlebar_button_maximize,
         menu_background = color("color.surface-bright"),
         menu_text = color("color.on-surface"),
         menu_disabled = color("color.disabled"),
@@ -603,79 +793,337 @@ function titlebar_style(config, tokens, locale)
     }
 end
 
-local function appearance(config, tokens, parts, look)
+-- ---------------------------------------------------------------------------
+-- Window rules: the typed vocabulary of `mesh.compositor` (guide, Window
+-- rules). Themes and settings are untrusted here. A rule names a selector and
+-- properties from the tables below, and only values their parsers return reach
+-- the generated Lua.
+-- ---------------------------------------------------------------------------
+
+local RULE_LIMIT = 64
+local RULE_TEXT_LIMIT = 8192
+local RULE_ERROR_LIMIT = 16
+
+local function boolean(value)
+    if value == true or value == "on" then return true end
+    if value == false or value == "off" then return false end
+    return nil
+end
+
+local WINDOW_PROPERTIES = {
+    opacity = ratio(0.4, 1),
+    opacity_inactive = ratio(0.4, 1),
+    blur = boolean,
+    radius = pixels(0, 64),
+    border = pixels(0, 16),
+    shadow = boolean,
+    dim = boolean,
+    dim_around = boolean,
+    titlebar = boolean,
+    float = boolean,
+    center = boolean,
+    animation = choice(OPEN_STYLES),
+    enabled = boolean,
+}
+local SURFACE_PROPERTIES = {
+    blur = boolean,
+    dim_around = boolean,
+    animation = choice({ none = true, fade = true, pop = true, slide = true }),
+    enabled = boolean,
+}
+
+local function any_of(names)
+    return { class = "^(" .. table.concat(names, "|") .. ")$" }
+end
+
+-- What each kind matches, from the widest to the narrowest, which is also the
+-- order the rules are written in: a later one wins.
+local WINDOW_KINDS = {
+    { "window", { { class = ".*" } } },
+    { "floating", { { float = true } } },
+    { "dialog", { { modal = true } } },
+    { "terminal", { any_of({
+        "kitty", "foot", "footclient", "Alacritty", "org[.]wezfurlong[.]wezterm", "com[.]mitchellh[.]ghostty",
+        "org[.]gnome[.](Terminal|Console|Ptyxis)", "org[.]kde[.](konsole|yakuake)", "xfce4-terminal", "XTerm", "URxvt",
+        "st-256color", "Terminator", "Tilix", "com[.]raggesilver[.]BlackBox", "io[.]elementary[.]terminal", "rio", "contour",
+    }) } },
+    { "picture-in-picture", { { title = "^[Pp]icture[ -]in[ -][Pp]icture$" }, { title = "^Obraz v obraze$" } } },
+    { "file-picker", { any_of({ "xdg-desktop-portal(-[a-z]+)?", "org[.]freedesktop[.]impl[.]portal[.]desktop[.][a-z]+" }) } },
+    { "auth-prompt", { any_of({
+        "hyprpolkitagent", "org[.]hyprland[.]hyprpolkitagent", "polkit-gnome-authentication-agent-1", "polkit-mate-authentication-agent-1",
+        "org[.]kde[.]polkit-kde-authentication-agent-1", "lxqt-policykit-agent", "xfce-polkit", "gcr-prompter", "pinentry(-[a-z0-9]+)*",
+    }) } },
+}
+local KIND_ORDER = {}
+for index, kind in ipairs(WINDOW_KINDS) do KIND_ORDER[kind[1]] = index end
+
+-- RE2 reads every other character an application or module id may hold as itself.
+local function literal(name)
+    return (name:gsub("%.", "[.]"))
+end
+
+-- `terminal`, `class:org.gnome.Calculator`, `surfaces` or
+-- `surface:@scope/name` -> matches, properties and rank; nil otherwise.
+local function rule_selector(selector)
+    if type(selector) ~= "string" or #selector > 160 then return nil end
+    if KIND_ORDER[selector] then
+        return { layer = false, rank = KIND_ORDER[selector], matches = WINDOW_KINDS[KIND_ORDER[selector]][2], properties = WINDOW_PROPERTIES }
+    end
+    if selector == "surfaces" then
+        return { layer = true, rank = 0, matches = { { namespace = "^@[a-z0-9_-]+/.*$" } }, properties = SURFACE_PROPERTIES }
+    end
+    local class = selector:match("^class:([%w%._%-]+)$")
+    if class then
+        return { layer = false, rank = 100, matches = { { class = "^" .. literal(class) .. "$" } }, properties = WINDOW_PROPERTIES }
+    end
+    local surface = selector:match("^surface:(@[a-z0-9_%-]+/[a-z0-9_%.%-]+)$")
+    if surface then
+        return { layer = true, rank = 1, matches = { { namespace = "^" .. literal(surface) .. "([#:].*)?$" } }, properties = SURFACE_PROPERTIES }
+    end
+    return nil
+end
+
+-- A rejected name shown to the user: printable, short and on one line.
+local function shown(text)
+    return (tostring(text):gsub("[^%w%p ]", "?"):sub(1, 60))
+end
+
+--- The `--window-rules` value as a map of selector to properties:
+--- `terminal opacity(0.92 0.86) blur(on), class(org.gnome.Clocks) float(on)`.
+--- The second value lists what was not understood.
+function parse_rules(text)
+    local rules, errors = {}, {}
+    if type(text) ~= "string" then return rules, errors end
+    text = text:match("^%s*(.-)%s*$")
+    if text == "" or text == "none" then return rules, errors end
+    if #text > RULE_TEXT_LIMIT then return rules, { "rules longer than " .. RULE_TEXT_LIMIT .. " characters" } end
+    for part in (text .. ","):gmatch("%s*(.-)%s*,") do
+        local selector, rest = part:match("^([%a%-]+)(.*)$")
+        if selector then
+            local argument, after = rest:match("^%(%s*[\"']?([^%(%)\"']*)[\"']?%s*%)(.*)$")
+            if argument then selector, rest = selector .. ":" .. argument:match("^(.-)%s*$"), after end
+            local properties = rules[selector] or {}
+            rules[selector] = properties
+            local leftover = rest:gsub("([%a%-]+)%(%s*([%w%.%- ]-)%s*%)", function(name, value)
+                name = name:gsub("%-", "_")
+                local first, second = value:match("^(%S+)%s+(%S+)$")
+                if name == "opacity" and first then
+                    properties.opacity, properties.opacity_inactive = first, second
+                else
+                    properties[name] = value
+                end
+                return ""
+            end)
+            if leftover:match("%S") then errors[#errors + 1] = shown(selector .. ": " .. leftover:match("^%s*(.-)%s*$")) end
+        elseif part ~= "" then
+            errors[#errors + 1] = shown(part)
+        end
+    end
+    return rules, errors
+end
+
+--- The rules in effect from the theme's token, `shell_rules` and
+--- `window_rules`, as `{ selector, source, sources, enabled, properties }` in
+--- the order they apply, and what was rejected. `source` is the first layer
+--- that offers the rule. A later layer replaces single properties.
+function effective_rules(config, tokens)
+    local names = css_names(tokens)
+    local value = token(tokens, "window.rules")
+    local themed, errors = parse_rules(type(value) == "string" and (resolve(names, value) or value) or nil)
+    local merged = {}
+    local function reject(source, text)
+        if #errors < RULE_ERROR_LIMIT then errors[#errors + 1] = source .. ": " .. shown(text) end
+    end
+    for _, layer in { { "theme", themed }, { "shell", config.shell_rules }, { "user", config.window_rules } } do
+        local source, rules = layer[1], layer[2]
+        local selectors = {}
+        for selector in type(rules) == "table" and rules or {} do selectors[#selectors + 1] = tostring(selector) end
+        table.sort(selectors)
+        for index, selector in ipairs(selectors) do
+            local target = rule_selector(selector)
+            local properties = rules[selector]
+            if index > RULE_LIMIT then
+                reject(source, "more than " .. RULE_LIMIT .. " rules")
+                break
+            elseif not target or type(properties) ~= "table" then
+                reject(source, selector)
+            else
+                local rule = merged[selector] or { selector = selector, source = source, properties = {}, target = target }
+                for name, raw in properties do
+                    local parse = target.properties[name]
+                    local parsed = nil
+                    if parse then parsed = parse(raw) end
+                    if parsed == nil then
+                        reject(source, selector .. " " .. tostring(name))
+                    else
+                        rule.properties[name] = parsed
+                    end
+                end
+                if next(rule.properties) ~= nil then merged[selector] = rule end
+            end
+        end
+    end
+    local list = {}
+    for _, rule in merged do
+        rule.enabled = rule.properties.enabled ~= false
+        rule.properties.enabled = nil
+        -- What only switches a rule off, or on, is not a rule.
+        if next(rule.properties) ~= nil then list[#list + 1] = rule end
+    end
+    table.sort(list, function(a, b)
+        if a.target.layer ~= b.target.layer then return b.target.layer end
+        if a.target.rank ~= b.target.rank then return a.target.rank < b.target.rank end
+        return a.selector < b.selector
+    end)
+    return list, errors
+end
+
+local WINDOW_STYLES = { fade = "popin 100%", pop = "popin 85%", slide = "slide", genie = "gnomed" }
+local SURFACE_STYLES = { fade = "fade", pop = "popin 90%", slide = "slide" }
+local WORKSPACE_STYLE = { fade = "fade", slide = "slide", ["slide-vertical"] = "slidevert", ["slide-fade"] = "slidefade 15%" }
+
+-- The tag mesh-titlebars reads. A tag needs no plugin, so a rule about title
+-- bars stays valid while the plugin is not loaded.
+local NO_TITLEBAR = "mesh-no-titlebar"
+
+local function window_effects(p)
+    local out = {}
+    if p.opacity or p.opacity_inactive then
+        local active = p.opacity or 1
+        -- Fullscreen content stays opaque.
+        out.opacity = string.format("%.2f override %.2f override 1.0 override", active, p.opacity_inactive or active)
+    end
+    if p.blur ~= nil then out.no_blur = not p.blur end
+    out.rounding = p.radius
+    out.border_size = p.border
+    if p.shadow ~= nil then out.no_shadow = not p.shadow end
+    if p.dim ~= nil then out.no_dim = not p.dim end
+    out.dim_around = p.dim_around
+    if p.titlebar ~= nil then out.tag = (p.titlebar and "-" or "+") .. NO_TITLEBAR end
+    if p.float ~= nil then out[p.float and "float" or "tile"] = true end
+    out.center = p.center
+    if p.animation == "none" then
+        out.no_anim = true
+    elseif p.animation then
+        out.animation = WINDOW_STYLES[p.animation]
+    end
+    return out
+end
+
+local function surface_effects(p)
+    local out = { blur = p.blur, dim_around = p.dim_around }
+    -- Shadows and other faint pixels stay clear.
+    if p.blur then out.ignore_alpha = 0.3 end
+    if p.animation == "none" then
+        out.no_anim = true
+    elseif p.animation then
+        out.animation = SURFACE_STYLES[p.animation]
+    end
+    return out
+end
+
+local function checksum(text)
+    local hash = 5381
+    for index = 1, #text do hash = (hash * 33 + text:byte(index)) % 4294967296 end
+    return string.format("%08x-%d", hash, #text)
+end
+
+-- The rules as Hyprland's rule tables.
+local function rule_set(rules, glass)
+    local set = { windows = {}, layers = {} }
+    if glass then
+        set.layers[1] = { match = { namespace = "^@mesh/compact-controls#.*$" }, no_anim = true }
+    else
+        -- Surfaces that opt into blur carry a `:blur` namespace suffix.
+        set.layers[1] = { match = { namespace = "^@[a-z0-9_-]+/.*:blur$" }, blur = true, ignore_alpha = 0 }
+    end
+    for _, rule in rules do
+        if rule.enabled then
+            local effects = (rule.target.layer and surface_effects or window_effects)(rule.properties)
+            for _, match in rule.target.matches do
+                local entry = { match = match }
+                for name, value in effects do entry[name] = value end
+                local list = rule.target.layer and set.layers or set.windows
+                list[#list + 1] = entry
+            end
+        end
+    end
+    return set
+end
+
+local function appearance(tokens, parts, look)
     local values = {}
     if parts.colors then
-        set_path(values, { "general", "col", "active_border" }, look.active_border)
-        set_path(values, { "general", "col", "inactive_border" }, look.inactive_border)
-        set_path(values, { "misc", "background_color" }, hypr_color(token(tokens, "color.background", "color.surface"), 1))
-        set_path(values, { "decoration", "shadow", "color" }, look.shadow_color)
+        values["general.col.active_border"] = look.active_border
+        values["general.col.inactive_border"] = look.inactive_border
+        values["misc.background_color"] = hypr_color(token(tokens, "color.background", "color.surface"), 1)
+        values["decoration.shadow.color"] = look.shadow_color
     end
     if parts.decoration then
-        set_path(values, { "decoration", "rounding" }, look.rounding)
-        set_path(values, { "general", "border_size" }, look.border_size)
-        set_path(values, { "general", "gaps_in" }, look.gaps_in)
-        set_path(values, { "general", "gaps_out" }, look.gaps_out)
-        set_path(values, { "decoration", "blur", "enabled" }, look.blur)
+        values["decoration.rounding"] = look.rounding
+        values["general.border_size"] = look.border_size
+        values["general.gaps_in"] = look.gaps_in
+        values["general.gaps_out"] = look.gaps_out
+        values["decoration.blur.enabled"] = look.blur
         if look.blur then
-            set_path(values, { "decoration", "blur", "size" }, math.floor(look.blur_size))
-            set_path(values, { "decoration", "blur", "passes" }, math.floor(look.blur_passes))
+            values["decoration.blur.size"] = math.floor(look.blur_size)
+            values["decoration.blur.passes"] = math.floor(look.blur_passes)
         end
-        set_path(values, { "decoration", "shadow", "enabled" }, look.shadow)
+        values["decoration.shadow.enabled"] = look.shadow
         if look.shadow then
             local range, offset, sharp = shadow_geometry(look.shadow_shape, look.shadow_range)
-            set_path(values, { "decoration", "shadow", "range" }, range)
-            set_path(values, { "decoration", "shadow", "offset" }, offset)
-            set_path(values, { "decoration", "shadow", "sharp" }, sharp)
+            values["decoration.shadow.range"] = range
+            values["decoration.shadow.offset"] = offset
+            values["decoration.shadow.sharp"] = sharp
         end
-    end
-    if parts.rendering then
-        set_path(values, { "decoration", "active_opacity" }, override(config, "active_opacity", 0.1, 1) or 1)
-        set_path(values, { "decoration", "inactive_opacity" }, override(config, "inactive_opacity", 0.1, 1) or 1)
-        local dim = flag(config, "dim_inactive", false)
-        set_path(values, { "decoration", "dim_inactive" }, dim)
-        if dim then
-            set_path(values, { "decoration", "dim_strength" }, override(config, "dim_strength", 0, 1) or 0.1)
+        values["decoration.active_opacity"] = look.opacity
+        values["decoration.inactive_opacity"] = look.opacity_inactive
+        if look.dim then
+            values["decoration.dim_inactive"] = look.dim > 0
+            if look.dim > 0 then values["decoration.dim_strength"] = look.dim end
         end
     end
     return values
 end
 
-local function animation_lines(config, tokens, out)
+-- Curves and animation leaves of the look; false when it leaves every
+-- animation to the compositor.
+local function animation_lines(config, look, out)
+    local open, close, workspace = look.animation_open, look.animation_close, look.animation_workspace
+    if not (open or close or workspace) then return false end
+    out[#out + 1] = "if MESH_ANIMATION_BASE == nil then MESH_ANIMATION_BASE = false end"
+    out[#out + 1] = "hl.curve(\"mesh_window\", { type = \"bezier\", points = "
+        .. lua_value(look.animation_curve or { { 0.2, 0 }, { 0, 1 } }) .. " })"
     local speed = override(config, "animation_speed", 0.1, 10) or 1
-    local curves = {
-        mesh_standard = parse_bezier(token(tokens, "animation.curves.bezier.standard")) or { { 0.2, 0 }, { 0, 1 } },
-        mesh_decelerate = parse_bezier(token(tokens, "animation.curves.bezier.emphasized-decelerate", "animation.curves.bezier.standard-decelerate"))
-            or { { 0.05, 0.7 }, { 0.1, 1 } },
-        mesh_accelerate = parse_bezier(token(tokens, "animation.curves.bezier.standard-accelerate")) or { { 0.3, 0 }, { 1, 1 } },
-    }
-    for _, name in { "mesh_standard", "mesh_decelerate", "mesh_accelerate" } do
-        out[#out + 1] = "hl.curve(" .. lua_value(name) .. ", { type = \"bezier\", points = " .. lua_value(curves[name]) .. " })"
+    local duration = look.animation_duration or 300
+    local leaves = {}
+    local function leaf(name, style, scale, shape)
+        -- Hyprland speeds are in deciseconds.
+        local ds = duration * scale / 100 / speed
+        if style == "none" or ds < 0.1 then
+            leaves[#leaves + 1] = { leaf = name, enabled = false }
+        else
+            leaves[#leaves + 1] = { leaf = name, enabled = true, speed = clamp(ds, 0.1, 50), bezier = "mesh_window", style = shape }
+        end
     end
-    -- Hyprland speeds are in deciseconds.
-    local function ds(name, fallback)
-        local ms = number(token(tokens, "animation.duration." .. name)) or fallback
-        return clamp(ms / 100 / speed, 0.1, 50)
+    if open or close then
+        leaf("windowsMove", open == "none" and close == "none" and "none" or "move", 1)
+        leaf("fade", "fade", 0.7)
+        leaf("border", "fade", 1)
     end
-    local leaves = {
-        { leaf = "windowsIn", speed = ds("medium", 300), bezier = "mesh_decelerate", style = "popin 85%" },
-        { leaf = "windowsOut", speed = ds("short", 200), bezier = "mesh_accelerate", style = "popin 90%" },
-        { leaf = "windowsMove", speed = ds("medium", 300), bezier = "mesh_standard", style = "slide" },
-        { leaf = "fade", speed = ds("short", 200), bezier = "mesh_standard" },
-        { leaf = "border", speed = ds("long", 500), bezier = "mesh_standard" },
-        { leaf = "workspaces", speed = ds("long", 500), bezier = "mesh_decelerate", style = "slide" },
-    }
-    for _, leaf in leaves do
-        leaf.enabled = true
-        out[#out + 1] = "hl.animation(" .. lua_value(leaf):gsub("\n%s*", " ") .. ")"
+    if open then
+        leaf("windowsIn", open, 1, WINDOW_STYLES[open])
+        leaf("fadeIn", open, 0.7)
     end
-end
-
-local function rule_lines(out)
-    -- MESH animates its own surfaces; a compositor layer animation would play
-    -- on top. Surfaces that opt into blur carry a `:blur` namespace suffix.
-    out[#out + 1] = "hl.layer_rule({ match = { namespace = \"^@mesh/.*$\" }, no_anim = true })"
-    out[#out + 1] = "hl.layer_rule({ match = { namespace = \"^@mesh/.*:blur$\" }, blur = true, ignore_alpha = 0 })"
+    if close then
+        leaf("windowsOut", close, 0.7, WINDOW_STYLES[close])
+        leaf("fadeOut", close, 0.7)
+    end
+    if workspace then leaf("workspaces", workspace, 1.3, WORKSPACE_STYLE[workspace]) end
+    for _, entry in leaves do
+        out[#out + 1] = "hl.animation(" .. lua_value(entry):gsub("\n%s*", " ") .. ")"
+    end
+    return true
 end
 
 -- hyprglass presets modelled on NextKDE's "liquid" preset: near-zero blur,
@@ -762,56 +1210,63 @@ function effective_settings(config)
     for key, value in overrides do
         if not THEME_EXEMPT[key] then merged[key] = value end
     end
-    -- A theme's window values lie over the profile's one by one.
-    if type(config.window) == "table" and type(overrides.window) == "table" then
-        local window = {}
-        for key, value in config.window do window[key] = value end
-        for key, value in overrides.window do window[key] = value end
-        merged.window = window
+    -- A theme's window values and rules lie over the profile's one by one.
+    for _, name in { "window", "window_rules" } do
+        if type(config[name]) == "table" and type(overrides[name]) == "table" then
+            local values = {}
+            for key, value in config[name] do values[key] = value end
+            for key, value in overrides[name] do values[key] = value end
+            merged[name] = values
+        end
     end
     return merged, theme
 end
 
+-- A theme id in the header comment may not end the comment.
+local function comment(value, fallback)
+    return type(value) == "string" and value:gsub("[^%w@/:._ %-]", "?"):sub(1, 120) or fallback
+end
+
 --- Builds the Hyprland Lua for `config` (the provider settings) and `tokens`
 --- (the active theme's token map). Returns `{ file, live, binds, bound,
---- parts, window }`:
+--- parts, window, rules, rule_errors, animated }`:
 --- `file` is the include written to disk; `live` is what `hyprctl eval`
---- applies (the same minus rules, which Hyprland only appends, and the
---- startup plugin load); `bound` lists the chords the binds take; `window`
---- is the window look in effect beside the theme's. With the `glass` part on,
---- `plugin` is the hyprglass library the include loads, and with `titlebars`
---- on, `titlebars` is the mesh-titlebars library.
+--- applies (the same minus the startup plugin load); `bound` lists the chords
+--- the binds take; `window` is the window look in effect beside the theme's.
+--- With the `glass` part on, `plugin` is the hyprglass library the include
+--- loads, and with title bars on, `titlebars` is the mesh-titlebars library;
+--- without one the windows keep Hyprland's border.
 function generate_config(config, tokens, plugin, titlebars)
     config = effective_settings(config)
     local parts = {}
     for name, default in PART_DEFAULTS do
         parts[name] = flag(config, name, default)
     end
+    local look = effective_window(config, tokens)
+    if config.titlebars == "on" or config.titlebars == "off" then look.titlebar = config.titlebars == "on" end
+    parts.titlebars = look.titlebar == true
     local binds = effective_binds(config)
     local shell = type(config.__shell) == "table" and config.__shell or {}
     local header = {
         "-- Generated by MESH (@mesh/hyprland-config). MESH rewrites this file;",
         "-- change these values in MESH settings instead.",
-        "-- Theme: " .. tostring(shell.theme or "unknown") .. " (" .. tostring(shell.theme_color_scheme or shell.theme_mode or "default") .. ")",
+        "-- Theme: " .. comment(shell.theme, "unknown") .. " (" .. comment(shell.theme_color_scheme or shell.theme_mode, "default") .. ")",
     }
     local body, bound = {}, {}
     if parts.keybinds then
         keybind_lines(binds, body, bound)
     end
-    local look = effective_window(config, tokens)
-    local titlebar = parts.titlebars and titlebar_style(config, tokens, shell.locale) or nil
-    if titlebar and titlebar.frame > 0 then
+    local titlebar = parts.titlebars and titlebar_style(config, tokens, shell.locale, look) or nil
+    local bars = titlebar ~= nil and valid_plugin_path(titlebars)
+    if bars and titlebar.frame > 0 then
         -- The skin's frame replaces the border and carries its own corners.
         look.border_size = 0
         look.rounding = 0
     end
-    local values = appearance(config, tokens, parts, look)
-    if next(values) ~= nil then
-        body[#body + 1] = "hl.config(" .. lua_value(values) .. ")"
-    end
-    if parts.animations then
-        animation_lines(config, tokens, body)
-    end
+    body[#body + 1] = "MESH_LOOK = " .. lua_value(appearance(tokens, parts, look))
+    body[#body + 1] = LOOK_APPLY
+    local animated = parts.animations and animation_lines(config, look, body)
+    if not animated then body[#body + 1] = ANIMATIONS_RESTORE end
     local preamble = {}
     if parts.glass then
         if valid_plugin_path(plugin) then
@@ -820,35 +1275,41 @@ function generate_config(config, tokens, plugin, titlebars)
         glass_lines(config, body)
     end
     if titlebar then
-        if valid_plugin_path(titlebars) then
+        if bars then
             preamble[#preamble + 1] = plugin_load_line(titlebars)
         end
         body[#body + 1] = "MESH_TITLEBARS = " .. lua_value(titlebar)
         body[#body + 1] = TITLEBARS_APPLY
     end
-    local rules = {}
-    if parts.rendering then
-        rule_lines(rules)
-    elseif parts.glass then
-        rules[#rules + 1] = 'hl.layer_rule({ match = { namespace = "^@mesh/compact-controls#.*$" }, no_anim = true })'
-    end
+    local rules, rule_errors = effective_rules(config, tokens)
+    local set = parts.rules and rule_set(rules, parts.glass) or { windows = {}, layers = {} }
+    body[#body + 1] = "MESH_RULES = " .. lua_value({
+        id = checksum(lua_value(set)), windows = set.windows, layers = set.layers,
+    })
+    body[#body + 1] = RULES_APPLY
     local live = table.concat(body, "\n")
     local file = table.concat(header, "\n") .. "\n"
         .. (#preamble > 0 and (table.concat(preamble, "\n") .. "\n") or "")
-        .. live .. (#rules > 0 and ("\n" .. table.concat(rules, "\n")) or "") .. "\n"
-    local window = {
-        follows_theme = look.follows_theme,
-        rounding = look.rounding,
-        border_size = look.border_size,
-        gaps_in = look.gaps_in,
-        gaps_out = look.gaps_out,
-        shadow = look.shadow,
-        blur = look.blur,
-        titlebar_height = titlebar and titlebar.height or nil,
-        theme = look.theme,
+        .. live .. "\n"
+    local window = { follows_theme = look.follows_theme, theme = look.theme }
+    for _, key in PUBLISHED do window[key] = look[key] end
+    local published = {}
+    for _, rule in rules do
+        published[#published + 1] = {
+            selector = rule.selector, source = rule.source, enabled = rule.enabled, properties = rule.properties,
+            unsupported = rule.properties.titlebar ~= nil and not bars and { "titlebar" } or {},
+        }
+    end
+    return {
+        file = file, live = live, binds = binds, bound = bound, parts = parts, window = window,
+        rules = published, rule_errors = rule_errors, animated = animated,
     }
-    return { file = file, live = live, binds = binds, bound = bound, parts = parts, window = window }
 end
+
+-- Takes back everything the generated Lua sets, whatever it was.
+local UNDO = "MESH_LOOK = {}\n" .. LOOK_APPLY
+    .. "\n" .. ANIMATIONS_RESTORE
+    .. "\nMESH_RULES = { id = \"none\", windows = {}, layers = {} }\n" .. RULES_APPLY
 
 local DISABLED_FILE = "-- Generated by MESH (@mesh/hyprland-config). The integration is off;\n"
     .. "-- turn it on in MESH settings.\n"
@@ -881,6 +1342,10 @@ local function unbind_code(keys)
 end
 
 local function publish(config, generated, theme)
+    local own = effective_settings(config).titlebars
+    state.titlebars_choice = (own == "on" or own == "off") and own or "theme"
+    state.rules = generated.rules
+    state.rule_errors = generated.rule_errors
     state.enabled = flag(config, "enabled", false)
     state.window = generated.window
     state.parts = generated.parts
@@ -913,6 +1378,22 @@ local function plugin_loaded(name)
     return false
 end
 
+-- Provider storage outlives a Hyprland session. A library loaded in an earlier
+-- one is still MESH's only when the include, which names it, loaded it again.
+local instance = ""
+
+local function owned_plugin(storage, name)
+    local path = storage[name .. "_loaded_path"]
+    if not valid_plugin_path(path) then return nil end
+    if storage[name .. "_loaded_in"] ~= instance and not state.include_installed then return nil end
+    return path
+end
+
+local function own_plugin(storage, name, path)
+    storage[name .. "_loaded_path"] = path
+    storage[name .. "_loaded_in"] = path and instance or nil
+end
+
 -- Loads hyprglass when the glass part needs it. Returns an error message.
 local function ensure_plugin(storage)
     state.glass_loaded = plugin_loaded("hyprglass")
@@ -925,7 +1406,7 @@ local function ensure_plugin(storage)
     if not state.glass_loaded then
         return "could not load hyprglass: " .. ((result.stderr ~= "" and result.stderr) or result.stdout or "unknown error")
     end
-    storage.glass_loaded_path = state.glass_plugin
+    own_plugin(storage, "glass", state.glass_plugin)
     return nil
 end
 
@@ -933,11 +1414,9 @@ end
 -- so the geometry provider stops reporting compositor refraction.
 local function release_plugin(storage)
     eval(GLASS_OFF)
-    local path = storage.glass_loaded_path
-    if type(path) == "string" and valid_plugin_path(path) then
-        mesh.exec("hyprctl", { "plugin", "unload", path })
-    end
-    storage.glass_loaded_path = nil
+    local path = owned_plugin(storage, "glass")
+    if path then mesh.exec("hyprctl", { "plugin", "unload", path }) end
+    own_plugin(storage, "glass", nil)
     state.glass_loaded = plugin_loaded("hyprglass")
 end
 
@@ -953,41 +1432,150 @@ local function ensure_titlebars(storage)
     if not state.titlebars_loaded then
         return "could not load the title bar plugin: " .. ((result.stderr ~= "" and result.stderr) or result.stdout or "unknown error")
     end
-    storage.titlebars_loaded_path = state.titlebars_plugin
+    own_plugin(storage, "titlebars", state.titlebars_plugin)
     return nil
 end
 
 local function release_titlebars(storage)
     eval(TITLEBARS_OFF)
-    local path = storage.titlebars_loaded_path
-    if type(path) == "string" and valid_plugin_path(path) then
-        mesh.exec("hyprctl", { "plugin", "unload", path })
-    end
-    storage.titlebars_loaded_path = nil
+    local path = owned_plugin(storage, "titlebars")
+    if path then mesh.exec("hyprctl", { "plugin", "unload", path }) end
+    own_plugin(storage, "titlebars", nil)
     state.titlebars_loaded = plugin_loaded("mesh-titlebars")
 end
+
+-- The animations Hyprland had before MESH replaced them, as `hl.animation`
+-- tables, for the first look that sets any. Nothing when they cannot be read.
+local function animation_base()
+    local result = mesh.exec("hyprctl", { "-j", "animations" })
+    if not result.success then return "" end
+    local ok, decoded = pcall(mesh.json.decode, result.stdout or "")
+    local reported = ok and type(decoded) == "table" and decoded[1]
+    if type(reported) ~= "table" then return "" end
+    local by_name = {}
+    for _, entry in reported do
+        if type(entry) == "table" and type(entry.name) == "string" then by_name[entry.name] = entry end
+    end
+    local base = {}
+    for _, name in ANIMATION_LEAVES do
+        local entry = by_name[name]
+        if entry and entry.enabled == false then
+            base[#base + 1] = { leaf = name, enabled = false }
+        elseif entry and type(entry.speed) == "number" and entry.speed > 0 and type(entry.bezier) == "string" then
+            -- A MESH curve means the originals are already held, or lost.
+            if entry.bezier:sub(1, 5) == "mesh_" then return "" end
+            local spring = entry.bezier:match("^spring:(.+)$")
+            base[#base + 1] = {
+                leaf = name, enabled = true, speed = entry.speed,
+                bezier = not spring and entry.bezier or nil, spring = spring,
+                style = type(entry.style) == "string" and entry.style ~= "" and entry.style or nil,
+            }
+        end
+    end
+    if #base == 0 then return "" end
+    return "if MESH_ANIMATION_BASE == nil then MESH_ANIMATION_BASE = " .. lua_value(base) .. " end\n"
+end
+
+local pending_notices = {}
+local notice_attempts = 0
+
+-- Queues the notice about a missing plugin once per desktop, by the theme's
+-- module, until the plugin has been found again.
+local function plugin_missing(storage, name, theme)
+    state.missing_plugins[#state.missing_plugins + 1] = name
+    local desktop = theme:match("^[^:]+") or theme
+    local seen = type(storage.plugin_notices) == "table" and storage.plugin_notices or {}
+    if type(seen[name]) == "table" and seen[name][desktop] then return end
+    pending_notices[name] = desktop
+    notice_attempts = 0
+end
+
+local function plugin_present(storage, name)
+    pending_notices[name] = nil
+    local seen = storage.plugin_notices
+    if type(seen) ~= "table" or seen[name] == nil then return end
+    local rest = {}
+    for key, value in seen do if key ~= name then rest[key] = value end end
+    storage.plugin_notices = rest
+end
+
+-- The notification server may be a module that starts beside this provider, so
+-- an unanswered notice is tried again a few times. Returns whether any waits.
+local function send_notices(storage, locale)
+    notice_attempts += 1
+    local language = type(locale) == "string" and locale:match("^%a+") or "en"
+    for name, desktop in table.clone(pending_notices) do
+        local text = MISSING_PLUGIN[name][language] or MISSING_PLUGIN[name].en
+        local ok, reply = pcall(mesh.dbus_call, "session", {
+            destination = "org.freedesktop.Notifications",
+            path = "/org/freedesktop/Notifications",
+            interface = "org.freedesktop.Notifications",
+            member = "Notify",
+            signature = "susssasa{sv}i",
+            args = {
+                "MESH", 0, "preferences-desktop-theme", text[1], text[2], mesh.json.decode("[]"),
+                { urgency = { signature = "y", value = 1 } }, -1,
+            },
+        })
+        if ok and type(reply) == "table" and reply.success then
+            pending_notices[name] = nil
+            local seen = {}
+            for key, value in type(storage.plugin_notices) == "table" and storage.plugin_notices or {} do seen[key] = value end
+            local desktops = {}
+            for key, value in type(seen[name]) == "table" and seen[name] or {} do desktops[key] = value end
+            desktops[desktop] = true
+            seen[name] = desktops
+            storage.plugin_notices = seen
+        end
+    end
+    if notice_attempts >= NOTICE_ATTEMPTS then pending_notices = {} end
+    return next(pending_notices) ~= nil
+end
+
+local function write_file(file)
+    local wrote = mesh.exec("sh", { "-c", WRITE, "sh", file })
+    if not wrote.success then
+        state.applied = false
+        state.error = "could not write the Hyprland include: " .. (wrote.stderr or "unknown error")
+        log_warn(state.error)
+        return false
+    end
+    last_written = file
+    if wrote.stdout and wrote.stdout ~= "" then state.config_path = wrote.stdout end
+    return true
+end
+
+-- A title bar library Hyprland refused. It is not tried again until title bars
+-- are turned off and on, or `apply` runs.
+local broken_titlebars = ""
 
 local function sync(self, force)
     local raw = settings()
     local config, theme = effective_settings(raw)
     local shell = type(raw.__shell) == "table" and raw.__shell or {}
+    local tokens = shell.theme_tokens
     -- Outside Hyprland the state still follows settings and theme, so
     -- Settings shows the window look that applies once Hyprland runs.
     if not state.available then
-        publish(raw, generate_config(raw, shell.theme_tokens), theme)
+        publish(raw, generate_config(raw, tokens), theme)
         return
     end
     state.glass_plugin = plugin_path(config.glass_plugin, FIND_PLUGIN)
-    state.titlebars_plugin = flag(config, "titlebars", false) and plugin_path(config.titlebars_plugin, FIND_TITLEBARS) or ""
-    local generated = generate_config(raw, shell.theme_tokens, state.glass_plugin, state.titlebars_plugin)
+    local generated = generate_config(raw, tokens, state.glass_plugin, "")
+    local enabled = flag(raw, "enabled", false)
+    local glass = enabled and generated.parts.glass
+    local titlebars = enabled and generated.parts.titlebars
+    state.titlebars_plugin = generated.parts.titlebars and plugin_path(config.titlebars_plugin, FIND_TITLEBARS) or ""
+    if force or not titlebars then broken_titlebars = "" end
+    if state.titlebars_plugin ~= "" and state.titlebars_plugin ~= broken_titlebars then
+        generated = generate_config(raw, tokens, state.glass_plugin, state.titlebars_plugin)
+    end
     publish(raw, generated, theme)
     local storage = self.storage
     local previous = type(storage.bound_keys) == "table" and storage.bound_keys or {}
-    local glass = state.enabled and generated.parts.glass
-    local titlebars = state.enabled and generated.parts.titlebars
 
     local file, live
-    if state.enabled then
+    if enabled then
         file = generated.file
         -- Chords this provider bound before but no longer binds get their
         -- MESH bind removed; Hyprland's own bind returns on the next reload.
@@ -999,35 +1587,31 @@ local function sync(self, force)
         end
         live = unbind_code(stale) .. (#stale > 0 and "\n" or "") .. generated.live
     else
+        state.missing_plugins = {}
         if storage.was_enabled ~= true and not force then
             state.applied = false
             return
         end
         file = DISABLED_FILE
-        live = unbind_code(previous)
+        live = unbind_code(previous) .. "\n" .. UNDO
     end
     if file == last_written and not force then return end
-
-    local wrote = mesh.exec("sh", { "-c", WRITE, "sh", file })
-    if not wrote.success then
-        state.applied = false
-        state.error = "could not write the Hyprland include: " .. (wrote.stderr or "unknown error")
-        log_warn(state.error)
-        return
-    end
-    last_written = file
-    if wrote.stdout and wrote.stdout ~= "" then state.config_path = wrote.stdout end
+    if not write_file(file) then return end
     state.error = ""
+    state.missing_plugins = {}
     if flag(config, "live_apply", true) then
         if glass then
             local err = ensure_plugin(storage)
             if err then
                 state.error = err
                 log_warn(err)
+                plugin_missing(storage, "hyprglass", theme)
+            else
+                plugin_present(storage, "hyprglass")
             end
         elseif storage.glass_was_on == true then
             release_plugin(storage)
-        elseif state.enabled then
+        else
             -- A profile switch can replace the provider while Hyprland keeps
             -- the previous Lua globals. Retire only Mesh's active layer rules.
             -- We have no ownership record here, so leave the plugin loaded.
@@ -1039,30 +1623,43 @@ local function sync(self, force)
             if err then
                 state.error = err
                 log_warn(err)
+                plugin_missing(storage, "mesh-titlebars", theme)
+                if state.titlebars_plugin ~= "" then
+                    -- A library that does not load draws no frame either.
+                    generated = generate_config(raw, tokens, state.glass_plugin, "")
+                    publish(raw, generated, theme)
+                    live = generated.live
+                    if not write_file(generated.file) then return end
+                    broken_titlebars = state.titlebars_plugin
+                end
+            else
+                plugin_present(storage, "mesh-titlebars")
             end
         elseif storage.titlebars_were_on == true then
             release_titlebars(storage)
-        elseif state.enabled then
+        else
             -- As for glass: another shell's provider may have left them on.
             live = "if MESH_TITLEBARS and MESH_TITLEBARS.enabled and MESH_TITLEBARS_APPLY then\n"
                 .. TITLEBARS_OFF .. "\nend\n" .. live
         end
+        if generated.animated and enabled then live = animation_base() .. live end
         local ok, err = eval(live)
         if not ok then
             state.error = "hyprctl eval failed: " .. tostring(err)
             log_warn(state.error)
         end
     end
-    state.applied = state.enabled and state.error == ""
-    storage.bound_keys = state.enabled and generated.bound or {}
-    storage.was_enabled = state.enabled
+    state.applied = enabled and state.error == ""
+    storage.bound_keys = enabled and generated.bound or {}
+    storage.was_enabled = enabled
     storage.glass_was_on = glass
     storage.titlebars_were_on = titlebars
 end
 
 function start(self)
     local detected = mesh.exec("sh", { "-c", DETECT })
-    state.available = detected.success == true and (detected.stdout or "") ~= ""
+    instance = detected.success == true and detected.stdout or ""
+    state.available = instance ~= ""
     local config = settings()
     local shell = type(config.__shell) == "table" and config.__shell or {}
     local _, theme = effective_settings(config)
@@ -1078,6 +1675,11 @@ end
 function on_poll(self)
     mesh.service.set_poll_interval(0)
     sync(self, false)
+    if next(pending_notices) == nil then return end
+    local shell = settings().__shell
+    if send_notices(self.storage, type(shell) == "table" and shell.locale) then
+        mesh.service.set_poll_interval(NOTICE_RETRY_MS)
+    end
 end
 
 function on_command_apply(self)

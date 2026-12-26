@@ -327,6 +327,17 @@ switch::thumb {
   --window-gap-outer: 12px;
   --window-border-active: color-mix(in srgb, var(--color-primary) 60%, transparent);
   --window-border-inactive: var(--color-outline-variant);
+  --window-shadow: 0 0 26px rgba(120, 144, 210, 0.18);
+  --window-blur: 0px;
+  --window-opacity-active: 1;
+  --window-opacity-inactive: 0.97;
+  --window-dim-inactive: 0.2;
+  --window-animation-open: fade;
+  --window-animation-close: fade;
+  --window-animation-workspace: slide-fade;
+  --window-animation-duration: 520ms;
+  --window-animation-curve: cubic-bezier(0.3, 0, 0.2, 1);
+  --window-rules: auth-prompt dim-around(on);
 }
 
 /* Menus and dialogs float as night-sky panels: deep gradient, soft corners and a long shadow. */

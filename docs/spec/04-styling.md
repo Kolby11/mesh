@@ -122,7 +122,7 @@ contract.
 
 ### 2.1 Semantic token contract
 
-**Status: shipped, version 1.4.** The authoritative machine-readable vocabulary
+**Status: shipped, version 1.5.** The authoritative machine-readable vocabulary
 is [semantic-tokens-v1.json](../../crates/core/foundation/theme/src/semantic-tokens-v1.json),
 owned by the platform and independent of any theme stylesheet. It lists CSS
 names, intended value kinds and whether the theme or resource composition
@@ -145,7 +145,8 @@ added after 1.0 carries a platform `default` written in older roles (1.1 adds
 `--color-focus-ring` = `var(--color-primary)`, `--animation-lift-hover` and
 `--animation-lift-press` = `0px`; 1.2 adds the material and window groups
 below; 1.3 adds the rhythm, target and label roles and the context vocabulary
-below; 1.4 adds the window title bar roles below). A theme declaring any minor version of the
+below; 1.4 adds the window title bar roles below; 1.5 adds the window
+motion, opacity, rule and further title bar roles). A theme declaring any minor version of the
 current major is therefore complete: roles it omits take their defaults,
 resolved against that theme's own values, with `ContractDefault` provenance.
 Only roles without a default are required of the declared version.
@@ -190,22 +191,44 @@ existed, so a theme that sets none keeps its windows.
 | `--window-shadow` | shadow | `var(--shadow-umbra-lg)` | First layer of a CSS box shadow; `none` draws none, a zero blur draws a hard offset shadow |
 | `--window-blur` | length | `var(--effect-backdrop-blur-surface-radius)` | Blur radius behind translucent windows; `0` turns it off |
 
-Values are plain lengths, colors and `var()` references to other roles; the
-provider resolves references against the active theme. The values a user sets
-in Settings → Appearance → Windows are the provider's `window` setting and
-beat these tokens one by one; a user token override of a `--window-*` role
-works like any other token override.
-
-**Window title bars (1.4).** Hyprland draws no title bars; the
-[mesh-titlebars plugin](../guides/compositor-integration.md#title-bars) draws
-them in the look these roles state. A theme that sets none gets a flat bar in
-its own surface colors.
+**Window motion, opacity and rules (1.5).** `auto` and the neutral numbers
+leave the compositor's own value, so a theme that sets none changes nothing.
 
 | Token | Kind | Default | Meaning |
 | ----- | ---- | ------- | ------- |
+| `--window-opacity-active`, `--window-opacity-inactive` | number | `1` | Window opacity, not below `0.4` |
+| `--window-dim-inactive` | number | `0` | How much unfocused windows are dimmed, up to `0.8` |
+| `--window-animation-open`, `--window-animation-close` | keyword | `auto` | `auto`, `none`, `fade`, `pop`, `slide` or `genie` |
+| `--window-animation-workspace` | keyword | `auto` | `auto`, `none`, `fade`, `slide`, `slide-vertical` or `slide-fade` |
+| `--window-animation-duration` | duration | `var(--animation-duration-medium)` | Length of a window opening |
+| `--window-animation-curve` | curve | `var(--animation-curves-bezier-standard)` | A `cubic-bezier()` or `linear` |
+| `--window-rules` | window rules | `none` | Comma-separated rules for kinds of windows, single applications and MESH surfaces, in the [rule vocabulary](../guides/compositor-integration.md#window-rules) |
+
+Values are plain lengths, colors, keywords and `var()` references to other
+roles; the provider resolves references against the active theme and ignores a
+value outside its kind. A shell may lay its own values over the theme's
+(`shell_window`, `shell_rules`), and the user's `window` and `window_rules`
+beat both one by one; a user token override of a `--window-*` role works like
+any other token override.
+
+**Window title bars (1.4).** Hyprland draws no title bars; the
+[mesh-titlebars plugin](../guides/compositor-integration.md#title-bars) draws
+them in the look these roles state. `--window-titlebar-display` (1.5) is what
+asks for them; without it the others only shape the bar a user or shell turns on.
+
+| Token | Kind | Default | Meaning |
+| ----- | ---- | ------- | ------- |
+| `--window-titlebar-display` (1.5) | keyword | `none` | `bar` gives windows title bars |
 | `--window-titlebar-height` | length | `28px` | Bar height |
 | `--window-titlebar-background` | color | `var(--color-surface-container-high)` | Focused window's bar |
 | `--window-titlebar-background-inactive` | color | `var(--color-surface-container)` | Other windows' bars |
+| `--window-titlebar-background-end`, `--window-titlebar-background-inactive-end` (1.5) | color | the matching background | Lower end of a vertical gradient |
+| `--window-titlebar-line` (1.5) | color | `transparent` | Hairline between bar and window |
+| `--window-titlebar-align` (1.5) | keyword | `left` | `left` or `center` |
+| `--window-titlebar-icon` (1.5) | keyword | `show` | `show` or `none` |
+| `--window-titlebar-buttons` (1.5) | keyword | `right` | Side of the buttons, `left` or `right` |
+| `--window-titlebar-button-shape` (1.5) | keyword | `glyph` | `glyph`, `box`, `dot` or `text`; skin images replace it |
+| `--window-titlebar-button-close`, `-minimize`, `-maximize` (1.5) | color | error, secondary and primary roles | Button colors of the `dot` shape |
 | `--window-titlebar-text` | color | `var(--color-on-surface)` | Title and drawn buttons, focused window |
 | `--window-titlebar-text-inactive` | color | `var(--color-on-surface-variant)` | The same, other windows |
 | `--window-titlebar-text-shadow` | color | `transparent` | One-pixel shadow under the title |

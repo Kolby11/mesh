@@ -135,7 +135,38 @@
         },
         "@mesh/hyprland-config": {
           "enabled": true,
-          "glass": false
+          "glass": false,
+          "shell_window": {
+            "titlebar": true,
+            "titlebar_buttons": "left",
+            "titlebar_button_shape": "dot",
+            "titlebar_align": "center",
+            "titlebar_icon": false,
+            "titlebar_height": 28,
+            "rounding": 12,
+            "gaps_out": 12,
+            "animation_open": "genie",
+            "animation_close": "genie",
+            "titlebar_background": "var(--color-surface-container-high)",
+            "titlebar_background_end": "var(--color-surface-container)",
+            "titlebar_background_inactive": "var(--color-surface-container)",
+            "titlebar_text": "var(--color-on-surface)",
+            "titlebar_text_inactive": "var(--color-on-surface-variant)",
+            "titlebar_line": "var(--color-outline-variant)",
+            "titlebar_button_close": "#ec6a5e",
+            "titlebar_button_minimize": "#f4bf4f",
+            "titlebar_button_maximize": "#61c554"
+          },
+          "shell_rules": {
+            "picture-in-picture": {
+              "float": true,
+              "titlebar": false
+            },
+            "file-picker": {
+              "float": true,
+              "center": true
+            }
+          }
         },
         "@mesh/compact-controls": {
           "props": {
@@ -200,6 +231,25 @@
         "@mesh/wpctl-audio-devices",
         "@mesh/hyprland-config"
       ]
+    },
+    "compositors": {
+      "hyprland": {
+        "support": "full",
+        "version": ">=0.57, <0.58",
+        "plugins": [
+          {
+            "name": "mesh-titlebars",
+            "required": false,
+            "reason": "Draws the title bars with round buttons on the left. Without it windows keep a plain border.",
+            "homepage": "https://github.com/Kolby11/mesh/tree/main/tools/hyprland-titlebars",
+            "install": "git clone https://github.com/Kolby11/mesh && ./mesh/tools/hyprland-titlebars/install"
+          }
+        ]
+      },
+      "*": {
+        "support": "partial",
+        "notes": "Windows keep the compositor's own title bars."
+      }
     }
   }
 }

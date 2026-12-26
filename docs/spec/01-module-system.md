@@ -570,7 +570,15 @@ named.
 `"required": true` is one the module is broken without; the rest are
 recommendations. `homepage` is `https://` and `install` is one line. Both are
 shown to the user. MESH does not install or load plugins from this field, and
-an unsupported compositor does not block activation.
+an unsupported compositor does not block activation. The compositor provider
+names the plugins the current desktop lacks in `mesh.compositor`'s
+`missing_plugins` and notifies once per desktop.
+
+What a module wants *from* the compositor's look goes elsewhere: themes state
+`--window-*` tokens ([04 §2.1](04-styling.md#21-semantic-token-contract)) and
+compositions seed the provider's `shell_window` and `shell_rules`, both in the
+[typed vocabulary](../guides/compositor-integration.md#window-rules) of
+`mesh.compositor` rather than in a compositor's own syntax.
 
 ### 3.7 Library listing
 

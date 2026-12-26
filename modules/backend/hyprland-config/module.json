@@ -1,7 +1,7 @@
 {
   "name": "@mesh/hyprland-config",
   "version": "0.1.0",
-  "description": "Opt-in Hyprland integration: binds keys to MESH actions, takes window decoration from the active theme's window look (--window-* tokens) and animations from its motion tokens, drives the hyprglass plugin for MESH's glass layers and the mesh-titlebars plugin for window title bars, written to a MESH-owned Lua include. Per-theme overrides live in `themes`.",
+  "description": "Opt-in Hyprland integration: binds keys to MESH actions, takes the window look, animations and window rules from the active theme (--window-* tokens), the shell and the user, drives the hyprglass plugin for MESH's glass layers and the mesh-titlebars plugin for window title bars, written to a MESH-owned Lua include. Per-theme overrides live in `themes`.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "backend",
@@ -9,7 +9,7 @@
       "hyprland": {},
       "*": {
         "support": "partial",
-        "notes": "Key bindings, window look and animations are not applied; set them in your compositor's configuration."
+        "notes": "Key bindings, window look, window rules and animations are not applied; set them in your compositor's configuration."
       }
     },
     "uses": {
@@ -22,9 +22,11 @@
         "exec.argv:hyprctl:[\"eval\",\"*\"]",
         "exec.argv:sh:[\"-c\",\"for f in \\\"$HYPRGLASS_PLUGIN\\\" /run/current-system/sw/lib/hyprglass.so \\\"/etc/profiles/per-user/$USER/lib/hyprglass.so\\\" \\\"$HOME/.nix-profile/lib/hyprglass.so\\\" /usr/lib/hyprland/plugins/hyprglass.so /usr/local/lib/hyprland/plugins/hyprglass.so; do\\n[ -n \\\"$f\\\" ] && [ -f \\\"$f\\\" ] && { printf '%s' \\\"$f\\\"; exit 0; }\\ndone\\nexit 1\"]",
         "exec.argv:sh:[\"-c\",\"for f in \\\"${XDG_DATA_HOME:-$HOME/.local/share}/mesh/hyprland/lib/mesh-titlebars.so\\\" /run/current-system/sw/lib/mesh-titlebars.so \\\"/etc/profiles/per-user/$USER/lib/mesh-titlebars.so\\\" \\\"$HOME/.nix-profile/lib/mesh-titlebars.so\\\" /usr/lib/hyprland/plugins/mesh-titlebars.so /usr/local/lib/hyprland/plugins/mesh-titlebars.so; do\\n[ -f \\\"$f\\\" ] && { printf '%s' \\\"$f\\\"; exit 0; }\\ndone\\nexit 1\"]",
+        "exec.argv:hyprctl:[\"-j\",\"animations\"]",
         "exec.argv:hyprctl:[\"-j\",\"plugin\",\"list\"]",
         "exec.argv:hyprctl:[\"plugin\",\"load\",\"*\"]",
-        "exec.argv:hyprctl:[\"plugin\",\"unload\",\"*\"]"
+        "exec.argv:hyprctl:[\"plugin\",\"unload\",\"*\"]",
+        "dbus.call:session:org.freedesktop.Notifications:org.freedesktop.Notifications"
       ],
       "binaries": [
         {
@@ -37,14 +39,14 @@
         }
       ],
       "modules": {
-        "@mesh/compositor-interface": "^1.3.0"
+        "@mesh/compositor-interface": "^1.4.0"
       }
     },
     "entry": "src/main.luau",
     "implements": [
       {
         "interface": "mesh.compositor",
-        "version": "1.3",
+        "version": "1.4",
         "provider": "hyprland-config",
         "label": "Hyprland configuration",
         "priority": 100
@@ -72,17 +74,17 @@
           "decoration": {
             "type": "boolean",
             "default": true,
-            "description": "Rounding, border width, gaps, blur and shadow geometry from the theme's window look (--window-* tokens)."
+            "description": "Rounding, border width, gaps, blur, shadow geometry, opacity and dimming from the window look."
           },
           "animations": {
             "type": "boolean",
-            "default": false,
-            "description": "Window and workspace animation curves and durations from the active theme."
+            "default": true,
+            "description": "Window and workspace animations: the open, close and workspace styles, the curve and the duration of the window look."
           },
-          "rendering": {
+          "rules": {
             "type": "boolean",
-            "default": false,
-            "description": "Window opacity and dimming, and layer rules for MESH surfaces (no compositor animation, blur for blur-opted surfaces)."
+            "default": true,
+            "description": "Apply the window rules of the theme, the shell and yourself, and blur behind MESH surfaces that ask for it."
           },
           "glass": {
             "type": "boolean",
@@ -90,9 +92,14 @@
             "description": "Liquid glass behind MESH's glass surfaces through the hyprglass plugin: MESH loads the plugin, defines the mesh presets and binds its layers. Off: MESH unloads the plugin if it loaded it."
           },
           "titlebars": {
-            "type": "boolean",
-            "default": false,
-            "description": "A title bar on every window with its icon, name, minimize, maximize and close buttons and a window menu, drawn by the mesh-titlebars plugin in the theme's skin (--window-titlebar-* tokens). MESH loads the plugin, and unloads it again if it loaded it."
+            "type": "string",
+            "enum": [
+              "theme",
+              "on",
+              "off"
+            ],
+            "default": "theme",
+            "description": "Title bars with the window's icon, name and buttons, drawn by the mesh-titlebars plugin: as the theme or shell asks, always or never. MESH loads the plugin, and unloads it again if it loaded it."
           },
           "live_apply": {
             "type": "boolean",
@@ -174,7 +181,7 @@
           "window": {
             "type": "object",
             "additionalProperties": false,
-            "description": "Your own window look. Each value set here replaces the theme's (--window-* tokens); an empty object follows the theme.",
+            "description": "Your own window look. Each value set here replaces the shell's and the theme's (--window-* tokens); an empty object follows them.",
             "properties": {
               "rounding": {
                 "type": "number",
@@ -199,12 +206,6 @@
                 "minimum": 0,
                 "maximum": 128,
                 "description": "Gap to the screen edge in pixels (--window-gap-outer)."
-              },
-              "titlebar_height": {
-                "type": "number",
-                "minimum": 16,
-                "maximum": 96,
-                "description": "Title bar height in pixels (--window-titlebar-height); buttons, icon and text scale with it."
               },
               "active_border": {
                 "type": "string",
@@ -243,24 +244,168 @@
                 "minimum": 1,
                 "maximum": 6,
                 "description": "Blur passes; unset derives them from --window-blur."
+              },
+              "opacity": {
+                "type": "number",
+                "minimum": 0.4,
+                "maximum": 1,
+                "description": "Focused window opacity (--window-opacity-active)."
+              },
+              "opacity_inactive": {
+                "type": "number",
+                "minimum": 0.4,
+                "maximum": 1,
+                "description": "Unfocused window opacity (--window-opacity-inactive)."
+              },
+              "dim": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 0.8,
+                "description": "How much unfocused windows are dimmed (--window-dim-inactive)."
+              },
+              "animation_open": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "fade",
+                  "pop",
+                  "slide",
+                  "genie"
+                ],
+                "description": "How a window opens (--window-animation-open)."
+              },
+              "animation_close": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "fade",
+                  "pop",
+                  "slide",
+                  "genie"
+                ],
+                "description": "How a window closes (--window-animation-close)."
+              },
+              "animation_workspace": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "fade",
+                  "slide",
+                  "slide-vertical",
+                  "slide-fade"
+                ],
+                "description": "How workspaces change (--window-animation-workspace)."
+              },
+              "animation_duration": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 3000,
+                "description": "Length of a window animation in milliseconds (--window-animation-duration)."
+              },
+              "animation_curve": {
+                "type": "string",
+                "description": "Curve of the window animations, a cubic-bezier() (--window-animation-curve)."
+              },
+              "titlebar": {
+                "type": "boolean",
+                "description": "Give windows a title bar (--window-titlebar-display)."
+              },
+              "titlebar_height": {
+                "type": "number",
+                "minimum": 16,
+                "maximum": 96,
+                "description": "Title bar height in pixels (--window-titlebar-height); buttons, icon and text scale with it."
+              },
+              "titlebar_align": {
+                "type": "string",
+                "enum": [
+                  "left",
+                  "center"
+                ],
+                "description": "Where the title sits (--window-titlebar-align)."
+              },
+              "titlebar_icon": {
+                "type": "boolean",
+                "description": "Show the application's icon (--window-titlebar-icon)."
+              },
+              "titlebar_buttons": {
+                "type": "string",
+                "enum": [
+                  "left",
+                  "right"
+                ],
+                "description": "The side the buttons are on (--window-titlebar-buttons)."
+              },
+              "titlebar_button_shape": {
+                "type": "string",
+                "enum": [
+                  "glyph",
+                  "box",
+                  "dot",
+                  "text"
+                ],
+                "description": "How buttons without a skin image look (--window-titlebar-button-shape)."
+              },
+              "titlebar_background": {
+                "type": "string",
+                "description": "Upper bar color, CSS (--window-titlebar-background)."
+              },
+              "titlebar_background_end": {
+                "type": "string",
+                "description": "Lower bar color, CSS (--window-titlebar-background-end)."
+              },
+              "titlebar_background_inactive": {
+                "type": "string",
+                "description": "Upper bar color of unfocused windows, CSS (--window-titlebar-background-inactive)."
+              },
+              "titlebar_background_inactive_end": {
+                "type": "string",
+                "description": "Lower bar color of unfocused windows, CSS (--window-titlebar-background-inactive-end)."
+              },
+              "titlebar_line": {
+                "type": "string",
+                "description": "Line between bar and window, CSS (--window-titlebar-line)."
+              },
+              "titlebar_text": {
+                "type": "string",
+                "description": "Title color, CSS (--window-titlebar-text)."
+              },
+              "titlebar_text_inactive": {
+                "type": "string",
+                "description": "Title color of unfocused windows, CSS (--window-titlebar-text-inactive)."
+              },
+              "titlebar_button_close": {
+                "type": "string",
+                "description": "Close button color for the dot shape, CSS (--window-titlebar-button-close)."
+              },
+              "titlebar_button_minimize": {
+                "type": "string",
+                "description": "Minimize button color for the dot shape, CSS (--window-titlebar-button-minimize)."
+              },
+              "titlebar_button_maximize": {
+                "type": "string",
+                "description": "Maximize button color for the dot shape, CSS (--window-titlebar-button-maximize)."
               }
             }
           },
-          "active_opacity": {
-            "type": "number",
-            "description": "Focused window opacity, 0.1-1 (rendering)."
+          "window_rules": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            },
+            "description": "Your own window rules: what they match -> what they set, e.g. {\"terminal\": {\"opacity\": 0.9, \"blur\": true}, \"class:org.gnome.Calculator\": {\"float\": true}, \"dialog\": {\"enabled\": false}}. Each value replaces the shell's and the theme's. Vocabulary: docs/guides/compositor-integration.md."
           },
-          "inactive_opacity": {
-            "type": "number",
-            "description": "Unfocused window opacity, 0.1-1 (rendering)."
+          "shell_window": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The shell's window look, with the keys of `window`. A composition sets it; it lies over the theme's and under yours."
           },
-          "dim_inactive": {
-            "type": "boolean",
-            "description": "Dim unfocused windows (rendering)."
-          },
-          "dim_strength": {
-            "type": "number",
-            "description": "How much to dim unfocused windows, 0-1 (rendering)."
+          "shell_rules": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            },
+            "description": "The shell's window rules, in the form of `window_rules`. A composition sets them; they lie over the theme's and under yours."
           },
           "animation_speed": {
             "type": "number",
@@ -298,7 +443,7 @@
             "additionalProperties": {
               "type": "object"
             },
-            "description": "Per-theme overrides, keyed by theme id: any setting here except enabled, e.g. {\"@mesh/liquid-glass:liquid-glass\": {\"glass\": true, \"window\": {\"rounding\": 22}, \"bind_launcher\": \"SUPER + Space\"}}. Applied while that theme is active; `window` values lie over the profile's one by one."
+            "description": "Per-theme overrides, keyed by theme id: any setting here except enabled, e.g. {\"@mesh/liquid-glass:liquid-glass\": {\"glass\": true, \"window\": {\"rounding\": 22}, \"bind_launcher\": \"SUPER + Space\"}}. Applied while that theme is active; `window` and `window_rules` values lie over the profile's one by one."
           }
         }
       }

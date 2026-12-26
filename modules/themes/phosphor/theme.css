@@ -167,7 +167,29 @@ input {
   --window-gap-outer: 8px;
   --window-border-active: var(--color-primary);
   --window-border-inactive: var(--color-outline-variant);
+  --window-shadow: 0 0 14px rgba(77, 255, 154, 0.14);
   --window-blur: 0px;
+  --window-opacity-active: 1;
+  --window-opacity-inactive: 1;
+  --window-dim-inactive: 0.16;
+  --window-animation-open: fade;
+  --window-animation-close: fade;
+  --window-animation-workspace: slide-vertical;
+  --window-animation-duration: 420ms;
+  --window-animation-curve: cubic-bezier(0.1, 0.8, 0.2, 1);
+  --window-rules: picture-in-picture titlebar(off), auth-prompt dim-around(on);
+  --window-titlebar-display: bar;
+  --window-titlebar-height: 26px;
+  --window-titlebar-align: center;
+  --window-titlebar-icon: none;
+  --window-titlebar-button-shape: text;
+  --window-titlebar-background: #0f3520;
+  --window-titlebar-background-end: #06190e;
+  --window-titlebar-background-inactive: #06190e;
+  --window-titlebar-text: #b6ffd2;
+  --window-titlebar-text-inactive: #5fd98e;
+  --window-titlebar-text-shadow: transparent;
+  --window-titlebar-line: #2f8f58;
 }
 
 scroll::track {

@@ -76,14 +76,12 @@ its parts list below; everything else stays yours. Each MESH bind first runs
 | ------- | ------- | -------------- |
 | `keybinds` | on | One bind per `bind_*` setting, plus `extra_binds` |
 | `colors` | on | Active and inactive border, shadow and background colors |
-| `decoration` | on | Rounding, border width, gaps, blur, shadow on/off, range, offset and sharpness |
-| `animations` | off | `mesh_standard`/`mesh_decelerate`/`mesh_accelerate` curves and window, fade, border and workspace animations |
-| `rendering` | off | Window opacity, dimming, and layer rules: no compositor animation on `@mesh/*` surfaces and blur on `:blur` surfaces |
+| `decoration` | on | Rounding, border width, gaps, blur, shadow, opacity and dimming |
+| `animations` | on | Window open and close, fade, border and workspace animations with one `mesh_window` curve |
+| `rules` | on | [Window rules](#window-rules), and blur behind MESH surfaces that ask for it (`:blur`) while `glass` is off |
 | `glass` | off (on in `@mesh/glass`) | Loads the hyprglass plugin, defines the `mesh` presets and binds MESH's glass layers to them |
-| `titlebars` | off (on in `@mesh/windows-xp-desktop`) | Loads the mesh-titlebars plugin and hands it the theme's title bar look |
 
-Rules from `rendering` reach Hyprland only through the include, on the next
-start or reload, because Hyprland adds rules rather than replacing them.
+Title bars are a value of the window look, not a part: see [Title bars](#title-bars).
 
 ### Liquid glass (hyprglass)
 
@@ -122,7 +120,7 @@ part those calls do nothing.
 
 ### Title bars
 
-The `titlebars` part gives every Hyprland window a title bar with the
+Title bars give every Hyprland window a title bar with the
 application's icon, the window's name and minimize, maximize and close
 buttons. It needs the `mesh-titlebars` plugin, which is built from this
 repository for the Hyprland you run:
@@ -132,8 +130,11 @@ repository for the Hyprland you run:
 ```
 
 Run it again after a Hyprland update; a plugin built for another version is
-refused. Then turn on **Settings → Appearance → Windows → Title bars** in any
-shell. The Windows XP shell turns it on itself.
+refused. The bars appear in every theme or shell that asks for them. **Settings →
+Appearance → Windows → Title bars** gives every desktop bars (Always) or none
+(Never). When a desktop asks for bars and the plugin is missing or does not
+load, one notification says what to install; it is not repeated for that theme
+until the plugin has been found again. The same holds for hyprglass.
 
 | On the bar | Does |
 | ---------- | ---- |
@@ -147,18 +148,27 @@ Minimized windows wait on the hidden workspace `special:minimized`. A taskbar
 or the window switcher brings one back through `mesh.wm.focus_window`; without
 either, `hyprctl dispatch 'hl.dsp.workspace.toggle_special("minimized")'` shows them.
 
-The look is the active theme's `--window-titlebar-*` and `--window-frame-width`
-tokens ([04 §2.1](../spec/04-styling.md)): a flat bar in the theme's colors, or
-a skin of images as the `@mesh/windows-xp` themes ship. A skin's frame replaces
-Hyprland's border and corner rounding.
+The look is the theme's `--window-titlebar-*` and `--window-frame-width` tokens
+([04 §2.1](../spec/04-styling.md)): a drawn bar with glyph, boxed, round or
+text buttons on either side, or a skin of images. A skin's frame replaces
+Hyprland's border and corner rounding while the plugin draws it.
+
+| Theme or shell | Bars |
+| -------------- | ---- |
+| `@mesh/windows-xp` | Image skins of its seven schemes |
+| `@mesh/frutiger-aero` (Aero shell) | Glossy bar with gel buttons, drawn by `tools/hyprland-titlebars/skins/aero.py` |
+| `@mesh/amber-crt`, `@mesh/phosphor`, `@mesh/prompt` | Text-mode bars with `[_][+][x]` |
+| `@mesh/frost`, `@mesh/tapedeck` | Pale gloss gradient; brushed metal with boxed buttons |
+| Macshell, Lickintosh | Centered title, round buttons on the left, set by the shell |
 
 | Setting | Default | Meaning |
 | ------- | ------- | ------- |
-| `window.titlebar_height` | theme | Bar height in pixels, 16–96 |
+| `titlebars` | `theme` | `theme`, `on` or `off` |
+| `window.titlebar_*` | theme | One value of the look, e.g. `titlebar_height` (16–96), `titlebar_buttons` (`left`, `right`), `titlebar_button_shape` (`glyph`, `box`, `dot`, `text`) |
 | `titlebars_exclude` | `[]` | Window classes that get no bar |
 | `titlebars_plugin` | found | Path to `mesh-titlebars.so`; otherwise `$XDG_DATA_HOME/mesh/hyprland/lib`, the NixOS profiles and `/usr/lib/hyprland/plugins` |
 
-Turning it off removes the bars and unloads the plugin if MESH loaded it.
+Without bars the plugin is unloaded if MESH loaded it.
 
 ### Per-shell and per-theme settings
 
@@ -199,37 +209,103 @@ backdrop blur).
 | `general.gaps_in` / `gaps_out` | `--window-gap-inner` / `--window-gap-outer` |
 | `decoration.shadow` | `--window-shadow`: `none` turns it off; a zero blur gives a `sharp` shadow whose range and offset show the CSS offset below and right of the window |
 | `decoration.blur` | `--window-blur`: `0` turns it off, otherwise size and passes follow the radius |
+| `decoration.active_opacity` / `inactive_opacity` | `--window-opacity-active` / `--window-opacity-inactive`; `1` keeps Hyprland's value |
+| `decoration.dim_inactive`, `dim_strength` | `--window-dim-inactive`; `0` keeps Hyprland's value |
+| `windowsIn`, `windowsOut`, `workspaces` and the fades | `--window-animation-open`, `-close`, `-workspace`, `-duration`, `-curve`; `auto` keeps Hyprland's animation |
 | `misc.background_color` | `--color-background` |
-| curves and speeds | `--animation-curves-bezier-*`, `--animation-duration-*` |
 
 Shipped themes set it to match their art: the terminal, paper, print and
 ledger themes draw square windows with solid rules and no shadow or blur;
 glass and Material-surface themes keep the rounded defaults.
 
-Your own values go in the `window` object, and each one replaces the theme's;
-an empty object follows the theme again. **Settings → Appearance → Windows**
-edits corner radius, border width and both gaps there, with **Follow the
-theme** clearing it:
+Every value has three layers, each replacing single values of the one before:
+
+1. the theme's tokens;
+2. the shell's `shell_window`, which a composition seeds in `compose.settings`
+   when its windows differ from its theme's (Macshell's left-side buttons);
+3. your `window`.
+
+An empty `window` follows theme and shell again. **Settings → Appearance →
+Windows** edits corner radius, border width, gaps, title bar height and button
+side there, with **Follow the theme** clearing it:
 
 ```json
 "@mesh/hyprland-config": {
   "enabled": true,
-  "window": { "rounding": 0, "border_size": 2, "gaps_in": 4, "gaps_out": 8 }
+  "window": { "rounding": 0, "border_size": 2, "opacity_inactive": 0.95, "animation_open": "pop" }
 }
 ```
 
-`window` also takes `active_border`, `inactive_border`, `shadow` (boolean),
-`shadow_color`, `shadow_range`, `blur` (boolean), `blur_size` and
-`blur_passes`. A `themes` entry may hold its own `window`, whose values lie
-over the profile's one by one. The rendering overrides (`active_opacity`,
-`inactive_opacity`, `dim_inactive`, `dim_strength`) and `animation_speed`
-stay top-level settings.
+`window` and `shell_window` take `rounding`, `border_size`, `gaps_in`,
+`gaps_out`, `active_border`, `inactive_border`, `shadow` (boolean),
+`shadow_color`, `shadow_range`, `blur` (boolean), `blur_size`, `blur_passes`,
+`opacity` and `opacity_inactive` (0.4–1), `dim` (0–0.8), `animation_open` and
+`animation_close` (`none`, `fade`, `pop`, `slide`, `genie`),
+`animation_workspace` (`none`, `fade`, `slide`, `slide-vertical`,
+`slide-fade`), `animation_duration` (milliseconds), `animation_curve` and the
+`titlebar` values. A value may name a theme role, such as
+`"titlebar_background": "var(--color-surface-container)"`, and then follows the
+theme and its mode. Setting `titlebar_background` or `titlebar_button_shape`
+replaces the theme's title bar skin with drawn bars. A `themes` entry may hold its own `window` and
+`window_rules`, whose values lie over the profile's one by one.
+`animation_speed` multiplies every duration.
 
 Switching theme or shell regenerates the include: a provider kept across a
 profile switch receives the new theme through its ambient context, and one
 restarted with other settings writes on its first poll. Outside Hyprland the
 provider writes nothing, but its `window` state still follows the theme and
 settings, so the Settings page shows the values that will apply.
+
+### Window rules
+
+A rule gives one kind of window, one application or MESH's own surfaces a few
+values of their own. Themes write rules in `--window-rules`, shells in
+`shell_rules`, you in `window_rules`; they merge property by property in that
+order. The vocabulary belongs to `mesh.compositor`, not to Hyprland, so another
+compositor's provider can map it.
+
+```css
+--window-rules: terminal opacity(0.92 0.86) blur(on), dialog titlebar(off), class(org.gnome.Calculator) float(on);
+```
+
+```json
+"window_rules": {
+  "terminal": { "opacity": 0.9, "opacity_inactive": 0.8 },
+  "class:org.gnome.Calculator": { "float": true, "center": true },
+  "dialog": { "enabled": false }
+}
+```
+
+| Selector | Matches |
+| -------- | ------- |
+| `window` | Every window |
+| `floating` | Floating windows |
+| `dialog` | Modal dialogs |
+| `terminal`, `file-picker`, `auth-prompt` | Known terminals, portal file pickers, polkit and passphrase prompts |
+| `picture-in-picture` | Browsers' picture-in-picture windows |
+| `class:<application id>` (`class(<id>)` in CSS) | One application |
+| `surfaces` | Every MESH surface |
+| `surface:<module id>` (`surface(<id>)` in CSS) | One module's surfaces |
+
+| Property | Values | On |
+| -------- | ------ | -- |
+| `opacity`, `opacity_inactive` | 0.4–1; `opacity(a b)` in CSS sets both | windows |
+| `radius`, `border` | pixels | windows |
+| `shadow`, `dim`, `titlebar`, `float`, `center` | `on`/`off`, booleans in JSON | windows |
+| `blur`, `dim_around` (`dim-around` in CSS) | `on`/`off` | both |
+| `animation` | `none`, `fade`, `pop`, `slide`; `genie` for windows | both |
+| `enabled` | boolean | both |
+
+Later rows of the selector table win over earlier ones, and an application over
+its kind. `float` and `center` act when a window opens. No property hides,
+moves or closes a window, and opacity stops at 0.4, so a rule cannot lose one.
+At most 64 rules per layer apply. An unknown selector, property or value is
+left out and listed in the provider's `rule_errors`; `rules` lists what is in
+effect, where it came from and what the compositor cannot apply now, such as
+`titlebar` without the plugin.
+
+**Settings → Appearance → Windows → Window rules** has a switch for each rule;
+turning one off stores `"enabled": false` in your `window_rules`.
 
 ### Binds
 
@@ -278,5 +354,9 @@ Hyprland's `PATH`.
 
 ### Turning it off
 
-Turning `enabled` off writes a stub file and removes MESH's binds live. Other
-values stay until Hyprland reloads, which restores your own configuration.
+Turning `enabled` off writes a stub file and takes back live what MESH set:
+its binds, its window rules, the glass and title bars, and every option and
+animation, which return to the value they had before MESH changed them. The
+same happens to each value a new theme or shell no longer sets. Hyprland cannot
+report two things, which return on its next reload: a bind of yours on a chord
+MESH took, and the animations of a session that started with the include.

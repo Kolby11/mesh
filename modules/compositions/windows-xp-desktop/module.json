@@ -155,8 +155,7 @@
         },
         "@mesh/hyprland-config": {
           "enabled": true,
-          "keybinds": false,
-          "titlebars": true
+          "keybinds": false
         },
         "@mesh/xp-shell#desktop": {
           "props": {

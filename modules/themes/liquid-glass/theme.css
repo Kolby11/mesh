@@ -123,6 +123,23 @@
   --material-backdrop-panel: blur(26px) refract(4px 12px circle) dispersion(0.8px) reflection(0.35);
   --material-backdrop-flare: blur(1px) refract(0px 1px circle);
   --material-backdrop-lens: refract(14px 12px circle) dispersion(2px) reflection(0.7);
+  --window-radius: 14px;
+  --window-border-width: 1px;
+  --window-gap-inner: 4px;
+  --window-gap-outer: 8px;
+  --window-border-active: color-mix(in srgb, var(--color-primary) 80%, transparent);
+  --window-border-inactive: color-mix(in srgb, var(--color-outline-variant) 50%, transparent);
+  --window-shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
+  --window-blur: 24px;
+  --window-opacity-active: 1;
+  --window-opacity-inactive: 1;
+  --window-dim-inactive: 0;
+  --window-animation-open: pop;
+  --window-animation-close: fade;
+  --window-animation-workspace: slide;
+  --window-animation-duration: 340ms;
+  --window-animation-curve: cubic-bezier(0.22, 1, 0.36, 1);
+  --window-rules: terminal opacity(0.94 0.9) blur(on), dialog blur(on), auth-prompt dim-around(on);
 }
 
 button {

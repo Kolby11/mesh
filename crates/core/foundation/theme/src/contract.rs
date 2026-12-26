@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::sync::OnceLock;
 
 /// The newest semantic token contract this runtime knows.
-pub const SEMANTIC_TOKEN_CONTRACT_VERSION: &str = "1.4";
+pub const SEMANTIC_TOKEN_CONTRACT_VERSION: &str = "1.5";
 
 const FIRST_TOKEN_CONTRACT_VERSION: &str = "1.0";
 
@@ -124,7 +124,9 @@ pub fn is_standard_token(name: &str) -> bool {
 
 pub fn is_private_token(name: &str) -> bool {
     let name = super::canonical_token_name(name);
-    let Some((module, _)) = super::split_explicit_module_token(&std::collections::HashMap::new(), &name) else {
+    let Some((module, _)) =
+        super::split_explicit_module_token(&std::collections::HashMap::new(), &name)
+    else {
         return false;
     };
     let Some((publisher, unit)) = module

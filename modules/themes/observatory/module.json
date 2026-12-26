@@ -25,7 +25,7 @@
               "contrast": "normal"
             }
           },
-          "tokenContract": "1.2",
+          "tokenContract": "1.5",
           "extends": "@mesh/material:material",
           "recommends": {
             "composition": "@mesh/observatory-desktop",

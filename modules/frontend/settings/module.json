@@ -117,7 +117,7 @@
         "@mesh/power-profile-interface": ">=1.0.0",
         "@mesh/time-interface": ">=1.0.0",
         "@mesh/idle-interface": ">=1.2.0",
-        "@mesh/compositor-interface": ">=1.2.0",
+        "@mesh/compositor-interface": ">=1.4.0",
         "@mesh/network-details-interface": ">=1.0.0",
         "@mesh/hardware-interface": ">=1.0.0",
         "@mesh/audio-devices-interface": ">=1.0.0",

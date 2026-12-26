@@ -25,7 +25,7 @@
               "contrast": "normal"
             }
           },
-          "tokenContract": "1.2",
+          "tokenContract": "1.5",
           "extends": "@mesh/material:material",
           "recommends": {
             "composition": "@mesh/tapedeck-desktop",
@@ -40,6 +40,25 @@
           }
         }
       ]
+    },
+    "compositors": {
+      "hyprland": {
+        "support": "full",
+        "version": ">=0.57, <0.58",
+        "plugins": [
+          {
+            "name": "mesh-titlebars",
+            "required": false,
+            "reason": "Draws the brushed-metal title bars. Without it windows keep a plain border.",
+            "homepage": "https://github.com/Kolby11/mesh/tree/main/tools/hyprland-titlebars",
+            "install": "git clone https://github.com/Kolby11/mesh && ./mesh/tools/hyprland-titlebars/install"
+          }
+        ]
+      },
+      "*": {
+        "support": "partial",
+        "notes": "Windows keep the compositor's own title bars."
+      }
     }
   }
 }

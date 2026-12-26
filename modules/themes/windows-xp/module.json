@@ -44,7 +44,7 @@
               "contrast": "normal"
             }
           },
-          "tokenContract": "1.4",
+          "tokenContract": "1.5",
           "extends": "@mesh/material:material",
           "recommends": {
             "composition": "@mesh/windows-xp-desktop",
@@ -75,7 +75,7 @@
               "contrast": "normal"
             }
           },
-          "tokenContract": "1.4",
+          "tokenContract": "1.5",
           "extends": "@mesh/windows-xp:luna",
           "recommends": {
             "composition": "@mesh/windows-xp-desktop",
@@ -106,7 +106,7 @@
               "contrast": "normal"
             }
           },
-          "tokenContract": "1.4",
+          "tokenContract": "1.5",
           "extends": "@mesh/windows-xp:luna",
           "recommends": {
             "composition": "@mesh/windows-xp-desktop",
@@ -137,7 +137,7 @@
               "contrast": "normal"
             }
           },
-          "tokenContract": "1.4",
+          "tokenContract": "1.5",
           "extends": "@mesh/windows-xp:luna",
           "recommends": {
             "composition": "@mesh/windows-xp-desktop",
@@ -168,7 +168,7 @@
               "contrast": "normal"
             }
           },
-          "tokenContract": "1.4",
+          "tokenContract": "1.5",
           "extends": "@mesh/windows-xp:luna",
           "recommends": {
             "composition": "@mesh/windows-xp-desktop",
@@ -199,7 +199,7 @@
               "contrast": "normal"
             }
           },
-          "tokenContract": "1.4",
+          "tokenContract": "1.5",
           "extends": "@mesh/windows-xp:luna",
           "recommends": {
             "composition": "@mesh/windows-xp-desktop",
@@ -230,7 +230,7 @@
               "contrast": "normal"
             }
           },
-          "tokenContract": "1.4",
+          "tokenContract": "1.5",
           "extends": "@mesh/windows-xp:luna",
           "recommends": {
             "composition": "@mesh/windows-xp-desktop",
