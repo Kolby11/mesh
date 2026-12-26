@@ -44,7 +44,7 @@
                 <button class="ct-back" onclick={backToMain} aria-label={t("controls.back")} title={t("controls.back")}>
                     <icon class="ct-back-glyph" name="go-previous" size="20" />
                 </button>
-                <text class="ct-page-title">{page_title}</text>
+                <text class="ct-page-title" role="heading" aria-level="2">{page_title}</text>
                 {#if page_toggle ~= nil}
                     <switch checked={page_toggle} onchange={onPageToggle} aria-label={page_title} />
                 {/if}

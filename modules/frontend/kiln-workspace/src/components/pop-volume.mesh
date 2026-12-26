@@ -2,7 +2,7 @@
     <popover class="kiln-pop" open={volume_open} anchor-ref="kilnVolume" anchor="top" gravity="top" offset-y="-14" open-on="hover" onopenchange={onVolumeOpen} aria-label={t("volume.label")}>
         <column class="kiln-slab kiln-slab-celadon kiln-volume-slab">
             <row class="kiln-slab-head">
-                <text class="kiln-slab-title">{t("volume.label")}</text>
+                <text class="kiln-slab-title" role="heading" aria-level="2">{t("volume.label")}</text>
                 <box class="kiln-fill" />
                 <text class="kiln-slab-figure">{volume_figure}</text>
             </row>

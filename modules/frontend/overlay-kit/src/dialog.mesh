@@ -20,7 +20,7 @@
         aria-label={title}
     >
         <column class="ok-dialog">
-            <text class="ok-dialog-title">{title}</text>
+            <text class="ok-dialog-title" role="heading" aria-level="2">{title}</text>
             <text class="ok-dialog-message" hidden={message == ""}>{message}</text>
             {#if field_label ~= ""}
                 <column class="ok-dialog-field">

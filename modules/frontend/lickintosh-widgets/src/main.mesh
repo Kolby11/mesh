@@ -117,7 +117,7 @@ task.every(60000,calendar,{align="minute"})
     .cell { width: 25px; height: 25px; align-items: center; justify-content: center; }
     .long .cell { height: 22px; }
     .digit { font-size: 14px; font-weight: 600; }
-    .today { border-radius: 13px; background: #fa685c; }
+    .today { border-radius: 13px; background: #d43d31; }
     .caption { color: #d3dbef; }
     .mountain { gap: 12px; padding-top: 178px; }
     .mountain .tile { width: 350px; height: 146px; padding: 9px 14px; background: #172335aa; border-radius: 21px; }

@@ -1,7 +1,7 @@
 <template>
     <column class="cb-clipboard">
         <row class="cb-head">
-            <text class="cb-heading">{t("panel.clipboard")}</text>
+            <text class="cb-heading" role="heading" aria-level="2">{t("panel.clipboard")}</text>
             <row class="cb-head-actions">
                 <text class="cb-pause-label">{t("clipboard.pause")}</text>
                 <switch checked={paused} disabled={not available} onchange={onPause} aria-label={t("clipboard.pause")} />

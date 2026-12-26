@@ -10,7 +10,7 @@
             <icon class="tray-icon" name="pan-down-symbolic" size="16" />
             <popover class="tray-popup" open={open} anchor-ref="glassTray" anchor="bottom" gravity="bottom" offset-y="12" open-on="click" onopenchange={onDisclosure} grab="click" aria-label={t("tray.title")}>
                 <column class="tray-panel">
-                    <text class="tray-heading">{menu_title ~= "" and menu_title or t("tray.title")}</text>
+                    <text class="tray-heading" role="heading" aria-level="2">{menu_title ~= "" and menu_title or t("tray.title")}</text>
                     {#if menu_id ~= ""}
                         <column class="tray-list">
                             {#if #parents > 0}

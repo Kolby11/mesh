@@ -42,7 +42,7 @@
       }
     },
     "accessibility": {
-      "role": "button"
+      "role": "group"
     }
   }
 }

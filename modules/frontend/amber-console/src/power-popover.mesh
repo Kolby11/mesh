@@ -1,7 +1,7 @@
 <template>
     <popover class="pr-pop-shell" open={open} anchor-ref="amberPower" anchor="top-right" gravity="top-left" offset-y={-8} open-on="click" grab="click" aria-label={t("prompt.power")}>
         <column class="pr-pop pr-power">
-            <text class="pr-pop-title">{t("prompt.power_title")}</text>
+            <text class="pr-pop-title" role="heading" aria-level="2">{t("prompt.power_title")}</text>
             <button class="pr-out" onclick={onSuspend} disabled={not ready} aria-label={t("prompt.suspend")}><text class="pr-out-text">{t("prompt.suspend_line")}</text></button>
             <button class="pr-out" onclick={onReboot} disabled={not ready} aria-label={t("prompt.reboot")}><text class="pr-out-text">{t("prompt.reboot_line")}</text></button>
             <button class="pr-out pr-out-danger" onclick={onPoweroff} disabled={not ready} aria-label={t("prompt.poweroff")}><text class="pr-out-text">{t("prompt.poweroff_line")}</text></button>

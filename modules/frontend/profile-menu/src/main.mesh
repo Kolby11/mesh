@@ -30,7 +30,7 @@
             class="menu" class:flat={props.flat}
         >
             <row class="menu-heading">
-                <text class="menu-title">{t("title")}</text>
+                <text class="menu-title" role="heading" aria-level="2">{t("title")}</text>
                 {#if searchable and query ~= ""}
                     <button class="clear" ref="clearProfileFilter" onclick={clearFilter}>{t("clear-filter")}</button>
                 {/if}

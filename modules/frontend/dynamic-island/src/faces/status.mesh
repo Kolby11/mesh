@@ -1,5 +1,5 @@
 <template>
-    <box class="st-status" onclick={openHome} title={t("face.status.open")} aria-label={t("face.status.open")}>
+    <box class="st-status" role="presentation" onclick={openHome} title={t("face.status.open")}>
         <row class={tabs_open and "st-status-row st-status-row-away" or "st-status-row"} inert={tabs_open}>
             <row class="st-side">
                 <button class="st-glyph-button" onclick={onTabs} aria-label={t("face.tabs")} title={t("face.tabs")}>

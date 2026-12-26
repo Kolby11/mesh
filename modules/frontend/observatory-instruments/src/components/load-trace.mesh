@@ -1,6 +1,6 @@
 <template>
     <column class="card">
-        <row class="line"><text class="heading">{t("history")}</text><text>{usage}</text></row>
+        <row class="line"><text class="heading" role="heading" aria-level="2">{t("history")}</text><text>{usage}</text></row>
         <shape class="bars" type="bars" values={bars} gap="2" style:width={bars_width} aria-hidden="true" />
     </column>
 </template>

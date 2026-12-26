@@ -1,7 +1,7 @@
 <template>
     <column class="ln-launcher">
         <row class="ln-head">
-            <text class="ln-heading">{heading}</text>
+            <text class="ln-heading" role="heading" aria-level="2">{heading}</text>
             <button class="ln-all" onclick={toggleAll} aria-label={show_all and t("launcher.pinned") or t("launcher.all")}>
                 <icon class="ln-all-glyph" name={show_all and "view-grid" or "applications-all"} size="18" />
                 <text class="ln-all-text">{show_all and t("launcher.pinned") or t("launcher.all")}</text>

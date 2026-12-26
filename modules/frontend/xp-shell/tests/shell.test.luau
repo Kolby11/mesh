@@ -155,3 +155,11 @@ test("the desktop starts pinned applications and names the file manager", functi
     h.expect(ui:calls("mesh.apps")[1].args.id).equals("org.gnome.Nautilus")
     h.expect(ui:diagnostics()).count(0)
 end)
+
+test("Enter on the clock opens the calendar and presses nothing in it", function(h)
+    local ui = mount(h, "taskbar")
+    ui:find({ ref = "xpClock" }):press("Enter")
+    h.advance(300)
+    h.expect(ui:all({ class = "xp-cal-today" })).count(1)
+    h.expect(ui:accessibility_issues()).count(0)
+end)

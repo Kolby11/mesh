@@ -3,7 +3,7 @@
         <shape class="ribbon" type="path" d="M0 80 C20 51 35 75 54 33 C71 0 84 54 100 8 L100 100 0 100 Z" />
         <shape class="ribbon lower" type="path" d="M0 91 C42 55 37 97 71 50 C85 28 93 29 100 14 L100 100 0 100 Z" />
         <column class="panel">
-            <text class="heading">{t("switch")}</text>
+            <text class="heading" role="heading" aria-level="2">{t("switch")}</text>
             <scroll-area class="scroll" aria-label={t("switch")}>
                 <column class="list">
                     {#for item in items key={item.id}}

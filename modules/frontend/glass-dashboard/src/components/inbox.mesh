@@ -2,7 +2,7 @@
     <column class="inbox">
         <column class="notifications" aria-label={t("inbox.title")}>
             <row class="inbox-head">
-                <text class="inbox-title">{t("inbox.title")}</text>
+                <text class="inbox-title" role="heading" aria-level="2">{t("inbox.title")}</text>
                 <row class="inbox-count" hidden={count == 0}>
                     <text class="inbox-count-text">{count_label}</text>
                 </row>

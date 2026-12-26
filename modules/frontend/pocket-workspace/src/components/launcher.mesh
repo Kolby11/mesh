@@ -14,7 +14,7 @@
     >
         <column class="pocket-launch">
             <row class="pocket-launch-head">
-                <text class="pocket-launch-title">{t("launcher.title")}</text>
+                <text class="pocket-launch-title" role="heading" aria-level="2">{t("launcher.title")}</text>
                 <text class="pocket-launch-count">{count_label}</text>
                 <box class="pocket-launch-spacer" />
                 <button class="pocket-launch-close" onclick={close} aria-label={t("launcher.close")} title={t("launcher.close")}>

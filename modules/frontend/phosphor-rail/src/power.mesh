@@ -3,7 +3,7 @@
         <column class="pp-panel pp-power">
             <row class="pp-head">
                 <box class="pp-head-led pp-head-led-alarm" />
-                <text class="pp-title">{t("power.title")}</text>
+                <text class="pp-title" role="heading" aria-level="2">{t("power.title")}</text>
             </row>
             <row class="pp-power-row">
                 <button class="pp-power-key" onclick={onSuspend} disabled={not ready} title={t("power.suspend")} aria-label={t("power.suspend")}>

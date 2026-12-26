@@ -224,7 +224,7 @@ end
     .st-badge,
     .st-ws,
     .st-cell {
-        height: 22px;
+        height: 24px;
         padding: 0 4px;
         align-items: center;
         border-width: 0;
@@ -258,7 +258,7 @@ end
 
     .st-badge-text { letter-spacing: 2px; font-weight: 700; }
 
-    .st-ws { padding: 0 6px; color: var(--crt-phosphor-muted); }
+    .st-ws { min-width: 24px; padding: 0 6px; justify-content: center; color: var(--crt-phosphor-muted); }
     .st-ws-busy { color: var(--crt-phosphor); }
     .st-ws-on,
     .st-ws-on:hover {

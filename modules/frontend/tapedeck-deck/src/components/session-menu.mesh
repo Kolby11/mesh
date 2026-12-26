@@ -1,7 +1,7 @@
 <template>
     <popover class="deck-session-pop" open={session_open} anchor-ref="deckPower" anchor="top-left" gravity="top-right" offset-x={-8} offset-y={-10} open-on="click" grab="click" onopenchange={onOpenChange} aria-label={t("deck.power")}>
         <column class="deck-session">
-            <text class="deck-session-title">{pending == "" and t("session.title") or t("session.confirm_" .. pending)}</text>
+            <text class="deck-session-title" role="heading" aria-level="2">{pending == "" and t("session.title") or t("session.confirm_" .. pending)}</text>
             {#if pending == ""}
                 <row class="deck-session-keys">
                     <button class="deck-session-key" onclick={ask("suspend")} disabled={not session_available} aria-label={t("session.suspend")}>

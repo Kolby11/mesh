@@ -7,7 +7,7 @@
             anchor="bottom" gravity="bottom-left" offset-y={12}
             open-on="click" grab="click" aria-label={t("notifications.title")}>
             <column class="notices-panel">
-                <text class="notices-title">{t("notifications.title")}</text>
+                <text class="notices-title" role="heading" aria-level="2">{t("notifications.title")}</text>
                 <NotificationCenter />
             </column>
         </popover>

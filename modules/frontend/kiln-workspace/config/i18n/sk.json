@@ -46,6 +46,7 @@
   "notes.app": "Aplikácia",
   "notes.count": "Upozornenia: {count}",
   "power.title": "Ukončiť reláciu",
+  "power.unavailable": "Ovládanie napájania nie je dostupné",
   "power.suspend": "Uspať",
   "power.reboot": "Reštartovať",
   "power.poweroff": "Vypnúť",

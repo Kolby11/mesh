@@ -1,7 +1,7 @@
 <template>
     <column class="nt-center">
         <row class="nt-head">
-            <text class="nt-heading">{t("panel.notifications")}</text>
+            <text class="nt-heading" role="heading" aria-level="2">{t("panel.notifications")}</text>
             <row class="nt-head-actions">
                 <text class="nt-dnd-label">{t("notifications.dnd")}</text>
                 <switch checked={dnd} disabled={not available} onchange={onDnd} aria-label={t("notifications.dnd")} />

@@ -3,7 +3,7 @@
     <row class="header">
       <column class="header-copy">
         <text class="eyebrow">MESH composition</text>
-        <text class="title">Layout editor</text>
+        <text class="title" role="heading" aria-level="2">Layout editor</text>
         <text class="subtitle">Arrange components in regions exposed by their authors.</text>
       </column>
       <button class="close" onclick={closeEditor} aria-label="Close layout editor">

@@ -11,7 +11,7 @@
     <column class="qs-panel">
 
       <row class="qs-header">
-        <text class="qs-title">{t('qs.title')}</text>
+        <text class="qs-title" role="heading" aria-level="2">{t('qs.title')}</text>
       </row>
 
       <row class="qs-control-row">

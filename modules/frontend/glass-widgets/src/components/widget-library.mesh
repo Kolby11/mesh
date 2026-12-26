@@ -1,7 +1,7 @@
 <template>
     <column class="library" role="dialog" aria-label={t("board.library")}>
         <row class="library-head">
-            <text class="library-title">{t("board.library")}</text>
+            <text class="library-title" role="heading" aria-level="2">{t("board.library")}</text>
             <button class="library-done" ref="libraryDone" onclick={onDoneClick} aria-label={t("board.done")}>
                 <icon class="library-done-glyph" name="object-select" size="14" />
                 <text class="library-done-text">{t("board.done")}</text>

@@ -42,9 +42,6 @@
         "automation-consent.button.radius": "10px"
       }
     },
-    "accessibility": {
-      "role": "dialog"
-    },
     "i18n": { "defaultLocale": "en" },
     "contributes": {
       "i18n": [

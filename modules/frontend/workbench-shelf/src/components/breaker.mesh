@@ -1,8 +1,11 @@
 <template>
     <popover class="breaker-pop" open={open} anchor-ref="shelfBreaker" anchor="bottom" gravity="bottom-left" offset-y={12} open-on="click" grab="click" aria-label={t("breaker.title")}>
         <column class="breaker">
-            <text class="breaker-title">{t("breaker.title")}</text>
+            <text class="breaker-title" role="heading" aria-level="2">{t("breaker.title")}</text>
             {#if pending == ""}
+                {#if not ready}
+                    <text class="breaker-note" role="status">{t("breaker.unavailable")}</text>
+                {/if}
                 <button class="breaker-row" onclick={onAsk("suspend")} disabled={not ready} aria-label={t("breaker.suspend")}>
                     <icon class="breaker-glyph" name="system-suspend" size="16" />
                     <text class="breaker-text">{t("breaker.suspend")}</text>
@@ -119,6 +122,12 @@ end
     .breaker-ask {
         height: 20px;
         font-size: 15px;
+        color: #f1ead8; /* mesh-allow-literal */
+    }
+
+    .breaker-note {
+        height: auto;
+        font-size: 13px;
         color: #f1ead8; /* mesh-allow-literal */
     }
 

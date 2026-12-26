@@ -9,7 +9,7 @@
             </row>
             <column class="clip-paper">
                 <row class="clip-head">
-                    <text class="clip-title">{t("clip.title")}</text>
+                    <text class="clip-title" role="heading" aria-level="2">{t("clip.title")}</text>
                     <box class="clip-fill" />
                     <button class="peg-button clip-quiet" class:clip-quiet-on={inbox.dnd} onclick={onQuiet} disabled={not inbox.available} aria-pressed={inbox.dnd} title={t("clip.quiet_hint")} aria-label={t("clip.quiet")}>
                         <text class="clip-quiet-text" class:clip-quiet-text-on={inbox.dnd}>{inbox.dnd and t("clip.quiet_on") or t("clip.quiet")}</text>

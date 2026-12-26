@@ -1,7 +1,7 @@
 <template>
     <popover class="pr-pop-shell" open={open} anchor-ref="amberPrompt" anchor="top-left" gravity="top-right" offset-x={22} offset-y={-6} onopenchange={onOpenChange} aria-label={t("prompt.console")}>
         <column class="pr-pop">
-            <text class="pr-pop-title">{heading}</text>
+            <text class="pr-pop-title" role="heading" aria-level="2">{heading}</text>
             {#for line in lines key={line.id}}
                 {#if line.app}
                     <button class="pr-out pr-out-app" class:pr-out-on={line.selected} onclick={onPick(line.app)} aria-label={line.label}>

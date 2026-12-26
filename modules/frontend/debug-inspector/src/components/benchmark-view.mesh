@@ -1,6 +1,6 @@
 <template>
   <column class="benchmark-view">
-    <text class="section-title">Benchmark / Interaction</text>
+    <text class="section-title" role="heading" aria-level="3">Benchmark / Interaction</text>
     <text class="section-copy">
       Run fixed shell interactions and compare their live profiling summaries.
     </text>

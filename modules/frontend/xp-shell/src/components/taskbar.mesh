@@ -76,7 +76,7 @@
 
         <popover class="xp-pop" open={volume_open} anchor-ref="xpVolume" anchor="top" gravity="top" offset-y="-4" open-on="click" grab="click" onopenchange={onVolumeOpenChange} aria-label={t("volume.title")}>
             <column class="xp-volume">
-                <text class="xp-volume-title">{t("volume.title")}</text>
+                <text class="xp-volume-title" role="heading" aria-level="2">{t("volume.title")}</text>
                 <slider class="xp-volume-slider" value="{level}" min="0" max="100" step="1" onchange={onLevel} aria-label={t("volume.title")} aria-valuetext={volume.label} />
                 <row class="xp-volume-row">
                     <checkbox class="xp-volume-mute" checked={volume.muted} onchange={onMute} aria-label={t("volume.mute")} />

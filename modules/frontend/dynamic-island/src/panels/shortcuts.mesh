@@ -16,7 +16,7 @@
             <scroll class="sc-list" style="scroll-fade: 20px" aria-label={t("panel.shortcuts")}>
                 {#for group in groups key={group.id}}
                     <column class="sc-group">
-                        <text class="sc-group-title">{group.title}</text>
+                        <text class="sc-group-title" role="heading" aria-level="3">{group.title}</text>
                         {#for row in group.rows key={row.id}}
                             <row class="sc-row">
                                 <text class="sc-label">{row.label}</text>

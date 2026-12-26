@@ -1,6 +1,6 @@
 <template>
     <column class="card">
-        <text class="heading">{t("power")}</text>
+        <text class="heading" role="heading" aria-level="2">{t("power")}</text>
         {#if available}
             <text class="figure">{level}</text>
             <progress value={charge} max="100" aria-label={t("power")} />

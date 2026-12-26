@@ -1,6 +1,6 @@
 <template>
   <column class="modules-view">
-    <text class="section-title">Modules</text>
+    <text class="section-title" role="heading" aria-level="3">Modules</text>
     <text class="section-copy">{state_copy}</text>
     <input
       class="module-filter"

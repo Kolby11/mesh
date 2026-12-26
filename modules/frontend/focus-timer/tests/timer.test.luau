@@ -68,7 +68,7 @@ test("the last round leads to the long break, then back to round one", function(
         toggle(ui, "Skip to the next phase")
         h.expect(ui:find({ class = "focus-phase" }).text).equals(phase)
     end
-    h.expect(ui:find({ role = "img" }).name).equals("Round 1 of 2")
+    h.expect(ui:find({ role = "image", name = "Round 1 of 2" }).name).equals("Round 1 of 2")
 end)
 
 test("session rules survive a missed end and unusable storage", function(h)

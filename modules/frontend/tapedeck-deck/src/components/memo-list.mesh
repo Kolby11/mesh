@@ -2,7 +2,7 @@
     <popover class="deck-notes-pop" open={notes_open} anchor-ref="deckMemo" anchor="top" gravity="top" offset-y={-10} open-on="click" grab="click" aria-label={t("notes.title")}>
         <column class="deck-notes">
             <row class="deck-notes-head">
-                <text class="deck-notes-title">{t("notes.title")}</text>
+                <text class="deck-notes-title" role="heading" aria-level="2">{t("notes.title")}</text>
                 <box class="deck-fill" />
                 <button class="deck-notes-clear" onclick={onClearNotes} disabled={#notes == 0} aria-label={t("notes.clear")}>
                     <text class="deck-notes-clear-text">{t("notes.clear")}</text>

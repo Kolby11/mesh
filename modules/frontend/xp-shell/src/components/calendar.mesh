@@ -126,7 +126,7 @@ function onNext() shift += 1 end
     }
 
     .xp-cal-name { color: var(--color-primary); }
-    .xp-cal-out { color: #8a8a8a; }
+    .xp-cal-out { color: #6e6e6e; }
     .xp-cal-today { background: var(--color-primary); color: var(--color-on-primary); font-weight: 700; }
     .xp-cal-foot { padding: 6px 10px 0 10px; font-size: 12px; font-weight: 700; color: #000000; }
 </style>

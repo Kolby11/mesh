@@ -1,6 +1,6 @@
 <template>
     <column class="ok-gallery" aria-label={t("gallery.title")}>
-        <text class="ok-gallery-title">{t("gallery.title")}</text>
+        <text class="ok-gallery-title" role="heading" aria-level="2">{t("gallery.title")}</text>
         <button class="ok-gallery-sample" ref="okSample" onclick={openSample} onauxdown={onSamplePress} onkeydown={onSampleKey} aria-haspopup="true" aria-label={t("gallery.sample")}>
             <text class="ok-gallery-sample-text">{t("gallery.sample")}</text>
         </button>

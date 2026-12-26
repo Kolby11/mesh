@@ -18,7 +18,7 @@
                 </button>
                 <row class="pr-key pr-key-shell" keybind="shell" onkeybind={onShell} title={t("prompt.shell")}>
                     <text class="pr-key-num">F4</text>
-                    <box class="pr-switcher"><Switcher bind:this={switcher} side="top" label={t("prompt.shell_key")} trigger_color="var(--color-primary)" trigger_hover="transparent" /></box>
+                    <box class="pr-switcher"><Switcher bind:this={switcher} side="top" label={t("prompt.shell_key")} trigger_color="var(--crt-phosphor)" trigger_hover="transparent" /></box>
                 </row>
                 <button class="pr-key pr-key-power" ref="amberPower" keybind="power" onkeybind={onPower} title={t("prompt.power")} aria-label={t("prompt.power")} aria-haspopup="true">
                     <text class="pr-key-num">F10</text><text class="pr-key-label">{t("prompt.power_key")}</text>

@@ -47,7 +47,7 @@ test("Enter opens the theme ring and Escape returns to the trigger", function(h)
     h.advance(400)
     h.expect(trigger(ui).expanded).equals(false)
     h.expect(trigger(ui).focused).truthy()
-    h.expect(ui:calls()).count(0)
+    for _, call in ui:calls() do h.expect(call.method).equals("read_details") end
     h.expect(ui:diagnostics()).count(0)
 end)
 

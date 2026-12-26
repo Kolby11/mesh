@@ -62,7 +62,7 @@
                     <box class="bc-badge-line bc-badge-line-short" />
                 </column>
                 <column class="bc-todo-text">
-                    <text class="bc-todo-title">{t("tasks.title")}</text>
+                    <text class="bc-todo-title" role="heading" aria-level="2">{t("tasks.title")}</text>
                     <text class="bc-todo-count">{count_label}</text>
                 </column>
                 <button class="bc-clear" ref="clearDone" hidden={done_count == 0} onclick={onClearDone}>{t("tasks.clear_done")}</button>
@@ -503,7 +503,7 @@ end
     }
 
     .bc-day-weekend { color: var(--color-primary); }
-    .bc-day-outside { opacity: 0.35; }
+    .bc-day-outside { opacity: 0.7; }
 
     .bc-day-today {
         border-color: var(--color-outline);

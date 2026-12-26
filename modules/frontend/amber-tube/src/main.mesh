@@ -12,7 +12,7 @@
                     <text class="crt-date">{date_line}</text>
 
                     <column class="crt-frame crt-media" aria-label={t("tube.media")}>
-                        <text class="crt-frame-title">{t("tube.media_title")}</text>
+                        <text class="crt-frame-title" role="heading" aria-level="2">{t("tube.media_title")}</text>
                         <text class="crt-line crt-track">{tape.line}</text>
                         <text class="crt-line crt-dim">{tape.sub}</text>
                         <text class="crt-line" font-features="tnum">{track_bar}</text>
@@ -28,7 +28,7 @@
 
                 <column class="crt-right">
                     <column class="crt-frame" aria-label={t("tube.system")}>
-                        <text class="crt-frame-title">{t("tube.system_title")}</text>
+                        <text class="crt-frame-title" role="heading" aria-level="2">{t("tube.system_title")}</text>
                         <text class="crt-line" font-features="tnum">{machine.cpu}</text>
                         <text class="crt-line crt-spark">{machine.spark}</text>
                         <text class="crt-line" font-features="tnum">{machine.memory}</text>
@@ -38,7 +38,7 @@
                     </column>
 
                     <column class="crt-frame" aria-label={t("tube.jobs")}>
-                        <text class="crt-frame-title">{t("tube.jobs_title")}</text>
+                        <text class="crt-frame-title" role="heading" aria-level="2">{t("tube.jobs_title")}</text>
                         {#for job in jobs key={job.id}}
                             <button class="crt-row" onclick={onJob(job.id)} title={job.name} aria-label={job.label}>
                                 <text class="crt-row-text" font-features="tnum">{job.line}</text>
@@ -48,7 +48,7 @@
                     </column>
 
                     <column class="crt-frame" aria-label={t("tube.messages")}>
-                        <text class="crt-frame-title">{t("tube.messages_title")}</text>
+                        <text class="crt-frame-title" role="heading" aria-level="2">{t("tube.messages_title")}</text>
                         {#for message in messages key={message.id}}
                             <row class="crt-message">
                                 <text class="crt-message-text">{message.line}</text>

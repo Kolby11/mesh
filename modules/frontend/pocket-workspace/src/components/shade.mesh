@@ -119,7 +119,7 @@
 
             <column class="pocket-notes">
                 <row class="pocket-notes-head">
-                    <text class="pocket-notes-title">{t("notes.title")}</text>
+                    <text class="pocket-notes-title" role="heading" aria-level="2">{t("notes.title")}</text>
                     <text class="pocket-notes-count" hidden={note_count == 0}>{note_count}</text>
                     <box class="pocket-fill" />
                     <button class="pocket-text-button" onclick={clearNotes} disabled={note_count == 0}><text>{t("notes.clear")}</text></button>

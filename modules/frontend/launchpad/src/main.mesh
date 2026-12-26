@@ -184,7 +184,7 @@ end
     .running, .selected { background: var(--launcher-dot); }
     .pager { padding: 4px; gap: 2px; }
     .step, .arrow { background: transparent; border-radius: var(--launcher-pager-radius); padding: 0; justify-content: center; align-items: center; }
-    .step { width: 20px; height: 30px; }
+    .step { width: 24px; height: 30px; }
     .arrow { width: 34px; height: 34px; }
     .chevron { width: 20px; height: 20px; color: var(--launcher-accent); pointer-events: none; }
     .indicator { background: rgba(255,255,255,0.35); width: 9px; height: 9px; }

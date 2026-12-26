@@ -1,17 +1,19 @@
 <template>
-    <column class="mf-media-face" onclick={openMedia} aria-label={t("face.media", { title = title })}>
+    <column class="mf-media-face" role="presentation" onclick={openMedia}>
         <row class="mf-media-row">
-            <box class="mf-art">
-                {#if art ~= ""}
-                    <image class="mf-art-image" src={art} alt="" />
-                {:else}
-                    <icon class="mf-art-glyph" name="audio-x-generic" size="20" />
-                {/if}
-            </box>
-            <column class="mf-copy">
-                <text class="mf-title">{title}</text>
-                <text class="mf-artist">{artist}</text>
-            </column>
+            <button class="mf-open" onclick={openMedia}>
+                <box class="mf-art">
+                    {#if art ~= ""}
+                        <image class="mf-art-image" src={art} alt="" />
+                    {:else}
+                        <icon class="mf-art-glyph" name="audio-x-generic" size="20" />
+                    {/if}
+                </box>
+                <column class="mf-copy">
+                    <text class="mf-title">{title}</text>
+                    <text class="mf-artist">{artist}</text>
+                </column>
+            </button>
             <row class="mf-actions">
                 <button class="mf-action" onclick={onPrevious} aria-label={t("media.previous")} title={t("media.previous")}>
                     <icon class="mf-action-glyph" name="media-skip-backward" size="20" />
@@ -72,6 +74,7 @@ end
 </script>
 
 <style>
+    .mf-open { flex-grow: 1; min-width: 0; height: auto; padding: 0; gap: 10px; align-items: center; justify-content: flex-start; background: transparent; border-width: 0; border-radius: 10px; color: var(--island-text); }
     .mf-media-face { width: 100%; height: 100%; padding: 5px 10px 3px 8px; gap: 2px; }
     .mf-media-row { flex-grow: 1; gap: 10px; align-items: center; }
 

@@ -4,7 +4,7 @@
         <column class="picker" aria-label={t("picker.title")}>
             <row class="head">
                 <column class="head-copy">
-                    <text class="title">{t("picker.title")}</text>
+                    <text class="title" role="heading" aria-level="2">{t("picker.title")}</text>
                     <text class="subtitle">{subtitle}</text>
                 </column>
                 <box class="spacer" />

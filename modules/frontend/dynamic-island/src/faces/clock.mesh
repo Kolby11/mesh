@@ -1,10 +1,12 @@
 <template>
-    <row class="cf-tool-face" onclick={openClock} aria-label={toolName() .. " " .. valueLabel()}>
-        <icon class="cf-tool-glyph" name={isTimer() and "timer" or "stopwatch"} size="22" />
-        <column class="cf-copy">
-            <text class="cf-name">{toolName()}</text>
-            <text class={isRunning() and "cf-value cf-value-running" or "cf-value"} font-features="tnum">{valueLabel()}</text>
-        </column>
+    <row class="cf-tool-face" role="presentation" onclick={openClock}>
+        <button class="cf-open" onclick={openClock}>
+            <icon class="cf-tool-glyph" name={isTimer() and "timer" or "stopwatch"} size="22" />
+            <column class="cf-copy">
+                <text class="cf-name">{toolName()}</text>
+                <text class={isRunning() and "cf-value cf-value-running" or "cf-value"} font-features="tnum">{valueLabel()}</text>
+            </column>
+        </button>
         <button class="cf-action" onclick={onToggle} aria-label={isRunning() and t("clock.pause") or t("clock.start")} title={isRunning() and t("clock.pause") or t("clock.start")}>
             <icon class="cf-action-glyph" name={isRunning() and "media-playback-pause" or "media-playback-start"} size="20" />
         </button>
@@ -47,6 +49,7 @@ end
 
 <style>
     .cf-tool-face { width: 100%; height: 100%; padding: 0 10px 0 14px; gap: 12px; align-items: center; }
+    .cf-open { flex-grow: 1; min-width: 0; height: auto; padding: 0; gap: 12px; align-items: center; justify-content: flex-start; background: transparent; border-width: 0; border-radius: 10px; color: var(--island-text); }
     .cf-tool-glyph { width: 22px; height: 22px; flex-shrink: 0; color: var(--island-text); }
     .cf-copy { flex-grow: 1; gap: 0; justify-content: center; }
     .cf-name { height: auto; font-size: 14px; font-weight: 700; color: var(--island-text); }

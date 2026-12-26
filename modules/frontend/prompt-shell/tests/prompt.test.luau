@@ -178,3 +178,11 @@ test("the shell key keeps its icon clear of the key number", function(h)
     local face = ui:find({ class = "dos-key-switcher" }).rect
     h.expect(glyph.x - face.x >= 6).truthy()
 end)
+
+test("the Quit dialog keeps the keyboard inside and stays readable", function(h)
+    local ui = mount(h, "line", { theme = "@mesh/prompt" })
+    ui:find({ ref = "dosQuit" }):press("Enter")
+    h.advance(900)
+    h.expect(ui:find({ role = "button", name = "Suspend" }).focused).truthy()
+    h.expect(ui:accessibility_issues({ keyboard = true })).count(0)
+end)

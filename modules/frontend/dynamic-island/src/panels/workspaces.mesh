@@ -1,7 +1,7 @@
 <template>
     <column class="ws-workspaces">
         <row class="ws-head">
-            <text class="ws-heading">{t("panel.workspaces")}</text>
+            <text class="ws-heading" role="heading" aria-level="2">{t("panel.workspaces")}</text>
             <text class="ws-window">{window_title}</text>
         </row>
         <scroll class="ws-scroll" aria-label={t("panel.workspaces")}>
@@ -12,7 +12,7 @@
                             <text class="ws-card-number" font-features="tnum" aria-hidden="true">{card.name}</text>
                             <text class="ws-card-detail" aria-hidden="true">{card.detail}</text>
                         </button>
-                        <box class="ws-stage" onclick={focus(card.id)}>
+                        <box class="ws-stage" role="presentation" onclick={focus(card.id)}>
                             {#for win in card.wins key={win.id}}
                                 <button class={win.class} style:left={win.left} style:top={win.top} style:width={win.width} style:height={win.height} onclick={focusWindow(win.id)} aria-label={win.label} title={win.name}>
                                     {#if win.small}

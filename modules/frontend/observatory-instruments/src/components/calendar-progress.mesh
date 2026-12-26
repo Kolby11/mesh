@@ -1,6 +1,6 @@
 <template>
     <column class="card">
-        <text class="heading">{t("progress")}</text>
+        <text class="heading" role="heading" aria-level="2">{t("progress")}</text>
         <row class="line"><text>{t("day")}</text><text>{day_label}</text></row>
         <progress value={day} max="100" aria-label={t("day")} />
         <row class="line"><text>{t("year")}</text><text>{year_label}</text></row>

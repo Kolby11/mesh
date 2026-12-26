@@ -3,7 +3,7 @@
         <column class="pp-panel pp-volume">
             <row class="pp-head">
                 <box class="pp-head-led" />
-                <text class="pp-title">{t("volume.title")}</text>
+                <text class="pp-title" role="heading" aria-level="2">{t("volume.title")}</text>
                 <box class="pp-fill" />
                 <text class="pp-meta" font-features="tnum">{output.available and string.format("%d%%", output.percent) or "--"}</text>
             </row>

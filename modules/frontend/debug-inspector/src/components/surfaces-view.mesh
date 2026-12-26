@@ -1,6 +1,6 @@
 <template>
   <column class="surfaces-view">
-    <text class="section-title">Surfaces</text>
+    <text class="section-title" role="heading" aria-level="3">Surfaces</text>
     <text class="section-copy">{state_copy}</text>
 
     {#if #rows == 0}

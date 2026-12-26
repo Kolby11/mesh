@@ -1,6 +1,6 @@
 <template>
     <column class="card">
-        <text class="heading">{t("solar")}</text>
+        <text class="heading" role="heading" aria-level="2">{t("solar")}</text>
         {#if available}
             {#if location ~= ""}<text>{location}</text>{/if}
             <row class="line"><column><text class="small">{t("low")}</text><text class="figure">{low}</text></column><column><text class="small">{t("high")}</text><text class="figure">{high}</text></column></row>

@@ -55,7 +55,6 @@
       ]
     },
     "accessibility": {
-      "role": "dialog",
       "label": "Administrator access",
       "description": "Asks for a password when a program needs administrator access"
     },

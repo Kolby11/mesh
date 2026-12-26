@@ -1,6 +1,6 @@
 <template>
     <row class="pm" aria-label={t("margin.label")}>
-        <column class="pm-strip" class:pm-strip-open={open} ref="marginStrip" tabindex="0" aria-haspopup="true" aria-label={t("margin.open")} onmouseenter={onEnter} onmouseleave={onLeave} onclick={onEnter}>
+        <column class="pm-strip" class:pm-strip-open={open} ref="marginStrip" role="button" tabindex="0" aria-haspopup="true" aria-label={t("margin.open")} onmouseenter={onEnter} onmouseleave={onLeave} onclick={onEnter}>
             <box class="pm-fill" />
             {#for place in places key={place.id}}
                 <box class="pm-tick" class:pm-tick-active={place.active} class:pm-tick-occupied={place.occupied} />

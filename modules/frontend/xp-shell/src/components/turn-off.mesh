@@ -1,8 +1,8 @@
 <template>
-    <box class="xp-off-scrim" onclick={onClose}>
+    <box class="xp-off-scrim" role="presentation" onclick={onClose}>
         <column class="xp-off" role="dialog" aria-modal="true" aria-label={t("off.title")} onclick={onInside}>
             <row class="xp-off-band">
-                <text class="xp-off-title">{t("off.title")}</text>
+                <text class="xp-off-title" role="heading" aria-level="2">{t("off.title")}</text>
                 <Emblem size="28px" />
             </row>
             <row class="xp-off-body">

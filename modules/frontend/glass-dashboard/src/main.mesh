@@ -5,7 +5,7 @@
             <column class="dashboard" aria-label={t("dashboard.title")}>
                 <row class="header">
                     <column class="greeting">
-                        <text class="greeting-title">{greeting}</text>
+                        <text class="greeting-title" role="heading" aria-level="2">{greeting}</text>
                         <text class="greeting-date">{date_label}</text>
                     </column>
                     <box class="header-spacer" />

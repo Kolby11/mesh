@@ -3,7 +3,7 @@
         <column class="pp-panel pp-launcher">
             <row class="pp-head">
                 <box class="pp-head-led" />
-                <text class="pp-title">{t("launcher.title")}</text>
+                <text class="pp-title" role="heading" aria-level="2">{t("launcher.title")}</text>
                 <box class="pp-fill" />
                 <text class="pp-meta" font-features="tnum">{t("launcher.count", { count = #filtered })}</text>
             </row>

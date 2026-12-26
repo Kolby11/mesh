@@ -280,7 +280,7 @@ end
     .sorbet-b-status:hover { width: 176px; height: 176px; align-items: center; justify-content: center; }
     .sorbet-clock-time { height: 50px; font-size: 46px; font-weight: 900; letter-spacing: -1px; color: var(--sorbet-plum); font-features: "tnum"; }
     .sorbet-clock-time-long { height: 40px; font-size: 33px; }
-    .sorbet-clock-day { height: 22px; font-size: 17px; font-weight: 700; color: var(--sorbet-shine); }
+    .sorbet-clock-day { height: 22px; font-size: 17px; font-weight: 700; color: var(--sorbet-plum); }
 
     .sorbet-detail { gap: 2px; min-width: 0; flex-shrink: 0; height: 162px; justify-content: center; }
     .sorbet-detail-card { width: 264px; height: fit; gap: 2px; align-items: center; }

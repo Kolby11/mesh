@@ -6,7 +6,7 @@
         <column class="desk-emblem">
             <box class="desk-emblem-rule" />
             <text class="desk-emblem-kicker">{t("emblem.kicker")}</text>
-            <text class="desk-emblem-title">{t("emblem.title")}</text>
+            <text class="desk-emblem-title" role="heading" aria-level="2">{t("emblem.title")}</text>
             <text class="desk-emblem-volume">{volume_label}</text>
             <box class="desk-emblem-rule" />
         </column>

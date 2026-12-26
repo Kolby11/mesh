@@ -2,12 +2,15 @@
     <popover class="kiln-pop" open={power_open} anchor-ref="kilnPower" anchor="top" gravity="top" offset-y="-14" open-on="click" grab="click" onopenchange={onPowerOpen} aria-label={t("shelf.power")}>
         <column class="kiln-slab kiln-slab-cream kiln-power-slab">
             {#if pending == ""}
-                <text class="kiln-slab-title">{t("power.title")}</text>
+                <text class="kiln-slab-title" role="heading" aria-level="2">{t("power.title")}</text>
+                {#if not session_ready}
+                    <text class="kiln-slab-foot" role="status">{t("power.unavailable")}</text>
+                {/if}
                 <button class="kiln-chip kiln-chip-wide" onclick={ask("suspend")} disabled={not session_ready}><icon name="system-suspend" size="16" /><text>{t("power.suspend")}</text></button>
                 <button class="kiln-chip kiln-chip-wide" onclick={ask("reboot")} disabled={not session_ready}><icon name="system-reboot" size="16" /><text>{t("power.reboot")}</text></button>
                 <button class="kiln-chip kiln-chip-wide kiln-chip-fire" onclick={ask("poweroff")} disabled={not session_ready}><icon name="system-shutdown" size="16" /><text>{t("power.poweroff")}</text></button>
             {:else}
-                <text class="kiln-slab-title">{t("power.confirm_" .. pending)}</text>
+                <text class="kiln-slab-title" role="heading" aria-level="2">{t("power.confirm_" .. pending)}</text>
                 <row class="kiln-slab-row">
                     <button class="kiln-chip kiln-chip-wide" onclick={cancel}><text>{t("power.cancel")}</text></button>
                     <button class="kiln-chip kiln-chip-wide kiln-chip-fire" onclick={confirm}><text>{t("power." .. pending)}</text></button>

@@ -645,6 +645,7 @@ end
         line-height: 1.2;
         color: var(--sheet-ink-faint);
     }
+    .tb-index:expanded .tb-label { color: var(--color-on-surface); }
 
     .tb-project {
         height: 26px;

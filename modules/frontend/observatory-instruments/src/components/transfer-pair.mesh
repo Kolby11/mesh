@@ -1,6 +1,6 @@
 <template>
     <column class="card">
-        <text class="heading">{t("network")}</text>
+        <text class="heading" role="heading" aria-level="2">{t("network")}</text>
         <row class="transfer-controls">
             <row class="unit-choice" role="radiogroup" aria-label={t("units")}>
                 <button ref="showTransferBytes" class="unit" class:unit-on={not bits} role="radio" aria-checked={not bits}

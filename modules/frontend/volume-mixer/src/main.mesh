@@ -13,7 +13,7 @@
     <column class="mixer">
         <text class="note" hidden={available}>{t("mixer.unavailable")}</text>
         <column class="section" role="radiogroup" aria-label={t("mixer.outputs")} hidden={not outputs_shown}>
-            <text class="heading">{t("mixer.outputs")}</text>
+            <text class="heading" role="heading" aria-level="2">{t("mixer.outputs")}</text>
             {#for output in outputs key={output.id}}
                 <button class="output" class:output-active={output.active} role="radio" aria-checked={output.active}
                     onclick={onOutput(output.id)}>
@@ -23,7 +23,7 @@
             {/for}
         </column>
         <column class="section" role="group" aria-label={t("mixer.applications")} hidden={not available}>
-            <text class="heading">{t("mixer.applications")}</text>
+            <text class="heading" role="heading" aria-level="2">{t("mixer.applications")}</text>
             <text class="note" hidden={#applications > 0}>{t("mixer.empty")}</text>
             {#for app in applications key={app.key}}
                 <row class="app" class:app-muted={app.muted}>

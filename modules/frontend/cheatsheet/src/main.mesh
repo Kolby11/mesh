@@ -15,7 +15,7 @@
                     <column class="column">
                         {#for section in column.sections key={section.id}}
                             <column class="section">
-                                <text class="section-title">{section.name}</text>
+                                <text class="section-title" role="heading" aria-level="3">{section.name}</text>
                                 {#for bind in section.binds key={bind.id}}
                                     <row class="bind">
                                         <row class="keys">
@@ -150,7 +150,7 @@ end
     .scrim.mesh-surface-entering { opacity: 0; }
     .scrim.mesh-surface-exiting { opacity: 0; transition-duration: var(--animation-duration-fast); }
 
-    .sheet { padding: 20px 22px 26px 22px; gap: 14px; border-radius: var(--cheatsheet-radius-sheet); border: 1px solid var(--color-outline-variant); background: color-mix(in srgb, var(--color-background) 94%, transparent); color: var(--color-on-surface); opacity: 1; transform: translateY(0px) scale(1); transition: transform var(--animation-duration-long) var(--animation-curves-bezier-emphasized-decelerate), opacity var(--animation-duration-short) var(--animation-curves-bezier-standard); }
+    .sheet { padding: 20px 22px 26px 22px; gap: 14px; border-radius: var(--cheatsheet-radius-sheet); border: 1px solid var(--color-outline-variant); background: color-mix(in srgb, var(--color-surface) 94%, transparent); color: var(--color-on-surface); opacity: 1; transform: translateY(0px) scale(1); transition: transform var(--animation-duration-long) var(--animation-curves-bezier-emphasized-decelerate), opacity var(--animation-duration-short) var(--animation-curves-bezier-standard); }
     .sheet.mesh-surface-entering { opacity: 0; transform: translateY(20px) scale(0.97); }
     .sheet.mesh-surface-exiting { opacity: 0; transform: translateY(10px) scale(0.98); transition-duration: var(--animation-duration-fast); }
 

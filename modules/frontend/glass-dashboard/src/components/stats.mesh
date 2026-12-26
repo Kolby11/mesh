@@ -16,7 +16,7 @@
         </row>
         <column class="history">
             <row class="history-head">
-                <text class="history-title">{t("stats.history")}</text>
+                <text class="history-title" role="heading" aria-level="3">{t("stats.history")}</text>
                 <text class="history-net">{network_label}</text>
             </row>
             <row class="history-bars" aria-hidden="true">

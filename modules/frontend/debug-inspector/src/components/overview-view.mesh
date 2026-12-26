@@ -1,6 +1,6 @@
 <template>
   <column class="overview-view">
-    <text class="section-title">Overview</text>
+    <text class="section-title" role="heading" aria-level="3">Overview</text>
 
     {#if state_kind == "off"}
       <box class="state-card">

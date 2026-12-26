@@ -84,7 +84,7 @@ end
     .spaces, .summary { width: fit; align-items: center; background: transparent; }
     .spaces { gap: 0; }
     .space, .apps { height: 30px; padding: 0; align-items: center; justify-content: center; background: transparent; border-radius: 15px; }
-    .space { width: 18px; }
+    .space { width: 24px; }
     .apps { width: 28px; }
     .dot { width: 4px; height: 4px; border-radius: 4px; background: var(--color-outline-variant); }
     .selected { width: 14px; background: var(--color-primary); }

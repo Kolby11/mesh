@@ -73,3 +73,14 @@ test("the prompt is localized", function(h)
     local ui = mount(h, asked(), { settings = { shell = { i18n = { locale = "sk" } } } })
     h.expect(ui:find({ role = "button", name = "Nepovoliť" }).visible).equals(true)
 end)
+
+for _, theme in { "@mesh/material", "@mesh/liquid-glass", "@mesh/sorbet", "@mesh/tapedeck", "@mesh/paper", "@mesh/prompt" } do
+    test("the prompt is readable and keyboard operable in " .. theme, function(h)
+        local ui = mount(h, asked({ name_taken = true }), { theme = theme })
+        h.advance(900)
+        h.expect(ui:query({ role = "button", name = "Allow reading and control" })).exists()
+        for _, issue in ui:accessibility_issues({ keyboard = true }) do
+            error(issue.rule .. ": " .. issue.key .. ": " .. issue.message)
+        end
+    end)
+end

@@ -66,7 +66,7 @@
                     <column class="fr-pane-body">
                         {#if power_open}
                             <column class="fr-off" aria-label={t("off.title")}>
-                                <text class="fr-off-title">{t("off.title")}</text>
+                                <text class="fr-off-title" role="heading" aria-level="2">{t("off.title")}</text>
                                 <button class="fr-row" onclick={onStandby} disabled={not session_ready} aria-label={t("off.standby")}>
                                     <icon class="fr-row-glyph" name="system-suspend" size="24" />
                                     <text class="fr-row-name">{t("off.standby")}</text>
@@ -497,23 +497,13 @@ function onSearchKey(event)
     if event and event.key == "Enter" and #results > 0 then onLaunch(results[1].id) end
 end
 
--- The pane swap removes the button that held focus, which would otherwise leave
--- the menu; the replacement exists once the swap has rendered.
-local function focus_after_swap(name)
-    task.spawn(function()
-        task.sleep(60)
-        local target = refs[name]
-        if menu_open and target then target:focus() end
-    end)
-end
-
 function onAll()
     all_open = true
-    focus_after_swap("menuBack")
+    refs.menuBack:focus()
 end
 function onBack()
     all_open = false
-    focus_after_swap("menuAll")
+    refs.menuAll:focus()
 end
 
 function onSettings()
@@ -528,11 +518,11 @@ end
 
 function onShell()
     shells_open = true
-    focus_after_swap("shellsBack")
+    refs.shellsBack:focus()
 end
 function onShellsBack()
     shells_open = false
-    focus_after_swap("menuShells")
+    refs.menuShells:focus()
 end
 
 function onPickShell(id)
@@ -556,11 +546,11 @@ end
 
 function onOff()
     power_open = true
-    focus_after_swap("offCancel")
+    refs.offCancel:focus()
 end
 function onOffCancel()
     power_open = false
-    focus_after_swap("menuOff")
+    refs.menuOff:focus()
 end
 
 local function leave(action)

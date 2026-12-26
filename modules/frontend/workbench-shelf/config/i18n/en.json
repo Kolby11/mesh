@@ -18,6 +18,7 @@
   "shelf.volume": "Volume {value}%",
   "shelf.no_audio": "Audio unavailable",
   "breaker.title": "BREAKER",
+  "breaker.unavailable": "Power control is not available",
   "breaker.suspend": "Sleep",
   "breaker.reboot": "Restart",
   "breaker.poweroff": "Shut down",

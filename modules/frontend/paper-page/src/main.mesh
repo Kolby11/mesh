@@ -17,7 +17,7 @@
 
         <column class="pp-agenda">
             <row class="pp-heading">
-                <text class="pp-heading-title">{t("agenda.title")}</text>
+                <text class="pp-heading-title" role="heading" aria-level="2">{t("agenda.title")}</text>
                 <box class="pp-fill" />
                 <text class="pp-heading-count">{open_label}</text>
             </row>

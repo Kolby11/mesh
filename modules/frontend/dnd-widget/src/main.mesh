@@ -25,7 +25,7 @@
     <popover open={open} class="dnd-popover-shell" anchor-ref="dndButton" anchor={props.side} gravity={props.side} open-on="click" grab="click" aria-label={t("dnd.title")}>
       <column class="dnd-panel" style:background-color={props.surface}>
         <row class="dnd-panel-head">
-          <text class="dnd-panel-title">{t("dnd.title")}</text>
+          <text class="dnd-panel-title" role="heading" aria-level="2">{t("dnd.title")}</text>
           <box class="dnd-spacer" />
           <button class="dnd-clear" onclick={onClear} disabled={not inbox.available or inbox.count == 0}>
             <text>{t("dnd.clear")}</text>

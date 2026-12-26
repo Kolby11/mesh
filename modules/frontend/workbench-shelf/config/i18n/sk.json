@@ -18,6 +18,7 @@
   "shelf.volume": "Hlasitosť {value} %",
   "shelf.no_audio": "Zvuk nie je dostupný",
   "breaker.title": "ISTIČ",
+  "breaker.unavailable": "Ovládanie napájania nie je dostupné",
   "breaker.suspend": "Spánok",
   "breaker.reboot": "Reštart",
   "breaker.poweroff": "Vypnúť",

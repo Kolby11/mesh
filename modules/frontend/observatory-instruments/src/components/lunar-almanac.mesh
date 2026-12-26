@@ -1,6 +1,6 @@
 <template>
     <column class="card">
-        <text class="heading">{t("lunar")}</text>
+        <text class="heading" role="heading" aria-level="2">{t("lunar")}</text>
         <row class="line"><text>{model.date}</text><text>{model.light}%</text></row>
         <text class="small">{t(model.phase)}</text>
         <row class="navigation">

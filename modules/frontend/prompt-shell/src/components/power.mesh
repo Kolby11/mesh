@@ -10,7 +10,7 @@
                     <button class="dos-dialog-button" onclick={close} aria-label={t("power.cancel")}><text class="dos-dialog-label">{t("power.cancel")}</text></button>
                 </row>
             </column>
-            <text class="dos-dialog-title">{t("power.title")}</text>
+            <text class="dos-dialog-title" role="heading" aria-level="2">{t("power.title")}</text>
         </column>
     </popover>
 </template>

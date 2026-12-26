@@ -7,7 +7,7 @@
 
 <template>
     <column class="settings-section">
-        <text class="settings-section-title">{heading}</text>
+        <text class="settings-section-title" role="heading" aria-level="2">{heading}</text>
         <text class="settings-section-copy">{copy}</text>
     </column>
 </template>

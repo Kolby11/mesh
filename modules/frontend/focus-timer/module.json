@@ -63,7 +63,7 @@
       ]
     },
     "accessibility": {
-      "role": "button",
+      "role": "group",
       "label": "Focus timer",
       "description": "Rounds of focus and breaks"
     }

@@ -8,7 +8,7 @@
             <row class="heading">
                 <column class="heading-copy">
                     <text class="eyebrow">{t("controls.eyebrow")}</text>
-                    <text class="heading-title">{t("controls.welcome")}</text>
+                    <text class="heading-title" role="heading" aria-level="2">{t("controls.welcome")}</text>
                 </column>
                 <Notices />
                 <button class="round-button" onclick={onSettings} aria-label={t("controls.settings")}><icon name="settings" size="20" /></button>

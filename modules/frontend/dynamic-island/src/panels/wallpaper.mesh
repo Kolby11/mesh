@@ -1,7 +1,7 @@
 <template>
     <column class="wp-wallpaper">
         <row class="wp-head">
-            <text class="wp-heading">{t("panel.wallpaper")}</text>
+            <text class="wp-heading" role="heading" aria-level="2">{t("panel.wallpaper")}</text>
             <text class="wp-folder">{folder}</text>
         </row>
         {#if #items == 0}

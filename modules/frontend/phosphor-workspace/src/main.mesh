@@ -3,7 +3,7 @@
         <column class="lab-panel" aria-label={t("lab.title")}>
             <row class="lab-head">
                 <box class="lab-led" />
-                <text class="lab-title">{t("lab.title")}</text>
+                <text class="lab-title" role="heading" aria-level="2">{t("lab.title")}</text>
                 <box class="fill" />
                 <button class="lab-close" onclick={onClose} keybind="close" onkeybind={onClose} title={t("lab.close")} aria-label={t("lab.close")}>
                     <icon class="lab-close-glyph" name="window-close" size="16" />

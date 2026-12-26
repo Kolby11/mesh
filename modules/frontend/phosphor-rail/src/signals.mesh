@@ -3,7 +3,7 @@
         <column class="pp-panel pp-signals">
             <row class="pp-head">
                 <box class="pp-head-led" />
-                <text class="pp-title">{t("signals.title")}</text>
+                <text class="pp-title" role="heading" aria-level="2">{t("signals.title")}</text>
                 <box class="pp-fill" />
                 <button class="pp-chip" class:pp-chip-on={status.dnd} onclick={onDnd} disabled={not status.available} aria-pressed={status.dnd} aria-label={t("signals.dnd")}>
                     <text class="pp-chip-text">{t("signals.dnd_short")}</text>

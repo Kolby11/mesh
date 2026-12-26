@@ -46,6 +46,7 @@
   "notes.app": "Application",
   "notes.count": "{count} notifications",
   "power.title": "End the session",
+  "power.unavailable": "Power control is not available",
   "power.suspend": "Suspend",
   "power.reboot": "Restart",
   "power.poweroff": "Power off",
