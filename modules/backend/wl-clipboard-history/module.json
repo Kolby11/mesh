@@ -11,6 +11,7 @@
         "exec.argv:wl-paste:[\"--type\",\"text\",\"--watch\",\"sh\",\"-c\",\"case \\\"${CLIPBOARD_STATE:-data}\\\" in sensitive|clear|nil) exit 0 ;; esac\\nif wl-paste --list-types 2>/dev/null | grep -qx 'x-kde-passwordManagerHint'; then exit 0; fi\\nhead -c 2049 | od -An -v -tx1 | tr -d ' \\\\n'\\necho\"]"
       ],
       "optionalCapabilities": [
+        "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$1\\\" | wl-copy --type text/plain >/dev/null 2>&1\",\"sh\",\"*\"]",
         "exec.stdin:wl-copy:[\"--type\",\"text/plain\"]"
       ],
       "binaries": [

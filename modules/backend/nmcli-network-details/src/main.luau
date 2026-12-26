@@ -28,6 +28,8 @@ local NOISE = { Strength = true, LastSeen = true, LastScan = true, Bitrate = tru
 local subscription = nil
 local pending_ms = nil
 local HOTSPOT = "MESH Hotspot"
+-- The profile `nmcli device wifi hotspot` creates.
+local PLAIN_HOTSPOT = "Hotspot"
 local HOTSPOT_SECRET = "802-11-wireless-security.psk"
 local NOT_PERMITTED = "sending Wi-Fi passwords to nmcli is not permitted; review this module's permissions"
 local SAVED_KINDS = {
@@ -62,15 +64,25 @@ local function nmcli(args)
     return mesh.exec("nmcli", args)
 end
 
+local function is_hotspot(name)
+    return name == HOTSPOT or name == PLAIN_HOTSPOT
+end
+
 -- A passphrase goes through a pipe: every local user can read a process's
--- arguments.
+-- arguments. Where only the older grants with the passphrase in the arguments
+-- are approved, `plain_args` keeps Wi-Fi working until the user reviews them.
 -- nmcli can repeat its input in its output, plain or escaped, so none of that
 -- text is returned.
-local function nmcli_with_secret(args, input)
-    if not mesh.service.can_exec("nmcli", args, { stdin = true }) then
+local function nmcli_with_secret(args, input, plain_args)
+    local result
+    if mesh.service.can_exec("nmcli", args, { stdin = true }) then
+        result = mesh.exec("nmcli", args, { stdin = input })
+    elseif plain_args and mesh.service.can_exec("nmcli", plain_args) then
+        log_warn("a Wi-Fi password is passed to nmcli in its arguments; approve this module's exec.stdin permissions")
+        result = mesh.exec("nmcli", plain_args)
+    else
         return { success = false, stdout = "", stderr = NOT_PERMITTED }
     end
-    local result = mesh.exec("nmcli", args, { stdin = input })
     local message = ""
     if not result.success then
         message = result.stderr:find("Secrets were required", 1, true) and "wrong password"
@@ -116,8 +128,8 @@ local function read_saved()
     for line in (result.stdout or ""):gmatch("[^\n]+") do
         local f = split_terse(line)
         local kind = SAVED_KINDS[f[3] or ""]
-        if f[1] == HOTSPOT then
-            hotspot_active = f[5] == "yes"
+        if is_hotspot(f[1]) then
+            hotspot_active = hotspot_active or f[5] == "yes"
         elseif kind then
             local entry = { name = f[1], uuid = f[2], kind = kind, autoconnect = f[4] == "yes", active = f[5] == "yes" }
             saved[#saved + 1] = entry
@@ -306,7 +318,7 @@ local function read_connection(networks)
     local chosen, values, dns = nil, nil, nil
     for _, d in ipairs(connected) do
         values, dns = read_device(d.device)
-        if values and values["GENERAL.CONNECTION"] ~= HOTSPOT then
+        if values and not is_hotspot(values["GENERAL.CONNECTION"]) then
             chosen = d
             break
         end
@@ -464,7 +476,8 @@ function on_command_connect(self)
     local password = tostring(payload.password or "")
     if password ~= "" then
         if not valid_secret(password) then return { ok = false, error = "invalid password" } end
-        return finish(nmcli_with_secret({ "--ask", "device", "wifi", "connect", ssid }, password .. "\n"))
+        local plain = password:sub(1, 1) ~= "-" and { "device", "wifi", "connect", ssid, "password", password } or nil
+        return finish(nmcli_with_secret({ "--ask", "device", "wifi", "connect", ssid }, password .. "\n", plain))
     end
     return finish(nmcli({ "device", "wifi", "connect", ssid }))
 end
@@ -502,7 +515,9 @@ end
 function on_command_set_hotspot(self)
     local payload = mesh.service.payload()
     if payload.enabled ~= true then
-        return finish(nmcli({ "connection", "down", "id", HOTSPOT }))
+        local down = nmcli({ "connection", "down", "id", HOTSPOT })
+        if not down.success then down = nmcli({ "connection", "down", "id", PLAIN_HOTSPOT }) end
+        return finish(down)
     end
     local ssid, password = payload.ssid, tostring(payload.password or "")
     if not safe_arg(ssid) or #password < 8 or #password > 63 or password:find("[^ -~]") then
@@ -515,7 +530,8 @@ function on_command_set_hotspot(self)
     if not safe_arg(wifi) then return { ok = false, error = "no Wi-Fi device" } end
     local up = { "connection", "up", "id", HOTSPOT, "passwd-file", "/dev/stdin" }
     if not mesh.service.can_exec("nmcli", up, { stdin = true }) then
-        return { ok = false, error = NOT_PERMITTED }
+        local plain = password:sub(1, 1) ~= "-" and { "device", "wifi", "hotspot", "ifname", wifi, "ssid", ssid, "password", password } or nil
+        return finish(nmcli_with_secret(up, "", plain))
     end
     nmcli({ "connection", "delete", "id", HOTSPOT })
     -- `psk-flags 2` keeps the passphrase out of the saved profile.

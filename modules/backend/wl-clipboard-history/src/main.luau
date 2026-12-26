@@ -11,6 +11,9 @@
 
 local WATCH = "case \"${CLIPBOARD_STATE:-data}\" in sensitive|clear|nil) exit 0 ;; esac\nif wl-paste --list-types 2>/dev/null | grep -qx 'x-kde-passwordManagerHint'; then exit 0; fi\nhead -c 2049 | od -An -v -tx1 | tr -d ' \\n'\necho"
 local COPY = { "--type", "text/plain" }
+-- For installations that approved only this older grant: the text is readable
+-- in the process list while it runs.
+local PLAIN_COPY = "printf '%s' \"$1\" | wl-copy --type text/plain >/dev/null 2>&1"
 
 local MAX_ENTRIES = 25
 local MAX_BYTES = 2048
@@ -128,10 +131,14 @@ function on_command_copy(self)
         return { ok = false, error = "no such clipboard entry" }
     end
     -- Through a pipe: every local user can read a process's arguments.
-    if not mesh.service.can_exec("wl-copy", COPY, { stdin = true }) then
+    local result
+    if mesh.service.can_exec("wl-copy", COPY, { stdin = true }) then
+        result = mesh.exec("wl-copy", COPY, { stdin = entry.text })
+    elseif mesh.service.can_exec("sh", { "-c", PLAIN_COPY, "sh", entry.text }) then
+        result = mesh.exec("sh", { "-c", PLAIN_COPY, "sh", entry.text })
+    else
         return { ok = false, error = "copying back is not permitted; review this module's permissions" }
     end
-    local result = mesh.exec("wl-copy", COPY, { stdin = entry.text })
     return { ok = result.success, error = result.success and "" or "wl-copy failed" }
 end
 

@@ -8476,10 +8476,25 @@ esac
         .unwrap();
     assert_eq!(state, (true, "none".into(), 1));
 
+    // An installation that approved only the older grants keeps working.
     std::fs::write(&log, "").unwrap();
-    let unapproved = grants
+    let older: Vec<String> = grants
         .into_iter()
         .filter(|grant| !grant.starts_with("exec.stdin:"))
+        .collect();
+    let mut ctx = load(older.clone());
+    settled_command(&mut ctx, "connect", &connect);
+    settled_command(&mut ctx, "set_hotspot", &hotspot);
+    let log_text = std::fs::read_to_string(&log).unwrap();
+    assert!(log_text.contains(&format!("ARGS device wifi connect Cafe password {secret}\n")), "{log_text}");
+    assert!(log_text.contains(&format!(
+        "ARGS device wifi hotspot ifname wlan0 ssid Mine password {hotspot_secret}\n"
+    )), "{log_text}");
+
+    std::fs::write(&log, "").unwrap();
+    let unapproved = older
+        .into_iter()
+        .filter(|grant| !grant.contains("\"password\""))
         .collect();
     let mut ctx = load(unapproved);
     for (command, payload) in [("connect", &connect), ("set_hotspot", &hotspot)] {
@@ -8546,6 +8561,17 @@ fn clipboard_history_expires_and_copies_back_through_a_pipe() {
     ctx.run_command_finished("copy", &json!({"id": "1"})).unwrap();
     let copied: String = ctx.ensure_lua().unwrap().globals().get("copied").unwrap();
     assert_eq!(copied, "wl-copy --type text/plain <secret>");
+    ctx.ensure_lua()
+        .unwrap()
+        .load(
+            "mesh.service.can_exec = function(_, _, options) return options == nil end\n\
+             mesh.exec = function(program, args) copied = program .. ' ' .. args[4]; return { success = true } end",
+        )
+        .exec()
+        .unwrap();
+    ctx.run_command_finished("copy", &json!({"id": "1"})).unwrap();
+    let copied: String = ctx.ensure_lua().unwrap().globals().get("copied").unwrap();
+    assert_eq!(copied, "sh secret", "only the older grant is approved");
 
     let entries = |ctx: &mut BackendScriptContext, now: i64| {
         let lua = ctx.ensure_lua().unwrap();
