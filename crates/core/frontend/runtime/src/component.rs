@@ -86,7 +86,7 @@ pub(crate) use mesh_core_interaction::ScrollOffsetState;
 #[cfg(test)]
 use runtime_tree::stable_runtime_node_id;
 use runtime_tree::{
-    NodeServiceFieldDependencies, RetainedWidgetTree, RuntimeAnnotationContext,
+    MetricReader, NodeServiceFieldDependencies, RetainedWidgetTree, RuntimeAnnotationContext,
     RuntimeAnnotationInputs, annotate_runtime_and_overflow_tree, annotate_runtime_nodes,
     collect_element_metrics, input_accepts_char, runtime_node_id_for_key,
 };
@@ -1578,6 +1578,9 @@ impl ElementMetricUsage {
 #[derive(Debug)]
 struct EmbeddedFrontendRuntime {
     module_id: String,
+    /// The package the component belongs to; `module_id` also names the
+    /// component inside it.
+    package_id: String,
     unpatchable_template_expressions: HashSet<String>,
     component_prop_binding_counts: HashMap<String, usize>,
     /// Source ownership for diagnostics emitted after the component has been
@@ -2563,7 +2566,12 @@ fn component_element_metric_usage(
 fn source_uses_element_metrics_table(source: &str, table: &str) -> bool {
     match table {
         "elements" => source.contains("elements.") || source.contains("elements["),
-        "refs" => source.contains("refs.") || source.contains("refs["),
+        // The table itself can be handed to a library function.
+        "refs" => source.match_indices("refs").any(|(start, name)| {
+            let identifier = |ch: char| ch.is_alphanumeric() || ch == '_';
+            !source[..start].ends_with(identifier)
+                && !source[start + name.len()..].starts_with(identifier)
+        }),
         _ => false,
     }
 }

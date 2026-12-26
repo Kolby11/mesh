@@ -789,6 +789,11 @@ impl RuntimePolicy {
         let globals = lua.globals();
         globals.raw_remove("getfenv")?;
         globals.raw_remove("setfenv")?;
+        // `debug.info(level, "f")` returns the functions on the call stack,
+        // which are another context's when it called this one.
+        globals
+            .get::<mlua::Table>("debug")?
+            .raw_remove("info")?;
         install_os_date(lua)?;
         install_os_time(lua)?;
         lua.sandbox(true)?;

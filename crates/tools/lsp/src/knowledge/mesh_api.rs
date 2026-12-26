@@ -270,8 +270,8 @@ pub static MESH_API_ENTRIES: &[MeshApiEntry] = &[
     // Exec (backend)
     MeshApiEntry {
         path: "exec",
-        signature: "mesh.exec(program: string, args: {string}?, options: {locale: string?}?) -> {success, stdout, stderr, code}",
-        description: "Run an external program and return its output. The child runs in LC_ALL=C.UTF-8 unless options.locale names another locale (requires exec.locale).",
+        signature: "mesh.exec(program: string, args: {string}?, options: {locale: string?, stdin: string?}?) -> {success, stdout, stderr, code}",
+        description: "Run an external program and return its output. The child runs in LC_ALL=C.UTF-8 unless options.locale names another locale (requires exec.locale). options.stdin is sent through a pipe and keeps a secret out of the arguments (requires an exec.stdin grant).",
         backend_only: true,
     },
     // Log

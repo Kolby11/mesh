@@ -60,6 +60,7 @@ impl ScriptContext {
             Arc::clone(&child_external_accessed),
             child.budget.clone(),
             child.realm_policy.budget(),
+            &child_env,
         )
         .map_err(lua_err)?;
         let index_parent_accessed = Arc::clone(&parent_external_accessed);

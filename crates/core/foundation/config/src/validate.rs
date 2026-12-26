@@ -295,7 +295,11 @@ pub fn validate_json_schema(
             format!(
                 "expected {}, found {}",
                 json_schema_expectation(expected),
-                describe(value)
+                if schema.get("secret").and_then(JsonValue::as_bool) == Some(true) {
+                    "another type".into()
+                } else {
+                    describe(value)
+                }
             ),
             "remove the value or replace it with the declared type",
         ));
@@ -821,7 +825,11 @@ mod tests {
                 "{}",
                 diagnostic.message
             );
-            assert!(diagnostic.suggested_action.contains("shell.layout.dock_side"));
+            assert!(
+                diagnostic
+                    .suggested_action
+                    .contains("shell.layout.dock_side")
+            );
             assert!(diagnostic.suggested_action.contains("side_inset"));
         }
 

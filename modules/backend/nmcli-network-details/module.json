@@ -4,6 +4,7 @@
   "description": "Wi-Fi details, saved networks, VPN and hotspot through NetworkManager nmcli.",
   "mesh": {
     "apiVersion": "0.1",
+    "minRuntime": 2,
     "kind": "backend",
     "uses": {
       "capabilities": [
@@ -18,13 +19,18 @@
         "exec.argv:nmcli:[\"-t\",\"-f\",\"DEVICE,TYPE,STATE\",\"device\",\"status\"]",
         "exec.argv:nmcli:[\"device\",\"wifi\",\"rescan\"]",
         "exec.argv:nmcli:[\"device\",\"wifi\",\"connect\",\"*\"]",
-        "exec.argv:nmcli:[\"device\",\"wifi\",\"connect\",\"*\",\"password\",\"*\"]",
         "exec.argv:nmcli:[\"device\",\"disconnect\",\"*\"]",
         "exec.argv:nmcli:[\"connection\",\"delete\",\"id\",\"*\"]",
         "exec.argv:nmcli:[\"connection\",\"modify\",\"id\",\"*\",\"connection.autoconnect\",\"*\"]",
         "exec.argv:nmcli:[\"connection\",\"up\",\"id\",\"*\"]",
-        "exec.argv:nmcli:[\"connection\",\"down\",\"id\",\"*\"]",
-        "exec.argv:nmcli:[\"device\",\"wifi\",\"hotspot\",\"ifname\",\"*\",\"ssid\",\"*\",\"password\",\"*\"]"
+        "exec.argv:nmcli:[\"connection\",\"down\",\"id\",\"*\"]"
+      ],
+      "optionalCapabilities": [
+        "exec.argv:nmcli:[\"device\",\"wifi\",\"connect\",\"*\",\"password\",\"*\"]",
+        "exec.argv:nmcli:[\"device\",\"wifi\",\"hotspot\",\"ifname\",\"*\",\"ssid\",\"*\",\"password\",\"*\"]",
+        "exec.stdin:nmcli:[\"--ask\",\"device\",\"wifi\",\"connect\",\"*\"]",
+        "exec.argv:nmcli:[\"connection\",\"add\",\"type\",\"wifi\",\"ifname\",\"*\",\"con-name\",\"MESH Hotspot\",\"autoconnect\",\"no\",\"ssid\",\"*\",\"802-11-wireless.mode\",\"ap\",\"ipv4.method\",\"shared\",\"ipv6.method\",\"disabled\",\"802-11-wireless-security.key-mgmt\",\"wpa-psk\",\"802-11-wireless-security.proto\",\"rsn\",\"802-11-wireless-security.pairwise\",\"ccmp\",\"802-11-wireless-security.group\",\"ccmp\",\"802-11-wireless-security.psk-flags\",\"2\"]",
+        "exec.stdin:nmcli:[\"connection\",\"up\",\"id\",\"MESH Hotspot\",\"passwd-file\",\"/dev/stdin\"]"
       ],
       "binaries": [
         {

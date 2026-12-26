@@ -62,7 +62,7 @@ local function download_art(url)
     end
     local result = mesh.http_request({ url = url, timeout_ms = 10000, cache = true })
     if not result.success then
-        mesh.log.debug("[mpris-media] cover art download failed: " .. url)
+        mesh.log.debug("[mpris-media] cover art download failed")
         return ""
     end
     art_url, art_path = url, result.path

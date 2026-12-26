@@ -2,7 +2,7 @@ use crate::policy::{ResourceBudget, ResourceLimit};
 use mlua::{Lua, Value as LuaValue};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -67,6 +67,48 @@ impl ExecLocale {
     }
 }
 const EXEC_ARGV_PREFIX: &str = "exec.argv:";
+const EXEC_STDIN_PREFIX: &str = "exec.stdin:";
+
+/// Largest `stdin` a call may pass. It is meant for a secret or a short
+/// document, not for streaming.
+const MAX_STDIN_BYTES: usize = 64 * 1024;
+
+/// Bytes for a child's standard input. They may be a passphrase, so they are
+/// overwritten when dropped and never formatted.
+pub(super) struct ExecInput(Vec<u8>);
+
+impl ExecInput {
+    pub(super) fn new(bytes: &[u8]) -> Result<Self, String> {
+        if bytes.len() > MAX_STDIN_BYTES {
+            return Err(format!("exec stdin exceeds {MAX_STDIN_BYTES} bytes"));
+        }
+        Ok(Self(bytes.to_vec()))
+    }
+}
+
+impl std::fmt::Debug for ExecInput {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ExecInput(redacted)")
+    }
+}
+
+impl Drop for ExecInput {
+    fn drop(&mut self) {
+        for byte in &mut self.0 {
+            // SAFETY: `byte` is a valid, exclusively borrowed location. The
+            // volatile write survives dead-store elimination.
+            unsafe { std::ptr::write_volatile(byte, 0) };
+        }
+        std::sync::atomic::compiler_fence(Ordering::SeqCst);
+    }
+}
+
+/// What a call chooses besides the program and its arguments.
+#[derive(Debug, Default)]
+pub(super) struct ExecOptions {
+    pub(super) locale: ExecLocale,
+    pub(super) stdin: Option<ExecInput>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ArgumentPattern {
@@ -78,6 +120,8 @@ enum ArgumentPattern {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ExecutableRule {
     canonical_path: PathBuf,
+    /// Whether the rule permits calls that pass input, or those that do not.
+    stdin: bool,
     arguments: Option<Vec<ArgumentPattern>>,
 }
 
@@ -89,8 +133,10 @@ struct ExecutableRule {
 /// by an explicit `*` glob. An in-argument `*` matches only a restricted
 /// character set, and interpreter grants whose wildcards reach code are
 /// refused. A bare `*` argument matches one value, while a JSON
-/// `*` in place of the array opts into any argument list. `exec.command` remains
-/// the explicit, high-risk unrestricted override.
+/// `*` in place of the array opts into any argument list. A call that passes
+/// input needs an `exec.stdin:<program>:<json-array>` grant instead, so an
+/// `exec.argv` grant never lets a module write to the program. `exec.command`
+/// remains the explicit, high-risk unrestricted override.
 #[derive(Debug, Clone, Default)]
 pub(super) struct ExecutableCapabilityPolicy {
     allow_all: bool,
@@ -111,27 +157,35 @@ impl ExecutableCapabilityPolicy {
         policy
     }
 
-    pub(super) fn allows(&self, program: &str, args: &[String]) -> bool {
-        self.allow_all || self.find_rule(program, args).is_some()
+    pub(super) fn allows(&self, program: &str, args: &[String], stdin: bool) -> bool {
+        self.allow_all || self.find_rule(program, args, stdin).is_some()
     }
 
     pub(super) fn canonical_launch_program(
         &self,
         program: &str,
         args: &[String],
+        stdin: bool,
     ) -> Option<String> {
-        self.find_rule(program, args)
+        self.find_rule(program, args, stdin)
             .map(|rule| rule.canonical_path.to_string_lossy().into_owned())
     }
 
-    fn missing_capability(&self, program: &str, args: &[String]) -> Option<String> {
-        (!self.allows(program, args)).then(|| required_exec_capability(program, args))
+    pub(super) fn missing_capability(
+        &self,
+        program: &str,
+        args: &[String],
+        stdin: bool,
+    ) -> Option<String> {
+        (!self.allows(program, args, stdin))
+            .then(|| required_exec_capability(program, args, stdin))
     }
 
-    fn find_rule(&self, program: &str, args: &[String]) -> Option<&ExecutableRule> {
+    fn find_rule(&self, program: &str, args: &[String], stdin: bool) -> Option<&ExecutableRule> {
         let canonical_path = canonical_program_path(program)?;
         self.rules.iter().find(|rule| {
-            rule.canonical_path == canonical_path
+            rule.stdin == stdin
+                && rule.canonical_path == canonical_path
                 && rule
                     .arguments
                     .as_ref()
@@ -141,8 +195,17 @@ impl ExecutableCapabilityPolicy {
 }
 
 fn parse_executable_rule(capability: &str) -> Option<ExecutableRule> {
-    let (program, arguments) = mesh_core_capability::parse_exec_argv_capability(capability)?;
-    if mesh_core_capability::exec_argv_grant_error(&program, arguments.as_deref()).is_some() {
+    let (program, arguments, stdin, error) = if let Some((program, arguments)) =
+        mesh_core_capability::parse_exec_stdin_capability(capability)
+    {
+        let error = mesh_core_capability::exec_stdin_grant_error(&program, &arguments);
+        (program, Some(arguments), true, error)
+    } else {
+        let (program, arguments) = mesh_core_capability::parse_exec_argv_capability(capability)?;
+        let error = mesh_core_capability::exec_argv_grant_error(&program, arguments.as_deref());
+        (program, arguments, false, error)
+    };
+    if error.is_some() {
         return None;
     }
     let arguments = arguments.map(|arguments| {
@@ -161,6 +224,7 @@ fn parse_executable_rule(capability: &str) -> Option<ExecutableRule> {
     });
     Some(ExecutableRule {
         canonical_path: canonical_program_path(&program)?,
+        stdin,
         arguments,
     })
 }
@@ -236,12 +300,13 @@ fn is_executable(_metadata: &fs::Metadata) -> bool {
     true
 }
 
-fn required_exec_capability(program: &str, args: &[String]) -> String {
+fn required_exec_capability(program: &str, args: &[String], stdin: bool) -> String {
     let canonical_program = canonical_program_path(program)
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|| program.to_string());
     let arguments = serde_json::to_string(args).unwrap_or_else(|_| "[]".to_string());
-    format!("{EXEC_ARGV_PREFIX}{canonical_program}:{arguments}")
+    let prefix = if stdin { EXEC_STDIN_PREFIX } else { EXEC_ARGV_PREFIX };
+    format!("{prefix}{canonical_program}:{arguments}")
 }
 
 #[derive(Debug, Clone)]
@@ -302,7 +367,7 @@ impl ExecService {
             program,
             argv0,
             args,
-            &ExecLocale::Neutral,
+            &ExecOptions::default(),
             output_limit,
             timeout,
         )
@@ -313,7 +378,7 @@ impl ExecService {
         program: &str,
         argv0: &str,
         args: &[String],
-        locale: &ExecLocale,
+        options: &ExecOptions,
         output_limit: usize,
         timeout: Duration,
     ) -> Result<ExecOutcome, ExecRunError> {
@@ -340,7 +405,7 @@ impl ExecService {
             service: self,
             job_id,
         };
-        run_bounded_command(program, argv0, args, locale, output_limit, timeout, &cancel)
+        run_bounded_command(program, argv0, args, options, output_limit, timeout, &cancel)
             .map_err(|error| ExecRunError::Internal(error.to_string()))
     }
 
@@ -396,13 +461,13 @@ pub(super) fn run_exec(
     program: &str,
     argv0: &str,
     args: &[String],
-    locale: &ExecLocale,
+    options: &ExecOptions,
     service: &ExecService,
 ) -> mlua::Result<LuaValue> {
     let resources = &service.resources;
     let outcome = {
         let _frame_pause = resources.pause_frame_clock();
-        let wait = || command_outcome(program, argv0, args, locale, service);
+        let wait = || command_outcome(program, argv0, args, options, service);
         // Non-yielding Luau calls still wait synchronously, but Tokio can move
         // unrelated tasks to a replacement worker while the child runs.
         let outcome = match tokio::runtime::Handle::try_current() {
@@ -424,7 +489,7 @@ fn command_outcome(
     program: &str,
     argv0: &str,
     args: &[String],
-    locale: &ExecLocale,
+    options: &ExecOptions,
     service: &ExecService,
 ) -> Result<ExecOutcome, String> {
     let resources = &service.resources;
@@ -432,7 +497,7 @@ fn command_outcome(
         program,
         argv0,
         args,
-        locale,
+        options,
         resources.output_limit() as usize,
         resources.child_process_timeout(),
     ) {
@@ -451,31 +516,15 @@ pub(super) fn run_exec_json(
     program: &str,
     argv0: &str,
     args: &[String],
-    locale: &ExecLocale,
+    options: &ExecOptions,
     service: &ExecService,
 ) -> Result<serde_json::Value, String> {
-    let outcome = command_outcome(program, argv0, args, locale, service)?;
+    let outcome = command_outcome(program, argv0, args, options, service)?;
     let mut value = serde_json::json!({ "success": outcome.success, "stdout": outcome.stdout, "stderr": outcome.stderr });
     if let Some(code) = outcome.code {
         value["code"] = code.into();
     }
     Ok(value)
-}
-
-pub(super) fn missing_exec_capability(
-    policy: &ExecutableCapabilityPolicy,
-    program: &str,
-    args: &[String],
-) -> Option<String> {
-    policy.missing_capability(program, args)
-}
-
-pub(super) fn missing_exec_stream_capability(
-    policy: &ExecutableCapabilityPolicy,
-    program: &str,
-    args: &[String],
-) -> Option<String> {
-    policy.missing_capability(program, args)
 }
 
 pub(super) fn exec_denied_to_lua(
@@ -509,7 +558,7 @@ fn run_bounded_command(
     program: &str,
     argv0: &str,
     args: &[String],
-    locale: &ExecLocale,
+    options: &ExecOptions,
     output_limit: usize,
     timeout: Duration,
     cancel: &AtomicBool,
@@ -518,10 +567,15 @@ fn run_bounded_command(
         program,
         argv0,
         args,
-        env: locale.lc_all().map(|value| (CHILD_LOCALE.0, value)),
+        env: options.locale.lc_all().map(|value| (CHILD_LOCALE.0, value)),
+        stdin: options.stdin.is_some(),
         process_group: true,
     }
     .spawn()?;
+    let mut input = match (output.stdin, &options.stdin) {
+        (Some(fd), Some(input)) => Some(InputPipe::new(fd, &input.0)?),
+        _ => None,
+    };
     let mut pipes = [OutputPipe::new(output.stdout)?, OutputPipe::new(output.stderr)?];
     let started = Instant::now();
     let mut remaining_output = output_limit;
@@ -564,7 +618,10 @@ fn run_bounded_command(
                 .max(MIN_POLL),
         };
         let exit_fd = status.is_none().then(|| child.exit_fd());
-        poll_output(&pipes, exit_fd, wait);
+        poll_pipes(&pipes, input.as_ref(), exit_fd, wait);
+        if input.as_mut().is_some_and(InputPipe::write_available) {
+            input = None;
+        }
         for pipe in &mut pipes {
             let read = pipe.read_available(remaining_output);
             remaining_output -= read.kept;
@@ -621,14 +678,7 @@ struct PipeRead {
 
 impl OutputPipe {
     fn new(fd: std::os::fd::OwnedFd) -> std::io::Result<Self> {
-        use std::os::fd::AsRawFd;
-        let raw = fd.as_raw_fd();
-        // SAFETY: fcntl on a descriptor this function owns.
-        let flags = unsafe { libc::fcntl(raw, libc::F_GETFL) };
-        if flags == -1 || unsafe { libc::fcntl(raw, libc::F_SETFL, flags | libc::O_NONBLOCK) } == -1
-        {
-            return Err(std::io::Error::last_os_error());
-        }
+        set_nonblocking(&fd)?;
         Ok(Self {
             file: Some(fd.into()),
             output: Vec::new(),
@@ -676,10 +726,64 @@ impl OutputPipe {
     }
 }
 
-/// Sleep until a pipe or the exit descriptor is ready, or `wait` elapses.
-fn poll_output(pipes: &[OutputPipe], exit: Option<std::os::fd::RawFd>, wait: Duration) {
+/// The nonblocking write end of a child's input and the bytes still to send.
+struct InputPipe<'a> {
+    file: fs::File,
+    pending: &'a [u8],
+}
+
+impl<'a> InputPipe<'a> {
+    fn new(fd: std::os::fd::OwnedFd, pending: &'a [u8]) -> std::io::Result<Self> {
+        set_nonblocking(&fd)?;
+        Ok(Self {
+            file: fd.into(),
+            pending,
+        })
+    }
+
+    /// Write what the pipe takes now. Returns whether to close it: everything
+    /// was sent, or the child closed its end and wants no more.
+    fn write_available(&mut self) -> bool {
+        while !self.pending.is_empty() {
+            match self.file.write(self.pending) {
+                Ok(0) => return true,
+                Ok(count) => self.pending = &self.pending[count..],
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return false,
+                Err(_) => return true,
+            }
+        }
+        true
+    }
+}
+
+fn set_nonblocking(fd: &std::os::fd::OwnedFd) -> std::io::Result<()> {
     use std::os::fd::AsRawFd;
-    let mut fds = Vec::with_capacity(3);
+    let raw = fd.as_raw_fd();
+    // SAFETY: fcntl on an open descriptor, without pointers.
+    let flags = unsafe { libc::fcntl(raw, libc::F_GETFL) };
+    if flags == -1 || unsafe { libc::fcntl(raw, libc::F_SETFL, flags | libc::O_NONBLOCK) } == -1 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Sleep until a pipe or the exit descriptor is ready, or `wait` elapses.
+fn poll_pipes(
+    pipes: &[OutputPipe],
+    input: Option<&InputPipe<'_>>,
+    exit: Option<std::os::fd::RawFd>,
+    wait: Duration,
+) {
+    use std::os::fd::AsRawFd;
+    let mut fds = Vec::with_capacity(4);
+    if let Some(input) = input {
+        fds.push(libc::pollfd {
+            fd: input.file.as_raw_fd(),
+            events: libc::POLLOUT,
+            revents: 0,
+        });
+    }
     for pipe in pipes {
         if let Some(file) = &pipe.file {
             fds.push(libc::pollfd {
@@ -785,7 +889,7 @@ mod tests {
                 "sh",
                 "sh",
                 &print_lc_all,
-                &ExecLocale::parse("sk_SK.UTF-8").unwrap(),
+                &ExecOptions { locale: ExecLocale::parse("sk_SK.UTF-8").unwrap(), stdin: None },
                 1024,
                 Duration::from_secs(2),
             )
@@ -797,7 +901,7 @@ mod tests {
                 "sh",
                 "sh",
                 &print_lc_all,
-                &ExecLocale::Inherit,
+                &ExecOptions { locale: ExecLocale::Inherit, stdin: None },
                 1024,
                 Duration::from_secs(2),
             )
@@ -974,10 +1078,10 @@ mod tests {
         let capabilities = HashSet::from(["exec.argv:sh:[\"-c\",\"printf ok\"]".to_string()]);
         let policy = ExecutableCapabilityPolicy::new(&capabilities);
         let args = vec!["-c".to_string(), "printf ok".to_string()];
-        assert_eq!(missing_exec_capability(&policy, "sh", &args), None);
+        assert_eq!(policy.missing_capability("sh", &args, false), None);
         let denied = vec!["-c".to_string(), "rm -rf /".to_string()];
         assert!(
-            missing_exec_capability(&policy, "sh", &denied)
+            policy.missing_capability("sh", &denied, false)
                 .is_some_and(|capability| capability.starts_with("exec.argv:"))
         );
     }
@@ -1001,15 +1105,15 @@ mod tests {
 
         let grant = format!("{EXEC_ARGV_PREFIX}{}:[\"allowed\"]", first.display());
         let policy = ExecutableCapabilityPolicy::new(&HashSet::from([grant]));
-        assert!(policy.allows(first.to_str().unwrap(), &["allowed".into()]));
-        assert!(!policy.allows(second.to_str().unwrap(), &["allowed".into()]));
-        assert!(!policy.allows(first.to_str().unwrap(), &["other".into()]));
+        assert!(policy.allows(first.to_str().unwrap(), &["allowed".into()], false));
+        assert!(!policy.allows(second.to_str().unwrap(), &["allowed".into()], false));
+        assert!(!policy.allows(first.to_str().unwrap(), &["other".into()], false));
 
         #[cfg(unix)]
         {
             let alias = root.join("alias");
             std::os::unix::fs::symlink(&second, &alias).unwrap();
-            assert!(!policy.allows(alias.to_str().unwrap(), &["allowed".into()]));
+            assert!(!policy.allows(alias.to_str().unwrap(), &["allowed".into()], false));
         }
 
         fs::remove_dir_all(root).unwrap();
@@ -1021,14 +1125,14 @@ mod tests {
             "exec.argv:printf:[\"*\"]".to_string()
         ]));
         let args = vec!["hello".to_string()];
-        assert!(policy.allows("printf", &args));
-        let launch = policy.canonical_launch_program("printf", &args).unwrap();
+        assert!(policy.allows("printf", &args, false));
+        let launch = policy.canonical_launch_program("printf", &args, false).unwrap();
         let outcome = service(SandboxConfig::default())
             .run_with_argv0(
                 &launch,
                 "printf",
                 &args,
-                &ExecLocale::Neutral,
+                &ExecOptions::default(),
                 1024,
                 Duration::from_secs(1),
             )
@@ -1049,4 +1153,52 @@ mod tests {
 
     #[cfg(not(unix))]
     fn make_executable(_path: &Path) {}
+
+    fn with_input(script: &str, input: &[u8], timeout: Duration) -> (ExecOutcome, Duration) {
+        let started = Instant::now();
+        let outcome = service(SandboxConfig::default())
+            .run_with_argv0(
+                "sh",
+                "sh",
+                &["-c".into(), script.into()],
+                &ExecOptions {
+                    locale: ExecLocale::Neutral,
+                    stdin: Some(ExecInput::new(input).unwrap()),
+                },
+                256 * 1024,
+                timeout,
+            )
+            .unwrap();
+        (outcome, started.elapsed())
+    }
+
+    #[test]
+    fn a_child_reads_its_whole_input_and_then_end_of_file() {
+        let input = vec![b'x'; MAX_STDIN_BYTES];
+        let (outcome, _) = with_input("cat; echo end", &input, Duration::from_secs(5));
+        assert!(outcome.success, "{}", outcome.stderr);
+        assert_eq!(outcome.stdout.len(), MAX_STDIN_BYTES + 4);
+        assert!(ExecInput::new(&vec![0; MAX_STDIN_BYTES + 1]).is_err());
+    }
+
+    #[test]
+    fn a_child_that_ignores_its_input_neither_hangs_nor_fails_the_call() {
+        let input = vec![b'x'; MAX_STDIN_BYTES];
+        let (outcome, elapsed) = with_input("echo done", &input, Duration::from_secs(5));
+        assert!(outcome.success && elapsed < Duration::from_secs(2), "{elapsed:?}");
+        let (outcome, _) = with_input("exec 0<&-; sleep 0.1; echo done", &input, Duration::from_secs(5));
+        assert_eq!(outcome.stdout, "done\n");
+        let (outcome, elapsed) = with_input("sleep 30", &input, Duration::from_millis(100));
+        assert!(!outcome.success && elapsed < Duration::from_secs(2), "{elapsed:?}");
+        assert!(!outcome.stderr.contains('x'));
+    }
+
+    #[test]
+    fn input_is_not_formatted() {
+        let options = ExecOptions {
+            locale: ExecLocale::Neutral,
+            stdin: Some(ExecInput::new(b"hunter2").unwrap()),
+        };
+        assert!(!format!("{options:?}").contains("hunter2"));
+    }
 }

@@ -13,7 +13,34 @@ pub(in crate::component) fn input_accepts_char(node: &WidgetNode, ch: char) -> b
     }
 }
 
+/// Which module a set of element metrics is collected for.
+#[derive(Clone, Copy)]
+pub(in crate::component) enum MetricReader<'a> {
+    /// The surface's own module. It composed the surface, so it sees every
+    /// element, but not the text of another module's masked input.
+    Surface(&'a str),
+    /// A component imported from another module: only its own elements.
+    Imported(&'a str),
+}
+
+impl MetricReader<'_> {
+    fn owns(self, node: &WidgetNode) -> bool {
+        match self {
+            Self::Surface(module) => node.module_id().is_none_or(|owner| owner == module),
+            Self::Imported(module) => node.module_id() == Some(module),
+        }
+    }
+}
+
+fn remove_value(snapshot: &mut serde_json::Value) {
+    snapshot["value"] = serde_json::Value::String(String::new());
+    if let Some(attributes) = snapshot["attributes"].as_object_mut() {
+        attributes.remove("value");
+    }
+}
+
 pub(in crate::component) fn collect_element_metrics(
+    reader: MetricReader<'_>,
     node: &WidgetNode,
     offset_x: f32,
     offset_y: f32,
@@ -24,15 +51,18 @@ pub(in crate::component) fn collect_element_metrics(
     ref_keys: &mut HashMap<String, String>,
     published: &mut HashMap<NodeId, u64>,
 ) {
+    let owned = reader.owns(node);
+    let visible = owned || matches!(reader, MetricReader::Surface(_));
+    let (publish_elements, publish_refs) = (collect_elements && visible, collect_refs && visible);
     let node_key = node.mesh_key();
-    let id = collect_refs
+    let id = publish_refs
         .then(|| node.attributes.get(Prop::Id).map(String::as_str))
         .flatten();
-    let reference = collect_refs
+    let reference = publish_refs
         .then(|| node.attributes.get(Prop::Ref).map(String::as_str))
         .flatten();
-    let binding = collect_refs.then(|| node.bind_this()).flatten();
-    let publishes_element = collect_elements && node_key.is_some();
+    let binding = publish_refs.then(|| node.bind_this()).flatten();
+    let publishes_element = publish_elements && node_key.is_some();
     let publishes_ref = id.is_some() || reference.is_some() || binding.is_some();
 
     if publishes_element || publishes_ref {
@@ -40,12 +70,15 @@ pub(in crate::component) fn collect_element_metrics(
     }
     let mut metrics = (publishes_element || publishes_ref)
         .then(|| element_snapshot_json(node, offset_x, offset_y));
+    if !owned && node.is_masked_input() {
+        metrics.iter_mut().for_each(remove_value);
+    }
     let mut remaining_publications = usize::from(publishes_element)
         + usize::from(id.is_some())
         + usize::from(reference.is_some())
         + usize::from(binding.is_some());
 
-    if collect_elements && let (Some(key), Some(_)) = (node_key, metrics.as_ref()) {
+    if publish_elements && let (Some(key), Some(_)) = (node_key, metrics.as_ref()) {
         elements.insert(
             key.to_owned(),
             clone_or_take_last_metric(&mut metrics, &mut remaining_publications),
@@ -53,7 +86,7 @@ pub(in crate::component) fn collect_element_metrics(
     }
     // Map each `refs.<name>` to the node's runtime key so imperative element
     // actions (focus/blur/…) can resolve a name back to the live widget node.
-    if collect_refs && metrics.is_some() {
+    if publish_refs && metrics.is_some() {
         if let Some(id) = id {
             refs.insert(
                 id.to_owned(),
@@ -90,6 +123,7 @@ pub(in crate::component) fn collect_element_metrics(
     let child_offset_y = offset_y - scroll_y;
     for child in &node.children {
         collect_element_metrics(
+            reader,
             child,
             child_offset_x,
             child_offset_y,

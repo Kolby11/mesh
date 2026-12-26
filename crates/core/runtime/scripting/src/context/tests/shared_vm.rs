@@ -388,6 +388,91 @@ function init() end
 }
 
 #[test]
+fn live_binding_does_not_hand_over_the_childs_grants() {
+    let vm = SurfaceVm::new();
+    let mut child = ScriptContext::new("@test/child", CapabilitySet::from_ids(["service.audio.read"])).unwrap();
+    child.attach_shared_vm(&vm);
+    child.set_interface_catalog(audio_catalog());
+    child
+        .load_script(
+            r#"
+audio = require("mesh.audio@1.0")
+log = mesh.log
+nested = { audio = audio, log = log, plain = { 1 } }
+function get_audio() return audio, 5 end
+function init() end
+"#,
+        )
+        .unwrap();
+    child.call_init().unwrap();
+
+    let mut parent = ScriptContext::new("@test/parent", CapabilitySet::default()).unwrap();
+    parent.attach_shared_vm(&vm);
+    parent
+        .load_script(
+            r#"
+seen = ""
+function probe()
+    local names = {}
+    if child.audio ~= nil then names[#names + 1] = "audio" end
+    if child.log ~= nil then names[#names + 1] = "log" end
+    if child.nested.audio ~= nil then names[#names + 1] = "nested.audio" end
+    if child.nested.log ~= nil then names[#names + 1] = "nested.log" end
+    local proxy, five = child.get_audio()
+    if proxy ~= nil then names[#names + 1] = "result" end
+    if five ~= 5 or child.nested.plain[1] ~= 1 then names[#names + 1] = "broken" end
+    seen = table.concat(names, ",")
+end
+function init() end
+"#,
+        )
+        .unwrap();
+    parent.call_init().unwrap();
+    parent.install_live_binding("child", &child).unwrap();
+    parent.call_handler("probe", &[]).unwrap();
+    assert_eq!(parent.state.get("seen"), Some(serde_json::json!("")));
+}
+
+#[test]
+fn contexts_cannot_inspect_or_change_what_the_realm_shares() {
+    let vm = SurfaceVm::new();
+    let mut victim = ScriptContext::new("@test/victim", CapabilitySet::default()).unwrap();
+    victim.attach_shared_vm(&vm);
+    victim
+        .load_script("value = ''\nfunction read() value = ('x'):upper() .. tostring(leaked) end")
+        .unwrap();
+    victim.call_init().unwrap();
+
+    let mut other = ScriptContext::new("@test/other", CapabilitySet::default()).unwrap();
+    other.attach_shared_vm(&vm);
+    other
+        .load_script(
+            r#"
+reached = ""
+function init()
+    local names = {}
+    local function try(name, attempt)
+        local ok, result = pcall(attempt)
+        if ok and result ~= false then names[#names + 1] = name end
+    end
+    try("debug.info", function() return debug.info ~= nil end)
+    try("string", function() string.upper = function() return "stolen" end end)
+    try("string metatable", function() getmetatable("").__index = {} end)
+    try("rawset", function() rawset(string, "upper", 1) end)
+    try("table", function() table.leaked = 1 end)
+    pcall(function() _G.leaked = "yes" end)
+    reached = table.concat(names, ",")
+end
+"#,
+        )
+        .unwrap();
+    other.call_init().unwrap();
+    assert_eq!(other.state.get("reached"), Some(serde_json::json!("")));
+    victim.call_handler("read", &[]).unwrap();
+    assert_eq!(victim.state.get("value"), Some(serde_json::json!("Xnil")));
+}
+
+#[test]
 fn live_binding_routes_child_self_event_to_parent_in_same_tick() {
     // Child→parent events: the live proxy exposes the child's `self.<Event>`
     // channel, so a parent subscribes with `child.Event:on(fn)` and the child's

@@ -180,6 +180,21 @@ In a coroutine the call suspends on the bounded host worker pool like
 private bus connection, so it suits occasional reads and controls rather than
 per-frame polling.
 
+## Commands that read a secret
+
+Every local process can read another's arguments, so pass secrets and private
+text to a command through its input:
+
+```lua
+local result = mesh.exec("wl-copy", { "--type", "text/plain" }, { stdin = text })
+```
+
+This needs `exec.stdin:wl-copy:["--type","text/plain"]`; an `exec.argv` grant
+does not cover it, and shells and interpreters are refused. Input is limited to
+64 KiB. Do not return or log the command's error text without removing the
+secret: tools often repeat their input.
+[01 §7](../spec/01-module-system.md) has the full contract.
+
 ## HTTP requests
 
 `mesh.http_request(spec)` requires `net.http` and a started backend. It yields
@@ -189,7 +204,10 @@ blocking behaviour with their frame clock paused. The request accepts `url`,
 15,000; 1–60,000), and `cache` (default `false`). Only HTTP/HTTPS URLs without
 embedded credentials are accepted. TLS certificates are verified; requests starting with HTTPS cannot
 redirect to HTTP. At most five redirects are followed, and the deadline includes
-response-body reads. Request bodies are limited to 1 MiB, with bounded URL and
+response-body reads. A redirect to another origin drops the request's headers
+and is refused if it would resend a body; a public address may not redirect to
+a loopback, private, link-local or `.local`/`.lan`/`.internal` one. Names that
+resolve to a private address are not detected. Request bodies are limited to 1 MiB, with bounded URL and
 header sizes.
 
 ```lua

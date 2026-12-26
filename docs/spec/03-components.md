@@ -70,9 +70,11 @@ Component rules (shipped):
 - `refs.<name>` is the element-node analog: last-painted geometry/state reads
   plus imperative actions (`focus`, `blur`, `click`, `scroll_into_view`,
   `scroll_to`, `set_value`) routed through the real interaction paths. Ref
-  names resolve surface-wide, and actions from any component instance on the
-  surface apply. Geometry reads are published to the root and to every child
-  instance whose own script or template reads `refs`.
+  names resolve surface-wide for the surface's own module. In a component
+  imported from another module they cover only that module's nodes, for reads
+  and actions alike. The surface's module sees an imported module's nodes, but
+  not the text of its masked inputs. Geometry reads are published to the root
+  and to every child instance whose own script or template reads `refs`.
 - Service data comes from interface proxies (`require("mesh.audio@>=1.0")`);
   display state (icon names, labels) is computed in the component's own
   script — never injected by the core.
@@ -453,7 +455,9 @@ backend/interface props remain targets, without an alternate grammar.
 Fields: `type` (required), `default`, `label`/`description` (`LocalizedText`,
 resolved through the module's i18n catalogs — [07](07-i18n.md)), `options`
 (enum), `min`/`max`/`step`/`unit`, `expose` (default `true`; `false` =
-CSS/script-only internal knob, no settings row).
+CSS/script-only internal knob, no settings row), `secret` (`true` only on an
+exposed `string` without a default: the value is masked and kept from other
+modules, [08 §1](08-settings.md#secret-settings)).
 
 ### 3.1 Three projections
 

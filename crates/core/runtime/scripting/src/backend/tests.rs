@@ -4993,6 +4993,27 @@ fn settled_poll(ctx: &mut BackendScriptContext) -> serde_json::Value {
     state.unwrap().into_payload()
 }
 
+fn settled_command(
+    ctx: &mut BackendScriptContext,
+    command: &str,
+    payload: &serde_json::Value,
+) -> BackendCommandOutcome {
+    if let BackendCommandRun::Finished(outcome) =
+        ctx.run_command_with_result(command, payload).unwrap()
+    {
+        return outcome;
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        assert!(std::time::Instant::now() < deadline, "{command} did not settle");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let run = ctx.run_due_tasks(std::time::Instant::now());
+        if let Some((_, outcome)) = run.commands.into_iter().next() {
+            return outcome.unwrap();
+        }
+    }
+}
+
 #[test]
 fn hyprland_focuses_named_workspaces_by_name_with_lua_quoting() {
     let script = bundled_backend_script("../../../../modules/backend/hyprland-wm/src/main.luau");
@@ -7529,6 +7550,17 @@ end"#,
         [json!({"id":1,"silent":false})]
     );
     assert!(deliver(&mut ctx, "Chat", 1, json!({})).is_empty());
+    let flood = json!({"type":"call","id":9,"member":"Notify",
+        "body":["Chat",1,"","s".repeat(100_000),"é".repeat(100_000),[],{},0]});
+    ctx.run_command_finished("deliver", &json!({"line":flood.to_string()}))
+        .unwrap();
+    let sizes: (usize, usize) = ctx
+        .ensure_lua()
+        .unwrap()
+        .load("return #state.notifications[1].summary, #state.notifications[1].body")
+        .eval()
+        .unwrap();
+    assert!(sizes.0 <= 520 && sizes.1 <= 8200, "{sizes:?}");
     assert_eq!(
         deliver(
             &mut ctx,
@@ -8337,4 +8369,220 @@ fn quotes_provider_snapshots_satisfy_the_quotes_contract() {
     assert_eq!(off["status"], "off");
     assert!(no_quotes(&off));
     valid(&off);
+}
+
+/// Grants of a shipped manifest, with `program` replaced by a stand-in.
+fn shipped_grants(module: &str, program: &str, replacement: &str) -> Vec<String> {
+    let manifest: serde_json::Value = serde_json::from_str(&bundled_backend_script(&format!(
+        "../../../../modules/backend/{module}/module.json"
+    )))
+    .unwrap();
+    let uses = &manifest["mesh"]["uses"];
+    ["capabilities", "optionalCapabilities"]
+        .into_iter()
+        .flat_map(|list| uses[list].as_array().unwrap())
+        .map(|grant| {
+            let grant = grant.as_str().unwrap();
+            ["exec.argv", "exec.stdin"]
+                .into_iter()
+                .find_map(|kind| {
+                    let rest = grant.strip_prefix(&format!("{kind}:{program}:"))?;
+                    Some(format!("{kind}:{replacement}:{rest}"))
+                })
+                .unwrap_or_else(|| grant.to_owned())
+        })
+        .collect()
+}
+
+#[test]
+fn wifi_passphrases_reach_nmcli_through_its_input_and_never_its_arguments() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = temp_storage_root("nmcli-secrets");
+    std::fs::create_dir_all(&root).unwrap();
+    let fake = root.join("nmcli");
+    let log = root.join("log");
+    std::fs::write(
+        &fake,
+        format!(
+            r#"#!/bin/sh
+log={}
+printf 'ARGS' >>"$log"; printf ' %s' "$@" >>"$log"; echo >>"$log"
+case "$*" in
+  *passwd-file*|--ask*) IFS= read -r secret; printf 'INPUT %s\n' "$secret" >>"$log"
+    echo "Error: bad secret $secret" >&2; exit 4 ;;
+  *"device status") echo "wlan0:wifi:connected" ;;
+  *"connection show") printf 'MESH Hotspot:u1:802-11-wireless:no:yes\nHome:u2:802-11-wireless:yes:no\n' ;;
+  *"device show"*) echo "GENERAL.CONNECTION:MESH Hotspot" ;;
+esac
+"#,
+            log.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let fake = fake.to_str().unwrap();
+    let source = bundled_backend_script(
+        "../../../../modules/backend/nmcli-network-details/src/main.luau",
+    )
+    .replace("\"nmcli\"", &format!("\"{fake}\""));
+    let load = |grants: Vec<String>| {
+        let mut ctx = BackendScriptContext::new_with_capabilities("@mesh/nmcli-network-details", grants);
+        ctx.load_script(&source).unwrap();
+        ctx.ensure_lua()
+            .unwrap()
+            .load(
+                "mesh.dbus_call = function() return { success = false } end\n\
+                 mesh.dbus_subscribe = function() return nil end",
+            )
+            .exec()
+            .unwrap();
+        ctx.call_init().unwrap();
+        while ctx.start_pending() {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            ctx.run_due_tasks(std::time::Instant::now());
+        }
+        ctx
+    };
+    let secret = "pa ss\\w:örd";
+    let hotspot_secret = " p\\ss: word9";
+    let connect = serde_json::json!({ "ssid": "Cafe", "password": secret });
+    let hotspot =
+        serde_json::json!({ "enabled": true, "ssid": "Mine", "password": hotspot_secret });
+
+    let grants = shipped_grants("nmcli-network-details", "nmcli", fake);
+    let mut ctx = load(grants.clone());
+    let connected = settled_command(&mut ctx, "connect", &connect);
+    let shared = settled_command(&mut ctx, "set_hotspot", &hotspot);
+    let log_text = std::fs::read_to_string(&log).unwrap();
+    for line in log_text.lines().filter(|line| line.starts_with("ARGS")) {
+        assert!(!line.contains("pa ss") && !line.contains("word9"), "{line}");
+    }
+    assert!(log_text.contains(&format!("ARGS --ask device wifi connect Cafe\nINPUT {secret}\n")), "{log_text}");
+    assert!(log_text.contains(
+        "ARGS connection up id MESH Hotspot passwd-file /dev/stdin\n\
+         INPUT 802-11-wireless-security.psk:\\040p\\134ss\\072\\040word9\n"
+    ), "{log_text}");
+    assert_eq!(connected.result["ok"], false);
+    for result in [&connected.result, &shared.result] {
+        let text = result.to_string();
+        assert!(!text.contains("pa ss") && !text.contains("word9"), "{text}");
+        assert_eq!(result["error"], "nmcli failed with code 4");
+    }
+    let state: (bool, String, i64) = ctx
+        .ensure_lua()
+        .unwrap()
+        .load("return state.hotspot_active, state.connection.kind, #state.saved")
+        .eval()
+        .unwrap();
+    assert_eq!(state, (true, "none".into(), 1));
+
+    // An installation that approved only the older grants keeps working.
+    std::fs::write(&log, "").unwrap();
+    let older: Vec<String> = grants
+        .into_iter()
+        .filter(|grant| !grant.starts_with("exec.stdin:"))
+        .collect();
+    let mut ctx = load(older.clone());
+    settled_command(&mut ctx, "connect", &connect);
+    settled_command(&mut ctx, "set_hotspot", &hotspot);
+    let log_text = std::fs::read_to_string(&log).unwrap();
+    assert!(log_text.contains(&format!("ARGS device wifi connect Cafe password {secret}\n")), "{log_text}");
+    assert!(log_text.contains(&format!(
+        "ARGS device wifi hotspot ifname wlan0 ssid Mine password {hotspot_secret}\n"
+    )), "{log_text}");
+
+    std::fs::write(&log, "").unwrap();
+    let unapproved = older
+        .into_iter()
+        .filter(|grant| !grant.contains("\"password\""))
+        .collect();
+    let mut ctx = load(unapproved);
+    for (command, payload) in [("connect", &connect), ("set_hotspot", &hotspot)] {
+        let outcome = settled_command(&mut ctx, command, payload);
+        assert!(outcome.result["error"].as_str().unwrap().contains("not permitted"));
+    }
+    let log_text = std::fs::read_to_string(&log).unwrap();
+    assert!(!log_text.contains("Cafe") && !log_text.contains("delete"), "{log_text}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn exec_input_needs_its_own_grant() {
+    let script = "function start() end\nfunction on_poll()\n\
+        local ok = mesh.exec('cat', {}, { stdin = 'a\\0b' })\n\
+        mesh.service.emit({ ok = ok.success, stdout = ok.stdout, stderr = ok.stderr,\n\
+          can = mesh.service.can_exec('cat', {}, { stdin = 'x' }) })\nend";
+    let run = |grant: &str| {
+        let mut ctx =
+            BackendScriptContext::new_with_capabilities("@test/backend", [grant.to_string()]);
+        ctx.load_script(script).unwrap();
+        settled_poll(&mut ctx).clone()
+    };
+    let denied = run("exec.argv:cat:[]");
+    assert_eq!(denied["ok"], false);
+    assert_eq!(denied["can"], false);
+    assert!(denied["stderr"].as_str().unwrap().contains("exec.stdin:"));
+    let granted = run("exec.stdin:cat:[]");
+    assert_eq!(granted["ok"], true);
+    assert_eq!(granted["can"], true);
+    assert_eq!(granted["stdout"], "a\0b");
+}
+
+#[test]
+fn clipboard_history_expires_and_copies_back_through_a_pipe() {
+    use serde_json::json;
+    let mut ctx =
+        BackendScriptContext::new_with_settings("@mesh/wl-clipboard-history", json!({"expire_minutes": 5}));
+    let source = bundled_backend_script(
+        "../../../../modules/backend/wl-clipboard-history/src/main.luau",
+    );
+    ctx.load_script(&format!(
+        "local os = {{ time = function() return mesh.fixture_time() end }}\n{source}\n\
+         function on_command_deliver(self)\n\
+             on_stream_event(self, {{ type = 'line', stream = {{ id = 1 }}, line = mesh.service.payload().line }})\n\
+             return {{ ok = true }}\nend"
+    ))
+    .unwrap();
+    ctx.ensure_lua()
+        .unwrap()
+        .load(
+            "clock = 1000\n\
+             mesh.fixture_time = function() return clock end\n\
+             mesh.exec_stream = function() return { id = 1 } end\n\
+             mesh.service.can_exec = function(_, _, options) return options ~= nil and options.stdin == true end\n\
+             mesh.exec = function(program, args, options)\n\
+                 copied = program .. ' ' .. table.concat(args, ' ') .. ' <' .. options.stdin .. '>'\n\
+                 return { success = true }\nend",
+        )
+        .exec()
+        .unwrap();
+    ctx.call_init().unwrap();
+    ctx.run_command_finished("deliver", &json!({"line": "736563726574"})).unwrap();
+    ctx.run_command_finished("copy", &json!({"id": "1"})).unwrap();
+    let copied: String = ctx.ensure_lua().unwrap().globals().get("copied").unwrap();
+    assert_eq!(copied, "wl-copy --type text/plain <secret>");
+    ctx.ensure_lua()
+        .unwrap()
+        .load(
+            "mesh.service.can_exec = function(_, _, options) return options == nil end\n\
+             mesh.exec = function(program, args) copied = program .. ' ' .. args[4]; return { success = true } end",
+        )
+        .exec()
+        .unwrap();
+    ctx.run_command_finished("copy", &json!({"id": "1"})).unwrap();
+    let copied: String = ctx.ensure_lua().unwrap().globals().get("copied").unwrap();
+    assert_eq!(copied, "sh secret", "only the older grant is approved");
+
+    let entries = |ctx: &mut BackendScriptContext, now: i64| {
+        let lua = ctx.ensure_lua().unwrap();
+        lua.globals().set("clock", now).unwrap();
+        ctx.run_poll().unwrap();
+        ctx.ensure_lua()
+            .unwrap()
+            .load("return #state.entries")
+            .eval::<usize>()
+            .unwrap()
+    };
+    assert_eq!(entries(&mut ctx, 1299), 1);
+    assert_eq!(entries(&mut ctx, 1300), 0);
 }

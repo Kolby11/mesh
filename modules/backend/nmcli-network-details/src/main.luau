@@ -27,7 +27,11 @@ local NOISE_DELAY_MS = 10000
 local NOISE = { Strength = true, LastSeen = true, LastScan = true, Bitrate = true }
 local subscription = nil
 local pending_ms = nil
-local HOTSPOT = "Hotspot"
+local HOTSPOT = "MESH Hotspot"
+-- The profile `nmcli device wifi hotspot` creates.
+local PLAIN_HOTSPOT = "Hotspot"
+local HOTSPOT_SECRET = "802-11-wireless-security.psk"
+local NOT_PERMITTED = "sending Wi-Fi passwords to nmcli is not permitted; review this module's permissions"
 local SAVED_KINDS = {
     ["802-11-wireless"] = "wifi", ["802-3-ethernet"] = "ethernet", vpn = "vpn", wireguard = "vpn",
 }
@@ -60,6 +64,38 @@ local function nmcli(args)
     return mesh.exec("nmcli", args)
 end
 
+local function is_hotspot(name)
+    return name == HOTSPOT or name == PLAIN_HOTSPOT
+end
+
+-- A passphrase goes through a pipe: every local user can read a process's
+-- arguments. Where only the older grants with the passphrase in the arguments
+-- are approved, `plain_args` keeps Wi-Fi working until the user reviews them.
+-- nmcli can repeat its input in its output, plain or escaped, so none of that
+-- text is returned.
+local function nmcli_with_secret(args, input, plain_args)
+    local result
+    if mesh.service.can_exec("nmcli", args, { stdin = true }) then
+        result = mesh.exec("nmcli", args, { stdin = input })
+    elseif plain_args and mesh.service.can_exec("nmcli", plain_args) then
+        log_warn("a Wi-Fi password is passed to nmcli in its arguments; approve this module's exec.stdin permissions")
+        result = mesh.exec("nmcli", plain_args)
+    else
+        return { success = false, stdout = "", stderr = NOT_PERMITTED }
+    end
+    local message = ""
+    if not result.success then
+        message = result.stderr:find("Secrets were required", 1, true) and "wrong password"
+            or "nmcli failed with code " .. tostring(result.code or "unknown")
+    end
+    return { success = result.success, stdout = "", stderr = message }
+end
+
+-- nmcli reads its secrets as one line.
+local function valid_secret(value)
+    return #value <= 128 and utf8.len(value) ~= nil and not value:find("%c")
+end
+
 local function safe_arg(value)
     return type(value) == "string" and value ~= "" and value:sub(1, 1) ~= "-" and #value <= 128
 end
@@ -86,13 +122,15 @@ local function number_of(text)
 end
 
 local function read_saved()
-    local saved, by_name = {}, {}
+    local saved, by_name, hotspot_active = {}, {}, false
     local result = nmcli({ "-t", "-e", "yes", "-f", "NAME,UUID,TYPE,AUTOCONNECT,ACTIVE", "connection", "show" })
-    if not result.success then return saved, by_name end
+    if not result.success then return saved, by_name, false end
     for line in (result.stdout or ""):gmatch("[^\n]+") do
         local f = split_terse(line)
         local kind = SAVED_KINDS[f[3] or ""]
-        if kind and f[1] ~= HOTSPOT then
+        if is_hotspot(f[1]) then
+            hotspot_active = hotspot_active or f[5] == "yes"
+        elseif kind then
             local entry = { name = f[1], uuid = f[2], kind = kind, autoconnect = f[4] == "yes", active = f[5] == "yes" }
             saved[#saved + 1] = entry
             by_name[entry.name] = entry
@@ -102,7 +140,7 @@ local function read_saved()
         if a.active ~= b.active then return a.active end
         return a.name:lower() < b.name:lower()
     end)
-    return saved, by_name
+    return saved, by_name, hotspot_active
 end
 
 -- Scan results come from NetworkManager's D-Bus properties: one call per
@@ -252,20 +290,9 @@ local function device_status()
     return devices
 end
 
-local function read_connection(networks, hotspot_device)
-    local empty = {
-        kind = "none", name = "", ssid = "", bssid = "", frequency_mhz = 0, channel = 0, band = "", security = "",
-        signal = 0, rate_mbps = 0, interface = "", mac = "", ip4 = "", gateway = "", dns = "", ip6 = "", mtu = 0, speed_mbps = 0,
-    }
-    local chosen = nil
-    for _, d in ipairs(device_status()) do
-        if d.state == "connected" and (d.kind == "ethernet" or d.kind == "wifi") then
-            if d.device ~= hotspot_device and (chosen == nil or d.kind == "ethernet") then chosen = d end
-        end
-    end
-    if not chosen then return empty end
-    local shown = mesh.exec("nmcli", { "-t", "-e", "no", "-f", "GENERAL.HWADDR,GENERAL.MTU,GENERAL.CONNECTION,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,IP6.ADDRESS,CAPABILITIES.SPEED", "device", "show", chosen.device })
-    if not shown.success then return empty end
+local function read_device(device)
+    local shown = nmcli({ "-t", "-e", "no", "-f", "GENERAL.HWADDR,GENERAL.MTU,GENERAL.CONNECTION,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,IP6.ADDRESS,CAPABILITIES.SPEED", "device", "show", device })
+    if not shown.success then return nil end
     local values, dns = {}, {}
     for line in (shown.stdout or ""):gmatch("[^\n]+") do
         local key, value = line:match("^([^:]+):(.*)$")
@@ -275,6 +302,28 @@ local function read_connection(networks, hotspot_device)
             elseif values[base] == nil then values[base] = value end
         end
     end
+    return values, dns
+end
+
+local function read_connection(networks)
+    local empty = {
+        kind = "none", name = "", ssid = "", bssid = "", frequency_mhz = 0, channel = 0, band = "", security = "",
+        signal = 0, rate_mbps = 0, interface = "", mac = "", ip4 = "", gateway = "", dns = "", ip6 = "", mtu = 0, speed_mbps = 0,
+    }
+    local connected = {}
+    for _, d in ipairs(device_status()) do
+        if d.state == "connected" and d.kind == "ethernet" then table.insert(connected, 1, d) end
+        if d.state == "connected" and d.kind == "wifi" then connected[#connected + 1] = d end
+    end
+    local chosen, values, dns = nil, nil, nil
+    for _, d in ipairs(connected) do
+        values, dns = read_device(d.device)
+        if values and not is_hotspot(values["GENERAL.CONNECTION"]) then
+            chosen = d
+            break
+        end
+    end
+    if not chosen then return empty end
     local connection = {
         kind = chosen.kind, name = values["GENERAL.CONNECTION"] or "", ssid = "", bssid = "", frequency_mhz = 0, channel = 0, band = "",
         security = "", signal = 0, rate_mbps = 0, interface = chosen.device, mac = values["GENERAL.HWADDR"] or "",
@@ -293,20 +342,11 @@ local function read_connection(networks, hotspot_device)
 end
 
 local function refresh()
-    local saved, by_name = read_saved()
+    local saved, by_name, hotspot_active = read_saved()
     local networks = read_networks(by_name)
-    local hotspot_device = nil
-    local hotspot_active = false
-    local listing = nmcli({ "-t", "-e", "yes", "-f", "NAME,DEVICE,ACTIVE", "connection", "show", "--active" })
-    if listing.success then
-        for line in (listing.stdout or ""):gmatch("[^\n]+") do
-            local f = split_terse(line)
-            if f[1] == HOTSPOT then hotspot_active = true; hotspot_device = f[2] end
-        end
-    end
     state = {
         available = true,
-        connection = read_connection(networks, hotspot_device),
+        connection = read_connection(networks),
         networks = networks,
         saved = saved,
         hotspot_active = hotspot_active,
@@ -338,11 +378,12 @@ local function refresh_scan()
 end
 
 local function finish(result)
+    local message = result.stderr
     if not result.success then
-        log_warn("nmcli failed: " .. (result.stderr or result.stdout or "unknown error"))
+        log_warn("nmcli failed: " .. message)
     end
     refresh()
-    return { ok = result.success, error = result.stderr }
+    return { ok = result.success, error = message }
 end
 
 local function subscribe()
@@ -434,8 +475,9 @@ function on_command_connect(self)
     ssid = escaped_address[ssid] or ssid
     local password = tostring(payload.password or "")
     if password ~= "" then
-        if password:sub(1, 1) == "-" then return { ok = false, error = "invalid password" } end
-        return finish(nmcli({ "device", "wifi", "connect", ssid, "password", password }))
+        if not valid_secret(password) then return { ok = false, error = "invalid password" } end
+        local plain = password:sub(1, 1) ~= "-" and { "device", "wifi", "connect", ssid, "password", password } or nil
+        return finish(nmcli_with_secret({ "--ask", "device", "wifi", "connect", ssid }, password .. "\n", plain))
     end
     return finish(nmcli({ "device", "wifi", "connect", ssid }))
 end
@@ -473,16 +515,35 @@ end
 function on_command_set_hotspot(self)
     local payload = mesh.service.payload()
     if payload.enabled ~= true then
-        return finish(nmcli({ "connection", "down", HOTSPOT }))
+        local down = nmcli({ "connection", "down", "id", HOTSPOT })
+        if not down.success then down = nmcli({ "connection", "down", "id", PLAIN_HOTSPOT }) end
+        return finish(down)
     end
     local ssid, password = payload.ssid, tostring(payload.password or "")
-    if not safe_arg(ssid) or #password < 8 or password:sub(1, 1) == "-" then
-        return { ok = false, error = "a name and a password of at least 8 characters are required" }
+    if not safe_arg(ssid) or #password < 8 or #password > 63 or password:find("[^ -~]") then
+        return { ok = false, error = "a name and a password of 8 to 63 ASCII characters are required" }
     end
     local wifi = nil
     for _, d in ipairs(device_status()) do
         if d.kind == "wifi" then wifi = d.device; break end
     end
     if not safe_arg(wifi) then return { ok = false, error = "no Wi-Fi device" } end
-    return finish(nmcli({ "device", "wifi", "hotspot", "ifname", wifi, "ssid", ssid, "password", password }))
+    local up = { "connection", "up", "id", HOTSPOT, "passwd-file", "/dev/stdin" }
+    if not mesh.service.can_exec("nmcli", up, { stdin = true }) then
+        local plain = password:sub(1, 1) ~= "-" and { "device", "wifi", "hotspot", "ifname", wifi, "ssid", ssid, "password", password } or nil
+        return finish(nmcli_with_secret(up, "", plain))
+    end
+    nmcli({ "connection", "delete", "id", HOTSPOT })
+    -- `psk-flags 2` keeps the passphrase out of the saved profile.
+    local added = nmcli({
+        "connection", "add", "type", "wifi", "ifname", wifi, "con-name", HOTSPOT, "autoconnect", "no", "ssid", ssid,
+        "802-11-wireless.mode", "ap", "ipv4.method", "shared", "ipv6.method", "disabled",
+        "802-11-wireless-security.key-mgmt", "wpa-psk", "802-11-wireless-security.proto", "rsn",
+        "802-11-wireless-security.pairwise", "ccmp", "802-11-wireless-security.group", "ccmp",
+        "802-11-wireless-security.psk-flags", "2",
+    })
+    if not added.success then return finish(added) end
+    -- The file format unescapes backslashes and trims spaces.
+    local escaped = password:gsub("[^%w]", function(c) return string.format("\\%03o", c:byte()) end)
+    return finish(nmcli_with_secret(up, HOTSPOT_SECRET .. ":" .. escaped .. "\n"))
 end

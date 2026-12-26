@@ -25,7 +25,7 @@ use std::process::ExitStatus;
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Sender};
 
-/// A helper to start with no input and piped output, in the shell's working
+/// A helper to start with piped output, in the shell's working
 /// directory and environment.
 pub(super) struct HelperCommand<'a> {
     pub(super) program: &'a str,
@@ -33,6 +33,8 @@ pub(super) struct HelperCommand<'a> {
     pub(super) args: &'a [String],
     /// One environment variable to set for the helper.
     pub(super) env: Option<(&'a str, &'a str)>,
+    /// Pipe the helper's input instead of leaving it empty.
+    pub(super) stdin: bool,
     /// Lead a new process group, so the helper's own children can be killed
     /// with it.
     pub(super) process_group: bool,
@@ -47,8 +49,10 @@ pub(super) struct Helper {
     process_group: bool,
 }
 
-/// The read ends of a helper's output.
+/// The shell's ends of a helper's pipes.
 pub(super) struct HelperOutput {
+    /// The write end of its input, when that is piped.
+    pub(super) stdin: Option<OwnedFd>,
     pub(super) stdout: OwnedFd,
     pub(super) stderr: OwnedFd,
 }
@@ -136,6 +140,7 @@ struct Image {
     /// through the shell.
     script_argv: CStringArray,
     envp: CStringArray,
+    stdin: bool,
     process_group: bool,
 }
 
@@ -202,17 +207,23 @@ impl Image {
             argv: CStringArray::new(argv),
             script_argv: CStringArray::new(script_argv),
             envp: CStringArray::new(envp),
+            stdin: command.stdin,
             process_group: command.process_group,
         })
     }
 
     fn spawn(&self) -> io::Result<(Helper, HelperOutput)> {
-        let stdin = OwnedFd::from(std::fs::File::open("/dev/null")?);
+        let (child_stdin, stdin) = if self.stdin {
+            let (read, write) = pipe()?;
+            (read, Some(write))
+        } else {
+            (std::fs::File::open("/dev/null")?.into(), None)
+        };
         let (stdout, child_stdout) = pipe()?;
         let (stderr, child_stderr) = pipe()?;
         let mut start = ChildStart {
             image: self,
-            stdin: stdin.as_raw_fd(),
+            stdin: child_stdin.as_raw_fd(),
             stdout: child_stdout.as_raw_fd(),
             stderr: child_stderr.as_raw_fd(),
             shell: std::process::id() as libc::pid_t,
@@ -256,7 +267,7 @@ impl Image {
             let _ = helper.wait();
             return Err(io::Error::from_raw_os_error(error));
         }
-        Ok((helper, HelperOutput { stdout, stderr }))
+        Ok((helper, HelperOutput { stdin, stdout, stderr }))
     }
 }
 
@@ -420,6 +431,7 @@ mod tests {
             argv0: "given-name",
             args: &args,
             env,
+            stdin: false,
             process_group: true,
         }
         .spawn()
@@ -456,7 +468,7 @@ mod tests {
     #[test]
     fn a_program_that_cannot_start_reports_why() {
         let missing = |program| {
-            HelperCommand { program, argv0: program, args: &[], env: None, process_group: false }
+            HelperCommand { program, argv0: program, args: &[], env: None, stdin: false, process_group: false }
                 .spawn()
                 .map(drop)
                 .unwrap_err()
@@ -482,7 +494,7 @@ mod tests {
     fn dropping_a_helper_kills_and_reaps_it() {
         let args = ["60".to_owned()];
         let (helper, _output) =
-            HelperCommand { program: "sleep", argv0: "sleep", args: &args, env: None, process_group: false }
+            HelperCommand { program: "sleep", argv0: "sleep", args: &args, env: None, stdin: false, process_group: false }
                 .spawn()
                 .unwrap();
         let pid = helper.pid;
@@ -513,7 +525,7 @@ mod tests {
                         return time;
                     }
                     let (mut helper, _output) = HelperCommand {
-                        program: "true", argv0: "true", args: &[], env: None, process_group: true,
+                        program: "true", argv0: "true", args: &[], env: None, stdin: false, process_group: true,
                     }
                     .spawn()
                     .unwrap();

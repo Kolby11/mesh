@@ -1133,6 +1133,7 @@ impl FrontendSurfaceComponent {
 
         let mut runtime = EmbeddedFrontendRuntime {
             module_id: component_id,
+            package_id: manifest.package.id.clone(),
             unpatchable_template_expressions:
                 mesh_core_frontend::collect_unpatchable_template_expressions(component),
             component_prop_binding_counts:

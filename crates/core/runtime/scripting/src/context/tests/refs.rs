@@ -70,7 +70,7 @@ end
 }
 
 #[test]
-fn refs_share_live_metrics_across_surface_component_contexts() {
+fn element_metrics_reach_only_the_context_they_were_published_to() {
     let surface_vm = SurfaceVm::new();
     let mut root = ScriptContext::new("@test/root", CapabilitySet::default()).unwrap();
     let mut child = ScriptContext::new("@test/child", CapabilitySet::default()).unwrap();
@@ -82,7 +82,7 @@ fn refs_share_live_metrics_across_surface_component_contexts() {
             r#"
 width = -1
 function measure()
-    width = refs.panel.width
+    width = refs.panel.present and refs.panel.width or 0
 end
 "#,
         )
@@ -92,8 +92,13 @@ end
         "panel": { "width": 280.0 }
     }));
     child.call_handler("measure", &[]).unwrap();
+    assert_eq!(child.state.get("width"), Some(serde_json::json!(0)));
 
-    assert_eq!(child.state.get("width"), Some(serde_json::json!(280)));
+    child.apply_element_metrics(&serde_json::json!({
+        "panel": { "width": 120.0 }
+    }));
+    child.call_handler("measure", &[]).unwrap();
+    assert_eq!(child.state.get("width"), Some(serde_json::json!(120)));
 }
 
 #[test]

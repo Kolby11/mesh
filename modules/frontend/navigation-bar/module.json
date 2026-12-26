@@ -18,12 +18,8 @@
         "@mesh/battery-widget": ">=0.1.0",
         "@mesh/settings-widget": ">=0.1.0"
       },
-      "interfaces": {
-        "mesh.settings": ">=1.0"
-      },
       "capabilities": [
-        "shell.surface",
-        "service.settings.read"
+        "shell.surface"
       ],
       "optionalCapabilities": [
         "locale.read"

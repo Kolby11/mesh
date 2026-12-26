@@ -43,7 +43,7 @@
         "capabilities": {
           "required": ["service.calendar.read"],
           "methods": { "refresh": ["service.calendar.read"] },
-          "permissions": { "service.calendar.read": "standard" }
+          "permissions": { "service.calendar.read": "elevated" }
         }
       }
     }

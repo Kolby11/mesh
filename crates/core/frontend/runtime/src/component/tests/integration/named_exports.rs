@@ -330,3 +330,81 @@ fn one_edit_can_add_a_prop_to_an_import_and_pass_it() {
     );
     assert!(component.reload_source().unwrap());
 }
+
+#[test]
+fn an_imported_module_reaches_only_its_own_elements() {
+    let probe = |names: [&str; 2]| {
+        let [other, own] = names;
+        format!(
+            "function probe()\n\
+                 other = refs.{other} ~= nil and refs.{other}.present and refs.{other}.value or \"absent\"\n\
+                 own = refs.{own}.value\n\
+                 refs.{other}.value = \"overwritten\"\n\
+             end"
+        )
+    };
+    let root = workspace(&format!(
+        r#"<template><column>
+  <input ref="host_field" value="host text" />
+  <Mixer />
+</column></template>
+<script lang="luau">
+local Mixer = require("@mesh/test-kit/mixer")
+other = ""
+own = ""
+{}
+</script>"#,
+        probe(["kit_secret", "host_field"])
+    ));
+    write(
+        root.path(),
+        "kit/src/mixer.mesh",
+        &format!(
+            r#"<template><column>
+  <password ref="kit_secret" />
+</column></template>
+<script lang="luau">
+other = ""
+own = ""
+function fill() refs.kit_secret.value = "hunter2" end
+{}
+</script>"#,
+            probe(["host_field", "kit_secret"])
+        ),
+    );
+    let mut component = mount(FrontendCatalog::from_modules(&modules(root.path()), None).unwrap());
+    let call = |component: &FrontendSurfaceComponent, module: &str, handler: &str| {
+        let mut runtimes = component.runtimes.lock().unwrap();
+        let runtime = runtimes
+            .values_mut()
+            .find(|runtime| runtime.package_id == module)
+            .expect("a component of the module is mounted");
+        runtime.script_ctx.call_handler(handler, &[]).unwrap();
+        ["other", "own"].map(|name| {
+            let value = runtime.script_ctx.state().get(name);
+            value.and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default()
+        })
+    };
+    let repaint = |component: &mut FrontendSurfaceComponent| {
+        component.apply_element_actions().unwrap();
+        component
+            .paint_raster(
+                &default_theme(),
+                SurfaceExtent::unpadded(240, 200),
+                &mut PixelBuffer::new(240, 200),
+                1.0,
+            )
+            .unwrap();
+    };
+    call(&component, KIT_ID, "fill");
+    repaint(&mut component);
+
+    assert_eq!(call(&component, KIT_ID, "probe"), ["absent", "hunter2"]);
+    component.apply_element_actions().unwrap();
+    assert!(!component.input_values.values().any(|value| value == "overwritten"));
+
+    // The surface composed the kit, so it may fill the field but not read it.
+    assert_eq!(call(&component, HOST_ID, "probe"), ["absent", "host text"]);
+    component.apply_element_actions().unwrap();
+    assert!(component.input_values.values().any(|value| value == "overwritten"));
+}

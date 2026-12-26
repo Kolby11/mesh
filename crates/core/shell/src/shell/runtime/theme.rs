@@ -592,7 +592,7 @@ impl Shell {
     pub(in crate::shell) fn sync_settings_service_state(
         &mut self,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
-        let namespaces = self.settings_store.to_value();
+        let namespaces = self.settings_store.public_value();
         let revision = self.control_plane_revision.as_string();
         let payload = serde_json::json!({
             "revision": revision.clone(),

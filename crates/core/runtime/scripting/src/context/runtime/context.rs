@@ -148,7 +148,8 @@ pub struct ScriptContext {
     /// Fingerprint of the last metrics snapshot published to the refs store;
     /// shell paints commonly repeat geometry across frames.
     pub(super) last_element_metrics_fingerprint: Option<u64>,
-    /// Rust-owned live element snapshots. Individual `refs.<name>` proxies
+    /// Rust-owned live element snapshots, for this context only: contexts of
+    /// one realm may see different elements. Individual `refs.<name>` proxies
     /// lower only their requested entry into Lua and cache it for this version.
     pub(super) shared_element_metrics: Arc<Mutex<ElementMetricsStore>>,
     pub(super) cached_self_table: Option<Table>,
@@ -220,7 +221,6 @@ impl ScriptContext {
         self.realm_policy = vm.policy();
         self.budget = self.realm_policy.new_context_budget();
         self.shell_effects = super::shell_api::ShellEffectQueue::new(self.budget.clone());
-        self.shared_element_metrics = Arc::clone(&vm.element_metrics);
     }
 
     pub(super) fn begin_callback(&self) -> ExecutionGuard {

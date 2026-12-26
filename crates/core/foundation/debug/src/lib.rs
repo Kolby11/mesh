@@ -627,6 +627,8 @@ pub struct BackendRuntimeEntry {
     pub failure_count: u64,
 }
 
+/// One service call. Its arguments and result are not kept: they belong to the
+/// caller and the provider, and every reader of the debug state would see them.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MethodCallEntry {
     pub call_id: u64,
@@ -636,7 +638,6 @@ pub struct MethodCallEntry {
     pub command: String,
     pub status: String,
     pub queued: bool,
-    pub result: Option<serde_json::Value>,
     pub error: Option<String>,
 }
 

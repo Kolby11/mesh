@@ -246,18 +246,31 @@ pub(super) fn is_denied_binding_key(key: &str, denylist: &HashSet<String>) -> bo
 /// forwarding closures and tables become read-through proxies, recursively,
 /// so the parent never holds the child's own function or table values. Every
 /// call or write through a wrapper runs `mark`, which flags the child for a
-/// state resync. Runs in an empty environment; its globals arrive as arguments.
+/// state resync. An interface proxy or a table of the child's `mesh` API reads
+/// as nil: both act with the child's grants, not the parent's. Runs in an empty environment; its globals arrive as arguments.
 const LIVE_BINDING_WRAPPER: &str = r#"
-local setmetatable, next, type, mark, invoke = ...
+local setmetatable, next, type, rawget, pack, unpack, mark, invoke, host = ...
 local wrap
+local function granted(value)
+  return type(value) == "table" and (host[value] or rawget(value, "__mesh_interface_proxy"))
+end
+local function results(...)
+  local values = pack(...)
+  for index = 1, values.n do
+    if granted(values[index]) then values[index] = nil end
+  end
+  return unpack(values, 1, values.n)
+end
 wrap = function(value)
   local kind = type(value)
   if kind == "function" then
     return function(...)
-      return invoke(value, ...)
+      return results(invoke(value, ...))
     end
   elseif kind ~= "table" then
     return value
+  elseif granted(value) then
+    return nil
   end
   return setmetatable({}, {
     __index = function(_, key) return wrap(value[key]) end,
@@ -287,8 +300,19 @@ pub(super) fn live_binding_wrapper(
     accessed: Arc<AtomicBool>,
     child_budget: ResourceBudget,
     realm_budget: ResourceBudget,
+    child_env: &Table,
 ) -> mlua::Result<Function> {
     let globals = lua.globals();
+    let host = lua.create_table()?;
+    if let LuaValue::Table(mesh) = child_env.raw_get("mesh")? {
+        for entry in mesh.pairs::<LuaValue, LuaValue>() {
+            if let (_, LuaValue::Table(api)) = entry? {
+                host.raw_set(api, true)?;
+            }
+        }
+        host.raw_set(mesh, true)?;
+    }
+    let table = globals.get::<Table>("table")?;
     let mark_accessed = Arc::clone(&accessed);
     let mark = lua.create_function(move |_, ()| {
         mark_accessed.store(true, Ordering::Release);
@@ -308,8 +332,12 @@ pub(super) fn live_binding_wrapper(
             globals.get::<Function>("setmetatable")?,
             globals.get::<Function>("next")?,
             globals.get::<Function>("type")?,
+            globals.get::<Function>("rawget")?,
+            table.get::<Function>("pack")?,
+            table.get::<Function>("unpack")?,
             mark,
             invoke,
+            host,
         ))
 }
 

@@ -5,8 +5,8 @@ use super::command::{
 };
 use super::event::BackendEventRegistry;
 use super::exec::{
-    EXEC_LOCALE_CAPABILITY, ExecLocale, ExecService, ExecutableCapabilityPolicy,
-    exec_denied_to_lua, missing_exec_capability, missing_exec_stream_capability, run_exec,
+    EXEC_LOCALE_CAPABILITY, ExecInput, ExecLocale, ExecOptions, ExecService, ExecutableCapabilityPolicy,
+    exec_denied_to_lua, run_exec,
 };
 use super::exec_stream::{
     StreamEvent, StreamEventKind, StreamHandle, StreamState, StreamStatus,
@@ -200,6 +200,22 @@ fn exec_locale_option(options: Option<&Table>, granted: bool) -> mlua::Result<Ex
         )));
     }
     ExecLocale::parse(&value).map_err(mlua::Error::external)
+}
+
+/// Read the options table of `mesh.exec`. The input's grant is checked with
+/// the command line, since `exec.stdin` names both.
+fn exec_options(options: Option<&Table>, locale_granted: bool) -> mlua::Result<ExecOptions> {
+    let stdin = options
+        .map(|options| options.get::<Option<mlua::String>>("stdin"))
+        .transpose()?
+        .flatten()
+        .map(|input| ExecInput::new(&input.as_bytes()))
+        .transpose()
+        .map_err(mlua::Error::external)?;
+    Ok(ExecOptions {
+        locale: exec_locale_option(options, locale_granted)?,
+        stdin,
+    })
 }
 
 /// The `fs.*` path grants of one access kind, with the home directory that
@@ -1762,8 +1778,11 @@ impl BackendScriptContext {
         service.set(
             "can_exec",
             self.lua_ref()?.create_function(
-                move |_lua, (program, args): (String, Vec<String>)| {
-                    Ok(executable_policy.allows(&program, &args))
+                move |_lua, (program, args, options): (String, Vec<String>, Option<Table>)| {
+                    let stdin = options.is_some_and(|options| {
+                        options.contains_key("stdin").unwrap_or(false)
+                    });
+                    Ok(executable_policy.allows(&program, &args, stdin))
                 },
             )?,
         )?;
@@ -1784,9 +1803,10 @@ impl BackendScriptContext {
             self.lua_ref()?.create_function(
                 move |lua, (program, args, options): (String, Vec<String>, Option<Table>)| {
                     require_started(&host_side_effects_enabled)?;
-                    let locale = exec_locale_option(options.as_ref(), locale_granted)?;
+                    let options = exec_options(options.as_ref(), locale_granted)?;
+                    let stdin = options.stdin.is_some();
                     if let Some(required) =
-                        missing_exec_capability(&executable_policy, &program, &args)
+                        executable_policy.missing_capability(&program, &args, stdin)
                     {
                         tracing::warn!(
                             module_id = %module_id,
@@ -1798,13 +1818,13 @@ impl BackendScriptContext {
                     }
 
                     let launch_program =
-                        executable_policy.canonical_launch_program(&program, &args);
+                        executable_policy.canonical_launch_program(&program, &args, stdin);
                     run_exec(
                         lua,
                         launch_program.as_deref().unwrap_or(&program),
                         &program,
                         &args,
-                        &locale,
+                        &options,
                         &exec,
                     )
                 },
@@ -1845,15 +1865,16 @@ impl BackendScriptContext {
         let started = Arc::clone(&self.host_side_effects_enabled);
         let start = self.lua_ref()?.create_function(move |lua, (program, args, options): (String, Vec<String>, Option<Table>)| {
             require_started(&started)?;
-            let locale = exec_locale_option(options.as_ref(), locale_granted)?;
-            if let Some(required) = missing_exec_capability(&policy, &program, &args) {
+            let options = exec_options(options.as_ref(), locale_granted)?;
+            let stdin = options.stdin.is_some();
+            if let Some(required) = policy.missing_capability(&program, &args, stdin) {
                 return super::task_io::TaskIo::ready(lua, serde_json::json!({
                     "success": false, "stdout": "", "stderr": format!("denied mesh.exec(\"{program}\") without {required} or exec.command")
                 }), resources.clone());
             }
-            let launch = policy.canonical_launch_program(&program, &args).unwrap_or_else(|| program.clone());
+            let launch = policy.canonical_launch_program(&program, &args, stdin).unwrap_or_else(|| program.clone());
             let exec = exec.clone();
-            owner.spawn(lua, resources.clone(), move || super::exec::run_exec_json(&launch, &program, &args, &locale, &exec))
+            owner.spawn(lua, resources.clone(), move || super::exec::run_exec_json(&launch, &program, &args, &options, &exec))
         })?;
         mesh.set(
             "exec",
@@ -1869,9 +1890,16 @@ impl BackendScriptContext {
             self.lua_ref()?.create_function(
                 move |_lua, (program, args, options): (String, Vec<String>, Option<Table>)| {
                     require_started(&host_side_effects_enabled)?;
+                    if let Some(options) = &options
+                        && options.contains_key("stdin")?
+                    {
+                        return Err(mlua::Error::runtime(
+                            "mesh.exec_stream has no stdin option; use mesh.exec",
+                        ));
+                    }
                     let locale = exec_locale_option(options.as_ref(), locale_granted)?;
                     if let Some(required) =
-                        missing_exec_stream_capability(&executable_policy, &program, &args)
+                        executable_policy.missing_capability(&program, &args, false)
                     {
                         tracing::warn!(
                             module_id = %module_id,
@@ -1882,7 +1910,7 @@ impl BackendScriptContext {
                         return Ok(LuaValue::Boolean(false));
                     }
                     let launch_program = executable_policy
-                        .canonical_launch_program(&program, &args)
+                        .canonical_launch_program(&program, &args, false)
                         .unwrap_or_else(|| program.clone());
                     match spawn_stream_with_launch_program(
                         &streams,

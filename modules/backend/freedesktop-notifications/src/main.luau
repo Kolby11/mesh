@@ -54,6 +54,21 @@ local function plain(field)
     return field
 end
 
+-- Any local app can send megabytes, which every notification view would lay out.
+local MAX_SUMMARY, MAX_BODY, MAX_ACTIONS = 512, 8192, 16
+
+local function bounded(text, limit)
+    text = tostring(text or "")
+    if #text <= limit then return text end
+    text = text:sub(1, limit)
+    -- The cut can land inside a multi-byte character.
+    for _ = 1, 3 do
+        if utf8.len(text) then break end
+        text = text:sub(1, -2)
+    end
+    return text .. "…"
+end
+
 local ENTITIES = { amp = "&", lt = "<", gt = ">", quot = "\"", apos = "'" }
 
 local function strip_markup(text)
@@ -131,7 +146,7 @@ end
 
 local function notify(args)
     expire_snooze()
-    local app_name = plain(args[1]) or ""
+    local app_name = bounded(plain(args[1]), MAX_SUMMARY)
     local replaces = plain(args[2]) or 0
     local app_icon = plain(args[3]) or ""
     local summary = plain(args[4]) or ""
@@ -148,8 +163,8 @@ local function notify(args)
     end
 
     local actions = {}
-    for index = 1, #raw_actions - 1, 2 do
-        actions[#actions + 1] = { key = tostring(raw_actions[index]), label = tostring(raw_actions[index + 1]) }
+    for index = 1, math.min(#raw_actions - 1, MAX_ACTIONS * 2), 2 do
+        actions[#actions + 1] = { key = tostring(raw_actions[index]), label = bounded(raw_actions[index + 1], MAX_SUMMARY) }
     end
 
     local urgency = tonumber(plain(hints.urgency)) or 1
@@ -170,8 +185,8 @@ local function notify(args)
         app_icon = tostring(icon),
         image = image,
         image_data = image_data(hints),
-        summary = strip_markup(summary),
-        body = strip_markup(body),
+        summary = strip_markup(bounded(summary, MAX_SUMMARY)),
+        body = strip_markup(bounded(body, MAX_BODY)),
         urgency = urgency,
         actions = actions,
         time = os.time(),

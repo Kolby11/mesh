@@ -123,7 +123,6 @@ pub const BUILTIN_CAPABILITIES: &[(&str, PrivilegeLevel)] = &[
     ("service.brightness.read", PrivilegeLevel::Standard),
     ("service.bluetooth.read", PrivilegeLevel::Standard),
     ("service.composition.read", PrivilegeLevel::Standard),
-    ("service.debug.read", PrivilegeLevel::Standard),
     ("service.device.read", PrivilegeLevel::Standard),
     ("service.diagnostics.read", PrivilegeLevel::Standard),
     ("service.keybinds.read", PrivilegeLevel::Standard),
@@ -148,6 +147,7 @@ pub const BUILTIN_CAPABILITIES: &[(&str, PrivilegeLevel)] = &[
     ("service.bluetooth.control", PrivilegeLevel::Elevated),
     ("service.composition.control", PrivilegeLevel::Elevated),
     ("service.debug.control", PrivilegeLevel::Elevated),
+    ("service.debug.read", PrivilegeLevel::Elevated),
     ("service.diagnostics.control", PrivilegeLevel::Elevated),
     ("service.keybinds.control", PrivilegeLevel::Elevated),
     ("service.media.control", PrivilegeLevel::Elevated),
@@ -246,6 +246,9 @@ impl CapabilityCatalog {
         if id.starts_with("exec.argv:") && parse_exec_argv_capability(id).is_some() {
             return Some(PrivilegeLevel::High);
         }
+        if parse_exec_stdin_capability(id).is_some() {
+            return Some(PrivilegeLevel::High);
+        }
         if let Some(grant) = parse_dbus_call_capability(id) {
             return Some(if grant.system {
                 PrivilegeLevel::High
@@ -283,6 +286,15 @@ impl CapabilityCatalog {
     pub fn validate(&self, id: &str) -> Result<PrivilegeLevel, CapabilityPolicyError> {
         if let Some((program, arguments)) = parse_exec_argv_capability(id)
             && let Some(reason) = exec_argv_grant_error(&program, arguments.as_deref())
+        {
+            return Err(CapabilityPolicyError::UnsafeExecGrant {
+                module_id: String::new(),
+                capability: id.to_string(),
+                reason,
+            });
+        }
+        if let Some((program, arguments)) = parse_exec_stdin_capability(id)
+            && let Some(reason) = exec_stdin_grant_error(&program, &arguments)
         {
             return Err(CapabilityPolicyError::UnsafeExecGrant {
                 module_id: String::new(),
@@ -346,6 +358,18 @@ pub fn parse_exec_argv_capability(value: &str) -> Option<(String, Option<Vec<Str
     Some((program.to_string(), arguments))
 }
 
+/// Split an `exec.stdin:<program>:<json-args>` grant: running that command
+/// line with bytes the module writes to its standard input. Unlike
+/// `exec.argv`, the argument list cannot be left open.
+pub fn parse_exec_stdin_capability(value: &str) -> Option<(String, Vec<String>)> {
+    let specification = value.strip_prefix("exec.stdin:")?;
+    let (program, arguments) = specification.split_once(':')?;
+    if program.is_empty() || program.contains('\0') {
+        return None;
+    }
+    Some((program.to_string(), serde_json::from_str(arguments).ok()?))
+}
+
 /// A `dbus.call:<bus>:<destination>:<interface>` grant: method calls on one
 /// interface, at one bus name or (`*`) at any name on that bus.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -406,6 +430,10 @@ pub fn describe_capability(id: &str) -> String {
             Some(arguments) if arguments.is_empty() => format!("run `{program}`"),
             Some(arguments) => format!("run `{program} {}`", arguments.join(" ")),
         };
+    }
+    if let Some((program, arguments)) = parse_exec_stdin_capability(id) {
+        let command = [vec![program], arguments].concat().join(" ");
+        return format!("run `{command}` and send it input");
     }
     if let Some(grant) = parse_dbus_read_capability(id) {
         return format!(
@@ -803,22 +831,40 @@ const EXEC_INTERPRETERS: &[&str] = &[
 ];
 const EXEC_INTERPRETER_PREFIXES: &[&str] = &["python", "perl", "ruby", "lua", "node", "php"];
 
+fn interprets_code(program: &str) -> bool {
+    EXEC_SHELLS.contains(&program)
+        || EXEC_INTERPRETERS.contains(&program)
+        || EXEC_INTERPRETER_PREFIXES
+            .iter()
+            .any(|prefix| program.starts_with(prefix))
+}
+
+fn program_name(program: &str) -> &str {
+    std::path::Path::new(program)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(program)
+}
+
+/// Why an `exec.stdin` grant is too broad to accept, or `None` when it is
+/// acceptable. A program that interprets code may read it from its input, so
+/// it cannot be granted input whatever its arguments are.
+pub fn exec_stdin_grant_error(program: &str, arguments: &[String]) -> Option<String> {
+    let name = program_name(program);
+    if interprets_code(name) {
+        return Some(format!("{name} interprets code; it cannot be sent input"));
+    }
+    exec_argv_grant_error(program, Some(arguments))
+}
+
 /// Why an `exec.argv` grant is too broad to accept, or `None` when it is
 /// acceptable. A grant is rejected when a wildcard reaches code: any wildcard
 /// for an interpreter, or for a shell anything but whole-argument `*`
 /// positional values after an exact `-c` script.
 pub fn exec_argv_grant_error(program: &str, arguments: Option<&[String]>) -> Option<String> {
-    let name = std::path::Path::new(program)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or(program);
+    let name = program_name(program);
     let shell = EXEC_SHELLS.contains(&name);
-    let interpreter = shell
-        || EXEC_INTERPRETERS.contains(&name)
-        || EXEC_INTERPRETER_PREFIXES
-            .iter()
-            .any(|prefix| name.starts_with(prefix));
-    if !interpreter {
+    if !interprets_code(name) {
         return None;
     }
     let Some(arguments) = arguments else {
@@ -1137,6 +1183,7 @@ mod tests {
             ("exec.command", "run any command"),
             ("exec.argv:wpctl:[\"status\"]", "run `wpctl status`"),
             ("exec.argv:curl:*", "run `curl` with any arguments"),
+            ("exec.stdin:nmcli:[\"--ask\"]", "run `nmcli --ask` and send it input"),
             ("service.power.read", "read power status"),
             ("service.audio.control", "control audio"),
             ("service.notifications.post", "notifications: post"),
@@ -1523,6 +1570,38 @@ mod tests {
     }
 
     #[test]
+    fn exec_stdin_grants_name_their_arguments_and_never_reach_an_interpreter() {
+        let catalog = CapabilityCatalog::builtin();
+        assert_eq!(
+            catalog.validate("exec.stdin:nmcli:[\"--ask\",\"device\",\"wifi\",\"connect\",\"*\"]"),
+            Ok(PrivilegeLevel::High)
+        );
+        for interpreter in [
+            "exec.stdin:sh:[]",
+            "exec.stdin:sh:[\"-c\",\"cat\"]",
+            "exec.stdin:/usr/bin/python3.12:[\"-\"]",
+            "exec.stdin:env:[\"true\"]",
+        ] {
+            assert!(
+                matches!(
+                    catalog.validate(interpreter),
+                    Err(CapabilityPolicyError::UnsafeExecGrant { .. })
+                ),
+                "{interpreter}"
+            );
+        }
+        for malformed in ["exec.stdin:nmcli:*", "exec.stdin:nmcli", "exec.stdin"] {
+            assert!(
+                matches!(
+                    catalog.validate(malformed),
+                    Err(CapabilityPolicyError::UnknownCapability { .. })
+                ),
+                "{malformed}"
+            );
+        }
+    }
+
+    #[test]
     fn unknown_capabilities_fail_closed() {
         assert_eq!(
             CapabilityCatalog::builtin().validate("exec.wpctl"),
@@ -1707,7 +1786,7 @@ mod tests {
         let catalog = CapabilityCatalog::builtin();
         assert_eq!(
             catalog.validate("service.debug.read"),
-            Ok(PrivilegeLevel::Standard)
+            Ok(PrivilegeLevel::Elevated)
         );
         assert_eq!(
             catalog.validate("service.debug.control"),

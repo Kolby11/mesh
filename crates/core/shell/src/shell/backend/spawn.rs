@@ -344,7 +344,6 @@ impl Shell {
                             interface = bridge_interface.as_str(),
                             provider_id = bridge_provider_id.as_str(),
                             event = name.as_str(),
-                            payload = %payload,
                             "backend interface event"
                         );
                         ShellMessage::BackendInterfaceEvent {

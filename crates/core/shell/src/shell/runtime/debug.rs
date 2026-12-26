@@ -946,7 +946,7 @@ impl Shell {
                     .collect::<Vec<_>>();
                 let settings_values = self
                     .settings_store
-                    .namespace(&module.id)
+                    .public_namespace(&module.id)
                     .pointer("/props/global")
                     .cloned()
                     .unwrap_or_else(|| serde_json::json!({}));
@@ -960,7 +960,7 @@ impl Shell {
                 settings_instances.dedup();
                 let settings_instance_values = self
                     .settings_store
-                    .namespace(&module.id)
+                    .public_namespace(&module.id)
                     .pointer("/props/instances")
                     .cloned()
                     .unwrap_or_else(|| serde_json::json!({}));
@@ -1279,7 +1279,6 @@ impl Shell {
             entry.provider_id = Some(provider_id);
             entry.status = terminal_status;
             entry.queued = false;
-            entry.result = Some(result);
             entry.error = error;
             return;
         }
@@ -1291,7 +1290,6 @@ impl Shell {
             command,
             status: terminal_status,
             queued: false,
-            result: Some(result),
             error,
         });
     }
