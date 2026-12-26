@@ -251,6 +251,7 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
                 ("namespaces", "object"),
                 ("layout", "object"),
                 ("outputs", "object"),
+                ("auth_agent", "object"),
             ],
             &[
                 (
@@ -286,6 +287,7 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
                     "set_output_preference",
                     &[("key", "string"), ("value", "string?"), ("scope", "string?")],
                 ),
+                ("set_auth_agent_enabled", &[("enabled", "boolean")]),
             ],
         ),
     );
@@ -440,13 +442,49 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
             ("fallback", "boolean"),
             ("user", "object"),
         ],
-        &[("lock", &[]), ("authenticate", &[("password", "string")])],
+        &[("lock", &[]), ("authenticate", &[])],
     );
     session_lock_contract.capabilities.methods.insert(
         "authenticate".into(),
         vec![SESSION_LOCK_AUTHENTICATE_CAPABILITY.into()],
     );
     register_builtin_contract(&mut builtin_interface_catalog, session_lock_contract);
+    let mut auth_agent_contract = builtin_contract(
+        AUTH_AGENT_INTERFACE,
+        &[
+            ("available", "boolean"),
+            ("status", "string"),
+            ("reason", "string?"),
+            ("active", "boolean"),
+            ("request", "object"),
+            ("phase", "string"),
+            ("ready", "boolean"),
+            ("prompt", "string"),
+            ("echo", "boolean"),
+            ("info", "string"),
+            ("error", "string?"),
+            ("error_message", "string"),
+            ("failures", "int"),
+            ("attempts_left", "int"),
+            ("retry_after_ms", "int"),
+            ("queued", "int"),
+            ("caps_lock", "boolean"),
+            ("keyboard_layout", "string"),
+        ],
+        &[
+            ("submit", &[]),
+            ("respond", &[("text", "string")]),
+            ("choose_identity", &[("uid", "int")]),
+            ("cancel", &[]),
+        ],
+    );
+    for method in ["submit", "respond", "choose_identity", "cancel"] {
+        auth_agent_contract
+            .capabilities
+            .methods
+            .insert(method.into(), vec![AUTH_AGENT_RESPOND_CAPABILITY.into()]);
+    }
+    register_builtin_contract(&mut builtin_interface_catalog, auth_agent_contract);
     builtin_interface_catalog
 }
 
@@ -461,5 +499,11 @@ pub const PACKAGES_INTERFACE_VERSION: &str = "1.3";
 /// The core session-lock service: lock state, authentication and backoff.
 /// See `docs/spec/01-module-system.md` §5.4.
 pub const SESSION_LOCK_INTERFACE: &str = "mesh.session-lock";
-/// Required to submit a password; `lock` needs `service.session-lock.control`.
+/// Required to submit the typed password; `lock` needs `service.session-lock.control`.
 pub const SESSION_LOCK_AUTHENTICATE_CAPABILITY: &str = "service.session-lock.authenticate";
+
+/// The core authentication agent: what a program asks polkit for, and the
+/// dialog's answers. See `docs/spec/01-module-system.md` §5.4.
+pub const AUTH_AGENT_INTERFACE: &str = "mesh.auth-agent";
+/// Required to draw the dialog and to call any `mesh.auth-agent` method.
+pub const AUTH_AGENT_RESPOND_CAPABILITY: &str = "service.auth-agent.respond";

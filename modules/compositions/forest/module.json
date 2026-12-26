@@ -25,6 +25,7 @@
         "@mesh/window-switcher": ">=0.1.0",
         "@mesh/cheatsheet": ">=0.1.0",
         "@mesh/glass-power": ">=0.1.0",
+        "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0",
         "@mesh/hyprland-config": ">=0.1.0",
         "@mesh/compact-bar": ">=0.1.0",
@@ -92,6 +93,11 @@
         },
         "@mesh/glass-power#default": {
           "module": "@mesh/glass-power",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/auth-prompt#default": {
+          "module": "@mesh/auth-prompt",
           "entrypoint": "main",
           "active": true
         },

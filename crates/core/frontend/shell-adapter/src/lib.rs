@@ -747,6 +747,10 @@ pub enum CoreRequest {
         value: Option<String>,
         scope: Option<String>,
     },
+    /// Set `shell.auth_agent.enabled` in the shared settings.
+    SetAuthAgentEnabled {
+        enabled: bool,
+    },
     /// Atomically replace one author-declared customizable slot list.
     ApplyNodeSlot {
         profile_id: String,
@@ -809,22 +813,22 @@ pub enum CoreRequest {
     },
     /// Ask the session-lock authority to lock the session.
     LockSession,
-    /// Check a password against the session-lock authority. The secret is
-    /// redacted from `Debug` and zeroed on drop.
-    AuthenticateSession {
-        secret: SessionSecret,
-    },
+    /// Check the password typed into the lock UI. The session-lock authority
+    /// holds it; no request or script ever carries it.
+    AuthenticateSession,
     Shutdown,
     /// Shut down, then start the MESH binary on disk in this process's
     /// place. Sent only for a user's request.
     RestartShell,
 }
 
-/// A password on its way to the session-lock authority.
+/// A password the core holds for the session lock or the authentication
+/// agent.
 ///
 /// `Debug` never prints it, and every owned copy overwrites its bytes when
-/// dropped. Copies made before it reached core (script strings, JSON payloads)
-/// are outside this guarantee.
+/// dropped. The input events it was assembled from are wiped by the shell's
+/// router; the compositor connection's own buffers are outside this
+/// guarantee.
 #[derive(Clone, Default)]
 pub struct SessionSecret(Vec<u8>);
 
@@ -836,6 +840,11 @@ impl SessionSecret {
     /// Take ownership of `secret`'s buffer, so it is wiped on drop.
     pub fn from_string(secret: String) -> Self {
         Self(secret.into_bytes())
+    }
+
+    /// Take ownership of `secret`'s buffer, so it is wiped on drop.
+    pub fn from_bytes(secret: Vec<u8>) -> Self {
+        Self(secret)
     }
 
     pub fn as_bytes(&self) -> &[u8] {
@@ -921,8 +930,6 @@ mod session_secret_tests {
     fn debug_never_prints_the_secret() {
         let secret = SessionSecret::new("hunter2");
         assert!(!format!("{secret:?}").contains("hunter2"));
-        let request = super::CoreRequest::AuthenticateSession { secret };
-        assert!(!format!("{request:?}").contains("hunter2"));
     }
 
     #[test]
@@ -2141,6 +2148,21 @@ pub trait ShellComponent: Send {
     /// The surface was focused from the keyboard with no pointer involved:
     /// focus its first Tab stop, with a ring, unless something is focused.
     fn receive_keyboard_entry(&mut self) {}
+    /// Whether this root declares `mesh.surface.role: "auth-prompt"`, the
+    /// dialog only the authentication agent shows.
+    fn is_auth_prompt(&self) -> bool {
+        false
+    }
+    /// Fill this component's password field with one placeholder per
+    /// character the core holds for it, as if typed, so scripts learn the
+    /// length and never the text. `None` when no password field is laid out
+    /// yet; the caller asks again.
+    fn set_secret_length(
+        &mut self,
+        _characters: usize,
+    ) -> Result<Option<Vec<CoreRequest>>, ComponentError> {
+        Ok(None)
+    }
     /// Record that `trigger_key` activated the popover at `popover_surface`.
     fn register_popover_trigger(&mut self, _trigger_key: String, _popover_surface: SurfaceId) {}
     /// Drop a previously-registered popover trigger when the popover hides.
@@ -2490,6 +2512,7 @@ pub trait ShellComponent: Send {
 
 mod builtin_contracts;
 pub use builtin_contracts::{
-    PACKAGES_INTERFACE, PACKAGES_INTERFACE_VERSION, SESSION_LOCK_AUTHENTICATE_CAPABILITY,
-    SESSION_LOCK_INTERFACE, builtin_interface_catalog,
+    AUTH_AGENT_INTERFACE, AUTH_AGENT_RESPOND_CAPABILITY, PACKAGES_INTERFACE,
+    PACKAGES_INTERFACE_VERSION, SESSION_LOCK_AUTHENTICATE_CAPABILITY, SESSION_LOCK_INTERFACE,
+    builtin_interface_catalog,
 };

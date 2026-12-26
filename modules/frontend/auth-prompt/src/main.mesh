@@ -1,0 +1,418 @@
+<template>
+    <box class="scrim">
+        <column class="card" class:card-shake={shaking} role="dialog" aria-modal="true" aria-label={t("auth.title")} aria-description={request.message or ""}>
+            <row class="head">
+                <box class="badge" aria-hidden="true"><icon class="badge-glyph" name="lock" size="22" /></box>
+                <column class="heading">
+                    <text class="title">{t("auth.title")}</text>
+                    <text class="message">{request.message or ""}</text>
+                </column>
+            </row>
+
+            <column class="facts">
+                <column class="fact">
+                    <text class="fact-name">{t("auth.program")}</text>
+                    <text class="fact-value program">{programName()}</text>
+                    <text class="fact-detail" hidden={programDetail() == ""}>{programDetail()}</text>
+                </column>
+                {#if command() ~= ""}
+                    <column class="fact">
+                        <text class="fact-name">{t("auth.command")}</text>
+                        <text class="fact-value command">{command()}</text>
+                    </column>
+                {/if}
+                <column class="fact">
+                    <text class="fact-name">{t("auth.action")}</text>
+                    <text class="fact-value action-id">{request.action_id or ""}</text>
+                </column>
+            </column>
+
+            {#if #identities > 1}
+                <column class="people">
+                    <text class="fact-name" aria-hidden="true">{t("auth.as")}</text>
+                    <row class="people-list" role="radiogroup" aria-label={t("auth.as")}>
+                        {#for person in identities key={person.uid}}
+                            <button class="person" class:person-active={person.active} role="radio" aria-checked={person.active} disabled={busy()} onclick={onIdentity(person.uid)}>
+                                <text class="person-name">{person.label}</text>
+                            </button>
+                        {/for}
+                    </row>
+                </column>
+            {/if}
+
+            <column class="answer">
+                <text class="fact-name" aria-hidden="true">{promptLabel()}</text>
+                {#if echo}
+                    <input class="field" ref="answer" value={typed} oninput={onInput} onkeydown={onAnswerKey} aria-label={promptLabel()} />
+                {:else}
+                    <password class="field" class:field-error={problem() ~= ""} ref="field" autofocus="true" value={typed} oninput={onInput} aria-label={promptLabel()} />
+                {/if}
+            </column>
+
+            {#if auth.caps_lock and not echo}
+                <row class="caps" role="status">
+                    <icon name="dialog-warning" size="16" />
+                    <text class="caps-text">{t("auth.caps")}</text>
+                </row>
+            {/if}
+            <text class="note" hidden={(auth.info or "") == ""} role="status">{auth.info or ""}</text>
+            <text class="problem" role="alert" aria-live="assertive" hidden={problem() == ""}>{problem()}</text>
+
+            <row class="actions">
+                <text class="status" role="status" aria-live="polite">{status()}</text>
+                <button class="button" ref="cancel" onclick={cancel}>
+                    <text class="button-label">{t("auth.cancel")}</text>
+                </button>
+                <button class="button button-primary" ref="confirm" onclick={submit} disabled={busy() or typed == "" or wait_seconds > 0}>
+                    <text class="button-label">{t("auth.confirm")}</text>
+                </button>
+            </row>
+        </column>
+    </box>
+</template>
+
+<script lang="luau">
+local auth = require("mesh.auth-agent")
+
+local SHAKE_MS = 420
+
+-- The last request stays drawn while the dialog animates out.
+request = {}
+identities = {}
+echo = false
+-- For a password, one dot per typed character: the shell keeps the text
+-- itself. For a visible answer, the text.
+typed = ""
+shaking = false
+wait_seconds = 0
+
+local shown_prompt = ""
+local seen_failures = 0
+local shake_generation = 0
+local wait_generation = 0
+
+local function shake()
+    shake_generation += 1
+    local generation = shake_generation
+    shaking = true
+    task.delay(SHAKE_MS, function()
+        if generation == shake_generation then shaking = false end
+    end)
+end
+
+effect(function()
+    if not auth.active then return end
+    request = auth.request
+    local people = {}
+    for _, person in ipairs(request.identities or {}) do
+        local label = person.name
+        if person.real_name ~= "" and person.real_name ~= person.name then
+            label = person.real_name .. " (" .. person.name .. ")"
+        end
+        people[#people + 1] = { uid = person.uid, label = label, active = person.uid == request.identity }
+    end
+    identities = people
+end)
+
+-- A visible answer belongs to the prompt it was typed for.
+effect(function()
+    if not auth.active then return end
+    local prompt = tostring(auth.request.id) .. auth.phase .. auth.prompt
+    if prompt == shown_prompt then return end
+    shown_prompt = prompt
+    if auth.echo or echo then typed = "" end
+    echo = auth.echo
+end)
+
+-- The field is never disabled: that would hand focus to Cancel, where the next
+-- Enter dismisses the request. The shell takes no text until PAM asks.
+effect(function()
+    if auth.phase ~= "prompt" then return end
+    local field = echo and refs.answer or refs.field
+    if field.present then field:focus() end
+end)
+
+effect(function()
+    local failures = auth.failures or 0
+    if failures > seen_failures then shake() end
+    seen_failures = failures
+end)
+
+-- The core publishes the wait once; count it down locally.
+effect(function()
+    local ms = auth.retry_after_ms or 0
+    wait_generation += 1
+    local generation = wait_generation
+    local left = math.ceil(ms / 1000)
+    wait_seconds = left
+    if left <= 0 then return end
+    -- Reading `wait_seconds` here would make the effect restart on each tick.
+    task.spawn(function()
+        while left > 0 do
+            task.sleep(1000)
+            if generation ~= wait_generation then return end
+            left -= 1
+            wait_seconds = left
+        end
+    end)
+end)
+
+function busy()
+    return auth.phase ~= "prompt"
+end
+
+function programName()
+    local program = request.program or {}
+    if (program.name or "") ~= "" then return program.name end
+    return t("auth.program.unknown")
+end
+
+function programDetail()
+    local program = request.program or {}
+    local parts = {}
+    if (program.path or "") ~= "" then parts[#parts + 1] = program.path end
+    if type(program.pid) == "number" then
+        parts[#parts + 1] = t("auth.program.pid", { pid = string.format("%d", program.pid) })
+    end
+    return table.concat(parts, ", ")
+end
+
+function command()
+    local details = request.details or {}
+    return details.command_line or details.program or ""
+end
+
+-- PAM's own password prompt names nobody and is seldom translated.
+function promptLabel()
+    local prompt = auth.prompt or ""
+    if echo or (prompt ~= "" and not string.match(prompt, "^[Pp]assword:?%s*$")) then return prompt end
+    for _, person in ipairs(identities) do
+        if person.active then return t("auth.password.for", { name = person.label }) end
+    end
+    return t("auth.password")
+end
+
+function problem()
+    local text = ""
+    if auth.error == "wrong_password" then
+        text = auth.attempts_left == 1 and t("auth.wrong") .. " " .. t("auth.last") or t("auth.wrong")
+    end
+    if (auth.error_message or "") ~= "" then
+        text = text == "" and auth.error_message or text .. " " .. auth.error_message
+    end
+    return text
+end
+
+function status()
+    if auth.phase == "checking" then return t("auth.checking") end
+    if auth.phase == "starting" then return t("auth.starting") end
+    if wait_seconds > 0 then return t("auth.wait", { seconds = tostring(wait_seconds) }) end
+    if auth.queued == 1 then return t("auth.queued.one") end
+    if (auth.queued or 0) > 1 then return t("auth.queued", { count = tostring(auth.queued) }) end
+    return ""
+end
+
+function onInput(event)
+    typed = tostring(type(event) == "table" and event.value or event or "")
+end
+
+function onIdentity(uid)
+    auth.choose_identity(uid)
+end
+
+function submit()
+    if busy() or typed == "" or wait_seconds > 0 then return end
+    if echo then auth.respond(typed) else auth.submit() end
+end
+
+-- The shell submits the password field itself.
+function onAnswerKey(event)
+    if event.key == "Enter" then submit() end
+end
+
+function cancel()
+    auth.cancel()
+end
+</script>
+
+<style>
+    .scrim {
+        width: 100%;
+        height: 100%;
+        exclusive-zone: ignore;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        background: var(--auth-scrim);
+        animation: auth-fade var(--animation-duration-short) var(--animation-curves-bezier-standard) both;
+    }
+
+    .card {
+        width: var(--auth-width);
+        max-width: 100%;
+        max-height: 100%;
+        overflow-y: auto;
+        gap: 14px;
+        padding: var(--overlay-dialog-padding);
+        border: var(--overlay-border-width) solid var(--overlay-border);
+        border-radius: var(--overlay-radius);
+        background: var(--overlay-surface);
+        backdrop-filter: var(--overlay-backdrop);
+        box-shadow: var(--overlay-shadow);
+        color: var(--overlay-text);
+        font-family: var(--overlay-font);
+        transform: translate(0px, 0px);
+    }
+
+    .card-shake { animation: auth-shake 420ms var(--animation-curves-bezier-standard); }
+
+    .head { width: 100%; gap: 14px; align-items: flex-start; }
+
+    .badge {
+        width: 44px;
+        height: 44px;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: var(--overlay-button-radius);
+        background: var(--auth-icon-surface);
+        color: var(--auth-icon-text);
+    }
+
+    .badge-glyph { color: var(--auth-icon-text); }
+
+    .heading { flex: 1; min-width: 0; gap: 4px; }
+
+    .title {
+        width: 100%;
+        height: auto;
+        font-family: var(--overlay-title-font);
+        font-size: var(--overlay-title-size);
+        font-weight: var(--overlay-title-weight);
+        color: var(--overlay-text);
+    }
+
+    .message, .note, .problem {
+        width: 100%;
+        height: auto;
+        white-space: normal;
+        font-size: var(--overlay-item-size);
+        color: var(--overlay-text);
+    }
+
+    .facts {
+        width: 100%;
+        gap: 10px;
+        padding: 12px;
+        border-radius: var(--overlay-button-radius);
+        background: var(--auth-facts-surface);
+    }
+
+    .fact, .people, .answer { width: 100%; gap: 3px; }
+
+    .answer { gap: 6px; }
+
+    .fact-name, .fact-detail {
+        width: 100%;
+        height: auto;
+        white-space: normal;
+        font-size: var(--overlay-message-size);
+        color: var(--overlay-text-muted);
+    }
+
+    .fact-value {
+        width: 100%;
+        height: auto;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        font-size: var(--overlay-item-size);
+        color: var(--overlay-text);
+    }
+
+    .fact-detail { overflow-wrap: anywhere; }
+    .program { font-weight: 600; }
+
+    .people { gap: 6px; }
+    .people-list { width: 100%; flex-wrap: wrap; gap: 6px; }
+
+    .person, .button {
+        height: var(--overlay-button-height);
+        padding: 0 14px;
+        align-items: center;
+        justify-content: center;
+        border: var(--overlay-button-border-width) solid var(--overlay-button-border);
+        border-radius: var(--overlay-button-radius);
+        background: var(--overlay-button-fill);
+        box-shadow: var(--overlay-button-shadow);
+        color: var(--overlay-button-text);
+    }
+
+    .person:hover, .button:hover { background: var(--overlay-button-hover); }
+
+    .person-active, .person-active:hover {
+        background: var(--overlay-item-active);
+        color: var(--overlay-item-active-text);
+    }
+
+    .person-name, .button-label {
+        height: auto;
+        text-wrap: none;
+        font-size: var(--overlay-item-size);
+        font-weight: var(--overlay-button-weight);
+        color: inherit;
+    }
+
+    .field {
+        width: 100%;
+        height: 40px;
+        padding: 0 12px;
+        border: var(--overlay-button-border-width) solid var(--overlay-field-border);
+        border-radius: var(--overlay-field-radius);
+        background: var(--overlay-field-fill);
+        color: var(--overlay-field-text);
+        font-size: var(--overlay-item-size);
+    }
+
+    .field-error { border-color: var(--overlay-error); }
+
+    .caps { gap: 6px; align-items: center; color: var(--overlay-text); }
+
+    .caps-text, .status {
+        height: auto;
+        font-size: var(--overlay-message-size);
+        color: var(--overlay-text-muted);
+    }
+
+    .problem { font-weight: 600; color: var(--overlay-error); }
+
+    .actions { width: 100%; gap: 10px; align-items: center; }
+
+    .status { flex: 1; min-width: 0; white-space: normal; }
+
+    .button-primary, .button-primary:hover {
+        border-color: var(--overlay-button-primary);
+        background: var(--overlay-button-primary);
+        color: var(--overlay-button-primary-text);
+    }
+
+    .button-primary:hover { opacity: 0.9; }
+    .button:disabled, .person:disabled { opacity: 0.5; }
+
+    @keyframes auth-fade {
+        from { opacity: 0; }
+        to { opacity: 1; }
+    }
+
+    @keyframes auth-shake {
+        0% { transform: translate(0px, 0px); }
+        20% { transform: translate(-10px, 0px); }
+        40% { transform: translate(8px, 0px); }
+        60% { transform: translate(-6px, 0px); }
+        80% { transform: translate(3px, 0px); }
+        100% { transform: translate(0px, 0px); }
+    }
+
+    @context (motion: reduced) {
+        .scrim, .card-shake { animation: none; }
+    }
+</style>

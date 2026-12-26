@@ -9,7 +9,8 @@
 //!   session's user is unknown, so the shell never locks a session it could
 //!   not unlock.
 //! - Secrets are owned by [`SessionSecret`], which zeroes its bytes on drop,
-//!   and are never logged or persisted.
+//!   and are never logged or persisted. The typed password never leaves the
+//!   core: the lock UI learns only how long it is.
 
 mod integration;
 mod pam;
@@ -189,8 +190,8 @@ pub(super) struct SessionLockAuthority {
     lookup_user: fn() -> LockUser,
     /// The lock UI crashed or is missing; the core fallback takes input.
     ui_failed: bool,
-    /// Typed into the core fallback surfaces.
-    fallback_secret: SessionSecret,
+    /// Typed into the lock UI or a core fallback surface.
+    typed: SessionSecret,
     caps_lock: bool,
     keyboard_layout: String,
     revision: u64,
@@ -213,7 +214,7 @@ impl SessionLockAuthority {
             user,
             lookup_user: LockUser::current,
             ui_failed: false,
-            fallback_secret: SessionSecret::default(),
+            typed: SessionSecret::default(),
             caps_lock: false,
             keyboard_layout: String::new(),
             revision: 0,
@@ -274,7 +275,7 @@ impl SessionLockAuthority {
         self.phase = LockPhase::Locking;
         self.last_error = None;
         self.ui_failed = false;
-        self.fallback_secret.wipe();
+        self.typed.wipe();
         self.changed();
         Ok(LockRequest::Engage)
     }
@@ -302,14 +303,14 @@ impl SessionLockAuthority {
         self.changed();
     }
 
-    /// Start checking `secret`. The worker drops (and so zeroes) it when done.
+    /// Start checking what was typed. The worker drops (and so zeroes) it when
+    /// done. During a backoff the text is kept, to submit again afterwards.
     pub(super) fn submit(
         &mut self,
-        secret: SessionSecret,
         now: Instant,
         wake: impl Fn() + Send + 'static,
     ) -> SubmitResult {
-        if self.phase != LockPhase::Locked || secret.is_empty() {
+        if self.phase != LockPhase::Locked || self.typed.is_empty() {
             return SubmitResult::Ignored;
         }
         if self.retry_at.is_some_and(|retry_at| retry_at > now) {
@@ -317,6 +318,7 @@ impl SessionLockAuthority {
             self.changed();
             return SubmitResult::Rejected(LockError::Backoff);
         }
+        let secret = self.typed.take();
         let (sender, outcome) = mpsc::channel();
         let authenticator = Arc::clone(&self.authenticator);
         let user = self.user.name.clone();
@@ -398,7 +400,7 @@ impl SessionLockAuthority {
         self.last_error = None;
         self.pending = None;
         self.ui_failed = false;
-        self.fallback_secret.wipe();
+        self.typed.wipe();
     }
 
     /// Time left before another secret is accepted.
@@ -444,16 +446,13 @@ impl SessionLockAuthority {
         }
     }
 
-    pub(super) fn fallback_secret_chars(&self) -> usize {
-        self.fallback_secret.char_count()
+    pub(super) fn typed(&self) -> &SessionSecret {
+        &self.typed
     }
 
-    pub(super) fn fallback_secret_mut(&mut self) -> &mut SessionSecret {
-        &mut self.fallback_secret
-    }
-
-    pub(super) fn take_fallback_secret(&mut self) -> SessionSecret {
-        self.fallback_secret.take()
+    /// The buffer typing edits, or `None` while an attempt is being checked.
+    pub(super) fn typed_mut(&mut self) -> Option<&mut SessionSecret> {
+        (self.phase != LockPhase::Authenticating).then_some(&mut self.typed)
     }
 
     pub(super) fn state_payload(

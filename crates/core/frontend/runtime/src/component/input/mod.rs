@@ -291,6 +291,42 @@ impl FrontendSurfaceComponent {
         requests
     }
 
+    /// Write `characters` placeholders into the focused password field, or the
+    /// first one laid out, and run its input handlers.
+    pub(in crate::component) fn show_secret_length(
+        &mut self,
+        characters: usize,
+    ) -> Result<Option<Vec<CoreRequest>>, ComponentError> {
+        let Some(tree) = self.last_tree.take() else {
+            return Ok(None);
+        };
+        let field = self
+            .focused_key
+            .as_deref()
+            .and_then(|key| find_node_by_key(&tree, key))
+            .filter(|node| is_password_field(node))
+            .or_else(|| first_password_field(&tree))
+            .and_then(|node| Some((node.id, node.mesh_key()?.to_owned())));
+        let Some((node_id, key)) = field else {
+            self.last_tree = Some(tree);
+            return Ok(None);
+        };
+        let value = SECRET_PLACEHOLDER.to_string().repeat(characters);
+        self.clear_selection();
+        self.key_hints.input_selection_anchors.remove(&node_id);
+        self.input_preedits.remove(&node_id);
+        self.input_cursors.insert(node_id, value.len());
+        self.input_values.insert(node_id, value.clone());
+        self.invalidate_text_state();
+        let held = self.begin_held_tree_dispatch();
+        let result = self.dispatch_text_input_value_handlers(&tree, &key, &value);
+        self.last_tree = Some(tree);
+        self.end_held_tree_dispatch(held);
+        let mut requests = result?;
+        requests.extend(self.apply_element_actions()?);
+        Ok(Some(requests))
+    }
+
     pub(in crate::component) fn dispatch_child_surface_input(
         &mut self,
         root: &WidgetNode,
@@ -1511,6 +1547,24 @@ impl FrontendSurfaceComponent {
         }
         Ok(requests)
     }
+}
+
+/// Stands for one character of a secret the shell holds.
+const SECRET_PLACEHOLDER: char = '•';
+
+fn is_password_field(node: &WidgetNode) -> bool {
+    node.tag == "input"
+        && node
+            .attributes
+            .get(mesh_core_elements::Prop::Type)
+            .is_some_and(|value| value == "password")
+}
+
+fn first_password_field(node: &WidgetNode) -> Option<&WidgetNode> {
+    if is_password_field(node) {
+        return Some(node);
+    }
+    node.children.iter().find_map(first_password_field)
 }
 
 pub(super) fn is_bare_printable_key(key: &str, modifiers: KeyModifiers) -> bool {

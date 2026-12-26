@@ -600,6 +600,7 @@ impl Shell {
             "namespaces": namespaces,
             "layout": self.layout_preferences_payload(),
             "outputs": self.output_preferences_payload(),
+            "auth_agent": { "enabled": self.settings.auth_agent.enabled },
         });
         self.broadcast_service_event(ServiceEvent::Updated {
             service: "mesh.settings".into(),

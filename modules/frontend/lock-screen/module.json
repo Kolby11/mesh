@@ -4,6 +4,7 @@
   "description": "Session lock screen: clock, date, the signed-in user, a password field with a Caps Lock warning, and optional now-playing and notification-count widgets. Shown on a lock surface only while the core session lock is held.",
   "mesh": {
     "apiVersion": "0.1",
+    "minRuntime": 2,
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {

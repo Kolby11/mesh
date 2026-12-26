@@ -511,7 +511,8 @@ impl RegistryIndex {
 fn is_core_interface(interface: &str) -> bool {
     matches!(
         interface,
-        "mesh.composition"
+        "mesh.auth-agent"
+            | "mesh.composition"
             | "mesh.debug"
             | "mesh.diagnostics"
             | "mesh.keybinds"

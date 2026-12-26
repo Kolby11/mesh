@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 /// `mesh.minRuntime`, and binaries built before that commit hold the module
 /// back instead of running it. The package version cannot serve here: it
 /// stays the same across source rebuilds.
-pub const RUNTIME_REVISION: u32 = 1;
+pub const RUNTIME_REVISION: u32 = 2;
 
 /// What a graph did with a module whose manifest needs a newer runtime.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

@@ -121,6 +121,40 @@ fn graph_diagnostics_accept_a_well_formed_window_surface() {
 }
 
 #[test]
+fn an_auth_prompt_takes_no_placement_and_never_changes_role() {
+    for (promotable, anchor, flagged) in [
+        (None, None, false),
+        (Some(true), None, true),
+        (None, Some("top".to_string()), true),
+    ] {
+        let root = root_with_modules(&[("@mesh/prompt", ModuleKind::Ui)], &[], None);
+        let mut frontend = loaded_module(
+            "@mesh/prompt",
+            ModuleKind::Ui,
+            MeshDependencies::default(),
+            vec![],
+            MeshContributes::default(),
+        );
+        std::sync::Arc::make_mut(&mut frontend.manifest).mesh.entrypoints.main =
+            Some("src/main.mesh".into());
+        declare_frontend_surface_contract(&mut frontend);
+        std::sync::Arc::make_mut(&mut frontend.manifest).mesh.surface_layout =
+            Some(crate::manifest::SurfaceLayoutSection {
+                role: Some("auth-prompt".into()),
+                promotable,
+                anchor,
+                ..Default::default()
+            });
+        let graph = InstalledModuleGraph::from_parts(root, vec![frontend]).unwrap();
+        let found = graph.diagnostics().iter().any(|diagnostic| {
+            diagnostic.status == "surface_role_field_mismatch"
+                && diagnostic.message.contains("auth-prompt")
+        });
+        assert_eq!(found, flagged, "{:?}", graph.diagnostics());
+    }
+}
+
+#[test]
 fn center_on_window_is_a_layer_field_unless_promotable() {
     for promotable in [false, true] {
         let root = root_with_modules(&[("@mesh/window", ModuleKind::Ui)], &[], None);

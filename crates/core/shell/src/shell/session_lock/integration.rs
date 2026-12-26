@@ -1,15 +1,13 @@
 //! Wiring between the session-lock authority, presentation and the lock UI.
 
 use super::super::*;
+use super::super::secret_input::MAX_SECRET_BYTES;
 use super::{LockError, LockPhase, LockRequest, Resolution, SubmitResult};
-use mesh_core_frontend_shell_adapter::{SESSION_LOCK_INTERFACE, SessionSecret};
+use mesh_core_frontend_shell_adapter::SESSION_LOCK_INTERFACE;
 use mesh_core_presentation::{
     LockIndicator, LockIndicatorState, SessionLockEvent, is_lock_fallback_surface,
 };
 use std::time::Instant;
-
-/// Upper bound on what the core fallback buffers; longer input is dropped.
-pub(in crate::shell) const LOCK_FALLBACK_MAX_SECRET_BYTES: usize = 512;
 
 /// What the shell does with an input event while the session is locked.
 pub(in crate::shell) enum LockInputRoute {
@@ -117,15 +115,15 @@ impl Shell {
 
     pub(in crate::shell) fn apply_authenticate_session(
         &mut self,
-        secret: SessionSecret,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
-        self.submit_session_secret(secret);
+        self.submit_session_password();
         self.sync_session_lock()
     }
 
-    fn submit_session_secret(&mut self, secret: SessionSecret) {
+    /// Check what was typed into the lock UI or the core fallback.
+    pub(in crate::shell) fn submit_session_password(&mut self) {
         let wake = self.wake_handle.clone();
-        let result = self.session_lock.submit(secret, Instant::now(), move || {
+        let result = self.session_lock.submit(Instant::now(), move || {
             if let Some(wake) = wake.as_ref() {
                 wake.wake();
             }
@@ -210,7 +208,11 @@ impl Shell {
     }
 
     fn lock_indicator(&self) -> LockIndicator {
-        let typed = self.session_lock.fallback_secret_chars();
+        let typed = if self.lock_fallback_takes_input() {
+            self.session_lock.typed().char_count()
+        } else {
+            0
+        };
         let state = match (self.session_lock.phase(), self.session_lock.last_error()) {
             (LockPhase::Authenticating, _) => LockIndicatorState::Busy,
             (
@@ -308,24 +310,24 @@ impl Shell {
     /// Typing on a core fallback lock surface.
     pub(in crate::shell) fn lock_fallback_key(&mut self, key: &str) {
         match key {
-            "Enter" => {
-                let secret = self.session_lock.take_fallback_secret();
-                if !secret.is_empty() {
-                    self.submit_session_secret(secret);
+            "Enter" => self.submit_session_password(),
+            "Backspace" => {
+                if let Some(typed) = self.session_lock.typed_mut() {
+                    typed.pop_char();
                 }
             }
-            "Backspace" => self.session_lock.fallback_secret_mut().pop_char(),
-            "Escape" => self.session_lock.fallback_secret_mut().wipe(),
+            "Escape" => {
+                if let Some(typed) = self.session_lock.typed_mut() {
+                    typed.wipe();
+                }
+            }
             _ => {}
         }
     }
 
     pub(in crate::shell) fn lock_fallback_text(&mut self, text: &str) {
-        if self.session_lock.phase() != LockPhase::Locked {
-            return;
+        if let Some(typed) = self.session_lock.typed_mut() {
+            typed.push_str(text, MAX_SECRET_BYTES);
         }
-        self.session_lock
-            .fallback_secret_mut()
-            .push_str(text, LOCK_FALLBACK_MAX_SECRET_BYTES);
     }
 }

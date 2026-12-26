@@ -524,6 +524,8 @@
   "pref.lock_on_suspend.copy": "Require a password after waking",
   "pref.lock_timeout_min": "Lock after",
   "pref.lock_timeout_min.copy": "Minutes of inactivity; 0 disables",
+  "pref.auth_agent": "Ask for administrator access",
+  "pref.auth_agent.copy": "MESH shows the password dialog when no other agent does",
   "pref.privacy_indicators": "Camera and microphone indicators",
   "pref.privacy_indicators.copy": "Show a dot in the bar while a device is in use",
   "pref.screen_share_prompt": "Ask before sharing the screen",

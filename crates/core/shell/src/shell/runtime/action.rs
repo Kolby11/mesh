@@ -19,6 +19,9 @@ impl Shell {
             Err(reason) => return refused(reason),
         };
         let surface_id = self.components[index].surface_id.clone();
+        if self.components[index].component.is_auth_prompt() {
+            return refused("the authentication dialog accepts no automation".into());
+        }
         if self.component_is_quarantined(index) {
             return refused(format!("{surface_id} is stopped after repeated failures"));
         }

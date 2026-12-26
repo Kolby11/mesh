@@ -46,6 +46,8 @@ pub struct ShellSettings {
     #[serde(default)]
     pub motion: MotionSettings,
     #[serde(default)]
+    pub auth_agent: AuthAgentSettings,
+    #[serde(default)]
     pub tooltip: TooltipSettings,
     #[serde(default)]
     pub render: RenderSettings,
@@ -170,6 +172,10 @@ pub const SHELL_SETTINGS_FIELDS: &[FieldSpec] = &[
     FieldSpec::new(
         "motion",
         FieldKind::Section(&[FieldSpec::new("reduced", FieldKind::Bool)]),
+    ),
+    FieldSpec::new(
+        "auth_agent",
+        FieldKind::Section(&[FieldSpec::new("enabled", FieldKind::Bool)]),
     ),
     FieldSpec::new(
         "render",
@@ -598,6 +604,29 @@ pub struct BackdropSettings {
 pub struct MotionSettings {
     #[serde(default)]
     pub reduced: bool,
+}
+
+/// Whether the shell answers polkit's requests for administrator access.
+///
+/// On by default: it registers only while the active profile has a dialog and
+/// no other agent holds the session, so it can fill a gap but never displace
+/// a working agent.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AuthAgentSettings {
+    #[serde(default = "default_auth_agent_enabled")]
+    pub enabled: bool,
+}
+
+fn default_auth_agent_enabled() -> bool {
+    true
+}
+
+impl Default for AuthAgentSettings {
+    fn default() -> Self {
+        Self {
+            enabled: default_auth_agent_enabled(),
+        }
+    }
 }
 
 /// Blur cost is the one part of painting worth a user-facing dial: it scales

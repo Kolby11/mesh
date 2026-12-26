@@ -13,6 +13,7 @@
         "@mesh/draftboard": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
+        "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0"
       }
     },
@@ -62,6 +63,11 @@
         },
         "@mesh/monitor-identify#default": {
           "module": "@mesh/monitor-identify"
+        },
+        "@mesh/auth-prompt#default": {
+          "module": "@mesh/auth-prompt",
+          "entrypoint": "main",
+          "active": true
         },
         "@mesh/lock-screen#default": {
           "module": "@mesh/lock-screen",

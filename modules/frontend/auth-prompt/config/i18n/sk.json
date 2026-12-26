@@ -1,0 +1,21 @@
+{
+  "auth.title": "Prístup správcu",
+  "auth.program": "Žiada",
+  "auth.program.unknown": "Neznámy program",
+  "auth.program.pid": "proces {pid}",
+  "auth.command": "Príkaz",
+  "auth.action": "Akcia",
+  "auth.as": "Prihlásiť ako",
+  "auth.password": "Heslo",
+  "auth.password.for": "Heslo používateľa {name}",
+  "auth.confirm": "Overiť",
+  "auth.cancel": "Zrušiť",
+  "auth.starting": "Pripravuje sa…",
+  "auth.checking": "Overuje sa…",
+  "auth.wrong": "Nesprávne heslo. Skúste to znova.",
+  "auth.wait": "Ďalší pokus bude možný o {seconds} s.",
+  "auth.last": "Toto je posledný pokus.",
+  "auth.caps": "Caps Lock je zapnutý",
+  "auth.queued.one": "Čaká ešte jedna žiadosť",
+  "auth.queued": "Počet ďalších čakajúcich žiadostí: {count}"
+}

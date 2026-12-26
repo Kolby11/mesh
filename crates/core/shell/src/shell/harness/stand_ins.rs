@@ -122,13 +122,16 @@ impl ServiceStandIns {
 
 impl crate::shell::Shell {
     /// Whether a call to `interface` goes to the installed stand-ins: only in
-    /// a harness, and never for an interface the shell provides itself.
+    /// a harness, and never for an interface the shell provides itself. The
+    /// authentication agent is the exception: no request can reach it here, so
+    /// only a stand-in can give its dialog something to draw.
     pub(in crate::shell) fn stands_in_for(&self, interface: &str) -> bool {
         self.service_stand_ins.is_some()
-            && self
-                .builtin_interface_catalog
-                .resolve(interface, None)
-                .contract
-                .is_none()
+            && (interface == mesh_core_frontend_shell_adapter::AUTH_AGENT_INTERFACE
+                || self
+                    .builtin_interface_catalog
+                    .resolve(interface, None)
+                    .contract
+                    .is_none())
     }
 }

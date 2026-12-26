@@ -523,6 +523,8 @@
   "pref.lock_on_suspend.copy": "Vyžadovať heslo po prebudení",
   "pref.lock_timeout_min": "Zamknúť po",
   "pref.lock_timeout_min.copy": "Minúty nečinnosti; 0 vypne",
+  "pref.auth_agent": "Pýtať sa na prístup správcu",
+  "pref.auth_agent.copy": "MESH zobrazí okno s heslom, ak to nerobí iný agent",
   "pref.privacy_indicators": "Indikátory kamery a mikrofónu",
   "pref.privacy_indicators.copy": "Zobraziť bodku v lište, kým sa zariadenie používa",
   "pref.screen_share_prompt": "Pýtať sa pred zdieľaním obrazovky",
