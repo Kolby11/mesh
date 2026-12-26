@@ -2210,6 +2210,21 @@ impl Shell {
         self.write_shell_preference("outputs", key, value.map(Into::into), scope)
     }
 
+    /// Write `shell.motion.reduced`, with the scopes of
+    /// [`Self::apply_output_preference`]; `None` removes that layer's entry.
+    pub(in crate::shell) fn apply_reduced_motion(
+        &mut self,
+        enabled: Option<bool>,
+        scope: Option<&str>,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        self.write_shell_preference(
+            "motion",
+            "reduced",
+            enabled.map(Into::into),
+            scope.unwrap_or("global"),
+        )
+    }
+
     pub(in crate::shell) fn write_shell_preference(
         &mut self,
         section: &str,

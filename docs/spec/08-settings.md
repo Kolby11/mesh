@@ -246,6 +246,10 @@ remapped, and exclusive zones follow because they derive from the surface edge.
 The surface publishes its placed edge to its content as the `edge` and
 `orientation` context keys ([04 §6.1](04-styling.md#context-rules-context)).
 
+`mesh.settings.set_reduced_motion(enabled, scope?)` writes
+`shell.motion.reduced` ([09 §5](09-accessibility.md#5-reduced-motion-and-contrast)) the
+same way: `global` by default, `null` removes the layer's entry.
+
 `mesh.settings.set_layout_preference(key, value, scope)` writes one key to the
 shared document (`scope: "global"`) or the active profile (`scope: "profile"`);
 a `null` value removes that layer's entry. The `mesh.settings` state publishes

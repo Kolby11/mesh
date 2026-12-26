@@ -214,6 +214,34 @@ fn reduced_motion_swaps_appearance_at_once() {
 }
 
 #[test]
+fn the_reduced_motion_request_writes_the_setting_and_takes_effect() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let written = || -> serde_json::Value {
+        serde_json::from_str(&fs::read_to_string(dir.path().join("settings.json")).unwrap())
+            .unwrap()
+    };
+    let mut shell = mode_theme_shell(dir.path());
+
+    shell.apply_reduced_motion(Some(true), None).unwrap();
+    assert_eq!(written()["shell"]["motion"]["reduced"], true);
+    shell.apply_set_theme_mode("light").unwrap();
+    assert_eq!(shell.appearance_fade_bytes(), 0);
+
+    shell.apply_reduced_motion(None, None).unwrap();
+    assert_eq!(
+        written().pointer("/shell/motion/reduced"),
+        None,
+        "null leaves the decision to the layer below"
+    );
+    assert!(
+        shell
+            .apply_reduced_motion(Some(true), Some("module"))
+            .is_err()
+    );
+}
+
+#[test]
 fn zero_duration_token_disables_the_fade() {
     let dir = tempfile::tempdir().unwrap();
     let _settings = isolated_settings_file(dir.path());

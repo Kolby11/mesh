@@ -751,6 +751,12 @@ pub enum CoreRequest {
         value: Option<String>,
         scope: Option<String>,
     },
+    /// Set `shell.motion.reduced`, in the scopes of
+    /// [`Self::SetOutputPreference`]; `None` removes that layer's entry.
+    SetReducedMotion {
+        enabled: Option<bool>,
+        scope: Option<String>,
+    },
     /// Set `shell.auth_agent.enabled` in the shared settings.
     SetAuthAgentEnabled {
         enabled: bool,

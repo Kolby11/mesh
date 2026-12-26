@@ -2197,6 +2197,9 @@ impl Shell {
             CoreRequest::SetOutputPreference { key, value, scope } => {
                 self.apply_output_preference(&key, value.as_deref(), scope.as_deref())
             }
+            CoreRequest::SetReducedMotion { enabled, scope } => {
+                self.apply_reduced_motion(enabled, scope.as_deref())
+            }
             CoreRequest::SetAuthAgentEnabled { enabled } => {
                 self.write_shell_preference("auth_agent", "enabled", Some(enabled.into()), "global")
             }
@@ -4121,6 +4124,13 @@ fn core_service_request(
             value: optional_text("value"),
             scope: optional_text("scope"),
         }),
+        ("mesh.settings", "set_reduced_motion") => Some(CoreRequest::SetReducedMotion {
+            enabled: match payload.get("enabled") {
+                None | Some(serde_json::Value::Null) => None,
+                Some(value) => Some(value.as_bool()?),
+            },
+            scope: optional_text("scope"),
+        }),
         ("mesh.settings", "set_auth_agent_enabled") => Some(CoreRequest::SetAuthAgentEnabled {
             enabled: payload.get("enabled")?.as_bool()?,
         }),
@@ -4230,6 +4240,7 @@ fn profiling_trigger_for_request(request: &CoreRequest) -> &'static str {
         CoreRequest::SetModuleProp { .. } => "set_module_prop",
         CoreRequest::SetLayoutPreference { .. } => "set_layout_preference",
         CoreRequest::SetOutputPreference { .. } => "set_output_preference",
+        CoreRequest::SetReducedMotion { .. } => "set_reduced_motion",
         CoreRequest::SetAuthAgentEnabled { .. } => "set_auth_agent_enabled",
         CoreRequest::ApplyNodeSlot { .. } => "apply_node_slot",
         CoreRequest::ApplyNodeSlots { .. } => "apply_node_slots",
@@ -4332,6 +4343,9 @@ fn durable_write_key(request: &CoreRequest) -> Option<String> {
         CoreRequest::SetLayoutPreference { key, scope, .. } => format!("layout:{scope}:{key}"),
         CoreRequest::SetOutputPreference { key, scope, .. } => {
             format!("outputs:{}:{key}", scope.as_deref().unwrap_or("global"))
+        }
+        CoreRequest::SetReducedMotion { scope, .. } => {
+            format!("motion:{}", scope.as_deref().unwrap_or("global"))
         }
         CoreRequest::SetAuthAgentEnabled { .. } => "auth_agent".into(),
         CoreRequest::SetModuleProp {
