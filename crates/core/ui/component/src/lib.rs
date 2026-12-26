@@ -223,6 +223,8 @@ pub struct PropDef {
     pub unit: Option<String>,
     /// Whether the prop appears in the generated settings UI (default `true`).
     pub expose: bool,
+    /// Whether the value is a credential: only the owning component reads it.
+    pub secret: bool,
 }
 
 /// The validated value domain of a prop. Drives CSS projection, the Lua value
@@ -595,6 +597,9 @@ pub fn props_settings_schema(block: Option<&PropsBlock>) -> Option<serde_json::V
         if let Some(unit) = &def.unit {
             field.insert("unit".into(), serde_json::Value::String(unit.clone()));
         }
+        if def.secret {
+            field.insert("secret".into(), serde_json::Value::Bool(true));
+        }
         properties.insert(def.name.clone(), serde_json::Value::Object(field));
     }
     (!properties.is_empty())
@@ -814,7 +819,11 @@ fn type_error(def: &PropDef, expected: &str, value: &PropValue) -> PropValidatio
 /// Decimal text for a finite prop number. `f64`'s `Display` never uses an
 /// exponent, so integral values beyond `i64` keep their magnitude.
 fn format_prop_number(n: f64) -> String {
-    if n == 0.0 { "0".to_string() } else { n.to_string() }
+    if n == 0.0 {
+        "0".to_string()
+    } else {
+        n.to_string()
+    }
 }
 
 fn is_css_size_value(value: &str) -> bool {

@@ -777,6 +777,7 @@
   "pref.profile_theme": "Téma {theme}",
   "appearance.wallpaper.not_drawn": "Tento shell nekreslí tapetu pracovnej plochy. Váš výber sa zobrazí na uzamknutej obrazovke a v shelloch, ktoré ju majú, napríklad Glass.",
   "advanced.scope_global": "Všetky inštancie",
+  "advanced.secret_set": "Uložené; prepíšte zadaním novej hodnoty",
   "keybind.close.label": "Zavrieť nastavenia",
   "keybind.close.description": "Skryť okno nastavení",
   "keybind.category": "Nastavenia",

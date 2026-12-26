@@ -157,6 +157,27 @@ profile, or shared settings when there is no profile. The field is replaced
 whole: an object value drops keys the stored object had and the new one lacks. The committed snapshot
 is visible under `mesh.settings.namespaces[module_id]`.
 
+### Secret settings
+
+**Status: shipped.** A settings schema field with `"secret": true` (in
+`<props>`: `secret = true`) holds an API key or password:
+
+```json
+"api_key": { "type": "string", "secret": true, "description": "Your API key." }
+```
+
+It must be a string and may not have a default, which would be public. The
+owning module reads the value as usual from its props or `mesh.config()`.
+Everything else sees the marker `{ "secret": true }` in its place when a value
+is stored, and nothing when it is not: `mesh.settings` state, `mesh.debug`
+settings inspection and validation errors. The generated settings UI shows a
+masked field that never displays the stored value. The settings file is written
+with mode 0600 in a 0700 directory; it is not encrypted, so any program running
+as the user can read it.
+
+`mesh.settings.namespaces` publishes only namespaces that have a registered
+schema, because without one the host cannot tell which values are secret.
+
 ### 1.1 Profile scope
 
 **Status: shipped.**

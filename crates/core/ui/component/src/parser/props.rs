@@ -210,6 +210,7 @@ fn build_prop(
     let mut step: Option<f64> = None;
     let mut unit: Option<String> = None;
     let mut expose = true;
+    let mut secret = false;
     let mut seen_fields = Vec::new();
     let mut options_provided = false;
     let mut min_provided = false;
@@ -252,6 +253,7 @@ fn build_prop(
             }
             "unit" => unit = Some(expect_string(&key, &name, &value)?),
             "expose" => expose = expect_bool(&key, &name, &value)?,
+            "secret" => secret = expect_bool(&key, &name, &value)?,
             other => {
                 return Err(invalid(format!(
                     "prop `{name}` has unknown field `{other}`"
@@ -262,6 +264,11 @@ fn build_prop(
 
     let ty = ty.ok_or_else(|| invalid(format!("prop `{name}` is missing required `type`")))?;
 
+    if secret && (ty != PropType::String || default.is_some() || !expose) {
+        return Err(invalid(format!(
+            "secret prop `{name}` must be an exposed string without a default"
+        )));
+    }
     if options_provided && ty != PropType::Enum {
         return Err(invalid(format!(
             "prop `{name}` field `options` is only valid for enum props"
@@ -296,6 +303,7 @@ fn build_prop(
         step,
         unit,
         expose,
+        secret,
     };
 
     if let Some(unit) = &mut def.unit {
@@ -423,6 +431,22 @@ fn with_span(error: ParseError, span: SourceSpan) -> ParseError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_secret_prop_marks_its_schema_and_cannot_be_published_by_its_declaration() {
+        let block = parse_props(r#"{ token = { type = "string", secret = true } }"#).unwrap();
+        assert_eq!(
+            crate::props_settings_schema(Some(&block)).unwrap()["properties"]["token"],
+            serde_json::json!({ "type": "string", "secret": true })
+        );
+        for refused in [
+            r#"{ token = { type = "int", secret = true } }"#,
+            r#"{ token = { type = "string", secret = true, default = "x" } }"#,
+            r#"{ token = { type = "string", secret = true, expose = false } }"#,
+        ] {
+            assert!(parse_props(refused).is_err(), "{refused}");
+        }
+    }
 
     #[test]
     fn luau_tables_support_comments_string_keys_and_numeric_literals() {

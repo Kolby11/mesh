@@ -2329,11 +2329,6 @@ impl Shell {
                 command: command.to_string(),
                 status: "capability_denied".to_string(),
                 queued: false,
-                result: Some(serde_json::json!({
-                    "ok": false,
-                    "error": "capability_denied",
-                    "status": "capability_denied",
-                })),
                 error: Some("capability_denied".to_string()),
             });
             return Some(serde_json::json!({
@@ -2365,11 +2360,6 @@ impl Shell {
                 command: command.to_string(),
                 status: "unsupported_service_command".to_string(),
                 queued: false,
-                result: Some(serde_json::json!({
-                    "ok": false,
-                    "error": message,
-                    "status": "unsupported_service_command",
-                })),
                 error: Some(message.clone()),
             });
             return Some(serde_json::json!({
@@ -2395,7 +2385,6 @@ impl Shell {
                 command: command.to_string(),
                 status: "invalid_arguments".to_string(),
                 queued: false,
-                result: Some(result.clone()),
                 error: result
                     .get("error")
                     .and_then(|value| value.as_str())
@@ -2434,7 +2423,6 @@ impl Shell {
                     command: command.to_string(),
                     status: "invalid_service_command_payload".to_string(),
                     queued: false,
-                    result: Some(result.clone()),
                     error: result
                         .get("error")
                         .and_then(|value| value.as_str())
@@ -2670,7 +2658,6 @@ impl Shell {
             command: command.to_string(),
             status,
             queued,
-            result: Some(dispatch_result.clone()),
             error,
         });
 

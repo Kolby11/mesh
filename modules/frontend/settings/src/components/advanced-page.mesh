@@ -141,6 +141,10 @@
                                 <slider class="kit-slider-track" min="{row.minimum}" max="{row.maximum}" step="{row.step}" value="{row.value}"
                                     aria-label={row.label} onchange={onPropNumberPreview(row.key)} onrelease={onPropNumber(row.module_id, row.name, row.scope_instance_id)} />
                                 <text class="kit-slider-value">{sliding.key == row.key and sliding.text or row.display_value}</text>
+                                {:else if row.control == "secret"}
+                                <password class="module-filter settings-prop-control" value="" aria-label={row.label}
+                                    placeholder={row.reset_hidden and "" or t('advanced.secret_set')}
+                                    onchange={onPropText(row.module_id, row.name, row.type, row.scope_instance_id)} />
                                 {:else}
                                 <input class="module-filter settings-prop-control" value={row.display_value} label={row.label}
                                     onchange={onPropText(row.module_id, row.name, row.type, row.scope_instance_id)} />
@@ -352,6 +356,12 @@ local function event_value(event)
     return event
 end
 
+-- The service publishes `{ secret = true }` for a stored secret, never its text.
+local function display_text(value, unit, secret)
+    if value == nil or secret then return "" end
+    return tostring(value) .. tostring(unit or "")
+end
+
 local function pending_key(module_id, instance_id, name)
     return tostring(module_id) .. "\0" .. tostring(instance_id or "") .. "\0" .. tostring(name)
 end
@@ -361,8 +371,10 @@ local function update_local_prop(module_id, name, value, has_override, instance_
     pending_props[key] = { value = value, has_override = has_override }
     for _, row in ipairs(prop_rows) do
         if row.module_id == module_id and row.name == name and row.scope_instance_id == (instance_id or "") then
+            if row.control == "secret" then value = nil end
+            pending_props[key].value = value
             row.value = value
-            row.display_value = tostring(value == nil and "" or value) .. tostring(row.unit or "")
+            row.display_value = display_text(value, row.unit, false)
             row.reset_hidden = not has_override
         end
     end
@@ -560,7 +572,7 @@ effect(function()
                 value = value,
                 default = definition.default,
                 inherited_value = inherited_value,
-                display_value = tostring(value == nil and "" or value) .. tostring(definition.unit or ""),
+                display_value = display_text(value, definition.unit, definition.secret == true),
                 unit = tostring(definition.unit or ""),
                 options = definition.enum or {},
                 minimum = tonumber(definition.minimum) or 0,
@@ -568,7 +580,8 @@ effect(function()
                 step = tonumber(definition.step) or 1,
                 -- Which editor the row shows: bool and enum props step through
                 -- values, bounded numbers slide, everything else is typed.
-                control = (prop_type == "bool" and "bool")
+                control = (definition.secret == true and "secret")
+                    or (prop_type == "bool" and "bool")
                     or (prop_type == "enum" and "enum")
                     or (bounded_number and "number")
                     or "text",
@@ -638,7 +651,7 @@ function onPropScopeNext(module_id, current, instances)
             row.scope_label = next_scope == "" and t("advanced.scope_global") or next_scope
             row.inherited_value = inherited
             row.value = value
-            row.display_value = tostring(value == nil and "" or value) .. tostring(row.unit or "")
+            row.display_value = display_text(value, row.unit, row.control == "secret")
             row.reset_hidden = not has_override
         end
         updated[#updated + 1] = row

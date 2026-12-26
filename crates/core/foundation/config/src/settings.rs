@@ -418,6 +418,41 @@ impl SettingsStore {
         JsonValue::Object(root)
     }
 
+    /// The document as published to modules and debug tools: every value its
+    /// owner declared `"secret": true` is replaced by [`redacted_secret`], and
+    /// a namespace without a registered schema is left out, because nothing
+    /// says which of its values are secret.
+    pub fn public_value(&self) -> JsonValue {
+        let mut document = self.to_value();
+        if let Some(root) = document.as_object_mut() {
+            root.retain(|name, value| match name.as_str() {
+                SHELL_NAMESPACE | SCHEMA_VERSION_KEY | REVISION_KEY => true,
+                _ => {
+                    let owner = name
+                        .split_once('#')
+                        .map_or(name.as_str(), |(owner, _)| owner);
+                    let schema = self.schemas.get(owner);
+                    if let Some(schema) = schema {
+                        redact_secrets(&schema.schema, value);
+                    }
+                    schema.is_some()
+                }
+            });
+        }
+        document
+    }
+
+    /// [`Self::namespace`] with the redaction of [`Self::public_value`].
+    pub fn public_namespace(&self, name: &str) -> JsonValue {
+        let owner = name.split_once('#').map_or(name, |(owner, _)| owner);
+        let Some(schema) = self.schemas.get(owner) else {
+            return JsonValue::Object(JsonMap::new());
+        };
+        let mut value = self.namespace(name);
+        redact_secrets(&schema.schema, &mut value);
+        value
+    }
+
     /// Write the store through a unique owner-only temporary file, syncing the
     /// file before the atomic rename and the parent directory afterwards.
     ///
@@ -572,6 +607,43 @@ impl SettingsStore {
     }
 }
 
+/// Stands in for a stored secret: readers see that one is set, not its value.
+pub fn redacted_secret() -> JsonValue {
+    serde_json::json!({ "secret": true })
+}
+
+/// Replace every value `schema` marks `"secret": true` with
+/// [`redacted_secret`], whatever type the value has.
+pub fn redact_secrets(schema: &JsonValue, value: &mut JsonValue) {
+    if schema.get("secret").and_then(JsonValue::as_bool) == Some(true) {
+        if !value.is_null() {
+            *value = redacted_secret();
+        }
+        return;
+    }
+    match value {
+        JsonValue::Object(fields) => {
+            for (name, field) in fields {
+                if let Some(child) = schema
+                    .get("properties")
+                    .and_then(|properties| properties.get(name))
+                    .or_else(|| schema.get("additionalProperties"))
+                {
+                    redact_secrets(child, field);
+                }
+            }
+        }
+        JsonValue::Array(items) => {
+            if let Some(child) = schema.get("items") {
+                for item in items {
+                    redact_secrets(child, item);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 fn settings_parent(path: &Path) -> &Path {
     path.parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -685,6 +757,20 @@ fn validate_schema_definition(schema: &JsonValue, path: &str) -> Result<(), Sett
             return Err(SettingsSchemaError::InvalidSchema {
                 path: join_schema_path(path, "type"),
                 message: format!("unsupported type '{kind}'"),
+            });
+        }
+    }
+    if let Some(secret) = schema.get("secret") {
+        let string = matches!(
+            schema.get("type").and_then(JsonValue::as_str),
+            Some("string" | "str")
+        );
+        if !secret.is_boolean()
+            || secret == &JsonValue::Bool(true) && (!string || schema.contains_key("default"))
+        {
+            return Err(SettingsSchemaError::InvalidSchema {
+                path: join_schema_path(path, "secret"),
+                message: "secret must be a boolean on a string without a default".into(),
             });
         }
     }
@@ -934,7 +1020,9 @@ mod tests {
             json!({ "enabled": { "type": "boolean" } }),
         )
         .unwrap();
-        store.replace_namespace_schemas_transactionally([schema]).unwrap();
+        store
+            .replace_namespace_schemas_transactionally([schema])
+            .unwrap();
         let snapshot = store.clone();
         assert!(Arc::ptr_eq(&store.schemas, &snapshot.schemas));
         store.replace_namespace_schemas_transactionally([]).unwrap();
@@ -1718,6 +1806,89 @@ mod tests {
 
         assert_eq!(store.shell().theme.active, "tokyo-night");
         assert_eq!(store.namespace_names().count(), 0);
+    }
+
+    #[test]
+    fn published_settings_hide_values_marked_secret() {
+        let mut store = SettingsStore::from_value(
+            "settings.json",
+            serde_json::json!({
+                "@test/mail": { "props": {
+                    "global": { "token": "hunter2", "poll": 5 },
+                    "instances": { "a": { "token": 1234 } }
+                } },
+                "@test/removed": { "props": { "global": { "token": "hunter2" } } }
+            }),
+        )
+        .unwrap();
+        let props = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "token": { "type": "string", "secret": true },
+                "poll": { "type": "int" }
+            }
+        });
+        store
+            .replace_namespace_schemas_transactionally([SettingsNamespaceSchema::new(
+                "@test/mail",
+                "@test/mail",
+                serde_json::json!({ "type": "object", "properties": { "props": {
+                    "type": "object",
+                    "properties": {
+                        "global": props,
+                        "instances": { "type": "object", "additionalProperties": props }
+                    }
+                } } }),
+            )
+            .unwrap()])
+            .unwrap();
+
+        let published = store.public_value();
+        assert_eq!(
+            published["@test/mail"]["props"],
+            serde_json::json!({
+                "global": { "token": { "secret": true }, "poll": 5 },
+                "instances": { "a": { "token": { "secret": true } } }
+            })
+        );
+        assert!(published.get("@test/removed").is_none());
+        assert_eq!(
+            store.public_namespace("@test/mail")["props"]["global"]["token"],
+            redacted_secret()
+        );
+        assert_eq!(
+            store.namespace("@test/mail")["props"]["global"]["token"],
+            "hunter2",
+            "the owner still reads its own secret"
+        );
+        let diagnostics = format!("{:?}", store.diagnostics());
+        assert!(!diagnostics.contains("1234"), "{diagnostics}");
+    }
+
+    #[test]
+    fn a_secret_schema_is_a_string_without_a_default() {
+        for (schema, valid) in [
+            (
+                serde_json::json!({ "type": "string", "secret": true }),
+                true,
+            ),
+            (serde_json::json!({ "type": "int", "secret": true }), false),
+            (
+                serde_json::json!({ "type": "string", "secret": "yes" }),
+                false,
+            ),
+            (
+                serde_json::json!({ "type": "string", "secret": true, "default": "x" }),
+                false,
+            ),
+        ] {
+            let schema = serde_json::json!({ "type": "object", "properties": { "token": schema } });
+            assert_eq!(
+                SettingsNamespaceSchema::new("@test/mail", "@test/mail", schema.clone()).is_ok(),
+                valid,
+                "{schema}"
+            );
+        }
     }
 
     #[test]
