@@ -5,6 +5,7 @@
 Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurements live in [`log/`](log/README.md).
 
 ## Now
+- Desktop integration in progress in an isolated worktree. Priorities are reliable idle inhibition and interaction, working Settings controls, profile customization, module packaging and verification on Hyprland.
 - **Runtime revision 4** adds profile previews and history, package review, process observation, Luau jobs, collection and event APIs, frame materials and inspection. The Layout Editor, Settings, inspector and recorder use scripts. The live GPU shell runs revision 4 with the existing grants.
 - **Module library:** on `main`; the public site waits for the owner to enable Pages.
 - **Verification** in a private nested Hyprland session covered layout and style rollback, shortcuts, text and file drops, presentation feedback and a local package registry. The real desktop, profile and grants were left alone.
