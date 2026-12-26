@@ -93,8 +93,8 @@ function onNext() shift += 1 end
         padding: 0 0 6px 0;
         gap: 0;
         border: 1px solid var(--xp-menu-line);
-        background: #ffffff;
-        box-shadow: 2px 2px 4px rgba(0,0,0,0.35);
+        background: var(--xp-calendar-surface);
+        box-shadow: 2px 2px 4px var(--xp-shadow);
         font-family: var(--typography-family);
     }
 
@@ -110,7 +110,7 @@ function onNext() shift += 1 end
     .xp-cal-title { font-size: 12px; font-weight: 700; color: var(--color-on-primary); }
 
     .xp-cal-step { width: 20px; height: 18px; padding: 0; align-items: center; justify-content: center; }
-    .xp-cal-arrow { width: 9px; height: 9px; background: #000000; }
+    .xp-cal-arrow { width: 9px; height: 9px; background: var(--xp-calendar-ink); }
 
     .xp-cal-week { width: 100%; padding: 0 8px; gap: 0; }
     .xp-cal-names { margin: 4px 0 2px 0; border-bottom: 1px solid var(--color-outline-variant); }
@@ -122,11 +122,11 @@ function onNext() shift += 1 end
         flex-basis: 0;
         text-align: center;
         font-size: 12px;
-        color: #000000;
+        color: var(--xp-calendar-ink);
     }
 
     .xp-cal-name { color: var(--color-primary); }
-    .xp-cal-out { color: #6e6e6e; }
+    .xp-cal-out { color: var(--xp-calendar-muted); }
     .xp-cal-today { background: var(--color-primary); color: var(--color-on-primary); font-weight: 700; }
-    .xp-cal-foot { padding: 6px 10px 0 10px; font-size: 12px; font-weight: 700; color: #000000; }
+    .xp-cal-foot { padding: 6px 10px 0 10px; font-size: 12px; font-weight: 700; color: var(--xp-calendar-ink); }
 </style>

@@ -605,7 +605,7 @@ end
     .media-toggle:focus-visible {
         background: var(--color-surface-container-highest);
     }
-    .forest { gap: 30px; font-family: "JetBrainsMono Nerd Font"; font-size: 18px; line-height: 1.34; text-shadow: 0px 1px 2px rgba(0, 0, 0, 0.55); }
+    .forest { gap: 30px; font-family: "JetBrainsMono Nerd Font"; font-size: 18px; line-height: 1.34; text-shadow: 0px 1px 2px var(--lock-forest-shadow); }
     .forest .lock-wallpaper { filter: blur(22px); }
     .forest .lock-scrim { background: linear-gradient(to bottom, color-mix(in srgb, var(--color-background) 38%, transparent), color-mix(in srgb, var(--color-background) 68%, transparent)); }
     .identity { height: 24px; align-items: center; gap: 20px; color: var(--color-primary); }
@@ -658,11 +658,11 @@ end
         .readout { gap: 5px; }
         .forest .message { bottom: -66px; height: 40px; font-size: 24px; }
     }
-    .modern { gap: 30px; background: #101010; color: #f0f1f5; }
+    .modern { gap: 30px; background: var(--color-background); color: var(--color-on-surface); }
     .modern .lock-wallpaper { filter: blur(65px); }
-    .modern .lock-scrim { background: #080808aa; }
+    .modern .lock-scrim { background: var(--lock-modern-scrim); }
     .modern .card { padding: 8px; background: transparent; border: 0px solid transparent; box-shadow: none; backdrop-filter: none; }
-    .notch { position: absolute; top: 0px; width: 250px; height: 42px; border-radius: 0px 0px 20px 20px; background: #101010; align-items: center; justify-content: center; }
+    .notch { position: absolute; top: 0px; width: 250px; height: 42px; border-radius: 0px 0px 20px 20px; background: var(--color-background); align-items: center; justify-content: center; }
     .stack { align-items: center; }
     .stamp { font-size: 16px; height: 25px; }
     .digits { font-size: 156px; font-weight: 800; height: 144px; line-height: 1; }
@@ -672,16 +672,16 @@ end
     .sleeve { width: 196px; height: 196px; border-radius: 23px; object-fit: cover; margin-bottom: 6px; }
     .song, .by, .lyric { text-wrap: none; text-overflow: ellipsis; overflow: hidden; width: 100%; }
     .song { font-size: 16px; font-weight: 700; }
-    .by { color: #c9c9ce; font-size: 14px; }
-    .rail { width: 100%; height: 4px; background: #ffffff44; border-radius: 2px; margin-top: 6px; }
-    .played { height: 4px; background: white; border-radius: 2px; }
+    .by { color: var(--color-on-surface-variant); font-size: 14px; }
+    .rail { width: 100%; height: 4px; background: var(--lock-media-track); border-radius: 2px; margin-top: 6px; }
+    .played { height: 4px; background: var(--lock-media-highlight); border-radius: 2px; }
     .times { justify-content: space-between; width: 100%; font-size: 11px; }
     .transport { width: 100%; justify-content: center; gap: 16px; }
-    .skip { width: 38px; height: 38px; border-radius: 19px; align-items: center; justify-content: center; background: transparent; color: white; }
-    .skip:hover { background: #ffffff20; }
+    .skip { width: 38px; height: 38px; border-radius: 19px; align-items: center; justify-content: center; background: transparent; color: var(--lock-media-highlight); }
+    .skip:hover { background: var(--lock-media-hover); }
     .lyrics { width: 465px; gap: 6px; }
     .lyric { height: 34px; font-size: 21px; font-weight: 700; }
-    .current { color: white; }
+    .current { color: var(--lock-media-highlight); }
     @container (max-height: 860px) {
         .modern { gap: 12px; }
         .digits { font-size: 98px; height: 92px; }

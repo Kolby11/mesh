@@ -2595,12 +2595,12 @@ end
     .pref-meter { width: 100%; height: 6px; border-radius: var(--glass-radius-round); background: var(--color-surface-container-highest); }
     .pref-meter::fill { background: var(--color-primary); border-radius: var(--glass-radius-round); }
     .pref-meter-text { text-align: right; }
-    .profiles { width: 100%; background: #222222; border-radius: 14px; padding: 0px 14px; }
-    .profile-line { width: 100%; height: 66px; align-items: center; gap: 14px; border-bottom: 1px solid #313131; }
+    .profiles { width: 100%; background: var(--glass-settings-inset); border-radius: 14px; padding: 0px 14px; }
+    .profile-line { width: 100%; height: 66px; align-items: center; gap: 14px; border-bottom: 1px solid var(--glass-settings-rim); }
     .swatch { width: 66px; height: 42px; border-radius: 8px; align-items: center; justify-content: center; }
     .sample { width: 40px; height: 22px; border-radius: 5px; }
     .summary { flex: 1; gap: 3px; }
-    .select-profile { border: 1px solid #414141; border-radius: 18px; padding: 6px 12px; gap: 6px; align-items: center; color: #ededed; background: transparent; }
-    .select-profile:hover { background: #343434; }
-    .using { border-color: #227bcb; color: #51aaff; }
+    .select-profile { border: 1px solid var(--color-outline-variant); border-radius: 18px; padding: 6px 12px; gap: 6px; align-items: center; color: var(--glass-settings-text); background: transparent; }
+    .select-profile:hover { background: var(--color-surface-container-highest); }
+    .using { border-color: var(--color-primary); color: var(--glass-settings-selected-text); }
 </style>

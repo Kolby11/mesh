@@ -932,13 +932,13 @@ end
     .plain .nav-title { font-size: 16px; font-weight: 400; color: inherit; }
     .plain .nav-icon { --icon-fill: 1; }
     .plain .nav-indicator { display: none; }
-    .modern { background: #101010; border-radius: 20px; }
+    .modern { background: var(--glass-settings-solid); border-radius: 20px; }
     .modern .settings-toolbar { background: transparent; height: 40px; }
     .modern .settings-layout { padding: 0px 12px 12px 12px; }
-    .modern .settings-sidebar { width: 235px; min-width: 205px; border-radius: 18px; background: #222222; gap: 10px; }
+    .modern .settings-sidebar { width: 235px; min-width: 205px; border-radius: 18px; background: var(--glass-settings-sidebar); gap: 10px; }
     .brand { font-size: 19px; font-weight: 700; text-align: center; padding: 6px; }
-    .modern .sidebar-search { width: 100%; max-width: 100%; background: #101010; border-radius: 8px; }
+    .modern .sidebar-search { width: 100%; max-width: 100%; background: var(--glass-settings-solid); border-radius: 8px; }
     .modern .settings-nav-item { height: 34px; border-radius: 7px; }
-    .modern .settings-nav-item:selected { background: #172b3e; border: 1px solid #227bcb; color: #51aaff; }
-    .modern .nav-group-heading { color: #9fa4ac; font-size: 11px; font-weight: 700; }
+    .modern .settings-nav-item:selected { background: var(--glass-settings-selected); border: 1px solid var(--color-primary); color: var(--glass-settings-selected-text); }
+    .modern .nav-group-heading { color: var(--glass-settings-text-muted); font-size: 11px; font-weight: 700; }
 </style>

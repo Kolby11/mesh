@@ -165,7 +165,7 @@ end
         background: var(--xp-balloon);
         color: var(--xp-balloon-ink);
         font-family: var(--typography-family);
-        box-shadow: 3px 3px 4px rgba(0,0,0,0.35);
+        box-shadow: 3px 3px 4px var(--xp-shadow);
     }
 
     .xp-balloon-head { width: 100%; gap: 7px; align-items: center; }
@@ -186,9 +186,9 @@ end
         background: transparent;
         transition: none;
     }
-    .xp-balloon-close:hover { border-color: #ffffff; background: linear-gradient(to bottom, #f0a183, #d9502b); }
+    .xp-balloon-close:hover { border-color: var(--xp-balloon-close-ink); background: var(--xp-balloon-close-hover); }
     .xp-balloon-cross { width: 12px; height: 12px; color: var(--xp-balloon-line); }
-    .xp-balloon-close:hover .xp-balloon-cross { color: #ffffff; }
+    .xp-balloon-close:hover .xp-balloon-cross { color: var(--xp-balloon-close-ink); }
 
     .xp-balloon-copy {
         width: 100%;

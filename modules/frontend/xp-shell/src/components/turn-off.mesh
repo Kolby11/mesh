@@ -80,7 +80,7 @@ function onRestart() leave(session.reboot) end
         gap: 0;
         border: 1px solid var(--xp-menu-line);
         background: var(--xp-off-body);
-        box-shadow: 3px 3px 8px rgba(0,0,0,0.5);
+        box-shadow: 3px 3px 8px var(--xp-off-shadow);
         font-family: var(--typography-family);
     }
 
@@ -117,9 +117,9 @@ function onRestart() leave(session.reboot) end
         padding: 0;
         align-items: center;
         justify-content: center;
-        border: 1px solid #ffffff;
+        border: 1px solid var(--xp-off-ink);
         border-radius: 6px;
-        color: #ffffff;
+        color: var(--xp-off-ink);
         transition: none;
     }
 
@@ -127,10 +127,10 @@ function onRestart() leave(session.reboot) end
     .xp-off-power { background: var(--xp-off-power); }
     .xp-off-restart { background: var(--xp-off-restart); }
     .xp-off-key:hover,
-    .xp-off-key:focus-visible { box-shadow: 0 0 8px 1px #ffffff; }
+    .xp-off-key:focus-visible { box-shadow: 0 0 8px 1px var(--xp-off-ink); }
     .xp-off-key:active { opacity: 0.8; }
     .xp-off-key:disabled { opacity: 0.45; box-shadow: none; }
-    .xp-off-glyph { width: 26px; height: 26px; color: #ffffff; }
+    .xp-off-glyph { width: 26px; height: 26px; color: var(--xp-off-ink); }
     .xp-off-name { width: 100%; text-align: center; font-size: 13px; font-weight: 700; color: var(--xp-off-ink); }
 
     .xp-off-note { flex-grow: 1; flex-basis: 0; min-width: 0; font-size: 12px; color: var(--xp-off-ink); }

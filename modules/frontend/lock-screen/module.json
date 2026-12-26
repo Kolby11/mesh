@@ -91,7 +91,12 @@
         "lock.field.surface": "var(--color-surface-container-high)",
         "lock.field.border": "var(--color-outline-variant)",
         "lock.avatar.surface": "var(--color-primary-container)",
-        "lock.avatar.text": "var(--color-on-primary-container)"
+        "lock.avatar.text": "var(--color-on-primary-container)",
+        "lock.forest.shadow": "rgba(0, 0, 0, 0.55)",
+        "lock.modern.scrim": "#080808aa",
+        "lock.media.track": "#ffffff44",
+        "lock.media.highlight": "#ffffff",
+        "lock.media.hover": "#ffffff20"
       }
     },
     "provides": {

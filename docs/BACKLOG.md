@@ -19,7 +19,6 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 
 ---
 
-- [ ] Clear the Windows XP profile's configuration diagnostics by declaring the icons and theme choices its modules actually use.
 - [ ] Check the desktop controls across profiles for consistent focus, placement, legibility, empty states and feedback. Cover the missing interaction cases with component tests.
 
 - [ ] Continue manual review outside the source sample in the [16-section audit](../.planning/codebase/audits/2026-12-26-whole-codebase/FINAL.md). Automated coverage alone cannot establish correctness.

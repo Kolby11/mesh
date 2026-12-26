@@ -99,7 +99,7 @@ end
         border-radius: var(--radius-lg);
         background: var(--color-surface);
         color: var(--color-on-surface);
-        box-shadow: 0 12px 48px rgba(0, 0, 0, 0.45);
+        box-shadow: 0 12px 48px color-mix(in srgb, var(--color-shadow) 45%, transparent);
     }
 
     .identify-number { height: 230px; font-size: 200px; font-weight: 800; color: var(--color-primary); }

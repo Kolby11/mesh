@@ -50,16 +50,16 @@
 <style>
     .pi { position: relative; width: prop(size); height: prop(size); flex-shrink: 0; }
     .pi-part { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
-    .pi-case { background: linear-gradient(to bottom right, #f7f5ea, #b9b5a0); }
-    .pi-case-dark { background: linear-gradient(to bottom, #a8a591, #7d7a69); }
-    .pi-screen { background: linear-gradient(to bottom right, #9cc8fb, #1f5fd0); }
-    .pi-glass { background: linear-gradient(to bottom right, #f2faff, #9ecbf5); }
-    .pi-folder { background: linear-gradient(to bottom right, #7fb0ee, #2b62b8); }
-    .pi-blue { background: linear-gradient(to bottom right, #6fa8f5, #1d55c4); }
-    .pi-green { background: linear-gradient(to bottom right, #8fd55e, #3b8f1f); }
-    .pi-orange { background: linear-gradient(to bottom right, #ffcf5c, #e28a12); }
-    .pi-red { background: linear-gradient(to bottom right, #f58a68, #c9371a); }
-    .pi-black { background: linear-gradient(to bottom, #000000, #1a1a1a); }
-    .pi-white { background: #ffffff; }
-    .pi-groove { background: #8c98a8; }
+    .pi-case { background: var(--xp-place-case); }
+    .pi-case-dark { background: var(--xp-place-case-dark); }
+    .pi-screen { background: var(--xp-place-screen); }
+    .pi-glass { background: var(--xp-place-glass); }
+    .pi-folder { background: var(--xp-place-folder); }
+    .pi-blue { background: var(--xp-place-blue); }
+    .pi-green { background: var(--xp-place-green); }
+    .pi-orange { background: var(--xp-place-orange); }
+    .pi-red { background: var(--xp-place-red); }
+    .pi-black { background: var(--xp-place-black); }
+    .pi-white { background: var(--xp-place-white); }
+    .pi-groove { background: var(--xp-place-groove); }
 </style>

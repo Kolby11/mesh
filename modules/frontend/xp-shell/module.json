@@ -52,6 +52,18 @@
         "service.diagnostics.read",
         "service.diagnostics.control"
       ],
+      "iconRequirements": {
+        "required": [
+          "application-x-executable",
+          "lock",
+          "notifications",
+          "object-select",
+          "system-reboot",
+          "system-shutdown",
+          "system-suspend",
+          "window-close"
+        ]
+      },
       "resources": {
         "icons": [
           "@mesh/icons-material-symbols"
@@ -114,7 +126,31 @@
         "xp.off.ink": "#ffffff",
         "xp.off.standby": "linear-gradient(to bottom, #f7d774, #dd9a13)",
         "xp.off.power": "linear-gradient(to bottom, #f08a6c, #cf3a16)",
-        "xp.off.restart": "linear-gradient(to bottom, #8fd178, #3a9a2c)"
+        "xp.off.restart": "linear-gradient(to bottom, #8fd178, #3a9a2c)",
+        "xp.shadow": "rgba(0,0,0,0.35)",
+        "xp.tray.highlight": "rgba(255,255,255,0.35)",
+        "xp.tray.hover": "rgba(255,255,255,0.25)",
+        "xp.desktop.ink.shadow": "rgba(0,0,0,0.85)",
+        "xp.menu.portrait.shadow": "rgba(0,0,0,0.45)",
+        "xp.menu.action.hover": "rgba(0,0,0,0.2)",
+        "xp.balloon.close.hover": "linear-gradient(to bottom, #f0a183, #d9502b)",
+        "xp.balloon.close.ink": "#ffffff",
+        "xp.off.shadow": "rgba(0,0,0,0.5)",
+        "xp.calendar.surface": "var(--xp-menu-pane)",
+        "xp.calendar.ink": "#000000",
+        "xp.calendar.muted": "#6e6e6e",
+        "xp.place.case": "linear-gradient(to bottom right, #f7f5ea, #b9b5a0)",
+        "xp.place.case.dark": "linear-gradient(to bottom, #a8a591, #7d7a69)",
+        "xp.place.screen": "linear-gradient(to bottom right, #9cc8fb, #1f5fd0)",
+        "xp.place.glass": "linear-gradient(to bottom right, #f2faff, #9ecbf5)",
+        "xp.place.folder": "linear-gradient(to bottom right, #7fb0ee, #2b62b8)",
+        "xp.place.blue": "linear-gradient(to bottom right, #6fa8f5, #1d55c4)",
+        "xp.place.green": "linear-gradient(to bottom right, #8fd55e, #3b8f1f)",
+        "xp.place.orange": "linear-gradient(to bottom right, #ffcf5c, #e28a12)",
+        "xp.place.red": "linear-gradient(to bottom right, #f58a68, #c9371a)",
+        "xp.place.black": "linear-gradient(to bottom, #000000, #1a1a1a)",
+        "xp.place.white": "#ffffff",
+        "xp.place.groove": "#8c98a8"
       }
     },
     "surface": {

@@ -400,7 +400,7 @@ end
         border-width: 0;
         border-radius: 0 9px 9px 0;
         background: var(--xp-start);
-        box-shadow: 2px 0 4px rgba(0,0,0,0.35);
+        box-shadow: 2px 0 4px var(--xp-shadow);
         transition: none;
     }
 
@@ -415,7 +415,7 @@ end
         font-weight: 700;
         font-style: italic;
         color: var(--xp-start-ink);
-        text-shadow: 1px 1px 2px rgba(0,0,0,0.6);
+        text-shadow: 1px 1px 2px var(--xp-bar-ink-shadow);
     }
 
     .xp-quick {
@@ -441,7 +441,7 @@ end
     }
 
     .xp-quick-item:hover,
-    .xp-quick-item:focus-visible { background: rgba(255,255,255,0.25); }
+    .xp-quick-item:focus-visible { background: var(--xp-tray-hover); }
     .xp-quick-art { width: 18px; height: 18px; color: var(--xp-bar-ink); }
 
     .xp-tasks {
@@ -509,7 +509,7 @@ end
     }
 
     .xp-desk:hover,
-    .xp-desk:focus-visible { background: rgba(255,255,255,0.25); }
+    .xp-desk:focus-visible { background: var(--xp-tray-hover); }
     .xp-desk-on,
     .xp-desk-on:hover { background: var(--xp-task-active); color: var(--xp-task-active-ink); }
     .xp-desk-text { font-size: 11px; color: inherit; }
@@ -522,7 +522,7 @@ end
         align-items: center;
         border-left: 1px solid var(--xp-tray-line);
         background: var(--xp-tray);
-        box-shadow: inset 1px 0 0 rgba(255,255,255,0.35);
+        box-shadow: inset 1px 0 0 var(--xp-tray-highlight);
     }
 
     .xp-tray-item {
@@ -541,7 +541,7 @@ end
     }
 
     button.xp-tray-item:hover,
-    button.xp-tray-item:focus-visible { background: rgba(255,255,255,0.25); }
+    button.xp-tray-item:focus-visible { background: var(--xp-tray-hover); }
     .xp-tray-item:disabled { opacity: 0.6; background: transparent; }
     .xp-tray-glyph { width: 16px; height: 16px; color: var(--xp-tray-ink); }
     .xp-tray-text { font-size: 12px; color: var(--xp-tray-ink); }
@@ -555,7 +555,7 @@ end
         gap: 10px;
         border: 1px solid var(--xp-menu-line);
         background: var(--color-surface);
-        box-shadow: 2px 2px 4px rgba(0,0,0,0.35);
+        box-shadow: 2px 2px 4px var(--xp-shadow);
         color: var(--color-on-surface);
         font-family: var(--typography-family);
     }

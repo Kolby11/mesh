@@ -1163,7 +1163,7 @@ end
     .glass-style-option-active,
     .glass-style-option-active:hover {
         background: var(--color-primary);
-        box-shadow: 0 1px 3px #0000001f;
+        box-shadow: 0 1px 3px color-mix(in srgb, var(--color-shadow) 12%, transparent);
     }
 
     .glass-style-label {

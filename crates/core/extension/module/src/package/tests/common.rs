@@ -85,30 +85,6 @@ pub(super) fn interface_relationship_manifest(
     )
 }
 
-pub(super) fn obvious_semantic_icon_literals(source: &str) -> std::collections::HashSet<String> {
-    let prefixes = [
-        "audio-volume-",
-        "battery-",
-        "media-playback-",
-        "preferences-",
-        "weather-",
-        "window-",
-    ];
-    source
-        .split('"')
-        .skip(1)
-        .step_by(2)
-        .filter(|literal| prefixes.iter().any(|prefix| literal.starts_with(prefix)))
-        .filter(|literal| {
-            !literal.ends_with("-widget")
-                && !literal.ends_with("-button")
-                && !literal.ends_with("-glyph")
-                && !literal.ends_with("-value")
-        })
-        .map(str::to_string)
-        .collect()
-}
-
 pub(super) fn loaded_module(
     name: &str,
     kind: ModuleKind,

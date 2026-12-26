@@ -155,6 +155,7 @@
     "iconRequirements": {
       "required": [
         "preferences-system",
+        "system-search",
         "settings",
         "wifi",
         "bluetooth",

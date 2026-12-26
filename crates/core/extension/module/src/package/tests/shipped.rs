@@ -325,7 +325,7 @@ fn shipped_module_diagnostics_report_missing_navigation_icon() {
 }
 
 #[test]
-fn shipped_frontend_icon_literals_are_declared() {
+fn shipped_frontend_colors_and_icons_follow_module_contracts() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../..");
     for module in [
         "navigation-bar",
@@ -334,22 +334,32 @@ fn shipped_frontend_icon_literals_are_declared() {
         "settings-widget",
         "theme-widget",
         "brightness-widget",
+        "xp-shell",
+        "settings",
+        "monitor-identify",
+        "lock-screen",
     ] {
         let module_dir = workspace_root.join("modules/frontend").join(module);
         let loaded = load_module_manifest(&module_dir).unwrap();
-        let declared = loaded
-            .manifest
-            .mesh
-            .icon_requirements
-            .required
-            .iter()
-            .chain(loaded.manifest.mesh.icon_requirements.optional.iter())
-            .collect::<std::collections::HashSet<_>>();
-        let source = fs::read_to_string(module_dir.join("src/main.mesh")).unwrap();
-        for icon in obvious_semantic_icon_literals(&source) {
+        let icons = &loaded.manifest.mesh.icon_requirements;
+        let mut sources = Vec::new();
+        collect_mesh_files(&module_dir.join("src"), &mut sources);
+        assert!(!sources.is_empty(), "no components in {module}");
+        for path in sources {
+            let source = fs::read_to_string(&path).unwrap();
+            let scan = installed_graph::scan_mesh_source(&source);
+            for icon in scan.icon_names {
+                assert!(
+                    icons.required.contains(&icon) || icons.optional.contains(&icon),
+                    "{} uses undeclared icon '{icon}'",
+                    path.display()
+                );
+            }
             assert!(
-                declared.contains(&icon),
-                "@mesh/{module} uses semantic icon '{icon}' but does not declare it in iconRequirements"
+                scan.color_literals.is_empty(),
+                "{} has literal colours: {:?}",
+                path.display(),
+                scan.color_literals
             );
         }
     }
