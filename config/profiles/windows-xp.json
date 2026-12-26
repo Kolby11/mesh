@@ -1,10 +1,19 @@
 {
   "schemaVersion": 3,
+  "revision": 3,
   "from": {
     "module": "@mesh/windows-xp-desktop"
   },
+  "roots": {},
+  "backgroundServices": [],
+  "providers": {},
+  "resources": {},
+  "nodeSlots": {},
   "settings": {
     "shell": {
+      "sounds": {
+        "theme": "ocean"
+      },
       "theme": {
         "active": "@mesh/windows-xp:luna"
       }
