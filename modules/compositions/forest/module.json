@@ -12,6 +12,10 @@
         "@mesh/sounds-terminal": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
+        "@mesh/automation-consent": {
+          "version": ">=0.1.0",
+          "optional": true
+        },
         "@mesh/debug-inspector": {
           "version": ">=0.1.0",
           "optional": true
@@ -49,6 +53,9 @@
         },
         "@mesh/monitor-identify#default": {
           "module": "@mesh/monitor-identify"
+        },
+        "@mesh/automation-consent#default": {
+          "module": "@mesh/automation-consent"
         },
         "@mesh/debug-inspector#default": {
           "module": "@mesh/debug-inspector",

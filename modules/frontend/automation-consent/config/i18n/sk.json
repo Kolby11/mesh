@@ -1,0 +1,14 @@
+{
+  "title": "Povoliť programu „{client}“ používať prostredie?",
+  "process": "Spustil ho {process}. Programy si názov volia samy, preto povoľte iba to, čo očakávate.",
+  "process.unknown": "Programy si názov volia samy, preto povoľte iba to, čo očakávate.",
+  "read": "Čítanie: vidí, čo zobrazujú panely, oznámenia a nastavenia. Heslá zostanú skryté.",
+  "act": "Ovládanie: kliká, píše a mení nastavenia tak ako vy.",
+  "name_taken": "Program s týmto názvom už prístup má. Povolením ho tento prevezme.",
+  "widens": "Prostredie už môže čítať a teraz žiada o ovládanie.",
+  "waiting": "Ďalšie čakajúce žiadosti: {count}",
+  "deny": "Nepovoliť",
+  "allow_read": "Povoliť čítanie",
+  "allow_all": "Povoliť čítanie aj ovládanie",
+  "failed": "Odpoveď sa nepodarilo uplatniť."
+}

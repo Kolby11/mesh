@@ -18,6 +18,10 @@
         "@mesh/level-osd": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
+        "@mesh/automation-consent": {
+          "version": ">=0.1.0",
+          "optional": true
+        },
         "@mesh/keybind-help": ">=0.1.0",
         "@mesh/window-switcher": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
@@ -59,6 +63,9 @@
         },
         "@mesh/monitor-identify#default": {
           "module": "@mesh/monitor-identify"
+        },
+        "@mesh/automation-consent#default": {
+          "module": "@mesh/automation-consent"
         },
         "@mesh/keybind-help#default": {
           "module": "@mesh/keybind-help",

@@ -833,6 +833,7 @@
         "locale.read"
       ],
       "@mesh/level-osd": ["locale.read", "service.audio.read", "service.brightness.read", "shell.surface"],
+      "@mesh/automation-consent": ["shell.surface", "theme.read", "locale.read", "service.automation.read", "service.automation.consent"],
       "@mesh/monitor-identify": ["locale.read", "service.display.read", "service.settings.read"],
       "@mesh/mpris-media": [
         "exec.argv:playerctl:[\"--list-all\"]",
@@ -954,6 +955,8 @@
         "theme.read"
       ],
       "@mesh/settings": [
+        "service.automation.read",
+        "service.automation.control",
         "service.sounds.read",
         "service.sounds.play",
         "locale.read",

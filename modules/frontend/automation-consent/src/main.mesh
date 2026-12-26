@@ -1,0 +1,146 @@
+<template>
+    <column class="consent" role="dialog" aria-label={title}>
+        <row class="consent-head">
+            <icon class="consent-glyph" name="security-high" size="28" aria-hidden="true" />
+            <text class="consent-title">{title}</text>
+        </row>
+        <text class="consent-note">{origin}</text>
+        <column class="consent-scopes">
+            <text class="consent-scope">{t("read")}</text>
+            <text class="consent-scope" hidden={not wants_act}>{t("act")}</text>
+        </column>
+        <row class="consent-warning" hidden={warning == ""}>
+            <icon class="consent-warning-glyph" name="dialog-warning" size="18" aria-hidden="true" />
+            <text class="consent-warning-text">{warning}</text>
+        </row>
+        <text class="consent-error" role="alert" hidden={not failed}>{t("failed")}</text>
+        <text class="consent-note" hidden={waiting == 0}>{t("waiting", { count = waiting })}</text>
+        <row class="consent-actions">
+            <button class="consent-button consent-deny" autofocus="true" onclick={onDeny}>
+                <text>{t("deny")}</text>
+            </button>
+            <button class="consent-button" hidden={widens} disabled={not ready} onclick={onAllowRead}>
+                <text>{t("allow_read")}</text>
+            </button>
+            <button class="consent-button" hidden={not wants_act} disabled={not ready} onclick={onAllowAll}>
+                <text>{t("allow_all")}</text>
+            </button>
+        </row>
+    </column>
+</template>
+
+<script lang="luau">
+local automation = require("mesh.automation")
+
+local SURFACE = "@mesh/automation-consent"
+-- The shell refuses an approval that comes sooner after the request appeared,
+-- so a click meant for what was there before cannot grant access.
+local READY_AFTER_MS = 800
+
+local shown_id = ""
+request = {}
+waiting = 0
+ready = false
+failed = false
+
+title = computed(function() return t("title", { client = request.client or "" }) end)
+origin = computed(function()
+    if type(request.process) ~= "string" or request.process == "" then return t("process.unknown") end
+    return t("process", { process = request.process })
+end)
+wants_act = computed(function()
+    for _, scope in ipairs(request.scopes or {}) do
+        if scope == "automation.act" then return true end
+    end
+    return false
+end)
+widens = computed(function() return request.widens == true end)
+warning = computed(function()
+    if request.name_taken == true then return t("name_taken") end
+    if request.widens == true then return t("widens") end
+    return ""
+end)
+
+effect(function()
+    local requests = type(automation.requests) == "table" and automation.requests or {}
+    local first = requests[1]
+    waiting = math.max(#requests - 1, 0)
+    local id = first and first.id or ""
+    if id == shown_id then return end
+    shown_id = id
+    ready = false
+    failed = false
+    if first == nil then
+        mesh.shell.hide_surface(SURFACE)
+        return
+    end
+    request = first
+    mesh.shell.show_surface(SURFACE)
+    task.delay(READY_AFTER_MS, function()
+        if shown_id == id then ready = true end
+    end)
+end)
+
+local function answer(call)
+    task.spawn(function()
+        local ok, completion = pcall(function() return call:await() end)
+        local result = ok and type(completion) == "table" and completion.result or nil
+        failed = type(result) ~= "table" or result.ok ~= true
+    end)
+end
+
+function onDeny() answer(automation.deny(shown_id)) end
+function onAllowRead() answer(automation.approve(shown_id, "read")) end
+function onAllowAll() answer(automation.approve(shown_id, "all")) end
+</script>
+
+<style>
+    .consent {
+        width: var(--automation-consent-width);
+        max-width: 100%;
+        margin-top: var(--automation-consent-offset);
+        padding: 20px;
+        gap: 12px;
+        exclusive-zone: none;
+        border: 1px solid var(--automation-consent-border);
+        border-radius: var(--automation-consent-radius);
+        background: var(--automation-consent-surface);
+        box-shadow: var(--automation-consent-shadow);
+        color: var(--color-on-surface);
+        opacity: 1;
+        transform: translateY(0px);
+        transition: opacity var(--animation-duration-short) var(--animation-curves-bezier-standard), transform var(--animation-duration-medium) var(--animation-curves-bezier-emphasized-decelerate);
+    }
+    .consent.mesh-surface-entering { opacity: 0; transform: translateY(-12px); }
+    .consent.mesh-surface-exiting { opacity: 0; }
+
+    .consent-head { width: 100%; gap: 12px; align-items: center; }
+    .consent-glyph { width: 28px; height: 28px; flex-shrink: 0; color: var(--color-primary); }
+    .consent-title { flex-grow: 1; flex-basis: 0; min-width: 0; font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+    .consent-note { width: 100%; font-size: 13px; color: var(--color-on-surface-variant); }
+    .consent-scopes { width: 100%; gap: 6px; }
+    .consent-scope { width: 100%; font-size: 14px; }
+
+    .consent-warning { width: 100%; padding: 10px 12px; gap: 10px; align-items: center; border: 1px solid var(--color-error); border-radius: var(--automation-consent-button-radius); }
+    .consent-warning-glyph { width: 18px; height: 18px; flex-shrink: 0; color: var(--color-error); }
+    .consent-warning-text { flex-grow: 1; flex-basis: 0; min-width: 0; font-size: 13px; }
+    .consent-error { width: 100%; font-size: 13px; color: var(--color-error); }
+
+    .consent-actions { width: 100%; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    .consent-button {
+        height: 36px;
+        padding: 0 14px;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid var(--color-outline-variant);
+        border-radius: var(--automation-consent-button-radius);
+        background: var(--color-surface-container-high);
+        color: var(--color-on-surface);
+        font-size: 14px;
+        font-weight: 600;
+    }
+    .consent-button:hover { border-color: var(--color-primary); }
+    .consent-button:focus-visible { outline: 2px solid var(--color-primary); }
+    .consent-button:disabled { opacity: 0.45; }
+    .consent-deny { background: var(--color-primary); color: var(--color-on-primary); }
+</style>

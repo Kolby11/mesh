@@ -1,0 +1,56 @@
+{
+  "name": "@mesh/automation-consent",
+  "version": "0.1.0",
+  "description": "Asks the user whether a program may read or operate the shell through the automation socket.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "minRuntime": 2,
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "interfaces": {
+        "mesh.automation": ">=1.0"
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.automation.read",
+        "service.automation.consent"
+      ],
+      "resources": {
+        "icons": ["@mesh/icons-material-symbols"]
+      },
+      "iconRequirements": {
+        "required": ["security-high", "dialog-warning"]
+      }
+    },
+    "surface": {
+      "anchor": "top",
+      "layer": "overlay",
+      "keyboard_mode": "on_demand",
+      "visible_on_start": false
+    },
+    "theme": {
+      "tokens": {
+        "automation-consent.width": "440px",
+        "automation-consent.offset": "72px",
+        "automation-consent.radius": "20px",
+        "automation-consent.surface": "var(--color-surface)",
+        "automation-consent.border": "var(--color-outline-variant)",
+        "automation-consent.shadow": "0 12px 40px rgba(0, 0, 0, 0.4)",
+        "automation-consent.button.radius": "10px"
+      }
+    },
+    "accessibility": {
+      "role": "dialog"
+    },
+    "i18n": { "defaultLocale": "en" },
+    "contributes": {
+      "i18n": [
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+      ]
+    }
+  }
+}

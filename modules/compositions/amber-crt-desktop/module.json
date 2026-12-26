@@ -13,6 +13,10 @@
         "@mesh/amber-crt": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
+        "@mesh/automation-consent": {
+          "version": ">=0.1.0",
+          "optional": true
+        },
         "@mesh/amber-tube": ">=0.1.0",
         "@mesh/amber-status": ">=0.1.0",
         "@mesh/amber-console": ">=0.1.0",
@@ -64,6 +68,9 @@
           "module": "@mesh/auth-prompt",
           "entrypoint": "main",
           "active": true
+        },
+        "@mesh/automation-consent#default": {
+          "module": "@mesh/automation-consent"
         },
         "@mesh/lock-screen#default": {
           "module": "@mesh/lock-screen",

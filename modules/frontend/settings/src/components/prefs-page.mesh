@@ -237,6 +237,7 @@ local bt_service = optional("mesh.bluetooth")
 local hw = optional("mesh.hardware@>=1.0")
 local device = optional("mesh.device@>=1.0")
 local audio_devices = optional("mesh.audio-devices@>=1.0")
+local automation = optional("mesh.automation")
 local compositor = optional("mesh.compositor@>=1.4")
 
 local SETTINGS_MODULE = "@mesh/settings"
@@ -954,6 +955,32 @@ local function capability_rows()
     end
     add_more_row(rows, total)
     return rows
+end
+
+-- Programs with access to the automation socket. A waiting request is decided
+-- in the shell's own prompt, never here.
+local function automation_section()
+    local rows = {}
+    for _, entry in ipairs(usable(automation) and automation.clients or {}) do
+        local name = tostring(entry.name)
+        local access = t(entry.can_act and "pref.automation.all" or "pref.automation.read")
+        rows[#rows + 1] = action("automation:" .. name, "pref.automation.revoke", function()
+            return automation.revoke(name)
+        end, { label_text = name, copy = "", description = entry.connected and t("pref.automation.connected", { access = access }) or access, danger = true })
+        if entry.can_act then
+            rows[#rows + 1] = action("automation-read:" .. name, "pref.automation.make_read_only", function()
+                return automation.make_read_only(name)
+            end, { label_text = t("pref.automation.restrict", { name = name }), copy = "" })
+        end
+    end
+    for _, request in ipairs(usable(automation) and automation.requests or {}) do
+        local name = tostring(request.client)
+        rows[#rows + 1] = { id = "automation-waiting:" .. name, kind = "info", label = "pref.automation_empty", label_text = name, copy = "", get = function() return t("pref.automation.waiting", { name = name }) end }
+    end
+    if #rows == 0 then
+        rows[1] = info("automation_empty", function() return usable(automation) and "" or t("pref.unavailable") end)
+    end
+    return { id = "automation", title = "pref.section.automation", copy = "pref.section.automation.copy", rows = rows }
 end
 
 local ZONE_RESULTS = 6
@@ -1940,7 +1967,7 @@ local function dynamic_sections(page)
     elseif page == "privacy" then
         local rows = capability_rows()
         if #rows == 0 then rows[1] = info("caps_empty", function() return t("pref.unavailable") end) end
-        return { { id = "capabilities", title = "pref.section.capabilities", copy = "pref.section.capabilities.copy", rows = rows } }
+        return { automation_section(), { id = "capabilities", title = "pref.section.capabilities", copy = "pref.section.capabilities.copy", rows = rows } }
     elseif page == "shell" then
         local list = {}
         local profiles = packages and type(packages.profiles) == "table" and packages.profiles or {}

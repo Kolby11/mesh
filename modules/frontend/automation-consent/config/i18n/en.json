@@ -1,0 +1,14 @@
+{
+  "title": "Allow “{client}” to use the shell?",
+  "process": "Started by {process}. Programs choose their own name, so allow only what you expected.",
+  "process.unknown": "Programs choose their own name, so allow only what you expected.",
+  "read": "Read: see what panels, notifications and settings show. Passwords stay hidden.",
+  "act": "Control: click, type and change settings as you would.",
+  "name_taken": "A program with this name already has access. Allowing this one takes that access over.",
+  "widens": "It can already read the shell and now asks to control it.",
+  "waiting": "More requests are waiting: {count}",
+  "deny": "Don't allow",
+  "allow_read": "Allow reading",
+  "allow_all": "Allow reading and control",
+  "failed": "The answer could not be applied."
+}
