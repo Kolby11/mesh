@@ -1,0 +1,80 @@
+{
+  "name": "@mesh/auth-prompt",
+  "version": "0.1.0",
+  "description": "The dialog that asks for a password when a program needs administrator access: who asks, for what, and as which user. The shell core talks to polkit and keeps the password; this module only draws the request.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "minRuntime": 2,
+    "kind": "ui",
+    "entry": "src/main.mesh",
+    "uses": {
+      "modules": {
+        "@mesh/overlay-kit": ">=0.1.0"
+      },
+      "interfaces": {
+        "mesh.auth-agent": ">=1.0"
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.auth-agent.read",
+        "service.auth-agent.respond"
+      ],
+      "resources": {
+        "icons": [
+          "@mesh/icons-material-symbols"
+        ]
+      },
+      "iconRequirements": {
+        "required": [
+          "dialog-warning",
+          "lock"
+        ]
+      }
+    },
+    "surface": {
+      "role": "auth-prompt"
+    },
+    "theme": {
+      "tokens": {
+        "auth.scrim": "color-mix(in srgb, var(--color-background) 60%, transparent)",
+        "auth.width": "440px",
+        "auth.icon.surface": "var(--color-primary-container)",
+        "auth.icon.text": "var(--color-on-primary-container)",
+        "auth.facts.surface": "color-mix(in srgb, var(--overlay-text) 7%, transparent)"
+      }
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Administrator access"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "dialog",
+      "label": "Administrator access",
+      "description": "Asks for a password when a program needs administrator access"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        {
+          "id": "en",
+          "locale": "en",
+          "path": "config/i18n/en.json"
+        },
+        {
+          "id": "sk",
+          "locale": "sk",
+          "path": "config/i18n/sk.json"
+        }
+      ]
+    }
+  }
+}

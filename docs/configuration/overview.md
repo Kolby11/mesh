@@ -221,6 +221,14 @@ fails, a core fallback (dark backdrop, a field whose dots count what you type)
 keeps the session locked and still accepts the password; Enter submits.
 [01 §5.4](../spec/01-module-system.md#session-lock) states the full contract.
 
+## Administrator access
+
+When no other polkit agent runs in the session, the shell asks for the password
+that `pkexec`, `systemctl` and similar programs need, in a dialog of the active
+profile. `shell.auth_agent.enabled: false` turns that off.
+[MESH as the authentication agent](../guides/authentication-agent.md) explains
+how to hand a session over from `polkit-gnome` and similar agents.
+
 ## Environment variables
 
 | Variable | Current use |

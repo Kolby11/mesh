@@ -722,6 +722,7 @@
       "@mesh/modern-reserve": ["shell.surface"],
       "@mesh/modern-bar": ["shell.surface", "theme.read", "locale.read", "service.media.read", "service.media.control", "service.wm.read", "service.wm.control", "service.insights.read"],
       "@mesh/modern-widgets": ["shell.surface", "theme.read", "locale.read", "service.insights.read", "service.quotes.read"],
+      "@mesh/auth-prompt": ["shell.surface", "theme.read", "locale.read", "service.auth-agent.read", "service.auth-agent.respond"],
       "@mesh/lock-screen": [
         "service.insights.read",
         "service.system.read",

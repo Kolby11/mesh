@@ -9,6 +9,7 @@
     "extends": "@mesh/glass",
     "uses": {
       "modules": {
+        "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/bubblegum": ">=0.1.0",
         "@mesh/level-osd": ">=0.1.0",
         "@mesh/bubblegum-cards": ">=0.1.0"
@@ -53,6 +54,11 @@
         }
       },
       "roots": {
+        "@mesh/auth-prompt#default": {
+          "module": "@mesh/auth-prompt",
+          "entrypoint": "main",
+          "active": true
+        },
         "@mesh/bubblegum-cards#default": {
           "module": "@mesh/bubblegum-cards",
           "entrypoint": "main",
