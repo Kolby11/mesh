@@ -73,7 +73,7 @@
             "set_dnd": ["service.notifications.control"]
           },
           "permissions": {
-            "service.notifications.read": "standard",
+            "service.notifications.read": "elevated",
             "service.notifications.control": "standard"
           }
         }

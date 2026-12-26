@@ -52,7 +52,7 @@
             "clear_done": ["service.tasks.control"]
           },
           "permissions": {
-            "service.tasks.read": "standard",
+            "service.tasks.read": "elevated",
             "service.tasks.control": "standard"
           }
         }
