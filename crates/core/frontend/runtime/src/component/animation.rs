@@ -616,7 +616,7 @@ impl FrontendSurfaceComponent {
                 // first buffer to the authored entrance state; on the next
                 // paint the marker disappears and the normal transition pass
                 // animates from this snapshot to the resting style.
-                self.transitions.remove(node_id);
+                self.transitions.settle(node_id, node);
                 previous_styles.get(&node_id).copied()
             } else {
                 self.apply_node_style_animation(
@@ -735,11 +735,14 @@ impl FrontendSurfaceComponent {
         // in-flight transition's current value if one exists, otherwise the
         // previous tree snapshot, otherwise the node's own desired style
         // (nothing to animate from).
-        let desired = AnimatableStyle::from_node_in_containing_block(node, containing_block);
         if self.slider_snap_nodes.contains(&key) {
-            self.transitions.remove(key);
-            return Some(desired);
+            self.transitions.settle(key, node);
+            return Some(AnimatableStyle::from_node_in_containing_block(
+                node,
+                containing_block,
+            ));
         }
+        let desired = AnimatableStyle::from_node_in_containing_block(node, containing_block);
         let mut previous = previous_styles.get(&key).copied().unwrap_or(desired);
         // The snapshot can hold the last sample of an animation that ended.
         // Its end shows the authored style at once, so only a change of the

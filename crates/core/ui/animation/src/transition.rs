@@ -735,9 +735,33 @@ impl TransitionAnimator {
         self.authored.clear();
     }
 
-    pub fn remove(&mut self, key: NodeId) {
+    /// End every transition of `key` at once, leaving `node` with its authored
+    /// values. A node nothing restyled since the last step still holds that
+    /// step's sample, which no later step would replace.
+    pub fn settle(&mut self, key: NodeId, node: &mut WidgetNode) {
+        if node.computed_style.animated_sample
+            && let Some(authored) = self.authored_target(key, AnimatableStyle::from_node(node))
+        {
+            authored.apply_to_node(node);
+            node.computed_style.animated_sample = false;
+        }
         self.active.remove(&key);
         self.authored.remove(&key);
+    }
+
+    /// `resolved` with the properties in flight at their authored values.
+    fn authored_target(&self, key: NodeId, resolved: AnimatableStyle) -> Option<AnimatableStyle> {
+        let authored = self.authored.get(&key)?;
+        let animated = self
+            .active
+            .get(&key)?
+            .iter()
+            .fold(TransitionProperties::none(), |props, instance| {
+                props.union(instance.source.properties)
+            });
+        Some(AnimatableStyle::selective_from(
+            *authored, resolved, animated,
+        ))
     }
 
     /// Style currently displayed for `key`: every in-flight entry's own
@@ -891,18 +915,13 @@ impl TransitionAnimator {
                 previous_displayed.used_height,
             );
         }
-        let desired = match (self.authored.get(&key), self.active.get(&key)) {
-            (Some(authored), Some(running)) if node.computed_style.animated_sample => {
-                let animated = running
-                    .iter()
-                    .fold(TransitionProperties::none(), |props, instance| {
-                        props.union(instance.source.properties)
-                    });
-                let desired = AnimatableStyle::selective_from(*authored, resolved, animated);
+        let sampled = node.computed_style.animated_sample;
+        let desired = match self.authored_target(key, resolved).filter(|_| sampled) {
+            Some(desired) => {
                 desired.apply_to_node(node);
                 desired
             }
-            _ => resolved,
+            None => resolved,
         };
         // A missing axis uses a font-specific default. Only numeric pairs
         // provide an interpolation start.
@@ -1271,6 +1290,33 @@ mod tests {
             30.0,
             "a lone corner may span the whole side"
         );
+    }
+
+    #[test]
+    fn settling_a_node_mid_flight_leaves_its_authored_value() {
+        let transition = TransitionStyle {
+            duration_ms: 100,
+            properties: TransitionProperties {
+                opacity: true,
+                ..TransitionProperties::none()
+            },
+            ..TransitionStyle::default()
+        };
+        let mut node = node_with_style(ComputedStyle {
+            opacity: 1.0,
+            transitions: [transition].into(),
+            ..ComputedStyle::default()
+        });
+        let mut previous = AnimatableStyle::from_node(&node);
+        previous.opacity = 0.0;
+        let mut animator = TransitionAnimator::new();
+        assert!(animator.step_node(1, &mut node, previous, Instant::now()));
+        assert!(node.computed_style.opacity < 1.0);
+
+        animator.settle(1, &mut node);
+        assert_eq!(node.computed_style.opacity, 1.0);
+        assert!(!node.computed_style.animated_sample);
+        assert!(animator.is_empty());
     }
 
     #[test]
