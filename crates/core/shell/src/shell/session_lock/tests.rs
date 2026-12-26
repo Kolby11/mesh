@@ -65,13 +65,21 @@ fn locked(authenticator: FakeAuthenticator) -> (SessionLockAuthority, Arc<FakeAu
     (authority, authenticator)
 }
 
+fn submit(authority: &mut SessionLockAuthority, password: &str, now: Instant) -> SubmitResult {
+    if let Some(typed) = authority.typed_mut() {
+        typed.wipe();
+        typed.push_str(password, 64);
+    }
+    authority.submit(now, || {})
+}
+
 /// Submit and wait for the worker, as the shell does across loop turns.
 fn attempt(
     authority: &mut SessionLockAuthority,
     password: &str,
     now: Instant,
 ) -> Option<Resolution> {
-    match authority.submit(SessionSecret::new(password), now, || {}) {
+    match submit(authority, password, now) {
         SubmitResult::Started => {}
         other => panic!("attempt was not started: {other:?}"),
     }
@@ -113,8 +121,13 @@ fn lock_wrong_password_backoff_then_correct_password_unlocks() {
 
     let attempts_before = authenticator.attempts.load(Ordering::SeqCst);
     assert_eq!(
-        authority.submit(SessionSecret::new("correct horse"), start, || {}),
+        submit(&mut authority, "correct horse", start),
         SubmitResult::Rejected(LockError::Backoff)
+    );
+    assert_eq!(
+        authority.typed().char_count(),
+        13,
+        "text typed during a backoff can still be submitted after it"
     );
     assert_eq!(authority.phase(), LockPhase::Locked);
     assert_eq!(
@@ -154,13 +167,11 @@ fn a_crashed_lock_ui_keeps_the_session_locked() {
     assert_eq!(state["fallback"], true);
 
     // The core fallback still authenticates.
-    authority.fallback_secret_mut().push_str("pw", 64);
-    let secret = authority.take_fallback_secret();
-    assert_eq!(authority.fallback_secret_chars(), 0);
     assert_eq!(
-        authority.submit(secret, Instant::now(), || {}),
+        submit(&mut authority, "pw", Instant::now()),
         SubmitResult::Started
     );
+    assert!(authority.typed().is_empty());
     let now = Instant::now();
     let mut resolution = None;
     for _ in 0..500 {
@@ -227,12 +238,12 @@ fn authority_with_protocol_missing() -> (SessionLockAuthority, Arc<FakeAuthentic
 fn secrets_are_ignored_unless_the_lock_is_held() {
     let (mut authority, authenticator) = authority(FakeAuthenticator::new("pw"));
     assert_eq!(
-        authority.submit(SessionSecret::new("pw"), Instant::now(), || {}),
+        submit(&mut authority, "pw", Instant::now()),
         SubmitResult::Ignored
     );
     authority.request_lock(true).unwrap();
     assert_eq!(
-        authority.submit(SessionSecret::new("pw"), Instant::now(), || {}),
+        submit(&mut authority, "pw", Instant::now()),
         SubmitResult::Ignored,
         "a secret before the compositor confirms the lock is ignored"
     );
@@ -249,7 +260,7 @@ fn one_attempt_at_a_time() {
     });
     authority.phase = LockPhase::Authenticating;
     assert_eq!(
-        authority.submit(SessionSecret::new("pw"), Instant::now(), || {}),
+        submit(&mut authority, "pw", Instant::now()),
         SubmitResult::Ignored
     );
 }
@@ -265,7 +276,7 @@ fn the_compositor_ending_the_lock_resets_to_unlocked() {
 #[test]
 fn state_never_contains_the_secret() {
     let (mut authority, _) = locked(FakeAuthenticator::new("hunter2"));
-    authority.fallback_secret_mut().push_str("hunter2", 64);
+    authority.typed_mut().unwrap().push_str("hunter2", 64);
     let state = authority.state_payload(true, Instant::now()).to_string();
     assert!(!state.contains("hunter2"));
     assert!(state.contains("\"user\""));

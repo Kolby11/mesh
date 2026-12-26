@@ -71,7 +71,6 @@
                     oninput={onInput}
                     onfocus={onFieldFocus}
                     onblur={onFieldBlur}
-                    onkeydown={onKey}
                     placeholder={props.forest and "" or t("lock.placeholder")}
                     aria-label={t("lock.password")}
                     disabled={busy()}
@@ -163,6 +162,7 @@ effect(function()
     wallpaper = type(image) == "string" and image or ""
 end)
 
+-- One dot per typed character: the shell keeps the text itself.
 password = ""
 fieldFocused = false
 shaking = false
@@ -228,14 +228,11 @@ local function shake()
     end)
 end
 
--- A new failure clears the field and shakes the card; the animation engine
--- drops the shake when the user asked for reduced motion.
+-- A new failure shakes the card; the animation engine drops the shake when
+-- the user asked for reduced motion.
 effect(function()
     local failures = lock.failures or 0
-    if failures > seen_failures then
-        password = ""
-        shake()
-    end
+    if failures > seen_failures then shake() end
     seen_failures = failures
 end)
 
@@ -244,12 +241,16 @@ effect(function()
     local ms = lock.retry_after_ms or 0
     wait_generation += 1
     local generation = wait_generation
-    wait_seconds = math.ceil(ms / 1000)
-    if wait_seconds <= 0 then return end
+    local left = math.ceil(ms / 1000)
+    wait_seconds = left
+    if left <= 0 then return end
+    -- Reading `wait_seconds` here would make the effect restart on each tick.
     task.spawn(function()
-        while generation == wait_generation and wait_seconds > 0 do
+        while left > 0 do
             task.sleep(1000)
-            if generation == wait_generation then wait_seconds = math.max(0, wait_seconds - 1) end
+            if generation ~= wait_generation then return end
+            left -= 1
+            wait_seconds = left
         end
     end)
 end)
@@ -339,19 +340,10 @@ function onInput(event)
     password = tostring(type(event) == "table" and event.value or event or "")
 end
 
+-- Enter in the field submits without this handler.
 function submit()
     if password == "" or busy() or wait_seconds > 0 then return end
-    local secret = password
-    password = ""
-    lock.authenticate(secret)
-end
-
-function onKey(event)
-    if event.key == "Enter" then
-        submit()
-    elseif event.key == "Escape" then
-        password = ""
-    end
+    lock.authenticate()
 end
 
 function hasMedia()

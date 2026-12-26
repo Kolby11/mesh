@@ -1948,6 +1948,10 @@ impl Shell {
                 trigger_key,
                 focus,
             } => {
+                if self.is_auth_prompt_surface(&surface_id) {
+                    tracing::warn!(%surface_id, "the authentication dialog is not a popover");
+                    return Ok(VecDeque::new());
+                }
                 self.cancel_pending_popover_hide(&surface_id);
                 if let Some(index) = self.component_index_for_surface(&trigger_surface) {
                     let runtime = &mut self.components[index];
@@ -2161,6 +2165,9 @@ impl Shell {
             CoreRequest::SetOutputPreference { key, value, scope } => {
                 self.apply_output_preference(&key, value.as_deref(), scope.as_deref())
             }
+            CoreRequest::SetAuthAgentEnabled { enabled } => {
+                self.write_shell_preference("auth_agent", "enabled", Some(enabled.into()), "global")
+            }
             CoreRequest::ApplyNodeSlot {
                 profile_id,
                 root_instance,
@@ -2243,7 +2250,7 @@ impl Shell {
                 self.apply_run_debug_benchmark(&scenario_id)
             }
             CoreRequest::LockSession => self.apply_lock_session(),
-            CoreRequest::AuthenticateSession { secret } => self.apply_authenticate_session(secret),
+            CoreRequest::AuthenticateSession => self.apply_authenticate_session(),
             CoreRequest::Shutdown => {
                 self.begin_shutdown();
                 Ok(VecDeque::new())
@@ -2482,6 +2489,8 @@ impl Shell {
             self.read_theme_details(payload)
         } else if interface == mesh_core_diagnostics::DIAGNOSTICS_INTERFACE {
             self.apply_diagnostics_command(command, payload)
+        } else if interface == mesh_core_frontend_shell_adapter::AUTH_AGENT_INTERFACE {
+            self.apply_auth_agent_command(command, payload, source_module_id)
         } else if let Some(request) = core_request {
             // Inside the scheduler the request runs as a tracked follow-up and
             // the call is answered when it settles, not when it is queued.
@@ -3354,7 +3363,9 @@ impl Shell {
             return false;
         }
         let runtime = &mut self.components[index];
-        if runtime.component.surface_role() == mesh_core_wayland::SurfaceRole::Lock {
+        if runtime.component.surface_role() == mesh_core_wayland::SurfaceRole::Lock
+            || runtime.component.is_auth_prompt()
+        {
             return false;
         }
         match runtime.component.handle_surface_alias(name, action) {
@@ -3500,6 +3511,10 @@ impl Shell {
             .is_some_and(|surface| surface.role == mesh_core_wayland::SurfaceRole::Lock)
         {
             tracing::warn!(%surface_id, "only the session-lock authority shows or hides a lock surface");
+            return Ok(VecDeque::new());
+        }
+        if self.is_auth_prompt_surface(&surface_id) {
+            tracing::warn!(%surface_id, "only the authentication agent shows or hides its dialog");
             return Ok(VecDeque::new());
         }
         if !visible {
@@ -4079,6 +4094,9 @@ fn core_service_request(
             value: optional_text("value"),
             scope: optional_text("scope"),
         }),
+        ("mesh.settings", "set_auth_agent_enabled") => Some(CoreRequest::SetAuthAgentEnabled {
+            enabled: payload.get("enabled")?.as_bool()?,
+        }),
         ("mesh.packages", "set_module_enabled") => Some(CoreRequest::SetModuleEnabled {
             module_id: text("module_id")?,
             enabled: payload.get("enabled")?.as_bool()?,
@@ -4184,6 +4202,7 @@ fn profiling_trigger_for_request(request: &CoreRequest) -> &'static str {
         CoreRequest::SetModuleProp { .. } => "set_module_prop",
         CoreRequest::SetLayoutPreference { .. } => "set_layout_preference",
         CoreRequest::SetOutputPreference { .. } => "set_output_preference",
+        CoreRequest::SetAuthAgentEnabled { .. } => "set_auth_agent_enabled",
         CoreRequest::ApplyNodeSlot { .. } => "apply_node_slot",
         CoreRequest::ApplyNodeSlots { .. } => "apply_node_slots",
         CoreRequest::ResetNodeSlot { .. } => "reset_node_slot",
@@ -4198,7 +4217,7 @@ fn profiling_trigger_for_request(request: &CoreRequest) -> &'static str {
         CoreRequest::ToggleDebugProfiling => "toggle_debug_profiling",
         CoreRequest::RunDebugBenchmark { .. } => "run_debug_benchmark",
         CoreRequest::LockSession => "lock_session",
-        CoreRequest::AuthenticateSession { .. } => "authenticate_session",
+        CoreRequest::AuthenticateSession => "authenticate_session",
         CoreRequest::Shutdown => "shutdown",
         CoreRequest::RestartShell => "restart_shell",
     }
@@ -4285,6 +4304,7 @@ fn durable_write_key(request: &CoreRequest) -> Option<String> {
         CoreRequest::SetOutputPreference { key, scope, .. } => {
             format!("outputs:{}:{key}", scope.as_deref().unwrap_or("global"))
         }
+        CoreRequest::SetAuthAgentEnabled { .. } => "auth_agent".into(),
         CoreRequest::SetModuleProp {
             module_id,
             instance_id,

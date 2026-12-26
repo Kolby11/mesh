@@ -1,19 +1,25 @@
 use super::*;
 use crate::shell::session_lock::{LockPhase, LockUser, SessionLockAuthority, TestAuthenticator};
-use mesh_core_frontend_shell_adapter::SessionSecret;
+use mesh_core_frontend_shell_adapter::TextInputState;
 use mesh_core_presentation::{
     PresentationEngine, SessionLockEvent, SessionLockStatus, WindowEvent,
 };
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 const LOCK_UI: &str = "@mesh/lock-screen";
 const FALLBACK: &str = "mesh-lock-fallback:1";
 
 /// A component that records the keyboard input it is handed.
-struct RecordingComponent {
-    surface_id: String,
-    role: mesh_core_wayland::SurfaceRole,
-    keys: Arc<Mutex<Vec<String>>>,
+pub(super) struct RecordingComponent {
+    pub(super) surface_id: String,
+    pub(super) role: mesh_core_wayland::SurfaceRole,
+    pub(super) auth_prompt: bool,
+    pub(super) keys: Arc<Mutex<Vec<String>>>,
+    /// Whether the focused element is a password field.
+    pub(super) masked: Arc<AtomicBool>,
+    /// Lengths written into its password field.
+    pub(super) lengths: Arc<Mutex<Vec<usize>>>,
 }
 
 impl types::ShellComponent for RecordingComponent {
@@ -79,6 +85,27 @@ impl types::ShellComponent for RecordingComponent {
         self.role
     }
 
+    fn is_auth_prompt(&self) -> bool {
+        self.auth_prompt
+    }
+
+    fn text_input_state(&self) -> Option<TextInputState> {
+        self.masked.load(Ordering::SeqCst).then(|| TextInputState {
+            surrounding_text: String::new(),
+            cursor: 0,
+            anchor: 0,
+            masked: true,
+        })
+    }
+
+    fn set_secret_length(
+        &mut self,
+        characters: usize,
+    ) -> Result<Option<Vec<CoreRequest>>, types::ComponentError> {
+        self.lengths.lock().unwrap().push(characters);
+        Ok(Some(Vec::new()))
+    }
+
     fn handle_input(
         &mut self,
         _theme: &mesh_core_theme::Theme,
@@ -88,6 +115,12 @@ impl types::ShellComponent for RecordingComponent {
     ) -> Result<Vec<CoreRequest>, types::ComponentError> {
         match input {
             ComponentInput::KeyPressed { key, .. } => self.keys.lock().unwrap().push(key),
+            ComponentInput::KeyReleased { key, .. } => {
+                self.keys.lock().unwrap().push(format!("-{key}"));
+            }
+            ComponentInput::PointerButton { pressed: true, .. } => {
+                self.keys.lock().unwrap().push("press".into());
+            }
             ComponentInput::TextInput { text } => self.keys.lock().unwrap().push(text),
             _ => {}
         }
@@ -95,7 +128,7 @@ impl types::ShellComponent for RecordingComponent {
     }
 }
 
-fn recording(
+pub(super) fn recording(
     surface_id: &str,
     role: mesh_core_wayland::SurfaceRole,
 ) -> (Box<RecordingComponent>, Arc<Mutex<Vec<String>>>) {
@@ -104,13 +137,16 @@ fn recording(
         Box::new(RecordingComponent {
             surface_id: surface_id.into(),
             role,
+            auth_prompt: false,
             keys: keys.clone(),
+            masked: Arc::new(AtomicBool::new(true)),
+            lengths: Arc::default(),
         }),
         keys,
     )
 }
 
-fn test_shell(password: &'static str) -> Shell {
+pub(super) fn test_shell(password: &'static str) -> Shell {
     let mut shell = Shell::new();
     shell.presentation_engine = PresentationEngine::testing_with_popup_support(true);
     shell.session_lock = SessionLockAuthority::new(
@@ -123,12 +159,12 @@ fn test_shell(password: &'static str) -> Shell {
     shell
 }
 
-fn request(shell: &mut Shell, request: CoreRequest) {
+pub(super) fn request(shell: &mut Shell, request: CoreRequest) {
     let mut emitted = shell.apply_request(request).unwrap();
     shell.drain_requests(&mut emitted).unwrap();
 }
 
-fn lock(shell: &mut Shell) {
+pub(super) fn lock(shell: &mut Shell) {
     request(shell, CoreRequest::LockSession);
     assert_eq!(
         shell.presentation_engine.session_lock_status(),
@@ -153,24 +189,26 @@ fn settle(shell: &mut Shell) {
     panic!("authentication did not finish");
 }
 
+/// Type into the lock UI and press its submit button.
 fn authenticate(shell: &mut Shell, password: &str) {
-    request(
-        shell,
-        CoreRequest::AuthenticateSession {
-            secret: SessionSecret::new(password),
-        },
-    );
+    let index = shell.lock_ui_indices()[0];
+    let surface_id = shell.components[index].surface_id.clone();
+    shell
+        .presentation_engine
+        .testing_push_event(text(&surface_id, password));
+    shell.dispatch_wayland().unwrap();
+    request(shell, CoreRequest::AuthenticateSession);
     settle(shell);
 }
 
-fn key(surface_id: &str, name: &str) -> WindowEvent {
+pub(super) fn key(surface_id: &str, name: &str) -> WindowEvent {
     WindowEvent::Key {
         surface_id: Arc::from(surface_id),
         event: mesh_core_presentation::WindowKeyEvent::Pressed(name.into(), Default::default()),
     }
 }
 
-fn text(surface_id: &str, text: &str) -> WindowEvent {
+pub(super) fn text(surface_id: &str, text: &str) -> WindowEvent {
     WindowEvent::TextInput {
         surface_id: Arc::from(surface_id),
         text: Arc::from(text),
@@ -296,7 +334,58 @@ fn keyboard_input_while_locked_reaches_only_the_lock_ui() {
         launcher_keys.lock().unwrap().is_empty(),
         "a surface focused before the lock must not see typing"
     );
-    assert_eq!(*ui_keys.lock().unwrap(), ["s", "e"]);
+    assert!(ui_keys.lock().unwrap().is_empty(), "nor does the lock UI");
+    assert_eq!(shell.session_lock.typed().as_bytes(), b"se");
+}
+
+#[test]
+fn the_lock_ui_learns_the_length_of_the_password_and_never_the_text() {
+    let mut shell = test_shell("p w");
+    let (ui, keys) = recording(LOCK_UI, mesh_core_wayland::SurfaceRole::Lock);
+    let (masked, lengths) = (ui.masked.clone(), ui.lengths.clone());
+    shell.register_component(ui);
+    lock(&mut shell);
+    let release = |name: &str| WindowEvent::Key {
+        surface_id: Arc::from(LOCK_UI),
+        event: mesh_core_presentation::WindowKeyEvent::Released(name.into()),
+    };
+    for event in [
+        key(LOCK_UI, "p"),
+        text(LOCK_UI, "p"),
+        release("p"),
+        key(LOCK_UI, "Space"),
+        text(LOCK_UI, " "),
+        release("Space"),
+        key(LOCK_UI, "eacute"),
+        text(LOCK_UI, "é"),
+        key(LOCK_UI, "Backspace"),
+        text(LOCK_UI, "w"),
+        key(LOCK_UI, "ArrowLeft"),
+        key(LOCK_UI, "Tab"),
+    ] {
+        shell.presentation_engine.testing_push_event(event);
+    }
+    shell.dispatch_wayland().unwrap();
+    assert_eq!(*keys.lock().unwrap(), ["Tab"]);
+    assert_eq!(*lengths.lock().unwrap(), [1, 2, 3, 2, 3]);
+
+    // A focused button still takes Space and Enter.
+    masked.store(false, Ordering::SeqCst);
+    keys.lock().unwrap().clear();
+    for event in [key(LOCK_UI, "Space"), text(LOCK_UI, " "), key(LOCK_UI, "Enter")] {
+        shell.presentation_engine.testing_push_event(event);
+    }
+    shell.dispatch_wayland().unwrap();
+    assert_eq!(*keys.lock().unwrap(), ["Space", "Enter"]);
+
+    masked.store(true, Ordering::SeqCst);
+    shell
+        .presentation_engine
+        .testing_push_event(key(LOCK_UI, "Enter"));
+    shell.dispatch_wayland().unwrap();
+    assert_eq!(lengths.lock().unwrap().last(), Some(&0), "the field empties");
+    settle(&mut shell);
+    assert_eq!(shell.session_lock.phase(), LockPhase::Unlocked);
 }
 
 #[test]
@@ -462,7 +551,8 @@ fn multi_output_lock_ui_routes_per_monitor_focus_and_falls_back_atomically() {
         Some(secondary_id.as_str())
     );
     assert!(primary_keys.lock().unwrap().is_empty());
-    assert_eq!(*secondary_keys.lock().unwrap(), ["a", "b"]);
+    assert!(secondary_keys.lock().unwrap().is_empty());
+    assert_eq!(shell.session_lock.typed().as_bytes(), b"ab");
 
     // If any lock UI instance becomes unhealthy, every lock UI unmaps
     // atomically so the core fallback takes over every output.

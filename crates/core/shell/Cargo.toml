@@ -50,6 +50,8 @@ slotmap = { workspace = true }
 smallvec = "1"
 rayon = { workspace = true }
 
+# The authentication agent is a D-Bus service polkitd calls.
+zbus = { version = "~5.12.0", default-features = false, features = ["tokio"] }
 # PAM is loaded with dlopen and the session user read with getpwuid.
 libc = { workspace = true }
 mlua = { version = "0.11", features = ["luau", "serialize", "send"], optional = true }
@@ -63,7 +65,6 @@ required-features = ["harness"]
 [dev-dependencies]
 accesskit = { workspace = true }
 accesskit_consumer = { workspace = true }
-zbus = { version = "~5.12.0", default-features = false, features = ["tokio"] }
 mesh-core-frontend-runtime = { workspace = true, features = ["test-support"] }
 mlua = { version = "0.11", features = ["luau", "serialize", "send"] }
 libc = { workspace = true }

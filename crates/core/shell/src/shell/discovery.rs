@@ -1848,6 +1848,9 @@ impl Shell {
                 session_lock::LockUser::current(),
             ),
             session_lock_published: None,
+            auth_agent: auth_agent::AuthAgent::system(),
+            auth_agent_host: auth_agent::AuthAgentHost::default(),
+            secret_lengths_shown: HashMap::new(),
             pending_lock_acks: Vec::new(),
             eventfd_fd: None,
             ipc_server: None,
@@ -2836,8 +2839,10 @@ impl Shell {
     pub(super) fn register_component(&mut self, component: Box<dyn ShellComponent>) {
         self.invalidate_debug_snapshot_cache();
         let surface_id = component.surface_id().to_string();
-        // A lock surface appears only when the session-lock authority maps it.
+        // Lock and authentication surfaces appear only when their authority
+        // maps them.
         let initial_visibility = component.surface_role() != mesh_core_wayland::SurfaceRole::Lock
+            && !component.is_auth_prompt()
             && component
                 .initial_visibility()
                 .unwrap_or_else(default_surface_visibility);

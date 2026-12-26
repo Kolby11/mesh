@@ -26,6 +26,10 @@ pub struct SurfaceLayoutSettings {
     pub role: SurfaceRole,
     /// Whether [`Self::role`] may change while the surface is running.
     pub promotable: bool,
+    /// `role: "auth-prompt"`: a [`SurfaceRole::Layer`] surface that only the
+    /// authentication agent shows. Its placement is fixed by
+    /// [`auth_prompt_layout`] and no setting changes it.
+    pub auth_prompt: bool,
     pub window: WindowLayoutSettings,
     pub edge: Edge,
     pub layer: Layer,
@@ -178,6 +182,7 @@ pub fn generic_surface_layout_fallback() -> SurfaceLayoutSettings {
     SurfaceLayoutSettings {
         role: SurfaceRole::Layer,
         promotable: false,
+        auth_prompt: false,
         window: WindowLayoutSettings::default(),
         edge: Edge::Top,
         layer: Layer::Top,
@@ -191,6 +196,17 @@ pub fn generic_surface_layout_fallback() -> SurfaceLayoutSettings {
         blur: false,
         center: false,
         output: OutputOverride::Follow,
+    }
+}
+
+/// Where the administrator-access dialog sits: above everything on one output,
+/// with the keyboard to itself, and hidden until a request arrives.
+fn auth_prompt_layout() -> SurfaceLayoutSettings {
+    SurfaceLayoutSettings {
+        auth_prompt: true,
+        layer: Layer::Overlay,
+        keyboard_mode: KeyboardMode::Exclusive,
+        ..generic_surface_layout_fallback()
     }
 }
 
@@ -230,6 +246,14 @@ pub fn surface_layout_from_manifest(manifest: &Manifest) -> SurfaceLayoutSetting
         return layout;
     };
 
+    if surface
+        .role
+        .as_deref()
+        .and_then(mesh_core_module::manifest::canonical_surface_role)
+        == Some("auth-prompt")
+    {
+        return auth_prompt_layout();
+    }
     if let Some(role) = surface.role.as_deref().and_then(parse_surface_role) {
         layout.role = role;
     }
@@ -309,9 +333,18 @@ pub fn resolve_frontend_module_settings_with_props(
 ) -> FrontendModuleSettingsState {
     let declared_layout = surface_layout_from_manifest(manifest);
     let mut layout = declared_layout.clone();
-    let (checked_surface, checked_props, diagnostics) =
+    let (checked_surface, checked_props, mut diagnostics) =
         validate_module_namespace(namespace, &raw, manifest, props_block);
-    let surface = checked_surface.as_object();
+    let mut surface = checked_surface.as_object();
+    if declared_layout.auth_prompt && surface.is_some_and(|surface| !surface.is_empty()) {
+        diagnostics.push(SettingsDiagnostic::warning(
+            namespace,
+            "surface",
+            "the administrator-access dialog has a fixed placement, so \"surface\" has no effect",
+            "remove \"surface\" from this module's settings",
+        ));
+        surface = None;
+    }
 
     if let Some(role) = surface
         .and_then(|value| value.get("role"))
@@ -488,6 +521,9 @@ fn load_prop_settings(raw: &serde_json::Value) -> FrontendModulePropSettings {
 /// materialized as overrides too.
 pub fn surface_layout_to_json(layout: &SurfaceLayoutSettings) -> serde_json::Value {
     let mut block = serde_json::Map::new();
+    if layout.auth_prompt {
+        return serde_json::Value::Object(block);
+    }
     block.insert("role".into(), surface_role_name(layout.role).into());
 
     if role_field_applies_to_layout(layout, SurfaceRoleField::Title) {
@@ -617,6 +653,7 @@ pub fn parse_surface_role(value: &str) -> Option<SurfaceRole> {
         "layer" => Some(SurfaceRole::Layer),
         "window" => Some(SurfaceRole::Window),
         "lock" => Some(SurfaceRole::Lock),
+        "auth-prompt" => Some(SurfaceRole::Layer),
         _ => None,
     }
 }
@@ -1373,6 +1410,33 @@ mod tests {
         assert_eq!(layout.exclusive_zone, 0);
         assert!(layout.visible_on_start);
         assert_eq!(layout.keyboard_mode, KeyboardMode::None);
+    }
+
+    #[test]
+    fn nothing_moves_the_auth_prompt_or_makes_another_surface_one() {
+        let manifest = manifest_with_surface_layout(SurfaceLayoutSection {
+            role: Some("auth-prompt".into()),
+            visible_on_start: Some(true),
+            ..Default::default()
+        });
+        let declared = surface_layout_from_manifest(&manifest);
+        assert!(declared.auth_prompt);
+        assert_eq!(declared.role, SurfaceRole::Layer);
+        assert_eq!(declared.layer, Layer::Overlay);
+        assert_eq!(declared.keyboard_mode, KeyboardMode::Exclusive);
+        assert!(!declared.visible_on_start);
+
+        let override_ = serde_json::json!({ "surface": {
+            "layer": "background", "keyboard_mode": "none", "visible_on_start": true
+        } });
+        let resolved = resolve_frontend_module_settings("@mesh/test", override_, &manifest);
+        assert_eq!(resolved.layout, declared);
+        assert!(!resolved.diagnostics.is_empty(), "the user is told");
+
+        let ordinary = manifest_with_surface_layout(SurfaceLayoutSection::default());
+        let claimed = serde_json::json!({ "surface": { "role": "auth-prompt" } });
+        let resolved = resolve_frontend_module_settings("@mesh/test", claimed, &ordinary);
+        assert!(!resolved.layout.auth_prompt);
     }
 
     #[test]

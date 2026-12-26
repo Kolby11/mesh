@@ -301,6 +301,14 @@ names; assistive-technology requests return as element actions on the shell
 thread. The adapter's own thread does all D-Bus work. See
 [09 §3](../spec/09-accessibility.md#3-accesskit-integration).
 
+The core is also the session's polkit authentication agent when no other one
+is registered. A task on the shell's async runtime serves the agent object on
+the system bus and hands requests to the shell thread, which shows the profile's
+`auth-prompt` root and relays the answer to polkit's own helper process from a
+worker thread. On that surface and on the lock screen the shell consumes typed
+text before the component and gives it only the length. See
+[01 §5.4](../spec/01-module-system.md#authentication-agent).
+
 Backend bridges replace adjacent queued state snapshots from the same provider
 incarnation before they reach the shell. A shared bound applies to backend
 messages through the final inbox. Ordered results and events apply backpressure

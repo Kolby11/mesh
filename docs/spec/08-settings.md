@@ -307,6 +307,7 @@ logical pixels, republished when outputs change.
 | Host/runtime knobs | host prop declarations | `shell.*` |
 | Layout preferences | the composition's roots (§1.2) | `shell.layout.*`, shared then per profile |
 | Output placement | `split`, primary from the desktop origin (§1.3) | `shell.outputs.*`, shared then per profile; `<module>.surface.output` |
+| Authentication agent | `true` (`shell.auth_agent.enabled`, [01 §5.4](01-module-system.md#authentication-agent)) | the shared document; `mesh.settings.set_auth_agent_enabled` writes it, and the state publishes it as `auth_agent.enabled` |
 | Keybinds | `mesh.contributes.keybinds` triggers | `shell.keyboard.surface_shortcuts` |
 
 ### 2.1 Blur quality (`shell.render.blur`)

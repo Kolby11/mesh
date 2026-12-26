@@ -107,6 +107,12 @@ impl Shell {
                 break;
             };
             if let WindowEvent::KeyboardEnter { surface_id } = &event {
+                if self.auth_agent.is_open()
+                    && self.session_lock.phase() == crate::shell::session_lock::LockPhase::Unlocked
+                    && !self.is_auth_prompt_surface(surface_id)
+                {
+                    continue;
+                }
                 match self.route_locked_input(surface_id, true) {
                     crate::shell::session_lock::LockInputRoute::Normal => {
                         self.follow_compositor_keyboard_focus(surface_id);
@@ -174,6 +180,23 @@ impl Shell {
                     continue;
                 }
             };
+            let physical_surface_id = match self.route_auth_prompt_input(
+                &physical_surface_id,
+                is_keyboard_event,
+                event.is_user_action() || event.is_text(),
+            ) {
+                crate::shell::auth_agent::PromptRoute::Normal => physical_surface_id,
+                crate::shell::auth_agent::PromptRoute::Prompt(target) => {
+                    if is_keyboard_event {
+                        self.keyboard_focus_surface = Some(target.clone());
+                    }
+                    std::sync::Arc::from(target)
+                }
+                crate::shell::auth_agent::PromptRoute::Drop => {
+                    wipe_routed_text(event);
+                    continue;
+                }
+            };
             let keyboard_focus_surface = if is_keyboard_event {
                 self.keyboard_focus_surface.clone()
             } else {
@@ -212,6 +235,33 @@ impl Shell {
                 }
             } else {
                 &physical_surface_id
+            };
+
+            let protected = is_keyboard_event
+                && self
+                    .component_index_for_surface(route_surface_id)
+                    .is_some_and(|index| {
+                        let component = &self.components[index].component;
+                        component.surface_role() == mesh_core_wayland::SurfaceRole::Lock
+                            || component.is_auth_prompt()
+                    });
+            if protected
+                && release_surface.is_none()
+                && matches!(event, RoutedWindowEvent::KeyReleased { .. })
+            {
+                // Its press was dropped or taken by the shell, and a release
+                // alone would activate the focused button.
+                continue;
+            }
+            let event = if protected
+                && let Some(index) = self.component_index_for_surface(route_surface_id)
+            {
+                let Some(event) = self.intercept_secret_input(index, event) else {
+                    continue;
+                };
+                event
+            } else {
+                event
             };
 
             if let RoutedWindowEvent::KeyPressed { key, .. } = &event {
@@ -371,7 +421,9 @@ impl Shell {
                     target_surface_size
                 });
 
-            if let RoutedWindowEvent::KeyPressed { key, mods, repeat } = &event {
+            if !protected
+                && let RoutedWindowEvent::KeyPressed { key, mods, repeat } = &event
+            {
                 if let Some(request) = shell_global_shortcut_request_with(
                     &self.settings.keyboard,
                     key,
@@ -1014,7 +1066,7 @@ fn source_line_for_node(path: &str, node: &mesh_core_elements::WidgetNode) -> Op
 }
 
 #[derive(Debug)]
-enum RoutedWindowEvent {
+pub(super) enum RoutedWindowEvent {
     PointerMove {
         x: f32,
         y: f32,
@@ -1132,6 +1184,16 @@ impl RoutedWindowEvent {
         )
     }
 
+    fn is_text(&self) -> bool {
+        matches!(
+            self,
+            Self::Char { .. }
+                | Self::TextInput { .. }
+                | Self::TextDelete { .. }
+                | Self::TextInputEdit { .. }
+        )
+    }
+
     fn is_keyboard(&self) -> bool {
         matches!(
             self,
@@ -1145,7 +1207,7 @@ impl RoutedWindowEvent {
     }
 }
 
-/// Overwrite text the core fallback consumed, so typed password characters
+/// Overwrite text no component receives, so typed password characters
 /// do not linger in freed event buffers.
 fn wipe_routed_text(event: RoutedWindowEvent) {
     let wipe = |text: String| drop(mesh_core_frontend_shell_adapter::SessionSecret::from_string(text));

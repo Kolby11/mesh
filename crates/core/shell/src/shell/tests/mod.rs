@@ -1,5 +1,6 @@
 mod accessibility;
 mod appearance_fade;
+mod auth_agent;
 mod backend_lifecycle;
 mod benchmarks;
 mod child_surface;

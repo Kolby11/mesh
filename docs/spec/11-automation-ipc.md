@@ -245,8 +245,8 @@ Rules:
   so the manifest states everything another process can start.
 - The handler runs in the module's own environment with the module's grants.
   The caller neither lends nor gains a capability.
-- Nothing runs while the session is locked, or for a surface stopped after
-  repeated failures.
+- Nothing runs while the session is locked, for a surface stopped after
+  repeated failures, or on an `auth-prompt` surface.
 - An action runs once per command. When an alias names several surfaces that
   declare it, the command is refused and lists them. A surface shown on several
   outputs runs it on its root instance only.

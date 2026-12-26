@@ -421,14 +421,17 @@ fn diagnose_frontend_surfaces(
                 .map(canonical_surface_role)
                 .unwrap_or(Some("layer"));
             let is_window = role == Some("window");
-            let is_lock = role == Some("lock");
-            if is_lock && layout.promotable == Some(true) {
+            // Core places and shows these two; no author placement applies.
+            let core_shown = role.filter(|role| matches!(*role, "lock" | "auth-prompt"));
+            if let Some(role) = core_shown
+                && layout.promotable == Some(true)
+            {
                 diagnostics.push(ModuleGraphDiagnostic {
                     module_id: surface.module_id.clone(),
                     contribution_id: Some(surface.source.scoped_id.clone()),
                     status: "surface_role_field_mismatch".into(),
                     message: format!(
-                        "frontend module {} declares mesh.surface.role \"lock\" and promotable — a lock surface never changes role",
+                        "frontend module {} declares mesh.surface.role \"{role}\" and promotable — this role never changes",
                         surface.module_id
                     ),
                 });
@@ -437,10 +440,10 @@ fn diagnose_frontend_surfaces(
             if layout.promotable == Some(true) {
                 continue;
             }
-            let (rejected, role_name) = if is_lock {
+            let (rejected, role_name) = if let Some(role) = core_shown {
                 let mut fields = layout.layer_only_fields();
                 fields.extend(layout.window_only_fields());
-                (fields, "lock")
+                (fields, role)
             } else if is_window {
                 (layout.layer_only_fields(), "window")
             } else {
@@ -455,8 +458,8 @@ fn diagnose_frontend_surfaces(
                         "frontend module {} declares mesh.surface.role \"{role_name}\" but also sets {} — {}",
                         surface.module_id,
                         rejected.join(", "),
-                        if is_lock {
-                            "a lock surface always covers one whole output"
+                        if core_shown.is_some() {
+                            "MESH itself places this surface over a whole output"
                         } else if is_window {
                             "a window is placed by the compositor, not by layer-shell anchoring"
                         } else {
