@@ -15,6 +15,8 @@ namespace {
     constexpr double ICON_SIZE       = 16;
     constexpr double ICON_LEFT       = 7;
     constexpr double FLAT_HEIGHT     = 28;
+    constexpr double DOT_SIZE        = 12;
+    constexpr double TEXT_BUTTON     = 26;
     constexpr double MENU_ITEM       = 20;
     constexpr double MENU_SEPARATOR  = 9;
     constexpr double MENU_PADDING    = 3;
@@ -115,16 +117,30 @@ Surface CPainter::firstImage(std::initializer_list<std::string> names) {
     return nullptr;
 }
 
+double CPainter::buttonWidth() const {
+    return std::round((m_style.shape == SHAPE_TEXT && m_nativeHeight <= 0 ? TEXT_BUTTON : m_nativeButton) * skinFactor());
+}
+
 SRect CPainter::buttonBox(eButton button, double width) const {
     const double F    = skinFactor();
     const double SIZE = std::round(m_nativeButton * F);
+    const double W    = buttonWidth();
+    const double STEP = W + (m_style.shape == SHAPE_TEXT || m_style.shape == SHAPE_DOT ? 0 : std::round(BUTTON_GAP * F));
+    const double EDGE = std::round(BUTTON_RIGHT * F);
     if (button == BUTTON_ICON) {
+        if (!m_style.showIcon)
+            return {};
         const double ICON = std::round(ICON_SIZE * F);
-        return {std::round(ICON_LEFT * F), std::round((m_style.height - ICON) / 2) + 1, ICON, ICON};
+        const double LEFT = m_style.buttonsLeft ? EDGE + 3 * STEP : 0;
+        return {LEFT + std::round(ICON_LEFT * F), std::round((m_style.height - ICON) / 2) + 1, ICON, ICON};
     }
-    const int    SLOT = BUTTON_CLOSE - button;
-    const double TOP  = m_nativeHeight > 0 ? std::round(BUTTON_TOP * F) : std::round((m_style.height - SIZE) / 2);
-    return {width - std::round(BUTTON_RIGHT * F) - SIZE - SLOT * (SIZE + std::round(BUTTON_GAP * F)), TOP, SIZE, SIZE};
+    const double TOP = m_nativeHeight > 0 ? std::round(BUTTON_TOP * F) : std::round((m_style.height - SIZE) / 2);
+    if (m_style.buttonsLeft) {
+        // Close leads, then minimize and maximize.
+        const int SLOT = button == BUTTON_CLOSE ? 0 : button == BUTTON_MINIMIZE ? 1 : 2;
+        return {EDGE + SLOT * STEP, TOP, W, SIZE};
+    }
+    return {width - EDGE - W - (BUTTON_CLOSE - button) * STEP, TOP, W, SIZE};
 }
 
 eButton CPainter::buttonAt(double x, double y, double width) const {
@@ -203,6 +219,62 @@ void CPainter::drawButton(cairo_t* cr, eButton button, const STitleState& state,
     }
 
     const auto& INK = state.active ? m_style.text : m_style.textInactive;
+    if (m_style.shape == SHAPE_DOT) {
+        const double F     = skinFactor();
+        const bool   NEAR  = state.hover == BUTTON_CLOSE || state.hover == BUTTON_MINIMIZE || state.hover == BUTTON_MAXIMIZE;
+        SColor       color = button == BUTTON_CLOSE ? m_style.closeColor : button == BUTTON_MINIMIZE ? m_style.minimizeColor : m_style.maximizeColor;
+        if (!state.active && !NEAR)
+            color = {INK.r, INK.g, INK.b, 0.35};
+        const double R = DOT_SIZE * F / 2, X = BOX.x + BOX.w / 2, Y = BOX.y + BOX.h / 2;
+        source(cr, color);
+        cairo_arc(cr, X, Y, R, 0, 2 * M_PI);
+        cairo_fill(cr);
+        cairo_set_source_rgba(cr, 0, 0, 0, PRESSED ? 0.35 : 0.14);
+        cairo_arc(cr, X, Y, PRESSED ? R : R - 0.5, 0, 2 * M_PI);
+        if (PRESSED)
+            cairo_fill(cr);
+        else {
+            cairo_set_line_width(cr, 1);
+            cairo_stroke(cr);
+        }
+        if (NEAR) {
+            // The glyph fills two thirds of the dot, dark or light by its luminance.
+            const double S    = R * 2 * 21 / 14;
+            const bool   DARK = 0.299 * color.r + 0.587 * color.g + 0.114 * color.b > 0.45;
+            drawGlyph(cr, button, state.maximized, {X - S / 2, Y - S / 2, S, S}, DARK ? SColor{0, 0, 0, 0.65} : SColor{1, 1, 1, 0.9});
+        }
+        return;
+    }
+    if (m_style.shape == SHAPE_TEXT) {
+        if (HOVER) {
+            source(cr, {INK.r, INK.g, INK.b, 1});
+            rect(cr, BOX);
+            cairo_fill(cr);
+        }
+        const char* LABEL = button == BUTTON_CLOSE ? "[x]" : button == BUTTON_MINIMIZE ? "[_]" : state.maximized ? "[-]" : "[+]";
+        const auto& PAPER = state.active ? m_style.background : m_style.backgroundInactive;
+        cairo_save(cr);
+        cairo_identity_matrix(cr);
+        SLayout layout(cr, LABEL, m_style.font, std::round(m_style.textSize * skinFactor() * scale), true);
+        int     w = 0, h = 0;
+        layout.size(w, h);
+        source(cr, HOVER ? SColor{PAPER.r, PAPER.g, PAPER.b, PRESSED ? 0.7 : 1} : INK);
+        cairo_move_to(cr, std::round((BOX.x + BOX.w / 2) * scale - w / 2.0), std::round((BOX.y + BOX.h / 2) * scale - h / 2.0));
+        pango_cairo_show_layout(cr, layout.layout);
+        cairo_restore(cr);
+        return;
+    }
+    if (m_style.shape == SHAPE_BOX) {
+        source(cr, {INK.r, INK.g, INK.b, HOVER ? (PRESSED ? 0.45 : 0.25) : 0.06});
+        rect(cr, BOX);
+        cairo_fill(cr);
+        source(cr, {INK.r, INK.g, INK.b, 0.7});
+        cairo_set_line_width(cr, 1);
+        rect(cr, {BOX.x + 0.5, BOX.y + 0.5, BOX.w - 1, BOX.h - 1});
+        cairo_stroke(cr);
+        drawGlyph(cr, button, state.maximized, BOX, INK);
+        return;
+    }
     if (HOVER) {
         source(cr, button == BUTTON_CLOSE ? SColor{0.78, 0.2, 0.16, PRESSED ? 1 : 0.85} : SColor{INK.r, INK.g, INK.b, PRESSED ? 0.3 : 0.16});
         roundedRect(cr, BOX, BOX.w / 5, true);
@@ -231,9 +303,20 @@ Surface CPainter::title(const STitleState& state, double scale) {
         if (RIGHT)
             drawImage(cr, RIGHT, {state.width - RW, 0, RW, H}, scale);
     } else {
-        source(cr, state.active ? m_style.background : m_style.backgroundInactive);
+        const auto& TOP      = state.active ? m_style.background : m_style.backgroundInactive;
+        const auto& BOTTOM   = state.active ? m_style.backgroundEnd : m_style.backgroundInactiveEnd;
+        auto*       gradient = cairo_pattern_create_linear(0, 0, 0, H);
+        cairo_pattern_add_color_stop_rgba(gradient, 0, TOP.r, TOP.g, TOP.b, TOP.a);
+        cairo_pattern_add_color_stop_rgba(gradient, 1, BOTTOM.r, BOTTOM.g, BOTTOM.b, BOTTOM.a);
+        cairo_set_source(cr, gradient);
+        cairo_pattern_destroy(gradient);
         roundedRect(cr, {0, 0, state.width, H + ROUNDING}, ROUNDING, false);
         cairo_fill(cr);
+        if (m_style.line.a > 0) {
+            source(cr, m_style.line);
+            rect(cr, {0, H - 1, state.width, 1});
+            cairo_fill(cr);
+        }
         if (ROUNDING > 0) {
             cairo_set_operator(cr, CAIRO_OPERATOR_DEST_OUT);
             cairo_set_source_rgba(cr, 0, 0, 0, 1);
@@ -244,14 +327,17 @@ Surface CPainter::title(const STitleState& state, double scale) {
     }
 
     const auto ICONBOX = buttonBox(BUTTON_ICON, state.width);
-    if (state.icon)
+    const bool ICON    = state.icon && ICONBOX.w > 0;
+    if (ICON)
         drawImage(cr, state.icon, ICONBOX, scale);
 
     for (const auto BUTTON : {BUTTON_MINIMIZE, BUTTON_MAXIMIZE, BUTTON_CLOSE})
         drawButton(cr, BUTTON, state, scale);
 
-    const double LEFT  = state.icon ? ICONBOX.x + ICONBOX.w + 4 * F : ICONBOX.x;
-    const double ROOM  = buttonBox(BUTTON_MINIMIZE, state.width).x - 6 * F - LEFT;
+    const auto   LAST  = buttonBox(m_style.buttonsLeft ? BUTTON_MAXIMIZE : BUTTON_MINIMIZE, state.width);
+    const double START = m_style.buttonsLeft ? LAST.x + LAST.w : 0;
+    const double LEFT  = ICON ? ICONBOX.x + ICONBOX.w + 4 * F : START + std::round(ICON_LEFT * F);
+    const double ROOM  = (m_style.buttonsLeft ? state.width - ICON_LEFT * F : LAST.x - 6 * F) - LEFT;
     if (state.title.empty() || ROOM < 8)
         return surface;
 
@@ -262,7 +348,9 @@ Surface CPainter::title(const STitleState& state, double scale) {
     pango_layout_set_width(layout.layout, static_cast<int>(ROOM * scale) * PANGO_SCALE);
     int w = 0, h = 0;
     layout.size(w, h);
-    const double X = std::round(LEFT * scale), Y = std::round((H * scale - h) / 2 + (m_nativeHeight > 0 ? F * scale : 0));
+    // Centered on the bar, or as near as the icon and buttons allow.
+    const double AT = m_style.centered ? std::clamp((state.width - w / scale) / 2, LEFT, std::max(LEFT, LEFT + ROOM - w / scale)) : LEFT;
+    const double X = std::round(AT * scale), Y = std::round((H * scale - h) / 2 + (m_nativeHeight > 0 ? F * scale : 0));
     if (state.active && m_style.textShadow.a > 0) {
         const double D = std::max(1.0, std::round(F * scale));
         source(cr, m_style.textShadow);

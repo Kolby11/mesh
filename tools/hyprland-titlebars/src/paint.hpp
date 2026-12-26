@@ -42,6 +42,14 @@ namespace Titlebars {
         MENU_COUNT,
     };
 
+    // How buttons without a skin image are drawn.
+    enum eButtonShape : uint8_t {
+        SHAPE_GLYPH = 0, // a bare glyph in the title's color
+        SHAPE_BOX,       // a glyph in an outlined box
+        SHAPE_DOT,       // a filled circle in the button's own color
+        SHAPE_TEXT,      // "[x]" in the title font
+    };
+
     struct SStyle {
         bool        enabled = false;
         double      height  = 28;
@@ -50,6 +58,13 @@ namespace Titlebars {
         std::string font     = "Sans";
         std::string skin; // directory of the skin's images; empty paints flat colors
         SColor      background, backgroundInactive;
+        SColor      backgroundEnd, backgroundInactiveEnd; // lower end of the vertical gradient
+        SColor      line{0, 0, 0, 0};                     // hairline between bar and window
+        bool        centered    = false;
+        bool        showIcon    = true;
+        bool        buttonsLeft = false;
+        eButtonShape shape      = SHAPE_GLYPH;
+        SColor      closeColor, minimizeColor, maximizeColor; // SHAPE_DOT
         SColor      text, textInactive;
         SColor      textShadow{0, 0, 0, 0};
         SColor      menuBackground, menuText, menuDisabled, menuBorder, menuSelected, menuSelectedText;
@@ -106,6 +121,7 @@ namespace Titlebars {
         Surface     firstImage(std::initializer_list<std::string> names);
         double      skinFactor() const;
         void        drawImage(cairo_t* cr, const Surface& image, const SRect& to, double scale);
+        double      buttonWidth() const;
         void        drawButton(cairo_t* cr, eButton button, const STitleState& state, double scale);
         void        drawGlyph(cairo_t* cr, eButton button, bool maximized, const SRect& box, const SColor& color);
 

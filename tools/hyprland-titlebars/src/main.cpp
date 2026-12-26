@@ -43,6 +43,18 @@ namespace {
         return {((VALUE >> 24) & 255) / 255.0, ((VALUE >> 16) & 255) / 255.0, ((VALUE >> 8) & 255) / 255.0, (VALUE & 255) / 255.0};
     }
 
+    bool boolField(lua_State* L, const char* name, bool fallback) {
+        lua_getfield(L, 1, name);
+        const bool VALUE = lua_isboolean(L, -1) ? lua_toboolean(L, -1) : fallback;
+        lua_pop(L, 1);
+        return VALUE;
+    }
+
+    eButtonShape shapeField(lua_State* L, const char* name) {
+        const auto TEXT = stringField(L, name, "");
+        return TEXT == "box" ? SHAPE_BOX : TEXT == "dot" ? SHAPE_DOT : TEXT == "text" ? SHAPE_TEXT : SHAPE_GLYPH;
+    }
+
     // configure({ enabled, height, frame, skin, font, ... }): replaces the whole style.
     int configure(lua_State* L) {
         if (!lua_istable(L, 1))
@@ -58,6 +70,16 @@ namespace {
         style.skin               = stringField(L, "skin", "");
         style.background         = colorField(L, "background", {0.2, 0.2, 0.2, 1});
         style.backgroundInactive = colorField(L, "background_inactive", {0.3, 0.3, 0.3, 1});
+        style.backgroundEnd         = colorField(L, "background_end", style.background);
+        style.backgroundInactiveEnd = colorField(L, "background_inactive_end", style.backgroundInactive);
+        style.line                  = colorField(L, "line", {0, 0, 0, 0});
+        style.centered              = stringField(L, "align", "") == "center";
+        style.showIcon              = boolField(L, "icon", true);
+        style.buttonsLeft           = stringField(L, "buttons", "") == "left";
+        style.shape                 = shapeField(L, "button_shape");
+        style.closeColor            = colorField(L, "button_close", {0.93, 0.42, 0.37, 1});
+        style.minimizeColor         = colorField(L, "button_minimize", {0.96, 0.75, 0.31, 1});
+        style.maximizeColor         = colorField(L, "button_maximize", {0.38, 0.77, 0.33, 1});
         style.text               = colorField(L, "text", {1, 1, 1, 1});
         style.textInactive       = colorField(L, "text_inactive", {0.8, 0.8, 0.8, 1});
         style.textShadow         = colorField(L, "text_shadow", {0, 0, 0, 0});

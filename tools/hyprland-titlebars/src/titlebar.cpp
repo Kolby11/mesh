@@ -19,6 +19,9 @@ namespace {
     // Between the border (10000) and the window, so a border wraps the bar.
     constexpr uint32_t PRIORITY = 10005;
 
+    // Set by the window rules `@mesh/hyprland-config` writes.
+    constexpr const char* NO_TITLEBAR = "mesh-no-titlebar";
+
     bool equalsIgnoringCase(const std::string& a, const std::string& b) {
         return std::ranges::equal(a, b, [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
     }
@@ -45,7 +48,7 @@ bool CTitlebar::visible() const {
     const auto& STYLE  = g_state->painter.style();
     if (!WINDOW || !STYLE.enabled || STYLE.height < 1)
         return false;
-    if (!WINDOW->m_ruleApplicator->decorate().valueOrDefault())
+    if (!WINDOW->m_ruleApplicator->decorate().valueOrDefault() || WINDOW->m_ruleApplicator->m_tagKeeper.isTagged(NO_TITLEBAR))
         return false;
     return std::ranges::none_of(STYLE.exclude, [&](const auto& name) { return equalsIgnoringCase(name, WINDOW->metadata().appID()); });
 }
@@ -114,7 +117,7 @@ void CTitlebar::draw(Render::CRenderContext& ctx, PHLMONITOR monitor, const floa
     STitleState state{
         .width     = BOX.w,
         .title     = WINDOW->metadata().title(),
-        .icon      = g_state->icons.find(WINDOW->metadata().appID(), g_state->iconTheme),
+        .icon      = STYLE.showIcon ? g_state->icons.find(WINDOW->metadata().appID(), g_state->iconTheme) : nullptr,
         .active    = Desktop::focusState()->window() == WINDOW,
         .maximized = Fullscreen::controller()->isFullscreen(WINDOW, Fullscreen::FSMODE_MAXIMIZED),
         .hover     = m_hover,
