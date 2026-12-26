@@ -40,6 +40,7 @@ test("the diagnostics page shows an unavailable module with its reason and fix",
     h.expect(text).contains("No live PipeWire monitor")
     h.expect(text).contains("Not working: live-updates")
     h.expect(text).lacks("Start PipeWire and WirePlumber")
+    h.expect(text).lacks("How to fix it")
 
     h.health(PROVIDER, { state = "healthy" })
     h.advance(100)

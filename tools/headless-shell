@@ -353,7 +353,10 @@ start_sway() {
   if [[ -n "$SWAYSOCK" ]] && swaymsg -t get_version >/dev/null 2>&1; then
     return
   fi
+  # X display numbers and their sockets in /tmp/.X11-unix are shared with the
+  # real desktop, whatever XDG_RUNTIME_DIR says.
   cat >"$BASE/sway.conf" <<EOF
+xwayland disable
 output * bg #20242c solid_color
 output HEADLESS-1 resolution $size scale $scale
 seat * hide_cursor 0

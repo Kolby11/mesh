@@ -6,6 +6,9 @@
     "apiVersion": "0.1",
     "kind": "ui",
     "entry": "src/main.mesh",
+    "accessibility": {
+      "role": "status"
+    },
     "surface": {
       "anchor": "bottom",
       "layer": "overlay",

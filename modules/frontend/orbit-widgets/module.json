@@ -38,6 +38,10 @@
       ]
     },
     "entry": "src/main.mesh",
+    "accessibility": {
+      "role": "region",
+      "label": "Desktop widgets"
+    },
     "surface": {
       "anchor": "top",
       "layer": "bottom",

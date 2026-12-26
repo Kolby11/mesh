@@ -30,6 +30,7 @@
       "capabilities": [
         "shell.surface",
         "service.audio.read",
+        "service.power.read",
         "service.audio.control",
         "service.brightness.read",
         "service.brightness.control",

@@ -131,6 +131,11 @@ empty_copy = ""
 local expanded = {}
 local revealed = ""
 
+-- Core sends an absent value as null, which is truthy in Luau.
+local function text(value)
+    return type(value) == "string" and value or ""
+end
+
 local function age(first_seen)
     local minutes = math.floor((os.time() - (first_seen or os.time())) / 60)
     if minutes < 1 then
@@ -179,9 +184,9 @@ local function rebuild_health(available)
             icon = down and "dialog-error" or "dialog-warning",
             state = t(down and "diagnostics.health.state.unavailable" or "diagnostics.health.state.degraded"),
             name = record.module_name or record.module_id,
-            reason = (record.reason or "") ~= "" and record.reason or t("diagnostics.health.no_reason"),
+            reason = text(record.reason) ~= "" and record.reason or t("diagnostics.health.no_reason"),
             extra = table.concat(extra, " · "),
-            fix = record.fix_suggestion or "",
+            fix = text(record.fix_suggestion),
             meta = record.module_id .. " · " .. age(record.since),
         }
     end

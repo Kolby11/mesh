@@ -125,10 +125,6 @@
             "set_adapter_name": [
               "service.bluetooth.control"
             ]
-          },
-          "permissions": {
-            "service.bluetooth.read": "standard",
-            "service.bluetooth.control": "elevated"
           }
         }
       }

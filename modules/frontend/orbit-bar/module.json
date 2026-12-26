@@ -42,6 +42,9 @@
       }
     },
     "entry": "src/main.mesh",
+    "accessibility": {
+      "role": "toolbar"
+    },
     "surface": {
       "shell_role": "dock",
       "aliases": [

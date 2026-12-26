@@ -42,6 +42,10 @@
         ]
       }
     },
+    "accessibility": {
+      "role": "region",
+      "label": "Desktop"
+    },
     "surface": {
       "anchor": "top",
       "layer": "bottom",

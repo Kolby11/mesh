@@ -64,7 +64,7 @@
           "media-skip-backward",
           "media-skip-forward",
           "ram",
-          "preferences-system-notifications",
+          "preferences-desktop-notification",
           "media-playback-pause",
           "media-playback-start"
         ]

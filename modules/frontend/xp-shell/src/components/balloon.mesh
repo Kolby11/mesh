@@ -186,11 +186,9 @@ end
         background: transparent;
         transition: none;
     }
-    .xp-balloon-close:hover,
-    .xp-balloon-close:focus-visible { border-color: #ffffff; background: linear-gradient(to bottom, #f0a183, #d9502b); }
+    .xp-balloon-close:hover { border-color: #ffffff; background: linear-gradient(to bottom, #f0a183, #d9502b); }
     .xp-balloon-cross { width: 12px; height: 12px; color: var(--xp-balloon-line); }
-    .xp-balloon-close:hover .xp-balloon-cross,
-    .xp-balloon-close:focus-visible .xp-balloon-cross { color: #ffffff; }
+    .xp-balloon-close:hover .xp-balloon-cross { color: #ffffff; }
 
     .xp-balloon-copy {
         width: 100%;

@@ -553,6 +553,8 @@ pub(super) struct ProfileCandidateBackends {
     started: HashSet<String>,
     initial_states: HashMap<String, serde_json::Value>,
     started_at: std::time::Instant,
+    /// The services of the profile being switched to.
+    interface_catalog: Arc<mesh_core_service::ResolvedServiceCatalog>,
 }
 
 /// Event id prefix a profile candidate's bridge sends under until it commits.
@@ -1667,6 +1669,7 @@ impl Shell {
                 started: HashSet::new(),
                 initial_states: HashMap::new(),
                 started_at: std::time::Instant::now(),
+                interface_catalog: Arc::clone(&interface_catalog),
             };
             for candidate in changed {
                 let interface = candidate.interface.clone();
@@ -2772,10 +2775,11 @@ impl Shell {
         if !self.profile_candidate_is_pending_at_identity(interface, provider_id, identity) {
             return false;
         }
-        let needs_initial_state = self.service_requires_initial_state(interface);
         let Some(backends) = self.profile_candidates.as_mut() else {
             return false;
         };
+        let needs_initial_state =
+            Self::service_requires_initial_state_in(&backends.interface_catalog, interface);
         let candidate_module_id = backends
             .slots
             .get(interface)
@@ -2823,18 +2827,23 @@ impl Shell {
         if !self.profile_candidate_is_pending_at_identity(interface, provider_id, identity) {
             return false;
         }
-        let Some(actual_provider_id) = self
-            .profile_candidates
-            .as_ref()
-            .and_then(|backends| backends.slots.get(interface))
-            .map(|slot| slot.provider_id.clone())
+        let Some((actual_provider_id, interface_catalog)) =
+            self.profile_candidates.as_ref().and_then(|backends| {
+                let slot = backends.slots.get(interface)?;
+                Some((slot.provider_id.clone(), Arc::clone(&backends.interface_catalog)))
+            })
         else {
             return false;
         };
         let ServiceEvent::Updated { payload, .. } = self.normalize_service_event(event.clone()) else {
             return true;
         };
-        if !self.validate_service_state_shape(interface, &actual_provider_id, &payload) {
+        if !self.validate_service_state_shape_in(
+            &interface_catalog,
+            interface,
+            &actual_provider_id,
+            &payload,
+        ) {
             let has_current_runtime = self.backend_runtimes.contains_key(interface);
             self.abort_profile_transition(format!(
                 "provider {actual_provider_id} emitted an invalid initial service snapshot for {interface}"

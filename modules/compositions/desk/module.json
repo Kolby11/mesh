@@ -100,6 +100,10 @@
         }
       },
       "providers": {
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.media": "@mesh/mpris-media",
+        "mesh.session": "@mesh/systemd-session",
+        "mesh.system": "@mesh/proc-system",
         "mesh.sounds": "@mesh/pipewire-sounds",
         "mesh.device": "@mesh/device-info",
         "mesh.audio": "@mesh/pipewire-audio",

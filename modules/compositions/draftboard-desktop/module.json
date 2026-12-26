@@ -110,6 +110,14 @@
         }
       },
       "providers": {
+        "mesh.audio-devices": "@mesh/wpctl-audio-devices",
+        "mesh.bluetooth": "@mesh/bluetoothctl-bluetooth",
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.hardware": "@mesh/sysfs-hardware",
+        "mesh.idle": "@mesh/hypridle-idle",
+        "mesh.network-details": "@mesh/nmcli-network-details",
+        "mesh.power-profile": "@mesh/power-profiles-daemon",
+        "mesh.system": "@mesh/proc-system",
         "mesh.sounds": "@mesh/pipewire-sounds",
         "mesh.device": "@mesh/device-info",
         "mesh.audio": "@mesh/pipewire-audio",

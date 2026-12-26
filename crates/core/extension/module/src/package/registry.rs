@@ -509,7 +509,7 @@ impl RegistryIndex {
 }
 
 /// Interfaces the shell itself serves have no provider module.
-fn is_core_interface(interface: &str) -> bool {
+pub(super) fn is_core_interface(interface: &str) -> bool {
     matches!(
         interface,
         "mesh.auth-agent"

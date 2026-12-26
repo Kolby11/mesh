@@ -360,8 +360,12 @@ function on_stream_event(self, event)
                     publish()
                 end
             end
-            if valid then mesh.dbus_reply(watcher.local_service, record.id, {})
-            else mesh.dbus_reply_error(watcher.local_service, record.id, "org.freedesktop.DBus.Error.InvalidArgs", "invalid or unavailable StatusNotifier service") end
+            -- Checking the item suspends, and a caller that quit meanwhile has
+            -- no call left to answer.
+            pcall(function()
+                if valid then mesh.dbus_reply(watcher.local_service, record.id, {})
+                else mesh.dbus_reply_error(watcher.local_service, record.id, "org.freedesktop.DBus.Error.InvalidArgs", "invalid or unavailable StatusNotifier service") end
+            end)
             return
         elseif watcher.subscription and event.stream.id == watcher.subscription.id then
             if not watcher.local_service and (record.member == "StatusNotifierItemRegistered" or record.member == "StatusNotifierItemUnregistered") then reconcile(watcher); publish() end

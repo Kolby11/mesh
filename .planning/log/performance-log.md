@@ -14541,3 +14541,16 @@ Tried first and dropped:
 - Lifting the two-arena cap to 8 or 32 (through an `LD_PRELOAD` shim): the step
   that told components about the theme fell from 27–62 to 15–36 ms, but
   publishing the theme rose and the commit did not get shorter.
+
+## 2026-12-26 — Settings pages read the module graph once
+
+The owner's log had 119 `@mesh/settings::PrefsPage` effect runs aborted by the
+50 ms sandbox frame-time budget in one hour, in groups of nine: every dependent
+of the failed view builds it again. The page was not recorded. Privacy &
+Security was the slowest measured, because each rebuild copied all installed
+modules out of `mesh.packages`. The module capabilities and the desktop preview
+index are now `computed` of their own.
+
+Release build, headless sway, Forest, `os.clock()` around the page build,
+toggling "Ask for administrator access" three times: 15.5–15.8 → 0.4–0.5 ms.
+The first build is unchanged at 15.1–16.6 ms.

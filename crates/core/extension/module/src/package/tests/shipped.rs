@@ -846,3 +846,49 @@ fn shipped_sound_themes_are_complete_and_every_composition_can_play_them() {
         );
     }
 }
+
+/// An unmet optional service silently leaves a feature empty, so a shipped
+/// desktop selects a provider for every one its modules use.
+#[test]
+fn shipped_compositions_load_without_module_health_findings() {
+    let installed = load_installed_module_graph(shipped_graph_path()).unwrap();
+    let mut findings = Vec::new();
+    for composition in installed.modules_by_kind(ModuleKind::Composition) {
+        let id = &composition.id;
+        let profile = ShellProfile::from_json_str(&format!(
+            r#"{{"schemaVersion":3,"from":{{"module":"{id}"}}}}"#
+        ))
+        .unwrap();
+        let graph =
+            load_installed_module_graph_for_profile(shipped_graph_path(), &profile).unwrap();
+        findings.extend(
+            graph
+                .diagnostics()
+                .iter()
+                .map(|finding| (&finding.status, &finding.message))
+                .chain(
+                    graph
+                        .health()
+                        .iter()
+                        .map(|finding| (&finding.status, &finding.message)),
+                )
+                .filter(|(status, message)| {
+                    // The lock screen reads market and activity data only
+                    // where a desktop already collects it.
+                    let chosen_absence = message.contains("mesh.insights");
+                    // Depends on the machine the test runs on.
+                    let host_binary = matches!(
+                        status.as_str(),
+                        "missing_required_binary" | "provider_unavailable"
+                    );
+                    !chosen_absence
+                        && !host_binary
+                        && (status.contains("missing")
+                            || status.contains("unavailable")
+                            || status.contains("invalid"))
+                })
+                .map(|(status, message)| format!("{id}: {status}: {message}")),
+        );
+    }
+    assert!(findings.is_empty(), "{findings:#?}");
+}

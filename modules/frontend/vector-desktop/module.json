@@ -29,6 +29,10 @@
       }
     },
     "entry": "src/main.mesh",
+    "accessibility": {
+      "role": "region",
+      "label": "Desktop"
+    },
     "surface": {
       "anchor": "top",
       "layer": "bottom",

@@ -68,6 +68,10 @@
         }
       }
     },
+    "accessibility": {
+      "role": "region",
+      "label": "Instrument tools"
+    },
     "surface": {
       "anchor": "left",
       "layer": "top",

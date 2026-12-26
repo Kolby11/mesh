@@ -93,6 +93,12 @@
         }
       },
       "providers": {
+        "mesh.network": "@mesh/networkmanager-network",
+        "mesh.brightness": "@mesh/backlight-brightness",
+        "mesh.notifications": "@mesh/freedesktop-notifications",
+        "mesh.power": "@mesh/upower-power",
+        "mesh.session": "@mesh/systemd-session",
+        "mesh.system": "@mesh/proc-system",
         "mesh.sounds": "@mesh/pipewire-sounds",
         "mesh.device": "@mesh/device-info",
         "mesh.media": "@mesh/mpris-media",

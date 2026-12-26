@@ -2,7 +2,7 @@ use super::types::watched_source_mtime;
 use super::*;
 use mesh_core_frontend_runtime::FrontendSurfaceComponent;
 use mesh_core_frontend_runtime::catalog::{FrontendCatalog, FrontendCatalogHandle};
-use mesh_core_module::ModuleHealthRecord;
+use mesh_core_module::{ModuleHealthRecord, ModuleHealthState};
 #[cfg(test)]
 use rayon::prelude::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -2370,7 +2370,7 @@ impl Shell {
                     diagnostic.module_id == *module_id
                         && !probes.supersedes_graph_finding(module_id, &diagnostic.status, None)
                 })
-                .map(|diagnostic| (diagnostic.status.as_str(), diagnostic.message.as_str()));
+                .map(|diagnostic| (diagnostic.status.as_str(), false, diagnostic.message.as_str()));
             let health_records = graph
                 .health()
                 .iter()
@@ -2382,29 +2382,27 @@ impl Shell {
                             record.provider_id.as_deref(),
                         )
                 })
-                .map(|record| (record.status.as_str(), record.message.as_str()));
+                .map(|record| {
+                    (record.status.as_str(), record.provider_id.is_some(), record.message.as_str())
+                });
 
             let mut unavailable_reason = None;
             let mut degraded_reason = None;
-            for (status, message) in diagnostics.chain(health_records) {
-                if status.contains("required")
-                    || status.contains("missing")
-                    || status.contains("blocked")
-                    || status.contains("conflict")
-                    || status == "provider_unavailable"
-                    || status == "interface_unavailable"
-                {
-                    unavailable_reason.get_or_insert(message.to_string());
-                } else if status.contains("optional")
-                    || status == "interface_unconfigured"
-                    || status == "provider_degraded"
-                {
-                    degraded_reason.get_or_insert(message.to_string());
+            for (status, names_provider, message) in diagnostics.chain(health_records) {
+                match graph_finding_state(status, names_provider) {
+                    ModuleHealthState::Unavailable => {
+                        unavailable_reason.get_or_insert(message.to_string());
+                    }
+                    ModuleHealthState::Degraded => {
+                        degraded_reason.get_or_insert(message.to_string());
+                    }
+                    ModuleHealthState::Healthy => {}
                 }
             }
 
+            // Only active modules have a health state (spec 02 §5).
             let health = if !node.enabled {
-                ModuleHealthRecord::unavailable("module disabled by the installed graph", false)
+                ModuleHealthRecord::healthy()
             } else if let Some(reason) = unavailable_reason {
                 ModuleHealthRecord::unavailable(reason, true)
             } else if let Some(reason) = degraded_reason {
@@ -3103,4 +3101,28 @@ pub(in crate::shell) fn graph_module_instances(
         modules.insert(node.id.clone(), instance);
     }
     modules
+}
+
+/// What a graph finding says about whether its module works. `names_provider`
+/// is set when the finding blames one provider.
+pub(in crate::shell) fn graph_finding_state(status: &str, names_provider: bool) -> ModuleHealthState {
+    match status {
+        // Authoring advice; the module works.
+        "missing_frontend_accessibility" => ModuleHealthState::Healthy,
+        // The icon paints as the missing marker.
+        "missing_required_icon" | "missing_optional_icon" => ModuleHealthState::Degraded,
+        // A desktop that selects no provider for an optional service chose to
+        // do without it; a selected provider that cannot run is a fault.
+        "optional_interface_unavailable" if !names_provider => ModuleHealthState::Healthy,
+        "provider_unavailable" | "interface_unavailable" => ModuleHealthState::Unavailable,
+        "interface_unconfigured" | "provider_degraded" => ModuleHealthState::Degraded,
+        _ if ["required", "missing", "blocked", "conflict"]
+            .iter()
+            .any(|word| status.contains(word)) =>
+        {
+            ModuleHealthState::Unavailable
+        }
+        _ if status.contains("optional") => ModuleHealthState::Degraded,
+        _ => ModuleHealthState::Healthy,
+    }
 }

@@ -388,6 +388,17 @@ state the dependency layer wins, because it names what to install, then
 supervision, then the report. A report therefore cannot hide a missing
 dependency or a crash, and a restart cannot hide a missing dependency.
 
+Not every graph finding is a fault of the module:
+
+- An interface the shell itself serves is available without a provider module.
+- An optional interface without a selected provider does not affect health: the
+  desktop does without it. A selected provider that cannot run makes the
+  consumer `degraded`.
+- A semantic icon no pack maps makes the module `degraded`; it paints the
+  missing marker.
+- A surface without `mesh.accessibility` is a graph diagnostic only.
+- A module the active profile does not use has no health state.
+
 ### 5.2 How health is set
 
 1. **Load-time probe.** After every graph commit a worker thread looks up the

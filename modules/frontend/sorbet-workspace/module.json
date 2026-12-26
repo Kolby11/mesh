@@ -77,6 +77,10 @@
         "sorbet.peach.clear": "#ffc6a300"
       }
     },
+    "accessibility": {
+      "role": "region",
+      "label": "Desktop"
+    },
     "surface": {
       "anchor": "top",
       "layer": "background",

@@ -165,6 +165,7 @@
         }
       },
       "providers": {
+        "mesh.power": "@mesh/upower-power",
         "mesh.sounds": "@mesh/pipewire-sounds",
         "mesh.device": "@mesh/device-info",
         "mesh.audio": "@mesh/pipewire-audio",

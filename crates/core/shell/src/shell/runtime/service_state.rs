@@ -1161,7 +1161,20 @@ impl Shell {
         provider_id: &str,
         payload: &serde_json::Value,
     ) -> bool {
-        let resolution = self.interfaces.resolve(interface, None);
+        let catalog = self.interfaces.snapshot();
+        self.validate_service_state_shape_in(&catalog, interface, provider_id, payload)
+    }
+
+    /// Validate against `catalog`: a provider prepared for another profile is
+    /// known only to that profile's catalog.
+    pub(in crate::shell) fn validate_service_state_shape_in(
+        &mut self,
+        catalog: &mesh_core_service::ResolvedServiceCatalog,
+        interface: &str,
+        provider_id: &str,
+        payload: &serde_json::Value,
+    ) -> bool {
+        let resolution = catalog.resolve(interface, None);
         let Some(contract) = resolution.compiled_contract else {
             return true;
         };
@@ -1189,7 +1202,14 @@ impl Shell {
     }
 
     pub(in crate::shell) fn service_requires_initial_state(&self, interface: &str) -> bool {
-        self.interfaces
+        Self::service_requires_initial_state_in(&self.interfaces.snapshot(), interface)
+    }
+
+    pub(in crate::shell) fn service_requires_initial_state_in(
+        catalog: &mesh_core_service::ResolvedServiceCatalog,
+        interface: &str,
+    ) -> bool {
+        catalog
             .resolve(interface, None)
             .contract
             .is_some_and(|contract| {

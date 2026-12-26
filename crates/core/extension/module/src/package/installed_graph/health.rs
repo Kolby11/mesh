@@ -1,5 +1,6 @@
 use super::*;
 use crate::manifest;
+use crate::package::registry::is_core_interface;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -63,7 +64,14 @@ pub(super) fn build_graph_health(
             .map(Vec::as_slice)
             .unwrap_or(&[]);
         let active_provider = active_providers.get(&interface);
-        let (status, provider_id, message) = if providers.is_empty() {
+        let core_served = is_core_interface(&interface);
+        let (status, provider_id, message) = if core_served && active_provider.is_none() {
+            (
+                "interface_available".to_string(),
+                None,
+                format!("interface {interface} is served by the shell"),
+            )
+        } else if providers.is_empty() {
             (
                 "interface_unavailable".to_string(),
                 None,

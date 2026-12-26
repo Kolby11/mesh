@@ -465,14 +465,14 @@ function onCatalogRead()
     catalog_reads += 1
 end
 
-local function profile_theme_index()
+local profile_theme_index = computed(function()
     local _ = catalog_reads
     local index = { details = packages and packages.profile_details or {}, themes = {} }
     for _, candidate in ipairs(theme and catalog.themes(theme, onCatalogRead) or {}) do
         if type(candidate.id) == "string" then index.themes[candidate.id] = candidate end
     end
     return index
-end
+end)
 
 local function profile_preview(index, profile_id)
     local detail = index.details[profile_id]
@@ -964,21 +964,29 @@ local function add_more_row(rows, total)
     end
 end
 
-local function capability_rows()
-    local rows, total = {}, 0
+-- Reading the graph copies every installed module into this script, so it
+-- happens when the graph changes and not on every rebuild of the page.
+local module_capabilities = computed(function()
+    local list = {}
     for _, entry in ipairs(published_graph()) do
         local caps = (entry.uses or {}).capabilities or {}
         if type(caps) == "table" and #caps > 0 then
-            total += 1
-            if #rows >= list_limit then continue end
-            local id = tostring(entry.id or "")
             local shown = {}
             for i = 1, math.min(#caps, 3) do shown[#shown + 1] = tostring(caps[i]) end
             local text = table.concat(shown, ", ") .. (#caps > 3 and string.format(" +%d", #caps - 3) or "")
-            rows[#rows + 1] = { id = "cap:" .. id, kind = "info", label = "pref.cap_module", label_text = id, copy = "", get = function() return text end }
+            list[#list + 1] = { id = tostring(entry.id or ""), text = text }
         end
     end
-    add_more_row(rows, total)
+    return list
+end)
+
+local function capability_rows()
+    local rows, entries = {}, module_capabilities()
+    for i = 1, math.min(#entries, list_limit) do
+        local entry = entries[i]
+        rows[i] = { id = "cap:" .. entry.id, kind = "info", label = "pref.cap_module", label_text = entry.id, copy = "", get = function() return entry.text end }
+    end
+    add_more_row(rows, #entries)
     return rows
 end
 

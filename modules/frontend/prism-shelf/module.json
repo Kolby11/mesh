@@ -64,6 +64,9 @@
       }
     },
     "entry": "src/main.mesh",
+    "accessibility": {
+      "role": "toolbar"
+    },
     "surface": {
       "anchor": "bottom",
       "layer": "top",

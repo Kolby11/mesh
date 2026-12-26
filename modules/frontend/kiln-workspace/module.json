@@ -85,6 +85,10 @@
         "kiln.shelf.shadow": "#3b2214"
       }
     },
+    "accessibility": {
+      "role": "region",
+      "label": "Desktop"
+    },
     "surface": {
       "anchor": "top",
       "layer": "background",

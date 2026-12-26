@@ -85,6 +85,10 @@
         "pocket.ember.clear": "#ff6a3d00"
       }
     },
+    "accessibility": {
+      "role": "region",
+      "label": "Desktop"
+    },
     "surface": {
       "anchor": "top",
       "layer": "background",

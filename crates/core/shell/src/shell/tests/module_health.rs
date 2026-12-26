@@ -383,3 +383,20 @@ fn a_missing_optional_binary_degrades_and_is_rechecked_slowly() {
     assert_eq!(audio_health(&published(&mut shell)), (None, None));
     assert!(shell.module_health_probe_deadline().is_none());
 }
+
+#[test]
+fn only_findings_that_stop_a_module_make_it_unavailable() {
+    use crate::shell::discovery::graph_finding_state;
+    for (status, names_provider, state) in [
+        ("required_interface_unavailable", false, ModuleHealthState::Unavailable),
+        ("missing_required_binary", false, ModuleHealthState::Unavailable),
+        ("optional_interface_unavailable", true, ModuleHealthState::Degraded),
+        ("optional_interface_version_mismatch", false, ModuleHealthState::Degraded),
+        ("missing_required_icon", false, ModuleHealthState::Degraded),
+        ("optional_interface_unavailable", false, ModuleHealthState::Healthy),
+        ("missing_frontend_accessibility", false, ModuleHealthState::Healthy),
+        ("duplicate_keybind_trigger", false, ModuleHealthState::Healthy),
+    ] {
+        assert_eq!(graph_finding_state(status, names_provider), state, "{status}");
+    }
+}

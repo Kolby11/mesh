@@ -11,6 +11,9 @@
       ]
     },
     "entry": "src/main.mesh",
+    "accessibility": {
+      "role": "presentation"
+    },
     "surface": {
       "layer": "top",
       "anchor": "top",

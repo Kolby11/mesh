@@ -117,7 +117,7 @@
             {/if}
             {#if notificationCount() > 0}
                 <row class="widget notifications" role="status">
-                    <icon name="preferences-system-notifications" size="16" />
+                    <icon name="preferences-desktop-notification" size="16" />
                     <text class="notifications-text">{notificationText()}</text>
                 </row>
             {/if}

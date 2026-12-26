@@ -25,6 +25,11 @@
         "required": ["security-high", "dialog-warning"]
       }
     },
+    "accessibility": {
+      "role": "dialog",
+      "label": "Program access",
+      "description": "Asks whether a program may read or operate the shell"
+    },
     "surface": {
       "anchor": "top",
       "layer": "overlay",
